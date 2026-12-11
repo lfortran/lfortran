@@ -2276,6 +2276,228 @@ semantic error: type mismatch in pointer initialization of `cc1_pit_q5`: the poi
 5877 | type(cc1_pit_u), target :: cc1_pit_gu(3)
      |                            ~~~~~~~~~~~~~ target declared here
 
+semantic error: access-spec for 'access_twice_t' was already specified
+    --> tests/errors/continue_compilation_1.f90:5910:11
+     |
+5910 |     type, public :: access_twice_t  ! {Error} access-spec for 'access_twice_t' was already specified
+     |           ^^^^^^ access-spec given again here
+     |
+5909 |     public :: access_twice_t
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_u' was already specified
+    --> tests/errors/continue_compilation_1.f90:5916:15
+     |
+5916 |     public :: access_twice_u  ! {Error} access-spec for 'access_twice_u' was already specified
+     |               ^^^^^^^^^^^^^^ access-spec given again here
+     |
+5913 |     type, public :: access_twice_u
+     |           ~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_x' was already specified
+    --> tests/errors/continue_compilation_1.f90:5918:24
+     |
+5918 |     integer, public :: access_twice_x = 2  ! {Error} access-spec for 'access_twice_x' was already specified
+     |                        ^^^^^^^^^^^^^^^^^^ access-spec given again here
+     |
+5917 |     public :: access_twice_x
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_a' was already specified
+    --> tests/errors/continue_compilation_1.f90:5920:15
+     |
+5920 |     public :: access_twice_a  ! {Error} access-spec for 'access_twice_a' was already specified
+     |               ^^^^^^^^^^^^^^ access-spec given again here
+     |
+5919 |     public :: access_twice_a
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_b' was already specified
+    --> tests/errors/continue_compilation_1.f90:5921:31
+     |
+5921 |     public :: access_twice_b, access_twice_b  ! {Error} access-spec for 'access_twice_b' was already specified
+     |                               ^^^^^^^^^^^^^^ access-spec given again here
+     |
+5921 |     public :: access_twice_b, access_twice_b  ! {Error} access-spec for 'access_twice_b' was already specified
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'access_twice_c' was already specified
+    --> tests/errors/continue_compilation_1.f90:5923:16
+     |
+5923 |     private :: access_twice_c  ! {Error} access-spec for 'access_twice_c' was already specified
+     |                ^^^^^^^^^^^^^^ access-spec given again here
+     |
+5922 |     public :: access_twice_c
+     |               ~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'operator(+)' was already specified
+    --> tests/errors/continue_compilation_1.f90:5925:15
+     |
+5925 |     public :: operator(+)  ! {Error} access-spec for 'operator(+)' was already specified
+     |               ^^^^^^^^^^^ access-spec given again here
+     |
+5924 |     public :: operator(+)
+     |               ~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'assignment(=)' was already specified
+    --> tests/errors/continue_compilation_1.f90:5927:15
+     |
+5927 |     public :: assignment(=)  ! {Error} access-spec for 'assignment(=)' was already specified
+     |               ^^^^^^^^^^^^^ access-spec given again here
+     |
+5926 |     public :: assignment(=)
+     |               ~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'operator(.twice.)' was already specified
+    --> tests/errors/continue_compilation_1.f90:5929:15
+     |
+5929 |     public :: operator(.twice.)  ! {Error} access-spec for 'operator(.twice.)' was already specified
+     |               ^^^^^^^^^^^^^^^^^ access-spec given again here
+     |
+5928 |     public :: operator(.twice.)
+     |               ~~~~~~~~~~~~~~~~~ first given here
+
+semantic error: access-spec for 'write(formatted)' was already specified
+    --> tests/errors/continue_compilation_1.f90:5931:15
+     |
+5931 |     public :: write(formatted)  ! {Error} access-spec for 'write(formatted)' was already specified
+     |               ^^^^^^^^^^^^^^^^ access-spec given again here
+     |
+5930 |     public :: write(formatted), write(unformatted)
+     |               ~~~~~~~~~~~~~~~~ first given here
+
+semantic error: The symbol 'no_such_name' not found in the module 'ieee_arithmetic'
+    --> tests/errors/continue_compilation_1.f90:5945:46
+     |
+5945 |     use, intrinsic :: ieee_arithmetic, only: no_such_name  ! {Error} The symbol 'no_such_name' not found in the module 'ieee_arithmetic'
+     |                                              ^^^^^^^^^^^^ 
+
+semantic error: The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
+    --> tests/errors/continue_compilation_1.f90:5946:46
+     |
+5946 |     use, intrinsic :: ieee_exceptions, only: no_such_exc  ! {Error} The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
+     |                                              ^^^^^^^^^^^ 
+
+semantic error: derived type 'cc1_dt_var' conflicts with an existing declaration
+    --> tests/errors/continue_compilation_1.f90:6015:5 - 6017:13
+     |
+6015 |        type :: cc1_dt_var
+     |        ^^^^^^^^^^^^^^^^^^...
+...
+     |
+6017 |        end type
+     | ...^^^^^^^^^^^^^ derived type declared here
+     |
+6014 |     integer :: cc1_dt_var
+     |                ~~~~~~~~~~ previous declaration
+
+semantic error: derived type 'cc1_dt_dup' conflicts with an existing declaration
+    --> tests/errors/continue_compilation_1.f90:6021:5 - 6023:13
+     |
+6021 |        type :: cc1_dt_dup
+     |        ^^^^^^^^^^^^^^^^^^...
+...
+     |
+6023 |        end type
+     | ...^^^^^^^^^^^^^ derived type declared here
+     |
+6018 |        type :: cc1_dt_dup
+     |        ~~~~~~~~~~~~~~~~~~...
+...
+     |
+6020 |        end type
+     | ...~~~~~~~~~~~~~ previous declaration
+
+semantic error: 'cc1_asu_missing' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    --> tests/errors/continue_compilation_1.f90:6178:15
+     |
+6178 |     public :: cc1_asu_missing  ! {Error} 'cc1_asu_missing' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+     |               ^^^^^^^^^^^^^^^ 'cc1_asu_missing' is undeclared
+
+semantic error: 'cc1_access_stmt_used_m' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    --> tests/errors/continue_compilation_1.f90:6180:15
+     |
+6180 |     public :: cc1_access_stmt_used_m  ! {Error} 'cc1_access_stmt_used_m' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+     |               ^^^^^^^^^^^^^^^^^^^^^^ 'cc1_access_stmt_used_m' is undeclared
+
+semantic error: 'assign' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    --> tests/errors/continue_compilation_1.f90:6181:15
+     |
+6181 |     public :: assign  ! {Error} 'assign' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+     |               ^^^^^^ 'assign' is undeclared
+
+semantic error: 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    --> tests/errors/continue_compilation_1.f90:6182:16
+     |
+6182 |     private :: cc1_asu_also_missing  ! {Error} 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
+     |                ^^^^^^^^^^^^^^^^^^^^ 'cc1_asu_also_missing' is undeclared
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6206:32
+     |
+6206 |     equivalence (a, n(1)), (c, n(2))  ! {Error} equivalence between two common block variables is not allowed
+     |                                ^^^^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6213:32
+     |
+6213 |     equivalence (a, n(1)), (b, n(2))  ! {Error} equivalence between two common block variables is not allowed
+     |                                ^^^^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6219:27
+     |
+6219 |     equivalence (a, x(1), x(2))  ! {Error} equivalence between two common block variables is not allowed
+     |                           ^^^^ both variables are in a common block
+
+semantic error: EQUIVALENCE cannot extend common block /cc1_eq_pre/ before its first storage unit
+    --> tests/errors/continue_compilation_1.f90:6225:21
+     |
+6225 |     equivalence (b, arr(3))  ! {Error} EQUIVALENCE cannot extend common block /cc1_eq_pre/ before its first storage unit
+     |                     ^^^^^^ 
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6232:40
+     |
+6232 |     equivalence (xy(1), x(1)), (xy(4), y(1))  ! {Error} equivalence between two common block variables is not allowed
+     |                                        ^^^^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6241:39
+     |
+6241 |     equivalence (arr(1), a), (arr(3), d)  ! {Error} equivalence between two common block variables is not allowed
+     |                                       ^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6249:34
+     |
+6249 |     equivalence (a, arr(1)), (z, arr(2))  ! {Error} equivalence between two common block variables is not allowed
+     |                                  ^^^^^^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6257:40
+     |
+6257 |     equivalence (arr(1), p1), (arr(3), a)  ! {Error} equivalence between two common block variables is not allowed
+     |                                        ^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6267:39
+     |
+6267 |     equivalence (arr(1), e), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+     |                                       ^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6279:39
+     |
+6279 |     equivalence (arr(1), u), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+     |                                       ^ both variables are in a common block
+
+semantic error: equivalence between two common block variables is not allowed
+    --> tests/errors/continue_compilation_1.f90:6290:39
+     |
+6290 |     equivalence (arr(1), u), (arr(2), x)  ! {Error} equivalence between two common block variables is not allowed
+     |                                       ^ both variables are in a common block
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
@@ -7019,28 +7241,352 @@ semantic error: an array section with a vector subscript is not definable, so it
 5855 |         call cc1_dpc_real_inout(z(idx)%re)  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
      |                                 ^^^^^^^^^ 
 
-semantic error: `return` statement is not allowed in a `change team` construct
-    --> tests/errors/continue_compilation_1.f90:5892:9
+semantic error: an array constructor value must be of the derived type that the type-spec specifies
+    --> tests/errors/continue_compilation_1.f90:5899:33
      |
-5892 |         return  ! {Error} `return` statement is not allowed in a `change team` construct
+5899 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_b()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                                 ^^^^^^^^^^^^ 
+     |
+5899 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_b()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
+
+semantic error: an array constructor value must be of the derived type that the type-spec specifies
+    --> tests/errors/continue_compilation_1.f90:5900:33
+     |
+5900 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                                 ^^^^^^^^^^^^ 
+     |
+5900 |     cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+     |                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~ array constructor
+
+warning: giving the parent component positionally in a structure constructor is an extension
+    --> tests/errors/continue_compilation_1.f90:5974:29
+     |
+5974 |         ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)
+     |                             ^^^^^^^^^^^^^^^^^ use the parent component keyword instead: cc1_pp_hidden_t=...
+
+semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    --> tests/errors/continue_compilation_1.f90:5996:50
+     |
+5996 |         gc = cc1_pp_grandchild_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1, g=2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                                                  ^^^^^^^^^^^^^^^^^ 
+
+warning: giving an inherited parent component positionally in a structure constructor is an extension
+    --> tests/errors/continue_compilation_1.f90:5997:34
+     |
+5997 |         gc = cc1_pp_grandchild_t(cc1_pp_hidden_var, 1, 2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                                  ^^^^^^^^^^^^^^^^^ use the parent component keyword instead: cc1_pp_hidden_t=...
+
+semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    --> tests/errors/continue_compilation_1.f90:5997:34
+     |
+5997 |         gc = cc1_pp_grandchild_t(cc1_pp_hidden_var, 1, 2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                                  ^^^^^^^^^^^^^^^^^ 
+
+semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    --> tests/errors/continue_compilation_1.f90:6006:41
+     |
+6006 |     ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                                         ^^^^^^^^^^^^^^^^^ 
+
+warning: giving the parent component positionally in a structure constructor is an extension
+    --> tests/errors/continue_compilation_1.f90:6007:25
+     |
+6007 |     ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                         ^^^^^^^^^^^^^^^^^ use the parent component keyword instead: cc1_pp_hidden_t=...
+
+semantic error: parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    --> tests/errors/continue_compilation_1.f90:6007:25
+     |
+6007 |     ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+     |                         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+    --> tests/errors/continue_compilation_1.f90:6048:21
+     |
+6048 |         call obj%sp(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+     |                     ^^^ 
+
+semantic error: Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+    --> tests/errors/continue_compilation_1.f90:6049:21
+     |
+6049 |         call obj%np(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+     |                     ^^^ 
+
+semantic error: getenv name must be a scalar default-kind character
+    --> tests/errors/continue_compilation_1.f90:6060:17
+     |
+6060 |     call getenv(cc1_ge_i, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+     |                 ^^^^^^^^ 
+
+semantic error: getenv name must be a scalar default-kind character
+    --> tests/errors/continue_compilation_1.f90:6061:17
+     |
+6061 |     call getenv(cc1_ge_arr, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+     |                 ^^^^^^^^^^ 
+
+semantic error: getenv value must be a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:6062:25
+     |
+6062 |     call getenv('HOME', cc1_ge_i)  ! {Error} getenv value must be a scalar default-kind character output variable
+     |                         ^^^^^^^^ 
+
+semantic error: getenv value must be a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:6063:25
+     |
+6063 |     call getenv('HOME', cc1_ge_arr)  ! {Error} getenv value must be a scalar default-kind character output variable
+     |                         ^^^^^^^^^^ 
+
+semantic error: getenv value must be a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:6064:25
+     |
+6064 |     call getenv('HOME', 'xxx')  ! {Error} getenv value must be a scalar default-kind character output variable
+     |                         ^^^^^ 
+
+semantic error: getenv value must be a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:6065:25
+     |
+6065 |     call getenv('HOME', cc1_ge_in)  ! {Error} getenv value must be a scalar default-kind character output variable
+     |                         ^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'getenv' intrinsic. It accepts exactly 2 arguments.
+    --> tests/errors/continue_compilation_1.f90:6066:5
+     |
+6066 |     call getenv('HOME')  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+     |     ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'getenv' intrinsic. It accepts exactly 2 arguments.
+    --> tests/errors/continue_compilation_1.f90:6067:5
+     |
+6067 |     call getenv('HOME', cc1_ge_c, cc1_ge_i)  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Unrecognized keyword argument var passed to getenv intrinsic.
+    --> tests/errors/continue_compilation_1.f90:6068:5
+     |
+6068 |     call getenv(var='HOME', value=cc1_ge_c)  ! {Error} Unrecognized keyword argument var passed to getenv intrinsic.
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `getenv` is a GNU extension
+    --> tests/errors/continue_compilation_1.f90:6073:5
+     |
+6073 |     call getenv('HOME', cc1_ge_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ use the standard Fortran intrinsic `get_environment_variable` instead
+
+semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:6073:5
+     |
+6073 |     call getenv('HOME', cc1_ge_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'tokenize' intrinsic. It accepts at least 3 and at most 4 arguments.
+    --> tests/errors/continue_compilation_1.f90:6102:5
+     |
+6102 |     call tokenize("a", ",")  ! {Error} argument count < 3
+     |     ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'tokenize' intrinsic. It accepts at least 3 and at most 4 arguments.
+    --> tests/errors/continue_compilation_1.f90:6103:5
+     |
+6103 |     call tokenize("a", ",", tok, sep, sep)  ! {Error} argument count > 4
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: unrecognized keyword argument 'foo' passed to 'tokenize' intrinsic
+    --> tests/errors/continue_compilation_1.f90:6104:5
+     |
+6104 |     call tokenize("a", ",", foo=tok)  ! {Error} unrecognized keyword
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: cannot mix 'tokens'/'separator' with 'first'/'last' arguments in call to 'tokenize'
+    --> tests/errors/continue_compilation_1.f90:6105:5
+     |
+6105 |     call tokenize("a", ",", tokens=tok, first=f)  ! {Error} mixing form 1 and form 2
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: cannot mix 'tokens'/'separator' with 'first'/'last' arguments in call to 'tokenize'
+    --> tests/errors/continue_compilation_1.f90:6106:5
+     |
+6106 |     call tokenize("a", ",", first=f, separator=sep)  ! {Error} mixing form 1 and form 2
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Missing actual argument 'tokens' in call to 'tokenize'
+    --> tests/errors/continue_compilation_1.f90:6107:5
+     |
+6107 |     call tokenize("a", ",", separator=sep)  ! {Error} missing tokens
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'tokenize' intrinsic. It accepts exactly 4 arguments.
+    --> tests/errors/continue_compilation_1.f90:6108:5
+     |
+6108 |     call tokenize("a", ",", first=f)  ! {Error} missing last
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `string` argument of `tokenize` must be of character type, got integer(4)
+    --> tests/errors/continue_compilation_1.f90:6109:19
+     |
+6109 |     call tokenize(1, ",", tok)  ! {Error} string not character
+     |                   ^ expected character
+
+semantic error: `string` argument of `tokenize` must be a scalar
+    --> tests/errors/continue_compilation_1.f90:6110:19
+     |
+6110 |     call tokenize(carr, ",", tok)  ! {Error} string not scalar
+     |                   ^^^^ expected scalar character
+
+semantic error: `set` argument of `tokenize` must be of character type, got integer(4)
+    --> tests/errors/continue_compilation_1.f90:6111:24
+     |
+6111 |     call tokenize("a", 1, tok)  ! {Error} set not character
+     |                        ^ expected character
+
+semantic error: `set` argument of `tokenize` must be a scalar
+    --> tests/errors/continue_compilation_1.f90:6112:24
+     |
+6112 |     call tokenize("a", carr, tok)  ! {Error} set not scalar
+     |                        ^^^^ expected scalar character
+
+semantic error: `tokens` argument of `tokenize` must be allocatable
+    --> tests/errors/continue_compilation_1.f90:6113:29
+     |
+6113 |     call tokenize("a", ",", non_alloc_tok)  ! {Error} tokens not allocatable
+     |                             ^^^^^^^^^^^^^ must be allocatable
+
+semantic error: `tokens` argument of `tokenize` must have deferred character length
+    --> tests/errors/continue_compilation_1.f90:6114:29
+     |
+6114 |     call tokenize("a", ",", fixed_tok)  ! {Error} tokens not deferred length
+     |                             ^^^^^^^^^ must have deferred length character(:)
+
+semantic error: `tokens` argument of `tokenize` must have rank 1, got rank 2
+    --> tests/errors/continue_compilation_1.f90:6115:29
+     |
+6115 |     call tokenize("a", ",", tok2d)  ! {Error} tokens wrong rank
+     |                             ^^^^^ expected rank 1
+
+semantic error: `tokens` argument of `tokenize` must be definable
+    --> tests/errors/continue_compilation_1.f90:6116:29
+     |
+6116 |     call tokenize("a", ",", in_tok)  ! {Error} tokens not definable
+     |                             ^^^^^^ not definable
+
+semantic error: `separator` argument of `tokenize` must have deferred character length
+    --> tests/errors/continue_compilation_1.f90:6117:34
+     |
+6117 |     call tokenize("a", ",", tok, fixed_tok)  ! {Error} separator not deferred length
+     |                                  ^^^^^^^^^ must have deferred length character(:)
+
+semantic error: `separator` argument of `tokenize` must be of character type, got integer(4)
+    --> tests/errors/continue_compilation_1.f90:6118:34
+     |
+6118 |     call tokenize("a", ",", tok, f)  ! {Error} separator not character
+     |                                  ^ expected character
+
+semantic error: `tokens` argument of `tokenize` must be of character type, got real(4)
+    --> tests/errors/continue_compilation_1.f90:6119:29
+     |
+6119 |     call tokenize("a", ",", r)  ! {Error} tokens not character
+     |                             ^ expected character
+
+semantic error: `first` argument of `tokenize` must be allocatable
+    --> tests/errors/continue_compilation_1.f90:6120:29
+     |
+6120 |     call tokenize("a", ",", non_alloc_f, l)  ! {Error} first not allocatable
+     |                             ^^^^^^^^^^^ must be allocatable
+
+semantic error: `first` argument of `tokenize` must have rank 1, got rank 2
+    --> tests/errors/continue_compilation_1.f90:6121:29
+     |
+6121 |     call tokenize("a", ",", f2d, l)  ! {Error} first wrong rank
+     |                             ^^^ expected rank 1
+
+semantic error: `first` argument of `tokenize` must be definable
+    --> tests/errors/continue_compilation_1.f90:6122:29
+     |
+6122 |     call tokenize("a", ",", in_first, l)  ! {Error} first not definable
+     |                             ^^^^^^^^ not definable
+
+semantic error: `last` argument of `tokenize` must be of integer type, got character(kind=1)
+    --> tests/errors/continue_compilation_1.f90:6123:32
+     |
+6123 |     call tokenize("a", ",", f, tok)  ! {Error} last not integer
+     |                                ^^^ expected integer
+
+semantic error: `set` argument of `tokenize` must have the same character kind as `string` (expected character(kind=1), got character(kind=4))
+    --> tests/errors/continue_compilation_1.f90:6124:24
+     |
+6124 |     call tokenize("a", set4, tok)  ! {Error} set kind mismatch
+     |                        ^^^^ character kind mismatch
+
+semantic error: `tokens` argument of `tokenize` must have the same character kind as `string` (expected character(kind=1), got character(kind=4))
+    --> tests/errors/continue_compilation_1.f90:6125:29
+     |
+6125 |     call tokenize("a", ",", tok4)  ! {Error} tokens kind mismatch
+     |                             ^^^^ character kind mismatch
+
+semantic error: Call to impure procedure 'cc1_tok_impure_str' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:6145:23
+     |
+6145 |         call tokenize(cc1_tok_impure_str(), ",", tok)  ! {Error} Call to impure procedure 'cc1_tok_impure_str' is not allowed inside a PURE procedure
+     |                       ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Call to impure procedure 'cc1_tok_impure_set' is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:6150:30
+     |
+6150 |         call tokenize("a,b", cc1_tok_impure_set(), first, last)  ! {Error} Call to impure procedure 'cc1_tok_impure_set' is not allowed inside a PURE procedure
+     |                              ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: the 'c_ptr_1' argument of 'c_associated' must be a scalar of type(c_ptr) or type(c_funptr), found real(4)
+    --> tests/errors/continue_compilation_1.f90:6162:27
+     |
+6162 |     print *, c_associated(cc1_ca_x)  ! {Error} the 'c_ptr_1' argument of 'c_associated' must be a scalar of type(c_ptr) or type(c_funptr), found real(4)
+     |                           ^^^^^^^^ 
+
+semantic error: the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found type(c_funptr)
+    --> tests/errors/continue_compilation_1.f90:6163:37
+     |
+6163 |     print *, c_associated(cc1_ca_p, cc1_ca_f)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found type(c_funptr)
+     |                                     ^^^^^^^^ 
+
+semantic error: the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found real(4)
+    --> tests/errors/continue_compilation_1.f90:6164:37
+     |
+6164 |     print *, c_associated(cc1_ca_p, cc1_ca_x)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found real(4)
+     |                                     ^^^^^^^^ 
+
+semantic error: NULL() is not permitted as the C_PTR_2= argument to 'c_associated'
+    --> tests/errors/continue_compilation_1.f90:6165:14
+     |
+6165 |     print *, c_associated(cc1_ca_p, null())  ! {Error} NULL() is not permitted as the C_PTR_2= argument to 'c_associated'
+     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: no specific procedure of the generic 'ieee_logb' matches the arguments
+    --> tests/errors/continue_compilation_1.f90:6299:14
+     |
+6299 |     print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
+     |              ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `change team` construct
+    --> tests/errors/continue_compilation_1.f90:6309:9
+     |
+6309 |         return  ! {Error} `return` statement is not allowed in a `change team` construct
      |         ^^^^^^ 
 
 semantic error: `exit` from a construct outside of a `change team` construct is not allowed
-    --> tests/errors/continue_compilation_1.f90:5896:13
+    --> tests/errors/continue_compilation_1.f90:6313:13
      |
-5896 |             exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+6313 |             exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
      |             ^^^^^^^^^^^^^^^^^ 
 
 semantic error: `cycle` of a loop outside of a `change team` construct is not allowed
-    --> tests/errors/continue_compilation_1.f90:5901:13
+    --> tests/errors/continue_compilation_1.f90:6318:13
      |
-5901 |             cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
+6318 |             cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
      |             ^^^^^ 
 
 semantic error: branch to label 10 outside of a `change team` construct is not allowed
-    --> tests/errors/continue_compilation_1.f90:5905:9
+    --> tests/errors/continue_compilation_1.f90:6322:9
      |
-5905 |         go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
+6322 |         go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
      |         ^^^^^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
@@ -7070,14 +7616,14 @@ semantic error: branch to label 30 enters a BLOCK construct from outside it
      | ...~~~~~~~~~~~~~~~~~ label 30 is inside this BLOCK construct
 
 semantic error: branch to label 30 enters a CHANGE TEAM construct from outside it
-    --> tests/errors/continue_compilation_1.f90:5908:5
+    --> tests/errors/continue_compilation_1.f90:6325:5
      |
-5908 |     go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
+6325 |     go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
      |     ^^^^^^^^ 
      |
-5909 |        change team (t)
+6326 |        change team (t)
      |        ~~~~~~~~~~~~~~~...
 ...
      |
-5911 |        end team
+6328 |        end team
      | ...~~~~~~~~~~~~ label 30 is inside this CHANGE TEAM construct

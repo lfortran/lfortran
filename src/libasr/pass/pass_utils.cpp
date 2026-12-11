@@ -882,7 +882,7 @@ namespace LCompilers {
                 (curr_idx == (int) do_loop_variables.size() - 2 &&
                     dim == (int) do_loop_variables.size())) {
                 return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(mask, curr_idx + 1), b.GetUBound(mask, curr_idx + 1), {
-                    b.Assignment(c, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))))),
+                    b.Assignment(c, b.i_t(0, ASRUtils::expr_type(c))),
                     inner_most_do_loop,
                     b.Assignment(b.ArrayItem_01(res, {res_idx}), c)
                 });
@@ -1087,6 +1087,31 @@ namespace LCompilers {
             return ASRUtils::STMT(ASR::make_DebugCheckArrayBounds_t(al, loc,
                 target, components.p, components.size(), checks.p, checks.size(),
                 move_allocation, false));
+        }
+
+        ASR::expr_t* get_polymorphic_array_mold(Allocator &al, ASR::expr_t* value) {
+            if (!ASRUtils::is_class_type(ASRUtils::extract_type(
+                    ASRUtils::expr_type(value)))) {
+                return nullptr;
+            }
+            ASR::expr_t* mold = ASRUtils::get_past_array_physical_cast(value);
+            if (ASR::is_a<ASR::ArraySection_t>(*mold)) {
+                mold = ASRUtils::get_past_array_physical_cast(
+                    ASR::down_cast<ASR::ArraySection_t>(mold)->m_v);
+            } else if (ASR::is_a<ASR::ArrayItem_t>(*mold)) {
+                mold = ASRUtils::get_past_array_physical_cast(
+                    ASR::down_cast<ASR::ArrayItem_t>(mold)->m_v);
+            }
+            ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
+            if (!(ASR::is_a<ASR::Var_t>(*mold) ||
+                    ASR::is_a<ASR::StructInstanceMember_t>(*mold)) ||
+                    !ASRUtils::is_array(mold_type) ||
+                    ASRUtils::extract_physical_type(mold_type) !=
+                        ASR::array_physical_typeType::DescriptorArray) {
+                return nullptr;
+            }
+            ASRUtils::ExprStmtDuplicator d(al);
+            return d.duplicate_expr(mold);
         }
 
         ASR::expr_t* make_shape_differs(Allocator &al, const Location &loc,
@@ -1996,8 +2021,8 @@ namespace LCompilers {
                             }, current_scope, result_vec);
                         } else {
                         ASRUtils::ExprStmtDuplicator expr_duplicator(al);
-                        ASR::expr_t* int32_one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                            al, loc, 1, ASRUtils::expr_type(idx_var)));
+                        ASR::expr_t* int32_one = ASRUtils::make_IntegerConstant_util(
+                            al, loc, 1, ASRUtils::expr_type(idx_var));
                         ASR::expr_t* step = int32_one;
                         ASR::expr_t* start = idx_var;
                         ASR::expr_t* curr_init_array_size = ASRUtils::get_size(

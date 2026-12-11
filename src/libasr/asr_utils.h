@@ -30,6 +30,7 @@
 #include <libasr/asr_walk_visitor.h>
 #include <libasr/runtime/lfortran_float128_quadmath.h>
 #include <libasr/runtime/lfortran_complex128.h>
+#include <libasr/runtime/lfortran_int128.h>
 
 #include <cmath>
 #include <complex>
@@ -172,10 +173,10 @@ void set_null_context_from_variable(Allocator& al, const Location& loc,
 ASR::symbol_t* resolve_struct_assign_symbol(ASR::Struct_t* s);
 ASR::symbol_t* resolve_struct_assign_symbol(ASR::expr_t* expression);
 
-// The procedure that an assignment of `s` to `s` is defined by, or nullptr
-// when there is none. `resolve_struct_assign_symbol` alone is not enough: it
-// answers with any `~assign` visible from the type, whose procedures may all
-// take other types, so the procedures are matched against `s` here.
+// The type-bound procedure that an assignment of `s` to `s` is defined by, or
+// nullptr when there is none. `resolve_struct_assign_symbol` alone is not
+// enough: the type's `~assign` procedures may all take other types, so the
+// procedures are matched against `s` here.
 ASR::symbol_t* resolve_struct_defined_assignment_proc(ASR::Struct_t* s);
 
 // An intrinsic assignment whose variable is of derived type does more than
@@ -345,6 +346,47 @@ static inline ASR::expr_t* make_RealConstant_r10(Allocator& al,
     std::memcpy(bytes, &v, sizeof(long double));
     return ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(
         al, loc, real_constant_pack_r10(bytes), type));
+}
+
+// --- integer(16) value access -----------------------------------------------
+// IntegerConstant_t.m_n is a 64-bit integer field whose interpretation depends
+// on the constant's kind:
+//   kind=1,2,4,8: m_n holds the signed integer value directly.
+//   kind=16:      m_n packs a pointer to 16 arena-allocated bytes storing the
+//                 little-endian two's-complement 128-bit integer (`lf_int128`).
+//                 Reading m_n directly as an integer for kind=16 is invalid.
+
+static inline const uint8_t* int128_constant_unpack(int64_t m_n) {
+    uint64_t bits = 0;
+    std::memcpy(&bits, &m_n, sizeof(bits));
+    return reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(bits));
+}
+
+static inline int64_t int128_constant_pack(const uint8_t* bytes) {
+    uint64_t bits = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(bytes));
+    int64_t m_n = 0;
+    std::memcpy(&m_n, &bits, sizeof(m_n));
+    return m_n;
+}
+
+static inline const uint8_t* int128_constant_get_bytes(
+        const ASR::IntegerConstant_t* c) {
+    return int128_constant_unpack(c->m_n);
+}
+
+static inline lf_int128 int128_constant_get(const ASR::IntegerConstant_t* c) {
+    lf_int128 v;
+    std::memcpy(v.bytes, int128_constant_get_bytes(c), 16);
+    return v;
+}
+
+static inline ASR::expr_t* make_IntegerConstant_i16(Allocator& al,
+        const Location& loc, lf_int128 v, ASR::ttype_t* type,
+        ASR::integerbozType boz = ASR::integerbozType::Decimal) {
+    uint8_t* bytes = static_cast<uint8_t*>(al.alloc(16));
+    std::memcpy(bytes, v.bytes, 16);
+    return ASR::down_cast<ASR::expr_t>(ASR::make_IntegerConstant_t(
+        al, loc, int128_constant_pack(bytes), type, boz));
 }
 
 // ----------------------------------------------------------------------------
@@ -632,6 +674,33 @@ static inline ASR::ttype_t* type_get_past_allocatable_pointer(ASR::ttype_t* f) {
 
 int extract_kind_from_ttype_t(const ASR::ttype_t* type);
 
+// The target-independent kind type parameter values that this implementation
+// supports for an intrinsic numeric or logical type, in increasing order:
+// integer 1, 2, 4, 8 and 16; logical 1, 2, 4 and 8; real and complex 4, 8 and 16.
+// Kind 10 (C_LONG_DOUBLE / x87 extended precision) is target-dependent and
+// handled separately via get_supported_real_kinds(). Other types have none.
+static inline const std::vector<int64_t> &supported_kinds(ASR::ttypeType type) {
+    static const std::vector<int64_t> integer_kinds = {1, 2, 4, 8, 16};
+    static const std::vector<int64_t> logical_kinds = {1, 2, 4, 8};
+    static const std::vector<int64_t> real_kinds = {4, 8, 16};
+    static const std::vector<int64_t> complex_kinds = {4, 8, 16};
+    static const std::vector<int64_t> none;
+    switch (type) {
+        case ASR::ttypeType::Integer: return integer_kinds;
+        case ASR::ttypeType::Logical: return logical_kinds;
+        case ASR::ttypeType::Real: return real_kinds;
+        case ASR::ttypeType::Complex: return complex_kinds;
+        default: return none;
+    }
+}
+
+static inline bool is_supported_kind(ASR::ttypeType type, int64_t kind) {
+    for (int64_t supported : supported_kinds(type)) {
+        if (supported == kind) return true;
+    }
+    return false;
+}
+
 // Kind-aware RealConstant constructor from a `double`. For kind 4/8 the value
 // is stored directly; for kind=16 the double is widened to binary128 and the
 // pointer-encoded payload is produced via make_RealConstant_r16. This is the
@@ -641,11 +710,50 @@ static inline ASR::expr_t* make_RealConstant_util(Allocator& al,
         const Location& loc, double value, ASR::ttype_t* type) {
     int k = extract_kind_from_ttype_t(type);
     if (k == 16) {
-        return make_RealConstant_r16(al, loc, lf_f128_from_double(value), type);
+        return make_RealConstant_r16(al, loc, _lfortran_f128_from_double(value), type);
     } else if (k == 10) {
         return make_RealConstant_r10(al, loc, (long double)value, type);
     }
     return ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(al, loc, value, type));
+}
+
+static inline ASR::expr_t* make_IntegerConstant_util(Allocator& al,
+        const Location& loc, int64_t v, ASR::ttype_t* type,
+        ASR::integerbozType boz = ASR::integerbozType::Decimal) {
+    if (extract_kind_from_ttype_t(type) == 16) {
+        return make_IntegerConstant_i16(al, loc, lf_i128_from_i64(v), type, boz);
+    }
+    return ASR::down_cast<ASR::expr_t>(ASR::make_IntegerConstant_t(
+        al, loc, v, type, boz));
+}
+
+static inline lf_int128 extract_int128_value(const ASR::expr_t* e) {
+    const ASR::IntegerConstant_t* c = ASR::down_cast<ASR::IntegerConstant_t>(e);
+    if (extract_kind_from_ttype_t(c->m_type) == 16) {
+        return int128_constant_get(c);
+    }
+    if (c->m_intboz_type != ASR::integerbozType::Decimal) {
+        return lf_i128_from_u64(static_cast<uint64_t>(c->m_n));
+    }
+    return lf_i128_from_i64(c->m_n);
+}
+
+static inline bool extract_int64_from_constant(const ASR::expr_t* e, int64_t& out) {
+    if (!e || !ASR::is_a<ASR::IntegerConstant_t>(*e)) {
+        return false;
+    }
+    const ASR::IntegerConstant_t* c = ASR::down_cast<ASR::IntegerConstant_t>(e);
+    if (extract_kind_from_ttype_t(c->m_type) == 16) {
+        lf_int128 v = int128_constant_get(c);
+        int64_t lo = lf_i128_to_i64(v);
+        if (!lf_i128_eq(v, lf_i128_from_i64(lo))) {
+            return false;
+        }
+        out = lo;
+        return true;
+    }
+    out = c->m_n;
+    return true;
 }
 
 // Value of a RealConstant as a host double, whatever its kind. Lossy for
@@ -654,7 +762,7 @@ static inline ASR::expr_t* make_RealConstant_util(Allocator& al,
 static inline double real_constant_get_double(const ASR::RealConstant_t* c) {
     int k = extract_kind_from_ttype_t(c->m_type);
     if (k == 16) {
-        return lf_f128_to_double(real_constant_get_r16(c));
+        return _lfortran_f128_to_double(real_constant_get_r16(c));
     } else if (k == 10) {
         return static_cast<double>(real_constant_get_r10(c));
     }
@@ -703,7 +811,7 @@ static inline ASR::expr_t* make_RealConstant_from_r10(Allocator& al,
     if (kind == 10) {
         return make_RealConstant_r10(al, loc, v, type);
     } else if (kind == 16) {
-        return make_RealConstant_r16(al, loc, lf_f128_from_long_double(v), type);
+        return make_RealConstant_r16(al, loc, _lfortran_f128_from_long_double(v), type);
     }
     return make_RealConstant_util(al, loc, real10_to_kind_double(v, kind), type);
 }
@@ -717,9 +825,9 @@ static inline ASR::expr_t* make_RealConstant_from_r16(Allocator& al,
     if (kind == 16) {
         return make_RealConstant_r16(al, loc, v, type);
     } else if (kind == 10) {
-        return make_RealConstant_r10(al, loc, lf_f128_to_long_double(v), type);
+        return make_RealConstant_r10(al, loc, _lfortran_f128_to_long_double(v), type);
     }
-    return make_RealConstant_util(al, loc, lf_f128_to_double(v), type);
+    return make_RealConstant_util(al, loc, _lfortran_f128_to_double(v), type);
 }
 
 // 2**n as a binary128 value for n in [-16494, 16383] (down to the smallest
@@ -744,12 +852,12 @@ static inline void real16_frexp(lf_float128 v, lf_float128& f, int& e) {
     int biased = real16_biased_exponent(v);
     int extra = 0;
     if (biased == 0) {
-        v = lf_f128_mul(v, real16_pow2(112));
+        v = _lfortran_f128_mul(v, real16_pow2(112));
         biased = real16_biased_exponent(v);
         extra = 112;
     }
     e = biased - 16382 - extra;
-    f = lf_f128_mul(v, real16_pow2(-(e + extra)));
+    f = _lfortran_f128_mul(v, real16_pow2(-(e + extra)));
 }
 
 // The adjacent representable binary128 value of a finite `v` in the direction
@@ -781,12 +889,12 @@ static inline lf_float128 real16_round_half_away(lf_float128 v) {
     if (!real16_is_finite(v)) {
         return v;
     }
-    lf_float128 a = lf_f128_abs(v);
-    lf_float128 f = lf_f128_floor(a);
-    if (lf_f128_cmp(lf_f128_sub(a, f), lf_f128_from_double(0.5)) >= 0) {
-        f = lf_f128_add(f, lf_f128_from_int64(1));
+    lf_float128 a = _lfortran_f128_abs(v);
+    lf_float128 f = _lfortran_f128_floor(a);
+    if (_lfortran_f128_cmp(_lfortran_f128_sub(a, f), _lfortran_f128_from_double(0.5)) >= 0) {
+        f = _lfortran_f128_add(f, _lfortran_f128_from_int64(1));
     }
-    return lf_f128_signbit(v) ? lf_f128_neg(f) : f;
+    return _lfortran_f128_signbit(v) ? _lfortran_f128_neg(f) : f;
 }
 
 // Exact conversion of an integral real(10) value (host long double) to
@@ -814,20 +922,20 @@ static inline bool real16_integral_to_int64(lf_float128 v, int64_t& out) {
     if (!real16_is_finite(v)) {
         return false;
     }
-    lf_float128 a = lf_f128_abs(v);
-    if (lf_f128_cmp(a, real16_pow2(63)) >= 0) {
-        if (lf_f128_cmp(v, lf_f128_neg(real16_pow2(63))) == 0) {
+    lf_float128 a = _lfortran_f128_abs(v);
+    if (_lfortran_f128_cmp(a, real16_pow2(63)) >= 0) {
+        if (_lfortran_f128_cmp(v, _lfortran_f128_neg(real16_pow2(63))) == 0) {
             out = std::numeric_limits<int64_t>::min();
             return true;
         }
         return false;
     }
     lf_float128 two32 = real16_pow2(32);
-    lf_float128 hi = lf_f128_floor(lf_f128_div(a, two32));
-    lf_float128 lo = lf_f128_sub(a, lf_f128_mul(hi, two32));
-    uint64_t magnitude = (static_cast<uint64_t>(lf_f128_to_double(hi)) << 32)
-        | static_cast<uint64_t>(lf_f128_to_double(lo));
-    out = lf_f128_signbit(v) ? -static_cast<int64_t>(magnitude)
+    lf_float128 hi = _lfortran_f128_floor(_lfortran_f128_div(a, two32));
+    lf_float128 lo = _lfortran_f128_sub(a, _lfortran_f128_mul(hi, two32));
+    uint64_t magnitude = (static_cast<uint64_t>(_lfortran_f128_to_double(hi)) << 32)
+        | static_cast<uint64_t>(_lfortran_f128_to_double(lo));
+    out = _lfortran_f128_signbit(v) ? -static_cast<int64_t>(magnitude)
                              : static_cast<int64_t>(magnitude);
     return true;
 }
@@ -919,8 +1027,8 @@ static inline lf_float128 real16_fmod(const lf_float128& a, const lf_float128& b
         result.bytes[14] = static_cast<uint8_t>(biased & 0xff);
         result.bytes[15] = static_cast<uint8_t>(biased >> 8);
     }
-    if (lf_f128_signbit(a)) {
-        result = lf_f128_neg(result);
+    if (_lfortran_f128_signbit(a)) {
+        result = _lfortran_f128_neg(result);
     }
     return result;
 }
@@ -948,14 +1056,14 @@ static inline lf_float128 complex_constant_part_r16(double part) {
 // kind=16.
 static inline double complex_constant_re(const ASR::ComplexConstant_t* c) {
     return complex_constant_is_r16(c) ?
-        lf_f128_to_double(complex_constant_part_r16(c->m_re)) : c->m_re;
+        _lfortran_f128_to_double(complex_constant_part_r16(c->m_re)) : c->m_re;
 }
 
 // The imaginary part of a ComplexConstant of any kind, rounded to a double for
 // kind=16.
 static inline double complex_constant_im(const ASR::ComplexConstant_t* c) {
     return complex_constant_is_r16(c) ?
-        lf_f128_to_double(complex_constant_part_r16(c->m_im)) : c->m_im;
+        _lfortran_f128_to_double(complex_constant_part_r16(c->m_im)) : c->m_im;
 }
 
 // The binary128 real part of a kind=16 ComplexConstant.
@@ -1063,14 +1171,14 @@ template <> struct ExtendedReal<lf_float128> {
             lf_float128 re, lf_float128 im, ASR::ttype_t* type) {
         return make_ComplexConstant_r16(al, loc, re, im, type);
     }
-    static lf_float128 from_double(double d) { return lf_f128_from_double(d); }
-    static lf_float128 add(lf_float128 a, lf_float128 b) { return lf_f128_add(a, b); }
-    static lf_float128 sub(lf_float128 a, lf_float128 b) { return lf_f128_sub(a, b); }
-    static lf_float128 mul(lf_float128 a, lf_float128 b) { return lf_f128_mul(a, b); }
-    static lf_float128 neg(lf_float128 a) { return lf_f128_neg(a); }
-    static bool isnan(lf_float128 a) { return lf_f128_isnan(a); }
-    static bool eq(lf_float128 a, lf_float128 b) { return lf_f128_eq(a, b); }
-    static int cmp(lf_float128 a, lf_float128 b) { return lf_f128_cmp(a, b); }
+    static lf_float128 from_double(double d) { return _lfortran_f128_from_double(d); }
+    static lf_float128 add(lf_float128 a, lf_float128 b) { return _lfortran_f128_add(a, b); }
+    static lf_float128 sub(lf_float128 a, lf_float128 b) { return _lfortran_f128_sub(a, b); }
+    static lf_float128 mul(lf_float128 a, lf_float128 b) { return _lfortran_f128_mul(a, b); }
+    static lf_float128 neg(lf_float128 a) { return _lfortran_f128_neg(a); }
+    static bool isnan(lf_float128 a) { return _lfortran_f128_isnan(a); }
+    static bool eq(lf_float128 a, lf_float128 b) { return _lfortran_f128_eq(a, b); }
+    static int cmp(lf_float128 a, lf_float128 b) { return _lfortran_f128_cmp(a, b); }
 };
 
 // Whether `value` is a kind=16 ComplexConstant; if so, `c` is set to its
@@ -1137,8 +1245,8 @@ static inline ASR::expr_t* make_ComplexConstant_r10(Allocator& al,
 static inline ASR::asr_t* make_ComplexConstant_util(Allocator& al,
         const Location& loc, double re, double im, ASR::ttype_t* type) {
     if (extract_kind_from_ttype_t(type) == 16) {
-        return &make_ComplexConstant_r16(al, loc, lf_f128_from_double(re),
-            lf_f128_from_double(im), type)->base;
+        return &make_ComplexConstant_r16(al, loc, _lfortran_f128_from_double(re),
+            _lfortran_f128_from_double(im), type)->base;
     }
     return ASR::make_ComplexConstant_t(al, loc, re, im, type);
 }
@@ -1696,12 +1804,10 @@ static inline bool is_value_constant(ASR::expr_t *a_value, int64_t& const_value)
         return false;
     }
     if (ASR::is_a<ASR::IntegerConstant_t>(*a_value)) {
-        ASR::IntegerConstant_t* const_int = ASR::down_cast<ASR::IntegerConstant_t>(a_value);
-        const_value = const_int->m_n;
+        return extract_int64_from_constant(a_value, const_value);
     } else {
         return false;
     }
-    return true;
 }
 
 static inline bool is_value_constant(ASR::expr_t *a_value, bool& const_value) {
@@ -1844,6 +1950,27 @@ static inline bool extract_value(ASR::expr_t* value_expr, T& value) { // Returns
     switch( value_expr->type ) {
         case ASR::exprType::IntegerConstant: {
             ASR::IntegerConstant_t* const_int = ASR::down_cast<ASR::IntegerConstant_t>(value_expr);
+            if (ASRUtils::extract_kind_from_ttype_t(const_int->m_type) == 16) {
+                if constexpr (std::is_integral<T>::value && !std::is_same<T, bool>::value) {
+                    int64_t val = 0;
+                    if (!extract_int64_from_constant(value_expr, val)) {
+                        return false;
+                    }
+                    if constexpr (sizeof(T) < sizeof(int64_t)) {
+                        if (val < static_cast<int64_t>(std::numeric_limits<T>::min()) ||
+                            val > static_cast<int64_t>(std::numeric_limits<T>::max())) {
+                            return false;
+                        }
+                    } else if constexpr (std::is_unsigned<T>::value) {
+                        if (val < 0) {
+                            return false;
+                        }
+                    }
+                    value = static_cast<T>(val);
+                    break;
+                }
+                return false;
+            }
             value = (T) const_int->m_n;
             break;
         }
@@ -2303,6 +2430,9 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
                                const std::function<void (const std::string &, const Location &)> err,
                                LCompilers::LocationManager &lm);
 
+std::vector<std::filesystem::path> get_mod_files_dirs(
+    const LCompilers::PassOptions &pass_options);
+
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
@@ -2372,19 +2502,35 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
                             ASR::asr_t* v_var, ASR::symbol_t *v,
                             ASR::symbol_t* member, SymbolTable* current_scope);
 
+// F2023 15.5.5.2p4: a reference to a generic identifier that matches none of
+// the specifics of `generic`, the entity `name` of the scoping unit that
+// declares it, is resolved with the generic `name` of the host of that
+// scoping unit, if the host's generic is of the same kind (a generic
+// procedure or an operator) and agrees with the reference on being a
+// function (`is_function`) or a subroutine. Returns that generic of the
+// host, or nullptr. A generic bound to a type has no host.
+ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
+    bool is_function);
+
+// The intrinsic operator `intrinsic_op_name` is looked up in `curr_scope`,
+// or is `generic` if given.
 bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     ASR::binopType op, std::string& intrinsic_op_name,
                     SymbolTable* curr_scope, ASR::asr_t*& asr,
                     Allocator &al, const Location& loc,
                     SetChar& current_function_dependencies,
                     SetChar& current_module_dependencies,
-                    const std::function<void (const std::string &, const Location &)> err);
+                    const std::function<void (const std::string &, const Location &)> err,
+                    ASR::symbol_t* generic=nullptr);
 
+// The operator `op_name` is looked up in `curr_scope` (or the type of
+// `operand`), or is `generic` if given.
 bool use_overloaded_unary_op(ASR::expr_t* operand, const std::string& op_name,
     SymbolTable* curr_scope, ASR::asr_t*& asr, Allocator &al,
     const Location& loc, SetChar& current_function_dependencies,
     SetChar& current_module_dependencies,
-    const std::function<void (const std::string &, const Location &)> err);
+    const std::function<void (const std::string &, const Location &)> err,
+    ASR::symbol_t* generic=nullptr);
 
 bool is_op_overloaded(ASR::binopType op, std::string& intrinsic_op_name,
                       SymbolTable* curr_scope, ASR::Struct_t* left_struct=nullptr);
@@ -2395,7 +2541,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     Allocator &al, const Location& loc,
                     SetChar& current_function_dependencies,
                     SetChar& current_module_dependencies,
-                    const std::function<void (const std::string &, const Location &)> err);
+                    const std::function<void (const std::string &, const Location &)> err,
+                    ASR::symbol_t* generic=nullptr);
 
 bool is_op_overloaded(ASR::cmpopType op, std::string& intrinsic_op_name,
                       SymbolTable* curr_scope, ASR::Struct_t *left_struct);
@@ -2406,17 +2553,21 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     Allocator &al, const Location& loc,
                     SetChar& current_function_dependencies,
                     SetChar& current_module_dependencies,
-                    const std::function<void (const std::string &, const Location &)> err);
+                    const std::function<void (const std::string &, const Location &)> err,
+                    ASR::symbol_t* generic=nullptr);
 
 bool is_op_overloaded(ASR::logicalbinopType op, std::string& intrinsic_op_name,
                       SymbolTable* curr_scope, ASR::Struct_t* left_struct=nullptr);
 
+// The defined assignment is looked up in `curr_scope`, or is `generic` if
+// given.
 bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                                SymbolTable* curr_scope, ASR::asr_t*& asr,
                                Allocator &al, const Location& loc,
                                SetChar& current_function_dependencies,
                                SetChar& /*current_module_dependencies*/,
-                               const std::function<void (const std::string &, const Location &)> err);
+                               const std::function<void (const std::string &, const Location &)> err,
+                               ASR::symbol_t* generic=nullptr);
 
 bool use_overloaded_file_read_write(std::string &read_write, Vec<ASR::expr_t*> args,
                                SymbolTable* curr_scope, ASR::asr_t*& asr,
@@ -2971,8 +3122,8 @@ class ReplaceFunctionParamWithArg: public ASR::BaseExprReplacer<ReplaceFunctionP
         ASR::BaseExprReplacer<ReplaceFunctionParamWithArg>::replace_ArraySize(x);
         if (current_expr && !ASRUtils::is_array(ASRUtils::expr_type(x->m_v))) {
             replacements.push_back({current_expr, *current_expr});
-            *current_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, x->base.base.loc, 1, x->m_type));
+            *current_expr = ASRUtils::make_IntegerConstant_util(
+                al, x->base.base.loc, 1, x->m_type);
         }
     }
 
@@ -2982,6 +3133,11 @@ class ReplaceFunctionParamWithArg: public ASR::BaseExprReplacer<ReplaceFunctionP
     // replaced by the corresponding argument.
     ASR::ttype_t* replace_type(ASR::ttype_t* t);
 };
+
+// Returns true if `expr` contains an ArrayItem indexing a PointerArray or
+// UnboundedPointerArray whose type lacks the dimensions needed to compute the
+// element address in the caller.
+bool has_unbounded_pointer_array_item(ASR::expr_t* expr);
 
 bool is_dimension_dependent_only_on_arguments(ASR::dimension_t* m_dims, size_t n_dims, bool only_intent_in_args=false,
     bool allow_deferred_shape_members=false);
@@ -3128,6 +3284,10 @@ ASR::symbol_t* import_symbol(Allocator &al, ASR::symbol_t* sym,
         SymbolTable* scope, ASR::accessType access=ASR::accessType::Private,
         const std::string &name_prefix="", const std::string &name_suffix="");
 
+ASR::symbol_t* import_struct_instance_member(Allocator& al,
+                                                           ASR::symbol_t* struct_member,
+                                                           SymbolTable* scope);
+
 // The argument and result types of a procedure type can reference module
 // symbols named only where its interface is declared, for example the getter
 // of a use-associated explicit-shape bound. Imports them into `scope` (with
@@ -3143,8 +3303,15 @@ class ProcedureTypeImporter: public ASR::BaseExprReplacer<ProcedureTypeImporter>
     ASR::symbol_t* named(ASR::symbol_t* sym) {
         if (is_named_from(sym, scope)) return sym;
         needed = true;
-        return do_import ? import_symbol(al, sym, scope,
-            ASR::accessType::Private, "1_") : sym;
+        if (!do_import) return sym;
+        ASR::symbol_t* def = symbol_get_past_external(sym);
+        ASR::symbol_t* owner = def ? get_asr_owner(def) : nullptr;
+        if (owner && ASR::is_a<ASR::Struct_t>(*owner)) {
+            if (ASR::symbol_t* imported = import_struct_instance_member(al, sym, scope)) {
+                return imported;
+            }
+        }
+        return import_symbol(al, sym, scope, ASR::accessType::Private, "1_");
     }
 
 public:
@@ -3598,9 +3765,16 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
                         report_valueless_kind_parameter<SemanticAbort>(
                             kind_variable, loc, diag);
                     }
+                    int64_t kv = 0;
+                    if (!extract_int64_from_constant(kind_variable->m_value, kv)) {
+                        diag.add(diag::Diagnostic(
+                            "kind value is out of range for an integer kind parameter",
+                            diag::Level::Error, diag::Stage::Semantic, {
+                                diag::Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
                     return constant_value_to_int<SemanticAbort>(
-                        ASR::down_cast<ASR::IntegerConstant_t>(kind_variable->m_value)->m_n,
-                        "kind value", loc, diag);
+                        kv, "kind value", loc, diag);
                 } else {
                     diag.add(diag::Diagnostic(
                         "Integer variable required. " + std::string(kind_variable->m_name) +
@@ -3623,9 +3797,16 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
                 ASR::down_cast<ASR::IntrinsicElementalFunction_t>(kind_expr);
             if ( kind_isf->m_value &&
                     ASR::is_a<ASR::IntegerConstant_t>(*kind_isf->m_value) ) {
+                int64_t kv = 0;
+                if (!extract_int64_from_constant(kind_isf->m_value, kv)) {
+                    diag.add(diag::Diagnostic(
+                        "kind value is out of range for an integer kind parameter",
+                        diag::Level::Error, diag::Stage::Semantic, {
+                            diag::Label("", {loc})}));
+                    throw SemanticAbort();
+                }
                 return constant_value_to_int<SemanticAbort>(
-                    ASR::down_cast<ASR::IntegerConstant_t>(kind_isf->m_value)->m_n,
-                    "kind value", loc, diag);
+                    kv, "kind value", loc, diag);
             } else {
                 diag.add(diag::Diagnostic(
                     "Only Integer literals or expressions which "
@@ -3640,9 +3821,16 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
             ASR::TypeInquiry_t* kind_ti =
                 ASR::down_cast<ASR::TypeInquiry_t>(kind_expr);
             if (kind_ti->m_value) {
+                int64_t kv = 0;
+                if (!extract_int64_from_constant(kind_ti->m_value, kv)) {
+                    diag.add(diag::Diagnostic(
+                        "kind value is out of range for an integer kind parameter",
+                        diag::Level::Error, diag::Stage::Semantic, {
+                            diag::Label("", {loc})}));
+                    throw SemanticAbort();
+                }
                 return constant_value_to_int<SemanticAbort>(
-                    ASR::down_cast<ASR::IntegerConstant_t>(kind_ti->m_value)->m_n,
-                    "kind value", loc, diag);
+                    kv, "kind value", loc, diag);
             } else {
                 diag.add(diag::Diagnostic(
                     "Only Integer literals or expressions which "
@@ -3674,9 +3862,16 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
         case ASR::exprType::BitCast: {
             ASR::BitCast_t* kind_bc = ASR::down_cast<ASR::BitCast_t>(kind_expr);
             if (kind_bc->m_value) {
+                int64_t kv = 0;
+                if (!extract_int64_from_constant(kind_bc->m_value, kv)) {
+                    diag.add(diag::Diagnostic(
+                        "kind value is out of range for an integer kind parameter",
+                        diag::Level::Error, diag::Stage::Semantic, {
+                            diag::Label("", {loc})}));
+                    throw SemanticAbort();
+                }
                 return constant_value_to_int<SemanticAbort>(
-                    ASR::down_cast<ASR::IntegerConstant_t>(kind_bc->m_value)->m_n,
-                    "kind value", loc, diag);
+                    kv, "kind value", loc, diag);
             } else {
                 diag.add(diag::Diagnostic(
                     "Only Integer literals or expressions which "
@@ -3691,6 +3886,12 @@ inline int extract_kind(ASR::expr_t* kind_expr, const Location& loc, diag::Diagn
         case ASR::exprType::IntegerBinOp:
         // allow integer kinds (e.g. 4, 8 etc.)
         case ASR::exprType::IntegerConstant: {
+            int64_t kv = -1;
+            ASR::expr_t* eval_expr = ASRUtils::expr_value(kind_expr);
+            if (eval_expr && extract_int64_from_constant(eval_expr, kv)) {
+                return constant_value_to_int<SemanticAbort>(
+                    kv, "kind value", loc, diag);
+            }
             int a_kind = -1;
             if (!ASRUtils::extract_value(kind_expr, a_kind)) {
                 // we still need to ensure that values are constant
@@ -3725,9 +3926,16 @@ inline int extract_len(ASR::expr_t* len_expr, const Location& loc, diag::Diagnos
     int a_len = -1;
     switch( len_expr->type ) {
         case ASR::exprType::IntegerConstant: {
+            int64_t lv = 0;
+            if (!extract_int64_from_constant(len_expr, lv)) {
+                diag.add(diag::Diagnostic(
+                    "character length is out of range",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
             a_len = constant_value_to_int<SemanticAbort>(
-                ASR::down_cast<ASR::IntegerConstant_t>(len_expr)->m_n,
-                "character length", loc, diag);
+                lv, "character length", loc, diag);
             break;
         }
         case ASR::exprType::Var: {
@@ -3739,9 +3947,16 @@ inline int extract_len(ASR::expr_t* len_expr, const Location& loc, diag::Diagnos
             if( len_variable->m_storage == ASR::storage_typeType::Parameter ) {
                 if( len_variable->m_type->type == ASR::ttypeType::Integer ) {
                     LCOMPILERS_ASSERT( len_variable->m_value != nullptr );
+                    int64_t lv = 0;
+                    if (!extract_int64_from_constant(len_variable->m_value, lv)) {
+                        diag.add(diag::Diagnostic(
+                            "character length is out of range",
+                            diag::Level::Error, diag::Stage::Semantic, {
+                                diag::Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
                     a_len = constant_value_to_int<SemanticAbort>(
-                        ASR::down_cast<ASR::IntegerConstant_t>(len_variable->m_value)->m_n,
-                        "character length", loc, diag);
+                        lv, "character length", loc, diag);
                 } else {
                     diag.add(diag::Diagnostic(
                         "Integer variable required. " + std::string(len_variable->m_name) +
@@ -4119,8 +4334,8 @@ class ReplaceArgVisitor: public ASR::BaseExprReplacer<ReplaceArgVisitor> {
         if( !ASRUtils::is_array(ASRUtils::expr_type(x->m_v)) ) {
             // The size of a scalar associated with an assumed-rank dummy,
             // as in ReplaceFunctionParamWithArg::replace_ArraySize.
-            *current_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, x->base.base.loc, 1, x->m_type));
+            *current_expr = ASRUtils::make_IntegerConstant_util(
+                al, x->base.base.loc, 1, x->m_type);
         } else if( ASR::is_a<ASR::ArraySection_t>(*x->m_v) ) {
             *current_expr = ASRUtils::EXPR(ASRUtils::make_ArraySize_t_util(
                 al, x->base.base.loc, x->m_v, x->m_dim, x->m_type, x->m_value, true));
@@ -4963,6 +5178,7 @@ inline bool is_array_constant_element_type(ASR::ttype_t* type) {
     int kind = ASRUtils::extract_kind_from_ttype_t(type);
     switch (type->type) {
         case ASR::ttypeType::Integer:
+            return kind == 1 || kind == 2 || kind == 4 || kind == 8 || kind == 16;
         case ASR::ttypeType::UnsignedInteger:
             return kind == 1 || kind == 2 || kind == 4 || kind == 8;
         case ASR::ttypeType::Real:
@@ -5006,7 +5222,7 @@ template<typename T>
 T* set_data_int(T* data, ASR::expr_t** a_args, size_t n_args) {
     for (size_t i = 0; i < n_args; i++) {
         data[i] = checked_bit_pattern_cast<T>(
-            ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(a_args[i]))->m_n);
+            lf_i128_to_i64(extract_int128_value(ASRUtils::expr_value(a_args[i]))));
     }
     return data;
 }
@@ -5044,7 +5260,7 @@ inline long double load_long_double(const uint8_t* bytes) {
 
 inline std::string float128_to_string(const uint8_t* bytes) {
     char buf[64];
-    lf_f128_to_str(buf, load_float128(bytes));
+    _lfortran_f128_to_str(buf, load_float128(bytes));
     return buf;
 }
 
@@ -5476,9 +5692,11 @@ class RemoveArrayProcessingNodeReplacer: public ASR::BaseExprReplacer<RemoveArra
 
     Allocator& al;
     bool preserve_struct_array_broadcast;
+    bool preserve_static_array_broadcast;
 
     RemoveArrayProcessingNodeReplacer(Allocator& al_): al(al_) {
         preserve_struct_array_broadcast = false;
+        preserve_static_array_broadcast = false;
     }
 
     void replace_ArrayBroadcast(ASR::ArrayBroadcast_t* x);
@@ -5524,8 +5742,9 @@ class RemoveArrayProcessingNodeVisitor: public ASR::CallReplacerOnExpressionsVis
 static inline int64_t get_fixed_string_len(const ASR::ttype_t* type_t) {
     if (ASR::is_a<ASR::String_t>(*type_t)) {
         ASR::expr_t* len_expr = ASR::down_cast<ASR::String_t>(type_t)->m_len;
-        if (len_expr && ASR::is_a<ASR::IntegerConstant_t>(*len_expr)) {
-            return ASR::down_cast<ASR::IntegerConstant_t>(len_expr)->m_n;
+        int64_t len = -1;
+        if (len_expr && extract_int64_from_constant(len_expr, len)) {
+            return len;
         }
     }
     return -1;
@@ -5616,6 +5835,11 @@ bool binding_overrides(const ASR::StructMethodDeclaration_t *x,
 // binding.
 ASR::StructMethodDeclaration_t* type_bound_specific_binding(
     ASR::symbol_t *specific, ASR::Struct_t *type);
+
+// If `x` calls a type-bound procedure and its receiver `m_dt` has a declared
+// Struct type that overrides that binding, returns the overriding binding;
+// otherwise returns nullptr.
+ASR::symbol_t* resolve_overridden_struct_method(ASR::FunctionCall_t *x);
 
 // Fortran 2018 7.5.7.3: an overriding type-bound procedure and the one it
 // overrides must have the same interface apart from the passed-object dummy

@@ -396,7 +396,7 @@ namespace LCompilers::CommandLineInterface {
         // Backend and code generation-related flags
         app.add_option("--backend", opts.arg_backend, "Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir, lean)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--openmp", compiler_options.openmp, "Enable openmp")->group(group_backend_codegen_options);
-        app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library (overrides LFORTRAN_OPENMP_LIB_DIR)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
         app.add_flag("--separate-compilation", compiler_options.separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
         app.add_flag("--static", opts.static_link, "Create a static executable")->group(group_backend_codegen_options);
@@ -697,6 +697,20 @@ namespace LCompilers::CommandLineInterface {
             if (!lc::gpu_loop_transforms_valid(
                     compiler_options.po.gpu_loop_transforms, message)) {
                 throw lc::LCompilersException(message);
+            }
+        }
+
+        for (const std::string &w_flag : opts.linker_flags) {
+            if (startswith(w_flag, "error=") || startswith(w_flag, "no-error=")) {
+                size_t eq_pos = w_flag.find('=');
+                std::string warning_name = w_flag.substr(eq_pos + 1);
+                if (warning_name.empty()) {
+                    throw lc::LCompilersException(
+                        "error: missing warning name in '-W" + w_flag + "'");
+                }
+                throw lc::LCompilersException(
+                    "error: unknown warning option '-W" + warning_name
+                    + "' in '-W" + w_flag + "'");
             }
         }
 

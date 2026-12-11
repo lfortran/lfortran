@@ -85,8 +85,8 @@ static bool same_designator(ASR::expr_t *x, ASR::expr_t *y) {
             return ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(x)->m_v)
                 == ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(y)->m_v);
         case ASR::exprType::IntegerConstant:
-            return ASR::down_cast<ASR::IntegerConstant_t>(x)->m_n
-                == ASR::down_cast<ASR::IntegerConstant_t>(y)->m_n;
+            return lf_i128_eq(ASRUtils::extract_int128_value(x),
+                ASRUtils::extract_int128_value(y));
         case ASR::exprType::IntegerBinOp: {
             ASR::IntegerBinOp_t *a = ASR::down_cast<ASR::IntegerBinOp_t>(x);
             ASR::IntegerBinOp_t *b = ASR::down_cast<ASR::IntegerBinOp_t>(y);

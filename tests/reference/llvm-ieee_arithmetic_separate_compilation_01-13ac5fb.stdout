@@ -1,0 +1,81 @@
+; ModuleID = 'LFortran'
+source_filename = "LFortran"
+target datalayout = "..."
+
+@ieee_sc_cb_ = global <{ i32 }> <{ i32 1 }>, align 4
+
+define weak_odr i32 @__module_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x) {
+.entry:
+  %r = alloca i32, align 4
+  %0 = load double, double* %x, align 8
+  %1 = fcmp uno double %0, %0
+  %2 = zext i1 %1 to i32
+  store i32 %2, i32* %r, align 4
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_
+
+FINALIZE_SYMTABLE_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_: ; preds = %return
+  %3 = load i32, i32* %r, align 4
+  ret i32 %3
+}
+
+define i32 @__module_ieee_arithmetic_separate_compilation_01_is_nan_8(double* %x) {
+.entry:
+  %is_nan_8 = alloca i32, align 4
+  %0 = call i32 @__module_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
+  store i32 %0, i32* %is_nan_8, align 4
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE_is_nan_8
+
+FINALIZE_SYMTABLE_is_nan_8:                       ; preds = %return
+  %1 = load i32, i32* %is_nan_8, align 4
+  ret i32 %1
+}
+
+define i32 @__module_ieee_arithmetic_separate_compilation_01_is_nan_block(double* %x) {
+.entry:
+  %is_nan_block = alloca i32, align 4
+  br label %blk.start
+
+blk.start:                                        ; preds = %.entry
+  %0 = call i32 @__module_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
+  store i32 %0, i32* %is_nan_block, align 4
+  br label %blk.end
+
+blk.end:                                          ; preds = %blk.start
+  br label %FINALIZE_SYMTABLE_blk
+
+FINALIZE_SYMTABLE_blk:                            ; preds = %blk.end
+  br label %return
+
+return:                                           ; preds = %FINALIZE_SYMTABLE_blk
+  br label %FINALIZE_SYMTABLE_is_nan_block
+
+FINALIZE_SYMTABLE_is_nan_block:                   ; preds = %return
+  %1 = load i32, i32* %is_nan_block, align 4
+  ret i32 %1
+}
+
+define i32 @__module_ieee_arithmetic_separate_compilation_01_is_nan_subm(double* %x) {
+.entry:
+  %is_nan_subm = alloca i32, align 4
+  %0 = call i32 @__module_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
+  store i32 %0, i32* %is_nan_subm, align 4
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE_is_nan_subm
+
+FINALIZE_SYMTABLE_is_nan_subm:                    ; preds = %return
+  %1 = load i32, i32* %is_nan_subm, align 4
+  ret i32 %1
+}
+
+; Function Attrs: nounwind
+declare i8* @llvm.stacksave() #0
+
+attributes #0 = { nounwind }

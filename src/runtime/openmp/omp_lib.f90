@@ -9,6 +9,13 @@ integer(omp_sched_kind), parameter :: omp_sched_static = 1
 integer(omp_sched_kind), parameter :: omp_sched_dynamic = 2
 integer(omp_sched_kind), parameter :: omp_sched_guided = 3
 integer(omp_sched_kind), parameter :: omp_sched_auto = 4
+integer, parameter :: omp_proc_bind_kind = c_int
+integer(omp_proc_bind_kind), parameter :: omp_proc_bind_false = 0
+integer(omp_proc_bind_kind), parameter :: omp_proc_bind_true = 1
+integer(omp_proc_bind_kind), parameter :: omp_proc_bind_master = 2
+integer(omp_proc_bind_kind), parameter :: omp_proc_bind_primary = 2
+integer(omp_proc_bind_kind), parameter :: omp_proc_bind_close = 3
+integer(omp_proc_bind_kind), parameter :: omp_proc_bind_spread = 4
 
 private :: c_omp_set_dynamic, c_omp_get_dynamic, &
            c_omp_set_nested, c_omp_get_nested, c_omp_in_parallel, &
@@ -216,6 +223,16 @@ function omp_get_ancestor_thread_num(level) bind(c, name="omp_get_ancestor_threa
     integer(c_int) :: omp_get_ancestor_thread_num
 end function omp_get_ancestor_thread_num
 
+subroutine omp_set_max_active_levels(max_levels) bind(c, name="omp_set_max_active_levels")
+    import :: c_int
+    integer(c_int), value :: max_levels
+end subroutine omp_set_max_active_levels
+
+function omp_get_max_active_levels() bind(c, name="omp_get_max_active_levels")
+    import :: c_int
+    integer(c_int) :: omp_get_max_active_levels
+end function omp_get_max_active_levels
+
 subroutine omp_set_schedule(kind, chunk_size) bind(c, name="omp_set_schedule")
     import :: c_int, omp_sched_kind
     integer(omp_sched_kind), value :: kind
@@ -227,6 +244,28 @@ subroutine omp_get_schedule(kind, chunk_size) bind(c, name="omp_get_schedule")
     integer(omp_sched_kind), intent(out) :: kind
     integer(c_int), intent(out) :: chunk_size
 end subroutine omp_get_schedule
+
+function omp_get_proc_bind() bind(c, name="omp_get_proc_bind")
+    import :: omp_proc_bind_kind
+    integer(omp_proc_bind_kind) :: omp_get_proc_bind
+end function omp_get_proc_bind
+
+function omp_get_num_places() bind(c, name="omp_get_num_places")
+    import :: c_int
+    integer(c_int) :: omp_get_num_places
+end function omp_get_num_places
+
+function omp_get_place_num_procs(place_num) bind(c, name="omp_get_place_num_procs")
+    import :: c_int
+    integer(c_int), value :: place_num
+    integer(c_int) :: omp_get_place_num_procs
+end function omp_get_place_num_procs
+
+subroutine omp_get_place_proc_ids(place_num, ids) bind(c, name="omp_get_place_proc_ids")
+    import :: c_int
+    integer(c_int), value :: place_num
+    integer(c_int), intent(out) :: ids(*)
+end subroutine omp_get_place_proc_ids
 
 subroutine c_omp_set_dynamic(dynamic_threads) bind(c, name="omp_set_dynamic")
     import :: c_int

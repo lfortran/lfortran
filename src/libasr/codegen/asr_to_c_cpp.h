@@ -565,13 +565,34 @@ public:
         return r + "}";
     }
 
+    std::string array_broadcast_initializer(ASR::ArrayBroadcast_t *b, int64_t n) {
+        ASR::expr_t *elem = ASRUtils::expr_value(b->m_array);
+        if (elem == nullptr) elem = b->m_array;
+        if (n <= 0) return "{0}";
+        self().visit_expr(*elem);
+        std::string elem_src = src;
+        if (elem_src == "0" || elem_src == "0.0" || elem_src == "false") {
+            return "{0}";
+        }
+        std::string r = "{";
+        for (int64_t i = 0; i < n; i++) {
+            if (i > 0) r += ", ";
+            r += elem_src;
+        }
+        return r + "}";
+    }
+
     // The initializer of the field of `v` in the initial value of the
     // storage of its common block: the constant `v` is initialized with, as
     // any constant of the program is written, or the elements of an array
     // constant.
     std::string common_initial_value(const ASR::Variable_t &v) {
-        ASR::expr_t *value = ASRUtils::expr_value(
-            v.m_value ? v.m_value : v.m_symbolic_value);
+        ASR::expr_t *raw_value = v.m_value ? v.m_value : v.m_symbolic_value;
+        ASR::expr_t *value = ASRUtils::expr_value(raw_value);
+        if (value == nullptr && raw_value != nullptr
+                && ASR::is_a<ASR::ArrayBroadcast_t>(*raw_value)) {
+            value = raw_value;
+        }
         if (value != nullptr && ASRUtils::is_array(v.m_type)
                 && ASR::is_a<ASR::ArrayConstant_t>(*value)) {
             ASR::ArrayConstant_t *a = ASR::down_cast<ASR::ArrayConstant_t>(value);
@@ -580,6 +601,16 @@ public:
                     (ASRUtils::extract_n_dims_from_ttype(v.m_type) == 1 ||
                      a->m_storage_format == ASR::arraystorageType::ColMajor)) {
                 return array_constant_initializer(a);
+            }
+        } else if (value != nullptr && ASRUtils::is_array(v.m_type)
+                && ASR::is_a<ASR::ArrayBroadcast_t>(*value)) {
+            ASR::ArrayBroadcast_t *b = ASR::down_cast<ASR::ArrayBroadcast_t>(value);
+            int64_t n = ASRUtils::get_fixed_size_of_array(v.m_type);
+            ASR::expr_t *elem = ASRUtils::expr_value(b->m_array);
+            if (elem == nullptr) elem = b->m_array;
+            if (ASRUtils::get_fixed_size_of_array(b->m_type) == n
+                    && ASRUtils::is_value_constant(elem)) {
+                return array_broadcast_initializer(b, n);
             }
         } else if (value != nullptr && !ASRUtils::is_array(v.m_type)
                 && ASRUtils::is_value_constant(value)) {
@@ -4409,11 +4440,19 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         src = out;
     }
 
+    // The condition that the SELECT CASE selector `lhs`, of type `t`, and
+    // the case value `rhs` satisfy the relation `op`
+    std::string select_case_compare(const std::string &lhs, const std::string &op,
+            const std::string &rhs, ASR::ttype_t* /*t*/) {
+        return lhs + " " + op + " " + rhs;
+    }
+
     void visit_Select(const ASR::Select_t& x)
     {
         std::string indent(indentation_level * indentation_spaces, ' ');
         this->visit_expr(*x.m_test);
         std::string var = std::move(src);
+        ASR::ttype_t *test_type = ASRUtils::expr_type(x.m_test);
         std::string out = indent + "if (";
         // Only a named SELECT CASE construct can be left by an EXIT.
         if (x.m_name != nullptr) {
@@ -4431,7 +4470,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                     if (j > 0)
                         out += " || ";
                     this->visit_expr(*case_stmt->m_test[j]);
-                    out += var + " == " + src;
+                    out += self().select_case_compare(var, "==", src, test_type);
                 }
                 out += ") {\n";
                 bracket_open--;
@@ -4460,11 +4499,12 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                     throw Abort();
                 }
                 if (left.empty()) {
-                    out += var + " <= " + right;
+                    out += self().select_case_compare(var, "<=", right, test_type);
                 } else if (right.empty()) {
-                    out += var + " >= " + left;
+                    out += self().select_case_compare(var, ">=", left, test_type);
                 } else {
-                    out += "(" + var + " >= " + left + " && " + var + " <= " + right + ")";
+                    out += "(" + self().select_case_compare(var, ">=", left, test_type)
+                        + " && " + self().select_case_compare(var, "<=", right, test_type) + ")";
                 }
                 out += ") {\n";
                 bracket_open--;

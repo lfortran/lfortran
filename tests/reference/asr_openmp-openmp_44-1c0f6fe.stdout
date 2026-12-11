@@ -15,7 +15,7 @@
                                 (ExternalSymbol
                                     6
                                     c_bool
-                                    72 c_bool
+                                    78 c_bool
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_bool
@@ -25,7 +25,7 @@
                                 (ExternalSymbol
                                     6
                                     c_funptr
-                                    72 c_funptr
+                                    78 c_funptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_funptr
@@ -35,7 +35,7 @@
                                 (ExternalSymbol
                                     6
                                     c_int
-                                    72 c_int
+                                    78 c_int
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_int
@@ -45,7 +45,7 @@
                                 (ExternalSymbol
                                     6
                                     c_intptr_t
-                                    72 c_intptr_t
+                                    78 c_intptr_t
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_intptr_t
@@ -55,7 +55,7 @@
                                 (ExternalSymbol
                                     6
                                     c_long
-                                    72 c_long
+                                    78 c_long
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_long
@@ -65,7 +65,7 @@
                                 (ExternalSymbol
                                     6
                                     c_ptr
-                                    72 c_ptr
+                                    78 c_ptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_ptr
@@ -421,6 +421,16 @@
                                     omp_get_level
                                     Public
                                 ),
+                            omp_get_max_active_levels:
+                                (ExternalSymbol
+                                    6
+                                    omp_get_max_active_levels
+                                    8 omp_get_max_active_levels
+                                    omp_lib
+                                    []
+                                    omp_get_max_active_levels
+                                    Public
+                                ),
                             omp_get_max_threads:
                                 (ExternalSymbol
                                     6
@@ -439,6 +449,16 @@
                                     omp_lib
                                     []
                                     omp_get_nested
+                                    Public
+                                ),
+                            omp_get_num_places:
+                                (ExternalSymbol
+                                    6
+                                    omp_get_num_places
+                                    8 omp_get_num_places
+                                    omp_lib
+                                    []
+                                    omp_get_num_places
                                     Public
                                 ),
                             omp_get_num_procs:
@@ -469,6 +489,36 @@
                                     omp_lib
                                     []
                                     omp_get_num_threads
+                                    Public
+                                ),
+                            omp_get_place_num_procs:
+                                (ExternalSymbol
+                                    6
+                                    omp_get_place_num_procs
+                                    8 omp_get_place_num_procs
+                                    omp_lib
+                                    []
+                                    omp_get_place_num_procs
+                                    Public
+                                ),
+                            omp_get_place_proc_ids:
+                                (ExternalSymbol
+                                    6
+                                    omp_get_place_proc_ids
+                                    8 omp_get_place_proc_ids
+                                    omp_lib
+                                    []
+                                    omp_get_place_proc_ids
+                                    Public
+                                ),
+                            omp_get_proc_bind:
+                                (ExternalSymbol
+                                    6
+                                    omp_get_proc_bind
+                                    8 omp_get_proc_bind
+                                    omp_lib
+                                    []
+                                    omp_get_proc_bind
                                     Public
                                 ),
                             omp_get_schedule:
@@ -581,6 +631,76 @@
                                     omp_nest_lock_kind
                                     Public
                                 ),
+                            omp_proc_bind_close:
+                                (ExternalSymbol
+                                    6
+                                    omp_proc_bind_close
+                                    8 omp_proc_bind_close
+                                    omp_lib
+                                    []
+                                    omp_proc_bind_close
+                                    Public
+                                ),
+                            omp_proc_bind_false:
+                                (ExternalSymbol
+                                    6
+                                    omp_proc_bind_false
+                                    8 omp_proc_bind_false
+                                    omp_lib
+                                    []
+                                    omp_proc_bind_false
+                                    Public
+                                ),
+                            omp_proc_bind_kind:
+                                (ExternalSymbol
+                                    6
+                                    omp_proc_bind_kind
+                                    8 omp_proc_bind_kind
+                                    omp_lib
+                                    []
+                                    omp_proc_bind_kind
+                                    Public
+                                ),
+                            omp_proc_bind_master:
+                                (ExternalSymbol
+                                    6
+                                    omp_proc_bind_master
+                                    8 omp_proc_bind_master
+                                    omp_lib
+                                    []
+                                    omp_proc_bind_master
+                                    Public
+                                ),
+                            omp_proc_bind_primary:
+                                (ExternalSymbol
+                                    6
+                                    omp_proc_bind_primary
+                                    8 omp_proc_bind_primary
+                                    omp_lib
+                                    []
+                                    omp_proc_bind_primary
+                                    Public
+                                ),
+                            omp_proc_bind_spread:
+                                (ExternalSymbol
+                                    6
+                                    omp_proc_bind_spread
+                                    8 omp_proc_bind_spread
+                                    omp_lib
+                                    []
+                                    omp_proc_bind_spread
+                                    Public
+                                ),
+                            omp_proc_bind_true:
+                                (ExternalSymbol
+                                    6
+                                    omp_proc_bind_true
+                                    8 omp_proc_bind_true
+                                    omp_lib
+                                    []
+                                    omp_proc_bind_true
+                                    Public
+                                ),
                             omp_sched_auto:
                                 (ExternalSymbol
                                     6
@@ -649,6 +769,16 @@
                                     omp_lib
                                     []
                                     omp_set_lock
+                                    Public
+                                ),
+                            omp_set_max_active_levels:
+                                (ExternalSymbol
+                                    6
+                                    omp_set_max_active_levels
+                                    8 omp_set_max_active_levels
+                                    omp_lib
+                                    []
+                                    omp_set_max_active_levels
                                     Public
                                 ),
                             omp_set_nest_lock:

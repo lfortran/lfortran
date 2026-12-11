@@ -5,10 +5,11 @@ Read this policy before changing CI workflows, coverage, caches, required
 checks, or release validation.
 
 - `Quick checks` is the normal PR gate and runs the same builds, tests and
-  selections on PRs, main, release tags and manual runs. It runs the three
+  selections on PRs, main, release tags and manual runs. It runs the two
   core Linux LLVM 11/21 jobs — full Linux LLVM/reference/descriptor/leak
   coverage, GFortran/OpenMP/C/C++/direct-WASM/Lean/LSP checks, and
-  Caffeine-backed coarray capability checks. Exhaustive never runs on PRs and
+  Caffeine-backed coarray capability checks — without duplicating the Linux
+  LLVM 11 Debug build. Exhaustive never runs on PRs and
   is not required before review or merge; it runs on `main`, release tags, and
   manual dispatch and owns macOS, Windows, additional LLVM versions, Metal,
   CUDA-on-CPU, Fortran backend, LLVM-WASM, no-LLVM, MLIR, and compiler-to-WASM
@@ -75,7 +76,7 @@ checks, or release validation.
 - `integration_tests/run_tests.py --smoke` selects the maintained feature set in
   `integration_tests/smoke_tests.cmake` before compilation. This is for secondary
   CI configurations, not a replacement for full local regression testing.
-- The `main` ruleset requires all three Quick jobs directly (listed in
+- The `main` ruleset requires both Quick jobs directly (listed in
   `doc/src/installation.md`); there is no aggregate status job. Keep their
   job names stable, and update the ruleset in the same rollout when a
   required Quick job is renamed or added. Do not gate required jobs on

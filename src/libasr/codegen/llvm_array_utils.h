@@ -436,13 +436,16 @@ namespace LCompilers {
                     llvm::Type* internal_type,
                     llvm::Type* el_type, llvm::Value* cfi_desc,
                     int n_dims, uint64_t elem_size,
-                    llvm::Value* internal_desc = nullptr) = 0;
+                    llvm::Value* internal_desc = nullptr,
+                    bool runtime_elem_len = false,
+                    bool reset_lower_bounds_to_one = false) = 0;
 
                 virtual
                 void cfi_to_internal_string(
                     llvm::Type* internal_type, llvm::Type* str_desc_type,
                     llvm::Value* cfi_desc, int n_dims,
-                    llvm::Value* internal_desc) = 0;
+                    llvm::Value* internal_desc,
+                    bool reset_lower_bounds_to_one = false) = 0;
 
                 virtual
                 void push_data_array_args(
@@ -744,12 +747,14 @@ namespace LCompilers {
                 static constexpr int CFI_FIELD_ATTRIBUTE   = 5;
                 static constexpr int CFI_FIELD_EXTRA       = 6;
                 static constexpr int CFI_FIELD_DIMS        = 7;
+                static constexpr int CFI_ATTRIBUTE_OTHER   = 0;
 
                 // Get or create the CFI struct type (no offset field)
                 llvm::StructType* get_cfi_type(llvm::Type* el_type, int n_dims);
 
                 // Convert an internal descriptor to a CFI descriptor:
-                // folds offset into base_addr, converts strides to bytes.
+                // folds offset into base_addr, converts strides to bytes,
+                // and sets lower_bound=0 for CFI_attribute_other (F2018 18.5.3).
                 llvm::Value* internal_to_cfi(
                     llvm::Type* internal_type, llvm::Value* internal_desc,
                     llvm::Type* el_type, int n_dims, llvm::Value* elem_size,
@@ -761,11 +766,19 @@ namespace LCompilers {
                 // internal_type: the cached internal struct type to use for the alloca.
                 // internal_desc: an existing internal descriptor to write into;
                 // when null, a new one is allocated.
+                // runtime_elem_len: divide the byte strides by the C
+                // descriptor's elem_len (0 counts as 1) instead of elem_size,
+                // for an element type whose size is known only at run time.
+                // reset_lower_bounds_to_one: when true (for nonallocatable
+                // nonpointer bind(C) dummies), sets internal lower bounds to 1
+                // instead of copying the 0-based CFI lower bounds.
                 llvm::Value* cfi_to_internal(
                     llvm::Type* internal_type,
                     llvm::Type* el_type, llvm::Value* cfi_desc,
                     int n_dims, uint64_t elem_size,
-                    llvm::Value* internal_desc = nullptr);
+                    llvm::Value* internal_desc = nullptr,
+                    bool runtime_elem_len = false,
+                    bool reset_lower_bounds_to_one = false);
 
                 // Write a CFI character array descriptor back into an
                 // existing internal one: its string_descriptor takes the
@@ -774,7 +787,8 @@ namespace LCompilers {
                 void cfi_to_internal_string(
                     llvm::Type* internal_type, llvm::Type* str_desc_type,
                     llvm::Value* cfi_desc, int n_dims,
-                    llvm::Value* internal_desc);
+                    llvm::Value* internal_desc,
+                    bool reset_lower_bounds_to_one = false);
 
                 void push_data_array_args(
                     ASR::ttype_t* val_type, ASR::expr_t* val_expr,

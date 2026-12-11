@@ -565,6 +565,9 @@ int link_elf(
     for (const std::string &dir : lib_dirs) {
         args.add("-L" + dir);
     }
+    if (openmp && !openmp_lib_dir.empty()) {
+        args.add("-L" + openmp_lib_dir);
+    }
     for (const std::string &dir : toolchain.library_dirs) {
         args.add("-L" + dir);
     }
@@ -588,9 +591,8 @@ int link_elf(
     add_forwarded_linker_flags(args, linker_flags);
     args.add("-l" + runtime_lib);
 
-    if (openmp && !openmp_lib_dir.empty()) {
-        args.add("-L" + openmp_lib_dir);
-        if (!static_executable) {
+    if (openmp) {
+        if (!openmp_lib_dir.empty() && !static_executable) {
             args.add("-rpath");
             args.add(openmp_lib_dir);
         }
@@ -781,6 +783,9 @@ int link_macho(
     for (const std::string &dir : lib_dirs) {
         args.add("-L" + dir);
     }
+    if (openmp && !openmp_lib_dir.empty()) {
+        args.add("-L" + openmp_lib_dir);
+    }
     args.add("-L" + runtime_library_dir);
     if (is_dir("/usr/local/lib")) {
         args.add("-L/usr/local/lib");
@@ -793,10 +798,11 @@ int link_macho(
     add_forwarded_linker_flags(args, linker_flags);
     args.add("-l" + runtime_lib);
     args.add("-lm");
-    if (openmp && !openmp_lib_dir.empty()) {
-        args.add("-L" + openmp_lib_dir);
-        args.add("-rpath");
-        args.add(openmp_lib_dir);
+    if (openmp) {
+        if (!openmp_lib_dir.empty()) {
+            args.add("-rpath");
+            args.add(openmp_lib_dir);
+        }
         args.add("-lomp");
     }
     for (const std::string &library : extra_libs) {

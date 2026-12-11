@@ -564,9 +564,10 @@ static inline ASR::expr_t *eval_mask_reduction(Allocator &al,
         return reduce(std::vector<bool>(data, data + size), element_type);
     }
     DimSections s;
-    if (args.size() < 2 || !args[1] || !ASR::is_a<ASR::IntegerConstant_t>(*args[1]) ||
-            !get_dim_sections(mask->m_type,
-                ASR::down_cast<ASR::IntegerConstant_t>(args[1])->m_n, s) ||
+    int64_t dim_val = 0;
+    if (args.size() < 2 || !args[1] ||
+            !ASRUtils::extract_int64_from_constant(args[1], dim_val) ||
+            !get_dim_sections(mask->m_type, dim_val, s) ||
             s.size != size || static_cast<int>(s.result_extents.size()) !=
                 ASRUtils::extract_n_dims_from_ttype(t)) {
         return nullptr;
@@ -595,12 +596,12 @@ template <typename EvalSection>
 static inline ASR::expr_t *eval_reduction_along_dim(Allocator & al,
     const Location & loc, ASR::ttype_t *t, Vec<ASR::expr_t*>& args,
     EvalSection eval_section) {
+    int64_t dim = 0;
     if (args.size() < 2 || !args[0] || !ASR::is_a<ASR::ArrayConstant_t>(*args[0]) ||
-            !args[1] || !ASR::is_a<ASR::IntegerConstant_t>(*args[1])) {
+            !args[1] || !ASRUtils::extract_int64_from_constant(args[1], dim)) {
         return nullptr;
     }
     ASR::ArrayConstant_t *a = ASR::down_cast<ASR::ArrayConstant_t>(args[0]);
-    int64_t dim = ASR::down_cast<ASR::IntegerConstant_t>(args[1])->m_n;
     ASR::expr_t *mask = args.size() > 2 ? args[2] : nullptr;
     ASR::ArrayConstant_t *mask_array = nullptr;
     if (mask) {
@@ -679,10 +680,10 @@ static inline ASR::expr_t *eval_ArrIntrinsic(Allocator & al,
         size = ASRUtils::get_fixed_size_of_array(a->m_type);
         if (size == 0 && (intrinsic_func_id == ASRUtils::IntrinsicArrayFunctions::Iparity ||
                 intrinsic_func_id == ASRUtils::IntrinsicArrayFunctions::Iany)) {
-            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, t));
+            return ASRUtils::make_IntegerConstant_util(al, loc, 0, t);
         }
         if (size == 0 && intrinsic_func_id == ASRUtils::IntrinsicArrayFunctions::Iall) {
-            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, -1, t));
+            return ASRUtils::make_IntegerConstant_util(al, loc, -1, t);
         }
         bool is_max_or_min = intrinsic_func_id == ASRUtils::IntrinsicArrayFunctions::MaxVal ||
                              intrinsic_func_id == ASRUtils::IntrinsicArrayFunctions::MinVal;
@@ -760,6 +761,18 @@ static inline ASR::expr_t *eval_ArrIntrinsic(Allocator & al,
             if (mask) mask_data = (bool*)(mask->m_data);
             if (ASR::is_a<ASR::ArrayConstant_t>(*array) && ASR::is_a<ASR::IntegerConstant_t>(*dim)) {
                 if (ASR::is_a<ASR::IntegerConstant_t>(*args_value0)) {
+                    if (kind == 16) {
+                        lf_int128 acc = lf_i128_zero();
+                        const uint8_t* raw = static_cast<const uint8_t*>(a->m_data);
+                        for (size_t i = 0; i < size; i++) {
+                            if (!mask_data || mask_data[i]) {
+                                lf_int128 elem;
+                                std::memcpy(elem.bytes, raw + 16 * i, 16);
+                                acc = lf_i128_add(acc, elem);
+                            }
+                        }
+                        return ASRUtils::make_IntegerConstant_i16(al, loc, acc, t);
+                    }
                     int64_t result = 0;
                     switch (kind) {
                         case 1: result = find_sum(size, (int8_t*)(a->m_data), mask_data); break;
@@ -826,6 +839,18 @@ static inline ASR::expr_t *eval_ArrIntrinsic(Allocator & al,
             if (mask) mask_data = (bool*)(mask->m_data);
             if (ASR::is_a<ASR::ArrayConstant_t>(*array)) {
                 if (ASR::is_a<ASR::IntegerConstant_t>(*args_value0)) {
+                    if (kind == 16) {
+                        lf_int128 acc = lf_i128_one();
+                        const uint8_t* raw = static_cast<const uint8_t*>(a->m_data);
+                        for (size_t i = 0; i < size; i++) {
+                            if (!mask_data || mask_data[i]) {
+                                lf_int128 elem;
+                                std::memcpy(elem.bytes, raw + 16 * i, 16);
+                                acc = lf_i128_mul(acc, elem);
+                            }
+                        }
+                        return ASRUtils::make_IntegerConstant_i16(al, loc, acc, t);
+                    }
                     int64_t result = 1;
                     switch (kind) {
                         case 1: result = find_product(size, (int8_t*)(a->m_data), mask_data); break;
@@ -904,21 +929,45 @@ static inline ASR::expr_t *eval_ArrIntrinsic(Allocator & al,
         case ASRUtils::IntrinsicArrayFunctions::Iparity: {
             if (mask) mask_data = (bool*)(mask->m_data);
             if (ASR::is_a<ASR::ArrayConstant_t>(*array)) {
-                    int64_t result = 0;
-                    switch (kind) {
-                        case 1: result = find_iparity(size, (int8_t*)(a->m_data), mask_data); break;
-                        case 2: result = find_iparity(size, (int16_t*)(a->m_data), mask_data); break;
-                        case 4: result = find_iparity(size, (int32_t*)(a->m_data), mask_data); break;
-                        case 8: result = find_iparity(size, (int64_t*)(a->m_data), mask_data); break;
-                        default: break;
+                if (kind == 16) {
+                    lf_int128 acc = lf_i128_zero();
+                    const uint8_t* raw = static_cast<const uint8_t*>(a->m_data);
+                    for (size_t i = 0; i < size; i++) {
+                        if (!mask_data || mask_data[i]) {
+                            lf_int128 elem;
+                            std::memcpy(elem.bytes, raw + 16 * i, 16);
+                            acc = lf_i128_xor(acc, elem);
+                        }
                     }
-                    value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-                        loc, result, t));
+                    return ASRUtils::make_IntegerConstant_i16(al, loc, acc, t);
+                }
+                int64_t result = 0;
+                switch (kind) {
+                    case 1: result = find_iparity(size, (int8_t*)(a->m_data), mask_data); break;
+                    case 2: result = find_iparity(size, (int16_t*)(a->m_data), mask_data); break;
+                    case 4: result = find_iparity(size, (int32_t*)(a->m_data), mask_data); break;
+                    case 8: result = find_iparity(size, (int64_t*)(a->m_data), mask_data); break;
+                    default: break;
+                }
+                value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+                    loc, result, t));
             }
             return value;
         }
         case ASRUtils::IntrinsicArrayFunctions::Iany: {
             if (mask) mask_data = (bool*)(mask->m_data);
+            if (kind == 16) {
+                lf_int128 acc = lf_i128_zero();
+                const uint8_t* raw = static_cast<const uint8_t*>(a->m_data);
+                for (size_t i = 0; i < size; i++) {
+                    if (!mask_data || mask_data[i]) {
+                        lf_int128 elem;
+                        std::memcpy(elem.bytes, raw + 16 * i, 16);
+                        acc = lf_i128_or(acc, elem);
+                    }
+                }
+                return ASRUtils::make_IntegerConstant_i16(al, loc, acc, t);
+            }
             int64_t result = 0;
             switch (kind) {
                 case 1: result = find_iany(size, (int8_t*)(a->m_data), mask_data); break;
@@ -931,6 +980,18 @@ static inline ASR::expr_t *eval_ArrIntrinsic(Allocator & al,
         }
         case ASRUtils::IntrinsicArrayFunctions::Iall: {
             if (mask) mask_data = (bool*)(mask->m_data);
+            if (kind == 16) {
+                lf_int128 acc = lf_i128_from_i64(-1);
+                const uint8_t* raw = static_cast<const uint8_t*>(a->m_data);
+                for (size_t i = 0; i < size; i++) {
+                    if (!mask_data || mask_data[i]) {
+                        lf_int128 elem;
+                        std::memcpy(elem.bytes, raw + 16 * i, 16);
+                        acc = lf_i128_and(acc, elem);
+                    }
+                }
+                return ASRUtils::make_IntegerConstant_i16(al, loc, acc, t);
+            }
             int64_t result = -1;
             switch (kind) {
                 case 1: result = find_iall(size, (int8_t*)(a->m_data), mask_data); break;
@@ -945,6 +1006,18 @@ static inline ASR::expr_t *eval_ArrIntrinsic(Allocator & al,
             if (ASR::is_a<ASR::ArrayConstant_t>(*array)) {
                 if (mask) mask_data = (bool*)(mask->m_data);
                 if (ASR::is_a<ASR::IntegerConstant_t>(*args_value0)) {
+                    if (kind == 16) {
+                        lf_int128 acc = lf_i128_max();
+                        const uint8_t* raw = static_cast<const uint8_t*>(a->m_data);
+                        for (size_t i = 0; i < size; i++) {
+                            if (!mask_data || mask_data[i]) {
+                                lf_int128 elem;
+                                std::memcpy(elem.bytes, raw + 16 * i, 16);
+                                if (lf_i128_cmp(elem, acc) < 0) acc = elem;
+                            }
+                        }
+                        return ASRUtils::make_IntegerConstant_i16(al, loc, acc, t);
+                    }
                     int64_t result = std::numeric_limits<int64_t>::max();
                     switch (kind) {
                         case 1: result = find_minval(size, (int8_t*)(a->m_data), mask_data); break;
@@ -973,6 +1046,18 @@ static inline ASR::expr_t *eval_ArrIntrinsic(Allocator & al,
             if (ASR::is_a<ASR::ArrayConstant_t>(*array)) {
                 if (mask) mask_data = (bool*)(mask->m_data);
                 if (ASR::is_a<ASR::IntegerConstant_t>(*args_value0)) {
+                    if (kind == 16) {
+                        lf_int128 acc = lf_i128_min();
+                        const uint8_t* raw = static_cast<const uint8_t*>(a->m_data);
+                        for (size_t i = 0; i < size; i++) {
+                            if (!mask_data || mask_data[i]) {
+                                lf_int128 elem;
+                                std::memcpy(elem.bytes, raw + 16 * i, 16);
+                                if (lf_i128_cmp(elem, acc) > 0) acc = elem;
+                            }
+                        }
+                        return ASRUtils::make_IntegerConstant_i16(al, loc, acc, t);
+                    }
                     int64_t result = std::numeric_limits<int64_t>::min();
                     switch (kind) {
                         case 1: result = find_maxval(size, (int8_t*)(a->m_data), mask_data); break;
@@ -1762,7 +1847,10 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
             bool same_mask_rank = mask_arg_idx == -1 ||
                 ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(f->m_args[mask_arg_idx])) ==
                 ASRUtils::extract_n_dims_from_ttype(arg_types[mask_arg_idx]);
-            if (same_allocatable_type && same_mask_rank && ASRUtils::types_equal(ASRUtils::expr_type(f->m_args[0]),
+            bool same_dim_kind = !(overload_id == id_array_dim || overload_id == id_array_dim_mask) ||
+                ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(f->m_args[1])) ==
+                ASRUtils::extract_kind_from_ttype_t(arg_types[1]);
+            if (same_allocatable_type && same_mask_rank && same_dim_kind && ASRUtils::types_equal(ASRUtils::expr_type(f->m_args[0]),
                     arg_type, f->m_args[0], new_args[0].m_value) && orig_array_rank == rank) {
                 return builder.Call(s, new_args, return_type, nullptr);
             } else {
@@ -1782,8 +1870,7 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
         ASRUtils::duplicate_type_with_empty_dims(al, arg_type));
     fill_func_arg("array", array_type)
     if( overload_id == id_array_dim || overload_id == id_array_dim_mask ) {
-        ASR::ttype_t* dim_type = ASRUtils::TYPE(ASR::make_Integer_t(
-            al, arg_type->base.loc, index_kind));
+        ASR::ttype_t* dim_type = arg_types[1];
         fill_func_arg("dim", dim_type)
     }
     if( overload_id == id_array_mask || overload_id == id_array_dim_mask ) {
@@ -1934,6 +2021,13 @@ static inline bool maxminloc_section_index(Allocator &al, ASR::ArrayConstant_t *
         select_extended(lf_float128{});
     } else if (ASRUtils::is_real10_array_constant(&arr->base)) {
         select_extended(0.0L);
+    } else if (ASRUtils::is_integer(*arr->m_type) &&
+            ASRUtils::extract_kind_from_ttype_t(arr->m_type) == 16) {
+        select([](ASR::expr_t *e) {
+            return ASRUtils::extract_int128_value(e);
+        }, [](const lf_int128 &x, const lf_int128 &y) {
+            return lf_i128_cmp(x, y);
+        });
     } else if (ASRUtils::is_character(*arr->m_type)) {
         select([](ASR::expr_t *e) {
             return std::string(ASR::down_cast<ASR::StringConstant_t>(e)->m_s);
@@ -2533,7 +2627,7 @@ namespace Shape {
                             false)));
                 } else if (m_dims[i].m_length) {
                     ASR::expr_t *e = Max::create_extent(al, m_dims[i].m_length);
-                    if (extract_kind_from_ttype_t(type) != 4) {
+                    if (extract_kind_from_ttype_t(expr_type(e)) != extract_kind_from_ttype_t(type)) {
                         ASRUtils::ASRBuilder b(al, loc);
                         e = b.i2i_t(e, extract_type(type));
                     }
@@ -3622,7 +3716,7 @@ namespace Spread {
         for( int64_t d = n_dims_return_type - 2; d >= 0; d-- ) {
             ASR::stmt_t* if_stmt = generate_loop(al, loc, n_dims_return_type,
                 d + 1, i, result, source, ncopies, return_type);
-            current_else = b.If(b.Eq(dim, b.i32(d + 1)), {if_stmt}, {current_else});
+            current_else = b.If(b.Eq(dim, b.i_t(d + 1, ASRUtils::expr_type(dim))), {if_stmt}, {current_else});
         }
         body.push_back(al, current_else);
         body.push_back(al, b.Return());
@@ -4116,8 +4210,8 @@ namespace Iall {
             ASR::ttype_t* asr_type) {
         asr_type = ASRUtils::type_get_past_array(
             ASRUtils::type_get_past_allocatable_pointer(asr_type));
-        return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, asr_type->base.loc,
-            -1, asr_type));
+        return ASRUtils::make_IntegerConstant_util(al, asr_type->base.loc,
+            -1, asr_type);
     }
 
     static inline ASR::expr_t* instantiate_Iall(Allocator &al,
@@ -4327,7 +4421,10 @@ namespace AnyAll {
                                         ASRUtils::is_allocatable(ASRUtils::expr_type(f->m_args[0])));
                 bool same_pointer_type = (ASRUtils::is_pointer(arg_type) ==
                                         ASRUtils::is_pointer(ASRUtils::expr_type(f->m_args[0])));
-                if (same_allocatable_type && same_pointer_type && ASRUtils::types_equal(ASRUtils::expr_type(f->m_args[0]),
+                bool same_dim_kind = overload_id != 1 ||
+                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(f->m_args[1])) ==
+                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(new_args[1].m_value));
+                if (same_allocatable_type && same_pointer_type && same_dim_kind && ASRUtils::types_equal(ASRUtils::expr_type(f->m_args[0]),
                         ASRUtils::expr_type(new_args[0].m_value), f->m_args[0], new_args[0].m_value, true) && orig_array_rank == rank) {
                     return builder.Call(s, new_args, logical_return_type, nullptr);
                 } else {
@@ -4350,7 +4447,7 @@ namespace AnyAll {
                 ASR::ttype_t* dim_type = ASRUtils::expr_type(new_args[1].m_value);
                 LCOMPILERS_ASSERT(ASR::is_a<ASR::Integer_t>(*dim_type));
                 [[maybe_unused]] int kind = ASRUtils::extract_kind_from_ttype_t(dim_type);
-                LCOMPILERS_ASSERT(kind == 4 || kind == 8);
+                LCOMPILERS_ASSERT(kind == 1 || kind == 2 || kind == 4 || kind == 8 || kind == 16);
                 fill_func_arg("dim", dim_type);
 
                 Vec<ASR::dimension_t> dims;
@@ -5349,8 +5446,12 @@ namespace FindLoc {
             return false;
         }
         if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-            value = static_cast<long double>(
-                ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(e)) == 16) {
+                value = lf_i128_to_ld(ASRUtils::extract_int128_value(e));
+            } else {
+                value = static_cast<long double>(
+                    ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
+            }
         } else if (ASR::is_a<ASR::RealConstant_t>(*e)) {
             ASR::RealConstant_t* r = ASR::down_cast<ASR::RealConstant_t>(e);
             int r_kind = extract_kind_from_ttype_t(r->m_type);
@@ -5382,7 +5483,7 @@ namespace FindLoc {
             return false;
         }
         if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-            value = lf_f128_from_int64(ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
+            value = lf_i128_to_f128(ASRUtils::extract_int128_value(e));
             return true;
         }
         if (!ASR::is_a<ASR::RealConstant_t>(*e)) {
@@ -5392,7 +5493,7 @@ namespace FindLoc {
         if (kind == 16) {
             value = ASRUtils::real_expr_get_r16(e);
         } else if (kind == 4 || kind == 8) {
-            value = lf_f128_from_double(ASR::down_cast<ASR::RealConstant_t>(e)->m_r);
+            value = _lfortran_f128_from_double(ASR::down_cast<ASR::RealConstant_t>(e)->m_r);
         } else {
             return false;
         }
@@ -5471,7 +5572,7 @@ namespace FindLoc {
                                 al, array_value_constant, i), ele2)) {
                             return nullptr;
                         }
-                        if (lf_f128_eq(ele, ele2)) {
+                        if (_lfortran_f128_eq(ele, ele2)) {
                             element_idx = i;
                             if (!(back_value_constant && back_value_constant->m_value)) break;
                         }
@@ -5557,10 +5658,11 @@ namespace FindLoc {
                     }
                 }
             }
-            if (ASR::down_cast<ASR::IntegerConstant_t>(dim) -> m_n != -1) {
+            int64_t dim_val = -1;
+            if (ASRUtils::extract_int64_from_constant(dim, dim_val) && dim_val != -1) {
                 return b.i_t(element_idx + 1, type);
             }
-            return b.ArrayConstant({b.i32(element_idx + 1)}, extract_type(type), false);
+            return b.ArrayConstant({b.i_t(element_idx + 1, extract_type(type))}, extract_type(type), false);
         } else {
             return nullptr;
         }
@@ -6032,7 +6134,20 @@ namespace MatMul {
             return true;
         } else {
             if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-                v = static_cast<T>(ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
+                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(e)) == 16) {
+                    lf_int128 v128 = ASRUtils::extract_int128_value(e);
+                    if constexpr (std::is_integral_v<T>) {
+                        v = static_cast<T>(lf_i128_to_i64(v128));
+                    } else if constexpr (std::is_same_v<T, long double>) {
+                        v = lf_i128_to_ld(v128);
+                    } else if constexpr (is_std_complex<T>::value) {
+                        v = T(static_cast<typename T::value_type>(lf_i128_to_f64(v128)), 0);
+                    } else {
+                        v = static_cast<T>(lf_i128_to_f64(v128));
+                    }
+                } else {
+                    v = static_cast<T>(ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
+                }
                 return true;
             }
             if constexpr (std::is_same_v<T, long double>) {
@@ -6159,9 +6274,9 @@ namespace MatMul {
             e = ASR::down_cast<ASR::ComplexConstructor_t>(e)->m_value;
         }
         if (!e) return false;
-        im = lf_f128_from_double(0.0);
+        im = _lfortran_f128_from_double(0.0);
         if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-            re = lf_f128_from_int64(ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
+            re = lf_i128_to_f128(ASRUtils::extract_int128_value(e));
             return true;
         } else if (ASR::is_a<ASR::RealConstant_t>(*e)) {
             if (ASRUtils::extract_kind_from_ttype_t(expr_type(e)) != 16) return false;
@@ -6174,8 +6289,8 @@ namespace MatMul {
         } else {
             return false;
         }
-        return !lf_f128_isnan(re) && !lf_f128_isinf(re) &&
-            !lf_f128_isnan(im) && !lf_f128_isinf(im);
+        return !_lfortran_f128_isnan(re) && !_lfortran_f128_isinf(re) &&
+            !_lfortran_f128_isnan(im) && !_lfortran_f128_isinf(im);
     }
 
     // Folds `matrix_a` (n x k) times `matrix_b` (k x m) into a real(16) or
@@ -6202,23 +6317,23 @@ namespace MatMul {
         std::vector<ASR::expr_t*> values(n * m);
         for (int64_t j = 0; j < m; j++) {
             for (int64_t i = 0; i < n; i++) {
-                lf_float128 s_re = lf_f128_from_double(0.0);
-                lf_float128 s_im = lf_f128_from_double(0.0);
+                lf_float128 s_re = _lfortran_f128_from_double(0.0);
+                lf_float128 s_im = _lfortran_f128_from_double(0.0);
                 for (int64_t p = 0; p < k; p++) {
                     int64_t ia = i + p * n, ib = p + j * k;
                     if (is_complex) {
-                        lf_float128 ac = lf_f128_mul(a_re[ia], b_re[ib]);
-                        lf_float128 bd = lf_f128_mul(a_im[ia], b_im[ib]);
-                        lf_float128 ad = lf_f128_mul(a_re[ia], b_im[ib]);
-                        lf_float128 bc = lf_f128_mul(a_im[ia], b_re[ib]);
-                        s_re = lf_f128_add(s_re, lf_f128_sub(ac, bd));
-                        s_im = lf_f128_add(s_im, lf_f128_add(ad, bc));
+                        lf_float128 ac = _lfortran_f128_mul(a_re[ia], b_re[ib]);
+                        lf_float128 bd = _lfortran_f128_mul(a_im[ia], b_im[ib]);
+                        lf_float128 ad = _lfortran_f128_mul(a_re[ia], b_im[ib]);
+                        lf_float128 bc = _lfortran_f128_mul(a_im[ia], b_re[ib]);
+                        s_re = _lfortran_f128_add(s_re, _lfortran_f128_sub(ac, bd));
+                        s_im = _lfortran_f128_add(s_im, _lfortran_f128_add(ad, bc));
                     } else {
-                        s_re = lf_f128_add(s_re,
-                            lf_f128_mul(a_re[ia], b_re[ib]));
+                        s_re = _lfortran_f128_add(s_re,
+                            _lfortran_f128_mul(a_re[ia], b_re[ib]));
                     }
                 }
-                if (lf_f128_isnan(s_re) || lf_f128_isnan(s_im)) return nullptr;
+                if (_lfortran_f128_isnan(s_re) || _lfortran_f128_isnan(s_im)) return nullptr;
                 values[i + j * n] = is_complex
                     ? ASRUtils::make_ComplexConstant_r16(al, loc, s_re, s_im, elem_type)
                     : ASRUtils::make_RealConstant_r16(al, loc, s_re, elem_type);
@@ -6281,6 +6396,30 @@ namespace MatMul {
         } else if (is_integer(*elem_type) && kind == 8) {
             return eval_MatMul_values<int64_t>(al, loc, return_type,
                 consts[0], consts[1], n, k, m, diag);
+        } else if (is_integer(*elem_type) && kind == 16) {
+            std::vector<lf_int128> va(n * k), vb(k * m);
+            for (int64_t i = 0; i < n * k; i++) {
+                ASR::expr_t *ea = ASRUtils::fetch_ArrayConstant_value(al, consts[0], i);
+                if (!ea || !ASR::is_a<ASR::IntegerConstant_t>(*ea)) return nullptr;
+                va[i] = ASRUtils::extract_int128_value(ea);
+            }
+            for (int64_t i = 0; i < k * m; i++) {
+                ASR::expr_t *eb = ASRUtils::fetch_ArrayConstant_value(al, consts[1], i);
+                if (!eb || !ASR::is_a<ASR::IntegerConstant_t>(*eb)) return nullptr;
+                vb[i] = ASRUtils::extract_int128_value(eb);
+            }
+            std::vector<ASR::expr_t*> values(n * m);
+            for (int64_t j = 0; j < m; j++) {
+                for (int64_t i = 0; i < n; i++) {
+                    lf_int128 s = lf_i128_zero();
+                    for (int64_t p = 0; p < k; p++) {
+                        s = lf_i128_add(s, lf_i128_mul(va[i + p * n], vb[p + j * k]));
+                    }
+                    values[i + j * n] = ASRUtils::make_IntegerConstant_i16(al, loc, s, elem_type);
+                }
+            }
+            ASRBuilder builder(al, loc);
+            return builder.ArrayConstant(values, elem_type, false, return_type);
         } else if (is_real(*elem_type) && kind == 4) {
             return eval_MatMul_values<float>(al, loc, return_type,
                 consts[0], consts[1], n, k, m, diag);
@@ -6624,8 +6763,7 @@ namespace Count {
         return ArrIntrinsic::eval_mask_reduction(al, loc, return_type, args,
             [&](const std::vector<bool> &mask, ASR::ttype_t *type) {
                 int64_t count = std::count(mask.begin(), mask.end(), true);
-                return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-                    count, type));
+                return ASRUtils::make_IntegerConstant_util(al, loc, count, type);
             });
     }
 
@@ -6679,7 +6817,14 @@ namespace Count {
 
         ASR::ttype_t* base_type = int32;
         if ( kind ) {
-            int64_t kind_value = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(kind))->m_n;
+            int64_t kind_value = 0;
+            ASR::expr_t* kind_val_expr = ASRUtils::expr_value(kind);
+            if (!kind_val_expr || !ASRUtils::extract_int64_from_constant(kind_val_expr, kind_value) ||
+                    (kind_value != 1 && kind_value != 2 && kind_value != 4 && kind_value != 8 && kind_value != 16)) {
+                append_error(diag, "`kind` argument to `count` must be a valid constant integer kind",
+                    kind->base.loc);
+                return nullptr;
+            }
             base_type = TYPE(ASR::make_Integer_t(al, loc, kind_value));
         }
 
@@ -6793,7 +6938,8 @@ namespace Count {
                 res_idx.push_back(declare("i_" + std::to_string(i), int32, Local));
             }
             ASR::expr_t* j = declare("j", int32, Local);
-            ASR::expr_t* c = declare("c", int32, Local);
+            ASR::ttype_t* res_elem_type = ASRUtils::extract_type(return_type);
+            ASR::expr_t* c = declare("c", res_elem_type, Local);
 
             auto generate_count_dim_loop = [&](int dim_val) -> ASR::stmt_t* {
                 std::vector<ASR::expr_t*> idx; bool dim_found = false;
@@ -6808,7 +6954,7 @@ namespace Count {
                 }
                 ASR::stmt_t* inner_most_do_loop = b.DoLoop(j, b.GetLBound(args[0], dim_val), b.GetUBound(args[0], dim_val), {
                     b.If(b.ArrayItem_01(args[0], idx), {
-                        b.Assignment(c, b.Add(c, b.i32(1))),
+                        b.Assignment(c, b.Add(c, b.i_t(1, res_elem_type))),
                     }, {})
                 });
                 return PassUtils::create_do_loop_helper_count_dim(al, loc,
@@ -6817,23 +6963,21 @@ namespace Count {
 
             ASR::expr_t* dim_expr = m_args[1].m_value;
             int64_t const_dim = -1;
-            if (ASR::is_a<ASR::IntegerConstant_t>(*dim_expr)) {
-                const_dim = ASR::down_cast<ASR::IntegerConstant_t>(dim_expr)->m_n;
-            } else {
+            if (!ASRUtils::extract_int64_from_constant(dim_expr, const_dim)) {
                 ASR::expr_t* dim_value = ASRUtils::expr_value(dim_expr);
-                if (dim_value && ASR::is_a<ASR::IntegerConstant_t>(*dim_value)) {
-                    const_dim = ASR::down_cast<ASR::IntegerConstant_t>(dim_value)->m_n;
+                if (dim_value) {
+                    ASRUtils::extract_int64_from_constant(dim_value, const_dim);
                 }
             }
 
-            if (const_dim > 0) {
+            if (const_dim > 0 && const_dim <= array_rank) {
                 body.push_back(al, generate_count_dim_loop(checked_integer_cast<int>(const_dim)));
             } else {
                 // Runtime dim: generate if-else chain for each possible dim value
                 ASR::stmt_t** else_ = nullptr;
                 size_t else_n = 0;
                 for (int i = 1; i <= array_rank; i++) {
-                    ASR::expr_t* test_expr = b.Eq(args[1], b.i32(i));
+                    ASR::expr_t* test_expr = b.Eq(args[1], b.i_t(i, arg_types[1]));
                     ASR::stmt_t* do_loop = generate_count_dim_loop(i);
                     Vec<ASR::stmt_t*> if_body;
                     if_body.reserve(al, 1);
@@ -7045,22 +7189,20 @@ namespace Parity {
 
             ASR::expr_t* dim_expr = m_args[1].m_value;
             int64_t const_dim = -1;
-            if (ASR::is_a<ASR::IntegerConstant_t>(*dim_expr)) {
-                const_dim = ASR::down_cast<ASR::IntegerConstant_t>(dim_expr)->m_n;
-            } else {
+            if (!ASRUtils::extract_int64_from_constant(dim_expr, const_dim)) {
                 ASR::expr_t* dim_value = ASRUtils::expr_value(dim_expr);
-                if (dim_value && ASR::is_a<ASR::IntegerConstant_t>(*dim_value)) {
-                    const_dim = ASR::down_cast<ASR::IntegerConstant_t>(dim_value)->m_n;
+                if (dim_value) {
+                    ASRUtils::extract_int64_from_constant(dim_value, const_dim);
                 }
             }
 
-            if (const_dim > 0) {
+            if (const_dim > 0 && const_dim <= array_rank) {
                 body.push_back(al, generate_parity_dim_loop(checked_integer_cast<int>(const_dim)));
             } else {
                 ASR::stmt_t** else_ = nullptr;
                 size_t else_n = 0;
                 for (int i = 1; i <= array_rank; i++) {
-                    ASR::expr_t* test_expr = b.Eq(args[1], b.i32(i));
+                    ASR::expr_t* test_expr = b.Eq(args[1], b.i_t(i, arg_types[1]));
                     ASR::stmt_t* do_loop = generate_parity_dim_loop(i);
                     Vec<ASR::stmt_t*> if_body;
                     if_body.reserve(al, 1);
@@ -7150,24 +7292,24 @@ namespace Norm2 {
     static inline lf_float128 scaled_norm2_r16(size_t n, Get x) {
         Scaling s = get_scaling(16);
         auto sum_squares = [&](lf_float128 factor) {
-            lf_float128 ssq = lf_f128_from_double(0.0);
+            lf_float128 ssq = _lfortran_f128_from_double(0.0);
             for (size_t i = 0; i < n; i++) {
-                lf_float128 y = lf_f128_mul(x(i), factor);
-                ssq = lf_f128_add(ssq, lf_f128_mul(y, y));
+                lf_float128 y = _lfortran_f128_mul(x(i), factor);
+                ssq = _lfortran_f128_add(ssq, _lfortran_f128_mul(y, y));
             }
             return ssq;
         };
         lf_float128 ssq = sum_squares(ASRUtils::real16_pow2(0));
-        if (lf_f128_isnan(ssq)) {
+        if (_lfortran_f128_isnan(ssq)) {
             return ssq;
-        } else if (lf_f128_cmp(ssq, ASRUtils::real16_pow2(s.big)) >= 0) {
-            return lf_f128_mul(lf_f128_sqrt(sum_squares(ASRUtils::real16_pow2(-s.e))),
+        } else if (_lfortran_f128_cmp(ssq, ASRUtils::real16_pow2(s.big)) >= 0) {
+            return _lfortran_f128_mul(_lfortran_f128_sqrt(sum_squares(ASRUtils::real16_pow2(-s.e))),
                 ASRUtils::real16_pow2(s.e));
-        } else if (lf_f128_cmp(ssq, ASRUtils::real16_pow2(s.small)) < 0) {
-            return lf_f128_mul(lf_f128_sqrt(sum_squares(ASRUtils::real16_pow2(s.e))),
+        } else if (_lfortran_f128_cmp(ssq, ASRUtils::real16_pow2(s.small)) < 0) {
+            return _lfortran_f128_mul(_lfortran_f128_sqrt(sum_squares(ASRUtils::real16_pow2(s.e))),
                 ASRUtils::real16_pow2(-s.e));
         }
-        return lf_f128_sqrt(ssq);
+        return _lfortran_f128_sqrt(ssq);
     }
 
     // The real constant 2**n of type `type`.
@@ -7245,7 +7387,7 @@ namespace Norm2 {
                 return ASRUtils::real_expr_get_r16(
                     ASRUtils::fetch_ArrayConstant_value(al, arr, i));
             });
-            if (lf_f128_isnan(norm) || lf_f128_isinf(norm)) return nullptr;
+            if (_lfortran_f128_isnan(norm) || _lfortran_f128_isinf(norm)) return nullptr;
             return ASRUtils::make_RealConstant_r16(al, loc, norm, return_type);
         } else if (ASRUtils::is_real10_array_constant(array)) {
             // The same, in long double
@@ -7451,22 +7593,20 @@ namespace Norm2 {
 
             ASR::expr_t* dim_expr = m_args[1].m_value;
             int64_t const_dim = -1;
-            if (ASR::is_a<ASR::IntegerConstant_t>(*dim_expr)) {
-                const_dim = ASR::down_cast<ASR::IntegerConstant_t>(dim_expr)->m_n;
-            } else {
+            if (!ASRUtils::extract_int64_from_constant(dim_expr, const_dim)) {
                 ASR::expr_t* dim_value = ASRUtils::expr_value(dim_expr);
-                if (dim_value && ASR::is_a<ASR::IntegerConstant_t>(*dim_value)) {
-                    const_dim = ASR::down_cast<ASR::IntegerConstant_t>(dim_value)->m_n;
+                if (dim_value) {
+                    ASRUtils::extract_int64_from_constant(dim_value, const_dim);
                 }
             }
 
-            if (const_dim > 0) {
+            if (const_dim > 0 && const_dim <= array_rank) {
                 body.push_back(al, generate_norm2_dim_loop(checked_integer_cast<int>(const_dim)));
             } else {
                 ASR::stmt_t** else_ = nullptr;
                 size_t else_n = 0;
                 for (int i = 1; i <= array_rank; i++) {
-                    ASR::expr_t* test_expr = b.Eq(args[1], b.i32(i));
+                    ASR::expr_t* test_expr = b.Eq(args[1], b.i_t(i, arg_types[1]));
                     ASR::stmt_t* do_loop = generate_norm2_dim_loop(i);
                     Vec<ASR::stmt_t*> if_body;
                     if_body.reserve(al, 1);
@@ -7516,7 +7656,8 @@ namespace Pack {
         for (int i = 0; i < dim; i++) {
             ASR::expr_t* arg_a = ASRUtils::fetch_ArrayConstant_value(al, a_const, i);
             if (ASR::is_a<ASR::IntegerConstant_t>(*arg_a)) {
-                a[i] = array_element_from_integer<T>(ASR::down_cast<ASR::IntegerConstant_t>(arg_a)->m_n);
+                a[i] = array_element_from_integer<T>(
+                    lf_i128_to_i64(ASRUtils::extract_int128_value(arg_a)));
             } else if (ASR::is_a<ASR::RealConstant_t>(*arg_a)) {
                 a[i] = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(arg_a)->m_r);
             } else if (ASR::is_a<ASR::LogicalConstant_t>(*arg_a)) {
@@ -7587,9 +7728,10 @@ namespace Pack {
         std::vector<bool> b(dim_array);
         populate_vector(al, b, mask, dim_array);
 
-        // Copying the element constants keeps real(10), real(16) and
-        // complex(16) elements exact and also folds character arrays
-        if (is_extended_real_or_complex(type_a) || ASRUtils::is_character(*type_a)) {
+        // Copying the element constants keeps real(10), real(16), complex(16)
+        // and integer(16) elements exact and also folds character arrays
+        if (is_extended_real_or_complex(type_a) || ASRUtils::is_character(*type_a) ||
+                (ASRUtils::is_integer(*type_a) && kind == 16)) {
             std::vector<ASR::expr_t*> a = constant_elements(al, array, dim_array), c, res;
             if (is_vector_present) {
                 c = constant_elements(al, vector, dim_vector);
@@ -7956,7 +8098,8 @@ namespace Unpack {
                 arg_a = vector_a;
             }
             if (ASR::is_a<ASR::IntegerConstant_t>(*arg_a)) {
-                a[i] = array_element_from_integer<T>(ASR::down_cast<ASR::IntegerConstant_t>(arg_a)->m_n);
+                a[i] = array_element_from_integer<T>(
+                    lf_i128_to_i64(ASRUtils::extract_int128_value(arg_a)));
             } else if (ASR::is_a<ASR::RealConstant_t>(*arg_a)) {
                 a[i] = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(arg_a)->m_r);
             } else if (ASR::is_a<ASR::LogicalConstant_t>(*arg_a)) {
@@ -8000,7 +8143,7 @@ namespace Unpack {
         }
         ASRBuilder builder(al, loc);
         ASR::ttype_t *elem_type = ASRUtils::type_get_past_array(
-            ASRUtils::type_get_past_allocatable(return_type));
+            ASRUtils::type_get_past_allocatable_pointer(return_type));
         return builder.ArrayConstant(values, elem_type, false,
             builder.Array(shape, elem_type));
     }
@@ -8016,9 +8159,9 @@ namespace Unpack {
             is_type_allocatable = true;
         }
 
-        ASR::ttype_t *type_vector = expr_type(vector);
-        ASR::ttype_t *type_mask = expr_type(mask);
-        ASR::ttype_t *type_field = expr_type(field);
+        ASR::ttype_t *type_vector = ASRUtils::type_get_past_allocatable_pointer(expr_type(vector));
+        ASR::ttype_t *type_mask = ASRUtils::type_get_past_allocatable_pointer(expr_type(mask));
+        ASR::ttype_t *type_field = ASRUtils::type_get_past_allocatable_pointer(expr_type(field));
         ASR::ttype_t *ret_type = type_field;
         bool mask_logical = is_logical(*type_mask);
         if( !mask_logical ) {
@@ -8099,16 +8242,19 @@ namespace Unpack {
             fill_func_arg("vector", duplicate_type_with_empty_dims(al, arg_types[0]));
         }
         fill_func_arg("mask", duplicate_type_with_empty_dims(al, arg_types[1]));
+        ASR::ttype_t *field_type = ArrIntrinsic::assumed_length_if_not_constant(al,
+            ASRUtils::type_get_past_allocatable_pointer(arg_types[2]));
         if (is_struct_type_field) {
-            fill_func_arg_struct_type("field", duplicate_type_with_empty_dims(al, arg_types[2]), m_args[2].m_value);
+            fill_func_arg_struct_type("field", duplicate_type_with_empty_dims(al, field_type), m_args[2].m_value);
         } else {
-            fill_func_arg("field", duplicate_type_with_empty_dims(al, arg_types[2]));
+            fill_func_arg("field", duplicate_type_with_empty_dims(al, field_type));
         }
+        ASR::ttype_t *res_type = ArrIntrinsic::result_dummy_type(al, return_type);
         ASR::expr_t *result;
         if (is_struct_type_vec) {
-            result = declare_struct_type("result", return_type, Out, m_args[0].m_value);
+            result = declare_struct_type("result", res_type, Out, m_args[0].m_value);
         } else {
-            result = declare("result", return_type, Out);
+            result = declare("result", res_type, Out);
         }
         args.push_back(al, result);
         /*
@@ -8158,72 +8304,126 @@ namespace DotProduct {
     }
 
     template<typename T>
-    void populate_vector_complex(Allocator &al, std::vector<T> &a, std::vector<T>& b, ASR::expr_t *vector_a, ASR::expr_t* vector_b, int dim) {
-        vector_a = ASRUtils::expr_value(vector_a);
-        vector_b = ASRUtils::expr_value(vector_b);
-        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_a)) {
-            vector_a = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_a)->m_arg;
+    static inline bool extract_complex_element(ASR::expr_t *arg, T &out) {
+        if (!arg) return false;
+        if (ASR::is_a<ASR::ComplexConstructor_t>(*arg)) {
+            arg = ASR::down_cast<ASR::ComplexConstructor_t>(arg)->m_value;
+            if (!arg) return false;
         }
-        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_b)) {
-            vector_b = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_b)->m_arg;
+        if (ASR::is_a<ASR::ComplexConstant_t>(*arg)) {
+            out = complex_element_from_constant<T>(
+                ASR::down_cast<ASR::ComplexConstant_t>(arg));
+            return true;
         }
-        LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*vector_a) && ASR::is_a<ASR::ArrayConstant_t>(*vector_b));
-        ASR::ArrayConstant_t *a_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_a);
-        ASR::ArrayConstant_t *b_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_b);
-
-        for (int i = 0; i < dim; i++) {
-            ASR::expr_t* arg_a = ASRUtils::fetch_ArrayConstant_value(al, a_const, i);
-            ASR::expr_t* arg_b = ASRUtils::fetch_ArrayConstant_value(al, b_const, i);
-
-            if (ASR::is_a<ASR::ComplexConstructor_t>(*arg_a)) {
-                arg_a = ASR::down_cast<ASR::ComplexConstructor_t>(arg_a)->m_value;
-            }
-            if (ASR::is_a<ASR::ComplexConstructor_t>(*arg_b)) {
-                arg_b = ASR::down_cast<ASR::ComplexConstructor_t>(arg_b)->m_value;
-            }
-
-            if (arg_a && arg_b && ASR::is_a<ASR::ComplexConstant_t>(*arg_a)) {
-                ASR::ComplexConstant_t *c_a = ASR::down_cast<ASR::ComplexConstant_t>(arg_a);
-                ASR::ComplexConstant_t *c_b = ASR::down_cast<ASR::ComplexConstant_t>(arg_b);
-                a[i] = complex_element_from_constant<T>(c_a);
-                b[i] = complex_element_from_constant<T>(c_b);
+        if (ASR::is_a<ASR::RealConstant_t>(*arg)) {
+            out = {static_cast<typename T::first_type>(
+                ASR::down_cast<ASR::RealConstant_t>(arg)->m_r),
+                static_cast<typename T::second_type>(0)};
+            return true;
+        }
+        if (ASR::is_a<ASR::IntegerConstant_t>(*arg)) {
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(arg)) == 16) {
+                lf_int128 v128 = ASRUtils::extract_int128_value(arg);
+                using F = typename T::first_type;
+                F re = std::is_same_v<F, float>
+                    ? static_cast<F>(lf_i128_to_f32(v128))
+                    : static_cast<F>(lf_i128_to_f64(v128));
+                out = {re, static_cast<typename T::second_type>(0)};
             } else {
-                LCOMPILERS_ASSERT(false);
+                out = {static_cast<typename T::first_type>(
+                    ASR::down_cast<ASR::IntegerConstant_t>(arg)->m_n),
+                    static_cast<typename T::second_type>(0)};
             }
+            return true;
         }
+        return false;
     }
 
     template<typename T>
-    void populate_vector(Allocator &al, std::vector<T> &a, std::vector<T>& b, ASR::expr_t *vector_a, ASR::expr_t* vector_b, int dim) {
+    static inline bool extract_scalar_element(ASR::expr_t *arg, T &out) {
+        if (!arg) return false;
+        if (ASR::is_a<ASR::IntegerConstant_t>(*arg)) {
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(arg)) == 16) {
+                lf_int128 v128 = ASRUtils::extract_int128_value(arg);
+                if constexpr (std::is_same_v<T, float>) {
+                    out = lf_i128_to_f32(v128);
+                } else if constexpr (std::is_floating_point_v<T>) {
+                    out = static_cast<T>(lf_i128_to_f64(v128));
+                } else {
+                    out = array_element_from_integer<T>(lf_i128_to_i64(v128));
+                }
+            } else {
+                out = array_element_from_integer<T>(
+                    ASR::down_cast<ASR::IntegerConstant_t>(arg)->m_n);
+            }
+            return true;
+        }
+        if (ASR::is_a<ASR::RealConstant_t>(*arg)) {
+            out = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(arg)->m_r);
+            return true;
+        }
+        if (ASR::is_a<ASR::LogicalConstant_t>(*arg)) {
+            out = static_cast<T>(ASR::down_cast<ASR::LogicalConstant_t>(arg)->m_value);
+            return true;
+        }
+        return false;
+    }
+
+    template<typename T>
+    bool populate_vector_complex(Allocator &al, std::vector<T> &a, std::vector<T>& b, ASR::expr_t *vector_a, ASR::expr_t* vector_b, int dim) {
         vector_a = ASRUtils::expr_value(vector_a);
         vector_b = ASRUtils::expr_value(vector_b);
+        if (!vector_a || !vector_b) return false;
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_a)) {
             vector_a = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_a)->m_arg;
         }
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_b)) {
             vector_b = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_b)->m_arg;
         }
-        LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*vector_a) && ASR::is_a<ASR::ArrayConstant_t>(*vector_b));
+        if (!ASR::is_a<ASR::ArrayConstant_t>(*vector_a) || !ASR::is_a<ASR::ArrayConstant_t>(*vector_b)) {
+            return false;
+        }
         ASR::ArrayConstant_t *a_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_a);
         ASR::ArrayConstant_t *b_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_b);
 
         for (int i = 0; i < dim; i++) {
             ASR::expr_t* arg_a = ASRUtils::fetch_ArrayConstant_value(al, a_const, i);
             ASR::expr_t* arg_b = ASRUtils::fetch_ArrayConstant_value(al, b_const, i);
-
-            if (ASR::is_a<ASR::IntegerConstant_t>(*arg_a)) {
-                a[i] = array_element_from_integer<T>(ASR::down_cast<ASR::IntegerConstant_t>(arg_a)->m_n);
-                b[i] = array_element_from_integer<T>(ASR::down_cast<ASR::IntegerConstant_t>(arg_b)->m_n);
-            } else if (ASR::is_a<ASR::RealConstant_t>(*arg_a)) {
-                a[i] = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(arg_a)->m_r);
-                b[i] = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(arg_b)->m_r);
-            } else if (ASR::is_a<ASR::LogicalConstant_t>(*arg_a)) {
-                a[i] = ASR::down_cast<ASR::LogicalConstant_t>(arg_a)->m_value;
-                b[i] = ASR::down_cast<ASR::LogicalConstant_t>(arg_b)->m_value;
-            } else {
-                LCOMPILERS_ASSERT(false);
+            if (!extract_complex_element(arg_a, a[i]) || !extract_complex_element(arg_b, b[i])) {
+                return false;
             }
         }
+        return true;
+    }
+
+    template<typename T>
+    bool populate_vector(Allocator &al, std::vector<T> &a, std::vector<T>& b, ASR::expr_t *vector_a, ASR::expr_t* vector_b, int dim) {
+        vector_a = ASRUtils::expr_value(vector_a);
+        vector_b = ASRUtils::expr_value(vector_b);
+        if (!vector_a || !vector_b) return false;
+        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_a)) {
+            vector_a = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_a)->m_arg;
+        }
+        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vector_b)) {
+            vector_b = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vector_b)->m_arg;
+        }
+        if (!ASR::is_a<ASR::ArrayConstant_t>(*vector_a) || !ASR::is_a<ASR::ArrayConstant_t>(*vector_b)) {
+            return false;
+        }
+        ASR::ArrayConstant_t *a_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_a);
+        ASR::ArrayConstant_t *b_const = ASR::down_cast<ASR::ArrayConstant_t>(vector_b);
+
+        for (int i = 0; i < dim; i++) {
+            ASR::expr_t* arg_a = ASRUtils::fetch_ArrayConstant_value(al, a_const, i);
+            ASR::expr_t* arg_b = ASRUtils::fetch_ArrayConstant_value(al, b_const, i);
+            T va{}, vb{};
+            if (!extract_scalar_element(arg_a, va) || !extract_scalar_element(arg_b, vb)) {
+                return false;
+            }
+            a[i] = va;
+            b[i] = vb;
+        }
+        return true;
     }
 
     // Folds dot_product of real(10), real(16) or complex(16) array constants
@@ -8274,18 +8474,20 @@ namespace DotProduct {
         const Location & loc, ASR::ttype_t *return_type, Vec<ASR::expr_t*>& args, diag::Diagnostics& /*diag*/) {
         ASR::expr_t *vector_a = args[0], *vector_b = args[1];
         ASR::ttype_t *type_vector_a = ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(expr_type(vector_a)));
-        ASR::ttype_t* type_a = ASRUtils::type_get_past_array(type_vector_a);
+        ASR::ttype_t *type_a = ASRUtils::type_get_past_array(type_vector_a);
 
-        int kind = ASRUtils::extract_kind_from_ttype_t(type_a);
+        int kind_a = ASRUtils::extract_kind_from_ttype_t(type_a);
         int dim = checked_integer_cast<int>(ASRUtils::get_fixed_size_of_array(type_vector_a));
 
         if (dim < 0) return nullptr;
         if (dim == 0) {
-            if (ASRUtils::is_integer(*type_a) || ASRUtils::is_real(*type_a)) {
-                return make_ConstantWithType(make_IntegerConstant_t, 0, return_type, loc);
-            } else if (ASRUtils::is_logical(*type_a)) {
+            if (ASRUtils::is_integer(*return_type)) {
+                return ASRUtils::make_IntegerConstant_util(al, loc, 0, return_type);
+            } else if (ASRUtils::is_real(*return_type)) {
+                return ASRUtils::make_RealConstant_util(al, loc, 0.0, return_type);
+            } else if (ASRUtils::is_logical(*return_type)) {
                 return make_ConstantWithType(make_LogicalConstant_t, false, return_type, loc);
-            } else if (ASRUtils::is_complex(*type_a)) {
+            } else if (ASRUtils::is_complex(*return_type)) {
                 return EXPR(ASRUtils::make_ComplexConstant_util(al, loc, 0.0, 0.0, return_type));
             }
             return nullptr;
@@ -8294,14 +8496,14 @@ namespace DotProduct {
         ASR::ttype_t *type_vector_b = ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(expr_type(vector_b)));
         ASR::ttype_t *type_b = ASRUtils::type_get_past_array(type_vector_b);
         int kind_b = ASRUtils::extract_kind_from_ttype_t(type_b);
-        bool kind16_a = kind == 16 && (ASRUtils::is_real(*type_a) || ASRUtils::is_complex(*type_a));
+        bool kind16_a = kind_a == 16 && (ASRUtils::is_real(*type_a) || ASRUtils::is_complex(*type_a));
         bool kind16_b = kind_b == 16 && (ASRUtils::is_real(*type_b) || ASRUtils::is_complex(*type_b));
         if (kind16_a || kind16_b) {
             if (!(kind16_a && kind16_b)) return nullptr;
             return eval_extended_dot_product<lf_float128>(al, loc, return_type,
                 vector_a, vector_b, dim);
         }
-        bool real10_a = kind == 10 && ASRUtils::is_real(*type_a);
+        bool real10_a = kind_a == 10 && ASRUtils::is_real(*type_a);
         bool real10_b = kind_b == 10 && ASRUtils::is_real(*type_b);
         if (real10_a || real10_b) {
             if (!(real10_a && real10_b)) return nullptr;
@@ -8309,51 +8511,89 @@ namespace DotProduct {
                 vector_a, vector_b, dim);
         }
 
-        if (ASRUtils::is_real(*type_a)) {
-            if (kind == 4) {
+        int ret_kind = ASRUtils::extract_kind_from_ttype_t(return_type);
+        if (ASRUtils::is_real(*return_type)) {
+            if (ret_kind == 4) {
                 std::vector<float> a(dim), b(dim);
-                populate_vector(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 float result = std::inner_product(a.begin(), a.end(), b.begin(), 0.0f);
                 return ASRUtils::make_RealConstant_util(al, loc, result, return_type);
-            } else if (kind == 8) {
+            } else if (ret_kind == 8) {
                 std::vector<double> a(dim), b(dim);
-                populate_vector(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 double result = std::inner_product(a.begin(), a.end(), b.begin(), 0.0);
                 return ASRUtils::make_RealConstant_util(al, loc, result, return_type);
             }
-        } else if (ASRUtils::is_integer(*type_a)) {
-            if (kind == 4) {
-                std::vector<int32_t> a(dim), b(dim);
-                populate_vector(al, a, b, vector_a, vector_b, dim);
-                int32_t result = std::inner_product(a.begin(), a.end(), b.begin(), 0);
+        } else if (ASRUtils::is_integer(*return_type)) {
+            if (ret_kind == 1) {
+                std::vector<int8_t> a(dim), b(dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
+                int8_t result = std::inner_product(a.begin(), a.end(), b.begin(), int8_t{0});
                 return make_ConstantWithType(make_IntegerConstant_t, result, return_type, loc);
-            } else if (kind == 8) {
+            } else if (ret_kind == 2) {
+                std::vector<int16_t> a(dim), b(dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
+                int16_t result = std::inner_product(a.begin(), a.end(), b.begin(), int16_t{0});
+                return make_ConstantWithType(make_IntegerConstant_t, result, return_type, loc);
+            } else if (ret_kind == 4) {
+                std::vector<int32_t> a(dim), b(dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
+                int32_t result = std::inner_product(a.begin(), a.end(), b.begin(), int32_t{0});
+                return make_ConstantWithType(make_IntegerConstant_t, result, return_type, loc);
+            } else if (ret_kind == 8) {
                 std::vector<int64_t> a(dim), b(dim);
-                populate_vector(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 int64_t result = std::inner_product(a.begin(), a.end(), b.begin(), int64_t{0});
                 return make_ConstantWithType(make_IntegerConstant_t, result, return_type, loc);
+            } else if (ret_kind == 16) {
+                ASR::expr_t* va_val = ASRUtils::expr_value(vector_a);
+                ASR::expr_t* vb_val = ASRUtils::expr_value(vector_b);
+                if (!va_val || !vb_val) return nullptr;
+                if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*va_val)) {
+                    va_val = ASR::down_cast<ASR::ArrayPhysicalCast_t>(va_val)->m_arg;
+                }
+                if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*vb_val)) {
+                    vb_val = ASR::down_cast<ASR::ArrayPhysicalCast_t>(vb_val)->m_arg;
+                }
+                if (!ASR::is_a<ASR::ArrayConstant_t>(*va_val) || !ASR::is_a<ASR::ArrayConstant_t>(*vb_val)) {
+                    return nullptr;
+                }
+                ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(va_val);
+                ASR::ArrayConstant_t* bc = ASR::down_cast<ASR::ArrayConstant_t>(vb_val);
+                lf_int128 acc = lf_i128_zero();
+                for (int i = 0; i < dim; i++) {
+                    ASR::expr_t* ea = ASRUtils::fetch_ArrayConstant_value(al, ac, i);
+                    ASR::expr_t* eb = ASRUtils::fetch_ArrayConstant_value(al, bc, i);
+                    if (!ea || !eb || !ASR::is_a<ASR::IntegerConstant_t>(*ea) || !ASR::is_a<ASR::IntegerConstant_t>(*eb)) {
+                        return nullptr;
+                    }
+                    acc = lf_i128_add(acc, lf_i128_mul(
+                        ASRUtils::extract_int128_value(ea),
+                        ASRUtils::extract_int128_value(eb)));
+                }
+                return ASRUtils::make_IntegerConstant_i16(al, loc, acc, return_type);
             }
-        } else if (ASRUtils::is_logical(*type_a)) {
+        } else if (ASRUtils::is_logical(*return_type)) {
             std::vector<bool> a(dim), b(dim);
-            populate_vector(al, a, b, vector_a, vector_b, dim);
+            if (!populate_vector(al, a, b, vector_a, vector_b, dim)) return nullptr;
             bool result = false;
             for (int i = 0; i < dim; i++) {
                 result = result || (a[i] && b[i]);
             }
             return make_ConstantWithType(make_LogicalConstant_t, result, return_type, loc);
-        } else if (ASRUtils::is_complex(*type_a)) {
-            if (kind == 4) {
+        } else if (ASRUtils::is_complex(*return_type)) {
+            if (ret_kind == 4) {
                 std::vector<std::pair<float, float>> a(dim), b(dim);
-                populate_vector_complex(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector_complex(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 std::pair<float, float> result = {0.0f, 0.0f};
                 for (int i = 0; i < dim; i++) {
                     result.first += a[i].first * b[i].first + (a[i].second * b[i].second);
                     result.second += a[i].first * b[i].second + ((-a[i].second)* b[i].first);
                 }
                 return EXPR(ASRUtils::make_ComplexConstant_util(al, loc, result.first, result.second, return_type));
-            } else if (kind == 8) {
+            } else if (ret_kind == 8) {
                 std::vector<std::pair<double, double>> a(dim), b(dim);
-                populate_vector_complex(al, a, b, vector_a, vector_b, dim);
+                if (!populate_vector_complex(al, a, b, vector_a, vector_b, dim)) return nullptr;
                 std::pair<double, double> result = {0.0, 0.0};
                 for (int i = 0; i < dim; i++) {
                     result.first += a[i].first * b[i].first + (a[i].second * b[i].second);
@@ -8364,6 +8604,78 @@ namespace DotProduct {
         }
         // Other types and kinds are not folded at compile time.
         return nullptr;
+    }
+
+    static inline ASR::ttype_t* dot_product_result_type(Allocator &al,
+            const Location &loc, ASR::ttype_t *type_a, ASR::ttype_t *type_b) {
+        ASR::ttype_t *elem_a = extract_type(type_a);
+        ASR::ttype_t *elem_b = extract_type(type_b);
+        int kind_a = extract_kind_from_ttype_t(elem_a);
+        int kind_b = extract_kind_from_ttype_t(elem_b);
+        if (is_logical(*elem_a)) {
+            return kind_a >= kind_b ? elem_a : elem_b;
+        }
+        if (is_complex(*elem_a) && is_complex(*elem_b)) {
+            return kind_a >= kind_b ? elem_a : elem_b;
+        }
+        if (is_complex(*elem_a) && is_real(*elem_b)) {
+            return kind_a >= kind_b ? elem_a : TYPE(ASR::make_Complex_t(al, loc, kind_b));
+        }
+        if (is_real(*elem_a) && is_complex(*elem_b)) {
+            return kind_b >= kind_a ? elem_b : TYPE(ASR::make_Complex_t(al, loc, kind_a));
+        }
+        if (is_complex(*elem_a)) {
+            return elem_a;
+        }
+        if (is_complex(*elem_b)) {
+            return elem_b;
+        }
+        if (is_real(*elem_a) && is_real(*elem_b)) {
+            return kind_a >= kind_b ? elem_a : elem_b;
+        }
+        if (is_real(*elem_a)) {
+            return elem_a;
+        }
+        if (is_real(*elem_b)) {
+            return elem_b;
+        }
+        return kind_a >= kind_b ? elem_a : elem_b;
+    }
+
+    static inline ASR::expr_t* cast_dot_product_element(Allocator &al,
+            const Location &loc, ASR::expr_t *elem, ASR::ttype_t *target_type) {
+        ASR::ttype_t *src_type = ASRUtils::extract_type(ASRUtils::expr_type(elem));
+        ASR::ttype_t *dst_type = ASRUtils::extract_type(target_type);
+        int src_kind = ASRUtils::extract_kind_from_ttype_t(src_type);
+        int dst_kind = ASRUtils::extract_kind_from_ttype_t(dst_type);
+        if (src_type->type == dst_type->type && src_kind == dst_kind) {
+            return elem;
+        }
+        ASR::cast_kindType cast_kind;
+        if (is_complex(*dst_type)) {
+            if (is_complex(*src_type)) {
+                cast_kind = ASR::cast_kindType::ComplexToComplex;
+            } else if (is_real(*src_type)) {
+                cast_kind = ASR::cast_kindType::RealToComplex;
+            } else {
+                LCOMPILERS_ASSERT(is_integer(*src_type));
+                cast_kind = ASR::cast_kindType::IntegerToComplex;
+            }
+        } else if (is_real(*dst_type)) {
+            if (is_real(*src_type)) {
+                cast_kind = ASR::cast_kindType::RealToReal;
+            } else {
+                LCOMPILERS_ASSERT(is_integer(*src_type));
+                cast_kind = ASR::cast_kindType::IntegerToReal;
+            }
+        } else if (is_integer(*dst_type)) {
+            LCOMPILERS_ASSERT(is_integer(*src_type));
+            cast_kind = ASR::cast_kindType::IntegerToInteger;
+        } else {
+            LCOMPILERS_ASSERT(is_logical(*dst_type) && is_logical(*src_type));
+            cast_kind = ASR::cast_kindType::LogicalToLogical;
+        }
+        return EXPR(ASR::make_Cast_t(al, loc, elem, cast_kind, dst_type, nullptr, nullptr));
     }
 
     static inline ASR::asr_t* create_DotProduct(Allocator& al, const Location& loc,
@@ -8399,7 +8711,7 @@ namespace DotProduct {
                 return nullptr;
             }
         }
-        ret_type = extract_type(type_a);
+        ret_type = dot_product_result_type(al, loc, type_a, type_b);
         ASR::dimension_t* matrix_a_dims = nullptr;
         ASR::dimension_t* matrix_b_dims = nullptr;
         int matrix_a_rank = checked_integer_cast<int>(extract_dimensions_from_ttype(type_a, matrix_a_dims));
@@ -8453,17 +8765,21 @@ namespace DotProduct {
                 res = res + matrix_a(i) * matrix_b(i)
             end do
         */
+        ASR::expr_t *a_elem = cast_dot_product_element(al, loc,
+            b.ArrayItem_01(args[0], {i}), return_type);
+        ASR::expr_t *b_elem = cast_dot_product_element(al, loc,
+            b.ArrayItem_01(args[1], {i}), return_type);
         if (is_logical(*return_type)) {
             body.push_back(al, b.Assignment(result, ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, false, return_type))));
             body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
-                b.Assignment(result, b.Or(result, b.And(b.ArrayItem_01(args[0], {i}), b.ArrayItem_01(args[1], {i}))))
+                b.Assignment(result, b.Or(result, b.And(a_elem, b_elem)))
             }));
         } else if (is_complex(*return_type)) {
             body.push_back(al, b.Assignment(result, EXPR(ASRUtils::make_ComplexConstant_util(al, loc, 0.0, 0.0, return_type))));
 
             Vec<ASR::call_arg_t> new_args_conjg; new_args_conjg.reserve(al, 1);
             ASR::call_arg_t call_arg; call_arg.loc = loc;
-            call_arg.m_value = b.ArrayItem_01(args[0], {i});
+            call_arg.m_value = a_elem;
             new_args_conjg.push_back(al, call_arg);
 
             Vec<ASR::ttype_t*> arg_types_conjg; arg_types_conjg.reserve(al, 1);
@@ -8471,17 +8787,17 @@ namespace DotProduct {
 
             ASR::expr_t* func_call_conjg = Conjg::instantiate_Conjg(al, loc, scope, arg_types_conjg, return_type, new_args_conjg, 0, index_kind);
             body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
-                b.Assignment(result, b.Add(result, EXPR(ASR::make_ComplexBinOp_t(al, loc, func_call_conjg, ASR::binopType::Mul, b.ArrayItem_01(args[1], {i}), return_type, nullptr))))
+                b.Assignment(result, b.Add(result, EXPR(ASR::make_ComplexBinOp_t(al, loc, func_call_conjg, ASR::binopType::Mul, b_elem, return_type, nullptr))))
             }, nullptr));
         } else if (is_real(*return_type)) {
             body.push_back(al, b.Assignment(result, ASRUtils::make_RealConstant_util(al, loc, 0.0, return_type)));
             body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
-                b.Assignment(result, b.Add(result, b.Mul(b.ArrayItem_01(args[0], {i}), b.r2r_t(b.ArrayItem_01(args[1], {i}), ASRUtils::extract_type(arg_types[0])))))
+                b.Assignment(result, b.Add(result, b.Mul(a_elem, b_elem)))
             }, nullptr));
         } else {
-            body.push_back(al, b.Assignment(result, make_ConstantWithType(make_IntegerConstant_t, 0, return_type, loc)));
+            body.push_back(al, b.Assignment(result, b.i_t(0, return_type)));
             body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
-                b.Assignment(result, b.Add(result, b.Mul(b.ArrayItem_01(args[0], {i}), b.i2i_t(b.ArrayItem_01(args[1], {i}), ASRUtils::extract_type(arg_types[0])))))
+                b.Assignment(result, b.Add(result, b.Mul(a_elem, b_elem)))
             }, nullptr));
         }
         body.push_back(al, b.Return());
@@ -8902,11 +9218,11 @@ namespace ElementwiseReduction {
         }
         if (vector_b) {
             vector_b = ASRUtils::get_past_array_physical_cast(vector_b);
-            // The generated function converts the elements of the second
-            // vector to the kind of the first one. The loop needs no such
-            // conversion: it accumulates only vectors whose elements have
-            // the type of the result, as the arguments of a DOT_PRODUCT
-            // that are converted to a common type do.
+            // The generated function converts the elements of both vectors
+            // to the result type. The loop needs no such conversion: it
+            // accumulates only vectors whose elements have the type of the
+            // result, as the arguments of a DOT_PRODUCT that are converted
+            // to a common type do.
             if (!ASRUtils::is_array(ASRUtils::expr_type(vector_b)) ||
                     !ASRUtils::types_equal(ASRUtils::extract_type(ASRUtils::expr_type(array)),
                         ASRUtils::extract_type(ASRUtils::expr_type(vector_b)), array, vector_b) ||

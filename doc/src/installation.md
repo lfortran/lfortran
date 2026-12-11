@@ -218,16 +218,16 @@ policy."
 
 Pull requests normally run only **Quick checks**. Quick uses the same
 builds, test suites and selection rules on PRs, main pushes, release tags and
-manual runs. Publishing steps remain push-only. Main runs Quick plus
-Exhaustive. Exhaustive adds configurations and broader suites, never another
-invocation of Quick, and runs identically on main and on manual dispatch.
+manual runs. Main runs Quick plus Exhaustive. Exhaustive adds configurations
+and broader suites, never another invocation of Quick, and runs identically on
+main and on manual dispatch; publishing steps in Exhaustive remain push-only.
 Exhaustive never runs on PRs.
 
-The shared native compiler workflow has two explicit coverage roles:
+The shared native compiler workflow (`Compiler-Compatibility-CI.yml`) is called
+by Exhaustive:
 
 | Role | Caller | Native LLVM matrix |
 | --- | --- | --- |
-| `quick` | Quick on every event | Linux 11 |
 | `exhaustive` | Exhaustive on every event | Linux 7/8/10/11/15/17/18/19/21/22/23 and macOS 22 |
 
 Full LLVM-WASM, no-LLVM, MLIR, and `Build LFortran to WASM` suites belong to
@@ -272,20 +272,19 @@ This makes each pass about 1.6 times faster. Both Linux platform compilers
 are compiled with `-O2` the same way: `.github/actions/build-platform`
 adds `-O2` to `CFLAGS`/`CXXFLAGS` for Linux LLVM 11 and 21, so Exhaustive's
 copies of those jobs build the same compilers and restore the same
-cache (key suffix `-o2`). The macOS and Windows platform builds
-keep their defaults, so Quick still tests a `-O0` compiler.
-Both also use the platform C/C++
+cache (key suffix `-o2`). Exhaustive's macOS and Windows platform builds
+keep their defaults, so Exhaustive still tests a `-O0` compiler on macOS.
+Both Linux builds also use the platform C/C++
 diagnostic and standard-library hardening flags, including `-Werror`, and
 `WITH_INTERNAL_ALLOC_CHECK=yes`. Splitting the modes across two
 jobs reduces the critical path without sampling those suites or adding
 another dependent job/queue.
 
-The Linux/LLVM 11 platform build retains platform smoke tests and the full
-GFortran, C/C++, direct-WASM, OpenMP, Lean, and LSP checks (reference tests
-run once in `Compiler compatibility / Test LLVM 11`). Linux/LLVM 21 Debug
+The Linux/LLVM 11 job builds once and runs full references, normal/fast/f23
+integration modes, Caffeine/coarrays, platform smoke tests, and the full
+GFortran, C/C++, direct-WASM, OpenMP, Lean, and LSP checks. Linux/LLVM 21 Debug
 runs full separate-compilation and leak-detection modes, normal/fast smoke
-coverage, and the CI policy/grammar/history checks. Caffeine/coarrays run on
-the LLVM 11 Debug compatibility compiler.
+coverage, and the CI policy/grammar/history checks.
 
 Exhaustive runs the full compatibility suites on every LLVM version except
 11 and 19, which run the application catalog instead, as does macOS LLVM 22;
@@ -384,13 +383,12 @@ ran, which pushed the total over 10 GB and evicted other jobs' caches.
 
 ##### Required checks
 
-The `main` ruleset requires these three Quick checks directly, bound to the
+The `main` ruleset requires these two Quick checks directly, bound to the
 GitHub Actions app (app ID `15368`). There is no aggregate status job.
 
 ```text
 LFortran CI (OS=ubuntu-latest, LLVM=11)
 LFortran CI (OS=ubuntu-latest, LLVM=21)
-Compiler compatibility / Test LLVM 11 (ubuntu-latest)
 ```
 
 Keep these job names stable. When a required Quick job is renamed or added,

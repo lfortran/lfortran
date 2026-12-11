@@ -382,8 +382,8 @@ class ReplaceFunctionCallReturningArray: public ASR::BaseExprReplacer<ReplaceFun
         size_t else_n = 0;
         const Location& loc_ = dim->base.loc;
         for( int i = 1; i <= n_dims + 1; i++ ) {
-            ASR::expr_t* current_dim = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                        al, loc_, i, ASRUtils::expr_type(dim)));
+            ASR::expr_t* current_dim = ASRUtils::make_IntegerConstant_util(
+                                        al, loc_, i, ASRUtils::expr_type(dim));
             ASR::expr_t* test_expr = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                                         al, loc_, dim, ASR::cmpopType::Eq,
                                         current_dim, ASRUtils::TYPE(ASR::make_Logical_t(
@@ -405,8 +405,8 @@ class ReplaceFunctionCallReturningArray: public ASR::BaseExprReplacer<ReplaceFun
                 }
                 ASR::dimension_t m_dim;
                 m_dim.loc = loc_;
-                m_dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                al, loc_, 1, ASRUtils::expr_type(dim)));
+                m_dim.m_start = ASRUtils::make_IntegerConstant_util(
+                                al, loc_, 1, ASRUtils::expr_type(dim));
                 // Assuming that first argument is the array
                 m_dim.m_length = ASRUtils::get_size(input_array, j, al);
                 alloc_dims.push_back(al, m_dim);

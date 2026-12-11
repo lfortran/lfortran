@@ -4128,7 +4128,9 @@ class ASRToWASMVisitor : public ASR::BaseVisitor<ASRToWASMVisitor> {
     }
 
     void visit_Stop(const ASR::Stop_t &x) {
-        print_msg("STOP");
+        if (x.m_code) {
+            print_msg("STOP");
+        }
         if (x.m_code &&
             ASRUtils::expr_type(x.m_code)->type == ASR::ttypeType::Integer) {
             this->visit_expr(*x.m_code);
@@ -4449,7 +4451,8 @@ Result<Vec<uint8_t>> asr_to_wasm_bytes_stream(ASR::TranslationUnit_t &asr,
     ASRToWASMVisitor v(al, diagnostics);
 
     co.po.always_run = true;
-    std::vector<std::string> passes = {"pass_array_by_data", "array_op",
+    std::vector<std::string> passes = {"init_expr", "global_init",
+                "global_init_wire", "pass_array_by_data", "array_op",
                 "implied_do_loops", "print_arr", "select_case",
                 "nested_vars", "unused_functions", "intrinsic_function"};
     LCompilers::PassManager pass_manager;

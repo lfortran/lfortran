@@ -123,7 +123,10 @@ public:
         ASR::ttype_t *index_type = ASRUtils::TYPE(ASR::make_Integer_t(al_, loc, index_kind));
         ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al_, loc, 1, index_type));
 
-        int64_t m_dim_length = ASR::down_cast<ASR::IntegerConstant_t>(m_dims[dim_index].m_length)->m_n;
+        int64_t m_dim_length = 0;
+        if (!ASRUtils::extract_int64_from_constant(m_dims[dim_index].m_length, m_dim_length)) {
+            LCOMPILERS_ASSERT(false);
+        }
 
         for (int i = 0; i < m_dim_length; i++) {
             if (dim_index == 0) {
@@ -221,20 +224,26 @@ public:
             return;
         }
         
-        int64_t start_val = ASR::down_cast<ASR::IntegerConstant_t>(start_value)->m_n;
-        int64_t end_val = ASR::down_cast<ASR::IntegerConstant_t>(end_value)->m_n;
-        int64_t inc_val = 1;
+        int64_t start_val = 0, end_val = 0, inc_val = 1;
+        if (!ASRUtils::extract_int64_from_constant(start_value, start_val) ||
+                !ASRUtils::extract_int64_from_constant(end_value, end_val)) {
+            print_body.push_back((ASR::expr_t*)idl);
+            return;
+        }
         
         if (idl->m_increment != nullptr) {
             ASR::expr_t* inc_value = ASRUtils::expr_value(idl->m_increment);
             if (inc_value == nullptr) inc_value = idl->m_increment;
-            inc_val = ASR::down_cast<ASR::IntegerConstant_t>(inc_value)->m_n;
+            if (!ASRUtils::extract_int64_from_constant(inc_value, inc_val)) {
+                print_body.push_back((ASR::expr_t*)idl);
+                return;
+            }
         }
 
         ASR::ttype_t* int_type = ASRUtils::expr_type(idl->m_start);
         for (int64_t iter_val = start_val; iter_val <= end_val; iter_val += inc_val) {
-            ASR::expr_t* iter_const = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, loc, iter_val, int_type));
+            ASR::expr_t* iter_const = ASRUtils::make_IntegerConstant_util(
+                al, loc, iter_val, int_type);
             
             for (size_t j = 0; j < idl->n_values; j++) {
                 ASR::expr_t* value_expr = idl->m_values[j];

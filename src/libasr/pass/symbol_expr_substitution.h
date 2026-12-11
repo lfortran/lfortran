@@ -54,9 +54,31 @@ public:
     // constant is substituted for `n`.
     void replace_IntegerBinOp(ASR::IntegerBinOp_t *x) {
         ASR::BaseExprReplacer<AssociateVarResolver>::replace_IntegerBinOp(x);
+        if (x->m_value != nullptr) {
+            return;
+        }
+        if (ASRUtils::extract_kind_from_ttype_t(x->m_type) == 16) {
+            ASR::expr_t *lv = ASRUtils::expr_value(x->m_left);
+            ASR::expr_t *rv = ASRUtils::expr_value(x->m_right);
+            if (!lv || !rv || !ASR::is_a<ASR::IntegerConstant_t>(*lv)
+                    || !ASR::is_a<ASR::IntegerConstant_t>(*rv)) {
+                return;
+            }
+            lf_int128 l = ASRUtils::extract_int128_value(lv);
+            lf_int128 r = ASRUtils::extract_int128_value(rv);
+            lf_int128 res = lf_i128_zero();
+            switch (x->m_op) {
+                case ASR::binopType::Add: res = lf_i128_add(l, r); break;
+                case ASR::binopType::Sub: res = lf_i128_sub(l, r); break;
+                case ASR::binopType::Mul: res = lf_i128_mul(l, r); break;
+                default: return;
+            }
+            x->m_value = ASRUtils::make_IntegerConstant_i16(al,
+                x->base.base.loc, res, x->m_type);
+            return;
+        }
         int64_t left = 0, right = 0;
-        if (x->m_value != nullptr
-                || !ASRUtils::extract_value(ASRUtils::expr_value(x->m_left), left)
+        if (!ASRUtils::extract_value(ASRUtils::expr_value(x->m_left), left)
                 || !ASRUtils::extract_value(ASRUtils::expr_value(x->m_right), right)) {
             return;
         }
@@ -67,8 +89,8 @@ public:
             case ASR::binopType::Mul: value = left * right; break;
             default: return;
         }
-        x->m_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-            x->base.base.loc, value, x->m_type));
+        x->m_value = ASRUtils::make_IntegerConstant_util(al,
+            x->base.base.loc, value, x->m_type);
     }
 
     void replace_IntrinsicElementalFunction(
@@ -88,8 +110,8 @@ public:
             }
             value = i == 0 ? arg : std::max(value, arg);
         }
-        *current_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-            x->base.base.loc, value, x->m_type));
+        *current_expr = ASRUtils::make_IntegerConstant_util(al,
+            x->base.base.loc, value, x->m_type);
     }
 
     // A cast of a name converts from the representation the name has. The

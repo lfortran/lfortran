@@ -4,6 +4,7 @@
 #include <libasr/bwriter.h>
 #include <libasr/serialization.h>
 #include <lfortran/ast_serialization.h>
+#include <lfortran/ast_to_src.h>
 #include <libasr/modfile.h>
 #include <lfortran/pickle.h>
 #include <libasr/pickle.h>
@@ -169,6 +170,48 @@ TEST_CASE("Varint encoding") {
     CHECK(LCompilers::zigzag_encode(-1) == 1);
     CHECK(LCompilers::zigzag_encode(1) == 2);
     CHECK(LCompilers::zigzag_encode(-64) == 127);
+}
+
+TEST_CASE("Inferred loop controls preserve syntax and serialize typed ASR") {
+    const std::string source = R"(
+program inferred_loops
+implicit none
+real :: a(10)
+do i := 1, 10
+    tmp := real(i)
+    a(i) = tmp
+end do
+b := [(real(j), j := 1, 10)]
+end program
+)";
+    ast_ser(source);
+    asr_ser(source);
+    Allocator al(64*1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::CompilerOptions options;
+    auto parsed = LCompilers::LFortran::parse(al, source, diagnostics, options);
+    REQUIRE(parsed.ok);
+    auto printed = LCompilers::LFortran::ast_to_src(*parsed.result);
+    CHECK(printed.find("do i := 1, 10") != std::string::npos);
+    CHECK(printed.find("j := 1, 10") != std::string::npos);
+    auto reparsed = LCompilers::LFortran::parse(al, printed, diagnostics, options);
+    REQUIRE(reparsed.ok);
+    CHECK(LCompilers::LFortran::pickle(*parsed.result) ==
+        LCompilers::LFortran::pickle(*reparsed.result));
+
+    LCompilers::diag::Diagnostics asr_diag;
+    LCompilers::LocationManager lm;
+    LCompilers::SymbolTable::reset_global_counter();
+    auto asr_res = LCompilers::LFortran::ast_to_asr(
+        al, *parsed.result, asr_diag, nullptr, false, options, lm);
+    REQUIRE(asr_res.ok);
+    // 4 `:=` constructs: `do i :=`, `tmp :=`, `b :=`, and `j :=`.
+    CHECK(asr_diag.diagnostics.size() == 4);
+    auto *prog = LCompilers::ASR::down_cast<LCompilers::ASR::Program_t>(
+        asr_res.result->m_symtab->get_symbol("inferred_loops"));
+    REQUIRE(prog != nullptr);
+    CHECK(prog->m_symtab->get_symbol("lfortran_inferred_idl_j") != nullptr);
+    CHECK(prog->m_symtab->get_symbol("lfortran_inferred_idl_j1") == nullptr);
 }
 
 TEST_CASE("AST Tests") {

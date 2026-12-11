@@ -328,6 +328,16 @@ public:
         StatementWalkVisitor(al), pass_options(pass_options_) {
     }
 
+    void visit_Function(const ASR::Function_t &x) {
+        // The body of a procedure defined elsewhere was intentionally skipped
+        // by the OpenMP pass here and is lowered where it is defined.
+        if (pass_options.skip_bodies_defined_elsewhere
+                && ASRUtils::is_defined_elsewhere(x)) {
+            return;
+        }
+        ASR::StatementWalkVisitor<OMPRegionFlattener>::visit_Function(x);
+    }
+
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
         // A region that asserts its iterations are independent of one
         // another computes the same result whatever runs them, one thread

@@ -83,6 +83,11 @@ if (WITH_LLVM)
     set(SRC ${SRC}
         test_llvm.cpp
     )
+    # Match the LLVM sources: LLVMUtils exposes legacy compatibility APIs.
+    if (NOT MSVC)
+        set_source_files_properties(test_llvm.cpp PROPERTIES
+            COMPILE_FLAGS -Wno-deprecated-declarations)
+    endif()
 endif()
 
 if (WITH_LSP)
@@ -348,6 +353,24 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
                 --workdir ${PROJECT_BINARY_DIR}/continue-compilation-output
                 ${CONTINUE_COMPILATION_OUTPUT_ARGS}
         )
+        add_test(
+            NAME test_module_search_path
+            COMMAND ${LFORTRAN_TEST_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_module_search_path.py
+                --lfortran $<TARGET_FILE:lfortran>
+                --workdir ${PROJECT_BINARY_DIR}/module-search-path
+        )
+        if (NOT WIN32 AND NOT EMSCRIPTEN)
+            add_test(
+                NAME test_openmp_lib_discovery
+                COMMAND ${LFORTRAN_TEST_PYTHON}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/test_openmp_lib_discovery.py
+                    --lfortran $<TARGET_FILE:lfortran>
+                    --workdir ${PROJECT_BINARY_DIR}/openmp-lib-discovery
+            )
+            set_tests_properties(test_openmp_lib_discovery PROPERTIES TIMEOUT 180
+                SKIP_RETURN_CODE 77)
+        endif()
         # Diagnostics and AST/ASR are colored only on a terminal, unless
         # NO_COLOR or --color says otherwise.
         add_test(
