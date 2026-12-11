@@ -251,7 +251,7 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
             }
             this->visit_expr(*ASR::down_cast<ASR::Variable_t>(sym)->m_value);
         } else {
-            value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, loop_indices[loop_var_index], ASRUtils::symbol_type(x.m_v)));
+            value = ASRUtils::make_IntegerConstant_util(al, x.base.base.loc, loop_indices[loop_var_index], ASRUtils::symbol_type(x.m_v));
         }
     }
 
@@ -326,8 +326,14 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
     }
 
     void visit_IntegerUnaryMinus(const ASR::IntegerUnaryMinus_t &x) {
-        int64_t arg_val = evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_arg)->m_n;
-        value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, -arg_val, x.m_type));
+        ASR::IntegerConstant_t* arg = evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_arg);
+        if (ASRUtils::extract_kind_from_ttype_t(x.m_type) == 16) {
+            value = ASRUtils::make_IntegerConstant_i16(al, x.base.base.loc,
+                lf_i128_neg(ASRUtils::int128_constant_get(arg)), x.m_type);
+        } else {
+            int64_t arg_val = arg->m_n;
+            value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, -arg_val, x.m_type));
+        }
     }
 
     void visit_RealConstant(const ASR::RealConstant_t &x) {
@@ -375,10 +381,16 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
             str_const->m_s, ASRUtils::extract_kind_from_ttype_t(str_const->m_type));
         int64_t start = 1, end = static_cast<int64_t>(characters.size());
         if (x.m_start) {
-            start = evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_start)->m_n;
+            if (!ASRUtils::extract_int64_from_constant(
+                    &evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_start)->base, start)) {
+                throw ImpliedDoLoopNotEvaluated();
+            }
         }
         if (x.m_end) {
-            end = evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_end)->m_n;
+            if (!ASRUtils::extract_int64_from_constant(
+                    &evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_end)->base, end)) {
+                throw ImpliedDoLoopNotEvaluated();
+            }
         }
         if (x.m_step != nullptr || (start <= end && (start < 1
                 || end > static_cast<int64_t>(characters.size())))) {
@@ -397,7 +409,11 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
             evaluate_constant_of<ASR::StringConstant_t>(*x.m_arg);
         std::vector<std::string> characters = ASRUtils::string_value_characters(
             str_const->m_s, ASRUtils::extract_kind_from_ttype_t(str_const->m_type));
-        int64_t idx = evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_idx)->m_n;
+        int64_t idx = 0;
+        if (!ASRUtils::extract_int64_from_constant(
+                &evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_idx)->base, idx)) {
+            throw ImpliedDoLoopNotEvaluated();
+        }
         if (idx < 1 || idx > static_cast<int64_t>(characters.size())) {
             throw ImpliedDoLoopNotEvaluated();
         }
@@ -1333,6 +1349,11 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
             values.push_back(al, ASRUtils::extract_kind_from_ttype_t(elem_type) == 10
                 ? negate_extended_real<long double>(al, loc, e, elem_type)
                 : negate_extended_real<lf_float128>(al, loc, e, elem_type));
+        } else if (ASR::is_a<ASR::IntegerConstant_t>(*e) &&
+                ASRUtils::extract_kind_from_ttype_t(elem_type) == 16) {
+            ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(e);
+            values.push_back(al, ASRUtils::make_IntegerConstant_i16(al, loc,
+                lf_i128_neg(ASRUtils::int128_constant_get(ic)), elem_type));
         } else if (ASR::is_a<ASR::ComplexConstant_t>(*e)) {
             ASR::ComplexConstant_t* c = ASR::down_cast<ASR::ComplexConstant_t>(e);
             values.push_back(al, ASRUtils::make_ComplexConstant_r16(al, loc,
@@ -1417,9 +1438,14 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
         if (ASRUtils::is_integer(*operand_type)) {
             if (ASRUtils::expr_value(operand) != nullptr) {
                 if (ASR::is_a<ASR::IntegerConstant_t>(*ASRUtils::expr_value(operand))) {
-                    int64_t op_value = ASR::down_cast<ASR::IntegerConstant_t>(
-                                            ASRUtils::expr_value(operand))->m_n;
-                    asr = ASR::make_IntegerConstant_t(al, x.base.base.loc, op_value, operand_type);
+                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(
+                                            ASRUtils::expr_value(operand));
+                    if (ASRUtils::extract_kind_from_ttype_t(operand_type) == 16) {
+                        asr = (ASR::asr_t*)ASRUtils::make_IntegerConstant_i16(
+                            al, x.base.base.loc, ASRUtils::int128_constant_get(ic), operand_type);
+                    } else {
+                        asr = ASR::make_IntegerConstant_t(al, x.base.base.loc, ic->m_n, operand_type);
+                    }
                 }
             }
         }
@@ -1453,10 +1479,16 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
         if (ASRUtils::is_integer(*result_type)) {
             if (ASRUtils::expr_value(operand) != nullptr) {
                 if (ASR::is_a<ASR::IntegerConstant_t>(*ASRUtils::expr_value(operand))) {
-                    int64_t op_value = ASR::down_cast<ASR::IntegerConstant_t>(
-                                            ASRUtils::expr_value(operand))->m_n;
-                    value = ASR::down_cast<ASR::expr_t>(
-                        ASR::make_IntegerConstant_t(al, x.base.base.loc, -op_value, result_type));
+                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(
+                                            ASRUtils::expr_value(operand));
+                    if (ASRUtils::extract_kind_from_ttype_t(result_type) == 16) {
+                        value = ASRUtils::make_IntegerConstant_i16(al, x.base.base.loc,
+                            lf_i128_neg(ASRUtils::int128_constant_get(ic)), result_type);
+                    } else {
+                        int64_t op_value = ic->m_n;
+                        value = ASR::down_cast<ASR::expr_t>(
+                            ASR::make_IntegerConstant_t(al, x.base.base.loc, -op_value, result_type));
+                    }
                 } else if (ASR::is_a<ASR::ArrayConstant_t>(*ASRUtils::expr_value(operand))) {
                     ASR::ArrayConstant_t* arr_const = ASR::down_cast<ASR::ArrayConstant_t>(ASRUtils::expr_value(operand));
                     int kind = ASRUtils::extract_kind_from_ttype_t(result_type);
@@ -1464,6 +1496,8 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
                         value = eval_unary_array_const<int32_t>(al, x.base.base.loc, arr_const, result_type, USubOp<int32_t>());
                     } else if (kind == 8) {
                         value = eval_unary_array_const<int64_t>(al, x.base.base.loc, arr_const, result_type, USubOp<int64_t>());
+                    } else if (kind == 16) {
+                        value = negate_extended_array_const(al, x.base.base.loc, arr_const, result_type);
                     }
                 }
             }
@@ -1561,10 +1595,16 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
             ASR::ttype_t* result_type = ASRUtils::type_get_past_allocatable_pointer(operand_type);
             if (ASRUtils::expr_value(operand) != nullptr) {
                 if (ASR::is_a<ASR::IntegerConstant_t>(*ASRUtils::expr_value(operand))) {
-                    int64_t op_value = ASR::down_cast<ASR::IntegerConstant_t>(
-                                            ASRUtils::expr_value(operand))->m_n;
-                    value = ASR::down_cast<ASR::expr_t>(
-                        ASR::make_IntegerConstant_t(al, x.base.base.loc, ~op_value, result_type));
+                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(
+                                            ASRUtils::expr_value(operand));
+                    if (ASRUtils::extract_kind_from_ttype_t(result_type) == 16) {
+                        value = ASRUtils::make_IntegerConstant_i16(al, x.base.base.loc,
+                            lf_i128_not(ASRUtils::int128_constant_get(ic)), result_type);
+                    } else {
+                        int64_t op_value = ic->m_n;
+                        value = ASR::down_cast<ASR::expr_t>(
+                            ASR::make_IntegerConstant_t(al, x.base.base.loc, ~op_value, result_type));
+                    }
                 }
             }
             asr = ASR::make_IntegerBitNot_t(al, x.base.base.loc, operand, result_type, value);
@@ -5041,8 +5081,8 @@ public:
             return ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc, left, op,
                 right, type, value));
         };
-        ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-            1, type));
+        ASR::expr_t* one = ASRUtils::make_IntegerConstant_util(al, loc,
+            1, type);
         return make_binop(make_binop(end, ASR::binopType::Sub, start),
             ASR::binopType::Add, one);
     }
@@ -5348,11 +5388,9 @@ public:
             }
             switch (expression_value->type) {
                 case ASR::exprType::IntegerConstant: {
-                    ASR::IntegerConstant_t* lhs = ASR::down_cast<ASR::IntegerConstant_t>(
-                        expression_value);
-                    ASR::IntegerConstant_t* rhs = ASR::down_cast<ASR::IntegerConstant_t>(
-                        expression_value_);
-                    if (lhs->m_n != rhs->m_n) {
+                    if (!lf_i128_eq(
+                            ASRUtils::extract_int128_value(expression_value),
+                            ASRUtils::extract_int128_value(expression_value_))) {
                         return false;
                     }
                     break;
@@ -6160,7 +6198,7 @@ public:
         if (ASR::is_a<ASR::Var_t>(*expr)) {
             ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(expr)->m_v);
             if (sym == var_sym) {
-                return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, expr->base.loc, value, int_type));
+                return ASRUtils::make_IntegerConstant_util(al, expr->base.loc, value, int_type);
             }
             return expr;
         } else if (ASR::is_a<ASR::IntegerBinOp_t>(*expr)) {
@@ -6175,6 +6213,20 @@ public:
             if (!right_val) right_val = right;
             if (ASR::is_a<ASR::IntegerConstant_t>(*left_val) &&
                 ASR::is_a<ASR::IntegerConstant_t>(*right_val)) {
+                if (ASRUtils::extract_kind_from_ttype_t(binop->m_type) == 16) {
+                    lf_int128 lv = ASRUtils::extract_int128_value(left_val);
+                    lf_int128 rv = ASRUtils::extract_int128_value(right_val);
+                    lf_int128 res = lf_i128_zero();
+                    switch (binop->m_op) {
+                        case ASR::binopType::Add: res = lf_i128_add(lv, rv); break;
+                        case ASR::binopType::Sub: res = lf_i128_sub(lv, rv); break;
+                        case ASR::binopType::Mul: res = lf_i128_mul(lv, rv); break;
+                        case ASR::binopType::Div: res = lf_i128_sdiv(lv, rv); break;
+                        case ASR::binopType::Pow: res = lf_i128_pow(lv, rv); break;
+                        default: return expr;
+                    }
+                    return ASRUtils::make_IntegerConstant_i16(al, expr->base.loc, res, binop->m_type);
+                }
                 int64_t lv = ASR::down_cast<ASR::IntegerConstant_t>(left_val)->m_n;
                 int64_t rv = ASR::down_cast<ASR::IntegerConstant_t>(right_val)->m_n;
                 int64_t result = 0;
@@ -6201,6 +6253,10 @@ public:
             ASR::expr_t* arg_val = ASRUtils::expr_value(arg);
             if (!arg_val) arg_val = arg;
             if (ASR::is_a<ASR::IntegerConstant_t>(*arg_val)) {
+                if (ASRUtils::extract_kind_from_ttype_t(umin->m_type) == 16) {
+                    return ASRUtils::make_IntegerConstant_i16(al, expr->base.loc,
+                        lf_i128_neg(ASRUtils::extract_int128_value(arg_val)), umin->m_type);
+                }
                 int64_t av = ASR::down_cast<ASR::IntegerConstant_t>(arg_val)->m_n;
                 return ASRUtils::EXPR(
                     ASR::make_IntegerConstant_t(al, expr->base.loc, -av, umin->m_type));
@@ -6386,9 +6442,17 @@ public:
             throw SemanticAbort();
         }
 
-        int64_t loop_start = ASR::down_cast<ASR::IntegerConstant_t>(start_expr_value)->m_n;
-        int64_t loop_end = ASR::down_cast<ASR::IntegerConstant_t>(end_expr_value)->m_n;
-        int64_t loop_increment = ASR::down_cast<ASR::IntegerConstant_t>(increment_expr_value)->m_n;
+        int64_t loop_start = 0, loop_end = 0, loop_increment = 0;
+        if (!ASRUtils::extract_int64_from_constant(start_expr_value, loop_start) ||
+            !ASRUtils::extract_int64_from_constant(end_expr_value, loop_end) ||
+            !ASRUtils::extract_int64_from_constant(increment_expr_value, loop_increment)) {
+            diag.add(Diagnostic(
+                "data implied do loop bounds must be integer constants within 64-bit range",
+                Level::Error, Stage::Semantic, {
+                    Label("", {data_stmt.base.base.loc})
+                }));
+            throw SemanticAbort();
+        }
 
         ASR::symbol_t* loop_var_sym = ASRUtils::symbol_get_past_external(
             ASR::down_cast<ASR::Var_t>(implied_do_loop->m_var)->m_v);
@@ -6745,7 +6809,7 @@ public:
         int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
         size_t elem_bytes = 0;
         if (ASR::is_a<ASR::Integer_t>(*elem_type) && (kind == 1 || kind == 2
-                || kind == 4 || kind == 8)) {
+                || kind == 4 || kind == 8 || kind == 16)) {
             elem_bytes = kind;
         } else if (ASR::is_a<ASR::Real_t>(*elem_type) && (kind == 4 || kind == 8)) {
             elem_bytes = kind;
@@ -6777,12 +6841,17 @@ public:
             };
             ASR::expr_t* value = element.second;
             if (ASR::is_a<ASR::IntegerConstant_t>(*value)) {
-                int64_t n = ASR::down_cast<ASR::IntegerConstant_t>(value)->m_n;
-                switch (kind) {
-                    case 1: put((int8_t) n, 0); break;
-                    case 2: put((int16_t) n, 0); break;
-                    case 4: put((int32_t) n, 0); break;
-                    default: put((int64_t) n, 0); break;
+                if (kind == 16) {
+                    lf_int128 v128 = ASRUtils::extract_int128_value(value);
+                    std::memcpy(dst, v128.bytes, 16);
+                } else {
+                    int64_t n = lf_i128_to_i64(ASRUtils::extract_int128_value(value));
+                    switch (kind) {
+                        case 1: put((int8_t) n, 0); break;
+                        case 2: put((int16_t) n, 0); break;
+                        case 4: put((int32_t) n, 0); break;
+                        default: put((int64_t) n, 0); break;
+                    }
                 }
             } else if (ASR::is_a<ASR::RealConstant_t>(*value)) {
                 double r = ASR::down_cast<ASR::RealConstant_t>(value)->m_r;
@@ -7622,15 +7691,19 @@ public:
         int64_t increment = 1;
         if (increment_expr) {
             ASR::expr_t* increment_value = ASRUtils::expr_value(increment_expr);
-            if (!increment_value || !ASR::is_a<ASR::IntegerConstant_t>(*increment_value)) {
+            if (!increment_value || !ASRUtils::extract_int64_from_constant(increment_value, increment)) {
                 can_validate = false;
                 return 0;
             }
-            increment = ASR::down_cast<ASR::IntegerConstant_t>(increment_value)->m_n;
         }
 
-        int64_t start = ASR::down_cast<ASR::IntegerConstant_t>(start_expr_value)->m_n;
-        int64_t end = ASR::down_cast<ASR::IntegerConstant_t>(end_expr_value)->m_n;
+        int64_t start = 0;
+        int64_t end = 0;
+        if (!ASRUtils::extract_int64_from_constant(start_expr_value, start) ||
+            !ASRUtils::extract_int64_from_constant(end_expr_value, end)) {
+            can_validate = false;
+            return 0;
+        }
         int64_t iterations = 0;
         if (increment > 0) {
             iterations = (end - start) / increment + 1;
@@ -7710,8 +7783,8 @@ public:
                         ASR::expr_t* repeat_asr = ASRUtils::EXPR(tmp);
                         ASR::expr_t* repeat_value = ASRUtils::expr_value(repeat_asr);
                         
-                        if (repeat_value && ASR::is_a<ASR::IntegerConstant_t>(*repeat_value)) {
-                            int64_t n = ASR::down_cast<ASR::IntegerConstant_t>(repeat_value)->m_n;
+                        int64_t n = 0;
+                        if (repeat_value && ASRUtils::extract_int64_from_constant(repeat_value, n)) {
                             for (int64_t k = 0; k < n; k++) {
                                 expanded_values.push_back(al, binop->m_right);
                             }
@@ -8260,6 +8333,8 @@ public:
         int64_t kind = ASRUtils::extract_kind_from_ttype_t(type);
         switch (type->type) {
             case ASR::ttypeType::Integer:
+                return kind == 1 || kind == 2 || kind == 4 || kind == 8 || kind == 16
+                    ? kind : -1;
             case ASR::ttypeType::Logical:
             case ASR::ttypeType::Real:
                 return kind == 1 || kind == 2 || kind == 4 || kind == 8
@@ -9556,22 +9631,20 @@ public:
         int64_t left_val = -1, right_val = -1, step_val = 1;
         if (arg.m_left) {
             ASR::expr_t* lv = ASRUtils::expr_value(arg.m_left);
-            if (!lv || !ASR::is_a<ASR::IntegerConstant_t>(*lv)) return nullptr;
-            left_val = ASR::down_cast<ASR::IntegerConstant_t>(lv)->m_n;
+            if (!ASRUtils::extract_int64_from_constant(lv, left_val)) return nullptr;
         } else {
             return nullptr;
         }
         if (arg.m_right) {
             ASR::expr_t* rv = ASRUtils::expr_value(arg.m_right);
-            if (!rv || !ASR::is_a<ASR::IntegerConstant_t>(*rv)) return nullptr;
-            right_val = ASR::down_cast<ASR::IntegerConstant_t>(rv)->m_n;
+            if (!ASRUtils::extract_int64_from_constant(rv, right_val)) return nullptr;
         } else {
             return nullptr;
         }
         if (arg.m_step) {
             ASR::expr_t* sv = ASRUtils::expr_value(arg.m_step);
             if (sv && ASR::is_a<ASR::IntegerConstant_t>(*sv)) {
-                step_val = ASR::down_cast<ASR::IntegerConstant_t>(sv)->m_n;
+                if (!ASRUtils::extract_int64_from_constant(sv, step_val)) return nullptr;
             }
         }
         if (step_val == 0) return nullptr;
@@ -9587,7 +9660,7 @@ public:
                     if (arr->n_dims > 0 && arr->m_dims[0].m_start) {
                         ASR::expr_t* start = ASRUtils::expr_value(arr->m_dims[0].m_start);
                         if (start && ASR::is_a<ASR::IntegerConstant_t>(*start)) {
-                            based_index = ASR::down_cast<ASR::IntegerConstant_t>(start)->m_n;
+                            if (!ASRUtils::extract_int64_from_constant(start, based_index)) return nullptr;
                         }
                     }
                 }
@@ -10622,22 +10695,25 @@ public:
                                                     } else if (ASR::is_a<ASR::IntegerConstant_t>(*init_val)) {
                                                         ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(init_val);
                                                         if (ASRUtils::is_complex(*v->m_type)) {
-                                                            ASR::expr_t* complex_value = ASRUtils::EXPR(
-                                                                ASRUtils::make_ComplexConstant_util(al, x.base.base.loc,
-                                                                    (double)ic->m_n, 0.0, v->m_type));
-                                                            init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc,
-                                                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
-                                                                    ic->m_n, ic->m_type)),
-                                                                ASR::cast_kindType::IntegerToComplex, v->m_type, complex_value, nullptr));
+                                                            init_val = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al, x.base.base.loc,
+                                                                init_val, ASR::cast_kindType::IntegerToComplex, v->m_type));
                                                         } else if (ASRUtils::is_real(*v->m_type)) {
                                                             // Fold from the integer, not a double, so that
                                                             // kind=10 and kind=16 values stay exact.
                                                             init_val = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al, x.base.base.loc,
-                                                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
-                                                                    ic->m_n, ic->m_type)),
-                                                                ASR::cast_kindType::IntegerToReal, v->m_type));
+                                                                init_val, ASR::cast_kindType::IntegerToReal, v->m_type));
                                                         } else {
-                                                            init_val = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, ic->m_n, v->m_type));
+                                                            int dest_kind = ASRUtils::extract_kind_from_ttype_t(v->m_type);
+                                                            int src_kind = ASRUtils::extract_kind_from_ttype_t(ic->m_type);
+                                                            if (dest_kind == 16) {
+                                                                init_val = ASRUtils::make_IntegerConstant_i16(al, x.base.base.loc,
+                                                                    ASRUtils::extract_int128_value(init_val), v->m_type);
+                                                            } else if (src_kind == 16) {
+                                                                init_val = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
+                                                                    lf_i128_to_i64(ASRUtils::int128_constant_get(ic)), v->m_type));
+                                                            } else {
+                                                                init_val = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, ic->m_n, v->m_type));
+                                                            }
                                                         }
                                                     } else if (ASR::is_a<ASR::ComplexConstant_t>(*init_val) ||
                                                                ASR::is_a<ASR::ComplexConstructor_t>(*init_val)) {
@@ -10657,7 +10733,7 @@ public:
                                                             init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
                                                                 ASR::cast_kindType::ComplexToReal, v->m_type, value, nullptr));
                                                         } else if (ASRUtils::is_integer(*v->m_type)) {
-                                                            value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, (int64_t)re_val, v->m_type));
+                                                            value = ASRUtils::make_IntegerConstant_util(al, x.base.base.loc, (int64_t)re_val, v->m_type);
                                                             init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
                                                                 ASR::cast_kindType::ComplexToInteger, v->m_type, value, nullptr));
                                                         } else if (ASRUtils::is_complex(*v->m_type)) {
@@ -10816,8 +10892,18 @@ public:
                                         }
                                         if (ASR::is_a<ASR::IntegerConstant_t>(*init_expr)) {
                                             // Enumerators are C int values
-                                            enum_init_val = static_cast<int32_t>(ASR::down_cast<
-                                                ASR::IntegerConstant_t>(init_expr)->m_n);
+                                            int64_t raw_val = 0;
+                                            if (!ASRUtils::extract_int64_from_constant(init_expr, raw_val) ||
+                                                raw_val < std::numeric_limits<int32_t>::min() ||
+                                                raw_val > std::numeric_limits<int32_t>::max()) {
+                                                diag.add(Diagnostic(
+                                                    "Enumerator value is out of range for C int",
+                                                    Level::Error, Stage::Semantic, {
+                                                        Label("",{x.m_syms[i].loc})
+                                                    }));
+                                                throw SemanticAbort();
+                                            }
+                                            enum_init_val = static_cast<int32_t>(raw_val);
                                         } else {
                                             LCOMPILERS_ASSERT(false); // TODO
                                         }
@@ -11141,10 +11227,10 @@ public:
                         Vec<ASR::expr_t*> shape;
                         shape.reserve(al, arr->n_dims);
                         for (size_t j = 0; j < arr->n_dims; j++) {
-                            ASR::IntegerConstant_t* ic = ASR::down_cast<
-                                ASR::IntegerConstant_t>(arr->m_dims[j].m_length);
+                            int64_t dim_len = 0;
+                            ASRUtils::extract_int64_from_constant(arr->m_dims[j].m_length, dim_len);
                             shape.push_back(al, ASRUtils::EXPR(
-                                ASR::make_IntegerConstant_t(al, loc, ic->m_n, int_type)));
+                                ASR::make_IntegerConstant_t(al, loc, dim_len, int_type)));
                         }
                         Vec<ASR::dimension_t> d1 = make_dim_one(loc, one);
                         ASR::ttype_t* sat = ASRUtils::TYPE(ASR::make_Array_t(
@@ -11499,16 +11585,14 @@ public:
 
                                             // Calculate offset and total storage needed
                                             LCOMPILERS_ASSERT(array1->n_dims == 1); // Only 1D arrays for now
-                                            ASR::IntegerConstant_t* array1_size_const = ASR::down_cast<ASR::IntegerConstant_t>(array1->m_dims[0].m_length);
-                                            int64_t size1 = array1_size_const->m_n;
-                                            ASR::IntegerConstant_t* array2_size_const = ASR::down_cast<ASR::IntegerConstant_t>(array2->m_dims[0].m_length);
-                                            int64_t size2 = array2_size_const->m_n;
+                                            int64_t size1 = 0, size2 = 0;
+                                            ASRUtils::extract_int64_from_constant(array1->m_dims[0].m_length, size1);
+                                            ASRUtils::extract_int64_from_constant(array2->m_dims[0].m_length, size2);
 
                                             int64_t offset = 1;
                                             if (array_item2->m_args[0].m_right) {
                                                 if (ASR::is_a<ASR::IntegerConstant_t>(*array_item2->m_args[0].m_right)) {
-                                                    ASR::IntegerConstant_t* offset_const = ASR::down_cast<ASR::IntegerConstant_t>(array_item2->m_args[0].m_right);
-                                                    offset = offset_const->m_n;
+                                                    ASRUtils::extract_int64_from_constant(array_item2->m_args[0].m_right, offset);
                                                 }
                                             }
 
@@ -11639,9 +11723,10 @@ public:
                                                 Vec<ASR::expr_t*> args_shape;
                                                 args_shape.reserve(al, array1->n_dims);
                                                 for (size_t j = 0; j < array1->n_dims; j++) {
-                                                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(array1->m_dims[j].m_length);
+                                                    int64_t dim_len = 0;
+                                                    ASRUtils::extract_int64_from_constant(array1->m_dims[j].m_length, dim_len);
                                                     ASR::expr_t* size = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                                        al, asr_eq1->base.loc, ic->m_n, int_type));
+                                                        al, asr_eq1->base.loc, dim_len, int_type));
                                                     args_shape.push_back(al, size);
                                                 }
 
@@ -11806,9 +11891,10 @@ public:
                                                 Vec<ASR::expr_t*> shape_args;
                                                 shape_args.reserve(al, alias_arr->n_dims);
                                                 for (size_t j = 0; j < alias_arr->n_dims; j++) {
-                                                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(alias_arr->m_dims[j].m_length);
+                                                    int64_t dim_len = 0;
+                                                    ASRUtils::extract_int64_from_constant(alias_arr->m_dims[j].m_length, dim_len);
                                                     shape_args.push_back(al, ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                                        al, alias_expr->base.loc, ic->m_n, int_type)));
+                                                        al, alias_expr->base.loc, dim_len, int_type)));
                                                 }
                                                 ASR::ttype_t* shape_array_type = ASRUtils::TYPE(ASR::make_Array_t(
                                                     al, alias_expr->base.loc, int_type, dim_one.p, dim_one.size(),
@@ -12946,8 +13032,18 @@ public:
                     ASR::expr_t* c_length = ASRUtils::expr_value(char_length);
                     if (c_length != nullptr && ASR::is_a<ASR::IntegerConstant_t>(*c_length)) {
                         // a negative length specifier declares a zero length string
-                        int64_t lhs_len = std::max<int64_t>(
-                            ASR::down_cast<ASR::IntegerConstant_t>(c_length)->m_n, 0);
+                        int64_t raw_len = 0;
+                        if (lf_i128_is_neg(ASRUtils::extract_int128_value(c_length))) {
+                            raw_len = 0;
+                        } else if (!ASRUtils::extract_int64_from_constant(c_length, raw_len)) {
+                            diag.add(Diagnostic(
+                                "character length exceeds 64-bit integer range",
+                                Level::Error, Stage::Semantic, {
+                                    Label("", {s.loc})
+                                }));
+                            throw SemanticAbort();
+                        }
+                        int64_t lhs_len = std::max<int64_t>(raw_len, 0);
                         ASR::expr_t* len = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, lhs_len,
                             ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 8))));
                         type = ASRUtils::with_changed<ASR::String_t>(al, type,
@@ -14037,7 +14133,17 @@ public:
                         }
                         if (ASR::is_a<ASR::IntegerConstant_t>(*value)) {
                             ASR::IntegerConstant_t *int_const = ASR::down_cast<ASR::IntegerConstant_t>(value);
-                            int64_t len = int_const->m_n;
+                            int64_t len = 0;
+                            if (lf_i128_is_neg(ASRUtils::extract_int128_value(value))) {
+                                len = 0;
+                            } else if (!ASRUtils::extract_int64_from_constant(value, len)) {
+                                diag.add(Diagnostic(
+                                    "character length exceeds 64-bit integer range",
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {x.base.base.loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
                             if (ASR::is_a<ASR::Array_t>(*type)) {
                                 // case: character :: a(2)*4
                                 ASR::ttype_t *element = ASRUtils::TYPE(ASR::make_String_t(al, int_const->base.base.loc, 1,
@@ -14131,9 +14237,9 @@ public:
                                     // Only warn when the value doesn't fit in the destination kind.
                                     ASR::expr_t *cval = ASRUtils::expr_value(init_expr);
                                     if (cval && ASR::is_a<ASR::IntegerConstant_t>(*cval)) {
-                                        int64_t v = ASR::down_cast<ASR::IntegerConstant_t>(cval)->m_n;
-                                        int64_t limit = (int64_t)1 << (dst_kind * 8 - 1);
-                                        if (v < -limit || v >= limit) {
+                                        int64_t v = 0;
+                                        if (!ASRUtils::extract_int64_from_constant(cval, v) ||
+                                                !ASRUtils::int64_fits_integer_kind(v, dst_kind)) {
                                             do_warn = true;
                                         }
                                     } else if (!cval) {
@@ -14207,10 +14313,13 @@ public:
                                             for (size_t i = 0; i < (size_t) ASRUtils::get_fixed_size_of_array(a->m_type); i++) {
                                                 ASR::expr_t *e = ASRUtils::fetch_ArrayConstant_value(al, a, i);
                                                 if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-                                                    ASR::IntegerConstant_t *int_const = ASR::down_cast<ASR::IntegerConstant_t>(e);
-                                                    double val = static_cast<double>(int_const->m_n);
-                                                    ASR::expr_t *real_const = ASRUtils::EXPR(ASR::make_RealConstant_t(al, int_const->base.base.loc,
-                                                        val, ASRUtils::type_get_past_array(cast_type)));
+                                                    ASR::expr_t *real_const = ASRUtils::expr_value(
+                                                        ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al, e->base.loc, e, cast_kind,
+                                                            ASRUtils::type_get_past_array(cast_type))));
+                                                    if (!real_const) {
+                                                        is_convertible = false;
+                                                        break;
+                                                    }
                                                     body.push_back(al, real_const);
                                                     is_convertible = true;
                                                 } else {
@@ -14221,10 +14330,13 @@ public:
                                             for (size_t i = 0; i < (size_t) ASRUtils::get_fixed_size_of_array(a->m_type); i++) {
                                                 ASR::expr_t *e = ASRUtils::fetch_ArrayConstant_value(al, a, i);
                                                 if (ASR::is_a<ASR::RealConstant_t>(*e)) {
-                                                    ASR::RealConstant_t *real_const = ASR::down_cast<ASR::RealConstant_t>(e);
-                                                    int64_t val = static_cast<int64_t>(real_const->m_r);
-                                                    ASR::expr_t *int_const = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, real_const->base.base.loc,
-                                                        val, ASRUtils::type_get_past_array(cast_type)));
+                                                    ASR::expr_t *int_const = ASRUtils::expr_value(
+                                                        ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al, e->base.loc, e, cast_kind,
+                                                            ASRUtils::type_get_past_array(cast_type))));
+                                                    if (!int_const) {
+                                                        is_convertible = false;
+                                                        break;
+                                                    }
                                                     body.push_back(al, int_const);
                                                     is_convertible = true;
                                                 } else {
@@ -14257,10 +14369,13 @@ public:
                                             for (size_t i = 0; i < (size_t) ASRUtils::get_fixed_size_of_array(a->m_type); i++) {
                                                 ASR::expr_t *e = ASRUtils::fetch_ArrayConstant_value(al, a, i);
                                                 if (ASR::is_a<ASR::ComplexConstant_t>(*e)) {
-                                                    ASR::ComplexConstant_t *complex_const = ASR::down_cast<ASR::ComplexConstant_t>(e);
-                                                    int64_t val = static_cast<int64_t>(ASRUtils::complex_constant_re(complex_const));
-                                                    ASR::expr_t *integer_const = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, complex_const->base.base.loc,
-                                                        val, ASRUtils::type_get_past_array(cast_type)));
+                                                    ASR::expr_t *integer_const = ASRUtils::expr_value(
+                                                        ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al, e->base.loc, e, cast_kind,
+                                                            ASRUtils::type_get_past_array(cast_type))));
+                                                    if (!integer_const) {
+                                                        is_convertible = false;
+                                                        break;
+                                                    }
                                                     body.push_back(al, integer_const);
                                                     is_convertible = true;
                                                 } else {
@@ -14271,11 +14386,13 @@ public:
                                             for (size_t i = 0; i < (size_t) ASRUtils::get_fixed_size_of_array(a->m_type); i++) {
                                                 ASR::expr_t *e = ASRUtils::fetch_ArrayConstant_value(al, a, i);
                                                 if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-                                                    ASR::IntegerConstant_t *integer_const = ASR::down_cast<ASR::IntegerConstant_t>(e);
-                                                    double val = static_cast<double>(integer_const->m_n);
-                                                    double y_val_ = 0.0;
-                                                    ASR::expr_t *complex_const = ASRUtils::EXPR(ASRUtils::make_ComplexConstant_util(al, integer_const->base.base.loc,
-                                                        val, y_val_, ASRUtils::type_get_past_array(cast_type)));
+                                                    ASR::expr_t *complex_const = ASRUtils::expr_value(
+                                                        ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al, e->base.loc, e, cast_kind,
+                                                            ASRUtils::type_get_past_array(cast_type))));
+                                                    if (!complex_const) {
+                                                        is_convertible = false;
+                                                        break;
+                                                    }
                                                     body.push_back(al, complex_const);
                                                     is_convertible = true;
                                                 } else {
@@ -14318,9 +14435,8 @@ public:
                                                 for (size_t i = 0; i < (size_t) ASRUtils::get_fixed_size_of_array(a->m_type); i++) {
                                                     ASR::expr_t *e = ASRUtils::fetch_ArrayConstant_value(al, a, i);
                                                     if (ASR::is_a<ASR::IntegerConstant_t>(*e)) {
-                                                        ASR::IntegerConstant_t *int_const = ASR::down_cast<ASR::IntegerConstant_t>(e);
-                                                        bool val = int_const->m_n;
-                                                        ASR::expr_t *logical_const = ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, int_const->base.base.loc,
+                                                        bool val = !lf_i128_is_zero(ASRUtils::extract_int128_value(e));
+                                                        ASR::expr_t *logical_const = ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, e->base.loc,
                                                             val, ASRUtils::type_get_past_array(cast_type)));
                                                         body.push_back(al, logical_const);
                                                         is_convertible = true;
@@ -15355,10 +15471,20 @@ public:
 
         void replace_IntegerUnaryMinus(ASR::IntegerUnaryMinus_t* x) {
             Base::replace_IntegerUnaryMinus(x);
-            int64_t arg_value = 0;
-            if (ASRUtils::extract_value(ASRUtils::expr_value(x->m_arg), arg_value)) {
-                x->m_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(visitor.al,
-                    x->base.base.loc, -arg_value, x->m_type));
+            ASR::expr_t* arg_val = ASRUtils::expr_value(x->m_arg);
+            if (arg_val && ASR::is_a<ASR::IntegerConstant_t>(*arg_val)) {
+                if (ASRUtils::extract_kind_from_ttype_t(x->m_type) == 16) {
+                    x->m_value = ASRUtils::make_IntegerConstant_i16(visitor.al,
+                        x->base.base.loc,
+                        lf_i128_neg(ASRUtils::extract_int128_value(arg_val)),
+                        x->m_type);
+                } else {
+                    int64_t arg_value = 0;
+                    if (ASRUtils::extract_value(arg_val, arg_value)) {
+                        x->m_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(visitor.al,
+                            x->base.base.loc, -arg_value, x->m_type));
+                    }
+                }
             }
         }
 
@@ -15404,9 +15530,9 @@ public:
                 int64_t length = 0;
                 if (x->m_dims[i].m_length && ASRUtils::extract_value(
                         ASRUtils::expr_value(x->m_dims[i].m_length), length)) {
-                    x->m_dims[i].m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    x->m_dims[i].m_length = ASRUtils::make_IntegerConstant_util(
                         visitor.al, x->m_dims[i].loc, std::max<int64_t>(length, 0),
-                        ASRUtils::expr_type(x->m_dims[i].m_length)));
+                        ASRUtils::expr_type(x->m_dims[i].m_length));
                 }
             }
         }
@@ -15890,8 +16016,8 @@ public:
                 if (param_sym && ASR::is_a<ASR::Variable_t>(*param_sym)) {
                     ASR::Variable_t* pv = ASR::down_cast<ASR::Variable_t>(param_sym);
                     if (pv->m_symbolic_value) {
-                        kind_val = ASR::down_cast<ASR::IntegerConstant_t>(
-                            ASRUtils::expr_value(pv->m_symbolic_value))->m_n;
+                        ASRUtils::extract_int64_from_constant(
+                            ASRUtils::expr_value(pv->m_symbolic_value), kind_val);
                     }
                 }
                 if (kind_val < 0) {
@@ -16528,8 +16654,8 @@ public:
                                         if (kp_s && ASR::is_a<ASR::Variable_t>(*kp_s)) {
                                             ASR::Variable_t* kp_v = ASR::down_cast<ASR::Variable_t>(kp_s);
                                             if (kp_v->m_symbolic_value) {
-                                                def_val = ASR::down_cast<ASR::IntegerConstant_t>(
-                                                    ASRUtils::expr_value(kp_v->m_symbolic_value))->m_n;
+                                                ASRUtils::extract_int64_from_constant(
+                                                    ASRUtils::expr_value(kp_v->m_symbolic_value), def_val);
                                             }
                                         }
                                         if (def_val < 0) {
@@ -18812,8 +18938,10 @@ public:
                     if (dim.m_start != nullptr) {
                         ASR::expr_t *start = ASRUtils::expr_value(dim.m_start);
                         if (start) {
-                            ASR::IntegerConstant_t *start2 = ASR::down_cast<ASR::IntegerConstant_t>(start);
-                            return start2->m_n;
+                            int64_t start_val = 1;
+                            if (ASRUtils::extract_int64_from_constant(start, start_val)) {
+                                return start_val;
+                            }
                         }
                     }
                 }
@@ -19145,8 +19273,9 @@ public:
                             Level::Error, Stage::Semantic, {Label("", {m_left_expr->base.loc})}));
                         throw SemanticAbort();
                     }
-                    ASR::IntegerConstant_t *m_left = ASR::down_cast<ASR::IntegerConstant_t>(m_left_expr);
-                    start = m_left->m_n;
+                    if (!ASRUtils::extract_int64_from_constant(m_left_expr, start)) {
+                        all_args_eval = false;
+                    }
                 }
             }
             if( a.m_right ) {
@@ -19172,8 +19301,9 @@ public:
                             Level::Error, Stage::Semantic, {Label("", {m_right_expr->base.loc})}));
                         throw SemanticAbort();
                     }
-                    ASR::IntegerConstant_t *m_right = ASR::down_cast<ASR::IntegerConstant_t>(m_right_expr);
-                    end = m_right->m_n;
+                    if (!ASRUtils::extract_int64_from_constant(m_right_expr, end)) {
+                        all_args_eval = false;
+                    }
                 }
             }
             if( a.m_step ) {
@@ -19189,8 +19319,9 @@ public:
                             Level::Error, Stage::Semantic, {Label("", {m_step_expr->base.loc})}));
                         throw SemanticAbort();
                     }
-                    ASR::IntegerConstant_t *m_step = ASR::down_cast<ASR::IntegerConstant_t>(m_step_expr);
-                    step = m_step->m_n;
+                    if (!ASRUtils::extract_int64_from_constant(m_step_expr, step)) {
+                        all_args_eval = false;
+                    }
                 }
             }
             if (ASRUtils::is_character(*root_v_type) &&
@@ -19401,8 +19532,7 @@ public:
                         ASR::expr_t* left_value = ASRUtils::expr_value(args[0].m_left);
 
                         if (left_value != nullptr && ASR::is_a<ASR::IntegerConstant_t>(*left_value) ) {
-                            int64_t a = ASR::down_cast<ASR::IntegerConstant_t>(left_value)->m_n;
-                            if ( a < 1 ) {
+                            if ( lf_i128_cmp(ASRUtils::extract_int128_value(left_value), lf_i128_from_i64(1)) < 0 ) {
                                 diag.add(Diagnostic("The first index in string section is less than 1",
                                     Level::Error, Stage::Semantic, {Label("", {loc})}));
                                 throw SemanticAbort();
@@ -19625,24 +19755,14 @@ public:
                 ASR::expr_t* do_step_val = do_step ? ASRUtils::expr_value(do_step) : nullptr;
                 ASR::expr_t* sub_step_val = step ? ASRUtils::expr_value(step) : nullptr;
 
+                int64_t start_l = 0, end_r = 0, lb = 0, ub = 0, step_i = 0, sub_step = 1;
                 if (val_expr && ASR::is_a<ASR::ArrayConstant_t>(*val_expr) &&
-                    l_val && ASRUtils::is_value_constant(l_val) &&
-                    r_val && ASRUtils::is_value_constant(r_val) &&
-                    do_lb_val && ASRUtils::is_value_constant(do_lb_val) &&
-                    do_ub_val && ASRUtils::is_value_constant(do_ub_val) &&
-                    do_step_val && ASRUtils::is_value_constant(do_step_val) &&
-                    (!step || (sub_step_val && ASRUtils::is_value_constant(sub_step_val)))) {
-
-                    int64_t start_l = ASR::down_cast<ASR::IntegerConstant_t>(l_val)->m_n;
-                    int64_t end_r = ASR::down_cast<ASR::IntegerConstant_t>(r_val)->m_n;
-                    int64_t lb = ASR::down_cast<ASR::IntegerConstant_t>(do_lb_val)->m_n;
-                    int64_t ub = ASR::down_cast<ASR::IntegerConstant_t>(do_ub_val)->m_n;
-                    int64_t step_i = ASR::down_cast<ASR::IntegerConstant_t>(do_step_val)->m_n;
-                    
-                    int64_t sub_step = 1;
-                    if (sub_step_val && ASRUtils::is_value_constant(sub_step_val)) {
-                        sub_step = ASR::down_cast<ASR::IntegerConstant_t>(sub_step_val)->m_n;
-                    }
+                    ASRUtils::extract_int64_from_constant(l_val, start_l) &&
+                    ASRUtils::extract_int64_from_constant(r_val, end_r) &&
+                    ASRUtils::extract_int64_from_constant(do_lb_val, lb) &&
+                    ASRUtils::extract_int64_from_constant(do_ub_val, ub) &&
+                    ASRUtils::extract_int64_from_constant(do_step_val, step_i) &&
+                    (!step || ASRUtils::extract_int64_from_constant(sub_step_val, sub_step))) {
 
                     ASR::ArrayConstant_t* arr_const = ASR::down_cast<ASR::ArrayConstant_t>(val_expr);
                     Vec<ASR::expr_t*> sliced_elements;
@@ -19754,10 +19874,11 @@ public:
                 }
 
                 if (left_kind != -1 && left_kind != max_kind) {
-                    if (ASRUtils::is_value_constant(args.p[i].m_left)) {
-                        args.p[i].m_left = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-                            ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(args.p[i].m_left))->m_n,
-                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, max_kind))));
+                    int64_t left_val = 0;
+                    if (ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(args.p[i].m_left), left_val)) {
+                        args.p[i].m_left = ASRUtils::make_IntegerConstant_util(al, loc,
+                            left_val,
+                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, max_kind)));
                     } else {
                         args.p[i].m_left = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, 
                             args.p[i].m_left, ASR::cast_kindType::IntegerToInteger, 
@@ -19765,10 +19886,11 @@ public:
                     }
                 }
                 if (right_kind != -1 && right_kind != max_kind) {
-                    if (ASRUtils::is_value_constant(args.p[i].m_right)) {
-                        args.p[i].m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-                            ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(args.p[i].m_right))->m_n,
-                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, max_kind))));
+                    int64_t right_val = 0;
+                    if (ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(args.p[i].m_right), right_val)) {
+                        args.p[i].m_right = ASRUtils::make_IntegerConstant_util(al, loc,
+                            right_val,
+                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, max_kind)));
                     } else {
                         args.p[i].m_right = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, 
                             args.p[i].m_right, ASR::cast_kindType::IntegerToInteger, 
@@ -19776,10 +19898,11 @@ public:
                     }
                 }
                 if (step_kind != -1 && step_kind != max_kind) {
-                    if (ASRUtils::is_value_constant(args.p[i].m_step)) {
-                        args.p[i].m_step = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-                            ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(args.p[i].m_step))->m_n,
-                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, max_kind))));
+                    int64_t step_val = 0;
+                    if (ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(args.p[i].m_step), step_val)) {
+                        args.p[i].m_step = ASRUtils::make_IntegerConstant_util(al, loc,
+                            step_val,
+                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, max_kind)));
                     } else {
                         args.p[i].m_step = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, 
                             args.p[i].m_step, ASR::cast_kindType::IntegerToInteger, 
@@ -19828,8 +19951,12 @@ public:
                         break;
                     }
                     
-                    int64_t orig_lb = ASR::down_cast<ASR::IntegerConstant_t>(orig_start_expr)->m_n;
-                    int64_t orig_len = ASR::down_cast<ASR::IntegerConstant_t>(orig_len_expr)->m_n;
+                    int64_t orig_lb = 0, orig_len = 0;
+                    if (!ASRUtils::extract_int64_from_constant(orig_start_expr, orig_lb) ||
+                        !ASRUtils::extract_int64_from_constant(orig_len_expr, orig_len)) {
+                        all_valid = false;
+                        break;
+                    }
                     
                     orig_lbs.push_back(orig_lb);
                     strides.push_back(current_stride);
@@ -19840,24 +19967,21 @@ public:
                         ASR::expr_t* right_val = ASRUtils::expr_value(args.p[d].m_right);
                         ASR::expr_t* step_val = ASRUtils::expr_value(args.p[d].m_step);
                         
-                        if (!left_val || !ASRUtils::is_value_constant(left_val) ||
-                            !right_val || !ASRUtils::is_value_constant(right_val) ||
-                            !step_val || !ASRUtils::is_value_constant(step_val)) {
+                        int64_t l = 0, r = 0, s = 0;
+                        if (!ASRUtils::extract_int64_from_constant(left_val, l) ||
+                            !ASRUtils::extract_int64_from_constant(right_val, r) ||
+                            !ASRUtils::extract_int64_from_constant(step_val, s)) {
                             all_valid = false;
                             break;
                         }
-                        
-                        int64_t l = ASR::down_cast<ASR::IntegerConstant_t>(left_val)->m_n;
-                        int64_t r = ASR::down_cast<ASR::IntegerConstant_t>(right_val)->m_n;
-                        int64_t s = ASR::down_cast<ASR::IntegerConstant_t>(step_val)->m_n;
                         ranges.push_back({l, r, s, true});
                     } else {
                         ASR::expr_t* right_val = ASRUtils::expr_value(args.p[d].m_right);
-                        if (!right_val || !ASRUtils::is_value_constant(right_val)) {
+                        int64_t idx = 0;
+                        if (!ASRUtils::extract_int64_from_constant(right_val, idx)) {
                             all_valid = false;
                             break;
                         }
-                        int64_t idx = ASR::down_cast<ASR::IntegerConstant_t>(right_val)->m_n;
                         ranges.push_back({idx, idx, 1, false});
                     }
                 }
@@ -23031,7 +23155,15 @@ public:
                     diag::Label("", {kind->base.loc})}));
                 throw SemanticAbort();
         }
-        return ASR::down_cast<ASR::IntegerConstant_t>(kind_value)->m_n;
+        int64_t kv = 0;
+        if (!ASRUtils::extract_int64_from_constant(kind_value, kv)) {
+            diag.add(diag::Diagnostic(
+                "kind value is out of range for an integer kind parameter",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {kind->base.loc})}));
+            throw SemanticAbort();
+        }
+        return kv;
     }
 
     // For array intrinsics (lbound, ubound, size), use index_kind (8 when descriptor_index_64)
@@ -23048,7 +23180,7 @@ public:
             ASR::arrayboundType bound) {
         if( bound == ASR::arrayboundType::LBound ) {
             return ASR::make_ArrayBound_t(al, loc, v, dim, type, bound,
-                make_ConstantWithType(make_IntegerConstant_t, 1, type, loc));
+                ASRUtils::make_IntegerConstant_util(al, loc, 1, type));
         }
         ASR::dimension_t* v_dims = nullptr;
         int64_t v_n_dims = ASRUtils::extract_dimensions_from_ttype(
@@ -23135,7 +23267,7 @@ public:
         } else {
             bound_val = (const_length == 0) ? 0 : const_lbound + const_length - 1;
         }
-        return make_ConstantWithType(make_IntegerConstant_t, bound_val, type, loc);
+        return ASRUtils::make_IntegerConstant_util(al, loc, bound_val, type);
     }
 
     ASR::asr_t* create_ArrayBound(const AST::FuncCallOrArray_t& x, std::string& bound_name) {
@@ -23228,7 +23360,11 @@ public:
         if( ASRUtils::is_value_constant(dim_value) ) {
             int64_t const_dim = -1;
             if( !ASRUtils::extract_value(dim_value, const_dim) ) {
-                LCOMPILERS_ASSERT(false);
+                diag.add(Diagnostic(
+                    "`dim` argument of `" + bound_name + "` is out of range",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {dim->base.loc})}));
+                throw SemanticAbort();
             }
             ASR::dimension_t* v_Var_dims = nullptr;
             int64_t v_Var_n_dims = ASRUtils::extract_dimensions_from_ttype(
@@ -23382,9 +23518,9 @@ public:
         if (is_assumed_rank) {
             compile_time_size = -1;
         } else if (dim != nullptr) {
-            int32_t dim_idx = -1;
-            ASRUtils::extract_value(dim, dim_idx);
-            if (dim_idx == -1) {
+            int64_t dim_idx = -1;
+            if (!ASRUtils::extract_value(ASRUtils::expr_value(dim), dim_idx)
+                    || dim_idx < 1 || (size_t)dim_idx > n_dims) {
                 compile_time_size = -1;
             } else {
                 ASR::dimension_t m_dim = m_dims[dim_idx - 1];
@@ -23413,8 +23549,8 @@ public:
         }
         ASR::expr_t* size_compiletime = nullptr;
         if( compile_time_size != -1 ) {
-            size_compiletime = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
-                                                compile_time_size, type));
+            size_compiletime = ASRUtils::make_IntegerConstant_util(al, x.base.base.loc,
+                                                compile_time_size, type);
         }
         return ASRUtils::make_ArraySize_t_util(al, x.base.base.loc, v_Var, dim, type, size_compiletime, false);
     }
@@ -23434,8 +23570,8 @@ public:
                         int64_t len_val;
                         if (ASRUtils::extract_value(
                                 ASR::down_cast<ASR::String_t>(val_type)->m_len, len_val)) {
-                            m_value = make_ConstantWithType(
-                                make_IntegerConstant_t, len_val, type, loc);
+                            m_value = ASRUtils::make_IntegerConstant_util(
+                                al, loc, len_val, type);
                         }
                     }
                 }
@@ -23476,7 +23612,9 @@ public:
                 ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable_pointer(ASRUtils::symbol_type(arr_sym)));
                 ASR::String_t* str = ASR::down_cast<ASR::String_t>(arr->m_type);
                 int length;
-                len_compiletime = ASRUtils::extract_value(str->m_len, length) ? make_ConstantWithType(make_IntegerConstant_t, length, type, loc) : nullptr;
+                len_compiletime = ASRUtils::extract_value(str->m_len, length)
+                    ? ASRUtils::make_IntegerConstant_util(al, loc, length, type)
+                    : nullptr;
             } else {
                 // Complex case: e.g. this%geometries(j) via CLASS/TYPE —
                 // expr_type of m_v carries the declared character length directly
@@ -23486,7 +23624,7 @@ public:
                     ASR::String_t* str = ASR::down_cast<ASR::String_t>(mv_type);
                     int64_t length;
                     len_compiletime = ASRUtils::extract_value(str->m_len, length)
-                        ? make_ConstantWithType(make_IntegerConstant_t, length, type, loc)
+                        ? ASRUtils::make_IntegerConstant_util(al, loc, length, type)
                         : nullptr;
                 }
             }
@@ -23503,7 +23641,7 @@ public:
                 ASR::String_t* string_t = ASR::down_cast<ASR::String_t>(base_t);
                 int64_t len = -1;
                 if( ASRUtils::extract_value(string_t->m_len, len) ) {
-                    len_compiletime = make_ConstantWithType(make_IntegerConstant_t, len, type, loc);
+                    len_compiletime = ASRUtils::make_IntegerConstant_util(al, loc, len, type);
                 } else {
                     len_compiletime = nullptr;
                 }
@@ -23689,15 +23827,18 @@ public:
                 dim.loc = loc;
                 dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
                 dim.m_length = ASRUtils::fetch_ArrayConstant_value(al, const_newshape, i);
-                if (ASR::is_a<ASR::IntegerConstant_t>(*dim.m_length)) {
-                    int64_t shape_element = ASR::down_cast<ASR::IntegerConstant_t>(dim.m_length)->m_n;
-                    if (shape_element < 0) {
-                        diag.add(Diagnostic("‘shape’ argument of ‘reshape’ intrinsic has negative element (" + std::to_string(shape_element) + ")", Level::Error, Stage::Semantic, {Label("", {loc})}));
-                        throw SemanticAbort();
-                    }
+                int64_t shape_element = 0;
+                if (!ASRUtils::extract_int64_from_constant(dim.m_length, shape_element)) {
+                    diag.add(Diagnostic("`shape` argument of `reshape` intrinsic has out-of-range element",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                if (shape_element < 0) {
+                    diag.add(Diagnostic("‘shape’ argument of ‘reshape’ intrinsic has negative element (" + std::to_string(shape_element) + ")", Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
                 }
                 dims.push_back(al, dim);
-                new_shape_size *= ASR::down_cast<ASR::IntegerConstant_t>(dim.m_length)->m_n;
+                new_shape_size *= shape_element;
             }
             // Compile-time values of `source` and `pad`, used to apply
             // `pad` and a constant `order` at compile time below. A named
@@ -23777,8 +23918,15 @@ public:
                 std::vector<int64_t> elements;
                 int64_t n = ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(order_for_eval));
                 for (int64_t i=0; i <  n; i++) {
-                    if (ASR::is_a<ASR::IntegerConstant_t>(*ASRUtils::fetch_ArrayConstant_value(al, const_order, i))){
-                        elements.push_back(ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::fetch_ArrayConstant_value(al, const_order, i))->m_n);
+                    ASR::expr_t* order_elem = ASRUtils::fetch_ArrayConstant_value(al, const_order, i);
+                    if (ASR::is_a<ASR::IntegerConstant_t>(*order_elem)){
+                        int64_t order_val = 0;
+                        if (!ASRUtils::extract_int64_from_constant(order_elem, order_val)) {
+                            diag.add(Diagnostic("reshape accepts `order` array as a permutation of elements from 1 to " + std::to_string(n),
+                                                Level::Error, Stage::Semantic, {Label("", {order->base.loc})}));
+                            throw SemanticAbort();
+                        }
+                        elements.push_back(order_val);
                     } else {
                         diag.add(Diagnostic("reshape accepts `order` array with integer elements",
                                             Level::Error, Stage::Semantic, {Label("", {order->base.loc})}));
@@ -23805,46 +23953,58 @@ public:
                     elements_.reserve(al, new_shape_size);
                     ASR::ArrayConstant_t* const_array = ASR::down_cast<ASR::ArrayConstant_t>(array_value);
                     ASR::ArrayConstant_t* const_shape = ASR::down_cast<ASR::ArrayConstant_t>(newshape);
-                    std::map<int64_t, int64_t> index_map;
-                    for (int64_t i=0; i<new_shape_size; i++){
-                        int64_t temp = i;
-                        std::vector<int64_t> d(n, 0);
-                        for (int64_t j=0; j<n; j++){
-                            int64_t dim = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::fetch_ArrayConstant_value(al, const_order, j))->m_n - 1;
-                            int64_t shape_dim = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::fetch_ArrayConstant_value(al, const_shape, dim))->m_n;
-                            d[j] = temp % shape_dim;
-                            temp = temp / shape_dim;
+                    std::vector<int64_t> shape_vals(n, 0);
+                    bool shape_ok = true;
+                    for (int64_t j = 0; j < n; j++) {
+                        if (!ASRUtils::extract_int64_from_constant(
+                                ASRUtils::fetch_ArrayConstant_value(al, const_shape, j), shape_vals[j]) ||
+                            shape_vals[j] <= 0) {
+                            shape_ok = false;
+                            break;
                         }
-                        std::vector<int64_t> I(n, 0);
-                        for(int64_t j=0; j<n; j++){
-                            int64_t order_ = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::fetch_ArrayConstant_value(al, const_order, j))->m_n - 1;
-                            I[order_] = d[j];
+                    }
+                    if (shape_ok) {
+                        std::map<int64_t, int64_t> index_map;
+                        for (int64_t i=0; i<new_shape_size; i++){
+                            int64_t temp = i;
+                            std::vector<int64_t> d(n, 0);
+                            for (int64_t j=0; j<n; j++){
+                                int64_t dim = elements[j] - 1;
+                                int64_t shape_dim = shape_vals[dim];
+                                d[j] = temp % shape_dim;
+                                temp = temp / shape_dim;
+                            }
+                            std::vector<int64_t> I(n, 0);
+                            for(int64_t j=0; j<n; j++){
+                                int64_t order_ = elements[j] - 1;
+                                I[order_] = d[j];
+                            }
+
+                            int64_t R = 0, stride = 1;
+                            for (int64_t j=0; j<n; j++){
+                                R += I[j] * stride;
+                                stride *= shape_vals[j];
+                            }
+                            index_map[R] = i;
+                        }
+                        for (int64_t i=0; i<new_shape_size; i++){
+                            elements_.push_back(al, ASRUtils::fetch_ArrayConstant_value(al, const_array, index_map[i]));
                         }
 
-                        int64_t R = 0, stride = 1;
-                        for (int64_t j=0; j<n; j++){
-                            R += I[j] * stride;
-                            stride *= ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::fetch_ArrayConstant_value(al, const_shape, j))->m_n;
-                        }
-                        index_map[R] = i;
+                        size_t curr_idx = elements_.size();
+                        ASR::ttype_t* new_type = ASRUtils::TYPE(
+                            ASR::make_Array_t(al, a_type_->base.base.loc, a_type_->m_type, dims.p, dims.n,
+                                            a_type_->m_physical_type, a_type_->m_memory_space)
+                        );
+                        void *data = ASRUtils::set_ArrayConstant_data(elements_.p, curr_idx, a_type_->m_type);
+                        array = ASRUtils::EXPR(
+                            ASRUtils::make_ArrayConstant_t_util(al, loc, data, new_type,
+                                                    ASR::arraystorageType::ColMajor)
+                        );
+                        // `array` now has `pad` and `order` applied
+                        pad_expr = nullptr;
+                        order_expr = nullptr;
                     }
-                    for (int64_t i=0; i<new_shape_size; i++){
-                        elements_.push_back(al, ASRUtils::fetch_ArrayConstant_value(al, const_array, index_map[i]));
-                    }
-
-                    size_t curr_idx = elements_.size();
-                    ASR::ttype_t* new_type = ASRUtils::TYPE(
-                        ASR::make_Array_t(al, a_type_->base.base.loc, a_type_->m_type, dims.p, dims.n,
-                                        a_type_->m_physical_type, a_type_->m_memory_space)
-                    );
-                    void *data = ASRUtils::set_ArrayConstant_data(elements_.p, curr_idx, a_type_->m_type);
-                    array = ASRUtils::EXPR(
-                        ASRUtils::make_ArrayConstant_t_util(al, loc, data, new_type,
-                                                ASR::arraystorageType::ColMajor)
-                    );
-                    // `array` now has `pad` and `order` applied
-                    pad_expr = nullptr;
-                    order_expr = nullptr;
                 }
             }
         } else {
@@ -24041,7 +24201,7 @@ public:
             ASR::expr_t *index = ASRUtils::EXPR(tmp);
             ASR::expr_t* val = ASRUtils::expr_value(index);
             if (val && ASR::is_a<ASR::IntegerConstant_t>(*val)) {
-                if (ASR::down_cast<ASR::IntegerConstant_t>(val)->m_n < 0) {
+                if (lf_i128_is_neg(ASRUtils::extract_int128_value(val))) {
                     // Replace `x[-1]` to `x[len(x)+(-1)]`
                     ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(
                                                     al, x.base.base.loc, 4));
@@ -24093,7 +24253,11 @@ public:
             }
 
 
-            index = ASR::down_cast<ASR::IntegerConstant_t>(value)->m_n;
+            if (!ASRUtils::extract_int64_from_constant(value, index)) {
+                diag.add(Diagnostic("Tuple index out of bounds",
+                                    Level::Error, Stage::Semantic, {Label("", {value->base.loc})}));
+                throw SemanticAbort();
+            }
             int64_t tuple_size =  tuple_type->n_type;
             if (index < 0) {
                 index = tuple_size + index;
@@ -24149,7 +24313,7 @@ public:
             ASR::expr_t *index = ASRUtils::EXPR(tmp);
             ASR::expr_t* val = ASRUtils::expr_value(index);
             if (val && ASR::is_a<ASR::IntegerConstant_t>(*val)) {
-                if (ASR::down_cast<ASR::IntegerConstant_t>(val)->m_n < 0) {
+                if (lf_i128_is_neg(ASRUtils::extract_int128_value(val))) {
                     // Replace `x[-1]` to `x[len(x)+(-1)]`
                     ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(
                                                     al, x.base.base.loc, 4));
@@ -24738,9 +24902,8 @@ public:
         Vec<ASR::dimension_t> new_dims;
         new_dims.reserve(al, 1);
         if( size ) {
-            ASR::expr_t* one = ASRUtils::EXPR(
-                ASR::make_IntegerConstant_t(al, x.base.base.loc, 1,
-                    ASRUtils::expr_type(size)));
+            ASR::expr_t* one = ASRUtils::make_IntegerConstant_util(al, x.base.base.loc, 1,
+                    ASRUtils::expr_type(size));
             ASR::dimension_t size_dim;
             size_dim.loc = size->base.loc;
             size_dim.m_start = one;
@@ -24827,9 +24990,9 @@ public:
                     // For scalar strings: use string length as mold size
                     ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(src_type);
                     if( str_type->m_len ) {
-                        if( ASRUtils::expr_value(str_type->m_len) ) {
-                            src_bytes = ASR::down_cast<ASR::IntegerConstant_t>(
-                                ASRUtils::expr_value(str_type->m_len))->m_n;
+                        if( ASRUtils::expr_value(str_type->m_len) &&
+                            ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(str_type->m_len), src_bytes) ) {
+                            // extracted constant length
                         } else {
                             // Runtime-sized string
                             src_len_expr = str_type->m_len;
@@ -24897,24 +25060,30 @@ public:
         if (source_value && mold_value) {
             std::vector<uint8_t> source_bits;
             if (ASR::is_a<ASR::IntegerConstant_t>(*source_value)) {
-                int64_t val = ASR::down_cast<ASR::IntegerConstant_t>(source_value)->m_n;
                 int source_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(source));
-                if (source_kind == 1) {
-                    int8_t val_i8 = static_cast<int8_t>(val);
-                    source_bits.assign(reinterpret_cast<uint8_t*>(&val_i8),
-                                    reinterpret_cast<uint8_t*>(&val_i8) + sizeof(val_i8));
-                } else if (source_kind == 2) {
-                    int16_t val_i16 = static_cast<int16_t>(val);
-                    source_bits.assign(reinterpret_cast<uint8_t*>(&val_i16),
-                                    reinterpret_cast<uint8_t*>(&val_i16) + sizeof(val_i16));
-                } else if (source_kind == 4) {
-                    int32_t val_i32 = static_cast<int32_t>(val);
-                    source_bits.assign(reinterpret_cast<uint8_t*>(&val_i32),
-                                    reinterpret_cast<uint8_t*>(&val_i32) + sizeof(val_i32));
+                if (source_kind == 16) {
+                    const uint8_t* bytes = ASRUtils::int128_constant_get_bytes(
+                        ASR::down_cast<ASR::IntegerConstant_t>(source_value));
+                    source_bits.assign(bytes, bytes + 16);
                 } else {
-                    int64_t val_i64 = static_cast<int64_t>(val);
-                    source_bits.assign(reinterpret_cast<uint8_t*>(&val_i64),
-                                    reinterpret_cast<uint8_t*>(&val_i64) + sizeof(val_i64));
+                    int64_t val = ASR::down_cast<ASR::IntegerConstant_t>(source_value)->m_n;
+                    if (source_kind == 1) {
+                        int8_t val_i8 = static_cast<int8_t>(val);
+                        source_bits.assign(reinterpret_cast<uint8_t*>(&val_i8),
+                                        reinterpret_cast<uint8_t*>(&val_i8) + sizeof(val_i8));
+                    } else if (source_kind == 2) {
+                        int16_t val_i16 = static_cast<int16_t>(val);
+                        source_bits.assign(reinterpret_cast<uint8_t*>(&val_i16),
+                                        reinterpret_cast<uint8_t*>(&val_i16) + sizeof(val_i16));
+                    } else if (source_kind == 4) {
+                        int32_t val_i32 = static_cast<int32_t>(val);
+                        source_bits.assign(reinterpret_cast<uint8_t*>(&val_i32),
+                                        reinterpret_cast<uint8_t*>(&val_i32) + sizeof(val_i32));
+                    } else {
+                        int64_t val_i64 = static_cast<int64_t>(val);
+                        source_bits.assign(reinterpret_cast<uint8_t*>(&val_i64),
+                                        reinterpret_cast<uint8_t*>(&val_i64) + sizeof(val_i64));
+                    }
                 }
             } else if (ASR::is_a<ASR::RealConstant_t>(*source_value)) {
                 ASR::RealConstant_t* r = ASR::down_cast<ASR::RealConstant_t>(source_value);
@@ -24980,6 +25149,13 @@ public:
                                 reinterpret_cast<uint8_t*>(&val),
                                 reinterpret_cast<uint8_t*>(&val) + sizeof(val));
                         }
+                    } else if (kind == 16) {
+                        for (size_t i=0; i < n_elements; i++) {
+                            const uint8_t* bytes = ASRUtils::int128_constant_get_bytes(
+                                ASR::down_cast<ASR::IntegerConstant_t>(
+                                    ASRUtils::fetch_ArrayConstant_value(al, const_source, i)));
+                            source_bits.insert(source_bits.end(), bytes, bytes + 16);
+                        }
                     } else {
                         return ASR::make_BitCast_t(al, x.base.base.loc, source, mold, size, type, nullptr);
                     }
@@ -25014,8 +25190,8 @@ public:
                     ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(elem_type);
                     int64_t str_len = 1;
                     if (str_type->m_len && ASRUtils::expr_value(str_type->m_len)) {
-                        str_len = ASR::down_cast<ASR::IntegerConstant_t>(
-                            ASRUtils::expr_value(str_type->m_len))->m_n;
+                        ASRUtils::extract_int64_from_constant(
+                            ASRUtils::expr_value(str_type->m_len), str_len);
                     }
                     char* data = (char*)const_source->m_data;
                     for (size_t i = 0; i < n_elements; i++) {
@@ -25056,7 +25232,9 @@ public:
             bool result_is_array = ASRUtils::is_array(type);
             int64_t result_n_elems = 1;
             if (size_value) {
-                result_n_elems = ASR::down_cast<ASR::IntegerConstant_t>(size_value)->m_n;
+                if (!ASRUtils::extract_int64_from_constant(size_value, result_n_elems)) {
+                    result_n_elems = -1;
+                }
             } else if (result_is_array) {
                 result_n_elems = ASRUtils::get_fixed_size_of_array(type);
             }
@@ -25099,6 +25277,10 @@ public:
                         int64_t* data = al.allocate<int64_t>(result_n_elems);
                         std::memcpy(data, result_bits.data(), target_nbytes);
                         result_data = data;
+                    } else if (kind == 16) {
+                        uint8_t* data = al.allocate<uint8_t>(target_nbytes);
+                        std::memcpy(data, result_bits.data(), target_nbytes);
+                        result_data = data;
                     }
                 } else if (ASR::is_a<ASR::Real_t>(*result_elem_type)) {
                     int kind = ASRUtils::extract_kind_from_ttype_t(result_elem_type);
@@ -25126,28 +25308,38 @@ public:
                     ASR::arraystorageType::ColMajor));
             } else if (ASR::is_a<ASR::Integer_t>(*result_elem_type)) {
                 int kind = ASRUtils::extract_kind_from_ttype_t(result_elem_type);
-                int64_t new_value = 0;
-                if (kind == 1) {
-                    int8_t val = 0;
-                    std::memcpy(&val, result_bits.data(), sizeof(val));
-                    new_value = val;
-                } else if (kind == 2) {
-                    int16_t val = 0;
-                    std::memcpy(&val, result_bits.data(), sizeof(val));
-                    new_value = val;
-                } else if (kind == 4) {
-                    int32_t val = 0;
-                    std::memcpy(&val, result_bits.data(), sizeof(val));
-                    new_value = val;
-                } else if (kind == 8) {
-                    int64_t val = 0;
-                    std::memcpy(&val, result_bits.data(), sizeof(val));
-                    new_value = val;
+                if (kind == 16) {
+                    if (result_bits.size() < 16) {
+                        return ASR::make_BitCast_t(al, x.base.base.loc, source, mold, size, type, nullptr);
+                    }
+                    lf_int128 new_value;
+                    std::memcpy(new_value.bytes, result_bits.data(), 16);
+                    transfer_value = ASRUtils::make_IntegerConstant_i16(al,
+                        x.base.base.loc, new_value, type);
                 } else {
-                    return ASR::make_BitCast_t(al, x.base.base.loc, source, mold, size, type, nullptr);
+                    int64_t new_value = 0;
+                    if (kind == 1) {
+                        int8_t val = 0;
+                        std::memcpy(&val, result_bits.data(), sizeof(val));
+                        new_value = val;
+                    } else if (kind == 2) {
+                        int16_t val = 0;
+                        std::memcpy(&val, result_bits.data(), sizeof(val));
+                        new_value = val;
+                    } else if (kind == 4) {
+                        int32_t val = 0;
+                        std::memcpy(&val, result_bits.data(), sizeof(val));
+                        new_value = val;
+                    } else if (kind == 8) {
+                        int64_t val = 0;
+                        std::memcpy(&val, result_bits.data(), sizeof(val));
+                        new_value = val;
+                    } else {
+                        return ASR::make_BitCast_t(al, x.base.base.loc, source, mold, size, type, nullptr);
+                    }
+                    transfer_value = ASRUtils::EXPR(
+                        ASR::make_IntegerConstant_t(al, x.base.base.loc, new_value, type));
                 }
-                transfer_value = ASRUtils::EXPR(
-                    ASR::make_IntegerConstant_t(al, x.base.base.loc, new_value, type));
             } else if (ASR::is_a<ASR::Real_t>(*result_elem_type)) {
                 int result_kind = ASRUtils::extract_kind_from_ttype_t(result_elem_type);
                 if (result_kind == 16) {
@@ -25500,7 +25692,7 @@ public:
             if (args.size() == 1) {
                 Location &loc = args[0]->base.loc;
                 int kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[0]));
-                ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind));
+                ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 ASRUtils::ASRBuilder b(al, loc);
                 args.push_back(al, b.i_t(kind, type));
             }
@@ -25575,6 +25767,14 @@ public:
             }
             if (args[3] == nullptr) {
                 args.p[3] = four;
+            } else {
+                ASR::expr_t* kind_val_expr = ASRUtils::expr_value(args[3]);
+                int64_t kv = 0;
+                if (kind_val_expr && ASRUtils::extract_int64_from_constant(kind_val_expr, kv)
+                        && (kv == 1 || kv == 2 || kv == 4 || kv == 8 || kv == 16)) {
+                    ASR::ttype_t* kind_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kv));
+                    args.p[3] = ASRUtils::make_IntegerConstant_util(al, loc, kv, kind_type);
+                }
             }
         } else if (intrinsic_name == "cmplx") {
             if (args[1] == nullptr && !is_complex(*ASRUtils::expr_type(args[0]))) {
@@ -26473,7 +26673,7 @@ public:
     
     ASR::asr_t* handle_intrinsic_float_dfloat(Allocator &al, Vec<ASR::call_arg_t> args,
                                         const Location &loc, int kind) {
-        ASR::expr_t *arg = nullptr, *value = nullptr;
+        ASR::expr_t *arg = nullptr;
         ASR::ttype_t *type = nullptr;
         if (args.size() > 0) {
             arg = args[0].m_value;
@@ -26490,17 +26690,8 @@ public:
                 arr->m_dims, arr->n_dims);
         }
         if (ASRUtils::is_integer(*type)) {
-            if (ASRUtils::expr_value(arg) != nullptr &&
-                    ASR::is_a<ASR::IntegerConstant_t>(
-                        *ASRUtils::expr_value(arg))) {
-                double dval = static_cast<double>(ASR::down_cast<ASR::IntegerConstant_t>(
-                                        ASRUtils::expr_value(arg))->m_n);
-                value =  ASR::down_cast<ASR::expr_t>(make_RealConstant_t(al,
-                                loc, dval, to_type));
-            }
-            return (ASR::asr_t *)ASR::down_cast<ASR::expr_t>(ASR::make_Cast_t(
-                al, loc, arg, ASR::cast_kindType::IntegerToReal,
-                to_type, value, nullptr));
+            return ASRUtils::make_Cast_t_value(
+                al, loc, arg, ASR::cast_kindType::IntegerToReal, to_type);
         } else {
             diag.add(Diagnostic("Argument of intrinsic must be an integer",
                 Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -26662,17 +26853,8 @@ public:
                 arr->m_dims, arr->n_dims);
         }
         if (ASRUtils::is_integer(*type)) {
-            if (ASRUtils::expr_value(arg) != nullptr &&
-                    ASR::is_a<ASR::IntegerConstant_t>(
-                        *ASRUtils::expr_value(arg))) {
-                double dval = static_cast<double>(ASR::down_cast<ASR::IntegerConstant_t>(
-                                        ASRUtils::expr_value(arg))->m_n);
-                value =  ASR::down_cast<ASR::expr_t>(make_RealConstant_t(al,
-                                loc, dval, to_type));
-            }
-            return (ASR::asr_t *)ASR::down_cast<ASR::expr_t>(ASR::make_Cast_t(
-                al, loc, arg, ASR::cast_kindType::IntegerToReal,
-                to_type, value, nullptr));
+            return ASRUtils::make_Cast_t_value(
+                al, loc, arg, ASR::cast_kindType::IntegerToReal, to_type);
         } else if (ASRUtils::is_logical(*type)) {
             if (ASRUtils::expr_value(arg) != nullptr &&
                     ASR::is_a<ASR::LogicalConstant_t>(
@@ -28914,13 +29096,14 @@ public:
                 ASR::ttype_t* element_type = ASRUtils::extract_type(ASRUtils::expr_type(expr));
                 int element_kind = ASRUtils::extract_kind_from_ttype_t(element_type);
                 if ((ASRUtils::is_real(*element_type) && element_kind == 10) ||
-                        ((ASRUtils::is_real(*element_type) || ASRUtils::is_complex(*element_type)) &&
+                        ((ASRUtils::is_integer(*element_type) || ASRUtils::is_real(*element_type) || ASRUtils::is_complex(*element_type)) &&
                         element_kind == 16)) {
-                    // A real(10), real(16) or complex(16) value is kept as the constant it evaluates to.
+                    // A real(10), integer(16), real(16) or complex(16) value is kept as the constant it evaluates to.
                     visitor.value = nullptr;
                     visitor.visit_expr(*expr);
                     if (visitor.value == nullptr ||
-                            !(ASR::is_a<ASR::RealConstant_t>(*visitor.value) ||
+                            !(ASR::is_a<ASR::IntegerConstant_t>(*visitor.value) ||
+                              ASR::is_a<ASR::RealConstant_t>(*visitor.value) ||
                               ASR::is_a<ASR::ComplexConstant_t>(*visitor.value))) {
                         idl_not_evaluated = true;
                         return nullptr;
@@ -28945,8 +29128,9 @@ public:
             if (v == nullptr || !ASR::is_a<ASR::LogicalConstant_t>(*v)) return not_evaluated();
             res = ASR::down_cast<ASR::LogicalConstant_t>(v)->m_value;
         } else if constexpr (std::is_same_v<T,int> || std::is_same_v<T,int64_t>) {
-            if (v == nullptr || !ASR::is_a<ASR::IntegerConstant_t>(*v)) return not_evaluated();
-            res = static_cast<T>(ASR::down_cast<ASR::IntegerConstant_t>(v)->m_n);
+            int64_t iv = 0;
+            if (!ASRUtils::extract_int64_from_constant(v, iv)) return not_evaluated();
+            res = static_cast<T>(iv);
         } else if constexpr (std::is_same_v<T,float> || std::is_same_v<T,double>) {
             if (v == nullptr || !ASR::is_a<ASR::RealConstant_t>(*v)) return not_evaluated();
             res = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(v)->m_r);
@@ -28998,27 +29182,31 @@ public:
         }
         */
         ImpliedDoLoopValuesVisitor index_bound_visitor(al, loop_vars, loop_indices, nullptr, idl->m_type);
-        int64_t end;
-        if (ASRUtils::expr_value(idl->m_end)) {
-            end = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(idl->m_end))->m_n;
+        int64_t end = 0;
+        if (ASR::expr_t* end_val = ASRUtils::expr_value(idl->m_end)) {
+            if (!ASRUtils::extract_int64_from_constant(end_val, end)) {
+                idl_not_evaluated = true;
+            }
         } else {
             end = get_constant_value<int64_t>(idl->m_end, index_bound_visitor);
         }
-        int64_t start;
-        if (ASRUtils::expr_value(idl->m_start)) {
-            start = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(idl->m_start))->m_n;
+        int64_t start = 0;
+        if (ASR::expr_t* start_val = ASRUtils::expr_value(idl->m_start)) {
+            if (!ASRUtils::extract_int64_from_constant(start_val, start)) {
+                idl_not_evaluated = true;
+            }
         } else {
             start = get_constant_value<int64_t>(idl->m_start, index_bound_visitor);
         }
-        int64_t increment;
+        int64_t increment = 1;
         if (idl->m_increment) {
-            if (ASRUtils::expr_value(idl->m_increment)) {
-                increment = ASR::down_cast<ASR::IntegerConstant_t>(ASRUtils::expr_value(idl->m_increment))->m_n;
+            if (ASR::expr_t* inc_val = ASRUtils::expr_value(idl->m_increment)) {
+                if (!ASRUtils::extract_int64_from_constant(inc_val, increment)) {
+                    idl_not_evaluated = true;
+                }
             } else {
                 increment = get_constant_value<int64_t>(idl->m_increment, index_bound_visitor);
             }
-        } else {
-            increment = 1;
         }
         if (idl_not_evaluated) {
             curr_nesting_level--;
@@ -29285,9 +29473,14 @@ public:
                     tmp = (ASR::asr_t*) idl;
                 }
             } else if (ASRUtils::is_integer(*type)) {
-                Vec<int> array; array.reserve(al, 1);
-                populate_compiletime_array_for_idl(idl, array, loop_vars, loop_indices, curr_nesting_level, itr);
-                data = &array.p[0];
+                int kind = ASRUtils::extract_kind_from_ttype_t(type);
+                if (kind == 16) {
+                    data = populate_compiletime_expr_data_for_idl(idl, type, loop_vars, loop_indices, curr_nesting_level, itr);
+                } else {
+                    Vec<int> array; array.reserve(al, 1);
+                    populate_compiletime_array_for_idl(idl, array, loop_vars, loop_indices, curr_nesting_level, itr);
+                    data = &array.p[0];
+                }
             } else if (ASRUtils::is_logical(*type)) {
                 Vec<bool> array; array.reserve(al, 1);
                 populate_compiletime_array_for_idl(idl, array, loop_vars, loop_indices, curr_nesting_level, itr);
@@ -29399,7 +29592,15 @@ public:
             if (!shift_value || !ASR::is_a<ASR::IntegerConstant_t>(*shift_value)) {
                 return;
             }
-            int64_t shift = ASR::down_cast<ASR::IntegerConstant_t>(shift_value)->m_n;
+            int64_t shift = 0;
+            if (!ASRUtils::extract_int64_from_constant(shift_value, shift)) {
+                diag.semantic_error_label(
+                    "the shift argument of 'shifta' intrinsic must be non-negative "
+                    "and less than or equal to the bit size of the integer",
+                    { args[1]->base.loc },
+                    "shift value is out of range for bit size " + std::to_string(bit_size));
+                throw SemanticAbort();
+            }
             if (shift < 0 || shift > bit_size) {
                 diag.semantic_error_label(
                     "the shift argument of 'shifta' intrinsic must be non-negative "
@@ -29876,12 +30077,17 @@ public:
                     ASR::expr_t* value = nullptr;
                     ASR::ttype_t* operand_type = ASRUtils::expr_type(operand);
                     if (ASRUtils::is_integer(*operand_type)) {
-                        if (ASRUtils::expr_value(operand) != nullptr) {
-                            int64_t op_value = ASR::down_cast<ASR::IntegerConstant_t>(
-                                                   ASRUtils::expr_value(operand))
-                                                   ->m_n;
-                            value = ASR::down_cast<ASR::expr_t>(ASR::make_IntegerConstant_t(
-                                al, x.base.base.loc, ~op_value, operand_type));
+                        if (ASRUtils::expr_value(operand) != nullptr &&
+                                ASR::is_a<ASR::IntegerConstant_t>(*ASRUtils::expr_value(operand))) {
+                            ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(
+                                ASRUtils::expr_value(operand));
+                            if (ASRUtils::extract_kind_from_ttype_t(operand_type) == 16) {
+                                value = ASRUtils::make_IntegerConstant_i16(
+                                    al, x.base.base.loc, lf_i128_not(ASRUtils::int128_constant_get(ic)), operand_type);
+                            } else {
+                                value = ASR::down_cast<ASR::expr_t>(ASR::make_IntegerConstant_t(
+                                    al, x.base.base.loc, ~ic->m_n, operand_type));
+                            }
                         }
                         tmp = ASR::make_IntegerBitNot_t(
                             al, x.base.base.loc, operand, operand_type, value);
@@ -30177,22 +30383,23 @@ public:
             if (!idx_val || !ASR::is_a<ASR::IntegerConstant_t>(*idx_val)) {
                 continue;
             }
-            int64_t idx_n = ASR::down_cast<ASR::IntegerConstant_t>(idx_val)->m_n;
+            int64_t idx_n = 0;
+            if (!ASRUtils::extract_int64_from_constant(idx_val, idx_n)) {
+                continue;
+            }
             int64_t lb = 1;
             int64_t ub = 0;
             if (codim.m_start) {
                 ASR::expr_t* lb_val = ASRUtils::expr_value(codim.m_start);
-                if (!lb_val || !ASR::is_a<ASR::IntegerConstant_t>(*lb_val)) {
+                if (!lb_val || !ASRUtils::extract_int64_from_constant(lb_val, lb)) {
                     continue;
                 }
-                lb = ASR::down_cast<ASR::IntegerConstant_t>(lb_val)->m_n;
             }
             if (codim.m_end) {
                 ASR::expr_t* ub_val = ASRUtils::expr_value(codim.m_end);
-                if (!ub_val || !ASR::is_a<ASR::IntegerConstant_t>(*ub_val)) {
+                if (!ub_val || !ASRUtils::extract_int64_from_constant(ub_val, ub)) {
                     continue;
                 }
-                ub = ASR::down_cast<ASR::IntegerConstant_t>(ub_val)->m_n;
             } else {
                 continue;
             }
@@ -31239,8 +31446,7 @@ public:
             ASR::IntegerBinOp_t *bin_op = ASR::down_cast<ASR::IntegerBinOp_t>(ASRUtils::EXPR(tmp));
             ASR::expr_t *right_value = ASRUtils::expr_value(bin_op->m_right);
             if (bin_op->m_op == ASR::Div && right_value != nullptr && ASR::is_a<ASR::IntegerConstant_t>(*right_value)) {
-                ASR::IntegerConstant_t *right_const = ASR::down_cast<ASR::IntegerConstant_t>(right_value);
-                if (right_const->m_n == 0) {
+                if (lf_i128_is_zero(ASRUtils::extract_int128_value(right_value))) {
                     diag.add(Diagnostic(
                         "Division by zero",
                         Level::Error, Stage::Semantic, {
@@ -31749,6 +31955,22 @@ public:
     }
 
     void visit_UnaryOp(const AST::UnaryOp_t &x) {
+        if (x.m_op == AST::unaryopType::USub && AST::is_a<AST::Num_t>(*x.m_operand)) {
+            const AST::Num_t &num = *AST::down_cast<AST::Num_t>(x.m_operand);
+            int64_t ikind = resolve_num_kind(num);
+            if (ikind == 16 && BigInt::is_int_ptr(num.m_n)) {
+                std::string str_repr = BigInt::largeint_to_string(num.m_n);
+                lf_int128 val = lf_i128_zero();
+                int status = lf_i128_from_decimal(str_repr.c_str(), str_repr.size(), &val);
+                if (status == 1) {
+                    // Exact -2^127 = -170141183460469231731687303715884105728_16
+                    ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 16));
+                    tmp = (ASR::asr_t*)ASRUtils::make_IntegerConstant_i16(
+                        al, x.base.base.loc, lf_i128_min(), type);
+                    return;
+                }
+            }
+        }
         this->visit_expr(*x.m_operand);
         ASR::expr_t *operand = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
         ensure_not_assumed_rank(operand, "Arithmetic", x.base.base.loc);
@@ -32422,8 +32644,9 @@ public:
                     if (ASR::is_a<ASR::Variable_t>(*v3)) {
                         ASR::Variable_t *v2 = ASR::down_cast<ASR::Variable_t>(v3);
                         if (v2->m_value) {
-                            if (ASR::is_a<ASR::IntegerConstant_t>(*v2->m_value)) {
-                                ikind = ASR::down_cast<ASR::IntegerConstant_t>(v2->m_value)->m_n;
+                            int64_t kv = 0;
+                            if (ASRUtils::extract_int64_from_constant(v2->m_value, kv)) {
+                                ikind = kv;
                             } else {
                                 diag.add(Diagnostic("Variable '" + var_name + "' is constant but not an integer",
                                     Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
@@ -32481,8 +32704,9 @@ public:
                     if (ASR::is_a<ASR::Variable_t>(*v3)) {
                         ASR::Variable_t *v2 = ASR::down_cast<ASR::Variable_t>(v3);
                         if (v2->m_value) {
-                            if (ASR::is_a<ASR::IntegerConstant_t>(*v2->m_value)) {
-                                kind = ASR::down_cast<ASR::IntegerConstant_t>(v2->m_value)->m_n;
+                            int64_t kv = 0;
+                            if (ASRUtils::extract_int64_from_constant(v2->m_value, kv)) {
+                                kind = kv;
                             } else {
                                 diag.add(Diagnostic("Variable '" + var_name + "' is constant but not an integer",
                                     Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
@@ -32620,13 +32844,18 @@ public:
     // expression, and any kind whose representation a BOZ literal cannot fill,
     // is returned unchanged.
     ASR::expr_t* boz_literal_to_real(ASR::expr_t* e, int kind) {
-        if( !is_boz_constant(e) || (kind != 4 && kind != 8) ) {
+        if( !is_boz_constant(e) || (kind != 4 && kind != 8 && kind != 16) ) {
             return e;
         }
         const Location& loc = e->base.loc;
-        uint64_t bits = static_cast<uint64_t>(
-            ASR::down_cast<ASR::IntegerConstant_t>(e)->m_n);
         ASR::ttype_t* real_type = ASRUtils::TYPE(ASR::make_Real_t(al, loc, kind));
+        if (kind == 16) {
+            lf_int128 bits128 = ASRUtils::extract_int128_value(e);
+            lf_float128 f128;
+            std::memcpy(f128.bytes, bits128.bytes, 16);
+            return ASRUtils::make_RealConstant_r16(al, loc, f128, real_type);
+        }
+        uint64_t bits = lf_i128_to_u64(ASRUtils::extract_int128_value(e));
         return ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc,
             boz_bits_as_real(bits, kind), real_type));
     }
@@ -32687,27 +32916,37 @@ public:
                                 Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
             throw SemanticAbort();
         }
-        std::string boz_str = s.substr(2, s.size() - 2);
-        //Check if BOZ string has more than 64 Bits, else stoull Throws Error
-        //Truncate to Maximum allowed size, dropping most significant bits
-        if ((((s[0]=='b') || (s[0]=='B')) && (boz_str.size()> 65)) || 
-            (((s[0]=='o') || (s[0]=='O')) && (boz_str.size()> 22)) || 
-            (((s[0]=='z') || (s[0]=='Z')) && (boz_str.size()> 17))) {
-            std::string char_length = (s[0] == 'b' || s[0] == 'B') ? "64" : (s[0] == 'o' || s[0] == 'O') ? "21" : "16";
-            //Last character is single quote ', so we need to subtract 1 further from the length
-            boz_str = boz_str.substr(boz_str.size() - std::stoi(char_length) - 1, boz_str.size());
+        std::string digits = s.size() >= 3 ? s.substr(2, s.size() - 3) : std::string();
+        lf_int128 boz_val = lf_i128_zero();
+        int parse_status = lf_i128_from_base(digits.c_str(), digits.size(), base, &boz_val);
+        if (parse_status == 1) {
+            size_t max_chars = (base == 2) ? 128 : (base == 8) ? 42 : 32;
+            std::string truncated = digits.size() > max_chars
+                ? digits.substr(digits.size() - max_chars) : digits;
             diag.semantic_warning_label(
-                "BOZ literal constant with '" + std::string(1, s[0]) + 
-                "' prefix truncated to maximum " + char_length + " characters from left to fit data type",
+                "BOZ literal constant with '" + std::string(1, s[0]) +
+                "' prefix truncated to maximum " + std::to_string(max_chars) +
+                " characters from left to fit data type",
                 {x.base.base.loc},
                 "BOZ truncation"
             );
+            lf_i128_from_base(truncated.c_str(), truncated.size(), base, &boz_val);
+        } else if (parse_status < 0) {
+            diag.add(Diagnostic(
+                "invalid BOZ literal constant '" + s + "'",
+                Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+            throw SemanticAbort();
         }
-        uint64_t boz_unsigned_int = std::stoull(boz_str, nullptr, base);
-        int64_t boz_int = static_cast<int64_t>(boz_unsigned_int);
-        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
-        tmp = ASR::make_IntegerConstant_t(al, x.base.base.loc, boz_int,
-                int_type, boz_type);
+        if (lf_i128_hi(boz_val) != 0) {
+            ASR::ttype_t* int16_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 16));
+            tmp = (ASR::asr_t*)ASRUtils::make_IntegerConstant_i16(
+                al, x.base.base.loc, boz_val, int16_type, boz_type);
+        } else {
+            int64_t boz_int = static_cast<int64_t>(lf_i128_lo(boz_val));
+            ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
+            tmp = ASR::make_IntegerConstant_t(al, x.base.base.loc, boz_int,
+                    int_type, boz_type);
+        }
         // Where the literal supplies the value of a real, its bits are the
         // internal representation of that real. boz_literal_to_real leaves the
         // constant as it is for a kind those bits cannot fill.
@@ -32717,7 +32956,7 @@ public:
         }
     }
 
-    void visit_Num(const AST::Num_t &x) {
+    int64_t resolve_num_kind(const AST::Num_t &x) {
         int64_t ikind = compiler_options.po.default_integer_kind;
         if (x.m_kind) {
             ikind = std::atoi(x.m_kind);
@@ -32745,8 +32984,9 @@ public:
                     if (ASR::is_a<ASR::Variable_t>(*v3)) {
                         ASR::Variable_t *v2 = ASR::down_cast<ASR::Variable_t>(v3);
                         if (v2->m_value) {
-                            if (ASR::is_a<ASR::IntegerConstant_t>(*v2->m_value)) {
-                                ikind = ASR::down_cast<ASR::IntegerConstant_t>(v2->m_value)->m_n;
+                            int64_t kv = 0;
+                            if (ASRUtils::extract_int64_from_constant(v2->m_value, kv)) {
+                                ikind = kv;
                             } else {
                                 diag.add(Diagnostic("Variable '" + var_name + "' is constant but not an integer",
                                     Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
@@ -32768,9 +33008,31 @@ public:
                 }
             }
         }
+        return ikind;
+    }
+
+    void visit_Num(const AST::Num_t &x) {
+        int64_t ikind = resolve_num_kind(x);
         ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al,
                 x.base.base.loc, ikind));
-        if (BigInt::is_int_ptr(x.m_n)) {
+        if (ikind == 16) {
+            if (BigInt::is_int_ptr(x.m_n)) {
+                std::string str_repr = BigInt::largeint_to_string(x.m_n);
+                lf_int128 val = lf_i128_zero();
+                int status = lf_i128_from_decimal(str_repr.c_str(), str_repr.size(), &val);
+                if (status != 0) {
+                    diag.add(Diagnostic("integer(16) constant '" + str_repr +
+                                        "' is out of range for integer(16)",
+                                        Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+                    throw SemanticAbort();
+                }
+                tmp = (ASR::asr_t*)ASRUtils::make_IntegerConstant_i16(
+                    al, x.base.base.loc, val, type);
+            } else {
+                tmp = (ASR::asr_t*)ASRUtils::make_IntegerConstant_i16(
+                    al, x.base.base.loc, lf_i128_from_i64(x.m_n), type);
+            }
+        } else if (BigInt::is_int_ptr(x.m_n)) {
             std::string str_repr = BigInt::largeint_to_string(x.m_n);
             if( !BigInt::is_int64(str_repr) ) {
                 diag.add(Diagnostic("Integer constants larger than 2^64-1 are not implemented yet",
@@ -32824,8 +33086,9 @@ public:
                 if (ASR::is_a<ASR::Variable_t>(*v3)) {
                     ASR::Variable_t *v2 = ASR::down_cast<ASR::Variable_t>(v3);
                     if (v2->m_value) {
-                        if (ASR::is_a<ASR::IntegerConstant_t>(*v2->m_value)) {
-                            r_kind = ASR::down_cast<ASR::IntegerConstant_t>(v2->m_value)->m_n;
+                        int64_t kv = 0;
+                        if (ASRUtils::extract_int64_from_constant(v2->m_value, kv)) {
+                            r_kind = kv;
                         } else {
                             diag.add(Diagnostic("Variable '" + var_name + "' is constant but not an integer",
                                 Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
@@ -32936,7 +33199,7 @@ public:
             if (ASR::is_a<ASR::RealConstant_t>(*re_value)) {
                 re_double = ASR::down_cast<ASR::RealConstant_t>(re_value)->m_r;
             } else if (ASR::is_a<ASR::IntegerConstant_t>(*re_value)) {
-                re_double = static_cast<double>(ASR::down_cast<ASR::IntegerConstant_t>(re_value)->m_n);
+                re_double = lf_i128_to_f64(ASRUtils::extract_int128_value(re_value));
             } else {
                 diag.add(Diagnostic("Argument `a` in a ComplexConstructor `(a,b)` must be either Real or Integer",
                     Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
@@ -32946,7 +33209,7 @@ public:
             if (ASR::is_a<ASR::RealConstant_t>(*im_value)) {
                 im_double = ASR::down_cast<ASR::RealConstant_t>(im_value)->m_r;
             } else if (ASR::is_a<ASR::IntegerConstant_t>(*im_value)) {
-                im_double = static_cast<double>(ASR::down_cast<ASR::IntegerConstant_t>(im_value)->m_n);
+                im_double = lf_i128_to_f64(ASRUtils::extract_int128_value(im_value));
             } else {
                 diag.add(Diagnostic("Argument `b` in a ComplexConstructor `(a,b)` must be either Real or Integer",
                     Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
@@ -34207,8 +34470,8 @@ public:
         for (size_t i = 0; i < array->n_dims; i++) {
             ASR::expr_t* start = array->m_dims[i].m_start;
             if (start != nullptr) {
-                array->m_dims[i].m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                    al, start->base.loc, 1, ASRUtils::expr_type(start)));
+                array->m_dims[i].m_start = ASRUtils::make_IntegerConstant_util(
+                    al, start->base.loc, 1, ASRUtils::expr_type(start));
             }
         }
     }
@@ -34347,6 +34610,37 @@ public:
             _processing_char_len = false;
             check_character_length_expr(len_expr, require_constant_length);
         }
+        auto normalize_char_len = [&](ASR::expr_t* len_expr) -> ASR::expr_t* {
+            ASR::expr_t* len_value = ASRUtils::expr_value(len_expr);
+            if (len_value) {
+                if (ASR::is_a<ASR::IntegerConstant_t>(*len_value) &&
+                        ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_value)) == 16) {
+                    int64_t lv = 0;
+                    if (!ASRUtils::extract_int64_from_constant(len_value, lv)) {
+                        diag.add(Diagnostic(
+                            "character length is out of range",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {len_expr->base.loc})
+                            }));
+                        throw SemanticAbort();
+                    }
+                    return ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, len_expr->base.loc, lv,
+                        ASRUtils::TYPE(ASR::make_Integer_t(al, len_expr->base.loc, 8))));
+                }
+                return len_value;
+            }
+            ASR::expr_t* res = in_signature
+                ? read_variables_through_getters(len_expr, true) : len_expr;
+            if (ASRUtils::is_integer(*ASRUtils::expr_type(res)) &&
+                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(res)) == 16) {
+                res = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, res->base.loc, res, ASR::cast_kindType::IntegerToInteger,
+                    ASRUtils::TYPE(ASR::make_Integer_t(al, res->base.loc, 8)),
+                    nullptr, nullptr));
+            }
+            return res;
+        };
         if(len_item && !has_entity_length){ // Standard Fortran Declaration. `character(len=10) :: str`
             // Set length of the string -> [`:`, `*`, `expr`]
             switch (len_item->m_type) {
@@ -34367,13 +34661,7 @@ public:
                             RestrictedExprContext::CharacterLength);
                         _processing_char_len = false;
                         check_character_length_expr(len_expr, require_constant_length);
-                        ASR::expr_t* len_value = ASRUtils::expr_value(len_expr);
-                        if (len_value) {
-                            str->m_len = len_value;
-                        } else {
-                            str->m_len = in_signature
-                                ? read_variables_through_getters(len_expr, true) : len_expr;
-                        }
+                        str->m_len = normalize_char_len(len_expr);
                     }
                     str->m_len_kind = ASR::ExpressionLength;
                     break;
@@ -34416,13 +34704,7 @@ public:
                             RestrictedExprContext::CharacterLength);
                         _processing_char_len = false;
                         check_character_length_expr(len_expr, require_constant_length);
-                        ASR::expr_t* len_value = ASRUtils::expr_value(len_expr);
-                        if (len_value) {
-                            str->m_len = len_value;
-                        } else {
-                            str->m_len = in_signature
-                                ? read_variables_through_getters(len_expr, true) : len_expr;
-                        }
+                        str->m_len = normalize_char_len(len_expr);
                     }
                     str->m_len_kind = ASR::ExpressionLength;
             } else if(type->m_sym == AST::DoubleAsterisk){

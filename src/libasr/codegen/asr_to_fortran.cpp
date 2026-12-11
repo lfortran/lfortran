@@ -1889,8 +1889,8 @@ public:
 
     // A unit step is the default and is not written.
     static bool is_unit_step(ASR::expr_t *increment) {
-        return ASR::is_a<ASR::IntegerConstant_t>(*increment)
-            && ASR::down_cast<ASR::IntegerConstant_t>(increment)->m_n == 1;
+        int64_t step = 0;
+        return ASRUtils::extract_int64_from_constant(increment, step) && step == 1;
     }
 
     void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
@@ -3321,8 +3321,14 @@ public:
 
     void visit_IntegerConstant(const ASR::IntegerConstant_t &x) {
         // TODO: handle IntegerBOZ
-        src = std::to_string(x.m_n);
         int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+        if (kind == 16) {
+            char buf[48];
+            lf_i128_to_decimal(buf, sizeof(buf), ASRUtils::int128_constant_get(&x));
+            src = buf;
+        } else {
+            src = std::to_string(x.m_n);
+        }
         if (kind != 4) {
             // We skip this for default kind
             src += "_";

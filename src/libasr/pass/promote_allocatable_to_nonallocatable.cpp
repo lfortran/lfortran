@@ -65,8 +65,8 @@ class ExplicitShapeInquiryResolver:
             if( arr->m_dims[d].m_start ) {
                 return copy(arr->m_dims[d].m_start, type);
             }
-            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-                arr->m_dims[d].loc, 1, type, ASR::integerbozType::Decimal));
+            return ASRUtils::make_IntegerConstant_util(al,
+                arr->m_dims[d].loc, 1, type, ASR::integerbozType::Decimal);
         }
 
         bool dimension(ASR::expr_t* dim, size_t rank, size_t& d) {

@@ -1443,6 +1443,10 @@ namespace LCompilers {
             llvm::Value* dim_des_val = this->get_pointer_to_dimension_descriptor_array(type, array);
             llvm::Value* tmp = nullptr;
             if( dim ) {
+                if (dim_kind > 8) {
+                    dim = builder->CreateTrunc(dim, llvm::Type::getInt64Ty(context));
+                    dim_kind = 8;
+                }
                 tmp = builder->CreateSub(dim, llvm::ConstantInt::get(context, llvm::APInt(dim_kind * 8, 1)));
                 tmp = this->get_dimension_size(dim_des_val, tmp);
                 tmp = builder->CreateSExtOrTrunc(tmp, llvm_utils->getIntType(kind));
@@ -2535,6 +2539,7 @@ namespace LCompilers {
                     case 2: return 10;
                     case 4: return 2;
                     case 8: return 3;
+                    case 16: return 18;
                     default: break;
                 }
             } else if (ASR::is_a<ASR::String_t>(*val_type)) {

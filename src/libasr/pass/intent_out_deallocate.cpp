@@ -518,8 +518,8 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
                 al, 4);
             head.m_end = PassUtils::get_bound(arr_expr, d + 1, "ubound",
                 al, 4);
-            head.m_increment = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-                loc, 1, ASRUtils::expr_type(idx_vars[d])));
+            head.m_increment = ASRUtils::make_IntegerConstant_util(al,
+                loc, 1, ASRUtils::expr_type(idx_vars[d]));
             head.loc = loc;
 
             ASR::stmt_t* doloop = ASRUtils::STMT(

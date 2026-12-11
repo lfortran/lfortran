@@ -2826,6 +2826,9 @@ namespace LCompilers {
                 case 8:
                     type_ptr = llvm::Type::getInt64Ty(context)->getPointerTo();
                     break;
+                case 16:
+                    type_ptr = llvm::Type::getInt128Ty(context)->getPointerTo();
+                    break;
                 default:
                     LCOMPILERS_ASSERT(false);
             }
@@ -2843,6 +2846,9 @@ namespace LCompilers {
                     break;
                 case 8:
                     type_ptr = llvm::Type::getInt64Ty(context);
+                    break;
+                case 16:
+                    type_ptr = llvm::Type::getInt128Ty(context);
                     break;
                 default:
                     LCOMPILERS_ASSERT(false);
@@ -3316,10 +3322,9 @@ namespace LCompilers {
         ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(ASRUtils::type_get_past_allocatable_pointer(type));
         ASR::String_t* str = ASRUtils::get_string_type(arr->m_type);
 
-        if(ASRUtils::is_value_constant(str->m_len) && ASRUtils::is_fixed_size_array(type)){
-            int64_t arr_size, str_len;
-            arr_size = ASRUtils::get_fixed_size_of_array(type);
-            str_len = ASR::down_cast<ASR::IntegerConstant_t>(str->m_len)->m_n;
+        int64_t str_len = 0;
+        if(ASRUtils::extract_int64_from_constant(str->m_len, str_len) && ASRUtils::is_fixed_size_array(type)){
+            int64_t arr_size = ASRUtils::get_fixed_size_of_array(type);
             return llvm::ConstantInt::get(
                 context, llvm::APInt(64, arr_size * str_len));
         } else {

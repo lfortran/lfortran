@@ -580,6 +580,9 @@ static int input_scan(FILE *file, const char *format, ...)
 /* ---- real(16) / binary128 support ---- */
 #include "lfortran_float128_quadmath.h"
 #include "lfortran_float128.c"
+/* ---- integer(16) / int128 support ---- */
+#include "lfortran_int128.h"
+#include "lfortran_int128.c"
 #include "lfortran_trig.h"
 #include "lfortran_complex128.h"
 /* ----------------------------------------------------- */
@@ -1439,6 +1442,56 @@ static void handle_integer(char* format, int64_t val, char** result, bool is_sig
             sprintf(str, "%lld", llabs(val));
         }
         *result = append_to_string(*result, str);
+    } else {
+        for (int i = 0; i < width; i++) {
+            *result = append_to_string(*result, "*");
+        }
+    }
+}
+
+void handle_integer128(const char* format, lf_int128 val, char** result, bool is_signed_plus) {
+    int width = 0, min_width = 0;
+    const char* dot_pos = (tolower((unsigned char)format[0]) == 'i') ? strchr(format, '.') : NULL;
+    char dec_buf[64];
+    lf_i128_to_decimal(dec_buf, sizeof(dec_buf), val);
+    bool is_neg = (dec_buf[0] == '-');
+    const char* digits = is_neg ? (dec_buf + 1) : dec_buf;
+    int len = (int)strlen(digits);
+    bool is_zero = lf_i128_is_zero(val);
+    int sign_width = is_neg ? 1 : 0;
+    bool sign_plus_exist = (is_signed_plus && !is_neg);
+    if (dot_pos != NULL) {
+        width = atoi(format + 1);
+        min_width = atoi(dot_pos + 1);
+    } else {
+        width = atoi(format + 1);
+        if (width == 0) {
+            width = len + sign_width + (sign_plus_exist ? 1 : 0);
+        }
+    }
+    if (dot_pos != NULL && min_width == 0 && is_zero) {
+        for (int i = 0; i < width; i++) {
+            *result = append_to_string(*result, " ");
+        }
+        return;
+    }
+    int effective_len = (dot_pos != NULL && min_width > len) ? min_width : len;
+    int total_needed = effective_len + sign_width + (sign_plus_exist ? 1 : 0);
+    if (width >= total_needed || width == 0) {
+        for (int i = 0; i < (width - total_needed); i++) {
+            *result = append_to_string(*result, " ");
+        }
+        if (is_neg) {
+            *result = append_to_string(*result, "-");
+        } else if (sign_plus_exist) {
+            *result = append_to_string(*result, "+");
+        }
+        if (min_width > len) {
+            for (int i = 0; i < (min_width - len); i++) {
+                *result = append_to_string(*result, "0");
+            }
+        }
+        *result = append_to_string(*result, digits);
     } else {
         for (int i = 0; i < width; i++) {
             *result = append_to_string(*result, "*");
@@ -3818,6 +3871,7 @@ typedef enum primitive_types{
     FLOAT_80_TYPE = 19,
     // A derived-type item written by a defined output procedure.
     DTIO_TYPE = 20,
+    INTEGER_128_TYPE = 21,
 } Primitive_Types;
 
 typedef struct lfortran_string_descriptor {
@@ -3833,6 +3887,7 @@ static inline bool is_logical_type(Primitive_Types t) {
 static inline bool is_integer_type(Primitive_Types t) {
     return t == INTEGER_8_TYPE || t == INTEGER_16_TYPE ||
            t == INTEGER_32_TYPE || t == INTEGER_64_TYPE ||
+           t == INTEGER_128_TYPE ||
            t == UNSIGNED_INTEGER_8_TYPE || t == UNSIGNED_INTEGER_16_TYPE ||
            t == UNSIGNED_INTEGER_32_TYPE || t == UNSIGNED_INTEGER_64_TYPE;
 }
@@ -3976,6 +4031,7 @@ static char primitive_enum_to_format_specifier(Primitive_Types primitive_enum){
         case INTEGER_16_TYPE:
         case INTEGER_32_TYPE:
         case INTEGER_64_TYPE:
+        case INTEGER_128_TYPE:
         case UNSIGNED_INTEGER_8_TYPE:
         case UNSIGNED_INTEGER_16_TYPE:
         case UNSIGNED_INTEGER_32_TYPE:
@@ -4101,16 +4157,17 @@ static void handle_hexadecimal(const char* format, Primitive_Types type,
             raw = tmp;
             break;
         }
+        case INTEGER_128_TYPE:
         case FLOAT_128_TYPE: {
-            /* fp128 does not fit in raw: build the digits from its 16 bytes,
+            /* 128-bit value does not fit in raw: build the digits from its 16 bytes,
              * most significant byte first */
             byte_count = 16;
-            unsigned char fp128_bytes[16];
-            memcpy(fp128_bytes, arg_ptr, 16);
+            unsigned char bytes128[16];
+            memcpy(bytes128, arg_ptr, 16);
             hex_full = (char*)internal_malloc((2 * byte_count + 1) * sizeof(char));
             for (int i = 0; i < byte_count; i++) {
                 snprintf(hex_full + 2 * i, 3, "%02X",
-                    fp128_bytes[byte_count - 1 - i]);
+                    bytes128[byte_count - 1 - i]);
             }
             break;
         }
@@ -4188,6 +4245,7 @@ static void handle_octal(const char* format, Primitive_Types type,
 
     int bit_count = 0;
     uint64_t raw = 0;
+    char *oct_full = NULL;
     switch (type) {
         case INTEGER_8_TYPE:
             bit_count = 8;
@@ -4205,6 +4263,16 @@ static void handle_octal(const char* format, Primitive_Types type,
             bit_count = 64;
             raw = (uint64_t)(*(int64_t*)arg_ptr);
             break;
+        case INTEGER_128_TYPE: {
+            lf_int128 v128;
+            memcpy(v128.bytes, arg_ptr, 16);
+            char oct_buf[48];
+            int oct_len = lf_i128_to_oct(oct_buf, sizeof(oct_buf), v128);
+            oct_full = (char*)internal_malloc((size_t)(oct_len + 1));
+            memcpy(oct_full, oct_buf, (size_t)(oct_len + 1));
+            bit_count = 128;
+            break;
+        }
         case UNSIGNED_INTEGER_8_TYPE:
             bit_count = 8;
             raw = (uint64_t)(*(uint8_t*)arg_ptr);
@@ -4226,14 +4294,18 @@ static void handle_octal(const char* format, Primitive_Types type,
             error_exit();
     }
 
-    int total_digits = (bit_count + 2) / 3;
-    if (total_digits <= 0) {
-        total_digits = 1;
+    int total_digits = 0;
+    if (oct_full == NULL) {
+        total_digits = (bit_count + 2) / 3;
+        if (total_digits <= 0) {
+            total_digits = 1;
+        }
+        oct_full = (char*)internal_malloc((total_digits + 1) * sizeof(char));
+        snprintf(oct_full, total_digits + 1, "%0*llo", total_digits,
+            (unsigned long long)raw);
+    } else {
+        total_digits = (int)strlen(oct_full);
     }
-
-    char *oct_full = (char*)internal_malloc((total_digits + 1) * sizeof(char));
-    snprintf(oct_full, total_digits + 1, "%0*llo", total_digits,
-        (unsigned long long)raw);
 
     int start_idx = 0;
     while (start_idx < total_digits - 1 && oct_full[start_idx] == '0') {
@@ -4469,7 +4541,8 @@ static void move_containing_ptr_next(Serialization_Info* s_info){
         sizeof(int64_t)/*LOGICAL_64*/,
         16/*FLOAT_128: 16 bytes = 128 bits*/,
         REAL10_SIZE/*FLOAT_80*/,
-        0/*DTIO: the size is serialized with each element*/ };
+        0/*DTIO: the size is serialized with each element*/,
+        16/*INTEGER_128: 16 bytes = 128 bits*/ };
     if (s_info->current_is_string_array_elem) { // Array of strings (Consecutive memory)
         char* arr_str_ptr = *(char**)s_info->current_arg_info.current_arg;
         s_info->temp_char_pp =  arr_str_ptr + s_info->current_arg_info.current_string_len;
@@ -4506,7 +4579,12 @@ static void set_current_PrimitiveType(Serialization_Info* s_info){
             *PrimitiveType = INTEGER_16_TYPE;
             break;
         case '1':
-            *PrimitiveType = INTEGER_8_TYPE;
+            if (s_info->serialization_string[s_info->current_stop] == '6') {
+                s_info->current_stop++;
+                *PrimitiveType = INTEGER_128_TYPE;
+            } else {
+                *PrimitiveType = INTEGER_8_TYPE;
+            }
             break;
         default:
             fprintf(stderr, "RunTime - compiler internal error"
@@ -4876,6 +4954,12 @@ static void apply_decimal_edit_mode(char* buf, int decimal_mode) {
 static int64_t print_into_string(Serialization_Info* s_info,  char* result, int decimal_mode){
     void* arg = s_info->current_arg_info.current_arg;
     switch (s_info->current_element_type){
+        case INTEGER_128_TYPE: {
+            lf_int128 v128;
+            memcpy(v128.bytes, arg, 16);
+            lf_i128_to_decimal(result, 60, v128);
+            break;
+        }
         case INTEGER_64_TYPE:
             sprintf(result, "%"PRId64, *(int64_t*)arg);
             break;
@@ -6043,6 +6127,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                 // All formatting functions uses int64 and fmt_real.
                 // We have to cast the pointers to int64 or fmt_real to avoid accessing beyond bounds.
                 int64_t integer_val = 0;
+                lf_int128 int128_val = lf_i128_zero();
                 fmt_real real_val = 0;
                 /* real(16) edit descriptors read these bytes. Do not format
                  * them through real_val: that conversion is double. */
@@ -6053,6 +6138,9 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                 char* char_val = NULL;
                 bool bool_val = false;
                 switch(s_info.current_element_type ){
+                    case  INTEGER_128_TYPE:
+                        memcpy(int128_val.bytes, s_info.current_arg_info.current_arg, 16);
+                        break;
                     case  INTEGER_64_TYPE:
                         integer_val = *(int64_t*)s_info.current_arg_info.current_arg; 
                         break;
@@ -6103,12 +6191,14 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     if (s_info.current_element_type == INTEGER_8_TYPE ||
                         s_info.current_element_type == INTEGER_16_TYPE ||
                         s_info.current_element_type == INTEGER_32_TYPE ||
-                        s_info.current_element_type == INTEGER_64_TYPE ) {
+                        s_info.current_element_type == INTEGER_64_TYPE ||
+                        s_info.current_element_type == INTEGER_128_TYPE ) {
                         int64_t len = 1;
                         switch (s_info.current_element_type) {
                             case INTEGER_16_TYPE: len = 2; break;
                             case INTEGER_32_TYPE: len = 4; break;
                             case INTEGER_64_TYPE: len = 8; break;
+                            case INTEGER_128_TYPE: len = 16; break;
                             default: break;
                         }
                         const char* bytes = (const char*)s_info.current_arg_info.current_arg;
@@ -6192,7 +6282,11 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                 } else if (tolower(value[0]) == 'i') {
                     // Integer Editing ( I[w[.m]] )
                     char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';
-                    handle_integer(value, integer_val, &temp_buf, is_SP_specifier);
+                    if (s_info.current_element_type == INTEGER_128_TYPE) {
+                        handle_integer128(value, int128_val, &temp_buf, is_SP_specifier);
+                    } else {
+                        handle_integer(value, integer_val, &temp_buf, is_SP_specifier);
+                    }
                     int64_t temp_len = strlen(temp_buf);
                     result = write_to_result_at_pos(al, result, &result_extent, result_len, temp_buf, temp_len);
                     result_len += temp_len;
@@ -6206,6 +6300,31 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     const char *dot = strchr(value + 1, '.'); // Look for '.' after 'b'
                     if (dot != NULL) {
                         min_digit_cnt = atoi(dot + 1); // get digits after '.'
+                    }
+                    if (s_info.current_element_type == INTEGER_128_TYPE) {
+                        char bin_buf[129];
+                        int bin_len = lf_i128_to_bin(bin_buf, sizeof(bin_buf), int128_val);
+                        int output_len = (min_digit_cnt > bin_len) ? min_digit_cnt : bin_len;
+                        if (width > 0 && output_len > width) {
+                            char *stars = (char*)internal_malloc((size_t)width);
+                            memset(stars, '*', (size_t)width);
+                            result = write_to_result_at_pos(al, result, &result_extent, result_len, stars, width);
+                            result_len += width;
+                            internal_free(stars);
+                        } else {
+                            int space_pad = (width > output_len) ? (width - output_len) : 0;
+                            int zero_pad = (min_digit_cnt > bin_len) ? (min_digit_cnt - bin_len) : 0;
+                            int total_len = space_pad + zero_pad + bin_len;
+                            char *field = (char*)internal_malloc((size_t)total_len);
+                            if (space_pad > 0) memset(field, ' ', (size_t)space_pad);
+                            if (zero_pad > 0) memset(field + space_pad, '0', (size_t)zero_pad);
+                            memcpy(field + space_pad + zero_pad, bin_buf, (size_t)bin_len);
+                            result = write_to_result_at_pos(al, result, &result_extent, result_len, field, total_len);
+                            result_len += total_len;
+                            internal_free(field);
+                        }
+                        if (result_len > content_end) content_end = result_len;
+                        continue;
                     }
                     int bit_size = 0;
                     uint64_t uval = 0;
@@ -6560,6 +6679,13 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         result = write_to_result_at_pos(al, result, &result_extent, result_len, buffer, buf_len);
                         result_len += buf_len;
                         }
+                    } else if (s_info.current_element_type == INTEGER_128_TYPE) {
+                        char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';
+                        handle_integer128(value, int128_val, &temp_buf, is_SP_specifier);
+                        int64_t temp_len = strlen(temp_buf);
+                        result = write_to_result_at_pos(al, result, &result_extent, result_len, temp_buf, temp_len);
+                        result_len += temp_len;
+                        internal_free(temp_buf);
                     } else if (s_info.current_element_type == INTEGER_8_TYPE ||
                                s_info.current_element_type == INTEGER_16_TYPE ||
                                s_info.current_element_type == INTEGER_32_TYPE ||
@@ -8911,6 +9037,15 @@ LFORTRAN_API char* _lfortran_int_to_str8_alloc(lfortran_allocator_t* al, int64_t
     char* res = (char*)ALLOCATOR_ALLOC(al, 40);
     long long num2 = num;
     sprintf(res, "%lld", num2);
+    return res;
+}
+
+LFORTRAN_API char* _lfortran_int_to_str16_alloc(lfortran_allocator_t* al, const uint8_t* a)
+{
+    lf_int128 v;
+    memcpy(v.bytes, a, 16);
+    char* res = (char*)ALLOCATOR_ALLOC(al, 48);
+    lf_i128_to_decimal(res, 48, v);
     return res;
 }
 
@@ -13718,6 +13853,120 @@ LFORTRAN_API void _lfortran_read_int64(int64_t *p, int32_t unit_num, int32_t *io
     }
 }
 
+static void read_list_directed_int128(lf_int128 *p, const list_directed_input *in,
+        int32_t *iostat)
+{
+    char lsep = in->lsep;
+    if (in->unit_num == -1) {
+        char buffer[128];
+        list_directed_token_status token_status = read_stdin_list_directed_token(
+            in, buffer, sizeof(buffer), iostat);
+        if (token_status == LD_TOKEN_NULL) return;
+        if (token_status != LD_TOKEN_OK) {
+            if (!iostat) {
+                fprintf(stderr, "Error: Failed to read input.\n");
+                error_exit();
+            }
+            return;
+        }
+        lf_int128 val;
+        if (lf_i128_from_decimal(buffer, strlen(buffer), &val) != 0) {
+            if (iostat) { *iostat = 1; return; }
+            fprintf(stderr, "Error: Invalid input for int128.\n");
+            error_exit();
+        }
+        *p = val;
+        return;
+    }
+
+    FILE *filep = in->filep;
+    char buf128[128];
+    int c = 0;
+    list_directed_token_status token_status = read_list_directed_token(
+        in, iostat, buf128, sizeof(buf128),
+        "Error: Invalid int128 input from file (EOF).",
+        "Error: Input token exceeds 127 characters.",
+        &c);
+    if (token_status != LD_TOKEN_OK) {
+        return;
+    }
+    lf_int128 val;
+    if (lf_i128_from_decimal(buf128, strlen(buf128), &val) != 0) {
+        if (iostat) { *iostat = 1; return; }
+        fprintf(stderr, "Error: Invalid input for int128 from file.\n");
+        error_exit();
+    }
+    *p = val;
+    if (c != lsep) {
+        skip_trailing_comma(filep, lsep);
+    }
+}
+
+LFORTRAN_API void _lfortran_read_int128(uint8_t *p, int32_t unit_num, int32_t *iostat)
+{
+    if (iostat) *iostat = 0;
+    lf_int128 *p128 = (lf_int128 *)p;
+    list_directed_input in;
+    if (unit_num == -1) {
+        list_directed_input_init(&in, stdin, -1);
+        read_list_directed_int128(p128, &in, iostat);
+        list_directed_item_end(&in, iostat);
+        return;
+    }
+
+    bool unit_file_bin;
+    int access_mode;
+    bool read_access_flag = true;
+    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_mode, &read_access_flag, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    if (filep && !read_access_flag) {
+        if (iostat) { *iostat = 5007; return; }
+        fprintf(stderr, "Runtime Error: Read access not permitted for unit %d.\n", unit_num);
+        error_exit();
+    }
+    if (!filep) {
+        if (iostat) { *iostat = 1; return; }
+        printf("No file found with given unit\n");
+        error_exit();
+    }
+
+    if (unit_file_bin) {
+        if (access_mode == 0) {
+            int rc = seq_unf_begin_record(unit_num, filep);
+            if (rc != 0) {
+                if (iostat) { *iostat = rc; return; }
+                fprintf(stderr, "Error: Failed to read record marker for int128.\n");
+                error_exit();
+            }
+            if (find_unit(unit_num)->seq_unf_pending < (int32_t)sizeof(lf_int128)) {
+                if (iostat) { *iostat = 1; return; }
+                fprintf(stderr, "Error: Record too short for int128.\n");
+                error_exit();
+            }
+            if (unf_fread(p128, sizeof(lf_int128), 1, filep, unit_num) != 1) {
+                if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
+                fprintf(stderr, "Error: Failed to read int128 from sequential binary file.\n");
+                error_exit();
+            }
+            find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(lf_int128);
+            if (seq_unf_finish_record(unit_num, filep) != 0) {
+                if (iostat) { *iostat = 1; return; }
+                fprintf(stderr, "Error: Invalid trailing record marker while reading int128.\n");
+                error_exit();
+            }
+        } else {
+            if (unf_fread(p128, sizeof(lf_int128), 1, filep, unit_num) != 1) {
+                if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
+                fprintf(stderr, "Error: Failed to read int128 from stream file.\n");
+                error_exit();
+            }
+        }
+    } else {
+        list_directed_input_init(&in, filep, unit_num);
+        read_list_directed_int128(p128, &in, iostat);
+        list_directed_item_end(&in, iostat);
+    }
+}
+
 // The list-directed input of one logical item.
 static void read_list_directed_logical(bool *p, const list_directed_input *in,
         int32_t *iostat)
@@ -14398,6 +14647,107 @@ LFORTRAN_API void _lfortran_read_array_int64(int64_t *p, int array_size, int32_t
         list_directed_input_init(&in, filep, unit_num);
         for (int i = 0; i < array_size; i++) {
             read_list_directed_int64(&p[(int64_t)i * (int64_t)stride], &in, iostat);
+            if (!list_directed_item_end(&in, iostat)) return;
+        }
+    }
+}
+
+LFORTRAN_API void _lfortran_read_array_int128(uint8_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
+{
+    if (iostat) *iostat = 0;
+    if (stride == 0) {
+        if (iostat) { *iostat = 1; return; }
+        fprintf(stderr, "Error: Invalid zero stride in int128 array read.\n");
+        error_exit();
+    }
+    lf_int128 *p128 = (lf_int128 *)p;
+
+    if (unit_num == -1) {
+        list_directed_input in;
+        list_directed_input_init(&in, stdin, -1);
+        for (int i = 0; i < array_size; i++) {
+            read_list_directed_int128(&p128[(int64_t)i * (int64_t)stride], &in, iostat);
+            if (!list_directed_item_end(&in, iostat)) return;
+        }
+        return;
+    }
+
+    bool unit_file_bin;
+    int access_id;
+    bool read_access, write_access;
+    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, &read_access, &write_access, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    if (filep && !read_access) {
+        if (iostat) { *iostat = 5007; return; }
+        fprintf(stderr, "Runtime Error: Read access not permitted for unit %d.\n", unit_num);
+        error_exit();
+    }
+    if (!filep) {
+        if (iostat) { *iostat = 1; return; }
+        printf("No file found with given unit\n");
+        error_exit();
+    }
+
+    if (unit_file_bin) {
+        if (access_id == 0) {
+            int rc = seq_unf_begin_record(unit_num, filep);
+            if (rc != 0) {
+                if (iostat) { *iostat = rc; return; }
+                fprintf(stderr, "Error: Failed to read record marker for int128 array.\n");
+                error_exit();
+            }
+            int32_t bytes_needed = (int32_t)(array_size * sizeof(lf_int128));
+            if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
+                if (iostat) { *iostat = 1; return; }
+                fprintf(stderr, "Error: Record too short for int128 array.\n");
+                error_exit();
+            }
+            if (stride == 1) {
+                if (unf_fread(p128, sizeof(lf_int128), array_size, filep, unit_num) != (size_t)array_size) {
+                    if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
+                    fprintf(stderr, "Error: Failed to read int128 array from binary file.\n");
+                    error_exit();
+                }
+            } else {
+                for (int i = 0; i < array_size; i++) {
+                    lf_int128 val;
+                    if (unf_fread(&val, sizeof(lf_int128), 1, filep, unit_num) != 1) {
+                        if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
+                        fprintf(stderr, "Error: Failed to read int128 from binary file.\n");
+                        error_exit();
+                    }
+                    p128[(int64_t)i * (int64_t)stride] = val;
+                }
+            }
+            find_unit(unit_num)->seq_unf_pending -= bytes_needed;
+            if (seq_unf_finish_record(unit_num, filep) != 0) {
+                if (iostat) { *iostat = 1; return; }
+                fprintf(stderr, "Error: Invalid trailing record marker in int128 array read.\n");
+                error_exit();
+            }
+        } else {
+            if (stride == 1) {
+                if (unf_fread(p128, sizeof(lf_int128), array_size, filep, unit_num) != (size_t)array_size) {
+                    if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
+                    fprintf(stderr, "Error: Failed to read int128 array from binary file.\n");
+                    error_exit();
+                }
+            } else {
+                for (int i = 0; i < array_size; i++) {
+                    lf_int128 val;
+                    if (unf_fread(&val, sizeof(lf_int128), 1, filep, unit_num) != 1) {
+                        if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
+                        fprintf(stderr, "Error: Failed to read int128 from binary file.\n");
+                        error_exit();
+                    }
+                    p128[(int64_t)i * (int64_t)stride] = val;
+                }
+            }
+        }
+    } else {
+        list_directed_input in;
+        list_directed_input_init(&in, filep, unit_num);
+        for (int i = 0; i < array_size; i++) {
+            read_list_directed_int128(&p128[(int64_t)i * (int64_t)stride], &in, iostat);
             if (!list_directed_item_end(&in, iostat)) return;
         }
     }
@@ -16416,7 +16766,7 @@ static inline long saturate_to_long(int64_t value) {
 // _lfortran_formatted_read). The code determines the storage size of the item.
 static bool is_formatted_read_integer(int32_t type_code)
 {
-    return type_code == 2 || type_code == 3 || type_code == 9 || type_code == 10;
+    return type_code == 2 || type_code == 3 || type_code == 9 || type_code == 10 || type_code == 18;
 }
 
 static bool is_formatted_read_logical(int32_t type_code)
@@ -16461,6 +16811,7 @@ static size_t formatted_read_component_size(int32_t type_code)
         case 5: case 7: return sizeof(double);
         case 14: case 15: return sizeof(lf_float128);
         case 16: case 17: return REAL10_SIZE;
+        case 18: return sizeof(lf_int128);
         default: return 0;
     }
 }
@@ -16469,6 +16820,11 @@ static size_t formatted_read_component_size(int32_t type_code)
 // logical item gets the value, a real component (B/O/Z input) its bit pattern.
 static void store_formatted_read_int(void* ptr, int32_t type_code, int64_t value)
 {
+    if (type_code == 18) {
+        lf_int128 v = lf_i128_from_i64(value);
+        memcpy(ptr, v.bytes, 16);
+        return;
+    }
     switch (formatted_read_component_size(type_code)) {
         case sizeof(int8_t): *((int8_t*)ptr) = (int8_t)value; break;
         case sizeof(int16_t): *((int16_t*)ptr) = (int16_t)value; break;
@@ -16519,6 +16875,18 @@ static void parse_integer_from_buffer(char* buffer, int field_len,
         return;
     }
     
+    if (type_code == 18) {
+        lf_int128 v128;
+        if (lf_i128_from_decimal(processed, strlen(processed), &v128) != 0) {
+            internal_free(processed);
+            *error = true;
+            return;
+        }
+        memcpy(int_ptr, v128.bytes, 16);
+        internal_free(processed);
+        return;
+    }
+
     store_formatted_read_int(int_ptr, type_code,
         (int64_t)strtoll(processed, NULL, 10));
 
@@ -16556,6 +16924,17 @@ static void parse_boz_from_buffer(char* buffer, int field_len,
         else { internal_free(processed); *error = true; return; }
         if (digit >= base) { internal_free(processed); *error = true; return; }
     }
+    if (type_code == 18) {
+        lf_int128 v128;
+        if (lf_i128_from_base(processed, (size_t)j, base, &v128) != 0) {
+            internal_free(processed);
+            *error = true;
+            return;
+        }
+        memcpy(int_ptr, v128.bytes, 16);
+        internal_free(processed);
+        return;
+    }
     uint64_t uval = (uint64_t)strtoull(processed, NULL, base);
     store_formatted_read_int(int_ptr, type_code, (int64_t)uval);
     internal_free(processed);
@@ -16567,6 +16946,16 @@ static bool parse_real_from_buffer(char* buffer, int field_len,
 {
     // Handle integer types
     if (is_formatted_read_integer(type_code)) {
+        if (type_code == 18) {
+            lf_int128 v128 = lf_i128_zero();
+            if (field_len > 0) {
+                if (lf_i128_from_decimal(buffer, (size_t)field_len, &v128) != 0) {
+                    return false;
+                }
+            }
+            memcpy(real_ptr, v128.bytes, 16);
+            return true;
+        }
         char* temp = (char*)internal_malloc(field_len + 1);
         if (temp) {
             memcpy(temp, buffer, field_len);
@@ -17990,6 +18379,7 @@ LFORTRAN_API void _lfortran_string_array_formatted_read(
 // 8 = wide character (same as character, followed by char kind after str_len)
 // 9 = int8, 10 = int16 (followed by ptr)
 // 11 = logical(1), 12 = logical(2), 13 = logical(8) (followed by ptr)
+// 14 = real(16), 15 = complex(16), 16 = real(10), 17 = complex(10), 18 = int128 (followed by ptr)
 // Variadic protocol for _lfortran_formatted_read / _lfortran_string_formatted_read:
 // Each read target is introduced by a bool flag `is_descriptor_array` (passed as int32_t):
 //
@@ -19723,6 +20113,51 @@ LFORTRAN_API void _lfortran_string_read_i64(char *str, int64_t len, char *format
     if (iostat) *iostat = 0;
 }
 
+LFORTRAN_API void _lfortran_string_read_i128(char *str, int64_t len, char *format, uint8_t *i, int32_t *iostat, int64_t *offset) {
+    (void)format;
+    int64_t value_offset;
+    if (string_read_scalar_item(&str, &len, &offset, &value_offset)) {
+        if (iostat) *iostat = 0;
+        return;
+    }
+    int64_t off = offset ? *offset : 0;
+    char *buf = to_c_string((const fchar*)(str + off), len - off);
+    int skip = 0;
+
+    /* Handle empty fields like: 10, , 20 */
+    if (offset && _lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
+        internal_free(buf);
+        return;
+    }
+
+    const char *p = buf + skip;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    const char *tok_start = p;
+    if (*p == '+' || *p == '-') p++;
+    const char *dig_start = p;
+    while (*p >= '0' && *p <= '9') p++;
+    int ok = 0;
+    if (p > dig_start) {
+        char next = *p;
+        if (next == '\0' || next == ' ' || next == '\t' || next == '\n' || next == '\r'
+                         || next == ',' || next == '/') {
+            lf_int128 tmp_v;
+            if (lf_i128_from_decimal(tok_start, (size_t)(p - tok_start), &tmp_v) == 0) {
+                memcpy(i, tmp_v.bytes, 16);
+                if (offset) *offset = off + (int64_t)(p - buf);
+                ok = 1;
+            }
+        }
+    }
+    internal_free(buf);
+    if (!ok) {
+        if (iostat) { *iostat = 5010; return; }
+        fprintf(stderr, "Error: Bad integer for item in list input\n");
+        error_exit();
+    }
+    if (iostat) *iostat = 0;
+}
+
 LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format, float *f, int32_t *iostat, int64_t *offset) {
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, &offset, &value_offset)) {
@@ -20149,6 +20584,48 @@ LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *
         arr[count * stride] = (int64_t)value;
         count++;
         pos = next;
+    }
+    if (offset) *offset = off + (pos - buf);
+    internal_free(buf);
+    if (iostat) *iostat = (count < array_size) ? -1 : 0;
+}
+
+LFORTRAN_API void _lfortran_string_read_i128_array(char *str, int64_t len, char *format,
+        uint8_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset) {
+    (void)format;
+    lf_int128 *arr128 = (lf_int128 *)arr;
+    int64_t off = string_read_array_start(len, offset);
+    char *buf = to_c_string((const fchar*)(str + off), len - off);
+    const char *pos = buf;
+    const char *end = buf + (len - off);
+    int64_t count = 0;
+    while (count < array_size) {
+        int64_t cur = off + (pos - buf);
+        string_read_item_kind item = string_read_item(str, len, &cur);
+        pos = buf + (cur - off);
+        if (item == STRING_READ_REPEAT) {
+            int32_t value_iostat = 0;
+            _lfortran_string_read_i128(lf_string_repeat.text, lf_string_repeat.text_len,
+                format, arr128[count * stride].bytes, &value_iostat, NULL);
+            if (value_iostat != 0) break;
+        }
+        if (item != STRING_READ_VALUE) {
+            count++;
+            continue;
+        }
+        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
+            pos++;
+        }
+        if (pos >= end) break;
+        const char *tok_start = pos;
+        if (pos < end && (*pos == '+' || *pos == '-')) pos++;
+        const char *dig_start = pos;
+        while (pos < end && *pos >= '0' && *pos <= '9') pos++;
+        if (pos == dig_start) break;
+        lf_int128 val;
+        if (lf_i128_from_decimal(tok_start, (size_t)(pos - tok_start), &val) != 0) break;
+        arr128[count * stride] = val;
+        count++;
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
@@ -21950,6 +22427,14 @@ static void write_nml_value(nml_writer_t *w, const lfortran_nml_item_t *item, in
             write_str(w, buf);
             break;
 
+        case LFORTRAN_NML_INT16: {
+            lf_int128 v128;
+            memcpy(v128.bytes, ptr, 16);
+            lf_i128_to_decimal(buf, sizeof(buf), v128);
+            write_str(w, buf);
+            break;
+        }
+
         case LFORTRAN_NML_REAL4:
             lf_c_snprintf(buf, sizeof(buf), "%.7E", *(float*)ptr);
             write_str(w, buf);
@@ -22047,6 +22532,8 @@ static int64_t get_element_size(const lfortran_nml_item_t *item) {
         case LFORTRAN_NML_LOGICAL8:
         case LFORTRAN_NML_REAL8:
             return 8;
+        case LFORTRAN_NML_INT16:
+            return 16;
         case LFORTRAN_NML_COMPLEX4:
             return sizeof(struct _lfortran_complex_32);
         case LFORTRAN_NML_COMPLEX8:
@@ -22541,6 +23028,13 @@ static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, in
         case LFORTRAN_NML_INT8:
             *(int64_t*)ptr = (int64_t)atoll(value_str);
             break;
+        case LFORTRAN_NML_INT16: {
+            lf_int128 v128;
+            if (lf_i128_from_decimal(value_str, strlen(value_str), &v128) == 0) {
+                memcpy(ptr, v128.bytes, 16);
+            }
+            break;
+        }
         case LFORTRAN_NML_REAL4: {
             float v = 0.0f;
             if (parse_fortran_float(value_str, &v)) {

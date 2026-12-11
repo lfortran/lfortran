@@ -227,8 +227,8 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
             return ;
         }
 
-        ASR::expr_t* array_size = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                    al, x->base.base.loc, 1, x->m_type));
+        ASR::expr_t* array_size = ASRUtils::make_IntegerConstant_util(
+                                    al, x->base.base.loc, 1, x->m_type);
         for( int i = 0; i < n; i++ ) {
             ASR::expr_t* dim_length = (arrays != nullptr || replace_function_param_arrays)
                 ? extent(copy_of(dims[i].m_length), x->m_type, x->base.base.loc)
@@ -285,8 +285,8 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
                                 x->base.base.loc, length,
                                 ASR::binopType::Add, start,
                                 x->m_type, nullptr));
-            ASR::expr_t* const_1 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-                                        x->base.base.loc, 1, x->m_type));
+            ASR::expr_t* const_1 = ASRUtils::make_IntegerConstant_util(al,
+                                        x->base.base.loc, 1, x->m_type);
             bound = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, x->base.base.loc,
                                 ub, ASR::binopType::Sub, const_1, x->m_type, nullptr));
         }
@@ -301,15 +301,15 @@ class ReplaceArrayDimIntrinsicCalls: public ASR::BaseExprReplacer<ReplaceArrayDi
             && start_value == 1;
         if( zero_extent_bounds && !unit_start
                 && !(constant_length && length_value > 0) ) {
-            ASR::expr_t* empty_bound = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+            ASR::expr_t* empty_bound = ASRUtils::make_IntegerConstant_util(
                 al, x->base.base.loc,
-                x->m_bound == ASR::arrayboundType::LBound ? 1 : 0, x->m_type));
+                x->m_bound == ASR::arrayboundType::LBound ? 1 : 0, x->m_type);
             if( constant_length ) {
                 bound = empty_bound;
             } else {
                 bound = ASRUtils::EXPR(ASR::make_IfExp_t(al, x->base.base.loc,
-                    b.Gt(copy_of(length), ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                        al, x->base.base.loc, 0, x->m_type))),
+                    b.Gt(copy_of(length), ASRUtils::make_IntegerConstant_util(
+                        al, x->base.base.loc, 0, x->m_type)),
                     bound, empty_bound, x->m_type, nullptr));
             }
         }

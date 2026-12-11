@@ -2674,6 +2674,8 @@ class ASRTextSerializationVisitorVisitor(ASDLVisitor):
                 self.emit("} else {", 2)
                 self.emit("self().write_nil();", 3)
                 self.emit("}", 2)
+            elif cons_name == "IntegerConstant" and field.name == "n":
+                self.emit("self().write_integer_constant(x);", 2)
             else:
                 self.emit("self().write_int(x.m_%s);" % field.name, 2)
         elif field.type == "float":
@@ -3100,6 +3102,15 @@ class ASRSymbolHelperVisitor(ASDLVisitor):
 # ComplexConstant: the same holds for the `re` and `im` parts of a `complex(16)`
 # value, which are written and read by write_complex_part()/read_complex_part().
 serialization_overrides = {
+    "IntegerConstant": {
+        "order": ["type", "n", "intboz_type"],
+        "fields": {
+            "n": {
+                "write": "self().write_integer_constant(x.m_n, x.m_type);",
+                "read": "int64_t m_n = self().read_integer_constant(m_type);",
+            },
+        },
+    },
     "RealConstant": {
         "order": ["type", "r"],
         "fields": {
@@ -3859,7 +3870,9 @@ class TypeInternVisitor(ASDLVisitor):
         self.emit("if (e == nullptr) return true;", 1)
         self.emit("if (e->type != exprType::IntegerConstant) return false;", 1)
         self.emit("const ttype_t *t = ((const IntegerConstant_t*)e)->m_type;", 1)
-        self.emit("return t != nullptr && t->intern_id != 0;", 1)
+        self.emit("if (t == nullptr || t->intern_id == 0) return false;", 1)
+        self.emit("if (t->type == ttypeType::Integer && ((const Integer_t*)t)->m_kind == 16) return false;", 1)
+        self.emit("return true;", 1)
         self.emit("}")
         self.emit("")
         self.emit("inline uint64_t intern_expr_hash(const expr_t *e) {")

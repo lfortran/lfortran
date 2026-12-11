@@ -668,7 +668,7 @@ end program
 
 TEST_CASE("ASRUtils supported intrinsic kinds") {
     using LCompilers::ASR::ttypeType;
-    CHECK(ASRUtils::supported_kinds(ttypeType::Integer) == std::vector<int64_t>{1, 2, 4, 8});
+    CHECK(ASRUtils::supported_kinds(ttypeType::Integer) == std::vector<int64_t>{1, 2, 4, 8, 16});
     CHECK(ASRUtils::supported_kinds(ttypeType::Logical) == std::vector<int64_t>{1, 2, 4, 8});
     CHECK(ASRUtils::supported_kinds(ttypeType::Real) == std::vector<int64_t>{4, 8, 16});
     CHECK(ASRUtils::supported_kinds(ttypeType::Complex) == std::vector<int64_t>{4, 8, 16});
@@ -676,7 +676,8 @@ TEST_CASE("ASRUtils supported intrinsic kinds") {
 
     CHECK(ASRUtils::is_supported_kind(ttypeType::Integer, 1));
     CHECK(ASRUtils::is_supported_kind(ttypeType::Integer, 8));
-    CHECK(!ASRUtils::is_supported_kind(ttypeType::Integer, 16));
+    CHECK(ASRUtils::is_supported_kind(ttypeType::Integer, 16));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::Integer, 32));
     CHECK(!ASRUtils::is_supported_kind(ttypeType::Integer, 0));
 
     CHECK(ASRUtils::is_supported_kind(ttypeType::Logical, 2));

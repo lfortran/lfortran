@@ -99,8 +99,8 @@ namespace LCompilers {
                     ASRUtils::symbol_get_past_external(
                         ASR::down_cast<ASR::Var_t>(b)->m_v);
             case ASR::exprType::IntegerConstant:
-                return ASR::down_cast<ASR::IntegerConstant_t>(a)->m_n ==
-                    ASR::down_cast<ASR::IntegerConstant_t>(b)->m_n;
+                return lf_i128_eq(ASRUtils::extract_int128_value(a),
+                    ASRUtils::extract_int128_value(b));
             case ASR::exprType::IntegerBinOp: {
                 ASR::IntegerBinOp_t* x = ASR::down_cast<ASR::IntegerBinOp_t>(a);
                 ASR::IntegerBinOp_t* y = ASR::down_cast<ASR::IntegerBinOp_t>(b);
@@ -1294,11 +1294,11 @@ namespace LCompilers {
             Vec<ASR::stmt_t*> doloop_body;
             doloop_body.reserve(al, 1);
             ASR::ttype_t *_type = ASRUtils::expr_type(idoloop->m_start);
-            ASR::expr_t* const_1 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arr_var->base.loc, 1, _type));
+            ASR::expr_t* const_1 = ASRUtils::make_IntegerConstant_util(al, arr_var->base.loc, 1, _type);
             ASR::expr_t *const_n, *offset, *num_grps, *grp_start;
             const_n = offset = num_grps = grp_start = nullptr;
             if( arr_idx == nullptr ) {
-                const_n = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arr_var->base.loc, idoloop->n_values, _type));
+                const_n = ASRUtils::make_IntegerConstant_util(al, arr_var->base.loc, idoloop->n_values, _type);
                 offset = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, arr_var->base.loc, idoloop->m_var,
                             ASR::binopType::Sub, idoloop->m_start, _type, nullptr));
                 num_grps = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, arr_var->base.loc, offset,
@@ -1312,7 +1312,7 @@ namespace LCompilers {
                 ai.loc = arr_var->base.loc;
                 ai.m_left = nullptr;
                 if( arr_idx == nullptr ) {
-                    ASR::expr_t* const_i = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arr_var->base.loc, i, _type));
+                    ASR::expr_t* const_i = ASRUtils::make_IntegerConstant_util(al, arr_var->base.loc, i, _type);
                     ASR::expr_t* idx = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, arr_var->base.loc,
                                             grp_start, ASR::binopType::Add, const_i, _type, nullptr));
                     ai.m_right = idx;
@@ -1362,8 +1362,8 @@ namespace LCompilers {
                                 ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                                     al, loc, res, ref, nullptr, false, false));
                                 inner_body.push_back(al, assign);
-                                ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                    al, loc, 1, ASRUtils::expr_type(arr_idx)));
+                                ASR::expr_t* one = ASRUtils::make_IntegerConstant_util(
+                                    al, loc, 1, ASRUtils::expr_type(arr_idx));
                                 ASR::expr_t* increment = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
                                     al, loc, arr_idx, ASR::binopType::Add, one,
                                     ASRUtils::expr_type(arr_idx), nullptr));
@@ -1379,8 +1379,8 @@ namespace LCompilers {
                         doloop_body.push_back(al, inner_doloop);
                     } else {
                     ASRUtils::ExprStmtDuplicator expr_duplicator(al);
-                    ASR::expr_t* int32_one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                        al, loc, 1, ASRUtils::expr_type(arr_idx)));
+                    ASR::expr_t* int32_one = ASRUtils::make_IntegerConstant_util(
+                        al, loc, 1, ASRUtils::expr_type(arr_idx));
                     ASR::expr_t* start = arr_idx;
                     ASR::expr_t* curr_init_array_size = ASRUtils::get_size(
                         expr_duplicator.duplicate_expr(curr_init), al, false);
@@ -1752,8 +1752,8 @@ namespace LCompilers {
                 PassUtils::create_idx_vars(idx_vars, 1, loc, replacer->al, replacer->current_scope);
                 ASR::expr_t* idx_var = idx_vars[0];
                 ASR::expr_t* lb = PassUtils::get_bound(target_section->m_v, sliced_dim_index, "lbound", replacer->al);
-                ASR::expr_t* const_1 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(replacer->al, loc, 1,
-                                            ASRUtils::expr_type(idx_var)));
+                ASR::expr_t* const_1 = ASRUtils::make_IntegerConstant_util(replacer->al, loc, 1,
+                                            ASRUtils::expr_type(idx_var));
                 ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(replacer->al,
                                                 target_section->base.base.loc, idx_var, lb, nullptr, false, false));
                 result_vec->push_back(replacer->al, assign_stmt);
@@ -1876,8 +1876,8 @@ namespace LCompilers {
                 PassUtils::create_idx_vars(idx_vars, 1, loc, replacer->al, replacer->current_scope);
                 ASR::expr_t* idx_var = idx_vars[0];
                 ASR::expr_t* lb = PassUtils::get_bound(target_section->m_v, sliced_dim_index, "lbound", replacer->al);
-                ASR::expr_t* const_1 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(replacer->al, loc, 1,
-                                            ASRUtils::expr_type(idx_var)));
+                ASR::expr_t* const_1 = ASRUtils::make_IntegerConstant_util(replacer->al, loc, 1,
+                                            ASRUtils::expr_type(idx_var));
                 ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(replacer->al,
                                                 target_section->base.base.loc, idx_var, lb, nullptr, false, false));
                 result_vec->push_back(replacer->al, assign_stmt);
