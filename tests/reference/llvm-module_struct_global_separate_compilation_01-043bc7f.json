@@ -6,7 +6,7 @@
     "outfile": null,
     "outfile_hash": null,
     "stdout": "llvm-module_struct_global_separate_compilation_01-043bc7f.stdout",
-    "stdout_hash": "84d76df9d710d04d7869cc41b6b493993f6a3c1b2e3b73784f42f7c9",
+    "stdout_hash": "fec54b3d9b8dbec1d23f5779d52e6e304c977f1df18cb305acab54c0",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0
