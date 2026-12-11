@@ -2533,6 +2533,78 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
     return b.Call(fn_sym, m_args, return_type, nullptr);
 }
 
+static inline ASR::ttype_t* promoted_product_element_type(Allocator &al,
+        const Location &loc, ASR::ttype_t *type_a, ASR::ttype_t *type_b) {
+    ASR::ttype_t *elem_a = extract_type(type_a);
+    ASR::ttype_t *elem_b = extract_type(type_b);
+    int kind_a = extract_kind_from_ttype_t(elem_a);
+    int kind_b = extract_kind_from_ttype_t(elem_b);
+    if (is_logical(*elem_a)) {
+        return kind_a >= kind_b ? elem_a : elem_b;
+    }
+    if (is_complex(*elem_a) && is_complex(*elem_b)) {
+        return kind_a >= kind_b ? elem_a : elem_b;
+    }
+    if (is_complex(*elem_a) && is_real(*elem_b)) {
+        return kind_a >= kind_b ? elem_a : TYPE(ASR::make_Complex_t(al, loc, kind_b));
+    }
+    if (is_real(*elem_a) && is_complex(*elem_b)) {
+        return kind_b >= kind_a ? elem_b : TYPE(ASR::make_Complex_t(al, loc, kind_a));
+    }
+    if (is_complex(*elem_a)) {
+        return elem_a;
+    }
+    if (is_complex(*elem_b)) {
+        return elem_b;
+    }
+    if (is_real(*elem_a) && is_real(*elem_b)) {
+        return kind_a >= kind_b ? elem_a : elem_b;
+    }
+    if (is_real(*elem_a)) {
+        return elem_a;
+    }
+    if (is_real(*elem_b)) {
+        return elem_b;
+    }
+    return kind_a >= kind_b ? elem_a : elem_b;
+}
+
+static inline ASR::expr_t* cast_element_to_type(Allocator &al,
+        const Location &loc, ASR::expr_t *elem, ASR::ttype_t *target_type) {
+    ASR::ttype_t *src_type = ASRUtils::extract_type(ASRUtils::expr_type(elem));
+    ASR::ttype_t *dst_type = ASRUtils::extract_type(target_type);
+    int src_kind = ASRUtils::extract_kind_from_ttype_t(src_type);
+    int dst_kind = ASRUtils::extract_kind_from_ttype_t(dst_type);
+    if (src_type->type == dst_type->type && src_kind == dst_kind) {
+        return elem;
+    }
+    ASR::cast_kindType cast_kind;
+    if (is_complex(*dst_type)) {
+        if (is_complex(*src_type)) {
+            cast_kind = ASR::cast_kindType::ComplexToComplex;
+        } else if (is_real(*src_type)) {
+            cast_kind = ASR::cast_kindType::RealToComplex;
+        } else {
+            LCOMPILERS_ASSERT(is_integer(*src_type));
+            cast_kind = ASR::cast_kindType::IntegerToComplex;
+        }
+    } else if (is_real(*dst_type)) {
+        if (is_real(*src_type)) {
+            cast_kind = ASR::cast_kindType::RealToReal;
+        } else {
+            LCOMPILERS_ASSERT(is_integer(*src_type));
+            cast_kind = ASR::cast_kindType::IntegerToReal;
+        }
+    } else if (is_integer(*dst_type)) {
+        LCOMPILERS_ASSERT(is_integer(*src_type));
+        cast_kind = ASR::cast_kindType::IntegerToInteger;
+    } else {
+        LCOMPILERS_ASSERT(is_logical(*dst_type) && is_logical(*src_type));
+        cast_kind = ASR::cast_kindType::LogicalToLogical;
+    }
+    return EXPR(ASR::make_Cast_t(al, loc, elem, cast_kind, dst_type, nullptr, nullptr));
+}
+
 } // namespace ArrIntrinsic
 
 namespace Coshape {
@@ -6109,24 +6181,22 @@ namespace MatMul {
     template <typename T>
     struct is_std_complex<std::complex<T>> : std::true_type {};
 
-    // Only fold when the result type is the one Fortran gives the product.
-    // `create_MatMul` takes the kind from one argument, so an argument of
-    // the same type category but another kind (real(4) with real(8)) is left
-    // to run time instead of being folded in the wrong kind.
     static inline bool matmul_arg_foldable(ASR::ttype_t *arg_type,
             ASR::ttype_t *elem_type) {
         ASR::ttype_t *t = ASRUtils::type_get_past_array(
             ASRUtils::type_get_past_allocatable(arg_type));
-        bool same_kind = ASRUtils::extract_kind_from_ttype_t(t) ==
-            ASRUtils::extract_kind_from_ttype_t(elem_type);
+        int arg_kind = ASRUtils::extract_kind_from_ttype_t(t);
+        int res_kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
         if (is_integer(*t)) {
-            return !is_integer(*elem_type) || same_kind;
+            return is_integer(*elem_type) ? arg_kind <= res_kind
+                : (is_real(*elem_type) || is_complex(*elem_type));
         } else if (is_real(*t)) {
-            return (is_real(*elem_type) || is_complex(*elem_type)) && same_kind;
+            return (is_real(*elem_type) || is_complex(*elem_type)) &&
+                arg_kind <= res_kind;
         } else if (is_complex(*t)) {
-            return is_complex(*elem_type) && same_kind;
+            return is_complex(*elem_type) && arg_kind <= res_kind;
         } else if (is_logical(*t)) {
-            return is_logical(*elem_type) && same_kind;
+            return is_logical(*elem_type) && arg_kind <= res_kind;
         }
         return false;
     }
@@ -6179,21 +6249,41 @@ namespace MatMul {
                 // A real(10) constant holds a host `long double`
                 if (ASR::is_a<ASR::RealConstant_t>(*e)) {
                     ASR::RealConstant_t *r = ASR::down_cast<ASR::RealConstant_t>(e);
-                    if (ASRUtils::extract_kind_from_ttype_t(r->m_type) != 10) return false;
-                    v = ASRUtils::real_constant_get_r10(r);
+                    int r_kind = ASRUtils::extract_kind_from_ttype_t(r->m_type);
+                    if (r_kind == 10) {
+                        v = ASRUtils::real_constant_get_r10(r);
+                    } else if (r_kind == 4) {
+                        v = static_cast<long double>(static_cast<float>(r->m_r));
+                    } else if (r_kind == 8) {
+                        v = static_cast<long double>(r->m_r);
+                    } else {
+                        return false;
+                    }
                     return true;
                 }
             } else if constexpr (!std::is_integral_v<T>) {
                 if (ASR::is_a<ASR::RealConstant_t>(*e)) {
-                    v = static_cast<T>(ASR::down_cast<ASR::RealConstant_t>(e)->m_r);
+                    ASR::RealConstant_t *r = ASR::down_cast<ASR::RealConstant_t>(e);
+                    int r_kind = ASRUtils::extract_kind_from_ttype_t(r->m_type);
+                    if (r_kind == 4) {
+                        v = static_cast<T>(static_cast<float>(r->m_r));
+                    } else {
+                        v = static_cast<T>(r->m_r);
+                    }
                     return true;
                 }
             }
             if constexpr (is_std_complex<T>::value) {
                 if (ASR::is_a<ASR::ComplexConstant_t>(*e)) {
                     ASR::ComplexConstant_t *c = ASR::down_cast<ASR::ComplexConstant_t>(e);
-                    v = T(static_cast<typename T::value_type>(c->m_re),
-                        static_cast<typename T::value_type>(c->m_im));
+                    int c_kind = ASRUtils::extract_kind_from_ttype_t(c->m_type);
+                    if (c_kind == 4) {
+                        v = T(static_cast<typename T::value_type>(static_cast<float>(c->m_re)),
+                            static_cast<typename T::value_type>(static_cast<float>(c->m_im)));
+                    } else {
+                        v = T(static_cast<typename T::value_type>(c->m_re),
+                            static_cast<typename T::value_type>(c->m_im));
+                    }
                     return true;
                 }
             }
@@ -6304,13 +6394,35 @@ namespace MatMul {
             re = lf_i128_to_f128(ASRUtils::extract_int128_value(e));
             return true;
         } else if (ASR::is_a<ASR::RealConstant_t>(*e)) {
-            if (ASRUtils::extract_kind_from_ttype_t(expr_type(e)) != 16) return false;
-            re = ASRUtils::real_expr_get_r16(e);
+            int r_kind = ASRUtils::extract_kind_from_ttype_t(expr_type(e));
+            if (r_kind == 16) {
+                re = ASRUtils::real_expr_get_r16(e);
+            } else if (r_kind == 4) {
+                re = _lfortran_f128_from_double(static_cast<float>(
+                    ASR::down_cast<ASR::RealConstant_t>(e)->m_r));
+            } else if (r_kind == 8) {
+                re = _lfortran_f128_from_double(
+                    ASR::down_cast<ASR::RealConstant_t>(e)->m_r);
+            } else {
+                return false;
+            }
         } else if (ASR::is_a<ASR::ComplexConstant_t>(*e)) {
             ASR::ComplexConstant_t *c = ASR::down_cast<ASR::ComplexConstant_t>(e);
-            if (!ASRUtils::complex_constant_is_r16(c)) return false;
-            re = ASRUtils::complex_constant_re_r16(c);
-            im = ASRUtils::complex_constant_im_r16(c);
+            if (ASRUtils::complex_constant_is_r16(c)) {
+                re = ASRUtils::complex_constant_re_r16(c);
+                im = ASRUtils::complex_constant_im_r16(c);
+            } else {
+                int c_kind = ASRUtils::extract_kind_from_ttype_t(c->m_type);
+                if (c_kind == 4) {
+                    re = _lfortran_f128_from_double(static_cast<float>(c->m_re));
+                    im = _lfortran_f128_from_double(static_cast<float>(c->m_im));
+                } else if (c_kind == 8) {
+                    re = _lfortran_f128_from_double(c->m_re);
+                    im = _lfortran_f128_from_double(c->m_im);
+                } else {
+                    return false;
+                }
+            }
         } else {
             return false;
         }
@@ -6501,21 +6613,7 @@ namespace MatMul {
                 return nullptr;
             }
         }
-        if ( matrix_a_numeric || matrix_b_numeric ) {
-            if ( is_complex(*type_a) ) {
-                ret_type = extract_type(type_a);
-            } else if ( is_complex(*type_b) ) {
-                ret_type = extract_type(type_b);
-            } else if ( is_real(*type_a) ) {
-                ret_type = extract_type(type_a);
-            } else if ( is_real(*type_b) ) {
-                ret_type = extract_type(type_b);
-            } else {
-                ret_type = extract_type(type_a);
-            }
-        } else {
-            ret_type = extract_type(type_a);
-        }
+        ret_type = ArrIntrinsic::promoted_product_element_type(al, loc, type_a, type_b);
         ASR::dimension_t* matrix_a_dims = nullptr;
         ASR::dimension_t* matrix_b_dims = nullptr;
         int matrix_a_rank = checked_integer_cast<int>(extract_dimensions_from_ttype(type_a, matrix_a_dims));
@@ -6676,33 +6774,22 @@ namespace MatMul {
         // the elements of the operands need no bounds checks.
         ASR::down_cast<ASR::ArrayItem_t>(a_ref)->m_in_bounds = true;
         ASR::down_cast<ASR::ArrayItem_t>(b_ref)->m_in_bounds = true;
+        ASR::ttype_t *elem_res_type = ASRUtils::extract_type(return_type);
         ASR::stmt_t *load_b_elem = nullptr;
         if ( overload_id != 1 ) {
             // `matrix_b(k, j)` does not depend on the innermost index `i`
             ASR::expr_t *b_elem = declare("b_elem",
-                ASRUtils::duplicate_type(al, expr_type(b_ref)), Local);
-            load_b_elem = b.Assignment(b_elem, b_ref);
+                ASRUtils::duplicate_type(al, elem_res_type), Local);
+            load_b_elem = b.Assignment(b_elem,
+                ArrIntrinsic::cast_element_to_type(al, loc, b_ref, elem_res_type));
             b_ref = b_elem;
+        } else {
+            b_ref = ArrIntrinsic::cast_element_to_type(al, loc, b_ref, elem_res_type);
         }
+        a_ref = ArrIntrinsic::cast_element_to_type(al, loc, a_ref, elem_res_type);
         ASR::expr_t *mul_value;
-        if (is_logical(*expr_type(a_ref))) {
+        if (is_logical(*elem_res_type)) {
             mul_value = b.And(a_ref, b_ref);
-        } else if (is_real(*expr_type(a_ref)) && is_integer(*expr_type(b_ref))) {
-            mul_value = b.Mul(a_ref, b.i2r_t(b_ref, expr_type(a_ref)));
-        } else if (is_real(*expr_type(b_ref)) && is_integer(*expr_type(a_ref))) {
-            mul_value = b.Mul(b.i2r_t(a_ref, expr_type(b_ref)), b_ref);
-        } else if (is_real(*expr_type(a_ref)) && is_complex(*expr_type(b_ref))){
-            mul_value = b.Mul(EXPR(ASR::make_ComplexConstructor_t(al, loc, a_ref, b.f_t(0, expr_type(a_ref)), expr_type(b_ref), nullptr)), b_ref);
-        } else if (is_complex(*expr_type(a_ref)) && is_real(*expr_type(b_ref))){
-            mul_value = b.Mul(a_ref, EXPR(ASR::make_ComplexConstructor_t(al, loc, b_ref, b.f_t(0, expr_type(b_ref)), expr_type(a_ref), nullptr)));
-        } else if (is_integer(*expr_type(a_ref)) && is_complex(*expr_type(b_ref))) {
-            int kind = ASRUtils::extract_kind_from_ttype_t(expr_type(b_ref));
-            ASR::ttype_t* real_type = TYPE(ASR::make_Real_t(al, loc, kind));
-            mul_value = b.Mul(EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(a_ref, real_type), b.f_t(0, real_type), expr_type(b_ref), nullptr)), b_ref);
-        } else if (is_complex(*expr_type(a_ref)) && is_integer(*expr_type(b_ref))) {
-            int kind = ASRUtils::extract_kind_from_ttype_t(expr_type(a_ref));
-            ASR::ttype_t* real_type = TYPE(ASR::make_Real_t(al, loc, kind));
-            mul_value = b.Mul(a_ref, EXPR(ASR::make_ComplexConstructor_t(al, loc, b.i2r_t(b_ref, real_type), b.f_t(0, real_type), expr_type(a_ref), nullptr)));
         } else {
             mul_value = b.Mul(a_ref, b_ref);
         }
@@ -8631,78 +8718,6 @@ namespace DotProduct {
         return nullptr;
     }
 
-    static inline ASR::ttype_t* dot_product_result_type(Allocator &al,
-            const Location &loc, ASR::ttype_t *type_a, ASR::ttype_t *type_b) {
-        ASR::ttype_t *elem_a = extract_type(type_a);
-        ASR::ttype_t *elem_b = extract_type(type_b);
-        int kind_a = extract_kind_from_ttype_t(elem_a);
-        int kind_b = extract_kind_from_ttype_t(elem_b);
-        if (is_logical(*elem_a)) {
-            return kind_a >= kind_b ? elem_a : elem_b;
-        }
-        if (is_complex(*elem_a) && is_complex(*elem_b)) {
-            return kind_a >= kind_b ? elem_a : elem_b;
-        }
-        if (is_complex(*elem_a) && is_real(*elem_b)) {
-            return kind_a >= kind_b ? elem_a : TYPE(ASR::make_Complex_t(al, loc, kind_b));
-        }
-        if (is_real(*elem_a) && is_complex(*elem_b)) {
-            return kind_b >= kind_a ? elem_b : TYPE(ASR::make_Complex_t(al, loc, kind_a));
-        }
-        if (is_complex(*elem_a)) {
-            return elem_a;
-        }
-        if (is_complex(*elem_b)) {
-            return elem_b;
-        }
-        if (is_real(*elem_a) && is_real(*elem_b)) {
-            return kind_a >= kind_b ? elem_a : elem_b;
-        }
-        if (is_real(*elem_a)) {
-            return elem_a;
-        }
-        if (is_real(*elem_b)) {
-            return elem_b;
-        }
-        return kind_a >= kind_b ? elem_a : elem_b;
-    }
-
-    static inline ASR::expr_t* cast_dot_product_element(Allocator &al,
-            const Location &loc, ASR::expr_t *elem, ASR::ttype_t *target_type) {
-        ASR::ttype_t *src_type = ASRUtils::extract_type(ASRUtils::expr_type(elem));
-        ASR::ttype_t *dst_type = ASRUtils::extract_type(target_type);
-        int src_kind = ASRUtils::extract_kind_from_ttype_t(src_type);
-        int dst_kind = ASRUtils::extract_kind_from_ttype_t(dst_type);
-        if (src_type->type == dst_type->type && src_kind == dst_kind) {
-            return elem;
-        }
-        ASR::cast_kindType cast_kind;
-        if (is_complex(*dst_type)) {
-            if (is_complex(*src_type)) {
-                cast_kind = ASR::cast_kindType::ComplexToComplex;
-            } else if (is_real(*src_type)) {
-                cast_kind = ASR::cast_kindType::RealToComplex;
-            } else {
-                LCOMPILERS_ASSERT(is_integer(*src_type));
-                cast_kind = ASR::cast_kindType::IntegerToComplex;
-            }
-        } else if (is_real(*dst_type)) {
-            if (is_real(*src_type)) {
-                cast_kind = ASR::cast_kindType::RealToReal;
-            } else {
-                LCOMPILERS_ASSERT(is_integer(*src_type));
-                cast_kind = ASR::cast_kindType::IntegerToReal;
-            }
-        } else if (is_integer(*dst_type)) {
-            LCOMPILERS_ASSERT(is_integer(*src_type));
-            cast_kind = ASR::cast_kindType::IntegerToInteger;
-        } else {
-            LCOMPILERS_ASSERT(is_logical(*dst_type) && is_logical(*src_type));
-            cast_kind = ASR::cast_kindType::LogicalToLogical;
-        }
-        return EXPR(ASR::make_Cast_t(al, loc, elem, cast_kind, dst_type, nullptr, nullptr));
-    }
-
     static inline ASR::asr_t* create_DotProduct(Allocator& al, const Location& loc,
             Vec<ASR::expr_t*>& args,
             diag::Diagnostics& diag) {
@@ -8736,7 +8751,7 @@ namespace DotProduct {
                 return nullptr;
             }
         }
-        ret_type = dot_product_result_type(al, loc, type_a, type_b);
+        ret_type = ArrIntrinsic::promoted_product_element_type(al, loc, type_a, type_b);
         ASR::dimension_t* matrix_a_dims = nullptr;
         ASR::dimension_t* matrix_b_dims = nullptr;
         int matrix_a_rank = checked_integer_cast<int>(extract_dimensions_from_ttype(type_a, matrix_a_dims));
@@ -8790,9 +8805,9 @@ namespace DotProduct {
                 res = res + matrix_a(i) * matrix_b(i)
             end do
         */
-        ASR::expr_t *a_elem = cast_dot_product_element(al, loc,
+        ASR::expr_t *a_elem = ArrIntrinsic::cast_element_to_type(al, loc,
             b.ArrayItem_01(args[0], {i}), return_type);
-        ASR::expr_t *b_elem = cast_dot_product_element(al, loc,
+        ASR::expr_t *b_elem = ArrIntrinsic::cast_element_to_type(al, loc,
             b.ArrayItem_01(args[1], {i}), return_type);
         if (is_logical(*return_type)) {
             body.push_back(al, b.Assignment(result, ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, false, return_type))));
