@@ -8143,7 +8143,7 @@ namespace Unpack {
         }
         ASRBuilder builder(al, loc);
         ASR::ttype_t *elem_type = ASRUtils::type_get_past_array(
-            ASRUtils::type_get_past_allocatable(return_type));
+            ASRUtils::type_get_past_allocatable_pointer(return_type));
         return builder.ArrayConstant(values, elem_type, false,
             builder.Array(shape, elem_type));
     }
@@ -8159,9 +8159,9 @@ namespace Unpack {
             is_type_allocatable = true;
         }
 
-        ASR::ttype_t *type_vector = expr_type(vector);
-        ASR::ttype_t *type_mask = expr_type(mask);
-        ASR::ttype_t *type_field = expr_type(field);
+        ASR::ttype_t *type_vector = ASRUtils::type_get_past_allocatable_pointer(expr_type(vector));
+        ASR::ttype_t *type_mask = ASRUtils::type_get_past_allocatable_pointer(expr_type(mask));
+        ASR::ttype_t *type_field = ASRUtils::type_get_past_allocatable_pointer(expr_type(field));
         ASR::ttype_t *ret_type = type_field;
         bool mask_logical = is_logical(*type_mask);
         if( !mask_logical ) {
@@ -8242,16 +8242,19 @@ namespace Unpack {
             fill_func_arg("vector", duplicate_type_with_empty_dims(al, arg_types[0]));
         }
         fill_func_arg("mask", duplicate_type_with_empty_dims(al, arg_types[1]));
+        ASR::ttype_t *field_type = ArrIntrinsic::assumed_length_if_not_constant(al,
+            ASRUtils::type_get_past_allocatable_pointer(arg_types[2]));
         if (is_struct_type_field) {
-            fill_func_arg_struct_type("field", duplicate_type_with_empty_dims(al, arg_types[2]), m_args[2].m_value);
+            fill_func_arg_struct_type("field", duplicate_type_with_empty_dims(al, field_type), m_args[2].m_value);
         } else {
-            fill_func_arg("field", duplicate_type_with_empty_dims(al, arg_types[2]));
+            fill_func_arg("field", duplicate_type_with_empty_dims(al, field_type));
         }
+        ASR::ttype_t *res_type = ArrIntrinsic::result_dummy_type(al, return_type);
         ASR::expr_t *result;
         if (is_struct_type_vec) {
-            result = declare_struct_type("result", return_type, Out, m_args[0].m_value);
+            result = declare_struct_type("result", res_type, Out, m_args[0].m_value);
         } else {
-            result = declare("result", return_type, Out);
+            result = declare("result", res_type, Out);
         }
         args.push_back(al, result);
         /*
