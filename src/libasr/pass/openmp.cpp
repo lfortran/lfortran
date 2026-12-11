@@ -3462,11 +3462,159 @@ class ParallelRegionVisitor :
             remove_original_statement = true;
         }
 
+        struct CollapsedLoopInfo {
+            ASR::symbol_t* total_iterations_sym;
+            std::vector<ASR::symbol_t*> start_syms;
+            std::vector<ASR::symbol_t*> step_syms;
+            std::vector<ASR::symbol_t*> length_syms;
+        };
+
+        ASR::expr_t* cast_to_integer_type(ASRUtils::ASRBuilder &b,
+                ASR::expr_t* expr, ASR::ttype_t* target_type) {
+            ASR::ttype_t* expr_t = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(expr));
+            int expr_kind = ASRUtils::extract_kind_from_ttype_t(expr_t);
+            int target_kind = ASRUtils::extract_kind_from_ttype_t(target_type);
+            if (expr_kind == target_kind) {
+                return expr;
+            }
+            return b.i2i_t(expr, target_type);
+        }
+
+        CollapsedLoopInfo compute_collapsed_loop_info(
+                const std::vector<ASR::do_loop_head_t> &heads,
+                const Location &loc) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t* i64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+
+            CollapsedLoopInfo info;
+            info.total_iterations_sym = nullptr;
+            info.start_syms.reserve(heads.size());
+            info.step_syms.reserve(heads.size());
+            info.length_syms.reserve(heads.size());
+
+            for (size_t i = 0; i < heads.size(); i++) {
+                const ASR::do_loop_head_t &head = heads[i];
+                ASR::expr_t* start_var = b.Variable(current_scope,
+                    current_scope->get_unique_name("omp_loop_start"), i64_type,
+                    ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                ASR::symbol_t* start_sym = ASR::down_cast<ASR::Var_t>(start_var)->m_v;
+                nested_lowered_body.push_back(b.Assignment(
+                    b.Var(start_sym), cast_to_integer_type(b, head.m_start, i64_type)));
+
+                ASR::expr_t* end_i64 = cast_to_integer_type(b, head.m_end, i64_type);
+
+                ASR::symbol_t* step_sym = nullptr;
+                ASR::expr_t* raw_length = nullptr;
+                if (head.m_increment != nullptr) {
+                    ASR::expr_t* step_var = b.Variable(current_scope,
+                        current_scope->get_unique_name("omp_loop_step"), i64_type,
+                        ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                    step_sym = ASR::down_cast<ASR::Var_t>(step_var)->m_v;
+                    nested_lowered_body.push_back(b.Assignment(
+                        b.Var(step_sym), cast_to_integer_type(b, head.m_increment, i64_type)));
+                    raw_length = b.Div(
+                        b.Add(b.Sub(end_i64, b.Var(start_sym)), b.Var(step_sym)),
+                        b.Var(step_sym));
+                } else {
+                    raw_length = b.Add(b.Sub(end_i64, b.Var(start_sym)), b.i64(1));
+                }
+
+                ASR::expr_t* len_var = b.Variable(current_scope,
+                    current_scope->get_unique_name("omp_loop_len"), i64_type,
+                    ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                ASR::symbol_t* len_sym = ASR::down_cast<ASR::Var_t>(len_var)->m_v;
+                nested_lowered_body.push_back(b.Assignment(b.Var(len_sym), raw_length));
+                nested_lowered_body.push_back(b.If(
+                    b.Lt(b.Var(len_sym), b.i64(0)),
+                    {b.Assignment(b.Var(len_sym), b.i64(0))},
+                    {}));
+
+                info.start_syms.push_back(start_sym);
+                info.step_syms.push_back(step_sym);
+                info.length_syms.push_back(len_sym);
+            }
+
+            if (heads.size() == 1) {
+                info.total_iterations_sym = info.length_syms[0];
+            } else {
+                ASR::expr_t* total_var = b.Variable(current_scope,
+                    current_scope->get_unique_name("omp_total_iters"), i64_type,
+                    ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                info.total_iterations_sym = ASR::down_cast<ASR::Var_t>(total_var)->m_v;
+                ASR::expr_t* prod = b.Var(info.length_syms[0]);
+                for (size_t i = 1; i < info.length_syms.size(); i++) {
+                    prod = b.Mul(prod, b.Var(info.length_syms[i]));
+                }
+                nested_lowered_body.push_back(b.Assignment(
+                    b.Var(info.total_iterations_sym), prod));
+            }
+            return info;
+        }
+
+        void emit_unflatten_loop_indices(
+                const std::vector<ASR::do_loop_head_t> &heads,
+                const CollapsedLoopInfo &info,
+                ASR::symbol_t* flat_idx_sym,
+                std::vector<ASR::stmt_t*> &loop_body,
+                const Location &loc,
+                std::vector<ASR::expr_t*> *out_loop_vars = nullptr) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t* i64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+
+            for (size_t i = 0; i < heads.size(); i++) {
+                const ASR::do_loop_head_t &head = heads[i];
+                ASR::expr_t* pos = nullptr;
+                if (heads.size() == 1) {
+                    pos = b.Var(flat_idx_sym);
+                } else if (i == heads.size() - 1) {
+                    Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
+                    mod_args.push_back(al, b.Var(flat_idx_sym));
+                    mod_args.push_back(al, b.Var(info.length_syms[i]));
+                    pos = ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(
+                        al, loc, 2, mod_args.p, 2, 0, i64_type, nullptr));
+                } else {
+                    ASR::expr_t* product_of_next_dims = b.Var(info.length_syms[i + 1]);
+                    for (size_t j = i + 2; j < heads.size(); j++) {
+                        product_of_next_dims = b.Mul(product_of_next_dims,
+                            b.Var(info.length_syms[j]));
+                    }
+                    ASR::expr_t* quot = b.Div(b.Var(flat_idx_sym), product_of_next_dims);
+                    if (i == 0) {
+                        pos = quot;
+                    } else {
+                        Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
+                        mod_args.push_back(al, quot);
+                        mod_args.push_back(al, b.Var(info.length_syms[i]));
+                        pos = ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(
+                            al, loc, 2, mod_args.p, 2, 0, i64_type, nullptr));
+                    }
+                }
+
+                ASR::expr_t* computed_i64 = nullptr;
+                if (info.step_syms[i] != nullptr) {
+                    computed_i64 = b.Add(b.Var(info.start_syms[i]),
+                        b.Mul(pos, b.Var(info.step_syms[i])));
+                } else {
+                    computed_i64 = b.Add(b.Var(info.start_syms[i]), pos);
+                }
+
+                ASR::symbol_t* loop_var_sym = current_scope->resolve_symbol(
+                    ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(head.m_v)->m_v));
+                ASR::ttype_t* loop_var_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::symbol_type(loop_var_sym));
+                ASR::expr_t* computed_var = cast_to_integer_type(b, computed_i64, loop_var_type);
+                loop_body.push_back(b.Assignment(b.Var(loop_var_sym), computed_var));
+                if (out_loop_vars != nullptr) {
+                    out_loop_vars->push_back(b.Var(loop_var_sym));
+                }
+            }
+        }
+
         void handle_scheduled_loop(const std::vector<ASR::do_loop_head_t> &heads, ASR::schedule_typeType schedule_kind, ASR::expr_t* chunk_size,
                 ASR::DoLoop_t* innermost_loop, const Location &loc) {
             // This function would handle the scheduled loop using GOMP constructs
             ASRUtils::ASRBuilder b(al, loc);
-                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 ASR::ttype_t* long_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
                 
                 // Declare loop iteration variables
@@ -3474,25 +3622,12 @@ class ParallelRegionVisitor :
                 ASR::expr_t* end_iter = b.Variable(current_scope, current_scope->get_unique_name("end_iter"), long_type, ASR::intentType::Local);
                 ASR::expr_t* while_condition = b.Variable(current_scope, current_scope->get_unique_name("while_condition"), ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1)), ASR::intentType::Local);
                 // Calculate total iterations for collapsed loops
-                ASR::expr_t* total_iterations = b.i32(1);
-                std::vector<ASR::expr_t*> dimension_lengths;
-                dimension_lengths.reserve(heads.size());
-                
-                for (auto& head : heads) {
-                    ASR::expr_t* length = b.Add(b.Sub(head.m_end, head.m_start), b.i32(1));
-                    dimension_lengths.push_back(length);
-                    total_iterations = b.Mul(total_iterations, length);
-                }
+                CollapsedLoopInfo loop_info = compute_collapsed_loop_info(heads, loc);
                 
                 // Convert chunk_size to long if provided
                 ASR::expr_t* chunk_long = nullptr;
                 if (chunk_size != nullptr) {
-                    if (ASRUtils::extract_kind_from_ttype_t(
-                            ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(chunk_size))) == 8) {
-                        chunk_long = chunk_size;
-                    } else {
-                        chunk_long = b.i2i_t(chunk_size, long_type);
-                    }
+                    chunk_long = cast_to_integer_type(b, chunk_size, long_type);
                 } else {
                     chunk_long = b.i64(0); // 0 means let runtime decide
                 }
@@ -3518,12 +3653,12 @@ class ParallelRegionVisitor :
                 }
                 
                 // Create arguments for GOMP_loop_*_start call
-                Vec<ASR::call_arg_t> start_args; start_args.reserve(al, 5);
+                Vec<ASR::call_arg_t> start_args; start_args.reserve(al, 6);
                 
                 // Arguments: start, end, incr, chunk_size, start_iter, end_iter
-                ASR::call_arg_t arg1; arg1.loc = loc; arg1.m_value = b.i2i_t(b.i32(0), long_type); // start from 0
-                ASR::call_arg_t arg2; arg2.loc = loc; arg2.m_value = b.i2i_t(total_iterations, long_type); // total iterations
-                ASR::call_arg_t arg3; arg3.loc = loc; arg3.m_value = b.i2i_t(b.i32(1), long_type); // increment
+                ASR::call_arg_t arg1; arg1.loc = loc; arg1.m_value = b.i64(0); // start from 0
+                ASR::call_arg_t arg2; arg2.loc = loc; arg2.m_value = b.Var(loop_info.total_iterations_sym); // total iterations
+                ASR::call_arg_t arg3; arg3.loc = loc; arg3.m_value = b.i64(1); // increment
                 ASR::call_arg_t arg4; arg4.loc = loc; arg4.m_value = chunk_long; // chunk size
                 ASR::call_arg_t arg5; arg5.loc = loc; arg5.m_value = start_iter; // output: start iteration
                 ASR::call_arg_t arg6; arg6.loc = loc; arg6.m_value = end_iter; // output: end iteration
@@ -3549,50 +3684,11 @@ class ParallelRegionVisitor :
                 
                 // Inside the while loop, convert linear iteration to multi-dimensional indices
                 ASR::expr_t* I = b.Variable(current_scope, current_scope->get_unique_name("I"), long_type, ASR::intentType::Local);
+                ASR::symbol_t* I_sym = ASR::down_cast<ASR::Var_t>(I)->m_v;
                 
                 // Create nested loop to iterate from start_iter to end_iter-1
                 std::vector<ASR::stmt_t*> iteration_body;
-                
-                // Compute original loop indices from flattened index I (same logic as before)
-                ASR::expr_t* temp_I = I;
-                for (size_t i = 0; i < heads.size(); i++) {
-                    ASR::do_loop_head_t head = heads[i];
-                    ASR::expr_t* computed_var;
-                    
-                    if (i == heads.size() - 1) {
-                        // Innermost loop variable
-                        Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
-                        mod_args.push_back(al, temp_I);
-                        mod_args.push_back(al, b.i2i_t(dimension_lengths[i], long_type));
-                        computed_var = b.Add(
-                            b.i2i_t(ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al, loc, 2, mod_args.p, 2, 0, long_type, nullptr)), int_type),
-                            head.m_start);
-                    } else {
-                        // Outer loop variables
-                        ASR::expr_t* product_of_next_dims = b.i64(1);
-                        for (size_t j = i + 1; j < heads.size(); j++) {
-                            product_of_next_dims = b.Mul(product_of_next_dims, b.i2i_t(dimension_lengths[j], long_type));
-                        }
-                        
-                        if (i != 0) {
-                            Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
-                            mod_args.push_back(al, b.Div(temp_I, product_of_next_dims));
-                            mod_args.push_back(al, b.i2i_t(dimension_lengths[i], long_type));
-                            computed_var = b.Add(
-                                b.i2i_t(ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al, loc, 2, mod_args.p, 2, 0, long_type, nullptr)), int_type),
-                                head.m_start);
-                        } else {
-                            computed_var = b.Add(
-                                b.i2i_t(b.Div(b.Add(temp_I, b.i64(-1)), product_of_next_dims), int_type),
-                                head.m_start);
-                        }
-                    }
-                    
-                    // Assign to the original loop variable
-                    ASR::expr_t* loop_var = b.Var(current_scope->resolve_symbol(
-                        ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(head.m_v)->m_v)));
-                    iteration_body.push_back(b.Assignment(loop_var, computed_var));
-                }
+                emit_unflatten_loop_indices(heads, loop_info, I_sym, iteration_body, loc);
                 
                 // Add the innermost loop's body
                 for (size_t i = 0; i < innermost_loop->n_body; i++) {
@@ -3689,86 +3785,53 @@ class ParallelRegionVisitor :
 
         void handle_default_loop_partitioning(const std::vector<ASR::do_loop_head_t> &heads, ASR::DoLoop_t* innermost_loop, const Location &loc) {
             ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::ttype_t* i64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+
             // Step 4: Calculate total iterations for collapsed loops
-            ASR::expr_t* total_iterations = b.i32(1);
-            std::vector<ASR::expr_t*> dimension_lengths;
-            dimension_lengths.reserve(heads.size());
-            for (auto& head : heads) {
-                ASR::expr_t* length = b.Add(b.Sub(head.m_end, head.m_start), b.i32(1));
-                dimension_lengths.push_back(length);
-                total_iterations = b.Mul(total_iterations, length);
-            }
+            CollapsedLoopInfo loop_info = compute_collapsed_loop_info(heads, loc);
 
             // Step 5: Declare partitioning variables
-            ASR::ttype_t* int_type = ASRUtils::expr_type(dimension_lengths[0]);
-            ASR::expr_t* start = b.Variable(current_scope, current_scope->get_unique_name("start"), int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
-            ASR::expr_t* end = b.Variable(current_scope, current_scope->get_unique_name("end"), int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
-            ASR::expr_t* num_threads = b.Variable(current_scope, current_scope->get_unique_name("num_threads"), int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
-            ASR::expr_t* chunk = b.Variable(current_scope, current_scope->get_unique_name("chunk"), int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
-            ASR::expr_t* leftovers = b.Variable(current_scope, current_scope->get_unique_name("leftovers"), int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
-            ASR::expr_t* thread_num = b.Variable(current_scope, current_scope->get_unique_name("thread_num"), int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::expr_t* start = b.Variable(current_scope, current_scope->get_unique_name("start"), i64_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::expr_t* end = b.Variable(current_scope, current_scope->get_unique_name("end"), i64_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::expr_t* num_threads = b.Variable(current_scope, current_scope->get_unique_name("num_threads"), i64_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::expr_t* chunk = b.Variable(current_scope, current_scope->get_unique_name("chunk"), i64_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::expr_t* leftovers = b.Variable(current_scope, current_scope->get_unique_name("leftovers"), i64_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::expr_t* thread_num = b.Variable(current_scope, current_scope->get_unique_name("thread_num"), i64_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
 
 
             // Step 6: Add partitioning logic to fn_body
             nested_lowered_body.push_back(b.Assignment(num_threads,
-                ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, current_scope->get_symbol("omp_get_num_threads"),
-                    current_scope->get_symbol("omp_get_num_threads"), nullptr, 0, int_type, nullptr, nullptr))));
-            nested_lowered_body.push_back(b.Assignment(chunk, b.Div(total_iterations, num_threads)));
+                cast_to_integer_type(b,
+                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, current_scope->get_symbol("omp_get_num_threads"),
+                        current_scope->get_symbol("omp_get_num_threads"), nullptr, 0, i32_type, nullptr, nullptr)),
+                    i64_type)));
+            nested_lowered_body.push_back(b.Assignment(chunk, b.Div(b.Var(loop_info.total_iterations_sym), num_threads)));
             Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
-            mod_args.push_back(al, total_iterations);
+            mod_args.push_back(al, b.Var(loop_info.total_iterations_sym));
             mod_args.push_back(al, num_threads);
             nested_lowered_body.push_back(b.Assignment(leftovers,
-                ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al, loc, 2, mod_args.p, 2, 0, int_type, nullptr))));
+                ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al, loc, 2, mod_args.p, 2, 0, i64_type, nullptr))));
             nested_lowered_body.push_back(b.Assignment(thread_num,
-                ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, current_scope->get_symbol("omp_get_thread_num"),
-                    current_scope->get_symbol("omp_get_thread_num"), nullptr, 0, int_type, nullptr, nullptr))));
+                cast_to_integer_type(b,
+                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, current_scope->get_symbol("omp_get_thread_num"),
+                        current_scope->get_symbol("omp_get_thread_num"), nullptr, 0, i32_type, nullptr, nullptr)),
+                    i64_type)));
             nested_lowered_body.push_back(b.Assignment(start, b.Mul(chunk, thread_num)));
             nested_lowered_body.push_back(b.If(b.Lt(thread_num, leftovers),
                 {b.Assignment(start, b.Add(start, thread_num))},
                 {b.Assignment(start, b.Add(start, leftovers))}));
             nested_lowered_body.push_back(b.Assignment(end, b.Add(start, chunk)));
             nested_lowered_body.push_back(b.If(b.Lt(thread_num, leftovers),
-                {b.Assignment(end, b.Add(end, b.i32(1)))},
+                {b.Assignment(end, b.Add(end, b.i64(1)))},
                 {}));
             
 
-            // Step 7: Create flattened loop
-            ASR::expr_t* I = b.Variable(current_scope, current_scope->get_unique_name("I"), int_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            // Step 7: Create flattened 0-based loop (start to end - 1)
+            ASR::expr_t* I = b.Variable(current_scope, current_scope->get_unique_name("I"), i64_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::symbol_t* I_sym = ASR::down_cast<ASR::Var_t>(I)->m_v;
             std::vector<ASR::stmt_t*> loop_body;
-
-            // Compute original loop indices from flattened index I
-            ASR::expr_t* temp_I = I;
-            for (size_t i = 0; i < heads.size(); i++) {
-                ASR::do_loop_head_t head = heads[i];
-                ASR::expr_t* computed_var;
-                if (i == heads.size() - 1) {
-                    // Innermost loop variable: ik = (I % (nk - ak + 1)) + ak
-                    Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
-                    mod_args.push_back(al, temp_I);
-                    mod_args.push_back(al, dimension_lengths[i]);
-                    computed_var = b.Add(
-                        ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al, loc, 2, mod_args.p, 2, 0, int_type, nullptr)),
-                        head.m_start);
-                } else {
-                    // Outer loop variables: iy = ((I / (product of next dimensions)) % (ny - ay + 1)) + ay
-                    ASR::expr_t* product_of_next_dims = b.i32(1);
-                    for (size_t j = i + 1; j < heads.size(); j++) {
-                        product_of_next_dims = b.Mul(product_of_next_dims, dimension_lengths[j]);
-                    }
-                    if (i != 0){
-                        Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
-                        mod_args.push_back(al, b.Div(temp_I, product_of_next_dims));
-                        mod_args.push_back(al, dimension_lengths[i]);
-                        computed_var = b.Add(ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al,
-                            loc,2,mod_args.p, 2, 0, ASRUtils::expr_type(dimension_lengths[i]), nullptr)),head.m_start);
-                    } else {
-                        computed_var = b.Add(b.Div(b.Add(temp_I,b.i32(-1)), product_of_next_dims),head.m_start);
-                    }
-                }
-                // Assign to the original loop variable (resolved from current_scope)
-                ASR::expr_t* loop_var = b.Var(current_scope->resolve_symbol(ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(head.m_v)->m_v)));
-                loop_body.push_back(b.Assignment(loop_var, computed_var));
-            }
+            emit_unflatten_loop_indices(heads, loop_info, I_sym, loop_body, loc);
 
             // Add the innermost loop's body
             for (size_t i = 0; i < innermost_loop->n_body; i++) {
@@ -3785,8 +3848,8 @@ class ParallelRegionVisitor :
                 nested_lowered_body = body_copy;
             }
 
-            // Create the DoLoop statement (start + 1 to end)
-            ASR::stmt_t* do_loop_stmt = b.DoLoop(I, b.Add(start, b.i32(1)), end, loop_body, nullptr);
+            // Create the DoLoop statement (start to end - 1)
+            ASR::stmt_t* do_loop_stmt = b.DoLoop(I, start, b.Sub(end, b.i64(1)), loop_body, nullptr);
             nested_lowered_body.push_back(do_loop_stmt);
         }
 
@@ -4833,96 +4896,58 @@ class ParallelRegionVisitor :
             ASR::DoLoop_t* innermost_loop = loops.back();
             bounds_block = evaluate_result_bounds_once(heads, loc);
             
-            // Calculate total iterations
-            ASR::expr_t* total_iterations = b.i32(1);
-            std::vector<ASR::expr_t*> dimension_lengths;
-            dimension_lengths.reserve(heads.size());
-            
-            for (auto& head : heads) {
-                ASR::expr_t* length = b.Add(b.Sub(head.m_end, head.m_start), b.i32(1));
-                dimension_lengths.push_back(length);
-                total_iterations = b.Mul(total_iterations, length);
-            }
-            
+            // Calculate total iterations in int64
+            ASR::ttype_t* i64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            CollapsedLoopInfo loop_info = compute_collapsed_loop_info(heads, loc);
+
             // Distribute iterations across teams
-            ASR::ttype_t* int_type = ASRUtils::expr_type(dimension_lengths[0]);
+            ASR::expr_t* team_num_i64 = b.Variable(current_scope,
+                current_scope->get_unique_name("team_num"), i64_type,
+                ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::expr_t* num_teams_i64 = b.Variable(current_scope,
+                current_scope->get_unique_name("num_teams"), i64_type,
+                ASR::intentType::Local, nullptr, ASR::abiType::BindC);
             ASR::expr_t* chunk_per_team = b.Variable(current_scope, 
-                current_scope->get_unique_name("chunk_per_team"), int_type, 
+                current_scope->get_unique_name("chunk_per_team"), i64_type, 
                 ASR::intentType::Local, nullptr, ASR::abiType::BindC);
             ASR::expr_t* team_start = b.Variable(current_scope, 
-                current_scope->get_unique_name("team_start"), int_type, 
+                current_scope->get_unique_name("team_start"), i64_type, 
                 ASR::intentType::Local, nullptr, ASR::abiType::BindC);
             ASR::expr_t* team_end = b.Variable(current_scope, 
-                current_scope->get_unique_name("team_end"), int_type, 
+                current_scope->get_unique_name("team_end"), i64_type, 
                 ASR::intentType::Local, nullptr, ASR::abiType::BindC);
             
             // Calculate team's portion
+            nested_lowered_body.push_back(b.Assignment(team_num_i64,
+                cast_to_integer_type(b, team_num, i64_type)));
+            nested_lowered_body.push_back(b.Assignment(num_teams_i64,
+                cast_to_integer_type(b, num_teams, i64_type)));
             nested_lowered_body.push_back(b.Assignment(chunk_per_team, 
-                b.Div(total_iterations, num_teams)));
+                b.Div(b.Var(loop_info.total_iterations_sym), num_teams_i64)));
             nested_lowered_body.push_back(b.Assignment(team_start, 
-                b.Mul(chunk_per_team, team_num)));
+                b.Mul(chunk_per_team, team_num_i64)));
             nested_lowered_body.push_back(b.Assignment(team_end, 
                 b.Add(team_start, chunk_per_team)));
             
             // Handle last team getting remaining iterations
             nested_lowered_body.push_back(b.If(
-                b.Eq(team_num, b.Sub(num_teams, b.i32(1))),
-                {b.Assignment(team_end, total_iterations)},
+                b.Eq(team_num_i64, b.Sub(num_teams_i64, b.i64(1))),
+                {b.Assignment(team_end, b.Var(loop_info.total_iterations_sym))},
                 {}
             ));
-            // The loop runs over team_start + 1 .. team_end. Give it plain
-            // variable bounds, so that a worksharing construct lowering it
-            // finds the variables it needs.
-            nested_lowered_body.push_back(b.Assignment(team_start,
-                b.Add(team_start, b.i32(1))));
+            // The 0-based loop runs over team_start .. team_end - 1. Give it
+            // plain variable bounds, so that a worksharing construct lowering
+            // it finds the variables it needs.
+            nested_lowered_body.push_back(b.Assignment(team_end,
+                b.Sub(team_end, b.i64(1))));
             
             // Create distributed loop
             ASR::expr_t* I = b.Variable(current_scope, 
-                current_scope->get_unique_name("i_dist"), int_type, 
+                current_scope->get_unique_name("i_dist"), i64_type, 
                 ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+            ASR::symbol_t* I_sym = ASR::down_cast<ASR::Var_t>(I)->m_v;
             std::vector<ASR::stmt_t*> loop_body;
-            
-            // Compute original loop indices (similar to OMPDo)
-            ASR::expr_t* temp_I = I;
-            for (size_t i = 0; i < heads.size(); i++) {
-                ASR::do_loop_head_t head = heads[i];
-                ASR::expr_t* computed_var;
-                
-                if (i == heads.size() - 1) {
-                    Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
-                    mod_args.push_back(al, temp_I);
-                    mod_args.push_back(al, dimension_lengths[i]);
-                    computed_var = b.Add(
-                        ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al, loc, 2, 
-                            mod_args.p, 2, 0, int_type, nullptr)),
-                        head.m_start);
-                } else {
-                    ASR::expr_t* product_of_next_dims = b.i32(1);
-                    for (size_t j = i + 1; j < heads.size(); j++) {
-                        product_of_next_dims = b.Mul(product_of_next_dims, dimension_lengths[j]);
-                    }
-                    if (i != 0) {
-                        Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
-                        mod_args.push_back(al, b.Div(temp_I, product_of_next_dims));
-                        mod_args.push_back(al, dimension_lengths[i]);
-                        computed_var = b.Add(ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al,
-                            loc, 2, mod_args.p, 2, 0, ASRUtils::expr_type(dimension_lengths[i]), nullptr)), 
-                            head.m_start);
-                    } else {
-                        computed_var = b.Add(b.Div(b.Add(temp_I, b.i32(-1)), product_of_next_dims), 
-                            head.m_start);
-                    }
-                }
-                
-                ASR::symbol_t* loop_var_sym = current_scope->resolve_symbol(
-                    ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(head.m_v)->m_v));
-                // The statements computing the team's range share the bounds,
-                // so the loop body gets its own copy, which may be rebound
-                ASRUtils::ExprStmtDuplicator duplicator(al);
-                computed_var = duplicator.duplicate_expr(computed_var);
-                loop_body.push_back(b.Assignment(b.Var(loop_var_sym), computed_var));
-                loop_vars.push_back(b.Var(loop_var_sym));
-            }
+            emit_unflatten_loop_indices(heads, loop_info, I_sym, loop_body, loc, &loop_vars);
 
             // Add innermost loop's body
             for (size_t i = 0; i < innermost_loop->n_body; i++) {
@@ -4944,7 +4969,7 @@ class ParallelRegionVisitor :
             
             // Create the distributed DoLoop
             ASR::stmt_t* do_loop_stmt = b.DoLoop(I, team_start, team_end, 
-                loop_body, innermost_loop->m_head.m_increment);
+                loop_body, nullptr);
             return do_loop_stmt;
             
         }
