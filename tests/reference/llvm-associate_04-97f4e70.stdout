@@ -82,9 +82,9 @@ free_nonnull:                                     ; preds = %associate_block_sta
 free_done:                                        ; preds = %free_nonnull, %associate_block_start
   %33 = load float*, float** %v, align 8
   %34 = load float*, float** %v, align 8
-  %35 = load float, float* %34, align 1
+  %35 = load float, float* %34, align 4
   %36 = fmul float %35, 0x4012666660000000
-  store float %36, float* %33, align 1
+  store float %36, float* %33, align 4
   br label %associate_block_end
 
 associate_block_end:                              ; preds = %free_done

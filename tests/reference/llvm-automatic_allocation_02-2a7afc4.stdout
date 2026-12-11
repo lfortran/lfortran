@@ -123,7 +123,7 @@ else:                                             ; preds = %.entry
 
 ifcont4:                                          ; preds = %else, %allocate.end
   %13 = load i32*, i32** %i, align 8
-  store i32 10, i32* %13, align 1
+  store i32 10, i32* %13, align 4
   %14 = load float*, float** %r, align 8
   %15 = icmp eq float* %14, null
   br i1 %15, label %then5, label %else14
@@ -170,7 +170,7 @@ else14:                                           ; preds = %ifcont4
 
 ifcont15:                                         ; preds = %else14, %allocate.end13
   %24 = load float*, float** %r, align 8
-  store float 0x40119999A0000000, float* %24, align 1
+  store float 0x40119999A0000000, float* %24, align 4
   %25 = load %complex_4*, %complex_4** %c, align 8
   %26 = icmp eq %complex_4* %25, null
   br i1 %26, label %then16, label %else25
@@ -264,7 +264,7 @@ else36:                                           ; preds = %ifcont26
 
 ifcont37:                                         ; preds = %else36, %allocate.end35
   %46 = load i32*, i32** %l, align 8
-  store i32 1, i32* %46, align 1
+  store i32 1, i32* %46, align 4
   %47 = load i32*, i32** %i, align 8
   %48 = ptrtoint i32* %47 to i64
   %49 = icmp eq i64 %48, 0
@@ -276,7 +276,7 @@ then38:                                           ; preds = %ifcont37
 
 ifcont39:                                         ; preds = %ifcont37
   %50 = load i32*, i32** %i, align 8
-  %51 = load i32, i32* %50, align 1
+  %51 = load i32, i32* %50, align 4
   %52 = icmp ne i32 %51, 10
   br i1 %52, label %then40, label %else41
 
@@ -301,7 +301,7 @@ then43:                                           ; preds = %ifcont42
 
 ifcont44:                                         ; preds = %ifcont42
   %56 = load float*, float** %r, align 8
-  %57 = load float, float* %56, align 1
+  %57 = load float, float* %56, align 4
   %58 = fcmp une float %57, 0x40119999A0000000
   br i1 %58, label %then45, label %else46
 
@@ -355,7 +355,7 @@ then53:                                           ; preds = %ifcont52
 
 ifcont54:                                         ; preds = %ifcont52
   %72 = load i32*, i32** %l, align 8
-  %73 = load i32, i32* %72, align 1
+  %73 = load i32, i32* %72, align 4
   %74 = xor i32 %73, 1
   %75 = icmp ne i32 %74, 0
   br i1 %75, label %then55, label %else56

@@ -241,7 +241,7 @@ define void @__module_testdrive_derived_types_32_real_dp_to_string(double* %val,
   %8 = getelementptr %string_descriptor, %string_descriptor* %lfortran_iomsg, i32 0, i32 1
   store i8* %6, i8** %7, align 8
   store i64 0, i64* %8, align 8
-  %9 = load %string_descriptor, %string_descriptor* %string, align 1
+  %9 = load %string_descriptor, %string_descriptor* %string, align 8
   %10 = getelementptr %string_descriptor, %string_descriptor* %string, i32 0, i32 0
   %11 = load i8*, i8** %10, align 8
   %12 = icmp ne i8* %11, null

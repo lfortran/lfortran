@@ -19,7 +19,7 @@ target datalayout = "..."
 define internal float @_lcompilers_real_i32(i32* %x) {
 .entry:
   %_lcompilers_real_i32 = alloca float, align 4
-  %0 = load i32, i32* %x, align 1
+  %0 = load i32, i32* %x, align 4
   %1 = sitofp i32 %0 to float
   store float %1, float* %_lcompilers_real_i32, align 4
   br label %return
@@ -213,7 +213,7 @@ do_loop.body32:                                   ; preds = %do_loop.head33, %if
   %42 = add i64 0, %41
   %43 = getelementptr [500 x float], [500 x float]* %34, i32 0, i64 %42
   %44 = call float @_lcompilers_real_i32(i32* %i)
-  store float %44, float* %43, align 1
+  store float %44, float* %43, align 4
   br label %do_loop.head33
 
 do_loop.head33:                                   ; preds = %do_loop.body32
@@ -226,7 +226,7 @@ do_loop.head33:                                   ; preds = %do_loop.body32
 do_loop.end34:                                    ; preds = %do_loop.head33, %ifcont31
   %48 = load float, float* %sum, align 4
   %49 = getelementptr [500 x float], [500 x float]* %34, i32 0, i64 0
-  %50 = load float, float* %49, align 1
+  %50 = load float, float* %49, align 4
   %51 = fadd float %48, %50
   store float %51, float* %sum, align 4
   br label %block.end
