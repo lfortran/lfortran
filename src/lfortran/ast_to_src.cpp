@@ -3711,7 +3711,8 @@ public:
         this->visit_expr(*x.m_team_number);
         r.append(s);
         r += ", ";
-        r.append(x.m_team_var);
+        this->visit_expr(*x.m_team_var);
+        r.append(s);
         for (size_t i=0; i<x.n_sync_stat; i++) {
             if(i == 0) r += ", ";
             this->visit_event_attribute(*x.m_sync_stat[i]);

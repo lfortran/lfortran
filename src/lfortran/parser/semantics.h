@@ -3310,9 +3310,9 @@ static inline Vec<ast_t*> final_subroutine_names(Allocator &al,
         EXPR(COARRAY(p.m_a, id, empty5(), empty1(), coarray, l)), EXPR(e))
 
 #define FORMTEAM1(e, id, l) make_FormTeam_t(p.m_a, l, 0, \
-        EXPR(e), name2char(id), nullptr, 0, nullptr)
+        EXPR(e), EXPR(id), nullptr, 0, nullptr)
 #define FORMTEAM2(e, id, sync_stat, l) make_FormTeam_t(p.m_a, l, 0, EXPR(e), \
-        name2char(id), VEC_CAST(sync_stat, event_attribute), sync_stat.size(), nullptr)
+        EXPR(id), VEC_CAST(sync_stat, event_attribute), sync_stat.size(), nullptr)
 
 #define SYNCTEAM1(e, l) make_SyncTeam_t(p.m_a, l, 0, EXPR(e), nullptr, 0, nullptr)
 #define SYNCTEAM2(e, x, l) make_SyncTeam_t(p.m_a, l, 0, EXPR(e), \

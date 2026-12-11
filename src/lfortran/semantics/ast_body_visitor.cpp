@@ -14020,7 +14020,8 @@ public:
         }
 
         LCOMPILERS_ASSERT(x.m_team_var != nullptr);
-        ASR::expr_t *team = ASRUtils::EXPR(resolve_variable(x.base.base.loc, to_lower(x.m_team_var)));
+        visit_expr(*x.m_team_var);
+        ASR::expr_t *team = ASRUtils::EXPR(tmp);
         check_intrinsic_team_value(team, x.base.base.loc,
             "team_variable", "form team");
         
