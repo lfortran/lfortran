@@ -827,6 +827,7 @@ namespace LCompilers {
 
                 SetChar function_dependencies;
                 SetChar module_dependencies;
+                SetChar deferred_module_dependencies;
                 SetChar variable_dependencies;
                 Allocator& al;
                 bool fill_function_dependencies;
@@ -834,6 +835,7 @@ namespace LCompilers {
                 bool fill_variable_dependencies;
                 bool _return_var_or_intent_out = false;
                 SymbolTable* current_scope;
+                const ASR::Module_t* current_module = nullptr;
                 std::string current_name;
                 std::unordered_set<const ASR::StructType_t*> visited_struct_types_;
 
@@ -846,6 +848,7 @@ namespace LCompilers {
                 {
                     function_dependencies.n = 0;
                     module_dependencies.n = 0;
+                    deferred_module_dependencies.n = 0;
                     variable_dependencies.n = 0;
                     current_scope = nullptr;
                 }
@@ -891,10 +894,14 @@ namespace LCompilers {
 
                 void visit_Module(const ASR::Module_t& x) {
                     SymbolTable *parent_symtab = current_scope;
+                    const ASR::Module_t* current_module_copy = current_module;
                     current_scope = x.m_symtab;
+                    current_module = &x;
                     ASR::Module_t& xx = const_cast<ASR::Module_t&>(x);
                     module_dependencies.n = 0;
                     module_dependencies.reserve(al, 1);
+                    deferred_module_dependencies.n = 0;
+                    deferred_module_dependencies.reserve(al, 1);
                     bool fill_module_dependencies_copy = fill_module_dependencies;
                     fill_module_dependencies = true;
                     std::unordered_set<const ASR::StructType_t*> saved_struct_types;
@@ -904,9 +911,13 @@ namespace LCompilers {
                     for( size_t i = 0; i < xx.n_dependencies; i++ ) {
                         module_dependencies.push_back(al, xx.m_dependencies[i]);
                     }
+                    for( size_t i = 0; i < deferred_module_dependencies.size(); i++ ) {
+                        module_dependencies.push_back(al, deferred_module_dependencies.p[i]);
+                    }
                     xx.n_dependencies = module_dependencies.size();
                     xx.m_dependencies = module_dependencies.p;
                     fill_module_dependencies = fill_module_dependencies_copy;
+                    current_module = current_module_copy;
                     current_scope = parent_symtab;
                 }
 
@@ -935,6 +946,32 @@ namespace LCompilers {
                 void visit_Var(const ASR::Var_t& x) {
                     if( fill_variable_dependencies && ASRUtils::symbol_name(x.m_v) != current_name ) {
                         variable_dependencies.push_back(al, ASRUtils::symbol_name(x.m_v));
+                    }
+                }
+
+                void add_external_module_dependency(ASR::symbol_t* sym) {
+                    if( !fill_module_dependencies || !ASR::is_a<ASR::ExternalSymbol_t>(*sym) ) {
+                        return;
+                    }
+                    ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(ext->m_external);
+                    if( owner && ASR::is_a<ASR::Module_t>(*owner) ) {
+                        if( ASR::down_cast<ASR::Module_t>(owner) != current_module ) {
+                            module_dependencies.push_back(al, ext->m_module_name);
+                        }
+                        return;
+                    }
+                    ASR::Module_t* ext_mod = ASRUtils::get_sym_module(ext->m_external);
+                    if( ext_mod != nullptr && ext_mod != current_module ) {
+                        deferred_module_dependencies.push_back(al, ext_mod->m_name);
+                    }
+                    if( ASR::is_a<ASR::StructMethodDeclaration_t>(*ext->m_external) ) {
+                        ASR::symbol_t* proc = ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::StructMethodDeclaration_t>(ext->m_external)->m_proc);
+                        ASR::Module_t* proc_mod = proc ? ASRUtils::get_sym_module(proc) : nullptr;
+                        if( proc_mod != nullptr && proc_mod != current_module ) {
+                            deferred_module_dependencies.push_back(al, proc_mod->m_name);
+                        }
                     }
                 }
 
@@ -974,13 +1011,7 @@ namespace LCompilers {
                             function_dependencies.push_back(al, ASRUtils::symbol_name(x.m_name));
                         }
                     }
-                    if( ASR::is_a<ASR::ExternalSymbol_t>(*x.m_name) &&
-                        fill_module_dependencies ) {
-                        ASR::ExternalSymbol_t* x_m_name = ASR::down_cast<ASR::ExternalSymbol_t>(x.m_name);
-                        if( ASR::is_a<ASR::Module_t>(*ASRUtils::get_asr_owner(x_m_name->m_external)) ) {
-                            module_dependencies.push_back(al, x_m_name->m_module_name);
-                        }
-                    }
+                    add_external_module_dependency(x.m_name);
                     BaseWalkVisitor<UpdateDependenciesVisitor>::visit_FunctionCall(x);
                 }
 
@@ -1015,13 +1046,7 @@ namespace LCompilers {
                         }
                     }
 
-                    if( ASR::is_a<ASR::ExternalSymbol_t>(*name) &&
-                        fill_module_dependencies ) {
-                        ASR::ExternalSymbol_t* ext_name = ASR::down_cast<ASR::ExternalSymbol_t>(name);
-                        if( ASR::is_a<ASR::Module_t>(*ASRUtils::get_asr_owner(ext_name->m_external)) ) {
-                            module_dependencies.push_back(al, ext_name->m_module_name);
-                        }
-                    }
+                    add_external_module_dependency(name);
                 }
 
                 void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
