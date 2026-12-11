@@ -57,6 +57,23 @@ subroutine dtio_internal_read_rewind(unit)
     call c_dtio_internal_read_rewind(unit)
 end subroutine dtio_internal_read_rewind
 
+subroutine dtio_list_directed_skip_blanks(unit, iostat, report_flags)
+    use, intrinsic :: iso_c_binding, only: c_int32_t
+    integer(4), intent(out) :: iostat
+    integer(4), intent(in) :: report_flags
+    integer(4), intent(in) :: unit
+    interface
+        subroutine c_dtio_list_directed_skip_blanks(unit, iostat, report_flags) bind(c,&
+         name = "_lfortran_dtio_list_directed_skip_blanks")
+            integer(4), intent(out) :: iostat
+            integer(4), intent(in) :: report_flags
+            integer(4), intent(in) :: unit
+        end subroutine c_dtio_list_directed_skip_blanks
+
+    end interface
+    call c_dtio_list_directed_skip_blanks(unit, iostat, report_flags)
+end subroutine dtio_list_directed_skip_blanks
+
 integer(4) function get_valid_newunit() result(unit)
     integer(4) :: lun
     integer(4), parameter :: lun_max = -10
