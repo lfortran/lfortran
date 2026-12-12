@@ -19,6 +19,9 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
     int __loop_end_1 = __scalar_args.__loop_end_1;
     int __tiled = __scalar_args.__tiled;
     int __flat_idx;
+    long __gpu_frame;
+    int __gpu_frame_i__dc;
+    int __gpu_frame_j__dc;
     int __ordinal;
     int __tiles;
     int i__dc;
@@ -46,38 +49,33 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
         }
         j__dc = (__ordinal + __loop_start_1);
     }
-    {
-        long __gpu_frame;
-        int __gpu_frame_i__dc;
-        int __gpu_frame_j__dc;
-        if ((((long)i__dc) < ((long)2))) {
-            __gpu_frame = (((((long)i__dc) - (((long)2) - (((long)14) / ((long)5)))) * ((long)5)) + (((long)j__dc) - ((long)1)));
-            if ((__gpu_frame < ((long)10))) {
-                if ((__gpu_frame < ((long)5))) {
-                    __gpu_frame_i__dc = ((int)(((long)1) + (__gpu_frame / ((long)5))));
-                    __gpu_frame_j__dc = ((int)(((long)1) + (__gpu_frame - ((__gpu_frame / ((long)5)) * ((long)5)))));
+    if ((((long)i__dc) < (((long)1) + ((long)1)))) {
+        __gpu_frame = (((((long)i__dc) - ((((long)1) + ((long)1)) - (((((((long)1) + ((long)1)) * ((((long)5) - ((long)1)) + ((long)1))) + (((((((long)12) - ((long)1)) + ((long)1)) - ((long)1)) - ((long)1)) * ((long)0))) + ((((((long)5) - ((long)0)) - (((long)1) + ((long)0))) + ((long)1)) - ((long)1))) / (((((long)5) - ((long)0)) - (((long)1) + ((long)0))) + ((long)1))))) * (((((long)5) - ((long)0)) - (((long)1) + ((long)0))) + ((long)1))) + (((long)j__dc) - (((long)1) + ((long)0))));
+        if ((__gpu_frame < (((((long)1) + ((long)1)) * ((((long)5) - ((long)1)) + ((long)1))) + (((((((long)12) - ((long)1)) + ((long)1)) - ((long)1)) - ((long)1)) * ((long)0))))) {
+            if ((__gpu_frame < (((long)1) * ((((long)5) - ((long)1)) + ((long)1))))) {
+                __gpu_frame_i__dc = ((int)(((long)1) + (__gpu_frame / ((((long)5) - ((long)1)) + ((long)1)))));
+                __gpu_frame_j__dc = ((int)(((long)1) + (__gpu_frame - ((__gpu_frame / ((((long)5) - ((long)1)) + ((long)1))) * ((((long)5) - ((long)1)) + ((long)1))))));
+            } else {
+                if ((__gpu_frame < ((((long)1) + ((long)1)) * ((((long)5) - ((long)1)) + ((long)1))))) {
+                    __gpu_frame_i__dc = ((int)(((((long)12) - ((long)1)) + ((long)1)) + ((__gpu_frame - (((long)1) * ((((long)5) - ((long)1)) + ((long)1)))) / ((((long)5) - ((long)1)) + ((long)1)))));
+                    __gpu_frame_j__dc = ((int)(((long)1) + ((__gpu_frame - (((long)1) * ((((long)5) - ((long)1)) + ((long)1)))) - (((__gpu_frame - (((long)1) * ((((long)5) - ((long)1)) + ((long)1)))) / ((((long)5) - ((long)1)) + ((long)1))) * ((((long)5) - ((long)1)) + ((long)1))))));
                 } else {
-                    if ((__gpu_frame < ((long)10))) {
-                        __gpu_frame_i__dc = ((int)(((long)12) + ((__gpu_frame - ((long)5)) / ((long)5))));
-                        __gpu_frame_j__dc = ((int)(((long)1) + ((__gpu_frame - ((long)5)) - (((__gpu_frame - ((long)5)) / ((long)5)) * ((long)5)))));
+                    __gpu_frame_i__dc = ((int)((((long)1) + ((long)1)) + ((__gpu_frame - ((((long)1) + ((long)1)) * ((((long)5) - ((long)1)) + ((long)1)))) - (((__gpu_frame - ((((long)1) + ((long)1)) * ((((long)5) - ((long)1)) + ((long)1)))) / ((((((long)12) - ((long)1)) + ((long)1)) - ((long)1)) - ((long)1))) * ((((((long)12) - ((long)1)) + ((long)1)) - ((long)1)) - ((long)1))))));
+                    if ((((__gpu_frame - ((((long)1) + ((long)1)) * ((((long)5) - ((long)1)) + ((long)1)))) / ((((((long)12) - ((long)1)) + ((long)1)) - ((long)1)) - ((long)1))) < ((long)0))) {
+                        __gpu_frame_j__dc = ((int)(((long)1) + ((__gpu_frame - ((((long)1) + ((long)1)) * ((((long)5) - ((long)1)) + ((long)1)))) / ((((((long)12) - ((long)1)) + ((long)1)) - ((long)1)) - ((long)1)))));
                     } else {
-                        __gpu_frame_i__dc = ((int)(((long)2) + ((__gpu_frame - ((long)10)) - (((__gpu_frame - ((long)10)) / ((long)10)) * ((long)10)))));
-                        if ((((__gpu_frame - ((long)10)) / ((long)10)) < ((long)0))) {
-                            __gpu_frame_j__dc = ((int)(((long)1) + ((__gpu_frame - ((long)10)) / ((long)10))));
-                        } else {
-                            __gpu_frame_j__dc = ((int)(((long)6) + (((__gpu_frame - ((long)10)) / ((long)10)) - ((long)0))));
-                        }
+                        __gpu_frame_j__dc = ((int)(((((long)5) - ((long)0)) + ((long)1)) + (((__gpu_frame - ((((long)1) + ((long)1)) * ((((long)5) - ((long)1)) + ((long)1)))) / ((((((long)12) - ((long)1)) + ((long)1)) - ((long)1)) - ((long)1))) - ((long)0))));
                     }
                 }
-                if (((int)((__gpu_frame_i__dc == 1) || (__gpu_frame_i__dc == 12)))) {
-                    b[((int)(__gpu_frame_i__dc) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))] = a[((int)(__gpu_frame_i__dc) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))];
-                } else {
-                    b[((int)(__gpu_frame_i__dc) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))] = (a[((int)((__gpu_frame_i__dc + 1)) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))] - a[((int)((__gpu_frame_i__dc - 1)) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))]);
-                }
             }
-        } else {
-            b[((int)(i__dc) - (1)) + (12 * ((int)(j__dc) - (1)))] = (a[((int)((i__dc + 1)) - (1)) + (12 * ((int)(j__dc) - (1)))] - a[((int)((i__dc - 1)) - (1)) + (12 * ((int)(j__dc) - (1)))]);
+            if (((int)((__gpu_frame_i__dc == 1) || (__gpu_frame_i__dc == 12)))) {
+                b[((int)(__gpu_frame_i__dc) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))] = a[((int)(__gpu_frame_i__dc) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))];
+            } else {
+                b[((int)(__gpu_frame_i__dc) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))] = (a[((int)((__gpu_frame_i__dc + 1)) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))] - a[((int)((__gpu_frame_i__dc - 1)) - (1)) + (12 * ((int)(__gpu_frame_j__dc) - (1)))]);
+            }
         }
+    } else {
+        b[((int)(i__dc) - (1)) + (12 * ((int)(j__dc) - (1)))] = (a[((int)((i__dc + 1)) - (1)) + (12 * ((int)(j__dc) - (1)))] - a[((int)((i__dc - 1)) - (1)) + (12 * ((int)(j__dc) - (1)))]);
     }
 }
 
