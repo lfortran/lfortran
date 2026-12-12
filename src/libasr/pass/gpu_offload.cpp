@@ -505,6 +505,12 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
 
     Location loc = region.base.base.loc;
     size_t n_dims = nest.n_heads();
+    // What the scope of the loop holds before this pass rewrites the loop:
+    // a variable of it that is not here is a temporary of this pass.
+    std::set<ASR::symbol_t*> scope_symbols;
+    for (auto &item : current_scope->get_scope()) {
+        scope_symbols.insert(item.second);
+    }
 
     // Everything below rewrites the loop as it goes -- inlining an
     // intrinsic, splicing a callee, gathering an argument -- and several
@@ -730,15 +736,32 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             ParallelClass cls;
             if (c != classes.end()) {
                 cls = c->second;
-            } else {
-                // No clause: a temporary this pass created while it
-                // rewrote the body, which is the iteration's, or a variable
-                // the locality pass left shared. Either is lowered as one
-                // whose value is not kept after the loop: a kernel local
-                // where the body assigns it, the kernel argument where only
-                // a procedure may define it.
+            } else if (sym && ASR::is_a<ASR::Variable_t>(*sym)
+                    && ASR::down_cast<ASR::Variable_t>(sym)->m_parent_symtab
+                        == current_scope
+                    && scope_symbols.count(sym) == 0) {
+                // A temporary this pass created while it rewrote the body,
+                // which is the iteration's: a kernel local where the body
+                // assigns it, the kernel argument where only a procedure
+                // may define it.
                 cls = assigned_vars.count(name) ? ParallelClass::Private
                     : ParallelClass::FirstPrivate;
+            } else {
+                // A variable of the program that has no clause is Shared
+                // (parallel_locality.h): one the locality pass left shared
+                // (a clause names it, it shares its storage, a statement
+                // defines it in a way a copy would not follow), or one only
+                // a callee this pass spliced in names.
+                cls = ParallelClass::Shared;
+            }
+            // A shared scalar the loop defines: a loop without a race
+            // defines it in one iteration at most, and keeping a private
+            // copy of it in each thread and storing back what an iteration
+            // defines (as for LiveOut) gives the host that value. Whether
+            // anything reads it after the loop is not known.
+            if (cls == ParallelClass::Shared
+                    && !ASRUtils::is_array(it->second.first)) {
+                cls = ParallelClass::LiveOut;
             }
             if (cls == ParallelClass::LiveOut) live_vars.insert(name);
             switch (gpu_locality(current_scope, name, it->second.first, cls,

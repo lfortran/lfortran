@@ -395,12 +395,14 @@ ASR::expr_t* gpu_liveout_slot(Allocator &al, const Location &loc,
 
 // Puts the value of the private copy each thread of a kernel keeps of a
 // variable whose value is kept after the loop back where it is shared,
-// after the statements that define the copy or a part of it -- an
-// assignment, a call, and a DO loop whose index it is: only the
-// part an assignment or the actual argument of a call defines is put
-// back, so that what other iterations define of the variable is left
-// alone, and after a call only the scalars it changed, unless the dummy
-// argument is `intent(out)`. `entries` are the assignments that give each copy its value on
+// after the statements that define the copy or a part of it, as
+// parallel_stmt_definitions says (the one place the locality pass reads
+// too) -- an assignment, a call, a DO loop whose index it is, a function
+// reference that may define an actual argument: only the part the
+// statement defines is put back, so that what other iterations define of
+// the variable is left alone, and after a statement that may leave it as
+// it was (a call, unless the dummy argument is `intent(out)`) only the
+// scalars it changed. `entries` are the assignments that give each copy its value on
 // entry, from where the value is shared, which is where it is put back.
 //
 // A definition in a loop of a statement of the kernel body would put the
@@ -418,8 +420,14 @@ public:
 
     void run(ASR::Function_t &kernel);
 
-    void visit_Assignment(const ASR::Assignment_t &x);
-    void visit_SubroutineCall(const ASR::SubroutineCall_t &x);
+    void visit_stmt(const ASR::stmt_t &x);
+    // A statement that is a part of another one is not in a statement
+    // list; what it defines is put back after the statement it is a part
+    // of.
+    void visit_Assignment(const ASR::Assignment_t &) {}
+    void visit_FileRead(const ASR::FileRead_t &) {}
+    void visit_FileWrite(const ASR::FileWrite_t &) {}
+    void visit_ForAllSingle(const ASR::ForAllSingle_t &) {}
     void visit_DoLoop(const ASR::DoLoop_t &x);
     void visit_WhileLoop(const ASR::WhileLoop_t &x);
     void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x);

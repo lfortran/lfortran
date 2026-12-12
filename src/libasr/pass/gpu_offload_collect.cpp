@@ -97,15 +97,25 @@ ASR::expr_t* gpu_liveout_slot(Allocator &al, const Location &loc,
 
 namespace {
 
-// Where the base of a designator is: the operand a component, an element
-// or a section is taken from.
+// Where the base of a designator is: the operand a component, an element,
+// a section, a part of a complex number or a substring is taken from.
 ASR::expr_t **gpu_designator_base_slot(ASR::expr_t *e) {
     if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
         return &ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+    } else if (ASR::is_a<ASR::UnionInstanceMember_t>(*e)) {
+        return &ASR::down_cast<ASR::UnionInstanceMember_t>(e)->m_v;
     } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
         return &ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
     } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
         return &ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+    } else if (ASR::is_a<ASR::ComplexRe_t>(*e)) {
+        return &ASR::down_cast<ASR::ComplexRe_t>(e)->m_arg;
+    } else if (ASR::is_a<ASR::ComplexIm_t>(*e)) {
+        return &ASR::down_cast<ASR::ComplexIm_t>(e)->m_arg;
+    } else if (ASR::is_a<ASR::StringItem_t>(*e)) {
+        return &ASR::down_cast<ASR::StringItem_t>(e)->m_arg;
+    } else if (ASR::is_a<ASR::StringSection_t>(*e)) {
+        return &ASR::down_cast<ASR::StringSection_t>(e)->m_arg;
     }
     return nullptr;
 }
@@ -256,72 +266,7 @@ void GpuLiveoutWriteBack::define(const Location &loc,
     deferred.push_back({flag, put_back(loc, designator, copy)});
 }
 
-void GpuLiveoutWriteBack::visit_Assignment(const ASR::Assignment_t &x) {
-    if (entries.count(const_cast<ASR::stmt_t*>(&x.base))) {
-        if (ASR::is_a<ASR::Var_t>(*x.m_target)) {
-            shared[ASR::down_cast<ASR::Var_t>(x.m_target)->m_v] =
-                x.m_value;
-        }
-        return;
-    }
-    ASR::symbol_t *copy = copy_of(x.m_target);
-    if (copy == nullptr) return;
-    std::vector<ASR::stmt_t*> after;
-    define(x.base.base.loc, x.m_target, copy, after);
-    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
-    for (ASR::stmt_t *s : after) pass_result.push_back(al, s);
-}
-
 namespace {
-
-// Whether a call changed the scalar `a`, which was `b` before it: `a /= b`,
-// except that a NaN that stays a NaN is not a change, which every thread
-// would otherwise put back over the value the defining iteration gave.
-// A zero that changes sign compares equal and is not put back; the GPU
-// code has no way of comparing the bits of a real yet. Device code compiled
-// with fast math, as Metal compiles it by default, assumes there is no NaN,
-// and may then take a NaN left as it was for a change.
-ASR::expr_t *gpu_differs(Allocator &al, const Location &loc, ASR::expr_t *a,
-        ASR::expr_t *b) {
-    ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
-        ASRUtils::expr_type(a));
-    ASR::ttype_t *logical_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc,
-        4));
-    ASRUtils::ExprStmtDuplicator dup(al);
-    auto compare = [&](ASR::expr_t *x, ASR::cmpopType op, ASR::expr_t *y) {
-        x = dup.duplicate_expr(x);
-        y = dup.duplicate_expr(y);
-        if (ASR::is_a<ASR::Complex_t>(*t)) {
-            return ASRUtils::EXPR(ASR::make_ComplexCompare_t(al, loc, x, op,
-                y, logical_type, nullptr));
-        }
-        return ASRUtils::EXPR(ASR::make_RealCompare_t(al, loc, x, op, y,
-            logical_type, nullptr));
-    };
-    ASR::cmpopType ne = ASR::cmpopType::NotEq;
-    switch (t->type) {
-        case ASR::ttypeType::Integer:
-            return ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc, a, ne,
-                b, logical_type, nullptr));
-        case ASR::ttypeType::Logical:
-            return ASRUtils::EXPR(ASR::make_LogicalCompare_t(al, loc, a, ne,
-                b, logical_type, nullptr));
-        default: {
-            LCOMPILERS_ASSERT(ASR::is_a<ASR::Real_t>(*t)
-                || ASR::is_a<ASR::Complex_t>(*t));
-            // a /= b .and. (a == a .or. b == b)
-            ASR::expr_t *not_both_nan = ASRUtils::EXPR(
-                ASR::make_LogicalBinOp_t(al, loc,
-                    compare(a, ASR::cmpopType::Eq, a),
-                    ASR::logicalbinopType::Or,
-                    compare(b, ASR::cmpopType::Eq, b), logical_type,
-                    nullptr));
-            return ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, loc,
-                compare(a, ne, b), ASR::logicalbinopType::And, not_both_nan,
-                logical_type, nullptr));
-        }
-    }
-}
 
 // The scalar parts of `designator`: itself when it is a scalar of an
 // intrinsic type, else each scalar component, or component of one. A
@@ -355,18 +300,34 @@ void gpu_scalar_parts(Allocator &al, ASR::expr_t *designator,
 
 } // namespace
 
-// A procedure may leave an actual argument it may define as it was, and
-// another thread may define what it designates in the meantime, so each
-// scalar of it is put back only when the call changed it; only what an
-// `intent(out)` dummy argument is associated with is put back whole.
-void GpuLiveoutWriteBack::visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-    const Location &loc = x.base.base.loc;
+// A statement that may leave a designator it may define as it was (a
+// call, unless the dummy argument is `intent(out)`) leaves another thread
+// free to define what it designates in the meantime, so each scalar of it
+// is put back only when the statement changed it.
+void GpuLiveoutWriteBack::visit_stmt(const ASR::stmt_t &x) {
+    if (ASR::is_a<ASR::Assignment_t>(x)
+            && entries.count(const_cast<ASR::stmt_t*>(&x))) {
+        const ASR::Assignment_t &a = *ASR::down_cast<ASR::Assignment_t>(&x);
+        if (ASR::is_a<ASR::Var_t>(*a.m_target)) {
+            shared[ASR::down_cast<ASR::Var_t>(a.m_target)->m_v] = a.m_value;
+        }
+        return;
+    }
+    // The statements nested in `x` first, in their own statement lists.
+    PassUtils::PassVisitor<GpuLiveoutWriteBack>::visit_stmt(x);
+    const Location &loc = x.base.loc;
     std::vector<ASR::stmt_t*> before, after;
-    auto actual = [&](ASR::expr_t *a, bool defined) {
-        a = gpu_actual_designator(a);
+    parallel_stmt_definitions(x, [&](const ParallelDefinitionSite &d) {
+        // What a construct entity is given is not the variable's, and a
+        // copy is not defined in an untracked way (parallel_locality.cpp).
+        if (d.how == ParallelDefinition::Untracked
+                || d.index == ParallelIndex::Construct) {
+            return;
+        }
+        ASR::expr_t *a = gpu_actual_designator(d.designator);
         ASR::symbol_t *copy = copy_of(a);
         if (copy == nullptr) return;
-        if (defined) {
+        if (d.how != ParallelDefinition::MayDefine) {
             define(loc, a, copy, after);
             return;
         }
@@ -388,38 +349,24 @@ void GpuLiveoutWriteBack::visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
             then.reserve(al, changed.size());
             for (ASR::stmt_t *s : changed) then.push_back(al, s);
             after.push_back(ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
-                gpu_differs(al, loc, dup.duplicate_expr(part),
+                parallel_value_changed(al, loc, dup.duplicate_expr(part),
                     ASRUtils::EXPR(ASR::make_Var_t(al, loc, saved))),
                 then.p, then.n, nullptr, 0)));
         }
-    };
-    for (size_t i = 0; i < x.n_args; i++) {
-        if (x.m_args[i].m_value && parallel_call_may_define(x, i)) {
-            actual(x.m_args[i].m_value, parallel_call_defines(x, i));
-        }
-    }
-    if (x.m_dt != nullptr && !parallel_call_object_is_argument(x)
-            && parallel_call_may_define(x, x.n_args)) {
-        actual(x.m_dt, false);
-    }
+    });
     if (after.empty()) return;
+    pass_result.n = 0;
     for (ASR::stmt_t *s : before) pass_result.push_back(al, s);
-    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
+    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x));
     for (ASR::stmt_t *s : after) pass_result.push_back(al, s);
 }
 
+// The loop defines its index, and leaves it with the value it has when the
+// loop completes or is left, which visit_stmt puts back after it.
 void GpuLiveoutWriteBack::visit_DoLoop(const ASR::DoLoop_t &x) {
     loops++;
     PassUtils::PassVisitor<GpuLiveoutWriteBack>::visit_DoLoop(x);
     loops--;
-    // The loop defines its index, and leaves it with the value it has
-    // when the loop completes or is left.
-    ASR::symbol_t *copy = x.m_head.m_v ? copy_of(x.m_head.m_v) : nullptr;
-    if (copy == nullptr) return;
-    std::vector<ASR::stmt_t*> after;
-    define(x.base.base.loc, x.m_head.m_v, copy, after);
-    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
-    for (ASR::stmt_t *s : after) pass_result.push_back(al, s);
 }
 
 void GpuLiveoutWriteBack::visit_WhileLoop(const ASR::WhileLoop_t &x) {
