@@ -4,6 +4,7 @@
 #include <libasr/asr.h>
 #include <libasr/asr_utils.h>
 #include <libasr/utils.h>
+#include <libasr/pass/gpu_decline.h>
 
 #include <functional>
 #include <map>
@@ -29,8 +30,16 @@ enum GpuLoopTransform {
     GpuLoopJam = 8,
     GpuLoopSkew = 16,
 };
+// Only gpu_device_capabilities reads this, into the ParallelLoopTuning of
+// a device; a transformation reads the tuning of the region's target.
 bool gpu_loop_transform_enabled(const PassOptions &pass_options,
     GpuLoopTransform t);
+
+// Whether `on` holds for the loop tuning (parallel_loop_tuning) of some
+// execution target. Where it holds for none, a transformation has no region
+// to transform and returns before it looks at the program.
+bool parallel_loop_tuning_on_some_target(const PassOptions &pass_options,
+    const std::function<bool(const ParallelLoopTuning&)> &on);
 // Whether `value` is a valid value of `--gpu-loop-transforms`: `all`,
 // `none`, or a comma separated list of the names of the transformations.
 // Otherwise `message` says why not.
@@ -81,9 +90,12 @@ struct GpuLoopNest {
     int position(ASR::symbol_t *v) const;
 };
 
-// Whether `s` is such a nest; only the clauses OMPIndependent,
-// OMPCollapse, OMPPrivate and OMPOverwrite are accepted.
-bool gpu_loop_nest(ASR::stmt_t *s, GpuLoopNest &nest);
+// Whether `s` is such a nest, of an execution target with some loop
+// transformation on (parallel_loop_tuning); only the clauses
+// OMPIndependent, OMPCollapse, OMPPrivate and OMPOverwrite are accepted.
+// Which transformations apply is the tuning of `nest.region`'s target.
+bool gpu_loop_nest(ASR::stmt_t *s, GpuLoopNest &nest,
+    const PassOptions &pass_options);
 
 // A new nest with the loop heads and clauses of `nest` and `body` as its
 // innermost body, with `extra_privates` added to its private variables.
@@ -94,13 +106,14 @@ ASR::stmt_t *gpu_loop_nest_with_body(Allocator &al, const GpuLoopNest &nest,
     const std::vector<ASR::expr_t*> &ends, Vec<ASR::stmt_t*> &body,
     const std::vector<ASR::symbol_t*> &extra_privates = {});
 
-// A parallel loop nest assigned to the device that copies every element of
-// the array `src` into the array `dest` of the same bounds, with index
-// variables of its own in `scope`, of integer kind `index_kind` (the kind
-// the device computes element offsets in, so that any bound fits).
+// A parallel loop nest of execution target `exec_target` (that of the
+// nests it serves) that copies every element of the array `src` into the
+// array `dest` of the same bounds, with index variables of its own in
+// `scope`, of integer kind `index_kind` (the kind the target computes
+// element offsets in, so that any bound fits).
 ASR::stmt_t *gpu_device_copy_nest(Allocator &al, const Location &loc,
     SymbolTable *scope, ASR::expr_t *dest, ASR::expr_t *src,
-    int index_kind);
+    int index_kind, ASR::exec_targetType exec_target);
 
 // The designator an array is named by (a variable or a chain of
 // non-pointer components of one), as a key, or "".

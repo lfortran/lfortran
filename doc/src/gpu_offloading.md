@@ -68,7 +68,8 @@ loop compile.
 
 Valid Fortran names such as `half`, `kernel`, `int` and `device` need not be
 valid Metal identifiers. The `unique_symbols` pass gives Metal device data
-and derived types collision-free names in their defining scopes, updating
+and derived types collision-free names in their defining scopes
+(`GpuDeviceCapabilities::renames_all_device_data`), updating
 component references and binding scalar record component arguments by symbol.
 It preserves types, layout, host ABI and kernel registration names, without
 enabling otherwise ineligible global mangling. Device helper declarations
@@ -193,7 +194,7 @@ runs only with a GPU backend and `--fast`), and `gpu_device_capabilities`
 |---|---|
 | `dead_array_store` | removes a whole-array assignment assigned again before it is read (also on the host) |
 | `gpu_call_guards` | tests the early return of a subroutine before its call |
-| `gpu_loop_transforms` | fuses, skews and splits device loops ([GPU loop optimization passes](gpu_optimization_passes.md)) |
+| `gpu_loop_transforms` | fuses, skews and splits device loops ([GPU loop optimization passes](gpu_optimization_passes.md)); marked `RunFast` alone, as its thresholds are per execution target and every target but the device has them off |
 | `gpu_array_statements` | runs whole-array assignments between launches on the device |
 | `gpu_residue_unroll` | unrolls a loop over packed data by its divisor |
 | `gpu_inline_loop_calls` | inlines the calls of small functions that run a loop |

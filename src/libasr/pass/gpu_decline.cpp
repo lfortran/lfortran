@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <cctype>
 #include <limits>
 
 #include <libasr/asr_utils.h>
 #include <libasr/codegen/gpu_utils.h>
 #include <libasr/pass/gpu_decline.h>
+#include <libasr/pass/gpu_loop_utils.h>
 
 namespace LCompilers {
 
@@ -64,6 +66,7 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
             // integer(4) loops can have, runs in chunks the kernel numbers
             // in 32 bits.
             caps.chunked_launches = true;
+            caps.renames_all_device_data = true;
             break;
         case GpuDevice::Cuda:
             caps.name = "CUDA";
@@ -86,6 +89,26 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
             break;
     }
     return caps;
+}
+
+// The thresholds of the loop transformations on a device where they were
+// measured, less those --gpu-loop-transforms leaves out.
+static ParallelLoopTuning gpu_loop_tuning(const PassOptions &pass_options) {
+    ParallelLoopTuning t;
+    if (gpu_loop_transform_enabled(pass_options, GpuLoopFuse)) {
+        // The order of a GPU's ratio of arithmetic to memory throughput.
+        t.fuse_ops_per_byte = 64;
+        t.fuse_swap = gpu_loop_transform_enabled(pass_options, GpuLoopSwap);
+    }
+    if (gpu_loop_transform_enabled(pass_options, GpuLoopSplit)) {
+        // --gpu-split-min-iterations=0 asks for no minimum, which is one
+        // iteration here: zero would turn the split off.
+        t.split_min_iterations = std::max<int64_t>(
+            pass_options.gpu_split_min_iterations, 1);
+        t.split_jam = gpu_loop_transform_enabled(pass_options, GpuLoopJam);
+    }
+    t.skew = gpu_loop_transform_enabled(pass_options, GpuLoopSkew);
+    return t;
 }
 
 // How to make the kernels of a device fast: the tuning fields, which
@@ -116,7 +139,7 @@ static void gpu_device_tuning(GpuDeviceCapabilities &caps,
             caps.tile_width = 32;
             // The loop transformations were measured with CUDA; its CPU
             // emulation and HIP compile the same device code.
-            caps.loop_transforms = true;
+            caps.parallel_loops = gpu_loop_tuning(pass_options);
             if (pass_options.gpu_cuda_warps) {
                 // `__dp4a` and `__byte_perm` are instructions of an NVIDIA
                 // GPU. The CPU emulation and HIP keep the integer
@@ -209,6 +232,20 @@ GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options) {
         caps.array_reductions = true;
     }
     return caps;
+}
+
+ParallelLoopTuning parallel_loop_tuning(const PassOptions &pass_options,
+        ASR::exec_targetType exec_target) {
+    if (exec_target == ASR::exec_targetType::ExecDevice) {
+        return gpu_device_capabilities(pass_options).parallel_loops;
+    }
+    // Host threads, like every other target, start with every
+    // transformation off. Each region there is a fork-join, so a
+    // transformation that adds regions can lose what it gains: time
+    // skewing multiplies the regions by the number of bands, and a fusion
+    // without the swap adds a region that copies back per time step. One is
+    // turned on for them only with a measurement that shows it wins.
+    return ParallelLoopTuning();
 }
 
 bool GpuDeviceCapabilities::has_scalar_type(ASR::ttype_t *t) const {

@@ -42,6 +42,42 @@ enum class GpuByteDotProduct {
     VectorArithmetic,
 };
 
+// The thresholds of the transformations of the parallel loops of a program
+// (gpu_loop_fusion.cpp, gpu_time_skew.cpp, gpu_index_set_split.cpp) for one
+// execution target, as parallel_loop_tuning() gives them for the target of a
+// region. Zero or false is off, the default of every field, so a target whose
+// fields are all off keeps its loops as written. The selection the user makes
+// with --gpu-loop-transforms is already applied: a transformation it leaves
+// out is off here, and nothing else reads that option.
+struct ParallelLoopTuning {
+    // A producer nest is fused into its consumer when the arithmetic the
+    // fusion adds (every iteration that reads an element computes it) is at
+    // most this many operations per byte of memory traffic it removes (a
+    // store and a load per element): the order of the ratio of arithmetic
+    // to memory throughput of the target. Zero: no fusion.
+    int64_t fuse_ops_per_byte = 0;
+    // Whether a fused array takes turns with its copy (`swap`) instead of
+    // being copied back each time. Only fusion makes such copies.
+    bool fuse_swap = false;
+    // A nest is split into its interior and a frame only when, at run time,
+    // it has at least this many iterations: on a small one the split nest
+    // only takes longer. One is every nest, and needs no run-time test, as
+    // a nest of no iterations does nothing either way. Zero: no split.
+    int64_t split_min_iterations = 0;
+    // Whether the interior of a split nest runs several iterations per
+    // thread (`jam`) when its data fits the cache. Only a split nest is
+    // jammed.
+    bool split_jam = false;
+    // Whether the parallel loops of a DO loop over time steps run in bands
+    // of time steps that each stay in the cache.
+    bool skew = false;
+
+    // Whether any of the three transformations is on.
+    bool any() const {
+        return fuse_ops_per_byte > 0 || split_min_iterations > 0 || skew;
+    }
+};
+
 // What the selected device can do, in the terms the offload passes need to
 // reason in. Those passes ask what the device is capable of and never which
 // device it is, so that everything a dialect can and cannot do is written
@@ -106,6 +142,14 @@ struct GpuDeviceCapabilities {
     bool reduction_slots_in_host_memory = false;
 
     int threads_per_block = 256;
+
+    // Whether every variable and derived type that device code names gets a
+    // name of its own (`<name>_gpu`, unique_symbols.cpp), rather than only
+    // those named like a C++ keyword. The device language reserves names
+    // beyond its keywords, which no list here keeps up with: the Metal
+    // Shading Language has types such as `half` and attributes such as
+    // `kernel` and `device`, all valid Fortran names.
+    bool renames_all_device_data = false;
 
     // The most threads a launch with a reduction runs (gpu_offload.cpp):
     // each runs every reduction_threads-th iteration in a grid-stride loop
@@ -230,11 +274,11 @@ struct GpuDeviceCapabilities {
     // gpu_sequential_unroll makes. One leaves the loops as they are.
     int sequential_loop_unroll_factor = 1;
 
-    // Whether the transformations of the parallel loops of a program
-    // (gpu_loop_fusion, gpu_time_skew, gpu_index_set_split) run, which
-    // --gpu-loop-transforms then selects among: only on a device where they
-    // have been measured. Elsewhere the loops are kept as written.
-    bool loop_transforms = false;
+    // The thresholds of the transformations of the parallel loops of a
+    // program for a region of this device (parallel_loop_tuning): set only
+    // on a device where they have been measured. Elsewhere the loops are
+    // kept as written.
+    ParallelLoopTuning parallel_loops;
 
     // The device code a sum of the products of the four signed bytes of two
     // integer(4) values is turned into (gpu_dp4a.cpp), as `__dp4a(a, b, c)`.
@@ -531,6 +575,12 @@ GpuDevice gpu_device_selected(const PassOptions &pass_options);
 // PassManager::pipeline_pass_runs).
 GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device);
 GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options);
+
+// The thresholds of the loop transformations for a parallel region whose
+// execution target is `exec_target`: those of the selected device for
+// ExecDevice, all off for every other target.
+ParallelLoopTuning parallel_loop_tuning(const PassOptions &pass_options,
+    ASR::exec_targetType exec_target);
 
 // Whether `name` is one the program can have written, which a diagnostic
 // may show. A Fortran name begins with a letter (F2018 6.2.2), and every

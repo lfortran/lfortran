@@ -417,11 +417,14 @@ namespace LCompilers {
                 // need not wait for the device before evaluating its
                 // arguments.
                 {"gpu_call_guards", RunGpu | RunFast},
-                // With --fast, parallel loops assigned to the device are
-                // fused, skewed and split while they are still loops of the
-                // source (gpu_loop_fusion.cpp, gpu_time_skew.cpp,
-                // gpu_index_set_split.cpp).
-                {"gpu_loop_transforms", RunGpu | RunFast},
+                // With --fast, parallel loops are fused, skewed and split
+                // while they are still loops of the source
+                // (gpu_loop_fusion.cpp, gpu_time_skew.cpp,
+                // gpu_index_set_split.cpp), as the tuning of the execution
+                // target of each (parallel_loop_tuning) allows: only the
+                // device has any on, so without --gpu the pass returns at
+                // once.
+                {"gpu_loop_transforms", RunFast},
                 // With --fast, a whole-array assignment in a host loop that
                 // launches kernels, on the data they use, runs on the device
                 // too.
