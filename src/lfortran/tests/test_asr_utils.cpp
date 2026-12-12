@@ -117,3 +117,43 @@ end program
     CHECK(found_call);
 }
 
+TEST_CASE("make_StructType_t_util preserves is_cstruct for self-referential class component") {
+    Allocator al(4 * 1024);
+    Location loc;
+    SymbolTable *global_scope = al.make_new<SymbolTable>(nullptr);
+    SymbolTable *struct_scope = al.make_new<SymbolTable>(global_scope);
+
+    Vec<char*> members;
+    members.reserve(al, 1);
+    members.push_back(al, LCompilers::s2c(al, "next"));
+
+    ASR::symbol_t *struct_sym = ASR::down_cast<ASR::symbol_t>(
+        ASR::make_Struct_t(al, loc, struct_scope,
+            LCompilers::s2c(al, "node_t"), nullptr, nullptr, 0,
+            members.p, members.size(), nullptr, 0,
+            ASR::abiType::Source, ASR::accessType::Public,
+            false, false, false, nullptr, 0, nullptr, nullptr,
+            nullptr, 0, nullptr));
+
+    ASR::ttype_t *class_node = ASRUtils::TYPE(
+        ASR::make_StructType_t(al, loc, nullptr, 0, nullptr, 0, false, false));
+    ASR::ttype_t *ptr_class_node = ASRUtils::TYPE(
+        ASR::make_Pointer_t(al, loc, class_node));
+    ASR::symbol_t *next_var = ASR::down_cast<ASR::symbol_t>(
+        ASRUtils::make_Variable_t_util(al, loc, struct_scope,
+            LCompilers::s2c(al, "next"), nullptr, 0, ASR::intentType::Local,
+            nullptr, nullptr, ASR::storage_typeType::Default, ptr_class_node,
+            struct_sym, ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false));
+    struct_scope->add_symbol("next", next_var);
+
+    ASR::ttype_t *concrete = ASRUtils::make_StructType_t_util(
+        al, loc, struct_sym, /*is_cstruct=*/true);
+    ASR::ttype_t *polymorphic = ASRUtils::make_StructType_t_util(
+        al, loc, struct_sym, /*is_cstruct=*/false);
+
+    REQUIRE(ASR::is_a<ASR::StructType_t>(*concrete));
+    REQUIRE(ASR::is_a<ASR::StructType_t>(*polymorphic));
+    CHECK(ASR::down_cast<ASR::StructType_t>(concrete)->m_is_cstruct == true);
+    CHECK(ASR::down_cast<ASR::StructType_t>(polymorphic)->m_is_cstruct == false);
+}
