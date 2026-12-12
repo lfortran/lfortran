@@ -9896,6 +9896,7 @@ RUN(NAME gpu_unsupported_07 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu
 RUN(NAME gpu_unsupported_08 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_unsupported_09 LABELS gfortran llvm cuda)
 RUN(NAME gpu_unsupported_10 LABELS gfortran llvm cuda)
+RUN(NAME gpu_broadcast_self_01 LABELS gfortran llvm cuda)
 
 RUN(NAME gpu_kernel_source_01 LABELS gfortran llvm)
 RUN(NAME gpu_kernel_source_02 LABELS gfortran llvm)
