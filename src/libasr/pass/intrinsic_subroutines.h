@@ -2104,20 +2104,21 @@ namespace Abort {
 namespace System {
 
     static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x, diag::Diagnostics& diagnostics) {
-        ASRUtils::require_impl(x.n_args == 1, "Unexpected number of args, system takes 1 argument, found ", x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(x.n_args == 1 || x.n_args == 2, "Unexpected number of args, system takes 1 or 2 arguments, found " + std::to_string(x.n_args), x.base.base.loc, diagnostics);
         ASRUtils::require_impl(ASRUtils::is_character(*ASRUtils::expr_type(x.m_args[0])), "First argument must be of character type", x.base.base.loc, diagnostics);
     }
 
     static inline ASR::asr_t* create_System(Allocator& al, const Location& loc, Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
         diag.semantic_warning_label(
                 "`system` is a non-standard extension for legacy codes", { loc }, "Use `execute_command_line` instead");
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 2);
         m_args.push_back(al, args[0]);
+        if (args.size() > 1 && args[1]) m_args.push_back(al, args[1]); // STATUS
         return ASR::make_IntrinsicImpureSubroutine_t(al, loc, static_cast<int64_t>(IntrinsicImpureSubroutines::System), m_args.p, m_args.n, 0);
     }
 
     static inline ASR::stmt_t* instantiate_System(Allocator &al, const Location &loc,
-            SymbolTable *scope, Vec<ASR::ttype_t*>& /*arg_types*/,
+            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
 
         std::string c_func_name = "_lfortran_exec_command";
@@ -2126,6 +2127,10 @@ namespace System {
         ASR::ttype_t* str_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString));
         declare_basic_variables(new_name);
         fill_func_arg_sub("command", str_type, In);
+        bool has_status = arg_types.n == 2;
+        if (has_status) {
+            fill_func_arg_sub("status", arg_types[1], Out);
+        }
 
         SymbolTable *fn_symtab_1 = al.make_new<SymbolTable>(fn_symtab);
         Vec<ASR::expr_t*> args_1; args_1.reserve(al, 2);
@@ -2158,7 +2163,13 @@ namespace System {
             call_args.push_back(al, b.StringLen(args[0]));
         }
 
-        body.push_back(al, b.Assignment(declare("_lcompilers_exit_status", ret_type, Local), b.Call(s, call_args, ret_type)));
+        ASR::expr_t* exit_status = declare("_lcompilers_exit_status", ret_type, Local);
+        body.push_back(al, b.Assignment(exit_status, b.Call(s, call_args, ret_type)));
+        if (has_status) {
+            // The raw wait status is stored, as gfortran does.
+            ASR::expr_t* status = CastingUtil::perform_casting(exit_status, arg_types[1], al, loc);
+            body.push_back(al, b.Assignment(args[1], status));
+        }
 
         ASR::symbol_t *new_symbol = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
