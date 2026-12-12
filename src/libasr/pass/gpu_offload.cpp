@@ -3253,7 +3253,7 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             starts.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(al,
                 loc, gpu_reduction_slot(al, loc, param, slot_index,
                     r.scalar_type),
-                gpu_reduction_identity(al, loc, r.op, r.scalar_type),
+                parallel_reduction_identity(al, loc, r.op, r.scalar_type),
                 nullptr, false, false, false, false)));
         }
         if (owns_slot != nullptr && starts.n > 0) {
@@ -3286,12 +3286,12 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         if (!local_accumulators[ri]) continue;
         auto &r = pending_reductions[ri];
         assign(local_accumulators[ri],
-            gpu_reduction_identity(al, loc, r.op, r.scalar_type));
+            parallel_reduction_identity(al, loc, r.op, r.scalar_type));
     }
     for (size_t ri = 0; ri < pending_array_reductions.size(); ri++) {
         auto &r = pending_array_reductions[ri];
         for (ASR::expr_t *acc : array_accumulators[ri].accumulators) {
-            assign(acc, gpu_reduction_identity(al, loc, r.op,
+            assign(acc, parallel_reduction_identity(al, loc, r.op,
                 r.element_type));
         }
     }
@@ -3795,13 +3795,13 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
                             ASRUtils::duplicate_type(al, r.scalar_type),
                             nullptr)),
                         nullptr, false, false, false, false)));
-                combines.push_back(al, gpu_reduction_combine(al, loc, r.op,
+                combines.push_back(al, parallel_reduction_combine(al, loc, r.op,
                     slot, acc, r.scalar_type));
             } else if (owns_slot != nullptr) {
-                combines.push_back(al, gpu_reduction_combine(al, loc, r.op,
+                combines.push_back(al, parallel_reduction_combine(al, loc, r.op,
                     slot, acc, r.scalar_type));
             } else {
-                kernel_body.push_back(al, gpu_reduction_combine(al, loc,
+                kernel_body.push_back(al, parallel_reduction_combine(al, loc,
                     r.op, slot, acc, r.scalar_type));
             }
         }
