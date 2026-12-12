@@ -109,14 +109,14 @@ interface
 end interface
 
 type(__module_prif_prif_team_type) function lcompilers_prif_get_team()
-    call __module_prif_prif_get_team(lcompilers_prif_get_team)
+    call __module_prif_prif_get_team(team=lcompilers_prif_get_team)
 end function lcompilers_prif_get_team
 
 function lcompilers_prif_this_image_coarray_corank1_k4(coarray_handle) result(result)
     type(prif_coarray_handle), intent(in) :: coarray_handle
     integer(8), dimension(int(1, kind=8):(int(1, kind=8))+(int(1, kind=8))-1) :: cosubscripts
     integer(4), dimension(1), value :: result
-    call __module_prif_prif_this_image_with_coarray(coarray_handle, cosubscripts)
+    call __module_prif_prif_this_image_with_coarray(coarray_handle, cosubscripts=cosubscripts)
     result = int(cosubscripts, kind=4)
 end function lcompilers_prif_this_image_coarray_corank1_k4
 
@@ -124,7 +124,7 @@ function lcompilers_prif_this_image_coarray_corank2_k4(coarray_handle) result(re
     type(prif_coarray_handle), intent(in) :: coarray_handle
     integer(8), dimension(int(1, kind=8):(int(1, kind=8))+(int(2, kind=8))-1) :: cosubscripts
     integer(4), dimension(2), value :: result
-    call __module_prif_prif_this_image_with_coarray(coarray_handle, cosubscripts)
+    call __module_prif_prif_this_image_with_coarray(coarray_handle, cosubscripts=cosubscripts)
     result = int(cosubscripts, kind=4)
 end function lcompilers_prif_this_image_coarray_corank2_k4
 
@@ -150,7 +150,7 @@ integer(4) function lcompilers_prif_this_image_with_dim_k4(coarray_ptr, dim_val)
     type(prif_coarray_handle), intent(in) :: coarray_ptr
     integer(4), intent(in), value :: dim_val
     integer(8) :: sub_res
-    call __module_prif_prif_this_image_with_dim(coarray_ptr, dim_val, sub_res)
+    call __module_prif_prif_this_image_with_dim(coarray_ptr, dim_val, cosubscript=sub_res)
     lcompilers_prif_this_image_with_dim_k4 = int(sub_res, kind=4)
 end function lcompilers_prif_this_image_with_dim_k4
 
