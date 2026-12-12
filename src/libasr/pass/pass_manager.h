@@ -65,6 +65,7 @@
 #include <libasr/pass/replace_openmp.h>
 #include <libasr/pass/parallel_canonicalize.h>
 #include <libasr/pass/parallel_dispatch.h>
+#include <libasr/pass/parallel_locality.h>
 #include <libasr/pass/replace_gpu_offload.h>
 #include <libasr/pass/device_partition.h>
 #include <libasr/pass/device_launch_expand.h>
@@ -177,6 +178,7 @@ namespace LCompilers {
             {"openmp", &pass_replace_openmp},
             {"parallel_canonicalize", &pass_parallel_canonicalize},
             {"parallel_dispatch", &pass_parallel_dispatch},
+            {"parallel_locality", &pass_parallel_locality},
             {"dead_array_store", &pass_dead_array_store},
             {"gpu_array_statements", &pass_gpu_array_statements},
             {"gpu_call_guards", &pass_gpu_call_guards},
@@ -420,6 +422,11 @@ namespace LCompilers {
                 // the passes below split it into several statements.
                 {"function_result_scope"},
                 {"implied_do_loops"},
+                // Where each variable of a parallel loop lives is decided
+                // once, for every consumer of the loop, and written into
+                // the region. Nothing between this and the consumers
+                // creates a region or a variable of one.
+                {"parallel_locality"},
                 // Every loop the dispatch assigned to the device becomes a
                 // kernel and its launch. Nothing is kept to run it on the
                 // host instead: a loop this cannot lower is an error.

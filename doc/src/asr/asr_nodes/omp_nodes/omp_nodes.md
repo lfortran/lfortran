@@ -24,6 +24,7 @@ OMPFirstPrivate
 OMPIf
 OMPIndependent
 OMPLastPrivate
+OMPLiveOut
 OMPMap
 OMPNowait
 OMPNumTeams

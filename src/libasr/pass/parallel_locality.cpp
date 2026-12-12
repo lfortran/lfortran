@@ -1,0 +1,1778 @@
+#include <algorithm>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <libasr/asr.h>
+#include <libasr/asr_builder.h>
+#include <libasr/asr_pass_walk_visitor.h>
+#include <libasr/asr_utils.h>
+#include <libasr/containers.h>
+#include <libasr/pass/access_paths.h>
+#include <libasr/pass/parallel_canonicalize.h>
+#include <libasr/pass/parallel_locality.h>
+#include <libasr/pass/pass_utils.h>
+#include <libasr/pass/replace_openmp.h>
+#include <libasr/pass/symbol_expr_substitution.h>
+
+namespace LCompilers {
+
+// --- what a statement defines ------------------------------------------
+
+namespace {
+
+// parallel_call_dummy for a call to `name` with `n_args` actual arguments and
+// the object `dt` of a type-bound call.
+ASR::Variable_t *parallel_call_dummy_of(ASR::symbol_t *name, size_t n_args,
+        ASR::expr_t *dt, size_t i, bool *not_passed) {
+    if (not_passed != nullptr) *not_passed = false;
+    ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(name);
+    // A type-bound call passes its object as the dummy argument the
+    // binding names, the first one unless PASS names another.
+    bool passes = false, nopass = false;
+    const char *self_name = nullptr;
+    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*callee)) {
+        ASR::StructMethodDeclaration_t *m =
+            ASR::down_cast<ASR::StructMethodDeclaration_t>(callee);
+        passes = dt != nullptr && !m->m_is_nopass;
+        nopass = m->m_is_nopass;
+        self_name = m->m_self_argument;
+        callee = ASRUtils::symbol_get_past_external(m->m_proc);
+    }
+    if (callee == nullptr || !ASR::is_a<ASR::Function_t>(*callee)) {
+        return nullptr;
+    }
+    ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(callee);
+    size_t self = 0;
+    if (passes && self_name != nullptr) {
+        for (size_t j = 0; j < f->n_args; j++) {
+            if (ASR::is_a<ASR::Var_t>(*f->m_args[j]) && std::string(
+                    ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(
+                        f->m_args[j])->m_v)) == self_name) {
+                self = j;
+            }
+        }
+    }
+    size_t k;
+    if (i == n_args) {
+        if (!passes) {
+            // The object of a NOPASS binding is not an argument.
+            if (not_passed != nullptr && nopass && dt != nullptr) {
+                *not_passed = true;
+            }
+            return nullptr;
+        }
+        k = self;
+    } else if (n_args == f->n_args) {
+        // The actual arguments include the passed object.
+        k = i;
+    } else if (passes && n_args + 1 == f->n_args) {
+        k = i < self ? i : i + 1;
+    } else {
+        return nullptr;
+    }
+    if (k >= f->n_args || !ASR::is_a<ASR::Var_t>(*f->m_args[k])) {
+        return nullptr;
+    }
+    ASR::symbol_t *dummy = ASRUtils::symbol_get_past_external(
+        ASR::down_cast<ASR::Var_t>(f->m_args[k])->m_v);
+    return ASR::is_a<ASR::Variable_t>(*dummy)
+        ? ASR::down_cast<ASR::Variable_t>(dummy) : nullptr;
+}
+
+} // namespace
+
+ASR::Variable_t *parallel_call_dummy(const ASR::SubroutineCall_t &x, size_t i,
+        bool *not_passed) {
+    return parallel_call_dummy_of(x.m_name, x.n_args, x.m_dt, i, not_passed);
+}
+
+ASR::Variable_t *parallel_call_dummy(const ASR::FunctionCall_t &x, size_t i,
+        bool *not_passed) {
+    return parallel_call_dummy_of(x.m_name, x.n_args, x.m_dt, i, not_passed);
+}
+
+bool parallel_call_object_is_argument(const ASR::SubroutineCall_t &x) {
+    if (x.m_dt == nullptr) return false;
+    ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(x.m_name);
+    if (!ASR::is_a<ASR::StructMethodDeclaration_t>(*callee)) return false;
+    ASR::StructMethodDeclaration_t *m =
+        ASR::down_cast<ASR::StructMethodDeclaration_t>(callee);
+    ASR::symbol_t *proc = ASRUtils::symbol_get_past_external(m->m_proc);
+    return !m->m_is_nopass && proc != nullptr
+        && ASR::is_a<ASR::Function_t>(*proc)
+        && ASR::down_cast<ASR::Function_t>(proc)->n_args == x.n_args;
+}
+
+bool parallel_call_may_define(const ASR::SubroutineCall_t &x, size_t i) {
+    bool not_passed;
+    ASR::Variable_t *v = parallel_call_dummy(x, i, &not_passed);
+    if (not_passed) return false;
+    if (v == nullptr) return true;
+    return v->m_intent != ASR::intentType::In && !v->m_value_attr;
+}
+
+bool parallel_call_defines(const ASR::SubroutineCall_t &x, size_t i) {
+    ASR::Variable_t *v = parallel_call_dummy(x, i);
+    return v != nullptr && v->m_intent == ASR::intentType::Out;
+}
+
+ASR::symbol_t *parallel_defined_variable(ASR::expr_t *e) {
+    while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
+        e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+    }
+    // An allocatable or pointer array component handed over whole: what
+    // is defined is its elements.
+    if (!ASR::is_a<ASR::Var_t>(*e) && ASRUtils::is_array(
+            ASRUtils::expr_type(e)) && ASRUtils::is_allocatable_or_pointer(
+                ASRUtils::expr_type(e))) {
+        return nullptr;
+    }
+    while (true) {
+        ASR::expr_t *base = nullptr;
+        if (ASR::is_a<ASR::Var_t>(*e)) {
+            if (ASRUtils::is_array(ASRUtils::expr_type(e))) return nullptr;
+            return ASR::down_cast<ASR::Var_t>(e)->m_v;
+        } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+            base = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+        } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+            base = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+        } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
+            base = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+        } else {
+            return nullptr;
+        }
+        // A part of what an allocatable or a pointer designates is not
+        // stored in the variable.
+        if (!ASR::is_a<ASR::Var_t>(*base) &&
+                ASRUtils::is_allocatable_or_pointer(
+                    ASRUtils::expr_type(base))) {
+            return nullptr;
+        }
+        if (ASR::is_a<ASR::Var_t>(*base) && ASRUtils::is_array(
+                ASRUtils::expr_type(base))) {
+            return nullptr;
+        }
+        e = base;
+    }
+}
+
+// --- what may be read once the loop has run ------------------------------
+
+namespace {
+
+// The procedure or main program whose body holds the statements of
+// `scope`, past the BLOCK and ASSOCIATE constructs around them.
+ASR::symbol_t *parallel_procedure_of(SymbolTable *scope) {
+    for (; scope && scope->asr_owner; scope = scope->parent) {
+        if (scope->asr_owner->type != ASR::asrType::symbol) return nullptr;
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+            scope->asr_owner);
+        if (ASR::is_a<ASR::Program_t>(*owner)
+                || ASR::is_a<ASR::Function_t>(*owner)) {
+            return owner;
+        }
+        if (!ASR::is_a<ASR::Block_t>(*owner)
+                && !ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
+            return nullptr;
+        }
+    }
+    return nullptr;
+}
+
+class ParallelLoopFinder : public ASRUtils::BlockBodyWalkVisitor<ParallelLoopFinder> {
+public:
+    const ASR::OMPRegion_t *loop;
+    bool found = false;
+    ParallelLoopFinder(const ASR::OMPRegion_t *loop_) : loop(loop_) {}
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        if (&x == loop) {
+            found = true;
+            return;
+        }
+        ASR::BaseWalkVisitor<ParallelLoopFinder>::visit_OMPRegion(x);
+    }
+};
+
+// Adds to `names` what may be referenced once `loop` has run, when one of
+// `stmts` holds it, and says whether one does.
+bool parallel_collect_after_loop(ASR::stmt_t **stmts, size_t n,
+        const ASR::OMPRegion_t &loop, std::set<std::string> &names) {
+    for (size_t i = 0; i < n; i++) {
+        ParallelLoopFinder finder(&loop);
+        finder.visit_stmt(*stmts[i]);
+        if (!finder.found) continue;
+        ASR::stmt_t *s = stmts[i];
+        if (s != &loop.base) {
+            // Only the branch of an IF or the body of a BLOCK or ASSOCIATE
+            // holding the loop is followed into; any other construct, a
+            // loop around it in particular, can run its statements again
+            // after the loop, so all of them count.
+            bool inner = false;
+            if (ASR::is_a<ASR::If_t>(*s)) {
+                ASR::If_t *x = ASR::down_cast<ASR::If_t>(s);
+                inner = parallel_collect_after_loop(x->m_body, x->n_body, loop,
+                        names)
+                    || parallel_collect_after_loop(x->m_orelse, x->n_orelse,
+                        loop, names);
+            } else if (ASR::is_a<ASR::BlockCall_t>(*s)) {
+                ASR::symbol_t *m = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::BlockCall_t>(s)->m_m);
+                if (ASR::is_a<ASR::Block_t>(*m)) {
+                    ASR::Block_t *b = ASR::down_cast<ASR::Block_t>(m);
+                    inner = parallel_collect_after_loop(b->m_body, b->n_body,
+                        loop, names);
+                }
+            } else if (ASR::is_a<ASR::AssociateBlockCall_t>(*s)) {
+                ASR::symbol_t *m = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::AssociateBlockCall_t>(s)->m_m);
+                if (ASR::is_a<ASR::AssociateBlock_t>(*m)) {
+                    ASR::AssociateBlock_t *b =
+                        ASR::down_cast<ASR::AssociateBlock_t>(m);
+                    inner = parallel_collect_after_loop(b->m_body, b->n_body,
+                        loop, names);
+                }
+            }
+            if (!inner) {
+                PostLoopVarCollector c(names, &loop);
+                c.visit_stmt(*s);
+            }
+        }
+        PostLoopVarCollector c(names, &loop);
+        for (size_t j = i + 1; j < n; j++) {
+            c.visit_stmt(*stmts[j]);
+        }
+        return true;
+    }
+    return false;
+}
+
+class ParallelGoToFinder : public ASRUtils::BlockBodyWalkVisitor<ParallelGoToFinder> {
+public:
+    bool found = false;
+    void visit_GoTo(const ASR::GoTo_t &) { found = true; }
+};
+
+// Adds to `names` what the procedures contained in `scope` reference,
+// any of which a statement after a loop may call.
+void parallel_collect_contained(SymbolTable *scope, std::set<std::string> &names) {
+    for (auto &item : scope->get_scope()) {
+        if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
+        ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(item.second);
+        PostLoopVarCollector c(names);
+        for (size_t i = 0; i < f->n_body; i++) c.visit_stmt(*f->m_body[i]);
+        parallel_collect_contained(f->m_symtab, names);
+    }
+}
+
+} // namespace
+
+std::set<std::string> parallel_names_referenced_after_loop(
+        const ASR::OMPRegion_t &loop, SymbolTable *scope, bool &everything) {
+    std::set<std::string> names;
+    everything = false;
+    ASR::symbol_t *proc = parallel_procedure_of(scope);
+    if (proc == nullptr) return names;
+    ASR::stmt_t **body;
+    size_t n_body;
+    if (ASR::is_a<ASR::Program_t>(*proc)) {
+        ASR::Program_t *p = ASR::down_cast<ASR::Program_t>(proc);
+        body = p->m_body;
+        n_body = p->n_body;
+    } else {
+        ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(proc);
+        body = f->m_body;
+        n_body = f->n_body;
+    }
+    ParallelGoToFinder jumps;
+    for (size_t i = 0; i < n_body && !jumps.found; i++) {
+        jumps.visit_stmt(*body[i]);
+    }
+    if (jumps.found) {
+        everything = true;
+        return names;
+    }
+    parallel_collect_after_loop(body, n_body, loop, names);
+    parallel_collect_contained(ASRUtils::symbol_symtab(proc), names);
+    return names;
+}
+
+bool parallel_visible_outside_procedure(ASR::symbol_t *sym, SymbolTable *scope) {
+    if (sym == nullptr) return false;
+    if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) return true;
+    if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
+    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+    if (v->m_intent != ASR::intentType::Local) return true;
+    ASR::symbol_t *proc = parallel_procedure_of(scope);
+    if (proc == nullptr) return true;
+    if (v->m_storage == ASR::storage_typeType::Save
+            && ASR::is_a<ASR::Function_t>(*proc)) {
+        return true;
+    }
+    SymbolTable *proc_scope = ASRUtils::symbol_symtab(proc);
+    for (SymbolTable *t = v->m_parent_symtab; t != proc_scope;
+            t = t->parent) {
+        if (t == nullptr || t->asr_owner == nullptr
+                || t->asr_owner->type != ASR::asrType::symbol) {
+            return true;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(t->asr_owner);
+        if (!ASR::is_a<ASR::Block_t>(*owner)
+                && !ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// --- how the body defines a variable --------------------------------------
+
+namespace {
+
+// Whether the statements walked name the variable `v`.
+class ParallelNamesVariable
+        : public ASRUtils::BlockBodyWalkVisitor<ParallelNamesVariable> {
+public:
+    ASR::symbol_t *v;
+    bool found = false;
+    ParallelNamesVariable(ASR::symbol_t *v_) : v(v_) {}
+    void visit_Var(const ASR::Var_t &x) {
+        if (ASRUtils::symbol_get_past_external(x.m_v) == v) found = true;
+    }
+};
+
+} // namespace
+
+bool parallel_assigned_whole_first(ASR::symbol_t *v, ASR::stmt_t **body,
+        size_t n_body) {
+    for (size_t i = 0; i < n_body; i++) {
+        if (ASR::is_a<ASR::Assignment_t>(*body[i])) {
+            ASR::Assignment_t *a = ASR::down_cast<ASR::Assignment_t>(body[i]);
+            if (ASR::is_a<ASR::Var_t>(*a->m_target)
+                    && ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(a->m_target)->m_v) == v) {
+                ParallelNamesVariable value(v);
+                value.visit_expr(*a->m_value);
+                return !value.found;
+            }
+        }
+        ParallelNamesVariable names(v);
+        names.visit_stmt(*body[i]);
+        if (names.found) return false;
+    }
+    return false;
+}
+
+
+// --- reading the statements in the order they run -------------------------
+
+namespace {
+
+using namespace AccessPaths;
+
+// Whether statements and expressions of a procedure may access the values
+// of one of its arrays (access_paths.h). Asking about its shape does not.
+// The array is one `privatize_iteration_arrays` may make local: no pointer
+// may point to it, and no procedure but this one names it. So what
+// access_paths.h takes a call of a contained procedure, or a pointer it
+// cannot resolve, to access -- anything -- includes the array only where
+// the same statement names it as well (an associate name).
+class ParallelArrayAccess {
+public:
+    ParallelArrayAccess(ASR::symbol_t *sym, SymbolTable *routine_,
+            const PointerTargets &pointers_,
+            std::map<ASR::Function_t*, bool> &outside_)
+        : routine(routine_), pointers(pointers_), outside(outside_) {
+        path.root = sym;
+    }
+
+    bool stmt(ASR::stmt_t *s) {
+        return accesses([&](auto &v) { v.visit_stmt(*s); });
+    }
+
+    bool expr(ASR::expr_t *e) {
+        return e != nullptr
+            && accesses([&](auto &v) { v.visit_expr(*e); });
+    }
+
+    bool head(const ASR::do_loop_head_t &h) {
+        return expr(h.m_v) || expr(h.m_start) || expr(h.m_end)
+            || expr(h.m_increment);
+    }
+
+    bool clause(ASR::omp_clause_t *x) {
+        return accesses([&](auto &v) { v.visit_omp_clause(*x); });
+    }
+
+    // What the declarations of a BLOCK evaluate on entry.
+    bool declarations(SymbolTable *scope) {
+        Accesses acc;
+        AccessCollector c(acc, routine, pointers, outside);
+        c.declarations(scope);
+        if (acc.everything) {
+            std::set<ASR::symbol_t*> names;
+            VarSymbolCollector n(names);
+            for (auto &item : scope->get_scope()) n.visit_symbol(*item.second);
+            acc.everything = names.count(path.root) > 0;
+        }
+        return conflicts(acc, path, routine);
+    }
+
+    SymbolTable *procedure() const { return routine; }
+
+private:
+    SymbolTable *routine;
+    const PointerTargets &pointers;
+    std::map<ASR::Function_t*, bool> &outside;
+    Path path;
+
+    template <typename Visit>
+    bool accesses(const Visit &visit) {
+        Accesses acc;
+        AccessCollector c(acc, routine, pointers, outside);
+        visit(c);
+        if (acc.everything) {
+            std::set<ASR::symbol_t*> names;
+            VarSymbolCollector n(names);
+            visit(n);
+            acc.everything = names.count(path.root) > 0;
+        }
+        return conflicts(acc, path, routine);
+    }
+};
+
+// Whether a procedure has a label a jump may enter a list of statements
+// at, in its middle, which the reading below, from the start of each list,
+// does not follow. Jumps out of a statement are `Leaves` (access_paths.h).
+class ParallelJumpFinder : public ASRUtils::BlockBodyWalkVisitor<ParallelJumpFinder> {
+public:
+    bool found = false;
+    void visit_GoTo(const ASR::GoTo_t &) { found = true; }
+    void visit_GoToTarget(const ASR::GoToTarget_t &) { found = true; }
+    void visit_IfArithmetic(const ASR::IfArithmetic_t &) { found = true; }
+};
+
+// The variables the statements of a loop body name.
+std::set<ASR::symbol_t*> body_names(const ParallelLoopNest &work) {
+    std::set<ASR::symbol_t*> named;
+    VarSymbolCollector c(named);
+    for (size_t i = 0; i < work.n_body; i++) c.visit_stmt(*work.body[i]);
+    return named;
+}
+
+// What a run of statements does with the value an array (or a scalar,
+// see `scalars_read_after_region`) held when the run was entered.
+//   Untouched -- never reads it: the array is not accessed, or it is first
+//                accessed by a definition of all of it on every path
+//                that accesses it.
+//   Defined   -- every path that goes on past the run defines all of it
+//                before anything reads it.
+//   Read      -- may read it, or this reading cannot tell.
+// A path that leaves the run elsewhere -- `exit`, `cycle`, `return` -- is
+// not one that goes on past it, and is reported apart (see `run`).
+enum class ParallelFlow { Untouched, Defined, Read };
+
+// Reads statements in the order they run, to find whether they may read
+// the value `sym` held when they were entered. Every shape it does not
+// know is taken to read it. A scalar `sym` (`arr` null) is defined only by
+// `sym = v`.
+class ParallelFlowReader {
+public:
+    ASR::symbol_t *sym;
+    ASR::Array_t *arr;
+    ParallelArrayAccess &access;
+
+    ParallelFlowReader(ASR::symbol_t *sym_, ParallelArrayAccess &access_,
+            const std::set<ASR::symbol_t*> &host_associated_)
+        : sym(sym_), arr(ASR::is_a<ASR::Array_t>(*ASRUtils::symbol_type(sym_))
+            ? ASR::down_cast<ASR::Array_t>(ASRUtils::symbol_type(sym_))
+            : nullptr), access(access_),
+            host_associated(host_associated_) {}
+
+    // `escaped` is set when a path may leave the run elsewhere than past
+    // its end, by a jump out of one of its statements, wherever that
+    // statement nests it. Such a path skips what the rest of the run
+    // defines.
+    ParallelFlow run(ASR::stmt_t **body, size_t n_body, bool &escaped) {
+        counters.clear();
+        elements.clear();
+        for (size_t i = 0; i < n_body; i++) {
+            Leaves leaves;
+            leaves.visit_stmt(*body[i]);
+            if (leaves.found) escaped = true;
+            ParallelFlow f = stmt(body[i]);
+            if (f != ParallelFlow::Untouched) return f;
+            count(body[i]);
+        }
+        return ParallelFlow::Untouched;
+    }
+
+private:
+    const std::set<ASR::symbol_t*> &host_associated;
+
+    // What the statements of the run read so far tell: the values of
+    // integer locals known at this point of it, and the elements of the
+    // array, by their offset in array element order, it has defined.
+    // A run that defines every element one by one -- the array
+    // constructor lowering `k = 1; t(k) = a; k = k + 1; t(k) = b; ...`,
+    // or `t(1) = a; t(2) = b` -- defines all of it.
+    std::map<ASR::symbol_t*, int64_t> counters;
+    std::set<int64_t> elements;
+
+    // An integer local that only a statement that names it can change.
+    bool trackable(ASR::symbol_t *s) {
+        if (s == sym || !ASR::is_a<ASR::Variable_t>(*s)) return false;
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
+        return ASR::is_a<ASR::Integer_t>(*v->m_type)
+            && v->m_intent == ASR::intentType::Local
+            && !v->m_is_volatile && !v->m_is_asynchronous
+            && v->m_common_block == nullptr
+            && !reachable_elsewhere(s, access.procedure())
+            && host_associated.count(s) == 0;
+    }
+
+    bool evaluate(ASR::expr_t *e, int64_t &v) {
+        if (e == nullptr) return false;
+        if (constant(e, v)) return true;
+        switch (e->type) {
+            case ASR::exprType::Var: {
+                auto it = counters.find(ASR::down_cast<ASR::Var_t>(e)->m_v);
+                if (it == counters.end()) return false;
+                v = it->second;
+                return true;
+            }
+            case ASR::exprType::ArrayBound: {
+                // `lbound(t, d)` of a dimension with constant bounds, as
+                // the array constructor lowering starts its counter.
+                ASR::ArrayBound_t *b = ASR::down_cast<ASR::ArrayBound_t>(e);
+                int64_t dim = 0, start = 0, length = 0;
+                if (arr == nullptr || !ASR::is_a<ASR::Var_t>(*b->m_v) ||
+                        ASR::down_cast<ASR::Var_t>(b->m_v)->m_v != sym ||
+                        !constant(b->m_dim, dim) || dim < 1 ||
+                        dim > (int64_t)arr->n_dims ||
+                        !constant(arr->m_dims[dim - 1].m_start, start) ||
+                        !constant(arr->m_dims[dim - 1].m_length, length)) {
+                    return false;
+                }
+                v = b->m_bound == ASR::arrayboundType::LBound
+                    ? start : start + length - 1;
+                return true;
+            }
+            case ASR::exprType::Cast: {
+                ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
+                return c->m_kind == ASR::cast_kindType::IntegerToInteger
+                    && evaluate(c->m_arg, v);
+            }
+            case ASR::exprType::IntegerBinOp: {
+                ASR::IntegerBinOp_t *b = ASR::down_cast<ASR::IntegerBinOp_t>(
+                    e);
+                int64_t l = 0, r = 0;
+                if (!evaluate(b->m_left, l) || !evaluate(b->m_right, r)) {
+                    return false;
+                }
+                if (b->m_op == ASR::binopType::Add) v = l + r;
+                else if (b->m_op == ASR::binopType::Sub) v = l - r;
+                else return false;
+                return true;
+            }
+            default: return false;
+        }
+    }
+
+    // Follows the integer locals a statement the run went on past
+    // assigns. Only two kinds of statement keep what is known: `k = e`
+    // where `k` is such a local and `e` a value `evaluate` knows, which
+    // calls nothing; and the definition of an element (`element`), which
+    // calls no procedure that is not pure, and so changes no local but
+    // its target. Every other statement -- an assignment to anything
+    // else (an associate name of a local among them), a call, a loop,
+    // an input statement -- may change one in ways not followed here,
+    // and forgets them all.
+    void count(ASR::stmt_t *s) {
+        if (ASR::is_a<ASR::Assignment_t>(*s)) {
+            ASR::Assignment_t *a = ASR::down_cast<ASR::Assignment_t>(s);
+            if (a->m_overloaded == nullptr && ASR::is_a<ASR::Var_t>(
+                    *a->m_target)) {
+                ASR::symbol_t *t = ASR::down_cast<ASR::Var_t>(
+                    a->m_target)->m_v;
+                int64_t v = 0;
+                if (trackable(t) && evaluate(a->m_value, v)) {
+                    counters[t] = v;
+                    return;
+                }
+            } else if (element(s, nullptr)) {
+                return;
+            }
+        }
+        counters.clear();
+    }
+
+    // Whether `e` may call a procedure that is not pure, which may change
+    // a local passed to it or reached through a pointer. A pure function
+    // changes neither its arguments nor anything outside it (F2018
+    // 15.7, C1583, C1594).
+    static bool calls_impure(ASR::expr_t *e) {
+        struct Calls : public ASR::BaseWalkVisitor<Calls> {
+            bool found = false;
+            void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+                ASR::symbol_t *f = ASRUtils::symbol_get_past_external(
+                    x.m_name);
+                if (!ASR::is_a<ASR::Function_t>(*f) ||
+                        !ASRUtils::get_FunctionType(
+                            ASR::down_cast<ASR::Function_t>(f))->m_pure) {
+                    found = true;
+                }
+                ASR::BaseWalkVisitor<Calls>::visit_FunctionCall(x);
+            }
+        } calls;
+        calls.visit_expr(*e);
+        return calls.found;
+    }
+
+    // Whether an element of the array, its subscripts values known here,
+    // is one the run has defined; `offset` is set to its position in
+    // array element order.
+    bool known_element(const ASR::ArrayItem_t &item, int64_t &offset,
+            bool defined) {
+        if (arr == nullptr || !ASR::is_a<ASR::Var_t>(*item.m_v) ||
+                ASR::down_cast<ASR::Var_t>(item.m_v)->m_v != sym ||
+                item.n_args != arr->n_dims) {
+            return false;
+        }
+        int64_t position = 0, stride = 1;
+        for (size_t d = 0; d < item.n_args; d++) {
+            const ASR::array_index_t &idx = item.m_args[d];
+            int64_t start = 0, length = 0, v = 0;
+            if (idx.m_left || idx.m_step ||
+                    !constant(arr->m_dims[d].m_start, start) ||
+                    !constant(arr->m_dims[d].m_length, length) ||
+                    !evaluate(idx.m_right, v) ||
+                    v < start || v >= start + length) {
+                return false;
+            }
+            position += (v - start) * stride;
+            stride *= length;
+        }
+        offset = position;
+        return !defined || elements.count(position) > 0;
+    }
+
+    // Whether `e` reads the array only through elements the run has
+    // defined, `t(2) + 1.0` after `t(2) = a`.
+    bool reads_defined(ASR::expr_t *e) {
+        if (!access.expr(e)) return true;
+        struct Reads : public ASR::BaseWalkVisitor<Reads> {
+            ParallelFlowReader &r;
+            bool ok = true;
+            explicit Reads(ParallelFlowReader &r_) : r(r_) {}
+            void visit_ArrayItem(const ASR::ArrayItem_t &x) {
+                int64_t offset = 0;
+                if (ASR::is_a<ASR::Var_t>(*x.m_v) &&
+                        ASR::down_cast<ASR::Var_t>(x.m_v)->m_v == r.sym) {
+                    ok = ok && r.known_element(x, offset, true);
+                    return;
+                }
+                ASR::BaseWalkVisitor<Reads>::visit_ArrayItem(x);
+            }
+            void visit_Var(const ASR::Var_t &x) {
+                if (x.m_v == r.sym) ok = false;
+            }
+        } reads(*this);
+        reads.visit_expr(*e);
+        return reads.ok;
+    }
+
+    // `t(i1, ..., ir) = v`, each subscript a value known here within the
+    // declared bounds of its dimension, where `v` reads `t` only through
+    // elements defined before and calls no procedure that is not pure.
+    // `offset` is set to the element's position in array element order.
+    bool element(ASR::stmt_t *s, int64_t *offset) {
+        if (!ASR::is_a<ASR::Assignment_t>(*s)) return false;
+        ASR::Assignment_t *a = ASR::down_cast<ASR::Assignment_t>(s);
+        if (a->m_overloaded != nullptr ||
+                !ASR::is_a<ASR::ArrayItem_t>(*a->m_target) ||
+                !reads_defined(a->m_value)) {
+            return false;
+        }
+        if (calls_impure(a->m_value)) return false;
+        int64_t position = 0;
+        if (!known_element(*ASR::down_cast<ASR::ArrayItem_t>(a->m_target),
+                position, false)) {
+            return false;
+        }
+        if (offset) *offset = position;
+        return true;
+    }
+
+    // The number of elements of the array, when it is a constant.
+    bool extent(int64_t &n) {
+        if (arr == nullptr) return false;
+        n = 1;
+        for (size_t d = 0; d < arr->n_dims; d++) {
+            int64_t length = 0;
+            if (!constant(arr->m_dims[d].m_length, length)) return false;
+            n *= length;
+        }
+        return true;
+    }
+
+    static bool constant(ASR::expr_t *e, int64_t &v) {
+        return e != nullptr
+            && ASRUtils::extract_value(ASRUtils::expr_value(e), v);
+    }
+
+    // `lbound(t, d)` or `ubound(t, d)` of the array itself is its declared
+    // bound in that dimension, whether or not that is a constant (`t(:)` of
+    // an automatic array).
+    bool is_own_bound(size_t d, ASR::expr_t *e, ASR::arrayboundType bound) {
+        if (!ASR::is_a<ASR::ArrayBound_t>(*e)) return false;
+        ASR::ArrayBound_t *b = ASR::down_cast<ASR::ArrayBound_t>(e);
+        int64_t dim = 0;
+        return b->m_bound == bound && ASR::is_a<ASR::Var_t>(*b->m_v)
+            && ASR::down_cast<ASR::Var_t>(b->m_v)->m_v == sym
+            && constant(b->m_dim, dim) && dim == (int64_t)d + 1;
+    }
+
+    bool is_lower_bound(size_t d, ASR::expr_t *e) {
+        int64_t s = 0, v = 0;
+        if (is_own_bound(d, e, ASR::arrayboundType::LBound)) return true;
+        return constant(arr->m_dims[d].m_start, s) && constant(e, v)
+            && v == s;
+    }
+
+    bool is_upper_bound(size_t d, ASR::expr_t *e) {
+        int64_t s = 0, l = 0, v = 0;
+        if (is_own_bound(d, e, ASR::arrayboundType::UBound)) return true;
+        ASR::expr_t *length = ASRUtils::Max::get_clamped_length(
+            arr->m_dims[d].m_length);
+        if (length == nullptr) length = arr->m_dims[d].m_length;
+        // A dummy that cannot change still has the value used on entry
+        // when the automatic array's shape was established. The extent is
+        // max(0, length), which a loop from 1 to `length` runs over.
+        if (length && ASR::is_a<ASR::Var_t>(*length) &&
+                ASR::is_a<ASR::Variable_t>(
+                    *ASR::down_cast<ASR::Var_t>(length)->m_v) &&
+                !ASRUtils::is_pointer(ASRUtils::symbol_type(
+                    ASR::down_cast<ASR::Var_t>(length)->m_v)) &&
+                ASR::down_cast<ASR::Variable_t>(
+                    ASR::down_cast<ASR::Var_t>(length)->m_v)->m_intent
+                    == ASR::intentType::In &&
+                constant(arr->m_dims[d].m_start, s) && s == 1 &&
+                PassUtils::same_expression(length, e)) {
+            return true;
+        }
+        return constant(arr->m_dims[d].m_start, s)
+            && constant(arr->m_dims[d].m_length, l) && constant(e, v)
+            && v == s + l - 1;
+    }
+
+    static bool unit_step(ASR::expr_t *step) {
+        int64_t v = 0;
+        return step == nullptr || (ASRUtils::extract_value(
+            ASRUtils::expr_value(step), v) && v == 1);
+    }
+
+    bool is_whole(ASR::expr_t *e) {
+        if (ASR::is_a<ASR::Var_t>(*e)) {
+            return ASR::down_cast<ASR::Var_t>(e)->m_v == sym;
+        }
+        if (arr == nullptr || !ASR::is_a<ASR::ArraySection_t>(*e)) {
+            return false;
+        }
+        ASR::ArraySection_t *s = ASR::down_cast<ASR::ArraySection_t>(e);
+        if (!ASR::is_a<ASR::Var_t>(*s->m_v) ||
+                ASR::down_cast<ASR::Var_t>(s->m_v)->m_v != sym ||
+                s->n_args != arr->n_dims) {
+            return false;
+        }
+        for (size_t d = 0; d < s->n_args; d++) {
+            const ASR::array_index_t &a = s->m_args[d];
+            if (a.m_left == nullptr && a.m_step == nullptr &&
+                    a.m_right != nullptr) {
+                return false;
+            }
+            if ((a.m_left && !is_lower_bound(d, a.m_left)) ||
+                    (a.m_right && !is_upper_bound(d, a.m_right)) ||
+                    !unit_step(a.m_step)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // `t = v`, or `t(:, ...) = v` over all of `t`, where `v` does not
+    // name `t`.
+    bool defines_whole(ASR::stmt_t *s) {
+        if (!ASR::is_a<ASR::Assignment_t>(*s)) return false;
+        ASR::Assignment_t *a = ASR::down_cast<ASR::Assignment_t>(s);
+        return a->m_overloaded == nullptr && is_whole(a->m_target)
+            && !access.expr(a->m_value);
+    }
+
+    // A perfect nest of DO loops, one per dimension, each running with
+    // step 1 over the whole extent of its dimension, around one
+    // assignment `t(i1, ..., ir) = v` that names each loop's variable as
+    // the subscript of its dimension and whose `v` does not name `t`:
+    //   do k = 1, m
+    //     t(k) = ...
+    //   end do
+    bool defines_by_loops(ASR::DoLoop_t *outer) {
+        if (arr == nullptr) return false;
+        std::vector<ASR::DoLoop_t*> loops;
+        ASR::stmt_t *s = &outer->base;
+        while (ASR::is_a<ASR::DoLoop_t>(*s)) {
+            ASR::DoLoop_t *dl = ASR::down_cast<ASR::DoLoop_t>(s);
+            if (dl->n_body != 1 || dl->n_orelse != 0 ||
+                    dl->m_head.m_v == nullptr ||
+                    !ASR::is_a<ASR::Var_t>(*dl->m_head.m_v) ||
+                    access.head(dl->m_head) ||
+                    !unit_step(dl->m_head.m_increment)) {
+                return false;
+            }
+            loops.push_back(dl);
+            s = dl->m_body[0];
+        }
+        if (!ASR::is_a<ASR::Assignment_t>(*s)) return false;
+        ASR::Assignment_t *a = ASR::down_cast<ASR::Assignment_t>(s);
+        if (a->m_overloaded != nullptr || access.expr(a->m_value) ||
+                !ASR::is_a<ASR::ArrayItem_t>(*a->m_target)) {
+            return false;
+        }
+        ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(
+            a->m_target);
+        if (!ASR::is_a<ASR::Var_t>(*item->m_v) ||
+                ASR::down_cast<ASR::Var_t>(item->m_v)->m_v != sym ||
+                item->n_args != arr->n_dims ||
+                loops.size() != arr->n_dims) {
+            return false;
+        }
+        std::vector<bool> covered(loops.size(), false);
+        for (size_t d = 0; d < item->n_args; d++) {
+            const ASR::array_index_t &idx = item->m_args[d];
+            if (idx.m_left || idx.m_step || idx.m_right == nullptr ||
+                    !ASR::is_a<ASR::Var_t>(*idx.m_right)) {
+                return false;
+            }
+            ASR::symbol_t *iv = ASR::down_cast<ASR::Var_t>(
+                idx.m_right)->m_v;
+            bool matched = false;
+            for (size_t l = 0; l < loops.size(); l++) {
+                ASR::do_loop_head_t &h = loops[l]->m_head;
+                if (ASR::down_cast<ASR::Var_t>(h.m_v)->m_v != iv) continue;
+                if (covered[l] || !is_lower_bound(d, h.m_start) ||
+                        !is_upper_bound(d, h.m_end)) {
+                    return false;
+                }
+                covered[l] = true;
+                matched = true;
+                break;
+            }
+            if (!matched) return false;
+        }
+        return true;
+    }
+
+    // A list of statements nested in one of the run: a path that leaves it
+    // early may go on past the statement that holds it without having
+    // defined the array (`exit` of a BLOCK construct).
+    ParallelFlow nested(ASR::stmt_t **body, size_t n_body) {
+        // The list is read on its own; what the run around it knows is
+        // taken up again after it.
+        std::map<ASR::symbol_t*, int64_t> outer_counters;
+        std::set<int64_t> outer_elements;
+        std::swap(outer_counters, counters);
+        std::swap(outer_elements, elements);
+        bool escaped = false;
+        ParallelFlow f = run(body, n_body, escaped);
+        std::swap(outer_counters, counters);
+        std::swap(outer_elements, elements);
+        return escaped && f == ParallelFlow::Defined
+            ? ParallelFlow::Untouched : f;
+    }
+
+    // A loop may run no iteration, so what its body defines is not
+    // defined after it; what matters is only whether the body reads.
+    ParallelFlow loop(bool head_names, ASR::stmt_t **body, size_t n_body,
+            ASR::stmt_t **orelse, size_t n_orelse) {
+        if (head_names || nested(body, n_body) == ParallelFlow::Read
+                || nested(orelse, n_orelse) == ParallelFlow::Read) {
+            return ParallelFlow::Read;
+        }
+        return ParallelFlow::Untouched;
+    }
+
+    ParallelFlow stmt(ASR::stmt_t *s) {
+        switch (s->type) {
+            case ASR::stmtType::Exit:
+            case ASR::stmtType::Cycle:
+            case ASR::stmtType::Return:
+            case ASR::stmtType::GoTo: {
+                // No path goes on past it; `run` notes where it goes.
+                return ParallelFlow::Defined;
+            }
+            case ASR::stmtType::Stop:
+            case ASR::stmtType::ErrorStop: {
+                // Nothing runs after it that could read the array.
+                return access.stmt(s) ? ParallelFlow::Read
+                    : ParallelFlow::Defined;
+            }
+            default: break;
+        }
+        if (!access.stmt(s)) return ParallelFlow::Untouched;
+        switch (s->type) {
+            case ASR::stmtType::Assignment: {
+                if (defines_whole(s)) return ParallelFlow::Defined;
+                int64_t offset = 0, n = 0;
+                if (!element(s, &offset)) return ParallelFlow::Read;
+                elements.insert(offset);
+                return extent(n) && (int64_t)elements.size() == n
+                    ? ParallelFlow::Defined : ParallelFlow::Untouched;
+            }
+            case ASR::stmtType::If: {
+                ASR::If_t *x = ASR::down_cast<ASR::If_t>(s);
+                if (access.expr(x->m_test)) return ParallelFlow::Read;
+                ParallelFlow a = nested(x->m_body, x->n_body);
+                ParallelFlow b = nested(x->m_orelse, x->n_orelse);
+                if (a == ParallelFlow::Read || b == ParallelFlow::Read) {
+                    return ParallelFlow::Read;
+                }
+                if (a == ParallelFlow::Defined && b == ParallelFlow::Defined) {
+                    return ParallelFlow::Defined;
+                }
+                return ParallelFlow::Untouched;
+            }
+            case ASR::stmtType::BlockCall: {
+                ASR::symbol_t *b = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::BlockCall_t>(s)->m_m);
+                if (!ASR::is_a<ASR::Block_t>(*b)) return ParallelFlow::Read;
+                ASR::Block_t *blk = ASR::down_cast<ASR::Block_t>(b);
+                if (access.declarations(blk->m_symtab)) {
+                    return ParallelFlow::Read;
+                }
+                return nested(blk->m_body, blk->n_body);
+            }
+            case ASR::stmtType::AssociateBlockCall: {
+                // The selectors are bound by the leading statements of
+                // the body, which `access` reads like any other: one that
+                // names the array is taken to read it.
+                ASR::symbol_t *b = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::AssociateBlockCall_t>(s)->m_m);
+                if (!ASR::is_a<ASR::AssociateBlock_t>(*b)) {
+                    return ParallelFlow::Read;
+                }
+                ASR::AssociateBlock_t *ab =
+                    ASR::down_cast<ASR::AssociateBlock_t>(b);
+                if (access.declarations(ab->m_symtab)) {
+                    return ParallelFlow::Read;
+                }
+                return nested(ab->m_body, ab->n_body);
+            }
+            case ASR::stmtType::DoLoop: {
+                ASR::DoLoop_t *x = ASR::down_cast<ASR::DoLoop_t>(s);
+                if (defines_by_loops(x)) return ParallelFlow::Defined;
+                return loop(access.head(x->m_head), x->m_body, x->n_body,
+                    x->m_orelse, x->n_orelse);
+            }
+            case ASR::stmtType::WhileLoop: {
+                ASR::WhileLoop_t *x = ASR::down_cast<ASR::WhileLoop_t>(s);
+                return loop(access.expr(x->m_test), x->m_body, x->n_body,
+                    x->m_orelse, x->n_orelse);
+            }
+            case ASR::stmtType::DoConcurrentLoop: {
+                ASR::DoConcurrentLoop_t *x =
+                    ASR::down_cast<ASR::DoConcurrentLoop_t>(s);
+                bool head_names = false;
+                for (size_t i = 0; i < x->n_head; i++) {
+                    head_names = head_names || access.head(x->m_head[i]);
+                }
+                for (size_t i = 0; i < x->n_shared; i++) {
+                    head_names = head_names || access.expr(x->m_shared[i]);
+                }
+                for (size_t i = 0; i < x->n_local; i++) {
+                    head_names = head_names || access.expr(x->m_local[i]);
+                }
+                for (size_t i = 0; i < x->n_reduction; i++) {
+                    head_names = head_names
+                        || access.expr(x->m_reduction[i].m_arg);
+                }
+                return loop(head_names, x->m_body, x->n_body, nullptr, 0);
+            }
+            case ASR::stmtType::OMPRegion: {
+                ASR::OMPRegion_t *x = ASR::down_cast<ASR::OMPRegion_t>(s);
+                bool head_names = false;
+                for (size_t i = 0; i < x->n_clauses; i++) {
+                    head_names = head_names || access.clause(x->m_clauses[i]);
+                }
+                return loop(head_names, x->m_body, x->n_body, nullptr, 0);
+            }
+            default: return ParallelFlow::Read;
+        }
+    }
+};
+
+// One step of the way from a procedure's statements down to a statement
+// nested in them: the statement list that holds the next step, the
+// position in it, whether running that list again is possible (it is a
+// loop body), and the condition of a `do while` evaluated before it runs
+// again.
+struct ParallelStmtPathStep {
+    ASR::stmt_t **body;
+    size_t n_body;
+    size_t index;
+    bool repeats;
+    ASR::expr_t *test;
+};
+
+bool find_stmt_path(ASR::stmt_t **body, size_t n_body, bool repeats,
+        ASR::expr_t *test, const ASR::stmt_t *target,
+        std::vector<ParallelStmtPathStep> &path) {
+    for (size_t i = 0; i < n_body; i++) {
+        ASR::stmt_t *s = body[i];
+        path.push_back({body, n_body, i, repeats, test});
+        if (s == target) return true;
+        bool found = false;
+        switch (s->type) {
+            case ASR::stmtType::If: {
+                ASR::If_t *x = ASR::down_cast<ASR::If_t>(s);
+                found = find_stmt_path(x->m_body, x->n_body, false, nullptr,
+                        target, path)
+                    || find_stmt_path(x->m_orelse, x->n_orelse, false,
+                        nullptr, target, path);
+                break;
+            }
+            case ASR::stmtType::DoLoop: {
+                ASR::DoLoop_t *x = ASR::down_cast<ASR::DoLoop_t>(s);
+                found = find_stmt_path(x->m_body, x->n_body, true, nullptr,
+                    target, path);
+                break;
+            }
+            case ASR::stmtType::WhileLoop: {
+                ASR::WhileLoop_t *x = ASR::down_cast<ASR::WhileLoop_t>(s);
+                found = find_stmt_path(x->m_body, x->n_body, true, x->m_test,
+                    target, path);
+                break;
+            }
+            case ASR::stmtType::DoConcurrentLoop: {
+                ASR::DoConcurrentLoop_t *x =
+                    ASR::down_cast<ASR::DoConcurrentLoop_t>(s);
+                found = find_stmt_path(x->m_body, x->n_body, true, nullptr,
+                    target, path);
+                break;
+            }
+            case ASR::stmtType::OMPRegion: {
+                ASR::OMPRegion_t *x = ASR::down_cast<ASR::OMPRegion_t>(s);
+                found = find_stmt_path(x->m_body, x->n_body, true, nullptr,
+                    target, path);
+                break;
+            }
+            case ASR::stmtType::BlockCall: {
+                ASR::symbol_t *b = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::BlockCall_t>(s)->m_m);
+                if (ASR::is_a<ASR::Block_t>(*b)) {
+                    ASR::Block_t *blk = ASR::down_cast<ASR::Block_t>(b);
+                    found = find_stmt_path(blk->m_body, blk->n_body, false,
+                        nullptr, target, path);
+                }
+                break;
+            }
+            case ASR::stmtType::AssociateBlockCall: {
+                ASR::symbol_t *b = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::AssociateBlockCall_t>(s)->m_m);
+                if (ASR::is_a<ASR::AssociateBlock_t>(*b)) {
+                    ASR::AssociateBlock_t *ab =
+                        ASR::down_cast<ASR::AssociateBlock_t>(b);
+                    found = find_stmt_path(ab->m_body, ab->n_body, false,
+                        nullptr, target, path);
+                }
+                break;
+            }
+            default: break;
+        }
+        if (found) return true;
+        path.pop_back();
+    }
+    return false;
+}
+
+// Whether a statement run after `region` may read the value `sym` held
+// when the region ended. `path` leads from the procedure's statements to
+// the region. The rest of each enclosing list runs after the region, and
+// all of an enclosing loop body may run again, after the condition of a
+// `do while` is evaluated again; past the outermost list the procedure
+// returns, and a local the procedure does not save is gone. Once every
+// path past the rest of a list defines the array, the lists around it see
+// only that definition -- unless a jump out of a list on the way, which
+// may land past any of the lists around it, skips that definition.
+bool read_after_region(ParallelFlowReader &reader,
+        const std::vector<ParallelStmtPathStep> &path) {
+    bool escaped = false;
+    for (size_t p = path.size(); p-- > 0;) {
+        const ParallelStmtPathStep &step = path[p];
+        ParallelFlow after = reader.run(step.body + step.index + 1,
+            step.n_body - step.index - 1, escaped);
+        if (after == ParallelFlow::Read) return true;
+        bool defined = after == ParallelFlow::Defined && !escaped;
+        if (step.repeats) {
+            if (!defined && reader.access.expr(step.test)) return true;
+            bool again_escaped = false;
+            if (reader.run(step.body, step.n_body, again_escaped)
+                    == ParallelFlow::Read) {
+                return true;
+            }
+        }
+        if (defined) return false;
+    }
+    return false;
+}
+
+// What reading the statements that run after a region needs to know of
+// the procedure (or main program) that holds it, found once per region.
+struct ParallelAfterRegion {
+    SymbolTable *proc_scope = nullptr;
+    // The way from the procedure's statements to the region.
+    std::vector<ParallelStmtPathStep> path;
+    // What the procedures contained in this one name, which they reach by
+    // host association.
+    std::set<ASR::symbol_t*> host_associated;
+    // What an EQUIVALENCE makes a pointer point into (GetPointer): the
+    // other variable then reads and writes its storage, which
+    // access_paths.h does not take it to.
+    std::set<ASR::symbol_t*> equivalenced;
+    PointerTargets pointers;
+    std::map<ASR::Function_t*, bool> outside;
+
+    // False when the reading does not apply: no procedure holds the
+    // region, or a jump may enter a statement list in its middle.
+    bool init(SymbolTable *scope, const ASR::OMPRegion_t &region) {
+        // The procedure, or main program, the loop is in.
+        proc_scope = scope;
+        while (proc_scope && proc_scope->asr_owner &&
+                ASR::is_a<ASR::symbol_t>(*proc_scope->asr_owner)) {
+            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+                proc_scope->asr_owner);
+            if (!ASR::is_a<ASR::Block_t>(*owner) &&
+                    !ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
+                break;
+            }
+            proc_scope = proc_scope->parent;
+        }
+        if (proc_scope == nullptr || proc_scope->asr_owner == nullptr ||
+                !ASR::is_a<ASR::symbol_t>(*proc_scope->asr_owner)) {
+            return false;
+        }
+        ASR::symbol_t *proc = ASR::down_cast<ASR::symbol_t>(
+            proc_scope->asr_owner);
+        ASR::stmt_t **proc_body = nullptr;
+        size_t proc_n_body = 0;
+        if (ASR::is_a<ASR::Program_t>(*proc)) {
+            proc_body = ASR::down_cast<ASR::Program_t>(proc)->m_body;
+            proc_n_body = ASR::down_cast<ASR::Program_t>(proc)->n_body;
+        } else if (ASR::is_a<ASR::Function_t>(*proc)) {
+            proc_body = ASR::down_cast<ASR::Function_t>(proc)->m_body;
+            proc_n_body = ASR::down_cast<ASR::Function_t>(proc)->n_body;
+        } else {
+            return false;
+        }
+        {
+            ParallelJumpFinder jumps;
+            for (size_t i = 0; i < proc_n_body; i++) {
+                jumps.visit_stmt(*proc_body[i]);
+            }
+            if (jumps.found) return false;
+        }
+        if (!find_stmt_path(proc_body, proc_n_body, false, nullptr,
+                &region.base, path)) {
+            return false;
+        }
+        {
+            VarSymbolCollector c(host_associated);
+            std::function<void(SymbolTable*)> scan_contained =
+                [&](SymbolTable *st) {
+                for (auto &item : st->get_scope()) {
+                    if (ASR::is_a<ASR::Function_t>(*item.second)) {
+                        c.visit_symbol(*item.second);
+                    } else if (ASR::is_a<ASR::Block_t>(*item.second)) {
+                        scan_contained(ASR::down_cast<ASR::Block_t>(
+                            item.second)->m_symtab);
+                    }
+                }
+            };
+            scan_contained(proc_scope);
+        }
+        {
+            PointerCollector c(pointers);
+            for (size_t i = 0; i < proc_n_body; i++) {
+                c.visit_stmt(*proc_body[i]);
+            }
+        }
+        {
+            struct Equivalenced
+                    : public ASRUtils::BlockBodyWalkVisitor<Equivalenced> {
+                std::set<ASR::symbol_t*> &found;
+                explicit Equivalenced(std::set<ASR::symbol_t*> &found_)
+                    : found(found_) {}
+                void visit_GetPointer(const ASR::GetPointer_t &x) {
+                    VarSymbolCollector c(found);
+                    c.visit_expr(*x.m_arg);
+                }
+            } c(equivalenced);
+            for (size_t i = 0; i < proc_n_body; i++) {
+                c.visit_stmt(*proc_body[i]);
+            }
+        }
+        return true;
+    }
+
+    // Whether the reading can follow every access to `sym`: a local,
+    // non-saved variable declared outside the loop (in one of
+    // `outer_scopes`) that no pointer or other procedure can reach, and
+    // that is not an associate name.
+    bool followed(ASR::symbol_t *sym,
+            const std::set<SymbolTable*> &outer_scopes) const {
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+        if (!outer_scopes.count(v->m_parent_symtab) ||
+                v->m_parent_symtab->asr_owner == nullptr ||
+                !ASR::is_a<ASR::symbol_t>(*v->m_parent_symtab->asr_owner)) {
+            return false;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+            v->m_parent_symtab->asr_owner);
+        if (ASR::is_a<ASR::AssociateBlock_t>(*owner)) return false;
+        return v->m_intent == ASR::intentType::Local
+            && v->m_storage == ASR::storage_typeType::Default
+            && !v->m_symbolic_value && !v->m_value
+            && !v->m_is_volatile && !v->m_is_asynchronous
+            && !v->m_common_block && v->n_codims == 0
+            && !reachable_elsewhere(sym, proc_scope)
+            && !host_associated.count(sym);
+    }
+
+    // The scopes from that of the region out to the procedure's.
+    std::set<SymbolTable*> outer_scopes(SymbolTable *scope) const {
+        std::set<SymbolTable*> scopes;
+        for (SymbolTable *s = scope; s; s = s->parent) {
+            scopes.insert(s);
+            if (s == proc_scope) break;
+        }
+        return scopes;
+    }
+};
+
+} // namespace
+
+// An array of unspecified locality that every iteration of a DO
+// CONCURRENT loop defines whole before it references it is a temporary of
+// the iteration:
+//
+//   do concurrent (j = 1:n)
+//     do k = 1, m
+//       t(k) = x(j) + k
+//     end do
+//     g(:, j) = t(m:1:-1)
+//   end do
+//
+// Fortran 2018, 11.1.7.5 lets such an iteration reference only the values
+// it defined itself, and an array several iterations define is undefined
+// once the loop ends. One array every thread writes would be a race, so
+// each iteration gets its own, just as if the source had declared it in a
+// BLOCK around the body. The array outside the loop keeps the value it had
+// before the loop.
+//
+// An array is only made local where that cannot be told apart: every
+// path through the body that accesses it first defines all of it -- by
+// an assignment to the whole array, by a nest of DO loops over its full
+// declared extent, or by assignments to each of its elements in turn, as
+// the lowering of an array constructor fills its temporary -- and no
+// statement that can run after the loop, however a jump gets there, may
+// read it before it is defined again. So no
+// iteration reads a value it did not define, whether every iteration,
+// some or none define the array, and nothing after the loop reads what
+// they defined. It is a local, non-saved variable that no pointer and no
+// other procedure can reach
+// (access_paths.h), that no clause of the loop and no ASSOCIATE around it
+// names, and that no contained procedure names.
+//
+// Other arrays remain shared, notably distinct elements per iteration
+// (`y(i) = ...`).
+std::vector<ASR::symbol_t*> parallel_iteration_arrays(SymbolTable *scope,
+        const ASR::OMPRegion_t &region, const ParallelLoopNest &work,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map) {
+    std::vector<ASR::symbol_t*> candidates;
+    ParallelAfterRegion after;
+    if (!after.init(scope, region)) return candidates;
+    SymbolTable *proc_scope = after.proc_scope;
+
+    // The scopes from the loop's own out to the procedure's: a variable
+    // declared in one of them is declared outside the loop.
+    std::set<SymbolTable*> outer_scopes = after.outer_scopes(scope);
+
+    std::set<ASR::symbol_t*> named = body_names(work);
+
+    for (ASR::symbol_t *sym : named) {
+        if (!after.followed(sym, outer_scopes)) continue;
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+        if (!ASR::is_a<ASR::Array_t>(*v->m_type)) continue;
+        ParallelArrayAccess access(sym, proc_scope, after.pointers, after.outside);
+        bool named_outside_body = false;
+        for (size_t d = 0; d < work.n_heads(); d++) {
+            named_outside_body = named_outside_body
+                || access.head(work.head(d));
+        }
+        for (size_t i = 0; i < region.n_clauses; i++) {
+            named_outside_body = named_outside_body
+                || access.clause(region.m_clauses[i]);
+        }
+        for (auto &assoc : enclosing_assoc_map) {
+            named_outside_body = named_outside_body
+                || assoc.first == sym || access.expr(assoc.second);
+        }
+        if (named_outside_body) continue;
+
+        ParallelFlowReader reader(sym, access, after.host_associated);
+        bool escaped = false;
+        if (reader.run(work.body, work.n_body, escaped)
+                == ParallelFlow::Read) {
+            continue;
+        }
+        if (read_after_region(reader, after.path)) continue;
+        candidates.push_back(sym);
+    }
+    return candidates;
+}
+
+// A scalar of unspecified locality that a DO CONCURRENT loop assigns has
+// the value one iteration gives it once the loop has run only if no other
+// iteration defines it (Fortran 2018, 11.1.7.5): as when the loop runs one
+// iteration, which may be known only at run time. So what an iteration
+// leaves in it has to be stored back whenever a statement that can run
+// after the loop may read that value. A statement that only names it does
+// not necessarily: `t = 0`, or a later loop every iteration of which
+// assigns `t` before referencing it, as in
+//
+//   do concurrent (i = 1:n)
+//     t = 0
+//     do concurrent (k = 1:m) reduce(+:t)
+//       t = t + x(i,k)
+//     end do
+//     s0(i) = t
+//   end do
+//   do concurrent (i = 1:n)
+//     t = 0
+//     ...
+//
+// The reading is the one that tells whether an array can become local to
+// each iteration (`parallel_iteration_arrays`): of the statements that
+// may run after the region, in the order they run, through the
+// constructs and loops around it. A scalar it cannot follow every access
+// to -- one a pointer, an EQUIVALENCE, another procedure or an ASSOCIATE
+// around the loop can reach, or whose assignment finalizes, and so reads,
+// its old value -- may be read. So may one an iteration may read before
+// assigning it: being live is also what gives each thread the value it
+// had before the loop.
+std::set<std::string> parallel_scalars_read_after_region(
+        SymbolTable *scope, const ASR::OMPRegion_t &region,
+        const ParallelLoopNest &work,
+        const std::set<std::string> &names,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map) {
+    std::set<std::string> read = names;
+    ParallelAfterRegion after;
+    if (!after.init(scope, region)) return read;
+    std::set<SymbolTable*> outer_scopes = after.outer_scopes(scope);
+    for (const std::string &name : names) {
+        ASR::symbol_t *sym = scope->resolve_symbol(name);
+        if (sym == nullptr) continue;
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (!after.followed(sym, outer_scopes)
+                || after.equivalenced.count(sym)) {
+            continue;
+        }
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+        if (ASRUtils::is_array(v->m_type)
+                || ASRUtils::is_class_type(v->m_type)) {
+            continue;
+        }
+        if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(v->m_type))
+                && (v->m_type_declaration == nullptr
+                    || ASRUtils::struct_needs_finalization(
+                        v->m_type_declaration))) {
+            continue;
+        }
+        ParallelArrayAccess access(sym, after.proc_scope, after.pointers,
+            after.outside);
+        bool in_associate = false;
+        for (auto &assoc : enclosing_assoc_map) {
+            in_associate = in_associate || assoc.first == sym
+                || access.expr(assoc.second);
+        }
+        if (in_associate) continue;
+        ParallelFlowReader reader(sym, access, after.host_associated);
+        // The live private copy is also what gives an iteration that reads
+        // the scalar before assigning it the value it had before the loop.
+        bool escaped = false;
+        if (reader.run(work.body, work.n_body, escaped)
+                == ParallelFlow::Read) {
+            continue;
+        }
+        if (!read_after_region(reader, after.path)) read.erase(name);
+    }
+    return read;
+}
+
+// --- the associates around a loop -------------------------------------------
+
+void parallel_enclosing_associates(SymbolTable *scope,
+        std::map<ASR::symbol_t*, ASR::expr_t*> &assoc_map) {
+    while (scope && scope->asr_owner &&
+           scope->asr_owner->type == ASR::asrType::symbol) {
+        ASR::symbol_t *owner_sym = ASR::down_cast<ASR::symbol_t>(
+            scope->asr_owner);
+        if (ASR::is_a<ASR::Block_t>(*owner_sym)) {
+            scope = scope->parent;
+            continue;
+        }
+        if (!ASR::is_a<ASR::AssociateBlock_t>(*owner_sym)) break;
+        ASR::AssociateBlock_t *ab =
+            ASR::down_cast2<ASR::AssociateBlock_t>(scope->asr_owner);
+        for (size_t i = 0; i < ab->n_body; i++) {
+            if (ASR::is_a<ASR::Associate_t>(*ab->m_body[i])) {
+                ASR::Associate_t *assoc = ASR::down_cast<ASR::Associate_t>(
+                    ab->m_body[i]);
+                if (ASR::is_a<ASR::Var_t>(*assoc->m_target)) {
+                    ASR::symbol_t *assoc_sym =
+                        ASR::down_cast<ASR::Var_t>(assoc->m_target)->m_v;
+                    assoc_map[assoc_sym] = assoc->m_value;
+                }
+            } else if (ASR::is_a<ASR::Assignment_t>(*ab->m_body[i])) {
+                // A name bound to an expression is an Assignment of
+                // the value to a variable of this AssociateBlock. It
+                // holds the value the expression had when the construct
+                // was entered, and that value is what the loop reads:
+                // writing the expression into the loop instead would
+                // evaluate it again, after what it reads may have
+                // changed, and make the loop read everything the
+                // expression does. Only a scalar constant stands for its
+                // name; an array name is a variable like any other.
+                // A name already mapped (from an Associate) keeps its
+                // alias: a later assignment such as `v = 0.` may read `v`
+                // itself.
+                ASR::Assignment_t *asgn = ASR::down_cast<ASR::Assignment_t>(
+                    ab->m_body[i]);
+                if (ASR::is_a<ASR::Var_t>(*asgn->m_target)) {
+                    ASR::symbol_t *sym =
+                        ASR::down_cast<ASR::Var_t>(asgn->m_target)->m_v;
+                    if (ASR::is_a<ASR::Variable_t>(*sym) &&
+                        ASR::down_cast<ASR::Variable_t>(sym)->m_parent_symtab
+                            == ab->m_symtab &&
+                        !ASRUtils::is_array(
+                            ASR::down_cast<ASR::Variable_t>(sym)->m_type) &&
+                        ASRUtils::expr_value(asgn->m_value) != nullptr &&
+                        assoc_map.find(sym) == assoc_map.end()) {
+                        assoc_map[sym] = asgn->m_value;
+                    }
+                }
+            }
+        }
+        scope = scope->parent;
+    }
+}
+
+// --- a variable of their own for some statements --------------------------
+
+namespace {
+
+// Replaces the variables of a map in statements, in the BLOCK and
+// ASSOCIATE constructs they run as well.
+class LocalizeVisitor :
+        public ASR::CallReplacerOnExpressionsVisitor<LocalizeVisitor> {
+public:
+    AssociateVarResolver replacer;
+    std::set<ASR::symbol_t*> visited;
+
+    LocalizeVisitor(Allocator &al,
+            std::map<ASR::symbol_t*, ASR::expr_t*> &map)
+        : replacer(al, map) {}
+
+    void call_replacer() {
+        replacer.current_expr = current_expr;
+        replacer.replace_expr(*current_expr);
+    }
+
+    void visit_BlockCall(const ASR::BlockCall_t &x) {
+        if (visited.insert(x.m_m).second) visit_symbol(*x.m_m);
+    }
+
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+        if (visited.insert(x.m_m).second) visit_symbol(*x.m_m);
+    }
+};
+
+} // namespace
+
+ASR::symbol_t *parallel_localize(Allocator &al, SymbolTable *scope,
+        ASR::symbol_t *v, ASR::stmt_t **body, size_t n_body) {
+    ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(
+        ASRUtils::symbol_get_past_external(v));
+    const Location &loc = var->base.base.loc;
+    ASRUtils::ASRBuilder b(al, loc);
+    // The name must not be visible in `scope` at all, not only be free in
+    // it: `scope` may be a BLOCK, an ASSOCIATE or a contained procedure
+    // that sees `v` itself from its host, and the statements reference
+    // both, by the store back of the OpenMP lowering for one. The outlined
+    // procedure of that lowering names its variables after the symbols.
+    std::string base = ASRUtils::symbol_name(v);
+    std::string name = base;
+    for (int k = 1; scope->resolve_symbol(name) != nullptr; k++) {
+        name = base + std::to_string(k);
+    }
+    ASR::expr_t *local = b.Variable(scope, name,
+        ASRUtils::duplicate_type(al, var->m_type), ASR::intentType::Local,
+        var->m_type_declaration);
+    // The bounds of an automatic array name other variables.
+    ASR::Variable_t *own = ASR::down_cast<ASR::Variable_t>(
+        ASR::down_cast<ASR::Var_t>(local)->m_v);
+    SetChar dependencies;
+    dependencies.reserve(al, 1);
+    ASRUtils::collect_variable_dependencies(al, dependencies, own->m_type,
+        nullptr, nullptr, name);
+    own->m_dependencies = dependencies.p;
+    own->n_dependencies = dependencies.size();
+    std::map<ASR::symbol_t*, ASR::expr_t*> map;
+    map[v] = local;
+    LocalizeVisitor redirect(al, map);
+    for (size_t i = 0; i < n_body; i++) redirect.visit_stmt(*body[i]);
+    return ASR::down_cast<ASR::Var_t>(local)->m_v;
+}
+
+// --- the pass ---------------------------------------------------------------
+
+namespace {
+
+// The scopes of the BLOCK and ASSOCIATE constructs around the statements
+// of `scope`: a variable of one of them is declared outside a loop those
+// statements hold.
+std::set<SymbolTable*> enclosing_construct_scopes(SymbolTable *scope) {
+    std::set<SymbolTable*> scopes;
+    while (scope && scope->asr_owner &&
+            scope->asr_owner->type == ASR::asrType::symbol) {
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+            scope->asr_owner);
+        if (!ASR::is_a<ASR::Block_t>(*owner) &&
+                !ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
+            break;
+        }
+        scopes.insert(scope);
+        scope = scope->parent;
+    }
+    return scopes;
+}
+
+// The DO CONCURRENT loops in the body of a region that name variables of
+// LOCAL locality.
+class InnerLocalFinder : public ASRUtils::BlockBodyWalkVisitor<InnerLocalFinder> {
+public:
+    std::vector<ASR::DoConcurrentLoop_t*> loops;
+
+    void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
+        if (x.n_local > 0) {
+            loops.push_back(const_cast<ASR::DoConcurrentLoop_t*>(&x));
+        }
+        ASR::BaseWalkVisitor<InnerLocalFinder>::visit_DoConcurrentLoop(x);
+    }
+};
+
+class ParallelLocalityVisitor :
+        public ASR::ASRPassBaseWalkVisitor<ParallelLocalityVisitor> {
+public:
+    Allocator &al;
+
+    explicit ParallelLocalityVisitor(Allocator &al_) : al(al_) {}
+
+    // Whether the consumer of a region can give each thread a copy of its
+    // own of the variable.
+    bool private_copy(const ASR::OMPRegion_t &x, ASR::symbol_t *sym) {
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
+        const ASR::Variable_t &v = *ASR::down_cast<ASR::Variable_t>(sym);
+        switch (x.m_exec_target) {
+            case ASR::exec_targetType::ExecHostThreads:
+                return openmp_private_copy_supported(v);
+            default:
+                return false;
+        }
+    }
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        ParallelLoopNest nest;
+        if (x.m_exec_target == ASR::exec_targetType::ExecHostThreads
+                && omp_region_has_clause(x,
+                    ASR::omp_clauseType::OMPIndependent)
+                && parallel_loop_nest(x, nest)) {
+            classify(const_cast<ASR::OMPRegion_t&>(x), nest);
+        }
+        ASR::ASRPassBaseWalkVisitor<ParallelLocalityVisitor>
+            ::visit_OMPRegion(x);
+    }
+
+private:
+    Vec<ASR::expr_t*> vars(const std::vector<ASR::symbol_t*> &syms,
+            const Location &loc) {
+        Vec<ASR::expr_t*> v;
+        v.reserve(al, syms.size());
+        for (ASR::symbol_t *s : syms) {
+            v.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, s)));
+        }
+        return v;
+    }
+
+    // A loop that runs in order inside one iteration of the region: a
+    // variable of LOCAL locality of it is a variable of that iteration.
+    // Only the outermost loop of a nest of concurrent loops is a region,
+    // so the inner one still names its own.
+    void localize_inner_locals(const ParallelLoopNest &nest,
+            std::vector<ASR::symbol_t*> &priv) {
+        InnerLocalFinder inner;
+        for (size_t i = 0; i < nest.n_body; i++) {
+            inner.visit_stmt(*nest.body[i]);
+        }
+        for (ASR::DoConcurrentLoop_t *loop : inner.loops) {
+            for (size_t i = 0; i < loop->n_local; i++) {
+                if (!ASR::is_a<ASR::Var_t>(*loop->m_local[i])) continue;
+                ASR::symbol_t *v = ASR::down_cast<ASR::Var_t>(
+                    loop->m_local[i])->m_v;
+                if (!ASR::is_a<ASR::Variable_t>(
+                        *ASRUtils::symbol_get_past_external(v))) {
+                    continue;
+                }
+                ASR::symbol_t *own = parallel_localize(al, current_scope, v,
+                    loop->m_body, loop->n_body);
+                loop->m_local[i] = ASRUtils::EXPR(ASR::make_Var_t(al,
+                    loop->m_local[i]->base.loc, own));
+                priv.push_back(own);
+            }
+        }
+    }
+
+    void classify(ASR::OMPRegion_t &x, const ParallelLoopNest &nest) {
+        const Location &loc = x.base.base.loc;
+        std::vector<ASR::symbol_t*> priv, firstpriv, liveout;
+        localize_inner_locals(nest, priv);
+
+        // What a clause names has the locality the clause gives it, and an
+        // index of the nest is the iteration's by definition.
+        std::set<ASR::symbol_t*> decided;
+        {
+            VarSymbolCollector c(decided);
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                c.visit_omp_clause(*x.m_clauses[i]);
+            }
+            for (size_t d = 0; d < nest.n_heads(); d++) {
+                if (nest.head(d).m_v) c.visit_expr(*nest.head(d).m_v);
+            }
+        }
+        for (ASR::symbol_t *s : priv) decided.insert(s);
+
+        std::map<ASR::symbol_t*, ASR::expr_t*> assoc_map;
+        parallel_enclosing_associates(current_scope, assoc_map);
+
+        // Scalars. A variable the body assigns counts as defined by every
+        // iteration before it is referenced; one only a procedure may
+        // define keeps the value it had on entry where the procedure
+        // leaves it alone.
+        std::set<std::string> assigned, inner_loop_vars;
+        ParallelDefinedCollector defined(assigned, inner_loop_vars,
+            enclosing_construct_scopes(current_scope));
+        for (size_t i = 0; i < nest.n_body; i++) {
+            defined.visit_stmt(*nest.body[i]);
+        }
+        std::set<std::string> &may_define = defined.may_define;
+        for (auto &name : assigned) may_define.erase(name);
+
+        bool everything_live = false;
+        std::set<std::string> after = parallel_names_referenced_after_loop(
+            x, current_scope, everything_live);
+        std::set<std::string> live;
+        for (auto *names : {&assigned, &may_define}) {
+            for (auto &name : *names) {
+                if (inner_loop_vars.count(name)) continue;
+                if (everything_live || after.count(name) > 0
+                        || parallel_visible_outside_procedure(
+                            current_scope->resolve_symbol(name),
+                            current_scope)) {
+                    live.insert(name);
+                }
+            }
+        }
+        if (!everything_live && !live.empty()) {
+            live = parallel_scalars_read_after_region(current_scope, x, nest,
+                live, assoc_map);
+        }
+        for (auto *names : {&assigned, &may_define}) {
+            for (auto &name : *names) {
+                ASR::symbol_t *sym = current_scope->resolve_symbol(name);
+                if (sym == nullptr || decided.count(sym)
+                        || !private_copy(x, sym)) {
+                    continue;
+                }
+                if (live.count(name)) {
+                    liveout.push_back(sym);
+                } else if (assigned.count(name)) {
+                    priv.push_back(sym);
+                } else {
+                    firstpriv.push_back(sym);
+                }
+            }
+        }
+
+        // Arrays that are temporaries of an iteration.
+        std::vector<ASR::symbol_t*> arrays = parallel_iteration_arrays(
+            current_scope, x, nest, assoc_map);
+        std::sort(arrays.begin(), arrays.end(),
+            [](ASR::symbol_t *a, ASR::symbol_t *b) {
+                return std::string(ASRUtils::symbol_name(a))
+                    < std::string(ASRUtils::symbol_name(b));
+            });
+        for (ASR::symbol_t *sym : arrays) {
+            if (!decided.count(sym) && private_copy(x, sym)) {
+                priv.push_back(sym);
+            }
+        }
+
+        if (priv.empty() && firstpriv.empty() && liveout.empty()) return;
+        Vec<ASR::omp_clause_t*> clauses;
+        clauses.reserve(al, x.n_clauses + 3);
+        for (size_t i = 0; i < x.n_clauses; i++) {
+            clauses.push_back(al, x.m_clauses[i]);
+        }
+        if (!priv.empty()) {
+            Vec<ASR::expr_t*> v = vars(priv, loc);
+            clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPPrivate_t(al, loc, v.p, v.n)));
+        }
+        if (!firstpriv.empty()) {
+            Vec<ASR::expr_t*> v = vars(firstpriv, loc);
+            clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPFirstPrivate_t(al, loc, v.p, v.n)));
+        }
+        if (!liveout.empty()) {
+            Vec<ASR::expr_t*> v = vars(liveout, loc);
+            clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPLiveOut_t(al, loc, v.p, v.n)));
+        }
+        x.m_clauses = clauses.p;
+        x.n_clauses = clauses.n;
+    }
+};
+
+} // namespace
+
+void pass_parallel_locality(Allocator &al, ASR::TranslationUnit_t &unit,
+        const PassOptions &/*pass_options*/) {
+    ParallelLocalityVisitor v(al);
+    v.visit_TranslationUnit(unit);
+}
+
+} // namespace LCompilers

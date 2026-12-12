@@ -678,7 +678,7 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
 
     // Find local scalar temporaries (assigned but not arrays, not loop vars)
     std::set<std::string> assigned_vars, inner_loop_vars;
-    GpuLocalVarCollector lv_collector(assigned_vars, inner_loop_vars, enclosing_block_scopes);
+    ParallelDefinedCollector lv_collector(assigned_vars, inner_loop_vars, enclosing_block_scopes);
     for (size_t i = 0; i < work.n_body; i++) {
         lv_collector.visit_stmt(*work.body[i]);
     }
@@ -707,7 +707,7 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // has that value after the loop (Fortran 2018, 11.1.7.5), so those
     // have to be communicated back to the host (plan_liveouts).
     bool everything_live = false;
-    std::set<std::string> post_loop_vars = gpu_names_referenced_after_loop(
+    std::set<std::string> post_loop_vars = parallel_names_referenced_after_loop(
         region, current_scope, everything_live);
 
     // A `reduce` accumulator is live after the loop by definition, whether
@@ -726,7 +726,7 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         for (auto &name : *names) {
             if (inner_loop_vars.count(name)) continue;
             if (everything_live || post_loop_vars.count(name) > 0
-                    || gpu_visible_outside_procedure(
+                    || parallel_visible_outside_procedure(
                         current_scope->resolve_symbol(name), current_scope)) {
                 live_vars.insert(name);
             }
@@ -737,8 +737,8 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // later loop every iteration of which assigns `t` first. One the body
     // may read before assigning it stays live, which copies its value in.
     if (!everything_live && !live_vars.empty()) {
-        live_vars = scalars_read_after_region(region, work, live_vars,
-            enclosing_assoc_map);
+        live_vars = parallel_scalars_read_after_region(current_scope,
+            region, work, live_vars, enclosing_assoc_map);
     }
     // Where the kernel keeps each variable the loop defines or may define
     // (gpu_locality).

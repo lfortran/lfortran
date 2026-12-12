@@ -62,6 +62,7 @@ set(SRC
     pass/openmp.cpp
     pass/parallel_canonicalize.cpp
     pass/parallel_dispatch.cpp
+    pass/parallel_locality.cpp
     pass/param_to_const.cpp
     pass/for_all.cpp
     pass/while_else.cpp
