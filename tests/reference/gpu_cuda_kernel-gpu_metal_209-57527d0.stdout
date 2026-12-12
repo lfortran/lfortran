@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct label_t {
-    long name[2];
+    int64_t name[2];
     float scale;
 };
 

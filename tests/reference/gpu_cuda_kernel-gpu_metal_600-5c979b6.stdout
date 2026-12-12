@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct t {
-    long a;
+    int64_t a;
     int n;
 };
 
@@ -9,10 +9,10 @@ struct __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_600 {
     int lo;
     int m;
     int n;
-    long __dim_a_0;
-    long __lb_a_0;
-    long __dim_a_1;
-    long __lb_a_1;
+    int64_t __dim_a_0;
+    int64_t __lb_a_0;
+    int64_t __dim_a_1;
+    int64_t __lb_a_1;
     int __loop_start_0;
     int __loop_end_0;
     int __loop_start_1;
@@ -24,9 +24,9 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
     int* __restrict__ a,
     __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_600 __scalar_args)
 {
-    long __dim_a_0 = __scalar_args.__dim_a_0;
-    long __lb_a_0 = __scalar_args.__lb_a_0;
-    long __lb_a_1 = __scalar_args.__lb_a_1;
+    int64_t __dim_a_0 = __scalar_args.__dim_a_0;
+    int64_t __lb_a_0 = __scalar_args.__lb_a_0;
+    int64_t __lb_a_1 = __scalar_args.__lb_a_1;
     int __loop_start_0 = __scalar_args.__loop_start_0;
     int __loop_end_0 = __scalar_args.__loop_end_0;
     int __loop_start_1 = __scalar_args.__loop_start_1;
@@ -60,14 +60,14 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         }
         j__dc = (__ordinal + __loop_start_0);
     }
-    a[((long)((unsigned int)((i__dc) - (__lb_a_0)))) + (__dim_a_0 * ((long)((unsigned int)((j__dc) - (__lb_a_1)))))] = ((100 * i__dc) + j__dc);
+    a[((int64_t)((unsigned int)((i__dc) - (__lb_a_0)))) + (__dim_a_0 * ((int64_t)((unsigned int)((j__dc) - (__lb_a_1)))))] = ((100 * i__dc) + j__dc);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_10_13gpu_metal_6005twice {
-    long __dim_t_0;
-    long __lb_t_0;
-    long __dim_t_1;
-    long __lb_t_1;
+    int64_t __dim_t_0;
+    int64_t __lb_t_0;
+    int64_t __dim_t_1;
+    int64_t __lb_t_1;
     int __loop_start_0;
     int __loop_end_0;
     int __loop_start_1;
@@ -79,9 +79,9 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_10_13gpu
     int* __restrict__ t,
     __ScalarArgs___lfortran_gpu_kernel_10_13gpu_metal_6005twice __scalar_args)
 {
-    long __dim_t_0 = __scalar_args.__dim_t_0;
-    long __lb_t_0 = __scalar_args.__lb_t_0;
-    long __lb_t_1 = __scalar_args.__lb_t_1;
+    int64_t __dim_t_0 = __scalar_args.__dim_t_0;
+    int64_t __lb_t_0 = __scalar_args.__lb_t_0;
+    int64_t __lb_t_1 = __scalar_args.__lb_t_1;
     int __loop_start_0 = __scalar_args.__loop_start_0;
     int __loop_end_0 = __scalar_args.__loop_end_0;
     int __loop_start_1 = __scalar_args.__loop_start_1;
@@ -115,23 +115,23 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_10_13gpu
         }
         j__dc2 = (__ordinal + __loop_start_0);
     }
-    t[((long)((unsigned int)((i__dc2) - (__lb_t_0)))) + (__dim_t_0 * ((long)((unsigned int)((j__dc2) - (__lb_t_1)))))] = (2 * t[((long)((unsigned int)((i__dc2) - (__lb_t_0)))) + (__dim_t_0 * ((long)((unsigned int)((j__dc2) - (__lb_t_1)))))]);
+    t[((int64_t)((unsigned int)((i__dc2) - (__lb_t_0)))) + (__dim_t_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_t_1)))))] = (2 * t[((int64_t)((unsigned int)((i__dc2) - (__lb_t_0)))) + (__dim_t_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_t_1)))))]);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_1_13gpu_metal_600 {
     int m;
     int n;
     int p;
-    long __dim_a_0;
-    long __lb_a_0;
-    long __dim_a_1;
-    long __lb_a_1;
-    long __dim_c_0;
-    long __lb_c_0;
-    long __dim_c_1;
-    long __lb_c_1;
-    long __dim_c_2;
-    long __lb_c_2;
+    int64_t __dim_a_0;
+    int64_t __lb_a_0;
+    int64_t __dim_a_1;
+    int64_t __lb_a_1;
+    int64_t __dim_c_0;
+    int64_t __lb_c_0;
+    int64_t __dim_c_1;
+    int64_t __lb_c_1;
+    int64_t __dim_c_2;
+    int64_t __lb_c_2;
     int __loop_start_0;
     int __loop_end_0;
     int __loop_start_1;
@@ -146,14 +146,14 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
     int* __restrict__ c,
     __ScalarArgs___lfortran_gpu_kernel_1_13gpu_metal_600 __scalar_args)
 {
-    long __dim_a_0 = __scalar_args.__dim_a_0;
-    long __lb_a_0 = __scalar_args.__lb_a_0;
-    long __lb_a_1 = __scalar_args.__lb_a_1;
-    long __dim_c_0 = __scalar_args.__dim_c_0;
-    long __lb_c_0 = __scalar_args.__lb_c_0;
-    long __dim_c_1 = __scalar_args.__dim_c_1;
-    long __lb_c_1 = __scalar_args.__lb_c_1;
-    long __lb_c_2 = __scalar_args.__lb_c_2;
+    int64_t __dim_a_0 = __scalar_args.__dim_a_0;
+    int64_t __lb_a_0 = __scalar_args.__lb_a_0;
+    int64_t __lb_a_1 = __scalar_args.__lb_a_1;
+    int64_t __dim_c_0 = __scalar_args.__dim_c_0;
+    int64_t __lb_c_0 = __scalar_args.__lb_c_0;
+    int64_t __dim_c_1 = __scalar_args.__dim_c_1;
+    int64_t __lb_c_1 = __scalar_args.__lb_c_1;
+    int64_t __lb_c_2 = __scalar_args.__lb_c_2;
     int __loop_start_0 = __scalar_args.__loop_start_0;
     int __loop_end_0 = __scalar_args.__loop_end_0;
     int __loop_start_1 = __scalar_args.__loop_start_1;
@@ -194,73 +194,73 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
         __flat_idx = (__flat_idx / __tiles);
     }
     k__dc = (__flat_idx + __loop_start_0);
-    c[((long)((unsigned int)((i__dc1) - (__lb_c_0)))) + (__dim_c_0 * ((long)((unsigned int)((j__dc1) - (__lb_c_1))))) + ((((long)(__dim_c_0)) * __dim_c_1) * ((long)((unsigned int)((k__dc) - (__lb_c_2)))))] = ((((10000 * k__dc) + (100 * j__dc1)) + i__dc1) + a[((long)((unsigned int)(((i__dc1 - 4)) - (__lb_a_0)))) + (__dim_a_0 * ((long)((unsigned int)(((j__dc1 + 1)) - (__lb_a_1)))))]);
+    c[((int64_t)((unsigned int)((i__dc1) - (__lb_c_0)))) + (__dim_c_0 * ((int64_t)((unsigned int)((j__dc1) - (__lb_c_1))))) + ((((int64_t)(__dim_c_0)) * __dim_c_1) * ((int64_t)((unsigned int)((k__dc) - (__lb_c_2)))))] = ((((10000 * k__dc) + (100 * j__dc1)) + i__dc1) + a[((int64_t)((unsigned int)(((i__dc1 - 4)) - (__lb_a_0)))) + (__dim_a_0 * ((int64_t)((unsigned int)(((j__dc1 + 1)) - (__lb_a_1)))))]);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_2_13gpu_metal_600 {
-    long lo8;
-    long n8;
-    long __dim_x_0;
-    long __lb_x_0;
-    long __loop_start_0;
-    long __loop_end_0;
+    int64_t lo8;
+    int64_t n8;
+    int64_t __dim_x_0;
+    int64_t __lb_x_0;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_metal_600(
     float* __restrict__ x,
     __ScalarArgs___lfortran_gpu_kernel_2_13gpu_metal_600 __scalar_args)
 {
-    long lo8 = __scalar_args.lo8;
-    long __lb_x_0 = __scalar_args.__lb_x_0;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __flat_idx;
-    long i8__dc;
-    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))))) {
+    int64_t lo8 = __scalar_args.lo8;
+    int64_t __lb_x_0 = __scalar_args.__lb_x_0;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __flat_idx;
+    int64_t i8__dc;
+    if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))))) {
         return;
     }
-    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
     i8__dc = (__flat_idx + __loop_start_0);
-    x[((long)(i8__dc) - (__lb_x_0))] = ((float)(i8__dc - lo8));
+    x[((int64_t)(i8__dc) - (__lb_x_0))] = ((float)(i8__dc - lo8));
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_3_13gpu_metal_600 {
-    long n8;
-    long __dim_x_0;
-    long __lb_x_0;
-    long __loop_start_0;
-    long __loop_end_0;
+    int64_t n8;
+    int64_t __dim_x_0;
+    int64_t __lb_x_0;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_metal_600(
-    long* __restrict__ cb,
+    int64_t* __restrict__ cb,
     float* __restrict__ x,
     __ScalarArgs___lfortran_gpu_kernel_3_13gpu_metal_600 __scalar_args)
 {
-    long __dim_x_0 = __scalar_args.__dim_x_0;
-    long __lb_x_0 = __scalar_args.__lb_x_0;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __flat_idx;
-    long i8__dc1;
-    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))))) {
+    int64_t __dim_x_0 = __scalar_args.__dim_x_0;
+    int64_t __lb_x_0 = __scalar_args.__lb_x_0;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __flat_idx;
+    int64_t i8__dc1;
+    if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))))) {
         return;
     }
-    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
     i8__dc1 = (__flat_idx + __loop_start_0);
-    cb[((long)(i8__dc1) - (1))] = ((((long)__lb_x_0) + ((((long)__dim_x_0) + ((long)__lb_x_0)) - ((long)1))) + i8__dc1);
+    cb[((int64_t)(i8__dc1) - (1))] = ((((int64_t)__lb_x_0) + ((((int64_t)__dim_x_0) + ((int64_t)__lb_x_0)) - ((int64_t)1))) + i8__dc1);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_4_13gpu_metal_600 {
-    long lo8;
-    long n8;
-    long __dim_y_0;
-    long __lb_y_0;
-    long __size_s_a;
-    long __lb_s_a_dim1;
-    long __1__data_s_a;
-    long __loop_start_0;
-    long __loop_end_0;
+    int64_t lo8;
+    int64_t n8;
+    int64_t __dim_y_0;
+    int64_t __lb_y_0;
+    int64_t __size_s_a;
+    int64_t __lb_s_a_dim1;
+    int64_t __1__data_s_a;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_13gpu_metal_600(
@@ -269,36 +269,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_13gpu_
     float* __restrict__ __data_s_a,
     __ScalarArgs___lfortran_gpu_kernel_4_13gpu_metal_600 __scalar_args)
 {
-    long __lb_y_0 = __scalar_args.__lb_y_0;
-    long __lb_s_a_dim1 = __scalar_args.__lb_s_a_dim1;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __flat_idx;
-    long i8__dc2;
-    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))))) {
+    int64_t __lb_y_0 = __scalar_args.__lb_y_0;
+    int64_t __lb_s_a_dim1 = __scalar_args.__lb_s_a_dim1;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __flat_idx;
+    int64_t i8__dc2;
+    if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))))) {
         return;
     }
-    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
     i8__dc2 = (__flat_idx + __loop_start_0);
-    y[((long)(i8__dc2) - (__lb_y_0))] = (__data_s_a[((long)(i8__dc2) - (__lb_s_a_dim1))] + ((float)s.n));
+    y[((int64_t)(i8__dc2) - (__lb_y_0))] = (__data_s_a[((int64_t)(i8__dc2) - (__lb_s_a_dim1))] + ((float)s.n));
 }
 
-__device__ inline float get_s_gpu_22(t s, float* __data_s_a, long __size_s_a, long __lb_s_a_dim1, long i) {
+__device__ inline float get_s_gpu_22(t s, float* __data_s_a, int64_t __size_s_a, int64_t __lb_s_a_dim1, int64_t i) {
     float r{};
-    r = (__data_s_a[((long)(i) - (__lb_s_a_dim1))] + ((float)s.n));
+    r = (__data_s_a[((int64_t)(i) - (__lb_s_a_dim1))] + ((float)s.n));
     return r;
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_5_13gpu_metal_600 {
-    long lo8;
-    long n8;
-    long __dim_y_0;
-    long __lb_y_0;
-    long __size_s_a;
-    long __lb_s_a_dim1;
-    long __1__data_s_a;
-    long __loop_start_0;
-    long __loop_end_0;
+    int64_t lo8;
+    int64_t n8;
+    int64_t __dim_y_0;
+    int64_t __lb_y_0;
+    int64_t __size_s_a;
+    int64_t __lb_s_a_dim1;
+    int64_t __1__data_s_a;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_13gpu_metal_600(
@@ -307,36 +307,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_13gpu_
     float* __restrict__ __data_s_a,
     __ScalarArgs___lfortran_gpu_kernel_5_13gpu_metal_600 __scalar_args)
 {
-    long __lb_y_0 = __scalar_args.__lb_y_0;
-    long __size_s_a = __scalar_args.__size_s_a;
-    long __lb_s_a_dim1 = __scalar_args.__lb_s_a_dim1;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __flat_idx;
-    long i8__dc3;
-    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))))) {
+    int64_t __lb_y_0 = __scalar_args.__lb_y_0;
+    int64_t __size_s_a = __scalar_args.__size_s_a;
+    int64_t __lb_s_a_dim1 = __scalar_args.__lb_s_a_dim1;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __flat_idx;
+    int64_t i8__dc3;
+    if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))))) {
         return;
     }
-    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
     i8__dc3 = (__flat_idx + __loop_start_0);
-    y[((long)(i8__dc3) - (__lb_y_0))] = get_s_gpu_22(s, __data_s_a, ((__size_s_a)), __lb_s_a_dim1, i8__dc3);
+    y[((int64_t)(i8__dc3) - (__lb_y_0))] = get_s_gpu_22(s, __data_s_a, ((__size_s_a)), __lb_s_a_dim1, i8__dc3);
 }
 
-__device__ inline float get_a_gpu_26(float* a, long __1a, long i, long __lb_a_0) {
+__device__ inline float get_a_gpu_26(float* a, int64_t __1a, int64_t i, int64_t __lb_a_0) {
     float r{};
-    r = (a[((long)(i) - (__lb_a_0))] + ((float)7));
+    r = (a[((int64_t)(i) - (__lb_a_0))] + ((float)7));
     return r;
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_6_13gpu_metal_600 {
-    long lo8;
-    long n8;
-    long __dim_x_0;
-    long __lb_x_0;
-    long __dim_y_0;
-    long __lb_y_0;
-    long __loop_start_0;
-    long __loop_end_0;
+    int64_t lo8;
+    int64_t n8;
+    int64_t __dim_x_0;
+    int64_t __lb_x_0;
+    int64_t __dim_y_0;
+    int64_t __lb_y_0;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_13gpu_metal_600(
@@ -344,141 +344,141 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_13gpu_
     float* __restrict__ y,
     __ScalarArgs___lfortran_gpu_kernel_6_13gpu_metal_600 __scalar_args)
 {
-    long __dim_x_0 = __scalar_args.__dim_x_0;
-    long __lb_x_0 = __scalar_args.__lb_x_0;
-    long __lb_y_0 = __scalar_args.__lb_y_0;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __flat_idx;
-    long i8__dc4;
-    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))))) {
+    int64_t __dim_x_0 = __scalar_args.__dim_x_0;
+    int64_t __lb_x_0 = __scalar_args.__lb_x_0;
+    int64_t __lb_y_0 = __scalar_args.__lb_y_0;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __flat_idx;
+    int64_t i8__dc4;
+    if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))))) {
         return;
     }
-    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
     i8__dc4 = (__flat_idx + __loop_start_0);
-    y[((long)(i8__dc4) - (__lb_y_0))] = get_a_gpu_26(x, __dim_x_0, i8__dc4, ((long)__lb_x_0));
+    y[((int64_t)(i8__dc4) - (__lb_y_0))] = get_a_gpu_26(x, __dim_x_0, i8__dc4, ((int64_t)__lb_x_0));
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_7_13gpu_metal_600 {
-    long lo8;
-    long n8;
-    long __dim_u_0;
-    long __lb_u_0;
-    long __dim_w_0;
-    long __lb_w_0;
-    long __dim_w_1;
-    long __lb_w_1;
-    long __loop_start_0;
-    long __loop_end_0;
-    long __tiled;
+    int64_t lo8;
+    int64_t n8;
+    int64_t __dim_u_0;
+    int64_t __lb_u_0;
+    int64_t __dim_w_0;
+    int64_t __lb_w_0;
+    int64_t __dim_w_1;
+    int64_t __lb_w_1;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
+    int64_t __tiled;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_7_13gpu_metal_600(
     t* __restrict__ u,
     float* __restrict__ __data_u_a,
-    long* __restrict__ __offsets_u_a,
-    long* __restrict__ __sizes_u_a,
+    int64_t* __restrict__ __offsets_u_a,
+    int64_t* __restrict__ __sizes_u_a,
     float* __restrict__ w,
     __ScalarArgs___lfortran_gpu_kernel_7_13gpu_metal_600 __scalar_args)
 {
-    long __lb_u_0 = __scalar_args.__lb_u_0;
-    long __dim_w_0 = __scalar_args.__dim_w_0;
-    long __lb_w_0 = __scalar_args.__lb_w_0;
-    long __lb_w_1 = __scalar_args.__lb_w_1;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __tiled = __scalar_args.__tiled;
-    long __flat_idx;
-    long __ordinal;
-    long __tiles;
-    long e__dc;
-    long i8__dc5;
-    if ((__tiled == ((long)0))) {
-        if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= ((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))) * ((long)2)))) {
+    int64_t __lb_u_0 = __scalar_args.__lb_u_0;
+    int64_t __dim_w_0 = __scalar_args.__dim_w_0;
+    int64_t __lb_w_0 = __scalar_args.__lb_w_0;
+    int64_t __lb_w_1 = __scalar_args.__lb_w_1;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __tiled = __scalar_args.__tiled;
+    int64_t __flat_idx;
+    int64_t __ordinal;
+    int64_t __tiles;
+    int64_t e__dc;
+    int64_t i8__dc5;
+    if ((__tiled == ((int64_t)0))) {
+        if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= ((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))) * ((int64_t)2)))) {
             return;
         }
-        __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
-        e__dc = ((__flat_idx - ((__flat_idx / ((((long)2) - ((long)1)) + ((long)1))) * ((((long)2) - ((long)1)) + ((long)1)))) + ((long)1));
-        __flat_idx = (__flat_idx / ((((long)2) - ((long)1)) + ((long)1)));
+        __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
+        e__dc = ((__flat_idx - ((__flat_idx / ((((int64_t)2) - ((int64_t)1)) + ((int64_t)1))) * ((((int64_t)2) - ((int64_t)1)) + ((int64_t)1)))) + ((int64_t)1));
+        __flat_idx = (__flat_idx / ((((int64_t)2) - ((int64_t)1)) + ((int64_t)1)));
         i8__dc5 = (__flat_idx + __loop_start_0);
     } else {
-        __flat_idx = ((long)blockIdx.x);
-        __tiles = ((((((long)2) - ((long)1)) + ((long)1)) + ((long)31)) >> ((long)5));
-        __ordinal = (((__flat_idx - ((__flat_idx / __tiles) * __tiles)) << ((long)5)) + ((long)(threadIdx.x & 31)));
-        if ((__ordinal >= ((((long)2) - ((long)1)) + ((long)1)))) {
+        __flat_idx = ((int64_t)blockIdx.x);
+        __tiles = ((((((int64_t)2) - ((int64_t)1)) + ((int64_t)1)) + ((int64_t)31)) >> ((int64_t)5));
+        __ordinal = (((__flat_idx - ((__flat_idx / __tiles) * __tiles)) << ((int64_t)5)) + ((int64_t)(threadIdx.x & 31)));
+        if ((__ordinal >= ((((int64_t)2) - ((int64_t)1)) + ((int64_t)1)))) {
             return;
         }
-        e__dc = (__ordinal + ((long)1));
+        e__dc = (__ordinal + ((int64_t)1));
         __flat_idx = (__flat_idx / __tiles);
-        __ordinal = ((__flat_idx << ((long)3)) + ((long)(threadIdx.x >> 5)));
-        if ((__ordinal >= ((__loop_end_0 - __loop_start_0) + ((long)1)))) {
+        __ordinal = ((__flat_idx << ((int64_t)3)) + ((int64_t)(threadIdx.x >> 5)));
+        if ((__ordinal >= ((__loop_end_0 - __loop_start_0) + ((int64_t)1)))) {
             return;
         }
         i8__dc5 = (__ordinal + __loop_start_0);
     }
-    w[((long)(e__dc) - (__lb_w_0)) + (__dim_w_0 * ((long)(i8__dc5) - (__lb_w_1)))] = __data_u_a[__offsets_u_a[((long)(e__dc) - (__lb_u_0))] + ((long)(i8__dc5) - (__sizes_u_a[(((long)(e__dc) - (__lb_u_0))) * 2 + 1]))];
+    w[((int64_t)(e__dc) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)(i8__dc5) - (__lb_w_1)))] = __data_u_a[__offsets_u_a[((int64_t)(e__dc) - (__lb_u_0))] + ((int64_t)(i8__dc5) - (__sizes_u_a[(((int64_t)(e__dc) - (__lb_u_0))) * 2 + 1]))];
 }
 
-__device__ inline float get_a_gpu_35(float* a, long __1a, long i, long __lb_a_0) {
+__device__ inline float get_a_gpu_35(float* a, int64_t __1a, int64_t i, int64_t __lb_a_0) {
     float r{};
-    r = (a[((long)(i) - (__lb_a_0))] + ((float)7));
+    r = (a[((int64_t)(i) - (__lb_a_0))] + ((float)7));
     return r;
 }
 
-__device__ inline float get_s_gpu_36(t s, float* __data_s_a, long __size_s_a, long __lb_s_a_dim1, long i) {
+__device__ inline float get_s_gpu_36(t s, float* __data_s_a, int64_t __size_s_a, int64_t __lb_s_a_dim1, int64_t i) {
     float r{};
-    r = (__data_s_a[((long)(i) - (__lb_s_a_dim1))] + ((float)s.n));
+    r = (__data_s_a[((int64_t)(i) - (__lb_s_a_dim1))] + ((float)s.n));
     return r;
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_8_13gpu_metal_600 {
-    long lo8;
-    long n8;
-    long __dim_u_0;
-    long __lb_u_0;
-    long __dim_w_0;
-    long __lb_w_0;
-    long __dim_w_1;
-    long __lb_w_1;
-    long __loop_start_0;
-    long __loop_end_0;
+    int64_t lo8;
+    int64_t n8;
+    int64_t __dim_u_0;
+    int64_t __lb_u_0;
+    int64_t __dim_w_0;
+    int64_t __lb_w_0;
+    int64_t __dim_w_1;
+    int64_t __lb_w_1;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_8_13gpu_metal_600(
     t* __restrict__ u,
     float* __restrict__ __data_u_a,
-    long* __restrict__ __offsets_u_a,
-    long* __restrict__ __sizes_u_a,
+    int64_t* __restrict__ __offsets_u_a,
+    int64_t* __restrict__ __sizes_u_a,
     float* __restrict__ w,
     __ScalarArgs___lfortran_gpu_kernel_8_13gpu_metal_600 __scalar_args)
 {
-    long __lb_u_0 = __scalar_args.__lb_u_0;
-    long __dim_w_0 = __scalar_args.__dim_w_0;
-    long __lb_w_0 = __scalar_args.__lb_w_0;
-    long __lb_w_1 = __scalar_args.__lb_w_1;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __flat_idx;
-    long i8__dc6;
-    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))))) {
+    int64_t __lb_u_0 = __scalar_args.__lb_u_0;
+    int64_t __dim_w_0 = __scalar_args.__dim_w_0;
+    int64_t __lb_w_0 = __scalar_args.__lb_w_0;
+    int64_t __lb_w_1 = __scalar_args.__lb_w_1;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __flat_idx;
+    int64_t i8__dc6;
+    if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))))) {
         return;
     }
-    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
     i8__dc6 = (__flat_idx + __loop_start_0);
-    w[((long)((unsigned int)((1) - (__lb_w_0)))) + (__dim_w_0 * ((long)(i8__dc6) - (__lb_w_1)))] = get_s_gpu_36(u[((long)((unsigned int)((1) - (__lb_u_0))))], __data_u_a + __offsets_u_a[((long)((unsigned int)((1) - (__lb_u_0))))], __sizes_u_a[(((long)((unsigned int)((1) - (__lb_u_0))))) * 2 + 0], __sizes_u_a[(((long)((unsigned int)((1) - (__lb_u_0))))) * 2 + 1], i8__dc6);
-    w[((long)((unsigned int)((2) - (__lb_w_0)))) + (__dim_w_0 * ((long)(i8__dc6) - (__lb_w_1)))] = get_a_gpu_35((__data_u_a + __offsets_u_a[((long)((unsigned int)((2) - (__lb_u_0))))]), ((long)__sizes_u_a[(((long)((unsigned int)((2) - (__lb_u_0))))) * 2 + 0]), i8__dc6, ((long)(__sizes_u_a[(((long)((unsigned int)((2) - (__lb_u_0))))) * 2 + 1])));
+    w[((int64_t)((unsigned int)((1) - (__lb_w_0)))) + (__dim_w_0 * ((int64_t)(i8__dc6) - (__lb_w_1)))] = get_s_gpu_36(u[((int64_t)((unsigned int)((1) - (__lb_u_0))))], __data_u_a + __offsets_u_a[((int64_t)((unsigned int)((1) - (__lb_u_0))))], __sizes_u_a[(((int64_t)((unsigned int)((1) - (__lb_u_0))))) * 2 + 0], __sizes_u_a[(((int64_t)((unsigned int)((1) - (__lb_u_0))))) * 2 + 1], i8__dc6);
+    w[((int64_t)((unsigned int)((2) - (__lb_w_0)))) + (__dim_w_0 * ((int64_t)(i8__dc6) - (__lb_w_1)))] = get_a_gpu_35((__data_u_a + __offsets_u_a[((int64_t)((unsigned int)((2) - (__lb_u_0))))]), ((int64_t)__sizes_u_a[(((int64_t)((unsigned int)((2) - (__lb_u_0))))) * 2 + 0]), i8__dc6, ((int64_t)(__sizes_u_a[(((int64_t)((unsigned int)((2) - (__lb_u_0))))) * 2 + 1])));
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_9_13gpu_metal_600 {
-    long lo8;
-    long n8;
-    long __dim_x_0;
-    long __lb_x_0;
-    long __size_s_a;
-    long __lb_s_a_dim1;
-    long __1__data_s_a;
-    long __loop_start_0;
-    long __loop_end_0;
+    int64_t lo8;
+    int64_t n8;
+    int64_t __dim_x_0;
+    int64_t __lb_x_0;
+    int64_t __size_s_a;
+    int64_t __lb_s_a_dim1;
+    int64_t __1__data_s_a;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_9_13gpu_metal_600(
@@ -487,18 +487,18 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_9_13gpu_
     float* __restrict__ __data_s_a,
     __ScalarArgs___lfortran_gpu_kernel_9_13gpu_metal_600 __scalar_args)
 {
-    long lo8 = __scalar_args.lo8;
-    long __lb_x_0 = __scalar_args.__lb_x_0;
-    long __lb_s_a_dim1 = __scalar_args.__lb_s_a_dim1;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __flat_idx;
-    long i8__dc7;
-    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))))) {
+    int64_t lo8 = __scalar_args.lo8;
+    int64_t __lb_x_0 = __scalar_args.__lb_x_0;
+    int64_t __lb_s_a_dim1 = __scalar_args.__lb_s_a_dim1;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __flat_idx;
+    int64_t i8__dc7;
+    if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))))) {
         return;
     }
-    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
     i8__dc7 = (__flat_idx + __loop_start_0);
-    x[((long)((i8__dc7 + (((long)2) * lo8))) - (__lb_x_0))] = (__data_s_a[((long)(i8__dc7) - (__lb_s_a_dim1))] + ((float)s.n));
+    x[((int64_t)((i8__dc7 + (((int64_t)2) * lo8))) - (__lb_x_0))] = (__data_s_a[((int64_t)(i8__dc7) - (__lb_s_a_dim1))] + ((float)s.n));
 }
 

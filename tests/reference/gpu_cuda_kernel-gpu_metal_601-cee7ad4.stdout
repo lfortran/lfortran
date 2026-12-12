@@ -108,14 +108,14 @@ __device__ inline T __lfortran_lane_broadcast_block(T v, int lanes, unsigned mas
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_601 {
-    long __dim_v_0;
-    long __lb_v_0;
-    long __dim_v_1;
-    long __lb_v_1;
-    long __dim_z_0;
-    long __lb_z_0;
-    long __dim_z_1;
-    long __lb_z_1;
+    int64_t __dim_v_0;
+    int64_t __lb_v_0;
+    int64_t __dim_v_1;
+    int64_t __lb_v_1;
+    int64_t __dim_z_0;
+    int64_t __lb_z_0;
+    int64_t __dim_z_1;
+    int64_t __lb_z_1;
     int __gpu_lanes;
 };
 
@@ -125,12 +125,12 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
     __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_601 __scalar_args)
 {
     if (__scalar_args.__gpu_lanes == 32) {
-        long __dim_v_0 = __scalar_args.__dim_v_0;
-        long __lb_v_0 = __scalar_args.__lb_v_0;
-        long __lb_v_1 = __scalar_args.__lb_v_1;
-        long __dim_z_0 = __scalar_args.__dim_z_0;
-        long __lb_z_0 = __scalar_args.__lb_z_0;
-        long __lb_z_1 = __scalar_args.__lb_z_1;
+        int64_t __dim_v_0 = __scalar_args.__dim_v_0;
+        int64_t __lb_v_0 = __scalar_args.__lb_v_0;
+        int64_t __lb_v_1 = __scalar_args.__lb_v_1;
+        int64_t __dim_z_0 = __scalar_args.__dim_z_0;
+        int64_t __lb_z_0 = __scalar_args.__lb_z_0;
+        int64_t __lb_z_1 = __scalar_args.__lb_z_1;
         int __gpu_lanes = __scalar_args.__gpu_lanes;
         int __gpu_lanes_n = __gpu_lanes;
         unsigned __gpu_lane_mask = __gpu_lanes_n >= 32 ? 0xffffffffu : (((1u << __gpu_lanes_n) - 1u) << (threadIdx.x & 31u & ~(unsigned)(__gpu_lanes_n - 1)));
@@ -138,26 +138,26 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        long __gpu_sec_i;
+        int64_t __gpu_sec_i;
         int j__dc;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 2)) {
             return;
         }
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc = (__flat_idx + 1);
-        __gpu_sec_i = (((long)1) + (((long)__gpu_lane) * ((long)1)));
-        const long __lfortran_trips_0 = ((((((long)__dim_v_0) + ((long)__lb_v_0)) - ((long)1)) - ((long)__lb_v_0)) + ((long)1)) >= __gpu_sec_i ? (long)((unsigned long long)(((((((long)__dim_v_0) + ((long)__lb_v_0)) - ((long)1)) - ((long)__lb_v_0)) + ((long)1)) - __gpu_sec_i) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+        __gpu_sec_i = (((int64_t)1) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+        const int64_t __lfortran_trips_0 = ((((((int64_t)__dim_v_0) + ((int64_t)__lb_v_0)) - ((int64_t)1)) - ((int64_t)__lb_v_0)) + ((int64_t)1)) >= __gpu_sec_i ? (int64_t)((unsigned long long)(((((((int64_t)__dim_v_0) + ((int64_t)__lb_v_0)) - ((int64_t)1)) - ((int64_t)__lb_v_0)) + ((int64_t)1)) - __gpu_sec_i) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
         #pragma unroll 16
-        for (long __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_sec_i += (((long)1) * ((long)__gpu_lanes))) {
-            v[((long)((((long)__lb_v_0) + (__gpu_sec_i - ((long)1)))) - (__lb_v_0)) + (__dim_v_0 * ((long)((unsigned int)((j__dc) - (__lb_v_1)))))] = (z[((long)((((long)__lb_z_0) + (__gpu_sec_i - ((long)1)))) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc) - (__lb_z_1)))))] + ((float)1));
+        for (int64_t __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_sec_i += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+            v[((int64_t)((((int64_t)__lb_v_0) + (__gpu_sec_i - ((int64_t)1)))) - (__lb_v_0)) + (__dim_v_0 * ((int64_t)((unsigned int)((j__dc) - (__lb_v_1)))))] = (z[((int64_t)((((int64_t)__lb_z_0) + (__gpu_sec_i - ((int64_t)1)))) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc) - (__lb_z_1)))))] + ((float)1));
         }
     } else {
-        long __dim_v_0 = __scalar_args.__dim_v_0;
-        long __lb_v_0 = __scalar_args.__lb_v_0;
-        long __lb_v_1 = __scalar_args.__lb_v_1;
-        long __dim_z_0 = __scalar_args.__dim_z_0;
-        long __lb_z_0 = __scalar_args.__lb_z_0;
-        long __lb_z_1 = __scalar_args.__lb_z_1;
+        int64_t __dim_v_0 = __scalar_args.__dim_v_0;
+        int64_t __lb_v_0 = __scalar_args.__lb_v_0;
+        int64_t __lb_v_1 = __scalar_args.__lb_v_1;
+        int64_t __dim_z_0 = __scalar_args.__dim_z_0;
+        int64_t __lb_z_0 = __scalar_args.__lb_z_0;
+        int64_t __lb_z_1 = __scalar_args.__lb_z_1;
         int __gpu_lanes = __scalar_args.__gpu_lanes;
         int __gpu_lanes_n = __gpu_lanes;
         unsigned __gpu_lane_mask = __gpu_lanes_n >= 32 ? 0xffffffffu : (((1u << __gpu_lanes_n) - 1u) << (threadIdx.x & 31u & ~(unsigned)(__gpu_lanes_n - 1)));
@@ -165,34 +165,34 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        long __gpu_sec_i;
+        int64_t __gpu_sec_i;
         int j__dc;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 2)) {
             return;
         }
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc = (__flat_idx + 1);
-        __gpu_sec_i = (((long)1) + (((long)__gpu_lane) * ((long)1)));
-        const long __lfortran_trips_0 = ((((((long)__dim_v_0) + ((long)__lb_v_0)) - ((long)1)) - ((long)__lb_v_0)) + ((long)1)) >= __gpu_sec_i ? (long)((unsigned long long)(((((((long)__dim_v_0) + ((long)__lb_v_0)) - ((long)1)) - ((long)__lb_v_0)) + ((long)1)) - __gpu_sec_i) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+        __gpu_sec_i = (((int64_t)1) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+        const int64_t __lfortran_trips_0 = ((((((int64_t)__dim_v_0) + ((int64_t)__lb_v_0)) - ((int64_t)1)) - ((int64_t)__lb_v_0)) + ((int64_t)1)) >= __gpu_sec_i ? (int64_t)((unsigned long long)(((((((int64_t)__dim_v_0) + ((int64_t)__lb_v_0)) - ((int64_t)1)) - ((int64_t)__lb_v_0)) + ((int64_t)1)) - __gpu_sec_i) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
         #pragma unroll 16
-        for (long __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_sec_i += (((long)1) * ((long)__gpu_lanes))) {
-            v[((long)((((long)__lb_v_0) + (__gpu_sec_i - ((long)1)))) - (__lb_v_0)) + (__dim_v_0 * ((long)((unsigned int)((j__dc) - (__lb_v_1)))))] = (z[((long)((((long)__lb_z_0) + (__gpu_sec_i - ((long)1)))) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc) - (__lb_z_1)))))] + ((float)1));
+        for (int64_t __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_sec_i += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+            v[((int64_t)((((int64_t)__lb_v_0) + (__gpu_sec_i - ((int64_t)1)))) - (__lb_v_0)) + (__dim_v_0 * ((int64_t)((unsigned int)((j__dc) - (__lb_v_1)))))] = (z[((int64_t)((((int64_t)__lb_z_0) + (__gpu_sec_i - ((int64_t)1)))) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc) - (__lb_z_1)))))] + ((float)1));
         }
     }
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_1_13gpu_metal_601 {
-    long lo8;
-    long __dim_r_0;
-    long __lb_r_0;
-    long __dim_v_0;
-    long __lb_v_0;
-    long __dim_v_1;
-    long __lb_v_1;
-    long __dim_z_0;
-    long __lb_z_0;
-    long __dim_z_1;
-    long __lb_z_1;
+    int64_t lo8;
+    int64_t __dim_r_0;
+    int64_t __lb_r_0;
+    int64_t __dim_v_0;
+    int64_t __lb_v_0;
+    int64_t __dim_v_1;
+    int64_t __lb_v_1;
+    int64_t __dim_z_0;
+    int64_t __lb_z_0;
+    int64_t __dim_z_1;
+    int64_t __lb_z_1;
     int __gpu_lanes;
 };
 
@@ -205,15 +205,15 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
     __ScalarArgs___lfortran_gpu_kernel_1_13gpu_metal_601 __scalar_args)
 {
     if (__scalar_args.__gpu_lanes == 32) {
-        long lo8 = __scalar_args.lo8;
-        long __dim_r_0 = __scalar_args.__dim_r_0;
-        long __lb_r_0 = __scalar_args.__lb_r_0;
-        long __dim_v_0 = __scalar_args.__dim_v_0;
-        long __lb_v_0 = __scalar_args.__lb_v_0;
-        long __lb_v_1 = __scalar_args.__lb_v_1;
-        long __dim_z_0 = __scalar_args.__dim_z_0;
-        long __lb_z_0 = __scalar_args.__lb_z_0;
-        long __lb_z_1 = __scalar_args.__lb_z_1;
+        int64_t lo8 = __scalar_args.lo8;
+        int64_t __dim_r_0 = __scalar_args.__dim_r_0;
+        int64_t __lb_r_0 = __scalar_args.__lb_r_0;
+        int64_t __dim_v_0 = __scalar_args.__dim_v_0;
+        int64_t __lb_v_0 = __scalar_args.__lb_v_0;
+        int64_t __lb_v_1 = __scalar_args.__lb_v_1;
+        int64_t __dim_z_0 = __scalar_args.__dim_z_0;
+        int64_t __lb_z_0 = __scalar_args.__lb_z_0;
+        int64_t __lb_z_1 = __scalar_args.__lb_z_1;
         int __gpu_lanes = __scalar_args.__gpu_lanes;
         int __gpu_lanes_n = __gpu_lanes;
         unsigned __gpu_lane_mask = __gpu_lanes_n >= 32 ? 0xffffffffu : (((1u << __gpu_lanes_n) - 1u) << (threadIdx.x & 31u & ~(unsigned)(__gpu_lanes_n - 1)));
@@ -221,9 +221,9 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        long __gpu_sec_i1;
-        long __gpu_sum_k;
-        long __gpu_sum_k1;
+        int64_t __gpu_sec_i1;
+        int64_t __gpu_sum_k;
+        int64_t __gpu_sum_k1;
         float __gpu_sum_res;
         float __gpu_sum_res1;
         float __gpu_sum_tmp;
@@ -233,11 +233,11 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
         }
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc1 = (__flat_idx + 1);
-        __gpu_sec_i1 = (((long)1) + (((long)__gpu_lane) * ((long)1)));
-        const long __lfortran_trips_1 = (((lo8 + ((long)2)) - lo8) + ((long)1)) >= __gpu_sec_i1 ? (long)((unsigned long long)((((lo8 + ((long)2)) - lo8) + ((long)1)) - __gpu_sec_i1) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+        __gpu_sec_i1 = (((int64_t)1) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+        const int64_t __lfortran_trips_1 = (((lo8 + ((int64_t)2)) - lo8) + ((int64_t)1)) >= __gpu_sec_i1 ? (int64_t)((unsigned long long)((((lo8 + ((int64_t)2)) - lo8) + ((int64_t)1)) - __gpu_sec_i1) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
         #pragma unroll 16
-        for (long __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, __gpu_sec_i1 += (((long)1) * ((long)__gpu_lanes))) {
-            v[((long)((lo8 + (__gpu_sec_i1 - ((long)1)))) - (__lb_v_0)) + (__dim_v_0 * ((long)((unsigned int)((j__dc1) - (__lb_v_1)))))] = ((float)0);
+        for (int64_t __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, __gpu_sec_i1 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+            v[((int64_t)((lo8 + (__gpu_sec_i1 - ((int64_t)1)))) - (__lb_v_0)) + (__dim_v_0 * ((int64_t)((unsigned int)((j__dc1) - (__lb_v_1)))))] = ((float)0);
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
         __gpu_sum_res =   0.00000000000000000e+00f;
@@ -245,21 +245,21 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k = (((long)__lb_z_0) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_2 = ((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)) >= __gpu_sum_k ? (long)((unsigned long long)(((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)) - __gpu_sum_k) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k = (((int64_t)__lb_z_0) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_2 = ((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)) >= __gpu_sum_k ? (int64_t)((unsigned long long)(((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)) - __gpu_sum_k) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_2 = 0; __lfortran_count_2 < __lfortran_trips_2; __lfortran_count_2++, __gpu_sum_k += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res = (__gpu_sum_res + z[((long)(__gpu_sum_k) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc1) - (__lb_z_1)))))]);
+            for (int64_t __lfortran_count_2 = 0; __lfortran_count_2 < __lfortran_trips_2; __lfortran_count_2++, __gpu_sum_k += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res = (__gpu_sum_res + z[((int64_t)(__gpu_sum_k) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc1) - (__lb_z_1)))))]);
             }
             __gpu_sum_res = __lfortran_lane_reduce_block<0>(__gpu_sum_res, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k = ((long)__lb_z_0); __gpu_sum_k <= ((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)); __gpu_sum_k++) {
-                __gpu_sum_res = (__gpu_sum_res + z[((long)(__gpu_sum_k) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc1) - (__lb_z_1)))))]);
+            for (__gpu_sum_k = ((int64_t)__lb_z_0); __gpu_sum_k <= ((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)); __gpu_sum_k++) {
+                __gpu_sum_res = (__gpu_sum_res + z[((int64_t)(__gpu_sum_k) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc1) - (__lb_z_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            tot[((long)((unsigned int)((j__dc1) - (1))))] = __gpu_sum_res;
+            tot[((int64_t)((unsigned int)((j__dc1) - (1))))] = __gpu_sum_res;
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
         __gpu_sum_res1 =   0.00000000000000000e+00f;
@@ -267,33 +267,33 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res1 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k1 = (((long)1) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_3 = __dim_r_0 >= __gpu_sum_k1 ? (long)((unsigned long long)(__dim_r_0 - __gpu_sum_k1) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k1 = (((int64_t)1) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_3 = __dim_r_0 >= __gpu_sum_k1 ? (int64_t)((unsigned long long)(__dim_r_0 - __gpu_sum_k1) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_3 = 0; __lfortran_count_3 < __lfortran_trips_3; __lfortran_count_3++, __gpu_sum_k1 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res1 = (__gpu_sum_res1 + r[((long)((((long)__lb_r_0) + (__gpu_sum_k1 - ((long)1)))) - (__lb_r_0))]);
+            for (int64_t __lfortran_count_3 = 0; __lfortran_count_3 < __lfortran_trips_3; __lfortran_count_3++, __gpu_sum_k1 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res1 = (__gpu_sum_res1 + r[((int64_t)((((int64_t)__lb_r_0) + (__gpu_sum_k1 - ((int64_t)1)))) - (__lb_r_0))]);
             }
             __gpu_sum_res1 = __lfortran_lane_reduce_block<0>(__gpu_sum_res1, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k1 = ((long)1); __gpu_sum_k1 <= __dim_r_0; __gpu_sum_k1++) {
-                __gpu_sum_res1 = (__gpu_sum_res1 + r[((long)((((long)__lb_r_0) + (__gpu_sum_k1 - ((long)1)))) - (__lb_r_0))]);
+            for (__gpu_sum_k1 = ((int64_t)1); __gpu_sum_k1 <= __dim_r_0; __gpu_sum_k1++) {
+                __gpu_sum_res1 = (__gpu_sum_res1 + r[((int64_t)((((int64_t)__lb_r_0) + (__gpu_sum_k1 - ((int64_t)1)))) - (__lb_r_0))]);
             }
         }
         __gpu_sum_tmp = __gpu_sum_res1;
         if ((__gpu_lane == 0)) {
-            rt[((long)((unsigned int)((j__dc1) - (1))))] = (((float)j__dc1) * __gpu_sum_tmp);
+            rt[((int64_t)((unsigned int)((j__dc1) - (1))))] = (((float)j__dc1) * __gpu_sum_tmp);
         }
     } else {
-        long lo8 = __scalar_args.lo8;
-        long __dim_r_0 = __scalar_args.__dim_r_0;
-        long __lb_r_0 = __scalar_args.__lb_r_0;
-        long __dim_v_0 = __scalar_args.__dim_v_0;
-        long __lb_v_0 = __scalar_args.__lb_v_0;
-        long __lb_v_1 = __scalar_args.__lb_v_1;
-        long __dim_z_0 = __scalar_args.__dim_z_0;
-        long __lb_z_0 = __scalar_args.__lb_z_0;
-        long __lb_z_1 = __scalar_args.__lb_z_1;
+        int64_t lo8 = __scalar_args.lo8;
+        int64_t __dim_r_0 = __scalar_args.__dim_r_0;
+        int64_t __lb_r_0 = __scalar_args.__lb_r_0;
+        int64_t __dim_v_0 = __scalar_args.__dim_v_0;
+        int64_t __lb_v_0 = __scalar_args.__lb_v_0;
+        int64_t __lb_v_1 = __scalar_args.__lb_v_1;
+        int64_t __dim_z_0 = __scalar_args.__dim_z_0;
+        int64_t __lb_z_0 = __scalar_args.__lb_z_0;
+        int64_t __lb_z_1 = __scalar_args.__lb_z_1;
         int __gpu_lanes = __scalar_args.__gpu_lanes;
         int __gpu_lanes_n = __gpu_lanes;
         unsigned __gpu_lane_mask = __gpu_lanes_n >= 32 ? 0xffffffffu : (((1u << __gpu_lanes_n) - 1u) << (threadIdx.x & 31u & ~(unsigned)(__gpu_lanes_n - 1)));
@@ -301,9 +301,9 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        long __gpu_sec_i1;
-        long __gpu_sum_k;
-        long __gpu_sum_k1;
+        int64_t __gpu_sec_i1;
+        int64_t __gpu_sum_k;
+        int64_t __gpu_sum_k1;
         float __gpu_sum_res;
         float __gpu_sum_res1;
         float __gpu_sum_tmp;
@@ -313,11 +313,11 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
         }
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc1 = (__flat_idx + 1);
-        __gpu_sec_i1 = (((long)1) + (((long)__gpu_lane) * ((long)1)));
-        const long __lfortran_trips_1 = (((lo8 + ((long)2)) - lo8) + ((long)1)) >= __gpu_sec_i1 ? (long)((unsigned long long)((((lo8 + ((long)2)) - lo8) + ((long)1)) - __gpu_sec_i1) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+        __gpu_sec_i1 = (((int64_t)1) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+        const int64_t __lfortran_trips_1 = (((lo8 + ((int64_t)2)) - lo8) + ((int64_t)1)) >= __gpu_sec_i1 ? (int64_t)((unsigned long long)((((lo8 + ((int64_t)2)) - lo8) + ((int64_t)1)) - __gpu_sec_i1) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
         #pragma unroll 16
-        for (long __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, __gpu_sec_i1 += (((long)1) * ((long)__gpu_lanes))) {
-            v[((long)((lo8 + (__gpu_sec_i1 - ((long)1)))) - (__lb_v_0)) + (__dim_v_0 * ((long)((unsigned int)((j__dc1) - (__lb_v_1)))))] = ((float)0);
+        for (int64_t __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, __gpu_sec_i1 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+            v[((int64_t)((lo8 + (__gpu_sec_i1 - ((int64_t)1)))) - (__lb_v_0)) + (__dim_v_0 * ((int64_t)((unsigned int)((j__dc1) - (__lb_v_1)))))] = ((float)0);
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
         __gpu_sum_res =   0.00000000000000000e+00f;
@@ -325,21 +325,21 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k = (((long)__lb_z_0) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_2 = ((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)) >= __gpu_sum_k ? (long)((unsigned long long)(((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)) - __gpu_sum_k) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k = (((int64_t)__lb_z_0) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_2 = ((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)) >= __gpu_sum_k ? (int64_t)((unsigned long long)(((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)) - __gpu_sum_k) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_2 = 0; __lfortran_count_2 < __lfortran_trips_2; __lfortran_count_2++, __gpu_sum_k += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res = (__gpu_sum_res + z[((long)(__gpu_sum_k) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc1) - (__lb_z_1)))))]);
+            for (int64_t __lfortran_count_2 = 0; __lfortran_count_2 < __lfortran_trips_2; __lfortran_count_2++, __gpu_sum_k += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res = (__gpu_sum_res + z[((int64_t)(__gpu_sum_k) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc1) - (__lb_z_1)))))]);
             }
             __gpu_sum_res = __lfortran_lane_reduce_block<0>(__gpu_sum_res, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k = ((long)__lb_z_0); __gpu_sum_k <= ((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)); __gpu_sum_k++) {
-                __gpu_sum_res = (__gpu_sum_res + z[((long)(__gpu_sum_k) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc1) - (__lb_z_1)))))]);
+            for (__gpu_sum_k = ((int64_t)__lb_z_0); __gpu_sum_k <= ((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)); __gpu_sum_k++) {
+                __gpu_sum_res = (__gpu_sum_res + z[((int64_t)(__gpu_sum_k) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc1) - (__lb_z_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            tot[((long)((unsigned int)((j__dc1) - (1))))] = __gpu_sum_res;
+            tot[((int64_t)((unsigned int)((j__dc1) - (1))))] = __gpu_sum_res;
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
         __gpu_sum_res1 =   0.00000000000000000e+00f;
@@ -347,32 +347,32 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res1 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k1 = (((long)1) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_3 = __dim_r_0 >= __gpu_sum_k1 ? (long)((unsigned long long)(__dim_r_0 - __gpu_sum_k1) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k1 = (((int64_t)1) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_3 = __dim_r_0 >= __gpu_sum_k1 ? (int64_t)((unsigned long long)(__dim_r_0 - __gpu_sum_k1) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_3 = 0; __lfortran_count_3 < __lfortran_trips_3; __lfortran_count_3++, __gpu_sum_k1 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res1 = (__gpu_sum_res1 + r[((long)((((long)__lb_r_0) + (__gpu_sum_k1 - ((long)1)))) - (__lb_r_0))]);
+            for (int64_t __lfortran_count_3 = 0; __lfortran_count_3 < __lfortran_trips_3; __lfortran_count_3++, __gpu_sum_k1 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res1 = (__gpu_sum_res1 + r[((int64_t)((((int64_t)__lb_r_0) + (__gpu_sum_k1 - ((int64_t)1)))) - (__lb_r_0))]);
             }
             __gpu_sum_res1 = __lfortran_lane_reduce_block<0>(__gpu_sum_res1, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k1 = ((long)1); __gpu_sum_k1 <= __dim_r_0; __gpu_sum_k1++) {
-                __gpu_sum_res1 = (__gpu_sum_res1 + r[((long)((((long)__lb_r_0) + (__gpu_sum_k1 - ((long)1)))) - (__lb_r_0))]);
+            for (__gpu_sum_k1 = ((int64_t)1); __gpu_sum_k1 <= __dim_r_0; __gpu_sum_k1++) {
+                __gpu_sum_res1 = (__gpu_sum_res1 + r[((int64_t)((((int64_t)__lb_r_0) + (__gpu_sum_k1 - ((int64_t)1)))) - (__lb_r_0))]);
             }
         }
         __gpu_sum_tmp = __gpu_sum_res1;
         if ((__gpu_lane == 0)) {
-            rt[((long)((unsigned int)((j__dc1) - (1))))] = (((float)j__dc1) * __gpu_sum_tmp);
+            rt[((int64_t)((unsigned int)((j__dc1) - (1))))] = (((float)j__dc1) * __gpu_sum_tmp);
         }
     }
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_2_13gpu_metal_601 {
-    long lo8;
-    long __dim_z_0;
-    long __lb_z_0;
-    long __dim_z_1;
-    long __lb_z_1;
+    int64_t lo8;
+    int64_t __dim_z_0;
+    int64_t __lb_z_0;
+    int64_t __dim_z_1;
+    int64_t __lb_z_1;
     int __gpu_lanes;
 };
 
@@ -384,10 +384,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
     __ScalarArgs___lfortran_gpu_kernel_2_13gpu_metal_601 __scalar_args)
 {
     if (__scalar_args.__gpu_lanes == 32) {
-        long lo8 = __scalar_args.lo8;
-        long __dim_z_0 = __scalar_args.__dim_z_0;
-        long __lb_z_0 = __scalar_args.__lb_z_0;
-        long __lb_z_1 = __scalar_args.__lb_z_1;
+        int64_t lo8 = __scalar_args.lo8;
+        int64_t __dim_z_0 = __scalar_args.__dim_z_0;
+        int64_t __lb_z_0 = __scalar_args.__lb_z_0;
+        int64_t __lb_z_1 = __scalar_args.__lb_z_1;
         int __gpu_lanes = __scalar_args.__gpu_lanes;
         int __gpu_lanes_n = __gpu_lanes;
         unsigned __gpu_lane_mask = __gpu_lanes_n >= 32 ? 0xffffffffu : (((1u << __gpu_lanes_n) - 1u) << (threadIdx.x & 31u & ~(unsigned)(__gpu_lanes_n - 1)));
@@ -395,8 +395,8 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        long __gpu_sum_k2;
-        long __gpu_sum_k3;
+        int64_t __gpu_sum_k2;
+        int64_t __gpu_sum_k3;
         float __gpu_sum_res2;
         float __gpu_sum_res3;
         float* __libasr_created__function_call_f;
@@ -411,21 +411,21 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res2 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k2 = ((lo8 + ((long)3)) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_4 = ((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)) >= __gpu_sum_k2 ? (long)((unsigned long long)(((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)) - __gpu_sum_k2) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k2 = ((lo8 + ((int64_t)3)) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_4 = ((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)) >= __gpu_sum_k2 ? (int64_t)((unsigned long long)(((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)) - __gpu_sum_k2) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_4 = 0; __lfortran_count_4 < __lfortran_trips_4; __lfortran_count_4++, __gpu_sum_k2 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res2 = (__gpu_sum_res2 + z[((long)(__gpu_sum_k2) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
+            for (int64_t __lfortran_count_4 = 0; __lfortran_count_4 < __lfortran_trips_4; __lfortran_count_4++, __gpu_sum_k2 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res2 = (__gpu_sum_res2 + z[((int64_t)(__gpu_sum_k2) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
             }
             __gpu_sum_res2 = __lfortran_lane_reduce_block<0>(__gpu_sum_res2, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k2 = (lo8 + ((long)3)); __gpu_sum_k2 <= ((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)); __gpu_sum_k2++) {
-                __gpu_sum_res2 = (__gpu_sum_res2 + z[((long)(__gpu_sum_k2) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
+            for (__gpu_sum_k2 = (lo8 + ((int64_t)3)); __gpu_sum_k2 <= ((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)); __gpu_sum_k2++) {
+                __gpu_sum_res2 = (__gpu_sum_res2 + z[((int64_t)(__gpu_sum_k2) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            t1[((long)((unsigned int)((j__dc2) - (1))))] = __gpu_sum_res2;
+            t1[((int64_t)((unsigned int)((j__dc2) - (1))))] = __gpu_sum_res2;
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
         __gpu_sum_res3 =   0.00000000000000000e+00f;
@@ -433,24 +433,24 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res3 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k3 = (((long)__lb_z_0) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_5 = (lo8 + ((long)3)) >= __gpu_sum_k3 ? (long)((unsigned long long)((lo8 + ((long)3)) - __gpu_sum_k3) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k3 = (((int64_t)__lb_z_0) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_5 = (lo8 + ((int64_t)3)) >= __gpu_sum_k3 ? (int64_t)((unsigned long long)((lo8 + ((int64_t)3)) - __gpu_sum_k3) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_5 = 0; __lfortran_count_5 < __lfortran_trips_5; __lfortran_count_5++, __gpu_sum_k3 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res3 = (__gpu_sum_res3 + z[((long)(__gpu_sum_k3) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
+            for (int64_t __lfortran_count_5 = 0; __lfortran_count_5 < __lfortran_trips_5; __lfortran_count_5++, __gpu_sum_k3 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res3 = (__gpu_sum_res3 + z[((int64_t)(__gpu_sum_k3) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
             }
             __gpu_sum_res3 = __lfortran_lane_reduce_block<0>(__gpu_sum_res3, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k3 = ((long)__lb_z_0); __gpu_sum_k3 <= (lo8 + ((long)3)); __gpu_sum_k3++) {
-                __gpu_sum_res3 = (__gpu_sum_res3 + z[((long)(__gpu_sum_k3) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
+            for (__gpu_sum_k3 = ((int64_t)__lb_z_0); __gpu_sum_k3 <= (lo8 + ((int64_t)3)); __gpu_sum_k3++) {
+                __gpu_sum_res3 = (__gpu_sum_res3 + z[((int64_t)(__gpu_sum_k3) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            t2[((long)((unsigned int)((j__dc2) - (1))))] = __gpu_sum_res3;
+            t2[((int64_t)((unsigned int)((j__dc2) - (1))))] = __gpu_sum_res3;
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
-        __libasr_created__function_call_f = z + ((long)(((long)__lb_z_0)) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))));
+        __libasr_created__function_call_f = z + ((int64_t)(((int64_t)__lb_z_0)) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))));
         {
             float __f_f;
             int __f_i;
@@ -459,30 +459,30 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
                 if ((__gpu_lane != 0)) {
                     __f_f =   0.00000000000000000e+00f;
                 }
-                const int __lfortran_end_6 = ((int)((long)((((((lo8 + ((long)1))) - (((long)__lb_z_0))) / (((long)1))) + 1))));
+                const int __lfortran_end_6 = ((int)((int64_t)((((((lo8 + ((int64_t)1))) - (((int64_t)__lb_z_0))) / (((int64_t)1))) + 1))));
                 __f_i = (1 + (((int)__gpu_lane) * 1));
                 const int __lfortran_trips_7 = __lfortran_end_6 >= __f_i ? (int)((unsigned)(__lfortran_end_6 - __f_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
                 #pragma unroll 16
                 for (int __lfortran_count_7 = 0; __lfortran_count_7 < __lfortran_trips_7; __lfortran_count_7++, __f_i += (1 * ((int)__gpu_lanes))) {
-                    __f_f = (__f_f + __libasr_created__function_call_f[((long)((((long)__f_i) + (((long)(1)) - ((long)1)))) - (1))]);
+                    __f_f = (__f_f + __libasr_created__function_call_f[((int64_t)((((int64_t)__f_i) + (((int64_t)(1)) - ((int64_t)1)))) - (1))]);
                 }
                 __f_f = __lfortran_lane_reduce_block<0>(__f_f, __gpu_lanes_n, __gpu_lane_mask);
             } else {
-                const int __lfortran_end_8 = ((int)((long)((((((lo8 + ((long)1))) - (((long)__lb_z_0))) / (((long)1))) + 1))));
+                const int __lfortran_end_8 = ((int)((int64_t)((((((lo8 + ((int64_t)1))) - (((int64_t)__lb_z_0))) / (((int64_t)1))) + 1))));
                 #pragma unroll 16
                 for (__f_i = 1; __f_i <= __lfortran_end_8; __f_i++) {
-                    __f_f = (__f_f + __libasr_created__function_call_f[((long)((((long)__f_i) + (((long)(1)) - ((long)1)))) - (1))]);
+                    __f_f = (__f_f + __libasr_created__function_call_f[((int64_t)((((int64_t)__f_i) + (((int64_t)(1)) - ((int64_t)1)))) - (1))]);
                 }
             }
             if ((__gpu_lane == 0)) {
-                t3[((long)((unsigned int)((j__dc2) - (1))))] = __f_f;
+                t3[((int64_t)((unsigned int)((j__dc2) - (1))))] = __f_f;
             }
         }
     } else {
-        long lo8 = __scalar_args.lo8;
-        long __dim_z_0 = __scalar_args.__dim_z_0;
-        long __lb_z_0 = __scalar_args.__lb_z_0;
-        long __lb_z_1 = __scalar_args.__lb_z_1;
+        int64_t lo8 = __scalar_args.lo8;
+        int64_t __dim_z_0 = __scalar_args.__dim_z_0;
+        int64_t __lb_z_0 = __scalar_args.__lb_z_0;
+        int64_t __lb_z_1 = __scalar_args.__lb_z_1;
         int __gpu_lanes = __scalar_args.__gpu_lanes;
         int __gpu_lanes_n = __gpu_lanes;
         unsigned __gpu_lane_mask = __gpu_lanes_n >= 32 ? 0xffffffffu : (((1u << __gpu_lanes_n) - 1u) << (threadIdx.x & 31u & ~(unsigned)(__gpu_lanes_n - 1)));
@@ -490,8 +490,8 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        long __gpu_sum_k2;
-        long __gpu_sum_k3;
+        int64_t __gpu_sum_k2;
+        int64_t __gpu_sum_k3;
         float __gpu_sum_res2;
         float __gpu_sum_res3;
         float* __libasr_created__function_call_f;
@@ -506,21 +506,21 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res2 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k2 = ((lo8 + ((long)3)) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_4 = ((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)) >= __gpu_sum_k2 ? (long)((unsigned long long)(((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)) - __gpu_sum_k2) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k2 = ((lo8 + ((int64_t)3)) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_4 = ((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)) >= __gpu_sum_k2 ? (int64_t)((unsigned long long)(((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)) - __gpu_sum_k2) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_4 = 0; __lfortran_count_4 < __lfortran_trips_4; __lfortran_count_4++, __gpu_sum_k2 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res2 = (__gpu_sum_res2 + z[((long)(__gpu_sum_k2) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
+            for (int64_t __lfortran_count_4 = 0; __lfortran_count_4 < __lfortran_trips_4; __lfortran_count_4++, __gpu_sum_k2 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res2 = (__gpu_sum_res2 + z[((int64_t)(__gpu_sum_k2) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
             }
             __gpu_sum_res2 = __lfortran_lane_reduce_block<0>(__gpu_sum_res2, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k2 = (lo8 + ((long)3)); __gpu_sum_k2 <= ((((long)__dim_z_0) + ((long)__lb_z_0)) - ((long)1)); __gpu_sum_k2++) {
-                __gpu_sum_res2 = (__gpu_sum_res2 + z[((long)(__gpu_sum_k2) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
+            for (__gpu_sum_k2 = (lo8 + ((int64_t)3)); __gpu_sum_k2 <= ((((int64_t)__dim_z_0) + ((int64_t)__lb_z_0)) - ((int64_t)1)); __gpu_sum_k2++) {
+                __gpu_sum_res2 = (__gpu_sum_res2 + z[((int64_t)(__gpu_sum_k2) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            t1[((long)((unsigned int)((j__dc2) - (1))))] = __gpu_sum_res2;
+            t1[((int64_t)((unsigned int)((j__dc2) - (1))))] = __gpu_sum_res2;
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
         __gpu_sum_res3 =   0.00000000000000000e+00f;
@@ -528,24 +528,24 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res3 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k3 = (((long)__lb_z_0) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_5 = (lo8 + ((long)3)) >= __gpu_sum_k3 ? (long)((unsigned long long)((lo8 + ((long)3)) - __gpu_sum_k3) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k3 = (((int64_t)__lb_z_0) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_5 = (lo8 + ((int64_t)3)) >= __gpu_sum_k3 ? (int64_t)((unsigned long long)((lo8 + ((int64_t)3)) - __gpu_sum_k3) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_5 = 0; __lfortran_count_5 < __lfortran_trips_5; __lfortran_count_5++, __gpu_sum_k3 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res3 = (__gpu_sum_res3 + z[((long)(__gpu_sum_k3) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
+            for (int64_t __lfortran_count_5 = 0; __lfortran_count_5 < __lfortran_trips_5; __lfortran_count_5++, __gpu_sum_k3 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res3 = (__gpu_sum_res3 + z[((int64_t)(__gpu_sum_k3) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
             }
             __gpu_sum_res3 = __lfortran_lane_reduce_block<0>(__gpu_sum_res3, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k3 = ((long)__lb_z_0); __gpu_sum_k3 <= (lo8 + ((long)3)); __gpu_sum_k3++) {
-                __gpu_sum_res3 = (__gpu_sum_res3 + z[((long)(__gpu_sum_k3) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
+            for (__gpu_sum_k3 = ((int64_t)__lb_z_0); __gpu_sum_k3 <= (lo8 + ((int64_t)3)); __gpu_sum_k3++) {
+                __gpu_sum_res3 = (__gpu_sum_res3 + z[((int64_t)(__gpu_sum_k3) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            t2[((long)((unsigned int)((j__dc2) - (1))))] = __gpu_sum_res3;
+            t2[((int64_t)((unsigned int)((j__dc2) - (1))))] = __gpu_sum_res3;
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
-        __libasr_created__function_call_f = z + ((long)(((long)__lb_z_0)) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc2) - (__lb_z_1)))));
+        __libasr_created__function_call_f = z + ((int64_t)(((int64_t)__lb_z_0)) - (__lb_z_0)) + (__dim_z_0 * ((int64_t)((unsigned int)((j__dc2) - (__lb_z_1)))));
         {
             float __f_f;
             int __f_i;
@@ -554,34 +554,34 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
                 if ((__gpu_lane != 0)) {
                     __f_f =   0.00000000000000000e+00f;
                 }
-                const int __lfortran_end_6 = ((int)((long)((((((lo8 + ((long)1))) - (((long)__lb_z_0))) / (((long)1))) + 1))));
+                const int __lfortran_end_6 = ((int)((int64_t)((((((lo8 + ((int64_t)1))) - (((int64_t)__lb_z_0))) / (((int64_t)1))) + 1))));
                 __f_i = (1 + (((int)__gpu_lane) * 1));
                 const int __lfortran_trips_7 = __lfortran_end_6 >= __f_i ? (int)((unsigned)(__lfortran_end_6 - __f_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
                 #pragma unroll 16
                 for (int __lfortran_count_7 = 0; __lfortran_count_7 < __lfortran_trips_7; __lfortran_count_7++, __f_i += (1 * ((int)__gpu_lanes))) {
-                    __f_f = (__f_f + __libasr_created__function_call_f[((long)((((long)__f_i) + (((long)(1)) - ((long)1)))) - (1))]);
+                    __f_f = (__f_f + __libasr_created__function_call_f[((int64_t)((((int64_t)__f_i) + (((int64_t)(1)) - ((int64_t)1)))) - (1))]);
                 }
                 __f_f = __lfortran_lane_reduce_block<0>(__f_f, __gpu_lanes_n, __gpu_lane_mask);
             } else {
-                const int __lfortran_end_8 = ((int)((long)((((((lo8 + ((long)1))) - (((long)__lb_z_0))) / (((long)1))) + 1))));
+                const int __lfortran_end_8 = ((int)((int64_t)((((((lo8 + ((int64_t)1))) - (((int64_t)__lb_z_0))) / (((int64_t)1))) + 1))));
                 #pragma unroll 16
                 for (__f_i = 1; __f_i <= __lfortran_end_8; __f_i++) {
-                    __f_f = (__f_f + __libasr_created__function_call_f[((long)((((long)__f_i) + (((long)(1)) - ((long)1)))) - (1))]);
+                    __f_f = (__f_f + __libasr_created__function_call_f[((int64_t)((((int64_t)__f_i) + (((int64_t)(1)) - ((int64_t)1)))) - (1))]);
                 }
             }
             if ((__gpu_lane == 0)) {
-                t3[((long)((unsigned int)((j__dc2) - (1))))] = __f_f;
+                t3[((int64_t)((unsigned int)((j__dc2) - (1))))] = __f_f;
             }
         }
     }
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_3_13gpu_metal_601 {
-    long lo8;
-    long __dim_w_0;
-    long __lb_w_0;
-    long __dim_w_1;
-    long __lb_w_1;
+    int64_t lo8;
+    int64_t __dim_w_0;
+    int64_t __lb_w_0;
+    int64_t __dim_w_1;
+    int64_t __lb_w_1;
     int __gpu_lanes;
 };
 
@@ -592,10 +592,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_
     __ScalarArgs___lfortran_gpu_kernel_3_13gpu_metal_601 __scalar_args)
 {
     if (__scalar_args.__gpu_lanes == 32) {
-        long lo8 = __scalar_args.lo8;
-        long __dim_w_0 = __scalar_args.__dim_w_0;
-        long __lb_w_0 = __scalar_args.__lb_w_0;
-        long __lb_w_1 = __scalar_args.__lb_w_1;
+        int64_t lo8 = __scalar_args.lo8;
+        int64_t __dim_w_0 = __scalar_args.__dim_w_0;
+        int64_t __lb_w_0 = __scalar_args.__lb_w_0;
+        int64_t __lb_w_1 = __scalar_args.__lb_w_1;
         int __gpu_lanes = __scalar_args.__gpu_lanes;
         int __gpu_lanes_n = __gpu_lanes;
         unsigned __gpu_lane_mask = __gpu_lanes_n >= 32 ? 0xffffffffu : (((1u << __gpu_lanes_n) - 1u) << (threadIdx.x & 31u & ~(unsigned)(__gpu_lanes_n - 1)));
@@ -603,8 +603,8 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        long __gpu_sum_k4;
-        long __gpu_sum_k5;
+        int64_t __gpu_sum_k4;
+        int64_t __gpu_sum_k5;
         float __gpu_sum_res4;
         float __gpu_sum_res5;
         int j__dc3;
@@ -618,21 +618,21 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res4 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k4 = (((long)__lb_w_0) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_9 = ((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)) >= __gpu_sum_k4 ? (long)((unsigned long long)(((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)) - __gpu_sum_k4) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k4 = (((int64_t)__lb_w_0) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_9 = ((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)) >= __gpu_sum_k4 ? (int64_t)((unsigned long long)(((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)) - __gpu_sum_k4) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_9 = 0; __lfortran_count_9 < __lfortran_trips_9; __lfortran_count_9++, __gpu_sum_k4 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res4 = (__gpu_sum_res4 + w[((long)(__gpu_sum_k4) - (__lb_w_0)) + (__dim_w_0 * ((long)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
+            for (int64_t __lfortran_count_9 = 0; __lfortran_count_9 < __lfortran_trips_9; __lfortran_count_9++, __gpu_sum_k4 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res4 = (__gpu_sum_res4 + w[((int64_t)(__gpu_sum_k4) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
             }
             __gpu_sum_res4 = __lfortran_lane_reduce_block<0>(__gpu_sum_res4, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k4 = ((long)__lb_w_0); __gpu_sum_k4 <= ((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)); __gpu_sum_k4++) {
-                __gpu_sum_res4 = (__gpu_sum_res4 + w[((long)(__gpu_sum_k4) - (__lb_w_0)) + (__dim_w_0 * ((long)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
+            for (__gpu_sum_k4 = ((int64_t)__lb_w_0); __gpu_sum_k4 <= ((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)); __gpu_sum_k4++) {
+                __gpu_sum_res4 = (__gpu_sum_res4 + w[((int64_t)(__gpu_sum_k4) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            wt[((long)((unsigned int)((j__dc3) - (1))))] = __gpu_sum_res4;
+            wt[((int64_t)((unsigned int)((j__dc3) - (1))))] = __gpu_sum_res4;
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
         __gpu_sum_res5 =   0.00000000000000000e+00f;
@@ -640,27 +640,27 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res5 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k5 = ((lo8 + ((long)3)) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_10 = ((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)) >= __gpu_sum_k5 ? (long)((unsigned long long)(((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)) - __gpu_sum_k5) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k5 = ((lo8 + ((int64_t)3)) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_10 = ((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)) >= __gpu_sum_k5 ? (int64_t)((unsigned long long)(((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)) - __gpu_sum_k5) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_10 = 0; __lfortran_count_10 < __lfortran_trips_10; __lfortran_count_10++, __gpu_sum_k5 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res5 = (__gpu_sum_res5 + w[((long)(__gpu_sum_k5) - (__lb_w_0)) + (__dim_w_0 * ((long)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
+            for (int64_t __lfortran_count_10 = 0; __lfortran_count_10 < __lfortran_trips_10; __lfortran_count_10++, __gpu_sum_k5 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res5 = (__gpu_sum_res5 + w[((int64_t)(__gpu_sum_k5) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
             }
             __gpu_sum_res5 = __lfortran_lane_reduce_block<0>(__gpu_sum_res5, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k5 = (lo8 + ((long)3)); __gpu_sum_k5 <= ((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)); __gpu_sum_k5++) {
-                __gpu_sum_res5 = (__gpu_sum_res5 + w[((long)(__gpu_sum_k5) - (__lb_w_0)) + (__dim_w_0 * ((long)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
+            for (__gpu_sum_k5 = (lo8 + ((int64_t)3)); __gpu_sum_k5 <= ((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)); __gpu_sum_k5++) {
+                __gpu_sum_res5 = (__gpu_sum_res5 + w[((int64_t)(__gpu_sum_k5) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            t1[((long)((unsigned int)((j__dc3) - (1))))] = __gpu_sum_res5;
+            t1[((int64_t)((unsigned int)((j__dc3) - (1))))] = __gpu_sum_res5;
         }
     } else {
-        long lo8 = __scalar_args.lo8;
-        long __dim_w_0 = __scalar_args.__dim_w_0;
-        long __lb_w_0 = __scalar_args.__lb_w_0;
-        long __lb_w_1 = __scalar_args.__lb_w_1;
+        int64_t lo8 = __scalar_args.lo8;
+        int64_t __dim_w_0 = __scalar_args.__dim_w_0;
+        int64_t __lb_w_0 = __scalar_args.__lb_w_0;
+        int64_t __lb_w_1 = __scalar_args.__lb_w_1;
         int __gpu_lanes = __scalar_args.__gpu_lanes;
         int __gpu_lanes_n = __gpu_lanes;
         unsigned __gpu_lane_mask = __gpu_lanes_n >= 32 ? 0xffffffffu : (((1u << __gpu_lanes_n) - 1u) << (threadIdx.x & 31u & ~(unsigned)(__gpu_lanes_n - 1)));
@@ -668,8 +668,8 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        long __gpu_sum_k4;
-        long __gpu_sum_k5;
+        int64_t __gpu_sum_k4;
+        int64_t __gpu_sum_k5;
         float __gpu_sum_res4;
         float __gpu_sum_res5;
         int j__dc3;
@@ -683,21 +683,21 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res4 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k4 = (((long)__lb_w_0) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_9 = ((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)) >= __gpu_sum_k4 ? (long)((unsigned long long)(((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)) - __gpu_sum_k4) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k4 = (((int64_t)__lb_w_0) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_9 = ((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)) >= __gpu_sum_k4 ? (int64_t)((unsigned long long)(((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)) - __gpu_sum_k4) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_9 = 0; __lfortran_count_9 < __lfortran_trips_9; __lfortran_count_9++, __gpu_sum_k4 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res4 = (__gpu_sum_res4 + w[((long)(__gpu_sum_k4) - (__lb_w_0)) + (__dim_w_0 * ((long)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
+            for (int64_t __lfortran_count_9 = 0; __lfortran_count_9 < __lfortran_trips_9; __lfortran_count_9++, __gpu_sum_k4 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res4 = (__gpu_sum_res4 + w[((int64_t)(__gpu_sum_k4) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
             }
             __gpu_sum_res4 = __lfortran_lane_reduce_block<0>(__gpu_sum_res4, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k4 = ((long)__lb_w_0); __gpu_sum_k4 <= ((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)); __gpu_sum_k4++) {
-                __gpu_sum_res4 = (__gpu_sum_res4 + w[((long)(__gpu_sum_k4) - (__lb_w_0)) + (__dim_w_0 * ((long)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
+            for (__gpu_sum_k4 = ((int64_t)__lb_w_0); __gpu_sum_k4 <= ((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)); __gpu_sum_k4++) {
+                __gpu_sum_res4 = (__gpu_sum_res4 + w[((int64_t)(__gpu_sum_k4) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            wt[((long)((unsigned int)((j__dc3) - (1))))] = __gpu_sum_res4;
+            wt[((int64_t)((unsigned int)((j__dc3) - (1))))] = __gpu_sum_res4;
         }
         __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
         __gpu_sum_res5 =   0.00000000000000000e+00f;
@@ -705,21 +705,21 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_
             if ((__gpu_lane != 0)) {
                 __gpu_sum_res5 =   0.00000000000000000e+00f;
             }
-            __gpu_sum_k5 = ((lo8 + ((long)3)) + (((long)__gpu_lane) * ((long)1)));
-            const long __lfortran_trips_10 = ((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)) >= __gpu_sum_k5 ? (long)((unsigned long long)(((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)) - __gpu_sum_k5) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
+            __gpu_sum_k5 = ((lo8 + ((int64_t)3)) + (((int64_t)__gpu_lane) * ((int64_t)1)));
+            const int64_t __lfortran_trips_10 = ((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)) >= __gpu_sum_k5 ? (int64_t)((unsigned long long)(((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)) - __gpu_sum_k5) / (unsigned long long)((((int64_t)1) * ((int64_t)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (long __lfortran_count_10 = 0; __lfortran_count_10 < __lfortran_trips_10; __lfortran_count_10++, __gpu_sum_k5 += (((long)1) * ((long)__gpu_lanes))) {
-                __gpu_sum_res5 = (__gpu_sum_res5 + w[((long)(__gpu_sum_k5) - (__lb_w_0)) + (__dim_w_0 * ((long)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
+            for (int64_t __lfortran_count_10 = 0; __lfortran_count_10 < __lfortran_trips_10; __lfortran_count_10++, __gpu_sum_k5 += (((int64_t)1) * ((int64_t)__gpu_lanes))) {
+                __gpu_sum_res5 = (__gpu_sum_res5 + w[((int64_t)(__gpu_sum_k5) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
             }
             __gpu_sum_res5 = __lfortran_lane_reduce_block<0>(__gpu_sum_res5, __gpu_lanes_n, __gpu_lane_mask);
         } else {
             #pragma unroll 16
-            for (__gpu_sum_k5 = (lo8 + ((long)3)); __gpu_sum_k5 <= ((((long)__dim_w_0) + ((long)__lb_w_0)) - ((long)1)); __gpu_sum_k5++) {
-                __gpu_sum_res5 = (__gpu_sum_res5 + w[((long)(__gpu_sum_k5) - (__lb_w_0)) + (__dim_w_0 * ((long)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
+            for (__gpu_sum_k5 = (lo8 + ((int64_t)3)); __gpu_sum_k5 <= ((((int64_t)__dim_w_0) + ((int64_t)__lb_w_0)) - ((int64_t)1)); __gpu_sum_k5++) {
+                __gpu_sum_res5 = (__gpu_sum_res5 + w[((int64_t)(__gpu_sum_k5) - (__lb_w_0)) + (__dim_w_0 * ((int64_t)((unsigned int)((j__dc3) - (__lb_w_1)))))]);
             }
         }
         if ((__gpu_lane == 0)) {
-            t1[((long)((unsigned int)((j__dc3) - (1))))] = __gpu_sum_res5;
+            t1[((int64_t)((unsigned int)((j__dc3) - (1))))] = __gpu_sum_res5;
         }
     }
 }

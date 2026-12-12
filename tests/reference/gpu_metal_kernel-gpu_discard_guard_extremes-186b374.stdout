@@ -36,7 +36,7 @@ kernel void __lfortran_gpu_kernel_0_28gpu_discard_guard_extremes_m10compare_i4(
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_1_28gpu_discard_guard_extremes_m10compare_i8 {
-    long edge_gpu;
+    int64_t edge_gpu;
     int __dim_a_0_gpu;
     int __lb_a_0_gpu;
     int __dim_b_0_gpu;
@@ -56,7 +56,7 @@ kernel void __lfortran_gpu_kernel_1_28gpu_discard_guard_extremes_m10compare_i8(
     constant __ScalarArgs___lfortran_gpu_kernel_1_28gpu_discard_guard_extremes_m10compare_i8& __scalar_args [[buffer(4)]],
     uint __thread_id [[thread_position_in_grid]])
 {
-    long edge_gpu = __scalar_args.edge_gpu;
+    int64_t edge_gpu = __scalar_args.edge_gpu;
     int __lb_a_0_gpu = __scalar_args.__lb_a_0_gpu;
     int __lb_b_0_gpu = __scalar_args.__lb_b_0_gpu;
     int __lb_c_0_gpu = __scalar_args.__lb_c_0_gpu;
@@ -69,16 +69,16 @@ kernel void __lfortran_gpu_kernel_1_28gpu_discard_guard_extremes_m10compare_i8(
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
     i__dc_gpu = (__flat_idx_gpu + 1);
-    if ((((long)i__dc_gpu) < edge_gpu)) {
+    if ((((int64_t)i__dc_gpu) < edge_gpu)) {
         a_gpu[((int)(i__dc_gpu) - (__lb_a_0_gpu))] = ((float)1);
     }
-    if ((edge_gpu < ((long)i__dc_gpu))) {
+    if ((edge_gpu < ((int64_t)i__dc_gpu))) {
         b_gpu[((int)(i__dc_gpu) - (__lb_b_0_gpu))] = ((float)2);
     }
-    if ((edge_gpu >= ((long)i__dc_gpu))) {
+    if ((edge_gpu >= ((int64_t)i__dc_gpu))) {
         c_gpu[((int)(i__dc_gpu) - (__lb_c_0_gpu))] = ((float)3);
     }
-    if ((((long)i__dc_gpu) >= edge_gpu)) {
+    if ((((int64_t)i__dc_gpu) >= edge_gpu)) {
         d_gpu[((int)(i__dc_gpu) - (__lb_d_0_gpu))] = ((float)4);
     }
 }
@@ -105,8 +105,8 @@ kernel void __lfortran_gpu_kernel_2_28gpu_discard_guard_extremes_m14constant_emp
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_3_28gpu_discard_guard_extremes_m11interval_i8 {
-    long hi_gpu;
-    long lo_gpu;
+    int64_t hi_gpu;
+    int64_t lo_gpu;
     int __dim_a_0_gpu;
     int __lb_a_0_gpu;
     int __loop_start_0_gpu;
@@ -118,8 +118,8 @@ kernel void __lfortran_gpu_kernel_3_28gpu_discard_guard_extremes_m11interval_i8(
     constant __ScalarArgs___lfortran_gpu_kernel_3_28gpu_discard_guard_extremes_m11interval_i8& __scalar_args [[buffer(1)]],
     uint __thread_id [[thread_position_in_grid]])
 {
-    long hi_gpu = __scalar_args.hi_gpu;
-    long lo_gpu = __scalar_args.lo_gpu;
+    int64_t hi_gpu = __scalar_args.hi_gpu;
+    int64_t lo_gpu = __scalar_args.lo_gpu;
     int __lb_a_0_gpu = __scalar_args.__lb_a_0_gpu;
     int __loop_start_0_gpu = __scalar_args.__loop_start_0_gpu;
     int __loop_end_0_gpu = __scalar_args.__loop_end_0_gpu;
@@ -130,7 +130,7 @@ kernel void __lfortran_gpu_kernel_3_28gpu_discard_guard_extremes_m11interval_i8(
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
     i__dc_gpu = (__flat_idx_gpu + __loop_start_0_gpu);
-    if (((int)((lo_gpu < ((long)i__dc_gpu)) && (((long)i__dc_gpu) < hi_gpu)))) {
+    if (((int)((lo_gpu < ((int64_t)i__dc_gpu)) && (((int64_t)i__dc_gpu) < hi_gpu)))) {
         a_gpu[((int)(i__dc_gpu) - (__lb_a_0_gpu))] = ((float)5);
     }
 }

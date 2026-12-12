@@ -95,7 +95,7 @@ kernel void __lfortran_gpu_kernel_0_23gpu_lanes_branches_01_m7grouped(
         int d_gpu;
         int g_gpu;
         int m_gpu;
-        device float* terms_gpu = ((__workspace_extent_gpu) > 0 && (__workspace_active_gpu)) ? (__workspace_5 + ((long)__thread_id) * __workspace_extent_gpu) : nullptr;
+        device float* terms_gpu = ((__workspace_extent_gpu) > 0 && (__workspace_active_gpu)) ? (__workspace_5 + ((int64_t)__thread_id) * __workspace_extent_gpu) : nullptr;
         float total_gpu;
         for (m_gpu = 1; m_gpu <= __dim_x_1_gpu; m_gpu++) {
             if (__workspace_active_gpu) {
