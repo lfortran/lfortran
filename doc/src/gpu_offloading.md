@@ -1537,7 +1537,11 @@ Metal and on an NVIDIA GPU; a device's capabilities say how many, see
   run them, and Metal, for values of 4 bytes): the lanes but the first
   start every accumulator at the identity, and after the loop every lane
   gets them combined (`GpuLaneReduce`: shuffles within the warp on CUDA,
-  `simd_sum`, `simd_product`, `simd_min` and `simd_max` on Metal). A loop that reads a matrix
+  `simd_sum`, `simd_product`, `simd_min` and `simd_max` on Metal). The
+  lanes regroup a sum that the source computes in order, so a loop that
+  accumulates a real is shared out only with fast math (`--fast` without
+  `--fast-safe` or `--no-fast-math`, `lane_real_reductions`); an integer
+  sum is exact in any order. A loop that reads a matrix
   along a row (`a(i, j)` over `j`) is left to one lane per iteration, since
   the threads of the launch already read a column of it together, and so
   are a loop of fewer than 64 iterations known at compile time and a loop

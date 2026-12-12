@@ -1,0 +1,13 @@
+{
+    "basename": "gpu_metal_kernel-gpu_lanes_reduce_04-ac80b33",
+    "cmd": "lfortran --no-color --gpu=metal --show-gpu-kernel-source {infile}",
+    "infile": "tests/../integration_tests/gpu_lanes_reduce_04.f90",
+    "infile_hash": "c6401561e8f72cc828bccb40de9eec6bae49058aa1d0430412f4d49b",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "gpu_metal_kernel-gpu_lanes_reduce_04-ac80b33.stdout",
+    "stdout_hash": "1f61df64195733271e65b9c15b2865ab1b79939281afb1d629647988",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

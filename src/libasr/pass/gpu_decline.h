@@ -185,6 +185,11 @@ struct GpuDeviceCapabilities {
     // into private scalars and combine what each lane accumulated
     // (GpuLaneReduce).
     bool lane_reductions = false;
+    // Whether such a loop may accumulate a real (or complex) value too. The
+    // lanes regroup the sum the source computes in order, which changes its
+    // rounding, so only fast math (PassOptions::fast_math) permits it; an
+    // integer sum is exact in any order and needs only lane_reductions.
+    bool lane_real_reductions = false;
     // Whether the lanes of an iteration share loops whose iterations are
     // independent (gpu_vector_lanes.cpp), and not only reductions.
     bool lane_independent_loops = false;
