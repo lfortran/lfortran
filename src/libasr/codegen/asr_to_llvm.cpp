@@ -15872,6 +15872,9 @@ public:
         llvm::Value *ptr, *nptr;
         llvm::Type* ptr_array_inner_type = nullptr;
         bool ptr_is_class_array = false;
+        // The descriptor of an array pointer, to compare its shape with the target's.
+        llvm::Value* ptr_desc = nullptr;
+        llvm::Type* ptr_desc_type = nullptr;
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
         visit_expr_wrapper(x.m_ptr, false);
@@ -15901,6 +15904,11 @@ public:
                     ptr = llvm_utils->CreateLoad2(p_llvm_type, ptr);
                 }
                 if (ptr_is_char_desc_array) {
+                    if (x.m_tgt) {
+                        ptr_desc = ptr;
+                        ptr_desc_type = llvm_utils->get_type_from_ttype_t_util(x.m_ptr,
+                            ASRUtils::type_get_past_allocatable_pointer(p_type), module.get());
+                    }
                     llvm::Type* string_type = llvm_utils->get_StringType(
                         ASRUtils::extract_type(p_type))->getPointerTo();
                     ptr = string_data(llvm_utils->CreateLoad2(string_type,
@@ -15972,6 +15980,11 @@ public:
             ASRUtils::extract_physical_type(p_type) ==
             ASR::array_physical_typeType::DescriptorArray) {
             LCOMPILERS_ASSERT(ASR::is_a<ASR::Pointer_t>(*p_type));
+            if (x.m_tgt) {
+                ptr_desc = ptr;
+                ptr_desc_type = llvm_utils->get_type_from_ttype_t_util(x.m_ptr,
+                    ASRUtils::type_get_past_allocatable_pointer(p_type), module.get());
+            }
             ptr = arr_descr->get_pointer_to_data(x.m_ptr,
                 ASRUtils::type_get_past_allocatable_pointer(p_type), ptr, module.get());
             ptr_array_inner_type = llvm_utils->get_type_from_ttype_t_util(x.m_ptr,
@@ -16117,6 +16130,9 @@ public:
                         x.m_tgt, tgt_type, module.get());
                     nptr = llvm_utils->CreateLoad2(tgt_llvm_type, nptr);
                 }
+                llvm::Value* tgt_desc = nullptr;
+                llvm::Type* tgt_desc_type = nullptr;
+                bool tgt_has_fixed_shape = false;
                 if( ASRUtils::is_array(ASRUtils::expr_type(x.m_tgt)) ) {
                     ASR::array_physical_typeType tgt_ptype = ASRUtils::extract_physical_type(
                         ASRUtils::expr_type(x.m_tgt));
@@ -16124,6 +16140,7 @@ public:
                         ASRUtils::expr_type(x.m_tgt), module.get());
                     if( tgt_ptype == ASR::array_physical_typeType::FixedSizeArray ) {
                         nptr = llvm_utils->create_gep2(array_type, nptr, 0);
+                        tgt_has_fixed_shape = ASRUtils::get_fixed_size_of_array(tgt_type) >= 0;
                     } else if (tgt_ptype == ASR::array_physical_typeType::PointerArray
                             && ptr_is_char_desc_array) {
                         nptr = string_data(nptr);
@@ -16143,6 +16160,9 @@ public:
                                 tgt_type, module.get());
                             nptr = llvm_utils->CreateLoad2(array_type_desc, nptr);
                         }
+                        tgt_desc = nptr;
+                        tgt_desc_type = llvm_utils->get_type_from_ttype_t_util(x.m_tgt,
+                            ASRUtils::type_get_past_allocatable_pointer(tgt_type), module.get());
                         nptr = llvm_utils->CreateLoad2(array_inner_type->getPointerTo(),
                             arr_descr->get_pointer_to_data(x.m_tgt,
                                 ASRUtils::type_get_past_allocatable_pointer(tgt_type), nptr, module.get()));
@@ -16173,7 +16193,47 @@ public:
                     nptr = llvm_utils->create_gep2(tgt_class_type, nptr, 1);
                     nptr = llvm_utils->CreateLoad2(llvm_utils->i8_ptr, nptr);
                 }
-                builder->CreateStore(builder->CreateICmpEQ(to_int64(ptr), to_int64(nptr)), res);
+                llvm::Value* is_associated = builder->CreateICmpEQ(to_int64(ptr), to_int64(nptr));
+                // An array pointer is associated with an array target only if
+                // both have the same shape and the same elements in the same
+                // order, and the target is not zero-sized.
+                if (ptr_desc && (tgt_desc || tgt_has_fixed_shape)) {
+                    ASR::dimension_t* tgt_dims = nullptr;
+                    int n_dims = ASRUtils::extract_dimensions_from_ttype(tgt_type, tgt_dims);
+                    llvm::Value* ptr_dim_des = arr_descr->get_pointer_to_dimension_descriptor_array(
+                        ptr_desc_type, ptr_desc);
+                    llvm::Value* tgt_dim_des = tgt_desc ?
+                        arr_descr->get_pointer_to_dimension_descriptor_array(tgt_desc_type, tgt_desc) :
+                        nullptr;
+                    // A fixed-size target is contiguous: its stride in a
+                    // dimension is the product of the extents before it.
+                    int64_t fixed_stride = 1;
+                    for (int i = 0; i < n_dims; i++) {
+                        llvm::Value* dim = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), i);
+                        llvm::Value* extent = arr_descr->get_dimension_size(ptr_dim_des, dim);
+                        llvm::Value* stride = arr_descr->get_stride(
+                            arr_descr->get_pointer_to_dimension_descriptor(ptr_dim_des, dim));
+                        llvm::Value* one = llvm::ConstantInt::get(extent->getType(), 1);
+                        llvm::Value *tgt_extent, *tgt_stride;
+                        if (tgt_dim_des) {
+                            tgt_extent = arr_descr->get_dimension_size(tgt_dim_des, dim);
+                            tgt_stride = arr_descr->get_stride(
+                                arr_descr->get_pointer_to_dimension_descriptor(tgt_dim_des, dim));
+                        } else {
+                            int64_t fixed_extent = ASRUtils::extract_dim_value_int(tgt_dims[i].m_length);
+                            tgt_extent = llvm::ConstantInt::get(extent->getType(), fixed_extent);
+                            tgt_stride = llvm::ConstantInt::get(stride->getType(), fixed_stride);
+                            fixed_stride *= fixed_extent;
+                        }
+                        // The stride of a dimension with one element is never used.
+                        is_associated = builder->CreateAnd(is_associated, builder->CreateAnd(
+                            builder->CreateAnd(builder->CreateICmpEQ(extent, tgt_extent),
+                                builder->CreateICmpSGE(extent, one)),
+                            builder->CreateOr(builder->CreateICmpEQ(extent, one),
+                                builder->CreateICmpEQ(stride, tgt_stride))));
+                    }
+                }
+                builder->CreateStore(is_associated, res);
             } else {
                 if (!ASRUtils::is_array(p_type) &&
                     ASRUtils::is_class_type(ASRUtils::extract_type(p_type))) {
