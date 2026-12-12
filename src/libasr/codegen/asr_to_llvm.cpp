@@ -17844,8 +17844,22 @@ public:
                             llvm::Type* llvm_target_type = llvm_utils->get_type_from_ttype_t_util(x.m_target, target_type_, module.get());
                             ASR::dimension_t* m_dims = nullptr;
                             size_t n_dims = ASRUtils::extract_dimensions_from_ttype(value_type, m_dims);
-                            llvm::Value* llvm_target_ = arr_descr->create_descriptor_alloca(
-                                llvm_target_type);
+                            // Reuse the existing descriptor if the target already owns one
+                            // (e.g. a heap-allocated struct member descriptor that struct
+                            // finalization will free); only allocate a new one if null.
+                            llvm::Value* target_desc_check = llvm_utils->CreateLoad2(
+                                llvm_target_type->getPointerTo(), llvm_target);
+                            llvm_utils->create_if_else(
+                                builder->CreateICmpEQ(
+                                    target_desc_check,
+                                    llvm::ConstantPointerNull::get(llvm_target_type->getPointerTo())),
+                                [&]() {
+                                    llvm::Value* new_desc = arr_descr->create_descriptor_alloca(llvm_target_type);
+                                    builder->CreateStore(new_desc, llvm_target);
+                                },
+                                []() {});
+                            llvm::Value* llvm_target_ = llvm_utils->CreateLoad2(
+                                llvm_target_type->getPointerTo(), llvm_target);
                             ASR::ttype_t* data_type = ASRUtils::duplicate_type_without_dims(
                                                         al, target_type_, target_type_->base.loc);
                             // Use the array element *storage* type (e.g. logical arrays are i8-backed).
@@ -17854,8 +17868,7 @@ public:
                             llvm::Value* target_data_ptr = arr_descr->get_pointer_to_data(llvm_target_type, llvm_target_);
                             llvm_value = llvm_utils->CreateBitCastForStore(llvm_value, target_data_ptr);
                             builder->CreateStore(llvm_value, target_data_ptr);
-                            llvm_value = llvm_target_;
-                            break;
+                            return;
                         }
                         case ASR::array_physical_typeType::FixedSizeArray: {
                             llvm::Type* llvm_type = llvm_utils->get_type_from_ttype_t_util(x.m_value,value_type, module.get());
