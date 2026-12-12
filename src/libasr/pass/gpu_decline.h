@@ -30,6 +30,18 @@ enum class GpuDevice {
     Cuda,
 };
 
+// How the device code computes the dot product of the four signed bytes of
+// two integer(4) values, added to a third (gpu_dp4a.cpp).
+enum class GpuByteDotProduct {
+    // As the integer arithmetic it is written in.
+    None,
+    // In one instruction of the device (`__dp4a` of an NVIDIA GPU).
+    Instruction,
+    // In arithmetic on vectors of four signed bytes, which the device code
+    // generator writes for the call.
+    VectorArithmetic,
+};
+
 // What the selected device can do, in the terms the offload passes need to
 // reason in. Those passes ask what the device is capable of and never which
 // device it is, so that everything a dialect can and cannot do is written
@@ -217,6 +229,20 @@ struct GpuDeviceCapabilities {
     // How many copies of the body of a short sequential loop of device code
     // gpu_sequential_unroll makes. One leaves the loops as they are.
     int sequential_loop_unroll_factor = 1;
+
+    // Whether the transformations of the parallel loops of a program
+    // (gpu_loop_fusion, gpu_time_skew, gpu_index_set_split) run, which
+    // --gpu-loop-transforms then selects among: only on a device where they
+    // have been measured. Elsewhere the loops are kept as written.
+    bool loop_transforms = false;
+
+    // The device code a sum of the products of the four signed bytes of two
+    // integer(4) values is turned into (gpu_dp4a.cpp), as `__dp4a(a, b, c)`.
+    GpuByteDotProduct byte_dot_product = GpuByteDotProduct::None;
+    // Whether the device picks the bytes of a word from the eight bytes of
+    // two, in one instruction (`__byte_perm`), which gpu_dp4a.cpp then uses
+    // for a byte of a word placed in the low byte of a constant.
+    bool byte_permute = false;
 
     // Whether the threads of a warp combine their accumulators of a
     // reduction with shuffles (GpuLaneReduce), so that a launch with a

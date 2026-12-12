@@ -2,7 +2,6 @@
 #include <libasr/asr_utils.h>
 #include <libasr/pass/gpu_loop_utils.h>
 #include <libasr/pass/gpu_affine.h>
-#include <libasr/pass/gpu_decline.h>
 #include <libasr/pass/gpu_offload_designator.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/pass_utils.h>
@@ -92,10 +91,6 @@ bool gpu_loop_transform_enabled(const PassOptions &pass_options,
         return false;
     }
     return (mask & t) != 0;
-}
-
-bool gpu_loop_transforms_apply(const PassOptions &pass_options) {
-    return gpu_device_selected(pass_options) == GpuDevice::Cuda;
 }
 
 ASR::expr_t *gpu_cache_bytes(Allocator &al, SymbolTable *unit_scope,

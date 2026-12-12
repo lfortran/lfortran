@@ -36,10 +36,6 @@ bool gpu_loop_transform_enabled(const PassOptions &pass_options,
 // Otherwise `message` says why not.
 bool gpu_loop_transforms_valid(const std::string &value,
     std::string &message);
-// Whether the loop transformations run at all: for CUDA (and its CPU
-// emulation), where they have been measured; other devices keep their
-// loops as written.
-bool gpu_loop_transforms_apply(const PassOptions &pass_options);
 
 // The parallel loops a transformation keeps for an execution that rarely
 // happens (the original loops of a fusion, which run in the last iteration
