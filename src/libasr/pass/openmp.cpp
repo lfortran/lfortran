@@ -10,6 +10,7 @@
 #include <libasr/pass/symbol_expr_substitution.h>
 #include <libasr/pass/replace_openmp.h>
 #include <libasr/pass/function_result_scope.h>
+#include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/nested_vars.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 
@@ -3007,12 +3008,13 @@ class ParallelRegionVisitor :
         }
 
         /*
-            A pointer array, or an assumed-shape array of an enclosing scope, can be
-            associated with a section that has strides, so its data address and bounds
-            do not describe it. The region receives such an array through a pointer
-            member of the data struct, which keeps the strides. The member type is
-            declared in the data module, so arrays whose element type refers to other
-            symbols (derived types, non-constant character lengths) keep the old path.
+            A pointer array, or an assumed-shape array (dummy argument or from an
+            enclosing scope), can be associated with a section that has strides, so
+            its data address and bounds do not describe it. The region receives such
+            an array through a pointer member of the data struct, which keeps the
+            strides. The member type is declared in the data module, so arrays whose
+            element type refers to other symbols (derived types, non-constant
+            character lengths) keep the old path.
         */
         bool may_be_noncontiguous_array(SymbolTable* scope, const std::string& name) {
             ASR::symbol_t* sym = scope->resolve_symbol(name);
@@ -3034,7 +3036,8 @@ class ParallelRegionVisitor :
             bool is_host_associated = declared_here == nullptr
                 || (ASR::is_a<ASR::Variable_t>(*declared_here)
                     && ASRUtils::is_host_associated(*ASR::down_cast<ASR::Variable_t>(declared_here)));
-            return is_host_associated
+            bool is_argument = check_is_argument(scope, name);
+            return (is_host_associated || is_argument)
                 && ASRUtils::extract_physical_type(type) == ASR::array_physical_typeType::DescriptorArray;
         }
 
@@ -3791,6 +3794,12 @@ class ParallelRegionVisitor :
                     if (ASR::is_a<ASR::Pointer_t>(*sym_type)) {
                         array_variables.push_back(it.first);
                     } else {
+                        ASR::Variable_t* array_variable = ASR::down_cast<ASR::Variable_t>(
+                            ASRUtils::symbol_get_past_external(current_scope->resolve_symbol(it.first)));
+                        ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(
+                            ASRUtils::type_get_past_allocatable(sym_type));
+                        array_variable->m_type = ASRUtils::duplicate_type(al, array_variable->m_type,
+                            nullptr, array_type->m_physical_type, true);
                         involved_symbols[it.first].first = descriptor_pointer_type(sym_type);
                     }
                     continue;
