@@ -548,6 +548,12 @@ ASR::symbol_t* get_struct_sym_from_struct_expr(ASR::expr_t* expression)
             }
         }
         case ASR::exprType::IntrinsicArrayFunction: {
+            // Only a struct result takes its struct from an argument: the
+            // result of image_index(coarray, sub, team) is an integer.
+            if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(
+                    ASRUtils::expr_type(expression)))) {
+                return nullptr;
+            }
             ASR::IntrinsicArrayFunction_t* intrinsic_array_function = ASR::down_cast<ASR::IntrinsicArrayFunction_t>(expression);
             for (size_t i = 0; i < intrinsic_array_function->n_args; i++) {
                 ASR::expr_t* arg = intrinsic_array_function->m_args[i];

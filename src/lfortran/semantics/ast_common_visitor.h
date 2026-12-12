@@ -2156,6 +2156,7 @@ public:
         {"atan2pi", IntrinsicSignature({"y", "x"}, 2, 2)},
         {"shape", IntrinsicSignature({"source", "kind"}, 1, 2)},
         {"coshape", IntrinsicSignature({"coarray", "kind"}, 1, 2)},
+        {"image_index", IntrinsicSignature({"coarray", "sub", "team", "team_number"}, 2, 4)},
         {"mod", IntrinsicSignature({"a", "p"}, 2, 2)},
         {"repeat", IntrinsicSignature({"string", "ncopies"}, 2, 2)},
         {"verify", IntrinsicSignature({"string", "set", "back", "kind"}, 2, 4)},
@@ -26368,14 +26369,14 @@ public:
 
     void is_coarray_or_atomic(std::string intrinsic_name, const Location& loc){
         std::vector<std::string> coarray_intrinsics, atomic_intrinsics;
-        coarray_intrinsics = {"co_reduce", "lcobound", "ucobound", "failed_images",
-            "image_status", "get_team", "image_index", "stopped_images", "team_number", "coshape", "corank",
+        coarray_intrinsics = {"co_reduce", "failed_images",
+            "image_status", "stopped_images", "team_number", "corank",
             "event_query"};
         atomic_intrinsics = {"atomic_add", "atomic_and", "atomic_cas", "atomic_define", "atomic_fetch_add", "atomic_fetch_and",
             "atomic_fetch_or", "atomic_fetch_xor", "atomic_or", "atomic_ref", "atomic_xor"};
         if (std::find(coarray_intrinsics.begin(), coarray_intrinsics.end(), intrinsic_name) != coarray_intrinsics.end()) {
             diag.add(diag::Diagnostic(
-                    "Coarrays are not supported yet",
+                    "Multi-image intrinsic " + intrinsic_name + " is not supported yet",
                     diag::Level::Error, diag::Stage::Semantic, {
                     diag::Label("", {loc})}));
             throw SemanticAbort();
@@ -26596,6 +26597,27 @@ public:
                                 throw SemanticAbort();
                             }
                         }
+                    }
+                }
+                if (var_name == "image_index" && x.n_args >= 3
+                        && args[2] != nullptr && args[3] == nullptr) {
+                    // IMAGE_INDEX (COARRAY, SUB, TEAM) and IMAGE_INDEX (COARRAY,
+                    // SUB, TEAM_NUMBER) are told apart by the type of a
+                    // positional third argument, so an integer one is
+                    // TEAM_NUMBER. A keyword `team` or `team_number` argument is
+                    // checked by create_ImageIndex.
+                    ASR::ttype_t *third_type = ASRUtils::expr_type(args[2]);
+                    if (ASRUtils::is_integer(*third_type)
+                            && !ASRUtils::is_array(third_type)) {
+                        args.p[3] = args[2];
+                        args.p[2] = nullptr;
+                    } else if (!ASRUtils::ImageIndex::is_team_type_scalar(args[2])) {
+                        diag.add(Diagnostic(
+                            "positional third argument of `image_index` must be an "
+                            "integer scalar or a scalar of type `team_type`",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {x.base.base.loc})}));
+                        throw SemanticAbort();
                     }
                 }
                 if( ASRUtils::IntrinsicElementalFunctionRegistry::is_intrinsic_function(var_name) ) {

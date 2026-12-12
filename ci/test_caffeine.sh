@@ -180,6 +180,7 @@ opencoarrays_unsupported+=" coarrays_55"  # gfortran 13.3 rejects it (CURRENT_TE
 opencoarrays_unsupported+=" coarrays_56"  # same reason as coarrays_55 (GET_TEAM)
 opencoarrays_unsupported+=" coarrays_57"  # same reason as coarrays_55 (GET_TEAM)
 opencoarrays_unsupported+=" coarrays_58"  # same reason as coarrays_54 (THIS_IMAGE(TEAM))
+opencoarrays_unsupported+=" coarrays_59"  # gfortran 13.3 rejects it (GET_TEAM() mis-typed: gcc PR 97210)
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then

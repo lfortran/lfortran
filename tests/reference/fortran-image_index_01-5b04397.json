@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-image_index_01-5b04397",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/image_index_01.f90",
+    "infile_hash": "979e1a40bf33707aee04e0ca226f35364137e9a5216b74df587ef548",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-image_index_01-5b04397.f90",
+    "stdout_hash": "bea5d5c7b8587c4dfa39b4b4170a8f387aaf687b23709edeca26cdad",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

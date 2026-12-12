@@ -3207,6 +3207,7 @@ public:
         std::string intrinsic_func_name = ASRUtils::get_array_intrinsic_name(static_cast<int64_t>(x.m_arr_intrinsic_id));
         if(intrinsic_func_name == "DotProduct") intrinsic_func_name = "dot_product";
         if(intrinsic_func_name == "Reduce") intrinsic_func_name = "reduce";
+        if(intrinsic_func_name == "ImageIndex") intrinsic_func_name = "image_index";
         std::string out = intrinsic_func_name + "(";
         if(intrinsic_func_name == "Spread" && x.m_overload_id == -1){
             // A scalar `source` is stored as a one element array (verified
