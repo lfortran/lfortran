@@ -31400,6 +31400,274 @@ public:
         builder->CreateFence(llvm::AtomicOrdering::SequentiallyConsistent);
     }
 
+    static bool is_same_atomic_lvalue(ASR::expr_t *a, ASR::expr_t *b) {
+        if (a == nullptr || b == nullptr) return a == b;
+        if (a->type != b->type) return false;
+        switch (a->type) {
+            case ASR::exprType::Var:
+                return ASR::down_cast<ASR::Var_t>(a)->m_v ==
+                       ASR::down_cast<ASR::Var_t>(b)->m_v;
+            case ASR::exprType::IntegerConstant: {
+                auto *ia = ASR::down_cast<ASR::IntegerConstant_t>(a);
+                auto *ib = ASR::down_cast<ASR::IntegerConstant_t>(b);
+                return ia->m_n == ib->m_n &&
+                       ASRUtils::extract_kind_from_ttype_t(ia->m_type) ==
+                       ASRUtils::extract_kind_from_ttype_t(ib->m_type);
+            }
+            case ASR::exprType::StructInstanceMember: {
+                auto *sa = ASR::down_cast<ASR::StructInstanceMember_t>(a);
+                auto *sb = ASR::down_cast<ASR::StructInstanceMember_t>(b);
+                return sa->m_m == sb->m_m && is_same_atomic_lvalue(sa->m_v, sb->m_v);
+            }
+            case ASR::exprType::ArrayItem: {
+                auto *aa = ASR::down_cast<ASR::ArrayItem_t>(a);
+                auto *ab = ASR::down_cast<ASR::ArrayItem_t>(b);
+                if (aa->n_args != ab->n_args || !is_same_atomic_lvalue(aa->m_v, ab->m_v)) {
+                    return false;
+                }
+                for (size_t k = 0; k < aa->n_args; k++) {
+                    if (!is_same_atomic_lvalue(aa->m_args[k].m_right, ab->m_args[k].m_right)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    llvm::Value* get_atomic_lvalue_ptr(ASR::expr_t *lval) {
+        ASR::ttype_t *lval_type = ASRUtils::expr_type(lval);
+        if (ASR::is_a<ASR::Var_t>(*lval)) {
+            return get_var_target_address(lval);
+        }
+        bool saved_iat = is_assignment_target;
+        is_assignment_target = true;
+        this->visit_expr(*lval);
+        is_assignment_target = saved_iat;
+        llvm::Value *ptr = tmp;
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*lval) &&
+                ASR::is_a<ASR::Pointer_t>(*lval_type) &&
+                !ASRUtils::is_array(lval_type) &&
+                !ASRUtils::is_character(*lval_type)) {
+            llvm::Type *member_ptr_type = llvm_utils->get_type_from_ttype_t_util(
+                lval, lval_type, module.get());
+            ptr = llvm_utils->CreateLoad2(member_ptr_type, ptr);
+        }
+        return ptr;
+    }
+
+    llvm::Value* create_atomic_load_int(llvm::Type *int_ty, llvm::Value *iptr, unsigned align) {
+        llvm::LoadInst *ld = llvm::cast<llvm::LoadInst>(
+            llvm_utils->CreateLoad2(int_ty, iptr));
+        ld->setOrdering(llvm::AtomicOrdering::Monotonic);
+#if LLVM_VERSION_MAJOR >= 10
+        ld->setAlignment(llvm::Align(align));
+#else
+        ld->setAlignment(align);
+#endif
+        return ld;
+    }
+
+    void create_atomic_store_int(llvm::Value *val, llvm::Value *iptr, unsigned align) {
+        llvm::StoreInst *st = builder->CreateStore(val, iptr);
+        st->setOrdering(llvm::AtomicOrdering::Monotonic);
+#if LLVM_VERSION_MAJOR >= 10
+        st->setAlignment(llvm::Align(align));
+#else
+        st->setAlignment(align);
+#endif
+    }
+
+    void create_atomic_rmw(llvm::AtomicRMWInst::BinOp op, llvm::Value *ptr,
+            llvm::Value *val, unsigned align) {
+#if LLVM_VERSION_MAJOR >= 13
+        builder->CreateAtomicRMW(op, ptr, val, llvm::MaybeAlign(align),
+            llvm::AtomicOrdering::Monotonic);
+#else
+        (void)align;
+        builder->CreateAtomicRMW(op, ptr, val,
+            llvm::AtomicOrdering::Monotonic);
+#endif
+    }
+
+    template <typename ComputeNewBitsFn>
+    void emit_atomic_cas_loop(llvm::Type *int_ty, llvm::Value *iptr,
+            unsigned align, ComputeNewBitsFn compute_new_bits) {
+        llvm::Function *fn = builder->GetInsertBlock()->getParent();
+        llvm::BasicBlock *entry_bb = builder->GetInsertBlock();
+        llvm::BasicBlock *loop_bb = llvm::BasicBlock::Create(context, "omp_atomic_cas", fn);
+        llvm::BasicBlock *done_bb = llvm::BasicBlock::Create(context, "omp_atomic_done", fn);
+
+        llvm::Value *init_bits = create_atomic_load_int(int_ty, iptr, align);
+        builder->CreateBr(loop_bb);
+
+        builder->SetInsertPoint(loop_bb);
+        llvm::PHINode *old_bits = builder->CreatePHI(int_ty, 2, "omp_atomic_old");
+        old_bits->addIncoming(init_bits, entry_bb);
+
+        llvm::Value *new_bits = compute_new_bits(old_bits);
+#if LLVM_VERSION_MAJOR >= 13
+        llvm::Value *cx = builder->CreateAtomicCmpXchg(iptr, old_bits, new_bits,
+            llvm::MaybeAlign(align),
+            llvm::AtomicOrdering::Monotonic,
+            llvm::AtomicOrdering::Monotonic);
+#else
+        llvm::Value *cx = builder->CreateAtomicCmpXchg(iptr, old_bits, new_bits,
+            llvm::AtomicOrdering::Monotonic,
+            llvm::AtomicOrdering::Monotonic);
+#endif
+        llvm::Value *loaded_bits = builder->CreateExtractValue(cx, {0});
+        llvm::Value *ok = builder->CreateExtractValue(cx, {1});
+        old_bits->addIncoming(loaded_bits, builder->GetInsertBlock());
+        builder->CreateCondBr(ok, done_bb, loop_bb);
+
+        builder->SetInsertPoint(done_bb);
+    }
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        if (x.m_region != ASR::omp_region_typeType::Atomic) {
+            throw CodeGenError("Unexpected OMPRegion in LLVM backend");
+        }
+        if (x.n_body == 0) return;
+        for (size_t i = 0; i + 1 < x.n_body; i++) {
+            this->visit_stmt(*x.m_body[i]);
+        }
+        if (!ASR::is_a<ASR::Assignment_t>(*x.m_body[x.n_body - 1])) {
+            throw CodeGenError("Expected Assignment in lock-free OMPRegion(Atomic)");
+        }
+        ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(x.m_body[x.n_body - 1]);
+        if (compiler_options.emit_debug_info) debug_emit_loc(*assign);
+
+        ASR::ttype_t *base_type = ASRUtils::type_get_past_pointer(
+            ASRUtils::expr_type(assign->m_target));
+        int kind = ASRUtils::extract_kind_from_ttype_t(base_type);
+        unsigned align = static_cast<unsigned>(kind);
+        llvm::Type *int_ty = (kind == 4)
+            ? llvm::Type::getInt32Ty(context)
+            : llvm::Type::getInt64Ty(context);
+
+        // Case 1: Integer atomic update
+        if (ASR::is_a<ASR::Integer_t>(*base_type) &&
+                ASR::is_a<ASR::IntegerBinOp_t>(*assign->m_value)) {
+            ASR::IntegerBinOp_t *binop = ASR::down_cast<ASR::IntegerBinOp_t>(assign->m_value);
+            bool left_is_target = is_same_atomic_lvalue(binop->m_left, assign->m_target);
+            bool right_is_target = !left_is_target &&
+                is_same_atomic_lvalue(binop->m_right, assign->m_target);
+            if (left_is_target || right_is_target) {
+                ASR::expr_t *other_expr = left_is_target ? binop->m_right : binop->m_left;
+                int64_t saved_ptr_loads = ptr_loads;
+                ptr_loads = 2;
+                this->visit_expr_wrapper(other_expr, true);
+                ptr_loads = saved_ptr_loads;
+                llvm::Value *rhs_val = tmp;
+
+                llvm::Value *target_ptr = get_atomic_lvalue_ptr(assign->m_target);
+                llvm::Value *iptr = builder->CreateBitCast(target_ptr, int_ty->getPointerTo());
+
+                if (binop->m_op == ASR::binopType::Add) {
+                    create_atomic_rmw(llvm::AtomicRMWInst::Add, iptr, rhs_val, align);
+                    return;
+                }
+                if (binop->m_op == ASR::binopType::Sub && left_is_target) {
+                    create_atomic_rmw(llvm::AtomicRMWInst::Sub, iptr, rhs_val, align);
+                    return;
+                }
+                emit_atomic_cas_loop(int_ty, iptr, align, [&](llvm::Value *old_val) -> llvm::Value* {
+                    llvm::Value *lhs = left_is_target ? old_val : rhs_val;
+                    llvm::Value *rhs = left_is_target ? rhs_val : old_val;
+                    switch (binop->m_op) {
+                        case ASR::binopType::Sub: return builder->CreateSub(lhs, rhs);
+                        case ASR::binopType::Mul: return builder->CreateMul(lhs, rhs);
+                        case ASR::binopType::Div: return builder->CreateSDiv(lhs, rhs);
+                        default:
+                            throw CodeGenError("Unsupported integer atomic update operator");
+                    }
+                });
+                return;
+            }
+        }
+
+        // Case 2: Real atomic update (CAS loop on bitcast i32/i64)
+        if (ASR::is_a<ASR::Real_t>(*base_type) &&
+                ASR::is_a<ASR::RealBinOp_t>(*assign->m_value)) {
+            ASR::RealBinOp_t *binop = ASR::down_cast<ASR::RealBinOp_t>(assign->m_value);
+            bool left_is_target = is_same_atomic_lvalue(binop->m_left, assign->m_target);
+            bool right_is_target = !left_is_target &&
+                is_same_atomic_lvalue(binop->m_right, assign->m_target);
+            if (left_is_target || right_is_target) {
+                ASR::expr_t *other_expr = left_is_target ? binop->m_right : binop->m_left;
+                int64_t saved_ptr_loads = ptr_loads;
+                ptr_loads = 2;
+                this->visit_expr_wrapper(other_expr, true);
+                ptr_loads = saved_ptr_loads;
+                llvm::Value *rhs_val = tmp;
+
+                llvm::Value *target_ptr = get_atomic_lvalue_ptr(assign->m_target);
+                llvm::Value *iptr = builder->CreateBitCast(target_ptr, int_ty->getPointerTo());
+                llvm::Type *fp_ty = (kind == 4)
+                    ? llvm::Type::getFloatTy(context)
+                    : llvm::Type::getDoubleTy(context);
+
+                emit_atomic_cas_loop(int_ty, iptr, align, [&](llvm::Value *old_bits) -> llvm::Value* {
+                    llvm::Value *old_fp = builder->CreateBitCast(old_bits, fp_ty);
+                    llvm::Value *lhs = left_is_target ? old_fp : rhs_val;
+                    llvm::Value *rhs = left_is_target ? rhs_val : old_fp;
+                    llvm::Value *new_fp = nullptr;
+                    switch (binop->m_op) {
+                        case ASR::binopType::Add: new_fp = builder->CreateFAdd(lhs, rhs); break;
+                        case ASR::binopType::Sub: new_fp = builder->CreateFSub(lhs, rhs); break;
+                        case ASR::binopType::Mul: new_fp = builder->CreateFMul(lhs, rhs); break;
+                        case ASR::binopType::Div: new_fp = builder->CreateFDiv(lhs, rhs); break;
+                        default:
+                            throw CodeGenError("Unsupported real atomic update operator");
+                    }
+                    return builder->CreateBitCast(new_fp, int_ty);
+                });
+                return;
+            }
+        }
+
+        // Case 3: Scalar atomic read / write
+        auto is_mem_lvalue = [](ASR::expr_t *e) {
+            if (ASR::is_a<ASR::Var_t>(*e)) {
+                ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(e)->m_v);
+                return ASR::is_a<ASR::Variable_t>(*sym) &&
+                       ASR::down_cast<ASR::Variable_t>(sym)->m_storage !=
+                           ASR::storage_typeType::Parameter;
+            }
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+                return ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_value == nullptr;
+            }
+            return ASR::is_a<ASR::ArrayItem_t>(*e);
+        };
+
+        llvm::Value *val_bits = nullptr;
+        if (is_mem_lvalue(assign->m_value)) {
+            llvm::Value *src_ptr = get_atomic_lvalue_ptr(assign->m_value);
+            llvm::Value *src_iptr = builder->CreateBitCast(src_ptr, int_ty->getPointerTo());
+            val_bits = create_atomic_load_int(int_ty, src_iptr, align);
+        } else {
+            int64_t saved_ptr_loads = ptr_loads;
+            ptr_loads = 2;
+            this->visit_expr_wrapper(assign->m_value, true);
+            ptr_loads = saved_ptr_loads;
+            llvm::Value *rhs_val = tmp;
+            if (rhs_val->getType()->isFloatingPointTy()) {
+                val_bits = builder->CreateBitCast(rhs_val, int_ty);
+            } else if (rhs_val->getType()->isIntegerTy(1)) {
+                val_bits = builder->CreateZExt(rhs_val, int_ty);
+            } else {
+                val_bits = rhs_val;
+            }
+        }
+        llvm::Value *dst_ptr = get_atomic_lvalue_ptr(assign->m_target);
+        llvm::Value *dst_iptr = builder->CreateBitCast(dst_ptr, int_ty->getPointerTo());
+        create_atomic_store_int(val_bits, dst_iptr, align);
+    }
+
     void visit_GpuThreadIndex(const ASR::GpuThreadIndex_t & /* x */) {
         throw CodeGenError("GpuThreadIndex should not appear in LLVM backend");
     }
