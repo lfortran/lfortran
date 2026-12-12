@@ -8082,6 +8082,12 @@ pass = "coarray"
 options = "--coarray=true"
 
 [[test]]
+filename = "coarray_scope_dealloc_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
 filename = "coarray_image_queries_01.f90"
 fortran = true
 pass = "coarray"

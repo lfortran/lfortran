@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_scope_dealloc_01-6cc700e",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/coarray_scope_dealloc_01.f90",
+    "infile_hash": "1585d1b279b29b3d9f4eadeff27a537dff90554c667b4da1c8efb818",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_scope_dealloc_01-6cc700e.f90",
+    "stdout_hash": "52b18c90fcc7e510f409433c5f3e5c530c02ea2e2c24cf80bf49672a",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
