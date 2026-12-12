@@ -7732,6 +7732,11 @@ RUN(NAME do_concurrent_32 LABELS gfortran llvm llvm_omp)
 RUN(NAME do_concurrent_33 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_34 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_35 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_36 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_37 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_38 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_39 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_40 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_47 LABELS llvm llvm_omp cuda) # `reduce` locality is not accepted by every supported gfortran
 
 
@@ -9945,7 +9950,7 @@ RUN(NAME gpu_kernel_source_39 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-s
 RUN(NAME gpu_kernel_source_40 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_41 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_42 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-chunk-limit=50)
-RUN(NAME gpu_kernel_source_43 LABELS gfortran llvm) # not run on a GPU: the arrays defined in part stay shared, a race there (lfortran/lfortran#15910)
+RUN(NAME gpu_kernel_source_43 LABELS gfortran llvm cuda)
 RUN(NAME gpu_optional_launch_01 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
 RUN(NAME gpu_optional_launch_02 LABELS gfortran llvm metal cuda
     EXTRAFILES gpu_optional_launch_02_mod.f90 EXTRA_ARGS --separate-compilation --verify-passes)

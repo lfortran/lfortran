@@ -509,16 +509,17 @@ GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
             : GpuLocality::KernelArgument;
     }
     bool copyable = gpu_struct_privately_copyable(scope, name, type);
-    if (cls == ParallelClass::FirstPrivate) {
-        // Each thread starts from the value on entry: a copy of its own
-        // where it can hold one, else the variable in place.
-        return copyable ? GpuLocality::PrivateCopies
-            : GpuLocality::KernelArgument;
-    }
     ASR::symbol_t *sym = scope->resolve_symbol(name);
     sym = sym ? ASRUtils::symbol_get_past_external(sym) : nullptr;
     ParallelAssignmentsOf assignments(sym);
     for (size_t i = 0; i < n_body; i++) assignments.visit_stmt(*body[i]);
+    if (cls == ParallelClass::FirstPrivate) {
+        // Each thread starts from the value on entry: a copy of its own
+        // where it can hold one, else copies of the parts the loop assigns,
+        // taken from the variable, which is otherwise used in place.
+        return copyable || assignments.any ? GpuLocality::PrivateCopies
+            : GpuLocality::KernelArgument;
+    }
     if (assignments.all_whole
             || parallel_assigned_whole_first(sym, body, n_body)) {
         return GpuLocality::KernelLocal;

@@ -99,9 +99,13 @@ ASR::symbol_t *parallel_defined_variable(ASR::expr_t *designator,
 class ParallelDefinedCollector :
         public ASRUtils::BlockBodyWalkVisitor<ParallelDefinedCollector> {
 public:
-    // What the body assigns.
+    // What the body assigns, the indices of the loops in it included.
     std::set<std::string> &assigned_vars;
-    std::set<std::string> &inner_loop_vars;
+    // The indices of the DO CONCURRENT loops in the body. Such an index is
+    // a construct entity (Fortran 2018, 19.4): the variable of the same
+    // name outside the inner loop keeps its value, so what the inner loop
+    // gives it is never live after the region.
+    std::set<std::string> &concurrent_indices;
     std::set<SymbolTable*> enclosing_scopes;
     // What the body passes to a procedure that may define it, or may
     // leave it alone, and does not also assign. An `intent(out)` actual
@@ -114,9 +118,10 @@ public:
     const std::map<ASR::symbol_t*, ASR::expr_t*> *associates = nullptr;
 
     ParallelDefinedCollector(std::set<std::string> &av,
-        std::set<std::string> &ilv,
+        std::set<std::string> &ci,
         const std::set<SymbolTable*> &scopes = {})
-        : assigned_vars(av), inner_loop_vars(ilv), enclosing_scopes(scopes) {}
+        : assigned_vars(av), concurrent_indices(ci),
+          enclosing_scopes(scopes) {}
 
     // Whether `sym` is declared outside the body: not a local of a BLOCK
     // or ASSOCIATE in it. Such a local is the iteration's already.
@@ -148,13 +153,13 @@ public:
     // The index of a loop in the body, which the loop defines. One a
     // BLOCK in the body declares is not a variable of the loop, and
     // another variable of the same name may be.
-    void note_index(ASR::expr_t *index) {
+    void note_index(ASR::expr_t *index, bool concurrent) {
         if (index == nullptr || !ASR::is_a<ASR::Var_t>(*index)) return;
         ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(index)->m_v;
         if (!outside_body(sym)) return;
         std::string name = ASRUtils::symbol_name(sym);
         assigned_vars.insert(name);
-        inner_loop_vars.insert(name);
+        if (concurrent) concurrent_indices.insert(name);
     }
 
     void visit_Assignment(const ASR::Assignment_t &x) {
@@ -178,12 +183,14 @@ public:
     }
 
     void visit_DoLoop(const ASR::DoLoop_t &x) {
-        note_index(x.m_head.m_v);
+        note_index(x.m_head.m_v, false);
         ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_DoLoop(x);
     }
 
     void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
-        for (size_t i = 0; i < x.n_head; i++) note_index(x.m_head[i].m_v);
+        for (size_t i = 0; i < x.n_head; i++) {
+            note_index(x.m_head[i].m_v, true);
+        }
         ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_DoConcurrentLoop(x);
     }
 };
@@ -293,15 +300,6 @@ bool parallel_assigned_whole_first(ASR::symbol_t *v, ASR::stmt_t **body,
 void parallel_enclosing_associates(SymbolTable *scope,
     std::map<ASR::symbol_t*, ASR::expr_t*> &assoc_map);
 
-// The arrays of unspecified locality that are temporaries of an iteration
-// of the parallel loop `region` (`work`) in `scope`: every iteration that
-// accesses one defines all of it first, and nothing reads it once the loop
-// has run. `enclosing_assoc_map` is what parallel_enclosing_associates
-// gives for `scope`.
-std::vector<ASR::symbol_t*> parallel_iteration_arrays(SymbolTable *scope,
-    const ASR::OMPRegion_t &region, const ParallelLoopNest &work,
-    const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
-
 // The variables of `names` whose value may be read on entry to the loop
 // `region` (`work`), by an iteration that reads it before assigning it, or
 // when the loop ends, by a statement run after it before something defines
@@ -309,6 +307,15 @@ std::vector<ASR::symbol_t*> parallel_iteration_arrays(SymbolTable *scope,
 std::set<std::string> parallel_scalars_read_after_region(
     SymbolTable *scope, const ASR::OMPRegion_t &region,
     const ParallelLoopNest &work, const std::set<std::string> &names,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
+
+// The scalars of `names` that every iteration of the loop `region`
+// (`work`) defines whole before it references them, so that each iteration
+// can start with its own undefined copy. One that is not may be read on
+// entry to an iteration.
+std::set<std::string> parallel_scalars_defined_first(SymbolTable *scope,
+    const ASR::OMPRegion_t &region, const ParallelLoopNest &work,
+    const std::set<std::string> &names,
     const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
 
 // Gives the statements their own variable in place of `v`: declares a
@@ -325,6 +332,18 @@ enum class ParallelClass { Shared, Private, FirstPrivate, LiveOut };
 // symbol. A variable the map does not hold is Shared.
 std::map<ASR::symbol_t*, ParallelClass> parallel_region_classes(
     const ASR::OMPRegion_t &region);
+
+// The arrays of unspecified locality the body of the parallel loop
+// `region` (`work`) in `scope` defines that are temporaries of an
+// iteration, Private or FirstPrivate: two iterations may define the same
+// element, and nothing reads the array once the loop has run. A Private
+// one every iteration that accesses it defines whole first. Every other
+// array is Shared. `enclosing_assoc_map` is what
+// parallel_enclosing_associates gives for `scope`.
+std::map<ASR::symbol_t*, ParallelClass> parallel_array_classes(
+    SymbolTable *scope, const ASR::OMPRegion_t &region,
+    const ParallelLoopNest &work,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
 
 void pass_parallel_locality(Allocator &al, ASR::TranslationUnit_t &unit,
     const PassOptions &pass_options);

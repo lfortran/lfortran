@@ -412,6 +412,14 @@ void GpuLiveoutWriteBack::visit_DoLoop(const ASR::DoLoop_t &x) {
     loops++;
     PassUtils::PassVisitor<GpuLiveoutWriteBack>::visit_DoLoop(x);
     loops--;
+    // The loop defines its index, and leaves it with the value it has
+    // when the loop completes or is left.
+    ASR::symbol_t *copy = x.m_head.m_v ? copy_of(x.m_head.m_v) : nullptr;
+    if (copy == nullptr) return;
+    std::vector<ASR::stmt_t*> after;
+    define(x.base.base.loc, x.m_head.m_v, copy, after);
+    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
+    for (ASR::stmt_t *s : after) pass_result.push_back(al, s);
 }
 
 void GpuLiveoutWriteBack::visit_WhileLoop(const ASR::WhileLoop_t &x) {

@@ -395,7 +395,8 @@ ASR::expr_t* gpu_liveout_slot(Allocator &al, const Location &loc,
 
 // Puts the value of the private copy each thread of a kernel keeps of a
 // variable whose value is kept after the loop back where it is shared,
-// after the statements that define the copy or a part of it: only the
+// after the statements that define the copy or a part of it -- an
+// assignment, a call, and a DO loop whose index it is: only the
 // part an assignment or the actual argument of a call defines is put
 // back, so that what other iterations define of the variable is left
 // alone, and after a call only the scalars it changed, unless the dummy
@@ -502,9 +503,10 @@ enum class GpuLocality {
 // when each thread can copy it whole, or that the kernel cannot hold as a
 // local (gpu_no_kernel_local_struct) gets private copies of those parts,
 // taken from the kernel argument. A FirstPrivate scalar of intrinsic type
-// is the kernel argument, passed by value; a FirstPrivate derived-type
-// value is copied whole by each thread where it can be, and is the kernel
-// argument otherwise. A Shared variable, and an array, is the kernel
+// is the kernel argument, passed by value, which each thread may assign as
+// its own; a FirstPrivate derived-type value is copied whole by each thread
+// where it can be, else the parts the loop assigns are, and it is the
+// kernel argument otherwise. A Shared variable, and an array, is the kernel
 // argument.
 GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
     ASR::ttype_t *type, ParallelClass cls, ASR::stmt_t **body,

@@ -1,0 +1,83 @@
+#include <stdint.h>
+
+extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_16do_concurrent_40(
+    int* __restrict__ a)
+{
+    int __flat_idx;
+    int i__dc;
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 50)) {
+        return;
+    }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    i__dc = (__flat_idx + 1);
+    a[((int)(i__dc) - (1))] = (2 * i__dc);
+}
+
+struct __ScalarArgs___lfortran_gpu_kernel_1_16do_concurrent_40 {
+    int off;
+};
+
+extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_16do_concurrent_40(
+    int* __restrict__ b,
+    __ScalarArgs___lfortran_gpu_kernel_1_16do_concurrent_40 __scalar_args)
+{
+    int off = __scalar_args.off;
+    int __flat_idx;
+    int i__dc1;
+    int j__dc;
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (50 * 50))) {
+        return;
+    }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    j__dc = ((__flat_idx - ((__flat_idx / ((50 - 1) + 1)) * ((50 - 1) + 1))) + 1);
+    __flat_idx = (__flat_idx / ((50 - 1) + 1));
+    i__dc1 = (__flat_idx + 1);
+    b[((int)((i__dc1 + off)) - (1)) + (51 * ((int)(j__dc) - (1)))] = (i__dc1 + (100 * j__dc));
+}
+
+extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_16do_concurrent_40(
+    int* __restrict__ c)
+{
+    int __flat_idx;
+    int __gpu_sec_i;
+    int i__dc2;
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 50)) {
+        return;
+    }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    i__dc2 = (__flat_idx + 1);
+    #pragma unroll 16
+    for (__gpu_sec_i = 1; __gpu_sec_i <= ((4 + 1) - 1); __gpu_sec_i++) {
+        c[((int)(__gpu_sec_i) - (1)) + (4 * ((int)(i__dc2) - (1)))] = i__dc2;
+    }
+}
+
+extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_16do_concurrent_40(
+    int* __restrict__ d,
+    int* __restrict__ idx)
+{
+    int __flat_idx;
+    int i__dc3;
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 50)) {
+        return;
+    }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    i__dc3 = (__flat_idx + 1);
+    d[((int)(idx[((int)(i__dc3) - (1))]) - (1))] = i__dc3;
+}
+
+extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_16do_concurrent_40(
+    int* __restrict__ e,
+    int* __restrict__ tmp)
+{
+    int __flat_idx;
+    int i__dc4;
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 50)) {
+        return;
+    }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    i__dc4 = (__flat_idx + 1);
+    tmp[((int)(i__dc4) - (1))] = (3 * i__dc4);
+    e[((int)(i__dc4) - (1))] = (tmp[((int)(i__dc4) - (1))] + 1);
+}
+

@@ -6518,6 +6518,24 @@ filename = "../integration_tests/gpu_lanes_branches_01.f90"
 options = "--fast"
 gpu_metal_kernel = true
 
+# An array each iteration defines only in part before it reads it is
+# private to the iteration and starts with its value on entry
+# (lfortran/lfortran#15910): every store goes to the copy (`w1`), and the
+# kernel argument `w` is only read, to set the copy.
+[[test]]
+filename = "../integration_tests/do_concurrent_38.f90"
+gpu_cuda_kernel = true
+gpu_metal_kernel = true
+
+# Arrays each iteration defines distinct elements or sections of stay
+# kernel arguments every thread shares, without a copy, as does an array
+# defined through a subscript the compiler cannot prove distinct, which
+# the program reads after the loop.
+[[test]]
+filename = "../integration_tests/do_concurrent_40.f90"
+gpu_cuda_kernel = true
+gpu_metal_kernel = true
+
 [[test]]
 filename = "errors/array_bounds_check_01.f90"
 run = true

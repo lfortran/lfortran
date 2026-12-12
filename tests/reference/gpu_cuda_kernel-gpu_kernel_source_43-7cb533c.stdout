@@ -35,6 +35,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_20gpu_
     int* __restrict__ out)
 {
     int __flat_idx;
+    int __gpu_elem_i;
     int __gpu_sec_i3;
     int i__dc1;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 8)) {
@@ -42,11 +43,18 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_20gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc1 = (__flat_idx + 1);
-    #pragma unroll 16
-    for (__gpu_sec_i3 = 1; __gpu_sec_i3 <= 3; __gpu_sec_i3++) {
-        head[((int)(__gpu_sec_i3) - (1))] = i__dc1;
+    {
+        int head1[4];
+        #pragma unroll
+        for (__gpu_elem_i = 1; __gpu_elem_i <= 4; __gpu_elem_i++) {
+            head1[((int)(__gpu_elem_i) - (1))] = head[((int)(__gpu_elem_i) - (1))];
+        }
+        #pragma unroll
+        for (__gpu_sec_i3 = 1; __gpu_sec_i3 <= 3; __gpu_sec_i3++) {
+            head1[((int)(__gpu_sec_i3) - (1))] = i__dc1;
+        }
+        out[((int)(i__dc1) - (1))] = head1[((int)((((i__dc1) % (3)) + 1)) - (1))];
     }
-    out[((int)(i__dc1) - (1))] = head[((int)((((i__dc1) % (3)) + 1)) - (1))];
 }
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_kernel_source_43(
@@ -54,6 +62,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
     int* __restrict__ tail)
 {
     int __flat_idx;
+    int __gpu_elem_i1;
     int __gpu_sec_i4;
     int i__dc2;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 8)) {
@@ -61,11 +70,18 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc2 = (__flat_idx + 1);
-    #pragma unroll 16
-    for (__gpu_sec_i4 = 1; __gpu_sec_i4 <= ((((4 + 1) - 1) - 2) + 1); __gpu_sec_i4++) {
-        tail[((int)((2 + (__gpu_sec_i4 - 1))) - (1))] = i__dc2;
+    {
+        int tail1[4];
+        #pragma unroll
+        for (__gpu_elem_i1 = 1; __gpu_elem_i1 <= 4; __gpu_elem_i1++) {
+            tail1[((int)(__gpu_elem_i1) - (1))] = tail[((int)(__gpu_elem_i1) - (1))];
+        }
+        #pragma unroll 16
+        for (__gpu_sec_i4 = 1; __gpu_sec_i4 <= ((4 - 2) + 1); __gpu_sec_i4++) {
+            tail1[((int)((2 + (__gpu_sec_i4 - 1))) - (1))] = i__dc2;
+        }
+        out[((int)(i__dc2) - (1))] = tail1[((int)((((i__dc2) % (3)) + 2)) - (1))];
     }
-    out[((int)(i__dc2) - (1))] = tail[((int)((((i__dc2) % (3)) + 2)) - (1))];
 }
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_20gpu_kernel_source_43(
@@ -73,6 +89,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_20gpu_
     int* __restrict__ out)
 {
     int __flat_idx;
+    int __gpu_elem_i2;
     int __gpu_sec_i5;
     int i__dc3;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 8)) {
@@ -80,18 +97,27 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_20gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc3 = (__flat_idx + 1);
-    #pragma unroll 16
-    for (__gpu_sec_i5 = 1; __gpu_sec_i5 <= (((((4 + 1) - 1) - 1) / 2) + 1); __gpu_sec_i5++) {
-        odd[((int)((((int)1) + ((__gpu_sec_i5 - 1) * 2))) - (1))] = i__dc3;
+    {
+        int odd1[4];
+        #pragma unroll
+        for (__gpu_elem_i2 = 1; __gpu_elem_i2 <= 4; __gpu_elem_i2++) {
+            odd1[((int)(__gpu_elem_i2) - (1))] = odd[((int)(__gpu_elem_i2) - (1))];
+        }
+        #pragma unroll 16
+        for (__gpu_sec_i5 = 1; __gpu_sec_i5 <= (((4 - 1) / 2) + 1); __gpu_sec_i5++) {
+            odd1[((int)((1 + ((__gpu_sec_i5 - 1) * 2))) - (1))] = i__dc3;
+        }
+        out[((int)(i__dc3) - (1))] = odd1[((int)(((2 * ((i__dc3) % (2))) + 1)) - (1))];
     }
-    out[((int)(i__dc3) - (1))] = odd[((int)(((2 * ((i__dc3) % (2))) + 1)) - (1))];
 }
 
-extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_20gpu_kernel_source_43(
+extern "C" __global__ void __launch_bounds__(256, 1) __lfortran_gpu_kernel_4_20gpu_kernel_source_43(
     int* __restrict__ col,
     int* __restrict__ out)
 {
     int __flat_idx;
+    int __gpu_elem_i3;
+    int __gpu_elem_i4;
     int __gpu_sec_i6;
     int i__dc4;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 8)) {
@@ -99,58 +125,95 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_20gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc4 = (__flat_idx + 1);
-    #pragma unroll 16
-    for (__gpu_sec_i6 = 1; __gpu_sec_i6 <= ((3 + 1) - 1); __gpu_sec_i6++) {
-        col[((int)(__gpu_sec_i6) - (1)) + (3 * ((int)(2) - (1)))] = i__dc4;
+    {
+        int col1[6];
+        for (__gpu_elem_i3 = 1; __gpu_elem_i3 <= 3; __gpu_elem_i3++) {
+            #pragma unroll
+            for (__gpu_elem_i4 = 1; __gpu_elem_i4 <= 2; __gpu_elem_i4++) {
+                col1[((int)(__gpu_elem_i3) - (1)) + (3 * ((int)(__gpu_elem_i4) - (1)))] = col[((int)(__gpu_elem_i3) - (1)) + (3 * ((int)(__gpu_elem_i4) - (1)))];
+            }
+        }
+        #pragma unroll
+        for (__gpu_sec_i6 = 1; __gpu_sec_i6 <= 3; __gpu_sec_i6++) {
+            col1[((int)(__gpu_sec_i6) - (1)) + (3 * ((int)(2) - (1)))] = i__dc4;
+        }
+        out[((int)(i__dc4) - (1))] = col1[((int)((((i__dc4) % (3)) + 1)) - (1)) + (3 * ((int)(2) - (1)))];
     }
-    out[((int)(i__dc4) - (1))] = col[((int)((((i__dc4) % (3)) + 1)) - (1)) + (3 * ((int)(2) - (1)))];
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_5_20gpu_kernel_source_43 {
-    int __workspace_extent;
+    int __gpu_heap_cap_i4;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_20gpu_kernel_source_43(
     int* __restrict__ lo,
     int* __restrict__ out,
     int* __restrict__ sz,
-    __ScalarArgs___lfortran_gpu_kernel_5_20gpu_kernel_source_43 __scalar_args,
-    int* __restrict__ __workspace_4)
+    int* __restrict__ __gpu_heap_i4,
+    int* __restrict__ __gpu_heap_state,
+    int* __restrict__ __gpu_stop_status,
+    __ScalarArgs___lfortran_gpu_kernel_5_20gpu_kernel_source_43 __scalar_args)
 {
-    int __workspace_extent = __scalar_args.__workspace_extent;
+    int __gpu_heap_cap_i4 = __scalar_args.__gpu_heap_cap_i4;
     int __flat_idx;
     int __gpu_bc_i;
     int __gpu_bc_value;
+    int __gpu_elem_i5;
+    int __gpu_elem_i6;
     int __gpu_sec_b;
     int __gpu_sec_i7;
-    int* __libasr_created__array_bound_v = ((__workspace_extent) > 0) ? (__workspace_4 + ((long)(blockIdx.x * blockDim.x + threadIdx.x)) * __workspace_extent) : nullptr;
-    int* __libasr_created__array_section_pointer_;
-    int __libasr_index_0_;
-    int __libasr_index_0_1;
     int i__dc5;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 1)) {
         return;
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc5 = (__flat_idx + 1);
-    __gpu_sec_b = lo[((int)(4) - (1))];
-    #pragma unroll 16
-    for (__gpu_sec_i7 = 1; __gpu_sec_i7 <= ((4 - __gpu_sec_b) + 1); __gpu_sec_i7++) {
-        lo[((int)((__gpu_sec_b + (__gpu_sec_i7 - 1))) - (1))] = 7;
+    {
+        int __gpu_heap___libasr_created__array_bound_v_base;
+        int __gpu_heap___libasr_created__array_bound_v_lb1;
+        int __gpu_heap___libasr_created__array_bound_v_n1;
+        int* __libasr_created__array_section_pointer_;
+        int __libasr_index_0_;
+        int __libasr_index_0_1;
+        int lo1[4];
+        int sz1[4];
+        __gpu_heap___libasr_created__array_bound_v_base = -1;
+        #pragma unroll
+        for (__gpu_elem_i5 = 1; __gpu_elem_i5 <= 4; __gpu_elem_i5++) {
+            lo1[((int)(__gpu_elem_i5) - (1))] = lo[((int)(__gpu_elem_i5) - (1))];
+        }
+        #pragma unroll
+        for (__gpu_elem_i6 = 1; __gpu_elem_i6 <= 4; __gpu_elem_i6++) {
+            sz1[((int)(__gpu_elem_i6) - (1))] = sz[((int)(__gpu_elem_i6) - (1))];
+        }
+        __gpu_sec_b = lo1[((int)(4) - (1))];
+        #pragma unroll 16
+        for (__gpu_sec_i7 = 1; __gpu_sec_i7 <= ((4 - __gpu_sec_b) + 1); __gpu_sec_i7++) {
+            lo1[((int)((__gpu_sec_b + (__gpu_sec_i7 - 1))) - (1))] = 7;
+        }
+        __gpu_heap___libasr_created__array_bound_v_base = -1;
+        __gpu_heap___libasr_created__array_bound_v_lb1 = 1;
+        __gpu_heap___libasr_created__array_bound_v_n1 = max(0, (((4 - sz1[((int)(1) - (1))]) / 1) + 1));
+        __gpu_heap___libasr_created__array_bound_v_base = atomicAdd(&(__gpu_heap_state[((int)(1) - (1))]), __gpu_heap___libasr_created__array_bound_v_n1);
+        if ((__gpu_heap___libasr_created__array_bound_v_base > (__gpu_heap_cap_i4 - __gpu_heap___libasr_created__array_bound_v_n1))) {
+            if ((__gpu_stop_status[((int)(1) - (1))] == 0)) {
+                __gpu_stop_status[((int)(1) - (1))] = 1;
+            }
+            return;
+        }
+        __libasr_created__array_section_pointer_ = sz1 + ((int)(sz1[((int)(1) - (1))]) - (1));
+        __libasr_index_0_1 = 1;
+        #pragma unroll 16
+        for (__libasr_index_0_ = __gpu_heap___libasr_created__array_bound_v_lb1; __libasr_index_0_ <= ((__gpu_heap___libasr_created__array_bound_v_lb1 + __gpu_heap___libasr_created__array_bound_v_n1) - 1); __libasr_index_0_++) {
+            __gpu_heap_i4[((int)(((__gpu_heap___libasr_created__array_bound_v_base + 1) + (__libasr_index_0_ - __gpu_heap___libasr_created__array_bound_v_lb1))) - (1))] = __libasr_created__array_section_pointer_[((int)(__libasr_index_0_1) - (1))];
+            __libasr_index_0_1 = (__libasr_index_0_1 + 1);
+        }
+        __gpu_bc_value = ((__gpu_heap___libasr_created__array_bound_v_lb1 + __gpu_heap___libasr_created__array_bound_v_n1) - 1);
+        #pragma unroll
+        for (__gpu_bc_i = 1; __gpu_bc_i <= 4; __gpu_bc_i++) {
+            sz1[((int)(__gpu_bc_i) - (1))] = __gpu_bc_value;
+        }
+        out[((int)(i__dc5) - (1))] = (lo1[((int)(4) - (1))] + sz1[((int)(4) - (1))]);
     }
-    __libasr_created__array_section_pointer_ = sz + ((int)(sz[((int)(1) - (1))]) - (1));
-    __libasr_index_0_1 = 1;
-    const int __lfortran_end_0 = __workspace_extent;
-    #pragma unroll 16
-    for (__libasr_index_0_ = 1; __libasr_index_0_ <= __lfortran_end_0; __libasr_index_0_++) {
-        __libasr_created__array_bound_v[((int)(__libasr_index_0_) - (1))] = __libasr_created__array_section_pointer_[((int)(__libasr_index_0_1) - (1))];
-        __libasr_index_0_1 = (__libasr_index_0_1 + 1);
-    }
-    __gpu_bc_value = __workspace_extent;
-    #pragma unroll 16
-    for (__gpu_bc_i = 1; __gpu_bc_i <= 4; __gpu_bc_i++) {
-        sz[((int)(__gpu_bc_i) - (1))] = __gpu_bc_value;
-    }
-    out[((int)(i__dc5) - (1))] = (lo[((int)(4) - (1))] + sz[((int)(4) - (1))]);
 }
 

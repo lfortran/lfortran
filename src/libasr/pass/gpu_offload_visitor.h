@@ -711,24 +711,27 @@ public:
     void resolve_enclosing_associates(ParallelLoopNest &work, size_t n_dims,
             std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
 
-    // Gives each iteration its own copy of an array of Private locality
-    // (the OMPPrivate clause of the region, parallel_locality.h), by making
-    // it a local of a BLOCK around the body (see gpu_offload_privatize.cpp).
+    // Gives each iteration its own copy of an array of Private or
+    // FirstPrivate locality (the OMPPrivate and OMPFirstPrivate clauses of
+    // the region, parallel_locality.h), by making it a local of a BLOCK
+    // around the body, which a FirstPrivate one is first set to the value
+    // of the array in (see gpu_offload_privatize.cpp).
     // False when the loop has been reported as one the kernel cannot run.
     bool privatize_iteration_arrays(const ASR::OMPRegion_t &region,
             ParallelLoopNest &work,
             const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map,
             Vec<ASR::stmt_t*> &private_shapes);
 
-    // Appends to `local` the arrays of Private locality that the body
-    // names and a thread can hold a copy of its own of. An array it
-    // cannot makes it return false, with `rejected` set to the decline
-    // that names the array and why; the caller reports it, and the loop is
-    // not offloaded.
+    // Appends to `local` the arrays of Private and FirstPrivate locality
+    // that the body names and a thread can hold a copy of its own of, and
+    // adds the FirstPrivate ones to `copied_in`. An array it cannot makes
+    // it return false, with `rejected` set to the decline that names the
+    // array and why; the caller reports it, and the loop is not offloaded.
     bool locality_spec_variables(const ASR::OMPRegion_t &region,
             ParallelLoopNest &work,
             const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map,
-            std::vector<ASR::symbol_t*> &local, GpuDecline &rejected);
+            std::vector<ASR::symbol_t*> &local,
+            std::set<ASR::symbol_t*> &copied_in, GpuDecline &rejected);
 
     bool offloadable_before_rewrites(const ParallelLoopNest &work,
             const std::set<SymbolTable*> &enclosing_block_scopes,
