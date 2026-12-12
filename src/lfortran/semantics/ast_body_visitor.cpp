@@ -1297,6 +1297,10 @@ public:
                 if (!compiler_options.continue_compilation) {
                     throw a;
                 } else {
+                    // A unit can be abandoned inside its own scope; restore the
+                    // translation unit scope before checking following units.
+                    current_scope = unit->m_symtab;
+                    current_module = nullptr;
                     tmp = nullptr;
                     tmp_vec.clear();
                     failed = true;
