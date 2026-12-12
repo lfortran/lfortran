@@ -125,42 +125,64 @@ extern "C" __global__ void __launch_bounds__(256, 1) __lfortran_gpu_kernel_5_13g
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_6_13gpu_metal_731 {
-    int __workspace_extent;
+    int __gpu_heap_cap_i4;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_13gpu_metal_731(
     int* __restrict__ out,
     int* __restrict__ tmp,
-    __ScalarArgs___lfortran_gpu_kernel_6_13gpu_metal_731 __scalar_args,
-    int* __restrict__ __workspace_3)
+    int* __restrict__ __gpu_heap_i4,
+    int* __restrict__ __gpu_heap_state,
+    int* __restrict__ __gpu_stop_status,
+    __ScalarArgs___lfortran_gpu_kernel_6_13gpu_metal_731 __scalar_args)
 {
-    int __workspace_extent = __scalar_args.__workspace_extent;
+    int __gpu_heap_cap_i4 = __scalar_args.__gpu_heap_cap_i4;
     int __flat_idx;
     int __gpu_bc_i;
     int __gpu_bc_value;
-    int* __libasr_created__array_bound_v = ((__workspace_extent) > 0) ? (__workspace_3 + ((long)(blockIdx.x * blockDim.x + threadIdx.x)) * __workspace_extent) : nullptr;
-    int* __libasr_created__array_section_pointer_;
-    int __libasr_index_0_;
-    int __libasr_index_0_1;
+    int __gpu_elem_i;
     int i__dc6;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 1)) {
         return;
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc6 = (__flat_idx + 1);
-    __libasr_created__array_section_pointer_ = tmp + ((int)(tmp[((int)(1) - (1))]) - (1));
-    __libasr_index_0_1 = 1;
-    const int __lfortran_end_0 = __workspace_extent;
-    #pragma unroll 16
-    for (__libasr_index_0_ = 1; __libasr_index_0_ <= __lfortran_end_0; __libasr_index_0_++) {
-        __libasr_created__array_bound_v[((int)(__libasr_index_0_) - (1))] = __libasr_created__array_section_pointer_[((int)(__libasr_index_0_1) - (1))];
-        __libasr_index_0_1 = (__libasr_index_0_1 + 1);
+    {
+        int __gpu_heap___libasr_created__array_bound_v_base;
+        int __gpu_heap___libasr_created__array_bound_v_lb1;
+        int __gpu_heap___libasr_created__array_bound_v_n1;
+        int* __libasr_created__array_section_pointer_;
+        int __libasr_index_0_;
+        int __libasr_index_0_1;
+        int tmp1[4];
+        __gpu_heap___libasr_created__array_bound_v_base = -1;
+        #pragma unroll
+        for (__gpu_elem_i = 1; __gpu_elem_i <= 4; __gpu_elem_i++) {
+            tmp1[((int)(__gpu_elem_i) - (1))] = tmp[((int)(__gpu_elem_i) - (1))];
+        }
+        __gpu_heap___libasr_created__array_bound_v_base = -1;
+        __gpu_heap___libasr_created__array_bound_v_lb1 = 1;
+        __gpu_heap___libasr_created__array_bound_v_n1 = max(0, (((4 - tmp1[((int)(1) - (1))]) / 1) + 1));
+        __gpu_heap___libasr_created__array_bound_v_base = atomicAdd(&(__gpu_heap_state[((int)(1) - (1))]), __gpu_heap___libasr_created__array_bound_v_n1);
+        if ((__gpu_heap___libasr_created__array_bound_v_base > (__gpu_heap_cap_i4 - __gpu_heap___libasr_created__array_bound_v_n1))) {
+            if ((__gpu_stop_status[((int)(1) - (1))] == 0)) {
+                __gpu_stop_status[((int)(1) - (1))] = 1;
+            }
+            return;
+        }
+        __libasr_created__array_section_pointer_ = tmp1 + ((int)(tmp1[((int)(1) - (1))]) - (1));
+        __libasr_index_0_1 = 1;
+        #pragma unroll 16
+        for (__libasr_index_0_ = __gpu_heap___libasr_created__array_bound_v_lb1; __libasr_index_0_ <= ((__gpu_heap___libasr_created__array_bound_v_lb1 + __gpu_heap___libasr_created__array_bound_v_n1) - 1); __libasr_index_0_++) {
+            __gpu_heap_i4[((int)(((__gpu_heap___libasr_created__array_bound_v_base + 1) + (__libasr_index_0_ - __gpu_heap___libasr_created__array_bound_v_lb1))) - (1))] = __libasr_created__array_section_pointer_[((int)(__libasr_index_0_1) - (1))];
+            __libasr_index_0_1 = (__libasr_index_0_1 + 1);
+        }
+        __gpu_bc_value = ((__gpu_heap___libasr_created__array_bound_v_lb1 + __gpu_heap___libasr_created__array_bound_v_n1) - 1);
+        #pragma unroll
+        for (__gpu_bc_i = 1; __gpu_bc_i <= 4; __gpu_bc_i++) {
+            tmp1[((int)(__gpu_bc_i) - (1))] = __gpu_bc_value;
+        }
+        out[((int)(i__dc6) - (1))] = tmp1[((int)(4) - (1))];
     }
-    __gpu_bc_value = __workspace_extent;
-    #pragma unroll 16
-    for (__gpu_bc_i = 1; __gpu_bc_i <= 4; __gpu_bc_i++) {
-        tmp[((int)(__gpu_bc_i) - (1))] = __gpu_bc_value;
-    }
-    out[((int)(i__dc6) - (1))] = tmp[((int)(4) - (1))];
 }
 

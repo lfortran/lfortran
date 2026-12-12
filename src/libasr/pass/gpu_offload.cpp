@@ -679,8 +679,8 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // The scalars the rewritten body defines or may define, which need a
     // kernel representation below: those of the region, whose class its
     // clauses give, and the temporaries this pass created while rewriting.
-    std::set<std::string> assigned_vars, inner_loop_vars;
-    ParallelDefinedCollector lv_collector(assigned_vars, inner_loop_vars, enclosing_block_scopes);
+    std::set<std::string> assigned_vars, concurrent_indices;
+    ParallelDefinedCollector lv_collector(assigned_vars, concurrent_indices, enclosing_block_scopes);
     for (size_t i = 0; i < work.n_body; i++) {
         lv_collector.visit_stmt(*work.body[i]);
     }

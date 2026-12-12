@@ -21,11 +21,7 @@ kernel void __lfortran_gpu_kernel_0_24gpu_derived_component_13(
 {
     int step_gpu = __scalar_args.step_gpu;
     int __flat_idx_gpu;
-    float __gpu_private_w_t_gpu[3];
-    int __libasr_index_0_1_gpu;
-    int __libasr_index_0_2_gpu;
-    int __libasr_index_0_3_gpu;
-    int __libasr_index_0_4_gpu;
+    work_t_gpu __gpu_private_w_gpu;
     int __libasr_index_0__gpu;
     int i__dc_gpu;
     if ((((0 * 0) + __thread_id) >= 100)) {
@@ -33,20 +29,11 @@ kernel void __lfortran_gpu_kernel_0_24gpu_derived_component_13(
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
     i__dc_gpu = (__flat_idx_gpu + 1);
-    __libasr_index_0_1_gpu = 1;
-    for (__libasr_index_0__gpu = 1; __libasr_index_0__gpu <= (1 + 3 - 1); __libasr_index_0__gpu++) {
-        __gpu_private_w_t_gpu[((int)(__libasr_index_0__gpu) - (1))] = w_gpu.t_gpu[((int)(__libasr_index_0_1_gpu) - (1))];
-        __libasr_index_0_1_gpu = (__libasr_index_0_1_gpu + 1);
+    __gpu_private_w_gpu = w_gpu;
+    for (__libasr_index_0__gpu = 1; __libasr_index_0__gpu <= ((3 - 1) + 1); __libasr_index_0__gpu++) {
+        __gpu_private_w_gpu.t_gpu[((int)(__libasr_index_0__gpu) - (1))] = ((float)i__dc_gpu);
     }
-    for (__libasr_index_0_2_gpu = 1; __libasr_index_0_2_gpu <= (1 + 3 - 1); __libasr_index_0_2_gpu++) {
-        __gpu_private_w_t_gpu[((int)(__libasr_index_0_2_gpu) - (1))] = ((float)i__dc_gpu);
-    }
-    __libasr_index_0_4_gpu = 1;
-    for (__libasr_index_0_3_gpu = 1; __libasr_index_0_3_gpu <= ((3 - 1) + 1); __libasr_index_0_3_gpu++) {
-        w_gpu.t_gpu[((int)(__libasr_index_0_3_gpu) - (1))] = __gpu_private_w_t_gpu[((int)(__libasr_index_0_4_gpu) - (1))];
-        __libasr_index_0_4_gpu = (__libasr_index_0_4_gpu + 1);
-    }
-    c_gpu[((int)(i__dc_gpu) - (1))] = (__gpu_private_w_t_gpu[((int)(1) - (1))] + ((float)step_gpu));
+    c_gpu[((int)(i__dc_gpu) - (1))] = (__gpu_private_w_gpu.t_gpu[((int)(1) - (1))] + ((float)step_gpu));
 }
 
 kernel void __lfortran_gpu_kernel_1_26gpu_derived_component_13_m8boundary(

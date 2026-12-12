@@ -2,9 +2,11 @@ program gpu_kernel_source_43
 ! Which arrays an assignment to a section makes private to each iteration
 ! of a do concurrent loop on the GPU (lfortran/lfortran#17013): a section
 ! over the full extent defines the whole array, so `full` and `grid` are
-! locals of the kernel; a section over part of it does not, so `head`,
-! `tail`, `odd` and `col` stay kernel arguments, as do `lo` and `sz`,
-! whose definition reads the array in the bounds of a section.
+! locals of the kernel that start undefined; a section over part of it
+! does not, so `head`, `tail`, `odd` and `col` are locals each iteration
+! first sets from the kernel argument, as are `lo` and `sz`, whose
+! definition reads the array in the bounds of a section
+! (lfortran/lfortran#15910).
 implicit none
 integer, parameter :: n = 8
 integer :: full(4), grid(3, 2), head(4), tail(4), odd(4), col(3, 2)

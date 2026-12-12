@@ -1,0 +1,13 @@
+{
+    "basename": "gpu_cuda_kernel-do_concurrent_38-ef7fa2a",
+    "cmd": "lfortran --no-color --gpu=cuda --show-gpu-kernel-source {infile}",
+    "infile": "tests/../integration_tests/do_concurrent_38.f90",
+    "infile_hash": "42e2433ea242f50b94b7b8b671b49cf6dd62e5c663e390a2cee26cff",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "gpu_cuda_kernel-do_concurrent_38-ef7fa2a.stdout",
+    "stdout_hash": "bbe451d7ba44260b479f03bb44f60671d5011e954c0aa05b7e0d0920",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

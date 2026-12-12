@@ -1,6 +1,7 @@
 #include <stdint.h>
 
 struct __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_526 {
+    int m;
     int n;
     int __loop_start_0;
     int __loop_end_0;
@@ -10,6 +11,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
     int* __restrict__ b,
     __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_526 __scalar_args)
 {
+    int m = __scalar_args.m;
     int n = __scalar_args.n;
     int __loop_start_0 = __scalar_args.__loop_start_0;
     int __loop_end_0 = __scalar_args.__loop_end_0;
@@ -17,7 +19,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
     long __gpu_frame;
     int __gpu_frame_i__dc;
     int i__dc;
-    int m;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + 1)) : (0)))) {
         return;
     }
@@ -54,6 +55,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_1_13gpu_metal_526 {
+    int m;
     int n;
     int __loop_end_0;
 };
@@ -62,11 +64,11 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
     int* __restrict__ b,
     __ScalarArgs___lfortran_gpu_kernel_1_13gpu_metal_526 __scalar_args)
 {
+    int m = __scalar_args.m;
     int n = __scalar_args.n;
     int __loop_end_0 = __scalar_args.__loop_end_0;
     int __flat_idx;
     int i__dc;
-    int m;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (((__loop_end_0 >= 1)) ? (((__loop_end_0 - 1) + 1)) : (0)))) {
         return;
     }
@@ -87,6 +89,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_2_13gpu_metal_526 {
+    int k;
     int n;
     int __loop_start_0;
     int __loop_end_0;
@@ -96,6 +99,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
     int* __restrict__ c,
     __ScalarArgs___lfortran_gpu_kernel_2_13gpu_metal_526 __scalar_args)
 {
+    int k = __scalar_args.k;
     int n = __scalar_args.n;
     int __loop_start_0 = __scalar_args.__loop_start_0;
     int __loop_end_0 = __scalar_args.__loop_end_0;
@@ -103,7 +107,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
     long __gpu_frame1;
     int __gpu_frame_i__dc1;
     int i__dc1;
-    int k;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + 1)) : (0)))) {
         return;
     }
@@ -151,6 +154,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_3_13gpu_metal_526 {
+    int k;
     int n;
     int __loop_end_0;
 };
@@ -159,11 +163,11 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_13gpu_
     int* __restrict__ c,
     __ScalarArgs___lfortran_gpu_kernel_3_13gpu_metal_526 __scalar_args)
 {
+    int k = __scalar_args.k;
     int n = __scalar_args.n;
     int __loop_end_0 = __scalar_args.__loop_end_0;
     int __flat_idx;
     int i__dc1;
-    int k;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (((__loop_end_0 >= 1)) ? (((__loop_end_0 - 1) + 1)) : (0)))) {
         return;
     }

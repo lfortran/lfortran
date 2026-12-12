@@ -1,0 +1,88 @@
+#include <metal_stdlib>
+using namespace metal;
+
+kernel void __lfortran_gpu_kernel_0_16do_concurrent_40(
+    device int* a_gpu [[buffer(0)]],
+    uint __thread_id [[thread_position_in_grid]])
+{
+    int __flat_idx_gpu;
+    int i__dc_gpu;
+    if ((((0 * 0) + __thread_id) >= 50)) {
+        return;
+    }
+    __flat_idx_gpu = ((0 * 0) + __thread_id);
+    i__dc_gpu = (__flat_idx_gpu + 1);
+    a_gpu[((int)(i__dc_gpu) - (1))] = (2 * i__dc_gpu);
+}
+
+struct __ScalarArgs___lfortran_gpu_kernel_1_16do_concurrent_40 {
+    int off_gpu;
+};
+
+kernel void __lfortran_gpu_kernel_1_16do_concurrent_40(
+    device int* b_gpu [[buffer(0)]],
+    constant __ScalarArgs___lfortran_gpu_kernel_1_16do_concurrent_40& __scalar_args [[buffer(1)]],
+    uint __thread_id [[thread_position_in_grid]])
+{
+    int off_gpu = __scalar_args.off_gpu;
+    int __flat_idx_gpu;
+    int i__dc1_gpu;
+    int j__dc_gpu;
+    if ((((0 * 0) + __thread_id) >= (50 * 50))) {
+        return;
+    }
+    __flat_idx_gpu = ((0 * 0) + __thread_id);
+    j__dc_gpu = ((__flat_idx_gpu - ((__flat_idx_gpu / ((50 - 1) + 1)) * ((50 - 1) + 1))) + 1);
+    __flat_idx_gpu = (__flat_idx_gpu / ((50 - 1) + 1));
+    i__dc1_gpu = (__flat_idx_gpu + 1);
+    b_gpu[((int)((i__dc1_gpu + off_gpu)) - (1)) + (51 * ((int)(j__dc_gpu) - (1)))] = (i__dc1_gpu + (100 * j__dc_gpu));
+}
+
+kernel void __lfortran_gpu_kernel_2_16do_concurrent_40(
+    device int* c_gpu [[buffer(0)]],
+    uint __thread_id [[thread_position_in_grid]])
+{
+    int __flat_idx_gpu;
+    int __gpu_sec_i_gpu;
+    int i__dc2_gpu;
+    if ((((0 * 0) + __thread_id) >= 50)) {
+        return;
+    }
+    __flat_idx_gpu = ((0 * 0) + __thread_id);
+    i__dc2_gpu = (__flat_idx_gpu + 1);
+    for (__gpu_sec_i_gpu = 1; __gpu_sec_i_gpu <= ((4 + 1) - 1); __gpu_sec_i_gpu++) {
+        c_gpu[((int)(__gpu_sec_i_gpu) - (1)) + (4 * ((int)(i__dc2_gpu) - (1)))] = i__dc2_gpu;
+    }
+}
+
+kernel void __lfortran_gpu_kernel_3_16do_concurrent_40(
+    device int* d_gpu [[buffer(0)]],
+    device int* idx_gpu [[buffer(1)]],
+    uint __thread_id [[thread_position_in_grid]])
+{
+    int __flat_idx_gpu;
+    int i__dc3_gpu;
+    if ((((0 * 0) + __thread_id) >= 50)) {
+        return;
+    }
+    __flat_idx_gpu = ((0 * 0) + __thread_id);
+    i__dc3_gpu = (__flat_idx_gpu + 1);
+    d_gpu[((int)(idx_gpu[((int)(i__dc3_gpu) - (1))]) - (1))] = i__dc3_gpu;
+}
+
+kernel void __lfortran_gpu_kernel_4_16do_concurrent_40(
+    device int* e_gpu [[buffer(0)]],
+    device int* tmp_gpu [[buffer(1)]],
+    uint __thread_id [[thread_position_in_grid]])
+{
+    int __flat_idx_gpu;
+    int i__dc4_gpu;
+    if ((((0 * 0) + __thread_id) >= 50)) {
+        return;
+    }
+    __flat_idx_gpu = ((0 * 0) + __thread_id);
+    i__dc4_gpu = (__flat_idx_gpu + 1);
+    tmp_gpu[((int)(i__dc4_gpu) - (1))] = (3 * i__dc4_gpu);
+    e_gpu[((int)(i__dc4_gpu) - (1))] = (tmp_gpu[((int)(i__dc4_gpu) - (1))] + 1);
+}
+

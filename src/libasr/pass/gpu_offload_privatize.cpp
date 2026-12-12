@@ -117,12 +117,16 @@ bool gpu_private_element_type(ASR::ttype_t *elem) {
 // region, parallel_locality.h) has, in each iteration, a value of its own,
 // undefined on entry, and the variable outside the loop is not affected by
 // it. It becomes a local of the BLOCK around the body, with no analysis of
-// the body. A scalar of Private locality is a kernel local instead (see
+// the body. An array of FirstPrivate locality (OMPFirstPrivate) becomes one
+// too, which each iteration first sets to the value of the array, so that
+// it starts with the value on entry; the kernel then only reads the array.
+// A scalar of Private locality is a kernel local instead (see
 // visit_OMPRegion).
 bool GpuOffloadVisitor::locality_spec_variables(
         const ASR::OMPRegion_t &region, ParallelLoopNest &work,
         const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map,
-        std::vector<ASR::symbol_t*> &local, GpuDecline &rejected) {
+        std::vector<ASR::symbol_t*> &local,
+        std::set<ASR::symbol_t*> &copied_in, GpuDecline &rejected) {
     std::set<ASR::symbol_t*> named = gpu_body_names(work);
     std::set<ASR::symbol_t*> indices;
     for (size_t d = 0; d < work.n_heads(); d++) {
@@ -141,13 +145,25 @@ bool GpuOffloadVisitor::locality_spec_variables(
     }
     bool inlined = gpu_associates_inlined(work.body, work.n_body, true);
     for (size_t i = 0; i < region.n_clauses; i++) {
-        if (!ASR::is_a<ASR::OMPPrivate_t>(*region.m_clauses[i])) continue;
-        ASR::OMPPrivate_t *clause = ASR::down_cast<ASR::OMPPrivate_t>(
-            region.m_clauses[i]);
-        for (size_t k = 0; k < clause->n_vars; k++) {
-            if (!ASR::is_a<ASR::Var_t>(*clause->m_vars[k])) continue;
-            ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(
-                clause->m_vars[k])->m_v;
+        ASR::expr_t **vars;
+        size_t n_vars;
+        bool first = ASR::is_a<ASR::OMPFirstPrivate_t>(*region.m_clauses[i]);
+        if (ASR::is_a<ASR::OMPPrivate_t>(*region.m_clauses[i])) {
+            vars = ASR::down_cast<ASR::OMPPrivate_t>(
+                region.m_clauses[i])->m_vars;
+            n_vars = ASR::down_cast<ASR::OMPPrivate_t>(
+                region.m_clauses[i])->n_vars;
+        } else if (first) {
+            vars = ASR::down_cast<ASR::OMPFirstPrivate_t>(
+                region.m_clauses[i])->m_vars;
+            n_vars = ASR::down_cast<ASR::OMPFirstPrivate_t>(
+                region.m_clauses[i])->n_vars;
+        } else {
+            continue;
+        }
+        for (size_t k = 0; k < n_vars; k++) {
+            if (!ASR::is_a<ASR::Var_t>(*vars[k])) continue;
+            ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(vars[k])->m_v;
             if (!ASR::is_a<ASR::Variable_t>(*sym) || !named.count(sym) ||
                     indices.count(sym) ||
                     !ASRUtils::is_array(ASRUtils::symbol_type(sym)) ||
@@ -169,6 +185,7 @@ bool GpuOffloadVisitor::locality_spec_variables(
             }
             if (why == GpuDeclineReason::None) {
                 local.push_back(sym);
+                if (first) copied_in.insert(sym);
                 continue;
             }
             // One buffer every thread shares would be a race.
@@ -195,9 +212,10 @@ bool GpuOffloadVisitor::privatize_iteration_arrays(
         const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map,
         Vec<ASR::stmt_t*> &private_shapes) {
     std::vector<ASR::symbol_t*> privatized;
+    std::set<ASR::symbol_t*> copied_in;
     GpuDecline rejected;
     if (!locality_spec_variables(region, work, enclosing_assoc_map,
-            privatized, rejected)) {
+            privatized, copied_in, rejected)) {
         report_not_offloaded(region.base.base.loc, rejected);
         return false;
     }
@@ -265,9 +283,15 @@ bool GpuOffloadVisitor::privatize_iteration_arrays(
                     source, b.i32(d + 1), shape_type, ASR::arrayboundType::LBound,
                     nullptr)));
         }
+        // The copy of a FirstPrivate array is set from the array, which
+        // its name must not hide.
+        std::string name = block_scope->get_unique_name(v->m_name);
+        for (int k = 1; copied_in.count(sym)
+                && block_scope->resolve_symbol(name) != nullptr; k++) {
+            name = std::string(v->m_name) + std::to_string(k);
+        }
         ASR::symbol_t *local = gpu_new_variable(al, v->base.base.loc,
-            block_scope, block_scope->get_unique_name(v->m_name),
-            ASR::intern_ttype_tree(al, type));
+            block_scope, name, ASR::intern_ttype_tree(al, type));
         local_of[sym] = ASRUtils::EXPR(ASR::make_Var_t(al,
             v->base.base.loc, local));
     }
@@ -281,6 +305,26 @@ bool GpuOffloadVisitor::privatize_iteration_arrays(
     // that the statement visitor does not descend into.
     AssociateVarResolverVisitor redirect(al, local_of);
     redirect.visit_symbol(*block_sym);
+    if (!copied_in.empty()) {
+        // Each iteration starts its copy of a FirstPrivate array from the
+        // array itself, which nothing else in the body names any more.
+        ASR::Block_t *b = ASR::down_cast<ASR::Block_t>(block_sym);
+        Vec<ASR::stmt_t*> entered;
+        entered.reserve(al, b->n_body + copied_in.size());
+        for (ASR::symbol_t *sym : privatized) {
+            if (!copied_in.count(sym)) continue;
+            entered.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(al,
+                loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                    ASR::down_cast<ASR::Var_t>(local_of[sym])->m_v)),
+                ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)), nullptr,
+                false, false, false, false)));
+        }
+        for (size_t i = 0; i < b->n_body; i++) {
+            entered.push_back(al, b->m_body[i]);
+        }
+        b->m_body = entered.p;
+        b->n_body = entered.size();
+    }
     current_scope->add_symbol(block_name, block_sym);
     kernel_blocks.push_back(block_sym);
     Vec<ASR::stmt_t*> body;
