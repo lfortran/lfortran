@@ -2291,11 +2291,11 @@ class PRIFInterface {
 
                 coarray_companions[sym] = {handle_sym, data_sym};
                 ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym);
-                bool is_program_scope = owner && ASR::is_a<ASR::Program_t>(*owner);
-                bool is_module_scope = owner && ASR::is_a<ASR::Module_t>(*owner);
-                if (!is_save && var->m_intent == ASR::intentType::Local && !is_program_scope && !is_module_scope 
-                    && ASRUtils::is_allocatable(var->m_type)) {
-                    LCOMPILERS_ASSERT_MSG(false, "Auto deallocation for non save allocatable coarrays is not yet turned on");
+                bool is_block_scope = owner && ASR::is_a<ASR::Block_t>(*owner);
+                if (!is_save && var->m_intent == ASR::intentType::Local && is_block_scope
+                        && ASRUtils::is_allocatable(var->m_type)) {
+                    throw LCompilersException("automatic deallocation of allocatable coarrays "
+                        "declared in a BLOCK construct is not implemented yet (see #20652)");
                 }
 
                 if (is_save && !ASRUtils::is_allocatable(var->m_type)) {
@@ -2534,6 +2534,56 @@ class PRIFInterface {
             ASR::stmt_t *nullify_stmt = ASRUtils::STMT(ASR::make_Nullify_t(
                 al, loc, nullify_vars.p, nullify_vars.n));
             new_body.push_back(al, nullify_stmt);
+        }
+
+        // A local allocatable coarray that is neither SAVE nor a dummy is
+        // deallocated when its procedure is left (F2023 9.7.3.2). Its
+        // companions only hold something after an ALLOCATE statement, so the
+        // pointer is nullified on entry and the exit code deallocates only
+        // when the pointer is associated.
+        void collect_scope_exit_coarrays(SymbolTable *scope,
+                                         std::vector<ASR::symbol_t*> &out) {
+            for (auto &item : scope->get_scope()) {
+                ASR::symbol_t *sym = item.second;
+                if (!ASR::is_a<ASR::Variable_t>(*sym)) continue;
+                ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
+                if (var->n_codims == 0) continue;
+                if (var->m_intent != ASR::intentType::Local) continue;
+                if (has_save_attribute(var)) continue;
+                auto it = original_types.find(sym);
+                if (it == original_types.end() ||
+                        !ASRUtils::is_allocatable(it->second)) continue;
+                out.push_back(sym);
+            }
+        }
+
+        void make_scope_entry_nullify_stmts(const Location &loc,
+                SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            std::vector<ASR::symbol_t*> syms;
+            collect_scope_exit_coarrays(scope, syms);
+            if (syms.empty()) return;
+            Vec<ASR::expr_t*> vars; vars.reserve(al, syms.size());
+            for (ASR::symbol_t *sym : syms) {
+                vars.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)));
+            }
+            out.push_back(al, ASRUtils::STMT(ASR::make_Nullify_t(
+                al, loc, vars.p, vars.n)));
+        }
+
+        void make_scope_exit_dealloc_stmts(const Location &loc,
+                SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            std::vector<ASR::symbol_t*> syms;
+            collect_scope_exit_coarrays(scope, syms);
+            for (ASR::symbol_t *sym : syms) {
+                ASR::expr_t *var_expr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+                Vec<ASR::stmt_t*> then_body; then_body.reserve(al, 2);
+                make_deallocate_coarray_stmts(loc, var_expr, nullptr, nullptr, then_body);
+                ASR::ttype_t *bool_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+                ASR::expr_t *test = ASRUtils::EXPR(ASR::make_PointerAssociated_t(
+                    al, loc, var_expr, nullptr, bool_type, nullptr));
+                out.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                    al, loc, nullptr, test, then_body.p, then_body.n, nullptr, 0)));
+            }
         }
 
         // Nothing is emitted here for a saved coarray. Every one of them is
@@ -3668,6 +3718,7 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
 class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor> {
     private:
         CoarrayPrifReplacer replacer;
+        ASR::Function_t *current_func = nullptr;
 
         void emit_packed_co_broadcast(const Location &loc,
                 ASR::expr_t* a, ASR::expr_t* source_image,
@@ -3778,6 +3829,34 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             replacer.current_expr = current_expr;
             replacer.current_scope = current_scope;
             replacer.replace_expr(*current_expr);
+        }
+
+        void visit_Function(const ASR::Function_t &x) {
+            ASR::Function_t &xx = const_cast<ASR::Function_t &>(x);
+            ASR::Function_t *saved_func = current_func;
+            current_func = &xx;
+            Vec<ASR::stmt_t*> entry; entry.reserve(replacer.al, 1);
+            replacer.prif.make_scope_entry_nullify_stmts(xx.base.base.loc, xx.m_symtab, entry);
+            if (entry.size() > 0) {
+                Vec<ASR::stmt_t*> nb; nb.reserve(replacer.al, xx.n_body + entry.size());
+                for (size_t i = 0; i < entry.size(); i++) nb.push_back(replacer.al, entry[i]);
+                for (size_t i = 0; i < xx.n_body; i++) nb.push_back(replacer.al, xx.m_body[i]);
+                xx.m_body = nb.p;
+                xx.n_body = nb.size();
+            }
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_Function(x);
+            if (xx.n_body == 0 || xx.m_body[xx.n_body - 1]->type != ASR::stmtType::Return) {
+                Vec<ASR::stmt_t*> exit_stmts; exit_stmts.reserve(replacer.al, 1);
+                replacer.prif.make_scope_exit_dealloc_stmts(xx.base.base.loc, xx.m_symtab, exit_stmts);
+                if (exit_stmts.size() > 0) {
+                    Vec<ASR::stmt_t*> nb; nb.reserve(replacer.al, xx.n_body + exit_stmts.size());
+                    for (size_t i = 0; i < xx.n_body; i++) nb.push_back(replacer.al, xx.m_body[i]);
+                    for (size_t i = 0; i < exit_stmts.size(); i++) nb.push_back(replacer.al, exit_stmts[i]);
+                    xx.m_body = nb.p;
+                    xx.n_body = nb.size();
+                }
+            }
+            current_func = saved_func;
         }
 
         void visit_Assignment(const ASR::Assignment_t &x) {
@@ -4045,6 +4124,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     } else {
                         body.push_back(replacer.al, m_body[i]);
                     }
+                } else if (m_body[i]->type == ASR::stmtType::Return && current_func) {
+                    replacer.prif.make_scope_exit_dealloc_stmts(
+                        m_body[i]->base.loc, current_func->m_symtab, body);
+                    body.push_back(replacer.al, m_body[i]);
                 }
                 else {
                     body.push_back(replacer.al, m_body[i]);
@@ -4085,6 +4168,23 @@ class CoarrayCompanionVisitor : public ASR::BaseWalkVisitor<CoarrayCompanionVisi
 
         void visit_Function(const ASR::Function_t &x) {
             process_scope(x.m_symtab, x.base.base.loc);
+        }
+
+        // The scope of a BLOCK construct is never given companions, so an
+        // allocatable coarray declared there cannot be lowered (nor
+        // deallocated at END BLOCK). Refuse it instead of crashing later.
+        void visit_Block(const ASR::Block_t &x) {
+            for (auto &item : x.m_symtab->get_scope()) {
+                if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+                ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (var->n_codims > 0 && var->m_intent == ASR::intentType::Local
+                        && var->m_storage != ASR::storage_typeType::Save
+                        && ASRUtils::is_allocatable(var->m_type)) {
+                    throw LCompilersException("automatic deallocation of allocatable coarrays "
+                        "declared in a BLOCK construct is not implemented yet (see #20652)");
+                }
+            }
+            ASR::BaseWalkVisitor<CoarrayCompanionVisitor>::visit_Block(x);
         }
 };
 
