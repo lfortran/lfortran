@@ -22,6 +22,10 @@ std::string get_dwarf_scripts_dir();
 int32_t get_exit_status(int32_t err);
 std::string get_kokkos_includedir();
 std::string get_kokkos_libdir();
+// The `-std=` value for compiling against the Kokkos headers in
+// `kokkos_includedir`: the C++ standard Kokkos was configured with (Kokkos 5
+// requires C++20), but at least C++17, which the generated code needs.
+std::string get_kokkos_cxx_std(const std::string &kokkos_includedir);
 
 // The name of a symbol the compiler declares for the user symbol `name` in
 // the role `role`, e.g. `f~fpcast` for a call-site interface of `f`. `~`

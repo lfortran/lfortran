@@ -7,8 +7,11 @@
 
 #include <config.h>
 
+#include <algorithm>
 #include <iostream>
 #include <filesystem>
+#include <fstream>
+#include <regex>
 
 #include <bin/tpl/whereami/whereami.h>
 
@@ -197,6 +200,24 @@ std::string get_kokkos_libdir()
 #else
     throw LCompilersException("LFORTRAN_KOKKOS_DIR is not defined");
 #endif
+}
+
+std::string get_kokkos_cxx_std(const std::string &kokkos_includedir)
+{
+    // KokkosCore_config.h defines KOKKOS_ENABLE_CXX<NN> for the C++ standard
+    // Kokkos was built with, e.g. `#define KOKKOS_ENABLE_CXX20`.
+    int cxx_std = 17;
+    std::ifstream config(kokkos_includedir + "/KokkosCore_config.h");
+    const std::regex enable_cxx(
+        R"(^\s*#\s*define\s+KOKKOS_ENABLE_CXX([0-9]{2})\b)");
+    std::string line;
+    std::smatch match;
+    while (std::getline(config, line)) {
+        if (std::regex_search(line, match, enable_cxx)) {
+            cxx_std = std::max(cxx_std, std::stoi(match[1].str()));
+        }
+    }
+    return "c++" + std::to_string(cxx_std);
 }
 
 } // namespace LCompilers::LFortran
