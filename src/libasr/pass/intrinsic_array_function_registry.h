@@ -6034,6 +6034,20 @@ namespace FindLoc {
         return convert_elements ? CastingUtil::perform_casting(item,
             make_comparison_type(al, loc, cmp_type, cmp_kind), al, loc) : item;
     };
+    // `found` is a default-kind logical. A mask element of another kind
+    // has to be converted before LogicalBinOp, which requires equal types.
+    auto and_mask = [&](ASR::expr_t *found_expr, ASR::expr_t *mask_elem) {
+        ASR::ttype_t *found_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(found_expr));
+        ASR::ttype_t *mask_elem_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(mask_elem));
+        if (ASRUtils::extract_kind_from_ttype_t(mask_elem_type) !=
+                ASRUtils::extract_kind_from_ttype_t(found_type)) {
+            mask_elem = CastingUtil::perform_casting(mask_elem,
+                ASRUtils::extract_type(found_type), al, loc);
+        }
+        return b.And(found_expr, mask_elem);
+    };
     if (overload_id < 2) {
         int array_rank = ASRUtils::extract_n_dims_from_ttype(array_type);
         Vec<ASR::expr_t*> idx_vars;
@@ -6058,7 +6072,7 @@ namespace FindLoc {
                         }
                         mask_elem = ArrayItem_02(mask, mask_idx);
                     }
-                    found = b.And(found, mask_elem);
+                    found = and_mask(found, mask_elem);
                 }
                 std::vector<ASR::stmt_t*> if_body;
                 if_body.reserve(array_rank + 1);
@@ -6097,7 +6111,7 @@ namespace FindLoc {
                 }
                 ASR::expr_t *found = b.Eq(element(ArrayItem_02(array, idx_vars)), value);
                 if (overload_id == 3) {
-                    found = b.And(found, ASRUtils::is_array(expr_type(mask))
+                    found = and_mask(found, ASRUtils::is_array(expr_type(mask))
                         ? ArrayItem_02(mask, idx_vars) : mask);
                 }
                 doloop_body.push_back(al, b.If(b.And(found,
