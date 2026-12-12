@@ -6674,6 +6674,16 @@ public:
                     }
                     break;
                 }
+                case ASR::omp_clauseType::OMPAtomicKind: {
+                    require(x.m_region == ASR::omp_region_typeType::Atomic,
+                        "OMPAtomicKind may only appear on an Atomic OMPRegion");
+                    break;
+                }
+                case ASR::omp_clauseType::OMPAtomicMemoryOrder: {
+                    require(x.m_region == ASR::omp_region_typeType::Atomic,
+                        "OMPAtomicMemoryOrder may only appear on an Atomic OMPRegion");
+                    break;
+                }
                 default: break;
             }
             for ( size_t j = 0; j < n_vars; j++ ) {

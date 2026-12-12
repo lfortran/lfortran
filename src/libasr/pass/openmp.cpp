@@ -6073,11 +6073,11 @@ class ParallelRegionVisitor :
         }
 
         static bool is_supported_atomic_scalar_type(ASR::ttype_t *t, bool allow_logical) {
-            if (t == nullptr || ASRUtils::is_array(t) || ASRUtils::is_allocatable(t)) {
+            if (t == nullptr || ASRUtils::is_array(t)) {
                 return false;
             }
-            ASR::ttype_t *base = ASRUtils::type_get_past_pointer(t);
-            if (base == nullptr || ASRUtils::is_array(base) || ASRUtils::is_allocatable(base)) {
+            ASR::ttype_t *base = ASRUtils::type_get_past_allocatable_pointer(t);
+            if (base == nullptr || ASRUtils::is_array(base)) {
                 return false;
             }
             if (ASR::is_a<ASR::Real_t>(*base)) {
@@ -6128,8 +6128,8 @@ class ParallelRegionVisitor :
             if (a->type != b->type) return false;
             switch (a->type) {
                 case ASR::exprType::Var:
-                    return ASR::down_cast<ASR::Var_t>(a)->m_v ==
-                           ASR::down_cast<ASR::Var_t>(b)->m_v;
+                    return ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(a)->m_v) ==
+                           ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(b)->m_v);
                 case ASR::exprType::IntegerConstant: {
                     auto *ia = ASR::down_cast<ASR::IntegerConstant_t>(a);
                     auto *ib = ASR::down_cast<ASR::IntegerConstant_t>(b);
@@ -6140,7 +6140,9 @@ class ParallelRegionVisitor :
                 case ASR::exprType::StructInstanceMember: {
                     auto *sa = ASR::down_cast<ASR::StructInstanceMember_t>(a);
                     auto *sb = ASR::down_cast<ASR::StructInstanceMember_t>(b);
-                    return sa->m_m == sb->m_m && is_same_atomic_expr(sa->m_v, sb->m_v);
+                    return ASRUtils::symbol_get_past_external(sa->m_m) ==
+                           ASRUtils::symbol_get_past_external(sb->m_m) &&
+                           is_same_atomic_expr(sa->m_v, sb->m_v);
                 }
                 case ASR::exprType::ArrayItem: {
                     auto *aa = ASR::down_cast<ASR::ArrayItem_t>(a);
@@ -6194,64 +6196,149 @@ class ParallelRegionVisitor :
             }
         }
 
-        struct AtomicTargetRefFinder : public ASR::BaseWalkVisitor<AtomicTargetRefFinder> {
-            ASR::expr_t *target_root;
-            bool found = false;
-            explicit AtomicTargetRefFinder(ASR::expr_t *root) : target_root(root) {}
-            void visit_expr(const ASR::expr_t &x) {
-                if (found) return;
-                if (is_same_atomic_expr(const_cast<ASR::expr_t*>(&x), target_root)) {
-                    found = true;
-                    return;
-                }
-                ASR::BaseWalkVisitor<AtomicTargetRefFinder>::visit_expr(x);
+        void hoist_atomic_array_indices(ASRUtils::ASRBuilder &b,
+                ASR::expr_t *lval, ASR::expr_t *mirror_lval = nullptr,
+                ASR::expr_t *mirror_lval2 = nullptr) {
+            if (lval == nullptr) return;
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*lval)) {
+                ASR::StructInstanceMember_t *sm = ASR::down_cast<ASR::StructInstanceMember_t>(lval);
+                ASR::expr_t *m1 = (mirror_lval && ASR::is_a<ASR::StructInstanceMember_t>(*mirror_lval))
+                    ? ASR::down_cast<ASR::StructInstanceMember_t>(mirror_lval)->m_v : nullptr;
+                ASR::expr_t *m2 = (mirror_lval2 && ASR::is_a<ASR::StructInstanceMember_t>(*mirror_lval2))
+                    ? ASR::down_cast<ASR::StructInstanceMember_t>(mirror_lval2)->m_v : nullptr;
+                hoist_atomic_array_indices(b, sm->m_v, m1, m2);
+                return;
             }
-        };
-
-        void hoist_atomic_array_indices(ASRUtils::ASRBuilder &b, const Location &loc,
-                ASR::expr_t *lval, ASR::expr_t *mirror_lval = nullptr) {
             if (!ASR::is_a<ASR::ArrayItem_t>(*lval)) return;
             ASR::ArrayItem_t *ai = ASR::down_cast<ASR::ArrayItem_t>(lval);
-            ASR::ArrayItem_t *mirror_ai = (mirror_lval && ASR::is_a<ASR::ArrayItem_t>(*mirror_lval))
+            ASR::ArrayItem_t *m1 = (mirror_lval && ASR::is_a<ASR::ArrayItem_t>(*mirror_lval))
                 ? ASR::down_cast<ASR::ArrayItem_t>(mirror_lval) : nullptr;
+            ASR::ArrayItem_t *m2 = (mirror_lval2 && ASR::is_a<ASR::ArrayItem_t>(*mirror_lval2))
+                ? ASR::down_cast<ASR::ArrayItem_t>(mirror_lval2) : nullptr;
+            hoist_atomic_array_indices(b, ai->m_v,
+                m1 ? m1->m_v : nullptr, m2 ? m2->m_v : nullptr);
             for (size_t k = 0; k < ai->n_args; k++) {
                 ASR::expr_t *idx = ai->m_args[k].m_right;
                 if (ASR::is_a<ASR::Var_t>(*idx) || ASR::is_a<ASR::IntegerConstant_t>(*idx)) {
                     continue;
                 }
-                ASR::ttype_t *idx_type = ASRUtils::type_get_past_pointer(ASRUtils::expr_type(idx));
+                ASR::ttype_t *idx_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(idx));
                 ASR::expr_t *idx_tmp = b.Variable(current_scope,
                     current_scope->get_unique_name("__omp_atomic_idx"),
                     idx_type, ASR::intentType::Local);
                 nested_lowered_body.push_back(b.Assignment(idx_tmp, idx));
                 ai->m_args[k].m_right = idx_tmp;
-                if (mirror_ai && k < mirror_ai->n_args) {
-                    mirror_ai->m_args[k].m_right = idx_tmp;
+                if (m1 && k < m1->n_args) {
+                    m1->m_args[k].m_right = idx_tmp;
+                }
+                if (m2 && k < m2->n_args) {
+                    m2->m_args[k].m_right = idx_tmp;
                 }
             }
         }
 
-        bool try_lower_lockfree_omp_atomic(const Location &loc,
+        static bool match_atomic_update_expr(ASR::expr_t *target, ASR::ttype_t *base_type,
+                ASR::expr_t *val, ASR::expr_t **&x_slot, ASR::expr_t **&rhs_slot) {
+            if (ASR::is_a<ASR::Real_t>(*base_type) && ASR::is_a<ASR::RealBinOp_t>(*val)) {
+                auto *binop = ASR::down_cast<ASR::RealBinOp_t>(val);
+                if (binop->m_op == ASR::binopType::Add || binop->m_op == ASR::binopType::Sub ||
+                        binop->m_op == ASR::binopType::Mul || binop->m_op == ASR::binopType::Div) {
+                    if (is_same_atomic_expr(binop->m_left, target)) {
+                        x_slot = &binop->m_left;
+                        rhs_slot = &binop->m_right;
+                        return true;
+                    }
+                    if (is_same_atomic_expr(binop->m_right, target)) {
+                        x_slot = &binop->m_right;
+                        rhs_slot = &binop->m_left;
+                        return true;
+                    }
+                }
+            } else if (ASR::is_a<ASR::Integer_t>(*base_type) && ASR::is_a<ASR::IntegerBinOp_t>(*val)) {
+                auto *binop = ASR::down_cast<ASR::IntegerBinOp_t>(val);
+                if (binop->m_op == ASR::binopType::Add || binop->m_op == ASR::binopType::Sub ||
+                        binop->m_op == ASR::binopType::Mul || binop->m_op == ASR::binopType::Div ||
+                        binop->m_op == ASR::binopType::BitAnd || binop->m_op == ASR::binopType::BitOr ||
+                        binop->m_op == ASR::binopType::BitXor) {
+                    if (is_same_atomic_expr(binop->m_left, target)) {
+                        x_slot = &binop->m_left;
+                        rhs_slot = &binop->m_right;
+                        return true;
+                    }
+                    if (is_same_atomic_expr(binop->m_right, target)) {
+                        x_slot = &binop->m_right;
+                        rhs_slot = &binop->m_left;
+                        return true;
+                    }
+                }
+            } else if (ASR::is_a<ASR::Logical_t>(*base_type) && ASR::is_a<ASR::LogicalBinOp_t>(*val)) {
+                auto *binop = ASR::down_cast<ASR::LogicalBinOp_t>(val);
+                if (is_same_atomic_expr(binop->m_left, target)) {
+                    x_slot = &binop->m_left;
+                    rhs_slot = &binop->m_right;
+                    return true;
+                }
+                if (is_same_atomic_expr(binop->m_right, target)) {
+                    x_slot = &binop->m_right;
+                    rhs_slot = &binop->m_left;
+                    return true;
+                }
+            } else if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*val)) {
+                auto *fn = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(val);
+                int64_t id = fn->m_intrinsic_id;
+                bool is_max_min = (id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Max) ||
+                    id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Min)) &&
+                    (ASR::is_a<ASR::Integer_t>(*base_type) || ASR::is_a<ASR::Real_t>(*base_type));
+                bool is_bit = (id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Iand) ||
+                    id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Ior) ||
+                    id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Ieor)) &&
+                    ASR::is_a<ASR::Integer_t>(*base_type);
+                if ((is_max_min || is_bit) && fn->n_args == 2) {
+                    if (is_same_atomic_expr(fn->m_args[0], target)) {
+                        x_slot = &fn->m_args[0];
+                        rhs_slot = &fn->m_args[1];
+                        return true;
+                    }
+                    if (is_same_atomic_expr(fn->m_args[1], target)) {
+                        x_slot = &fn->m_args[1];
+                        rhs_slot = &fn->m_args[0];
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        void emit_canonical_atomic_region(const Location &loc,
+                ASR::omp_atomic_kindType kind, ASR::omp_memory_orderType order,
+                const std::vector<ASR::stmt_t*> &stmts) {
+            Vec<ASR::omp_clause_t*> clauses;
+            clauses.reserve(al, 2);
+            clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPAtomicKind_t(al, loc, kind)));
+            clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPAtomicMemoryOrder_t(al, loc, order)));
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, stmts.size());
+            for (ASR::stmt_t *s : stmts) {
+                body.push_back(al, s);
+            }
+            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_OMPRegion_t(
+                al, loc, ASR::omp_region_typeType::Atomic,
+                clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
+        }
+
+        bool try_lower_lockfree_omp_atomic(const ASR::OMPRegion_t &x, const Location &loc,
                 Vec<ASR::stmt_t*> &atomic_body) {
-            if (atomic_body.size() != 1 || !ASR::is_a<ASR::Assignment_t>(*atomic_body[0])) {
-                return false;
-            }
-            ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(atomic_body[0]);
-            if (assign->m_overloaded != nullptr || assign->m_move_allocation) {
-                return false;
-            }
-            if (!is_supported_atomic_lvalue(assign->m_target)) {
-                return false;
-            }
-            ASR::ttype_t *target_type = ASRUtils::expr_type(assign->m_target);
-            if (!is_supported_atomic_scalar_type(target_type, true)) {
-                return false;
-            }
-            ASR::ttype_t *base_type = ASRUtils::type_get_past_pointer(target_type);
-            ASR::ttype_t *val_base_type = ASRUtils::type_get_past_pointer(
-                ASRUtils::expr_type(assign->m_value));
-            if (!ASRUtils::check_equal_type(base_type, val_base_type, assign->m_target, assign->m_value)) {
-                return false;
+            ASR::omp_atomic_kindType atomic_kind = ASR::omp_atomic_kindType::AtomicUpdate;
+            ASR::omp_memory_orderType mem_order = ASR::omp_memory_orderType::AtomicRelaxed;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (ASR::is_a<ASR::OMPAtomicKind_t>(*x.m_clauses[i])) {
+                    atomic_kind = ASR::down_cast<ASR::OMPAtomicKind_t>(x.m_clauses[i])->m_kind;
+                } else if (ASR::is_a<ASR::OMPAtomicMemoryOrder_t>(*x.m_clauses[i])) {
+                    mem_order = ASR::down_cast<ASR::OMPAtomicMemoryOrder_t>(x.m_clauses[i])->m_order;
+                }
             }
 
             ASRUtils::ASRBuilder b(al, loc);
@@ -6261,107 +6348,241 @@ class ParallelRegionVisitor :
                        ASR::is_a<ASR::LogicalConstant_t>(*e);
             };
 
-            // Case 1: Scalar atomic update: x = x op expr or x = expr op x
-            // for real(4/8) and integer(4/8) with +, -, *, /.
-            bool matched_update = false;
-            ASR::expr_t **x_operand_slot = nullptr;
-            ASR::expr_t **rhs_operand_slot = nullptr;
-            if (ASR::is_a<ASR::Real_t>(*base_type) &&
-                    ASR::is_a<ASR::RealBinOp_t>(*assign->m_value)) {
-                ASR::RealBinOp_t *binop = ASR::down_cast<ASR::RealBinOp_t>(assign->m_value);
-                if (binop->m_op == ASR::binopType::Add || binop->m_op == ASR::binopType::Sub ||
-                        binop->m_op == ASR::binopType::Mul || binop->m_op == ASR::binopType::Div) {
-                    if (is_same_atomic_expr(binop->m_left, assign->m_target)) {
-                        matched_update = true;
-                        x_operand_slot = &binop->m_left;
-                        rhs_operand_slot = &binop->m_right;
-                    } else if (is_same_atomic_expr(binop->m_right, assign->m_target)) {
-                        matched_update = true;
-                        x_operand_slot = &binop->m_right;
-                        rhs_operand_slot = &binop->m_left;
+            if (atomic_kind == ASR::omp_atomic_kindType::AtomicRead) {
+                if (atomic_body.size() != 1 || !ASR::is_a<ASR::Assignment_t>(*atomic_body[0])) {
+                    return false;
+                }
+                ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(atomic_body[0]);
+                if (assign->m_overloaded != nullptr || assign->m_move_allocation) {
+                    return false;
+                }
+                ASR::expr_t *src_expr = assign->m_value;
+                ASR::Cast_t *cast_node = nullptr;
+                if (ASR::is_a<ASR::Cast_t>(*src_expr)) {
+                    cast_node = ASR::down_cast<ASR::Cast_t>(src_expr);
+                    src_expr = cast_node->m_arg;
+                }
+                if (!is_supported_atomic_lvalue(src_expr) ||
+                        !is_supported_atomic_scalar_type(ASRUtils::expr_type(src_expr), true)) {
+                    return false;
+                }
+                ASR::ttype_t *src_base = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(src_expr));
+                hoist_atomic_array_indices(b, src_expr);
+                if (cast_node != nullptr ||
+                        !is_supported_atomic_lvalue(assign->m_target) ||
+                        !ASRUtils::check_equal_type(src_base,
+                            ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(assign->m_target)),
+                            src_expr, assign->m_target)) {
+                    // Load atomically into a raw local temp of src's exact type,
+                    // then perform conversion/assignment outside the atomic region.
+                    ASR::expr_t *raw_tmp = b.Variable(current_scope,
+                        current_scope->get_unique_name("__omp_atomic_read"),
+                        src_base, ASR::intentType::Local);
+                    emit_canonical_atomic_region(loc, atomic_kind, mem_order,
+                        {b.Assignment(raw_tmp, src_expr)});
+                    if (cast_node != nullptr) {
+                        cast_node->m_arg = raw_tmp;
+                    } else {
+                        assign->m_value = raw_tmp;
                     }
+                    nested_lowered_body.push_back(atomic_body[0]);
+                    return true;
                 }
-            } else if (ASR::is_a<ASR::Integer_t>(*base_type) &&
-                    ASR::is_a<ASR::IntegerBinOp_t>(*assign->m_value)) {
-                ASR::IntegerBinOp_t *binop = ASR::down_cast<ASR::IntegerBinOp_t>(assign->m_value);
-                if (binop->m_op == ASR::binopType::Add || binop->m_op == ASR::binopType::Sub ||
-                        binop->m_op == ASR::binopType::Mul || binop->m_op == ASR::binopType::Div) {
-                    if (is_same_atomic_expr(binop->m_left, assign->m_target)) {
-                        matched_update = true;
-                        x_operand_slot = &binop->m_left;
-                        rhs_operand_slot = &binop->m_right;
-                    } else if (is_same_atomic_expr(binop->m_right, assign->m_target)) {
-                        matched_update = true;
-                        x_operand_slot = &binop->m_right;
-                        rhs_operand_slot = &binop->m_left;
-                    }
-                }
-            }
-
-            if (matched_update) {
-                // Evaluate RHS operand and any complex array indices once outside
-                // the atomic construct, matching OpenMP semantics and keeping
-                // the atomic region minimal for backend lowering.
-                hoist_atomic_array_indices(b, loc, assign->m_target, *x_operand_slot);
-                if (!is_simple_const(*rhs_operand_slot)) {
-                    ASR::expr_t *rhs_tmp = b.Variable(current_scope,
-                        current_scope->get_unique_name("__omp_atomic_rhs"),
-                        base_type, ASR::intentType::Local);
-                    nested_lowered_body.push_back(b.Assignment(rhs_tmp, *rhs_operand_slot));
-                    *rhs_operand_slot = rhs_tmp;
-                }
-                Vec<ASR::omp_clause_t*> empty_clauses;
-                empty_clauses.reserve(al, 0);
-                Vec<ASR::stmt_t*> body;
-                body.reserve(al, 1);
-                body.push_back(al, atomic_body[0]);
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_OMPRegion_t(
-                    al, loc, ASR::omp_region_typeType::Atomic,
-                    empty_clauses.p, empty_clauses.n,
-                    body.p, body.n, ASR::exec_targetType::ExecAuto)));
+                hoist_atomic_array_indices(b, assign->m_target);
+                emit_canonical_atomic_region(loc, atomic_kind, mem_order, {atomic_body[0]});
                 return true;
             }
 
-            // Case 2: Scalar atomic read/write: target = value, provided value
-            // does not reference target (otherwise it is an unsupported update
-            // such as max/min/bitwise and must fall back to GOMP_atomic_start/end).
-            ASR::expr_t *target_root = assign->m_target;
-            if (ASR::is_a<ASR::ArrayItem_t>(*target_root)) {
-                target_root = ASR::down_cast<ASR::ArrayItem_t>(target_root)->m_v;
-            }
-            AtomicTargetRefFinder ref_finder(target_root);
-            ref_finder.visit_expr(*assign->m_value);
-            if (ref_finder.found) {
-                return false;
+            if (atomic_kind == ASR::omp_atomic_kindType::AtomicWrite) {
+                if (atomic_body.size() != 1 || !ASR::is_a<ASR::Assignment_t>(*atomic_body[0])) {
+                    return false;
+                }
+                ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(atomic_body[0]);
+                if (assign->m_overloaded != nullptr || assign->m_move_allocation) {
+                    return false;
+                }
+                if (!is_supported_atomic_lvalue(assign->m_target) ||
+                        !is_supported_atomic_scalar_type(ASRUtils::expr_type(assign->m_target), true)) {
+                    return false;
+                }
+                ASR::ttype_t *base_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(assign->m_target));
+                ASR::ttype_t *val_base = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(assign->m_value));
+                if (!ASRUtils::check_equal_type(base_type, val_base,
+                        assign->m_target, assign->m_value)) {
+                    return false;
+                }
+                hoist_atomic_array_indices(b, assign->m_target);
+                if (!is_simple_const(assign->m_value)) {
+                    ASR::expr_t *rhs_tmp = b.Variable(current_scope,
+                        current_scope->get_unique_name("__omp_atomic_rhs"),
+                        base_type, ASR::intentType::Local);
+                    nested_lowered_body.push_back(b.Assignment(rhs_tmp, assign->m_value));
+                    assign->m_value = rhs_tmp;
+                }
+                emit_canonical_atomic_region(loc, atomic_kind, mem_order, {atomic_body[0]});
+                return true;
             }
 
-            hoist_atomic_array_indices(b, loc, assign->m_target);
-            if (is_supported_atomic_lvalue(assign->m_value) &&
-                    is_supported_atomic_scalar_type(ASRUtils::expr_type(assign->m_value), true)) {
-                // Keep memory lvalue inside the atomic region so atomic read
-                // (`v = x`) loads `x` atomically and atomic write (`x = y`)
-                // stores `x` atomically.
-                hoist_atomic_array_indices(b, loc, assign->m_value);
-            } else if (!is_simple_const(assign->m_value)) {
-                // Non-lvalue RHS is definitely an atomic write: evaluate once
-                // outside the atomic region.
-                ASR::expr_t *rhs_tmp = b.Variable(current_scope,
-                    current_scope->get_unique_name("__omp_atomic_rhs"),
-                    base_type, ASR::intentType::Local);
-                nested_lowered_body.push_back(b.Assignment(rhs_tmp, assign->m_value));
-                assign->m_value = rhs_tmp;
+            if (atomic_kind == ASR::omp_atomic_kindType::AtomicUpdate) {
+                if (atomic_body.size() != 1 || !ASR::is_a<ASR::Assignment_t>(*atomic_body[0])) {
+                    return false;
+                }
+                ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(atomic_body[0]);
+                if (assign->m_overloaded != nullptr || assign->m_move_allocation) {
+                    return false;
+                }
+                if (!is_supported_atomic_lvalue(assign->m_target) ||
+                        !is_supported_atomic_scalar_type(ASRUtils::expr_type(assign->m_target), true)) {
+                    return false;
+                }
+                ASR::ttype_t *base_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(assign->m_target));
+                ASR::ttype_t *val_base = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(assign->m_value));
+                if (!ASRUtils::check_equal_type(base_type, val_base,
+                        assign->m_target, assign->m_value)) {
+                    return false;
+                }
+                ASR::expr_t **x_slot = nullptr;
+                ASR::expr_t **rhs_slot = nullptr;
+                if (!match_atomic_update_expr(assign->m_target, base_type, assign->m_value,
+                        x_slot, rhs_slot)) {
+                    return false;
+                }
+                hoist_atomic_array_indices(b, assign->m_target, *x_slot);
+                if (!is_simple_const(*rhs_slot)) {
+                    ASR::expr_t *rhs_tmp = b.Variable(current_scope,
+                        current_scope->get_unique_name("__omp_atomic_rhs"),
+                        base_type, ASR::intentType::Local);
+                    nested_lowered_body.push_back(b.Assignment(rhs_tmp, *rhs_slot));
+                    *rhs_slot = rhs_tmp;
+                }
+                emit_canonical_atomic_region(loc, atomic_kind, mem_order, {atomic_body[0]});
+                return true;
             }
 
-            Vec<ASR::omp_clause_t*> empty_clauses;
-            empty_clauses.reserve(al, 0);
-            Vec<ASR::stmt_t*> body;
-            body.reserve(al, 1);
-            body.push_back(al, atomic_body[0]);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_OMPRegion_t(
-                al, loc, ASR::omp_region_typeType::Atomic,
-                empty_clauses.p, empty_clauses.n,
-                body.p, body.n, ASR::exec_targetType::ExecAuto)));
-            return true;
+            if (atomic_kind == ASR::omp_atomic_kindType::AtomicCapture) {
+                if (atomic_body.size() != 2 ||
+                        !ASR::is_a<ASR::Assignment_t>(*atomic_body[0]) ||
+                        !ASR::is_a<ASR::Assignment_t>(*atomic_body[1])) {
+                    return false;
+                }
+                ASR::Assignment_t *s0 = ASR::down_cast<ASR::Assignment_t>(atomic_body[0]);
+                ASR::Assignment_t *s1 = ASR::down_cast<ASR::Assignment_t>(atomic_body[1]);
+                if (s0->m_overloaded != nullptr || s0->m_move_allocation ||
+                        s1->m_overloaded != nullptr || s1->m_move_allocation) {
+                    return false;
+                }
+                // Identify pre-capture (`v = x; x = ...`) vs post-capture (`x = ...; v = x`).
+                auto strip_cast = [](ASR::expr_t *e, ASR::Cast_t *&cast_out) -> ASR::expr_t* {
+                    cast_out = nullptr;
+                    if (ASR::is_a<ASR::Cast_t>(*e)) {
+                        cast_out = ASR::down_cast<ASR::Cast_t>(e);
+                        return cast_out->m_arg;
+                    }
+                    return e;
+                };
+                ASR::Cast_t *cap_cast = nullptr;
+                ASR::Assignment_t *cap_stmt = nullptr;
+                ASR::Assignment_t *upd_stmt = nullptr;
+                bool is_pre_capture = false;
+
+                ASR::expr_t *s0_rhs = strip_cast(s0->m_value, cap_cast);
+                if (is_same_atomic_expr(s0_rhs, s1->m_target)) {
+                    is_pre_capture = true;
+                    cap_stmt = s0;
+                    upd_stmt = s1;
+                } else {
+                    ASR::expr_t *s1_rhs = strip_cast(s1->m_value, cap_cast);
+                    if (is_same_atomic_expr(s1_rhs, s0->m_target)) {
+                        is_pre_capture = false;
+                        cap_stmt = s1;
+                        upd_stmt = s0;
+                    } else {
+                        return false;
+                    }
+                }
+
+                ASR::expr_t *x_lval = upd_stmt->m_target;
+                if (!is_supported_atomic_lvalue(x_lval) ||
+                        !is_supported_atomic_scalar_type(ASRUtils::expr_type(x_lval), true)) {
+                    return false;
+                }
+                ASR::ttype_t *base_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(x_lval));
+                ASR::ttype_t *upd_val_base = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(upd_stmt->m_value));
+                if (!ASRUtils::check_equal_type(base_type, upd_val_base,
+                        x_lval, upd_stmt->m_value)) {
+                    return false;
+                }
+
+                ASR::expr_t **x_slot = nullptr;
+                ASR::expr_t **rhs_slot = nullptr;
+                bool is_update = match_atomic_update_expr(x_lval, base_type, upd_stmt->m_value,
+                    x_slot, rhs_slot);
+                ASR::expr_t *cap_x_ref = cap_cast ? cap_cast->m_arg : cap_stmt->m_value;
+                if (is_update) {
+                    hoist_atomic_array_indices(b, x_lval, *x_slot, cap_x_ref);
+                    if (!is_simple_const(*rhs_slot)) {
+                        ASR::expr_t *rhs_tmp = b.Variable(current_scope,
+                            current_scope->get_unique_name("__omp_atomic_rhs"),
+                            base_type, ASR::intentType::Local);
+                        nested_lowered_body.push_back(b.Assignment(rhs_tmp, *rhs_slot));
+                        *rhs_slot = rhs_tmp;
+                    }
+                } else {
+                    // Capture-swap (`v = x; x = expr` or `x = expr; v = x`): only valid if
+                    // `expr` is not an unsupported update referencing `x`.
+                    hoist_atomic_array_indices(b, x_lval, cap_x_ref);
+                    if (!is_simple_const(upd_stmt->m_value)) {
+                        ASR::expr_t *rhs_tmp = b.Variable(current_scope,
+                            current_scope->get_unique_name("__omp_atomic_rhs"),
+                            base_type, ASR::intentType::Local);
+                        nested_lowered_body.push_back(b.Assignment(rhs_tmp, upd_stmt->m_value));
+                        upd_stmt->m_value = rhs_tmp;
+                    }
+                }
+
+                bool need_raw_cap_tmp = (cap_cast != nullptr) ||
+                    !is_supported_atomic_lvalue(cap_stmt->m_target) ||
+                    !ASRUtils::check_equal_type(base_type,
+                        ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(cap_stmt->m_target)),
+                        x_lval, cap_stmt->m_target);
+
+                if (need_raw_cap_tmp) {
+                    ASR::expr_t *raw_tmp = b.Variable(current_scope,
+                        current_scope->get_unique_name("__omp_atomic_cap"),
+                        base_type, ASR::intentType::Local);
+                    ASR::stmt_t *raw_cap = b.Assignment(raw_tmp, cap_x_ref);
+                    if (is_pre_capture) {
+                        emit_canonical_atomic_region(loc, atomic_kind, mem_order,
+                            {raw_cap, ASRUtils::STMT((ASR::asr_t*)upd_stmt)});
+                    } else {
+                        emit_canonical_atomic_region(loc, atomic_kind, mem_order,
+                            {ASRUtils::STMT((ASR::asr_t*)upd_stmt), raw_cap});
+                    }
+                    if (cap_cast != nullptr) {
+                        cap_cast->m_arg = raw_tmp;
+                    } else {
+                        cap_stmt->m_value = raw_tmp;
+                    }
+                    nested_lowered_body.push_back(ASRUtils::STMT((ASR::asr_t*)cap_stmt));
+                    return true;
+                }
+
+                hoist_atomic_array_indices(b, cap_stmt->m_target);
+                emit_canonical_atomic_region(loc, atomic_kind, mem_order,
+                    {atomic_body[0], atomic_body[1]});
+                return true;
+            }
+
+            return false;
         }
 
         void visit_OMPAtomic(const ASR::OMPRegion_t &x) {
@@ -6377,7 +6598,7 @@ class ParallelRegionVisitor :
             visit_OMPBody(&x, atomic_body);
             if (failed()) return;
 
-            if (try_lower_lockfree_omp_atomic(loc, atomic_body)) {
+            if (try_lower_lockfree_omp_atomic(x, loc, atomic_body)) {
                 clauses_heirarchial[nesting_lvl].clear();
                 remove_original_statement = true;
                 return;
