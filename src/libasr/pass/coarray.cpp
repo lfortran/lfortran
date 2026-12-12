@@ -2291,11 +2291,11 @@ class PRIFInterface {
 
                 coarray_companions[sym] = {handle_sym, data_sym};
                 ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym);
-                bool is_program_scope = owner && ASR::is_a<ASR::Program_t>(*owner);
-                bool is_module_scope = owner && ASR::is_a<ASR::Module_t>(*owner);
-                if (!is_save && var->m_intent == ASR::intentType::Local && !is_program_scope && !is_module_scope 
-                    && ASRUtils::is_allocatable(var->m_type)) {
-                    LCOMPILERS_ASSERT_MSG(false, "Auto deallocation for non save allocatable coarrays is not yet turned on");
+                bool is_block_scope = owner && ASR::is_a<ASR::Block_t>(*owner);
+                if (!is_save && var->m_intent == ASR::intentType::Local && is_block_scope
+                        && ASRUtils::is_allocatable(var->m_type)) {
+                    throw LCompilersException("automatic deallocation of allocatable coarrays "
+                        "declared in a BLOCK construct is not implemented yet (see #20652)");
                 }
 
                 if (is_save && !ASRUtils::is_allocatable(var->m_type)) {
