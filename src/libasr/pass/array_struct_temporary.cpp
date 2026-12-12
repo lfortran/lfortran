@@ -8561,8 +8561,17 @@ class ReplaceExprWithTemporaryVisitor:
                    value_may_read_target_through_associate))) ||
             is_self_ref_allocatable_array ||
             is_defined_assignment_value_aliasing_target ) {
-            replacer.force_replace_current_expr_for_array(current_expr, "_assignment_value_", al, current_body, current_scope,
-                                                exprs_with_target, is_assignment_target_array_section_item);
+            ASR::ttype_t* value_type = ASRUtils::expr_type(x.m_value);
+            if (ASRUtils::is_array(value_type)) {
+                replacer.force_replace_current_expr_for_array(current_expr, "_assignment_value_", al, current_body, current_scope,
+                                                    exprs_with_target, is_assignment_target_array_section_item);
+            } else if (ASRUtils::is_struct(*value_type)) {
+                replacer.force_replace_current_expr_for_struct(current_expr, "_assignment_value_", al, current_body, current_scope,
+                                                    exprs_with_target);
+            } else {
+                replacer.force_replace_current_expr_for_scalar(current_expr, "_assignment_value_", al, current_body, current_scope,
+                                                    exprs_with_target);
+            }
         }
         if( x.m_value != value_before_replacement ) {
             pass_evaluated_value_to_defined_assignment(x, value_before_replacement);

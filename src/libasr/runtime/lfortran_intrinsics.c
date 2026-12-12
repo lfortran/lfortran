@@ -1057,6 +1057,11 @@ static uint64_t dtio_in_flight_alloc_serial(void);
 
 static const char *scratch_prefix = "_lfortran_generated_file";
 
+static bool is_scratch_filename(const char *filename) {
+    return filename != NULL &&
+        strncmp(filename, scratch_prefix, strlen(scratch_prefix)) == 0;
+}
+
 static void _lfortran_close_all_units(void);
 static void lfortran_arena_cleanup_current_thread(void);
 
@@ -10566,6 +10571,57 @@ LFORTRAN_API void _lfortran_dtio_internal_read_rewind(int32_t* unit) {
     _lfortran_rewind(*unit, NULL, NULL, 0);
 }
 
+// Skips leading blanks (including blank records) on `unit` before a
+// list-directed defined input procedure is called (F2023 13.10.3.1).
+// `report_flags` bit 0 allows returning EOF (`*iostat = -1`, i.e. IOSTAT=/END=);
+// bit 1 allows returning error (`*iostat = 1`, i.e. IOSTAT=/ERR=). Otherwise
+// EOF or error stops with a runtime error. Sets `*iostat = 0` when ready.
+LFORTRAN_API void _lfortran_dtio_list_directed_skip_blanks(
+        int32_t* unit, int32_t* iostat, int32_t* report_flags) {
+    int32_t unit_num = *unit;
+    bool report_eof = (*report_flags & 1) != 0;
+    bool report_err = (*report_flags & 2) != 0;
+    FILE* filep = NULL;
+    bool read_access = true;
+    if (unit_num == -1) {
+        _lfortran_init_standard_units();
+        use_stdin_char_mode();
+        filep = stdin;
+    } else {
+        filep = get_file_pointer_from_unit(unit_num, NULL, NULL, &read_access,
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    }
+    if (filep == NULL || !read_access) {
+        if (report_err) {
+            *iostat = 1;
+            return;
+        }
+        fprintf(stderr, "Runtime error: Unit %d is not connected for reading\n",
+            unit_num);
+        error_exit();
+    }
+    int c;
+    while ((c = input_getc(filep)) != EOF && isspace((unsigned char)c)) {}
+    if (c == EOF) {
+        if (input_eof(filep)) {
+            if (report_eof) {
+                *iostat = -1;
+                return;
+            }
+            fprintf(stderr, "Runtime error: End of file\n");
+            error_exit();
+        }
+        if (report_err) {
+            *iostat = 1;
+            return;
+        }
+        fprintf(stderr, "Runtime error: Error reading from unit %d\n", unit_num);
+        error_exit();
+    }
+    input_ungetc(c, filep);
+    *iostat = 0;
+}
+
 static void _lfortran_close_all_units(void) {
     const size_t scratch_prefix_len = strlen(scratch_prefix);
     for (int i = 0; i <= last_index_used; i++) {
@@ -12435,21 +12491,21 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             }
             _lfortran_copy_str_and_pad(access, access_len, access_str, strlen(access_str), 1);
         }
-        if (name != NULL) {
+        if (named != NULL || name != NULL) {
             bool dummy_unit_file_bin;
-            char *unit_name = get_file_name_from_unit(unit_num, &dummy_unit_file_bin);
-            if (!is_connected) {
-                if (named != NULL) {
-                    *named = false;
-                }
-            } else {
-                if (unit_name != NULL) {
+            char *unit_name = is_connected
+                ? get_file_name_from_unit(unit_num, &dummy_unit_file_bin)
+                : NULL;
+            bool is_named = is_connected && unit_name != NULL
+                && !is_scratch_filename(unit_name);
+            if (named != NULL) {
+                *named = is_named;
+            }
+            if (name != NULL && is_connected) {
+                if (is_named) {
                     _lfortran_copy_str_and_pad(name, name_len, unit_name, strlen(unit_name), 1);
                 } else {
                     _lfortran_copy_str_and_pad(name, name_len, "", 0, 1);
-                }
-                if (named != NULL) {
-                    *named = (unit_name != NULL);
                 }
             }
         }

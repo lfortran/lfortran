@@ -5,7 +5,7 @@ target datalayout = "..."
 %codegen_function_polymorphic.abstype.3_class = type <{ i32 (...)**, %codegen_function_polymorphic.abstype.3* }>
 %codegen_function_polymorphic.abstype.3 = type {}
 
-define internal void @__libasr_intent_out_reset_abstype(%codegen_function_polymorphic.abstype.3_class* %self) {
+define void @__module_codegen_function_polymorphic___libasr_intent_out_reset_abstype(%codegen_function_polymorphic.abstype.3_class* %self) {
 .entry:
   br label %return
 

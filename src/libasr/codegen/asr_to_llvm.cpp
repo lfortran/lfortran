@@ -15684,7 +15684,9 @@ public:
             ASR::Variable_t* cptr_var = ASRUtils::EXPR2VAR(cptr);
             reduce_loads = LLVM::is_cptr_dummy_held_by_value(*cptr_var);
         }
-        if( ASRUtils::is_array(ASRUtils::expr_type(fptr)) ) {
+        if( ASRUtils::is_array(ASRUtils::expr_type(fptr)) &&
+            ASRUtils::extract_physical_type(ASRUtils::expr_type(fptr)) !=
+                ASR::array_physical_typeType::UnboundedPointerArray ) {
             int64_t ptr_loads_copy = ptr_loads;
             ptr_loads = 1 - reduce_loads;
             this->visit_expr(*cptr);
@@ -15823,7 +15825,15 @@ public:
                 llvm::Type* cptr_llvm_type = llvm_utils->get_type_from_ttype_t_util(cptr, ASRUtils::expr_type(cptr), module.get());
                 llvm_cptr = llvm_utils->CreateLoad2(cptr_llvm_type, llvm_cptr);
             }
+            bool is_unbounded_array = ASRUtils::is_array(ASRUtils::expr_type(fptr)) &&
+                ASRUtils::extract_physical_type(ASRUtils::expr_type(fptr)) ==
+                    ASR::array_physical_typeType::UnboundedPointerArray;
+            bool skip_load_copy = skip_local_unbounded_array_load;
+            if (is_unbounded_array) {
+                skip_local_unbounded_array_load = true;
+            }
             this->visit_expr_load_wrapper(fptr, 0);
+            skip_local_unbounded_array_load = skip_load_copy;
             llvm::Value*  const llvm_fptr = tmp;
             ASR::ttype_t* const fptr_type = ASRUtils::expr_type(fptr);
             if (ASRUtils::is_string_only(fptr_type)) {
@@ -15837,8 +15847,8 @@ public:
                 ASR::ttype_t* fptr_contained = ASRUtils::type_get_past_pointer(fptr_asr_type);
                 bool is_proc_ptr = ASR::is_a<ASR::FunctionType_t>(*fptr_contained);
                 llvm::Type* llvm_fptr_elem_type =llvm_utils->get_type_from_ttype_t_util(fptr, fptr_contained, module.get());
-                if (is_proc_ptr) {
-                    // procedure pointer cast to function pointer
+                if (is_proc_ptr || is_unbounded_array) {
+                    // procedure pointer or UnboundedPointerArray (whose LLVM type is already T*)
                     llvm_cptr = builder->CreateBitCast(llvm_cptr,llvm_fptr_elem_type);
                     builder->CreateStore(llvm_cptr, llvm_fptr);
                 } else {
@@ -17834,8 +17844,22 @@ public:
                             llvm::Type* llvm_target_type = llvm_utils->get_type_from_ttype_t_util(x.m_target, target_type_, module.get());
                             ASR::dimension_t* m_dims = nullptr;
                             size_t n_dims = ASRUtils::extract_dimensions_from_ttype(value_type, m_dims);
-                            llvm::Value* llvm_target_ = arr_descr->create_descriptor_alloca(
-                                llvm_target_type);
+                            // Reuse the existing descriptor if the target already owns one
+                            // (e.g. a heap-allocated struct member descriptor that struct
+                            // finalization will free); only allocate a new one if null.
+                            llvm::Value* target_desc_check = llvm_utils->CreateLoad2(
+                                llvm_target_type->getPointerTo(), llvm_target);
+                            llvm_utils->create_if_else(
+                                builder->CreateICmpEQ(
+                                    target_desc_check,
+                                    llvm::ConstantPointerNull::get(llvm_target_type->getPointerTo())),
+                                [&]() {
+                                    llvm::Value* new_desc = arr_descr->create_descriptor_alloca(llvm_target_type);
+                                    builder->CreateStore(new_desc, llvm_target);
+                                },
+                                []() {});
+                            llvm::Value* llvm_target_ = llvm_utils->CreateLoad2(
+                                llvm_target_type->getPointerTo(), llvm_target);
                             ASR::ttype_t* data_type = ASRUtils::duplicate_type_without_dims(
                                                         al, target_type_, target_type_->base.loc);
                             // Use the array element *storage* type (e.g. logical arrays are i8-backed).
@@ -17844,8 +17868,7 @@ public:
                             llvm::Value* target_data_ptr = arr_descr->get_pointer_to_data(llvm_target_type, llvm_target_);
                             llvm_value = llvm_utils->CreateBitCastForStore(llvm_value, target_data_ptr);
                             builder->CreateStore(llvm_value, target_data_ptr);
-                            llvm_value = llvm_target_;
-                            break;
+                            return;
                         }
                         case ASR::array_physical_typeType::FixedSizeArray: {
                             llvm::Type* llvm_type = llvm_utils->get_type_from_ttype_t_util(x.m_value,value_type, module.get());
@@ -27243,7 +27266,8 @@ public:
                 int64_t ptr_loads_copy = ptr_loads;
                 ptr_loads = 0;
                 this->visit_expr(*idl->m_values[vi]);
-                llvm::Value* elem_ptr = tmp;
+                llvm::Value* elem_ptr = inline_char_member_as_string_descriptor(
+                    idl->m_values[vi], tmp, "read_inline_char_member");
                 ptr_loads = ptr_loads_copy;
 
                 ASR::ttype_t* elem_type = ASRUtils::expr_type(idl->m_values[vi]);
@@ -27380,7 +27404,8 @@ public:
                     } else {
                         // For scalar strings
                         this->visit_expr_load_wrapper(x.m_unit, 0, true);
-                        unit_val = tmp;
+                        unit_val = inline_char_member_as_string_descriptor(
+                            x.m_unit, tmp, "read_inline_char_unit");
                     }
                 } else {
                     this->visit_expr_wrapper(x.m_unit, true);
@@ -27536,6 +27561,10 @@ public:
             is_string = ASRUtils::is_character(*expr_type(x.m_unit));
             this->visit_expr_load_wrapper(x.m_unit, (is_string ? 0 : 1), true);
             unit_val = tmp;
+            if (is_string && !ASRUtils::is_array(expr_type(x.m_unit))) {
+                unit_val = inline_char_member_as_string_descriptor(
+                    x.m_unit, unit_val, "read_inline_char_unit");
+            }
             if(ASRUtils::is_integer(*ASRUtils::expr_type(x.m_unit))){
                 // Convert the unit to 32 bit integer (We only support unit number up to 1000).
                 unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
@@ -27621,9 +27650,11 @@ public:
         if (x.m_advance) {
             this->visit_expr_load_wrapper(x.m_advance, 0, true);
             LCOMPILERS_ASSERT(ASRUtils::is_character(*expr_type(x.m_advance)))
+            llvm::Value* advance_str = inline_char_member_as_string_descriptor(
+                x.m_advance, tmp, "read_inline_char_advance");
             std::tie(advance, advance_length) = llvm_utils->get_string_length_data(
                                                     ASRUtils::get_string_type(x.m_advance),
-                                                    tmp);
+                                                    advance_str);
         } else {
             std::string yes("yes");
             advance = LCompilers::create_global_string_ptr(context, *module, *builder, yes);
@@ -27997,9 +28028,11 @@ public:
                     }
 
                     if(ASRUtils::is_string_only(type)){
+                        llvm::Value* dest = inline_char_member_as_string_descriptor(
+                            x.m_values[i], var_to_read_into, "read_inline_char_member");
                         llvm::Value* dest_data, *dest_len;
                         std::tie(dest_data, dest_len) = llvm_utils->get_string_length_data(
-                            ASRUtils::get_string_type(x.m_values[i]), var_to_read_into);
+                            ASRUtils::get_string_type(x.m_values[i]), dest);
                         builder->CreateCall(fn, { str_src_data, str_src_len, dest_data, dest_len, str_offset });
                     } else if (ASRUtils::is_array(type)) {
                         if (x.m_iostat && ASRUtils::is_array_of_strings(type)) {
@@ -28102,8 +28135,10 @@ public:
                     }
                 } else {
                     if(ASRUtils::is_string_only(type)){
+                        llvm::Value* dest = inline_char_member_as_string_descriptor(
+                            x.m_values[i], var_to_read_into, "read_inline_char_member");
                         llvm::Value* str_data, *str_len;
-                        std::tie(str_data, str_len) = llvm_utils->get_string_length_data(ASRUtils::get_string_type(type), var_to_read_into, true);
+                        std::tie(str_data, str_len) = llvm_utils->get_string_length_data(ASRUtils::get_string_type(type), dest, true);
                         builder->CreateCall(fn, {str_data, str_len, unit_val, iostat});
                     } else {
                         if (ASR::is_a<ASR::Allocatable_t>(*type)
@@ -28247,7 +28282,7 @@ public:
     // The scalar targets of a formatted READ item of type `val_type` at
     // `elem_ptr`: one, or two (real and imaginary part) for a complex item.
     std::vector<FormattedReadScalar> get_formatted_read_scalars(
-            ASR::ttype_t* val_type, llvm::Value* elem_ptr) {
+            ASR::expr_t* val_expr, ASR::ttype_t* val_type, llvm::Value* elem_ptr) {
         constexpr int32_t kChar = 0;
         constexpr int32_t kFloat = 4;
         constexpr int32_t kDouble = 5;
@@ -28260,6 +28295,8 @@ public:
             // carries the kind, so the runtime knows the field has to be
             // decoded into code units.
             int64_t char_kind = ASR::down_cast<ASR::String_t>(val_type)->m_kind;
+            elem_ptr = inline_char_member_as_string_descriptor(
+                val_expr, elem_ptr, "read_inline_char_member");
             auto [str_data, str_len] = llvm_utils->get_string_length_data(
                 ASRUtils::get_string_type(val_type), elem_ptr, true);
             return {{char_kind > 1 ? kWideChar : kChar, str_data, str_len, char_kind}};
@@ -28287,10 +28324,10 @@ public:
 
     // Appends the scalar variadic arguments of a formatted READ item:
     // (0, type code, pointer[, length[, kind]]) per scalar target.
-    void add_formatted_read_arg(std::vector<llvm::Value*>& args, ASR::ttype_t* val_type,
-            llvm::Value* elem_ptr) {
+    void add_formatted_read_arg(std::vector<llvm::Value*>& args, ASR::expr_t* val_expr,
+            ASR::ttype_t* val_type, llvm::Value* elem_ptr) {
         llvm::Value* is_descriptor_array_false = llvm::ConstantInt::get(context, llvm::APInt(32, 0));
-        for (const FormattedReadScalar &t : get_formatted_read_scalars(val_type, elem_ptr)) {
+        for (const FormattedReadScalar &t : get_formatted_read_scalars(val_expr, val_type, elem_ptr)) {
             args.push_back(is_descriptor_array_false);
             args.push_back(llvm::ConstantInt::get(context, llvm::APInt(32, t.type_code)));
             args.push_back(t.ptr);
@@ -28447,7 +28484,7 @@ public:
                 get_formatted_read_arg_count(val_type))));
             single_args.push_back(pad_data);
             single_args.push_back(pad_len);
-            add_formatted_read_arg(single_args, val_type, var_ptr);
+            add_formatted_read_arg(single_args, val_expr, val_type, var_ptr);
         }
 
         std::string runtime_func_name;
@@ -28564,7 +28601,7 @@ public:
                     continue;
                 }
                 for (const FormattedReadScalar &t :
-                        get_formatted_read_scalars(item_type, tmp)) {
+                        get_formatted_read_scalars(item, item_type, tmp)) {
                     // The data pointer of a string may be a temporary: push
                     // the data itself
                     llvm::Value* ptr = t.len ? llvm_utils->CreateLoad2(character_type, t.ptr)
@@ -28945,7 +28982,7 @@ public:
             if (ASRUtils::is_array(expr_type_full)) {
                 push_input_array_args(val_expr, val_type, var_ptr, args);
             } else {
-                add_formatted_read_arg(args, val_type, var_ptr);
+                add_formatted_read_arg(args, val_expr, val_type, var_ptr);
             }
         }
 

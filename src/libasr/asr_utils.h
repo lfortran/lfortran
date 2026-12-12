@@ -5538,6 +5538,11 @@ ASR::asr_t* make_IntrinsicArrayFunction_t_util(
     ASR::expr_t** a_args, size_t n_args, int64_t a_overload_id,
     ASR::ttype_t* a_type, ASR::expr_t* a_value);
 
+// this_image(coarray [, team]): the cosubscripts of the invoking image
+ASR::asr_t* make_ThisImageCoarray_t_util(
+    Allocator &al, const Location &a_loc, ASR::expr_t** a_args,
+    size_t n_args, ASR::ttype_t* a_type);
+
 // Whether `x`, an array variable whose rightmost part-name is `v`, can be
 // discontiguous by itself: a pointer, an assumed-shape or an assumed-rank
 // array without the CONTIGUOUS attribute.

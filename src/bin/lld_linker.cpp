@@ -67,6 +67,13 @@ bool file_exists(const std::string &path) {
     return llvm::sys::fs::exists(path);
 }
 
+std::string strip_trailing_slashes(std::string path) {
+    while (path.size() > 1 && path.back() == '/') {
+        path.pop_back();
+    }
+    return path;
+}
+
 void push_unique(std::vector<std::string> &paths, const std::string &path) {
     if (path.empty()) {
         return;
@@ -77,6 +84,30 @@ void push_unique(std::vector<std::string> &paths, const std::string &path) {
         }
     }
     paths.push_back(path);
+}
+
+void push_path_prefixes(std::vector<std::string> &prefixes) {
+    const char *path_env = std::getenv("PATH");
+    if (path_env == nullptr || path_env[0] == '\0') {
+        return;
+    }
+    std::stringstream stream(path_env);
+    std::string entry;
+    while (std::getline(stream, entry, ':')) {
+        entry = strip_trailing_slashes(std::move(entry));
+        if (entry.empty() || !llvm::sys::path::is_absolute(entry)) {
+            continue;
+        }
+        if (llvm::sys::path::filename(entry) != "bin") {
+            continue;
+        }
+        std::string parent = strip_trailing_slashes(
+            llvm::sys::path::parent_path(entry).str());
+        if (parent.empty() || parent == "/") {
+            continue;
+        }
+        push_unique(prefixes, parent);
+    }
 }
 
 std::string debian_multiarch(const std::string &arch) {
@@ -281,6 +312,7 @@ bool has_static_library(const std::vector<std::string> &dirs, const std::string 
 }
 
 struct ElfToolchain {
+    std::string prefix;
     std::string gcc_lib;
     std::string crt_dir;
     std::string sysroot;
@@ -293,11 +325,16 @@ ElfToolchain discover_elf_toolchain(const std::string &triple, std::string &erro
     std::string arch = arch_of(triple);
     std::vector<std::string> prefixes;
     if (const char *conda = std::getenv("CONDA_PREFIX")) {
-        push_unique(prefixes, conda);
+        if (conda[0] != '\0') {
+            push_unique(prefixes, strip_trailing_slashes(conda));
+        }
     }
     if (const char *prefix = std::getenv("PREFIX")) {
-        push_unique(prefixes, prefix);
+        if (prefix[0] != '\0') {
+            push_unique(prefixes, strip_trailing_slashes(prefix));
+        }
     }
+    push_path_prefixes(prefixes);
     push_unique(prefixes, "/usr/local");
     push_unique(prefixes, "/usr");
 
@@ -312,14 +349,15 @@ ElfToolchain discover_elf_toolchain(const std::string &triple, std::string &erro
         if (crt_dir.empty()) {
             continue;
         }
+        toolchain.prefix = prefix;
         toolchain.gcc_lib = gcc_lib;
         toolchain.crt_dir = crt_dir;
         break;
     }
     if (toolchain.gcc_lib.empty() || toolchain.crt_dir.empty()) {
         error = "could not find the C runtime (crtbegin and Scrt1.o/crt1.o). "
-            "Looked in CONDA_PREFIX and /usr for a GCC library directory and "
-            "the matching startup objects";
+            "Looked in CONDA_PREFIX, PATH prefixes, and /usr for a GCC library "
+            "directory and the matching startup objects";
         return toolchain;
     }
 
@@ -340,8 +378,16 @@ ElfToolchain discover_elf_toolchain(const std::string &triple, std::string &erro
     push_unique(toolchain.library_dirs, toolchain.crt_dir + "/../lib64");
     push_unique(toolchain.library_dirs, toolchain.crt_dir + "/../../lib");
     push_unique(toolchain.library_dirs, toolchain.crt_dir + "/../../lib64");
+    if (!toolchain.prefix.empty() && toolchain.prefix != "/usr"
+            && toolchain.prefix != "/usr/local") {
+        push_unique(toolchain.library_dirs, toolchain.prefix + "/lib");
+        push_unique(toolchain.library_dirs, toolchain.prefix + "/lib64");
+    }
     if (const char *conda = std::getenv("CONDA_PREFIX")) {
-        push_unique(toolchain.library_dirs, std::string(conda) + "/lib");
+        if (conda[0] != '\0') {
+            push_unique(toolchain.library_dirs,
+                strip_trailing_slashes(conda) + "/lib");
+        }
     }
     std::string multiarch = debian_multiarch(arch);
     if (!multiarch.empty()) {
@@ -580,12 +626,29 @@ int link_elf(
         args.add(runtime_library_dir);
         // The GCC driver in a Conda prefix records that prefix so libgcc_s
         // and libstdc++ resolve without LD_LIBRARY_PATH.
+        std::vector<std::string> rpath_libs;
+        if (!toolchain.prefix.empty() && toolchain.prefix != "/usr"
+                && toolchain.prefix != "/usr/local") {
+            for (const char *subdir : {"/lib", "/lib64"}) {
+                std::string prefix_lib = toolchain.prefix + subdir;
+                if (is_dir(prefix_lib)) {
+                    push_unique(rpath_libs, prefix_lib);
+                }
+            }
+        }
         if (const char *conda = std::getenv("CONDA_PREFIX")) {
-            std::string conda_lib = std::string(conda) + "/lib";
+            if (conda[0] != '\0') {
+                std::string conda_lib = strip_trailing_slashes(conda) + "/lib";
+                if (is_dir(conda_lib)) {
+                    push_unique(rpath_libs, conda_lib);
+                }
+            }
+        }
+        for (const std::string &dir : rpath_libs) {
             args.add("-rpath");
-            args.add(conda_lib);
+            args.add(dir);
             args.add("-rpath-link");
-            args.add(conda_lib);
+            args.add(dir);
         }
     }
     add_forwarded_linker_flags(args, linker_flags);

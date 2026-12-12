@@ -429,6 +429,11 @@ namespace LCompilers {
                 // here, so it runs serially instead of reaching a code
                 // generator that cannot lower it.
                 {"omp_region_flatten"},
+                // With --openmp, the first implied_do_loops pass skips host
+                // OpenMP regions so that compiler-created temporaries and
+                // fill indices are materialized here inside each outlined
+                // procedure rather than shared across threads from the host.
+                {"implied_do_loops", RunOpenMP},
                 // Everything a kernel reaches is device code, and the
                 // passes below have to know which routines those are.
                 {"device_partition", RunGpu},

@@ -5520,6 +5520,11 @@ public:
                 down_cast<StringConstant_t>(x.m_end)->m_s[0] == '\0'),
             "FileWrite::m_end of unformatted output must be nil or an empty "
             "StringConstant");
+        require(x.m_overloaded != nullptr || x.m_iostat == nullptr ||
+            ASRUtils::extract_kind_from_ttype_t(
+                ASRUtils::type_get_past_pointer(
+                    ASRUtils::expr_type(x.m_iostat))) == 4,
+            "FileWrite::m_iostat for non-overloaded output must be integer(4)");
         if (check_string_format_array_args && !x.m_overloaded && !x.m_nml) {
             verify_transfer_arrays(x.m_unit, x.m_values, x.n_values, false);
         }

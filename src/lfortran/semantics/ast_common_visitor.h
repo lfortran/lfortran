@@ -30280,7 +30280,8 @@ public:
                                                 && (x.n_args == 1) && x.m_args[0].m_step != nullptr; // str(:), str(i:i), .etc.
             return is_array || string_section_or_item;
         }();
-        if (!implicit_call_done && ( ASR::is_a<ASR::Variable_t>(*v) || is_external_procedure ) && !not_resolvable_to_fncall) {
+        if (!implicit_call_done && ( ASR::is_a<ASR::Variable_t>(*v) || is_external_procedure ) && !not_resolvable_to_fncall &&
+                !ASRUtils::is_symbol_procedure_variable(ASRUtils::symbol_get_past_external(v))) {
             bool is_v_dummy_arg = ASR::is_a<ASR::Variable_t>(*v) &&
                 ASRUtils::is_arg_dummy(ASR::down_cast<ASR::Variable_t>(v)->m_intent);
             ASR::symbol_t *parent_sym = current_scope->parent
@@ -30309,7 +30310,7 @@ public:
                         );
                     throw SemanticAbort();
                 }
-            } else if (compiler_options.implicit_interface && is_v_dummy_arg && !ASRUtils::is_symbol_procedure_variable(v)) {
+            } else if (compiler_options.implicit_interface && is_v_dummy_arg) {
                 // A dummy argument declared as a variable (e.g. by implicit
                 // typing) and referenced as a function is a dummy procedure
                 // with an implicit interface returning the variable's type.
@@ -30324,7 +30325,7 @@ public:
                 v = implicit_function_reference_target(x, var_name, v, return_type,
                     return_type_declaration);
             } else if (compiler_options.implicit_interface && !is_v_dummy_arg &&
-                    ASR::is_a<ASR::Variable_t>(*v) && !ASRUtils::is_symbol_procedure_variable(v)) {
+                    ASR::is_a<ASR::Variable_t>(*v)) {
                 bool is_function = true;
                 // NOTE: ideally this shouldn't be needed, this is only to handle
                 // 'dble', 'float', 'dfloat', which aren't currently

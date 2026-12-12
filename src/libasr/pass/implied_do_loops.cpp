@@ -1208,6 +1208,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             // Do nothing, already handled in init_expr pass
         }
 
+        void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+            if (pass_options.openmp &&
+                    x.m_exec_target != ASR::exec_targetType::ExecDevice &&
+                    x.m_exec_target != ASR::exec_targetType::ExecSerial) {
+                return;
+            }
+            ASR::CallReplacerOnExpressionsVisitor<ArrayConstantVisitor>::visit_OMPRegion(x);
+        }
+
         void visit_StructConstant(const ASR::StructConstant_t& /*x*/) {
             // Its arguments are constants emitted as static data
         }
