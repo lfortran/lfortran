@@ -7737,6 +7737,12 @@ RUN(NAME do_concurrent_37 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_38 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_39 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_40 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_41 LABELS gfortran llvm llvm_omp)
+RUN(NAME do_concurrent_42 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_43 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_44 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_45 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_46 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_47 LABELS llvm llvm_omp cuda) # `reduce` locality is not accepted by every supported gfortran
 
 
@@ -8141,6 +8147,12 @@ RUN(NAME openmp_proc_bind_clause_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS 
 RUN(NAME openmp_lastprivate_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_fixed_private LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_parallel_sums LABELS gfortran llvm llvm_omp EXTRA_ARGS --fast GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_153 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_154 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
+# With --fast the kernel inlines the function, and binds its argument to a
+# copy of `k` instead of to `k` itself, so the definition is lost
+# (lfortran/lfortran#20657).
+RUN(NAME openmp_148 LABELS gfortran llvm_omp cuda NO_FAST EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_149 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_optional_end_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_clause_split_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)

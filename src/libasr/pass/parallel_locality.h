@@ -1,6 +1,7 @@
 #ifndef LIBASR_PASS_PARALLEL_LOCALITY_H
 #define LIBASR_PASS_PARALLEL_LOCALITY_H
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -49,7 +50,26 @@ namespace LCompilers {
  * The consumers of a region (the device offload, the host threads) lower
  * the class and do no analysis of their own. A variable of a type the
  * consumer of a region has no private copy for stays shared, as it was
- * before this pass.
+ * before this pass. So does one a copy would not follow: one that shares
+ * its storage with another variable (an EQUIVALENCE), and one a statement
+ * of the body defines in a way after which no store back can be placed
+ * (parallel_stmt_definitions). Which variables a statement may define is
+ * said in one place, parallel_stmt_definitions, which the classification,
+ * the store back of the host threads and the write back of the device all
+ * read, so that what one of them takes a copy of the others store back.
+ *
+ * A region inside another region (an inner `do concurrent` of an
+ * `!$omp parallel do`, or a loop in an `!$omp parallel`, `sections` or
+ * `task`) is left alone: it gets no clause and no new variable, as before
+ * this pass. The variables a classification creates would be declared in
+ * the scope that holds both regions, where the threads of the outer one
+ * would share them.
+ *
+ * Every variable a clause other than a locality or reduction clause names
+ * (`shared`, `map`, the chunk size of a schedule) is Shared, and so is
+ * every variable of the scope of the region that has no clause; a
+ * consumer that creates variables of its own tells them apart from these
+ * by whether they existed when it started on the region.
  *
  * The pass runs immediately before the consumers. The loop
  * transformations before it create and rewrite regions, and the first
@@ -84,20 +104,138 @@ bool parallel_call_may_define(const ASR::SubroutineCall_t &x, size_t i);
 // whole: the dummy argument it is associated with is `intent(out)`.
 bool parallel_call_defines(const ASR::SubroutineCall_t &x, size_t i);
 
+// parallel_call_may_define for a function reference.
+bool parallel_call_may_define(const ASR::FunctionCall_t &x, size_t i);
+
 // The scalar variable whose own storage a designator that is defined
-// defines: `k`, `y`, `y%k`, `y%a%x` or `y%c(i)` for a component `c` that is
-// neither allocatable nor a pointer. Nullptr for anything else: an array
-// variable, or a part of an allocatable or pointer array or component,
-// which is not stored in the variable. With `associates` (what
-// parallel_enclosing_associates gives), a name an ASSOCIATE gives stands
-// for what it is associated with.
+// defines: `k`, `y`, `y%k`, `y%a%x`, `z%re`, `s(2:3)` or `y%c(i)` for a
+// component `c` that is neither allocatable nor a pointer. Nullptr for
+// anything else: an array variable, or a part of an allocatable or pointer
+// array or component, which is not stored in the variable. With
+// `associates` (what parallel_enclosing_associates gives), a name an
+// ASSOCIATE gives stands for what it is associated with.
 ASR::symbol_t *parallel_defined_variable(ASR::expr_t *designator,
     const std::map<ASR::symbol_t*, ASR::expr_t*> *associates = nullptr);
+
+// How a statement may define a variable (parallel_stmt_definitions).
+enum class ParallelDefinition {
+    // The target of an assignment or the index of a loop: defined
+    // whenever the statement completes.
+    Assigned,
+    // Another designator the statement defines whenever it completes: an
+    // actual argument associated with an `intent(out)` dummy argument, an
+    // input item, an `iostat=` or `stat=` specifier, an internal file
+    // written to.
+    Defined,
+    // A designator the statement may define or may leave as it was: an
+    // actual argument of a procedure (or of an intrinsic subroutine) that
+    // may define it, an `iomsg=` or `errmsg=` specifier.
+    MayDefine,
+    // A variable the statement may define in a way no store after it can
+    // follow: through a pointer association, an allocation, an input item
+    // of an implied DO, a function reference in the expression of a
+    // construct that decides which statements run, or any statement of a
+    // kind not listed in parallel_stmt_definitions.
+    Untracked,
+};
+
+// Whether what a statement defines is the index of a loop: of a DO loop,
+// or of a DO CONCURRENT or FORALL, whose index is a construct entity
+// (Fortran 2018, 19.4) that leaves the variable of the same name alone.
+enum class ParallelIndex { None, Loop, Construct };
+
+// One designator, or variable, a statement may define.
+struct ParallelDefinitionSite {
+    ParallelDefinition how;
+    // What is defined; nullptr for Untracked.
+    ASR::expr_t *designator;
+    // For Untracked, the variable, as the statement names it.
+    ASR::symbol_t *variable;
+    // Whether an element designator may stand for the sequence of
+    // elements that starts with it: an actual argument associated with an
+    // array dummy argument, or with one that is not known.
+    bool sequence;
+    ParallelIndex index;
+};
+
+// The single place that says which variables a statement may define, and
+// how. Every reader that needs to know agrees through it: the
+// classification of a canonical region (ParallelDefinedCollector,
+// parallel_array_classes), the store back of the host threads
+// (openmp.cpp, LiveOutStoreBack) and the write back of the device
+// (GpuLiveoutWriteBack). `note` is called for what `s` itself may define,
+// not for what the statements nested in it (the body of an IF or a loop,
+// of a BLOCK) define, which are statements of their own. Every kind of
+// statement in ASR.asdl is either listed in the function or counts as
+// defining, in an untracked way, every variable it names.
+void parallel_stmt_definitions(const ASR::stmt_t &s,
+    const std::function<void(const ParallelDefinitionSite&)> &note);
+
+// Whether a scalar that held `before` holds a different value `after`:
+// `after /= before`, except that a NaN that stays a NaN is not a change.
+// For a store back after a statement that may define a variable or leave
+// it alone (ParallelDefinition::MayDefine): a thread that left it alone
+// must not store the value its copy had over what the iteration that
+// defined it stored. A zero that changes sign compares equal and is not
+// stored. Code compiled with fast math assumes there is no NaN, and may
+// then take a NaN left as it was for a change.
+ASR::expr_t *parallel_value_changed(Allocator &al, const Location &loc,
+    ASR::expr_t *after, ASR::expr_t *before);
+
+// The variables that share storage with another variable, which a private
+// copy of one would not follow: the two sides of an EQUIVALENCE, which is
+// lowered as a pointer to the storage of the other variable (`GetPointer`)
+// set by the statements of the procedure that holds `scope`, or for one in
+// a module by the value of the module variable.
+std::set<ASR::symbol_t*> parallel_storage_associated(SymbolTable *scope);
+
+// Collects the symbols targeted by Var nodes in a set of statements,
+// including the bodies of nested Block and AssociateBlock scopes. Used to
+// decide whether a scope is still needed after its associate aliases have
+// been inlined.
+class VarSymbolCollector :
+        public ASRUtils::BlockBodyWalkVisitor<VarSymbolCollector> {
+public:
+    std::set<ASR::symbol_t*> &referenced_syms;
+    VarSymbolCollector(std::set<ASR::symbol_t*> &rs) : referenced_syms(rs) {}
+
+    void visit_Var(const ASR::Var_t &x) {
+        referenced_syms.insert(x.m_v);
+    }
+};
+
+// BlockBodyWalkVisitor for a visitor that overrides visit_stmt: the
+// statements of a BLOCK or ASSOCIATE construct are visited through that
+// override too, as all other statements are (BlockBodyWalkVisitor visits
+// them through its own visit_stmt).
+template <class StructType>
+class ParallelStmtWalkVisitor :
+        public ASRUtils::BlockBodyWalkVisitor<StructType> {
+public:
+    void visit_BlockCall(const ASR::BlockCall_t &x) {
+        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_m);
+        if (s == nullptr || !ASR::is_a<ASR::Block_t>(*s)) return;
+        ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(s);
+        for (size_t i = 0; i < block->n_body; i++) {
+            static_cast<StructType*>(this)->visit_stmt(*block->m_body[i]);
+        }
+    }
+
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_m);
+        if (s == nullptr || !ASR::is_a<ASR::AssociateBlock_t>(*s)) return;
+        ASR::AssociateBlock_t *block =
+            ASR::down_cast<ASR::AssociateBlock_t>(s);
+        for (size_t i = 0; i < block->n_body; i++) {
+            static_cast<StructType*>(this)->visit_stmt(*block->m_body[i]);
+        }
+    }
+};
 
 // Collects local variables used in do concurrent body that are NOT
 // arrays and NOT the loop variables — these are per-thread temporaries
 class ParallelDefinedCollector :
-        public ASRUtils::BlockBodyWalkVisitor<ParallelDefinedCollector> {
+        public ParallelStmtWalkVisitor<ParallelDefinedCollector> {
 public:
     // What the body assigns, the indices of the loops in it included.
     std::set<std::string> &assigned_vars;
@@ -111,6 +249,10 @@ public:
     // leave it alone, and does not also assign. An `intent(out)` actual
     // argument counts here too: the call may not run in every iteration.
     std::set<std::string> may_define;
+    // What a statement of the body may define in a way no store back can
+    // follow (ParallelDefinition::Untracked). Such a variable gets no
+    // private copy.
+    std::set<std::string> untracked;
     // The names the ASSOCIATE constructs around the loop give, with what
     // each stands for (parallel_enclosing_associates), when the body is
     // read as the consumer that resolves them sees it: a definition of
@@ -162,36 +304,46 @@ public:
         if (concurrent) concurrent_indices.insert(name);
     }
 
-    void visit_Assignment(const ASR::Assignment_t &x) {
-        note(parallel_defined_variable(x.m_target, associates));
-        ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_Assignment(x);
-    }
-
-    // An actual argument the procedure may define.
-    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-        for (size_t i = 0; i < x.n_args; i++) {
-            if (x.m_args[i].m_value && parallel_call_may_define(x, i)) {
-                note(parallel_defined_variable(x.m_args[i].m_value,
-                    associates), may_define);
+    // What each statement may define (parallel_stmt_definitions). A
+    // statement that is a part of another one (the call of a defined
+    // assignment) is visited as well; what it defines is that statement's
+    // too.
+    void visit_stmt(const ASR::stmt_t &x) {
+        parallel_stmt_definitions(x, [&](const ParallelDefinitionSite &d) {
+            switch (d.how) {
+                case ParallelDefinition::Assigned:
+                    if (d.index != ParallelIndex::None) {
+                        note_index(d.designator,
+                            d.index == ParallelIndex::Construct);
+                    } else {
+                        note(parallel_defined_variable(d.designator,
+                            associates));
+                    }
+                    break;
+                case ParallelDefinition::Defined:
+                case ParallelDefinition::MayDefine:
+                    note(parallel_defined_variable(d.designator, associates),
+                        may_define);
+                    break;
+                case ParallelDefinition::Untracked: {
+                    auto it = associates ? associates->find(d.variable)
+                        : std::map<ASR::symbol_t*, ASR::expr_t*>
+                            ::const_iterator();
+                    if (associates == nullptr || it == associates->end()) {
+                        note(d.variable, untracked);
+                        break;
+                    }
+                    // Every variable what the name stands for names.
+                    std::set<ASR::symbol_t*> named;
+                    VarSymbolCollector c(named);
+                    c.visit_expr(*it->second);
+                    for (ASR::symbol_t *s : named) note(s, untracked);
+                    break;
+                }
             }
-        }
-        if (x.m_dt && !parallel_call_object_is_argument(x)
-                && parallel_call_may_define(x, x.n_args)) {
-            note(parallel_defined_variable(x.m_dt, associates), may_define);
-        }
-        ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_SubroutineCall(x);
-    }
-
-    void visit_DoLoop(const ASR::DoLoop_t &x) {
-        note_index(x.m_head.m_v, false);
-        ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_DoLoop(x);
-    }
-
-    void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
-        for (size_t i = 0; i < x.n_head; i++) {
-            note_index(x.m_head[i].m_v, true);
-        }
-        ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_DoConcurrentLoop(x);
+        });
+        ASRUtils::BlockBodyWalkVisitor<ParallelDefinedCollector>
+            ::visit_stmt(x);
     }
 };
 
@@ -228,24 +380,9 @@ std::set<std::string> parallel_names_referenced_after_loop(
 // Whether the value a parallel loop in `scope` gives the variable `sym`
 // can be read once the procedure (or main program) holding the loop has
 // returned, or by another procedure: it is a dummy argument or the
-// function result, it is saved, or it belongs to a module or to a host
-// procedure.
+// function result, it is saved, it is in a common block, or it belongs to
+// a module or to a host procedure.
 bool parallel_visible_outside_procedure(ASR::symbol_t *sym, SymbolTable *scope);
-
-// Collects the symbols targeted by Var nodes in a set of statements,
-// including the bodies of nested Block and AssociateBlock scopes. Used to
-// decide whether a scope is still needed after its associate aliases have
-// been inlined.
-class VarSymbolCollector :
-        public ASRUtils::BlockBodyWalkVisitor<VarSymbolCollector> {
-public:
-    std::set<ASR::symbol_t*> &referenced_syms;
-    VarSymbolCollector(std::set<ASR::symbol_t*> &rs) : referenced_syms(rs) {}
-
-    void visit_Var(const ASR::Var_t &x) {
-        referenced_syms.insert(x.m_v);
-    }
-};
 
 // How the assignments of the loop body define the variable `v`: whether
 // any does, whether all define it whole, and whether all define it whole
@@ -329,7 +466,9 @@ enum class ParallelClass { Shared, Private, FirstPrivate, LiveOut };
 
 // The class the `OMPPrivate`, `OMPFirstPrivate` and `OMPLiveOut` clauses of
 // `region` give each variable they name, by its symbol past any external
-// symbol. A variable the map does not hold is Shared.
+// symbol, and Shared for what any other clause but a reduction names. A
+// variable the map does not hold is Shared as well, unless the consumer
+// created it after this pass.
 std::map<ASR::symbol_t*, ParallelClass> parallel_region_classes(
     const ASR::OMPRegion_t &region);
 

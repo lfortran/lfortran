@@ -9290,18 +9290,28 @@ namespace {
 
 // Stores what the statements of a parallel loop define of the copies each
 // thread keeps of its `OMPLiveOut` variables back to the variables: after
-// an assignment to a copy or to a part of it, after a call that may define
-// one, and after a loop one is the index of. Only the part the statement
-// defines is stored, so that what other iterations define of the variable
-// is left alone.
+// each statement that defines a copy or a part of it, as
+// parallel_stmt_definitions says, the one place that also told the
+// locality pass which variables can have a copy. Only the part the
+// statement defines is stored, so that what other iterations define of the
+// variable is left alone. After a statement that may leave the part as it
+// was, it is stored only when it changed: the thread's copy may hold the
+// value it had on entry, which would overwrite what the iteration that
+// defined the variable stored.
 class LiveOutStoreBack : public ASR::StatementWalkVisitor<LiveOutStoreBack> {
 public:
     // The copy, and the variable it is a copy of.
     std::map<ASR::symbol_t*, ASR::expr_t*> &shared;
+    // Where the copies are declared.
+    SymbolTable *scope;
+    // The variables that hold a part of a copy before a statement that may
+    // leave it as it was, which each thread needs its own of.
+    std::vector<ASR::symbol_t*> saved;
 
     LiveOutStoreBack(Allocator &al,
-            std::map<ASR::symbol_t*, ASR::expr_t*> &shared_)
-        : StatementWalkVisitor(al), shared(shared_) {
+            std::map<ASR::symbol_t*, ASR::expr_t*> &shared_,
+            SymbolTable *scope_)
+        : StatementWalkVisitor(al), shared(shared_), scope(scope_) {
         pass_result.reserve(al, 2);
     }
 
@@ -9309,40 +9319,61 @@ public:
         transform_stmts(body, n_body);
     }
 
-    void visit_Assignment(const ASR::Assignment_t &x) {
-        ASR::symbol_t *copy = copy_of(x.m_target);
-        if (copy == nullptr) return;
-        pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
-        pass_result.push_back(al, store(x.base.base.loc, x.m_target, copy));
+    // The statements nested in `x` are transformed first, in their own
+    // statement lists.
+    void visit_stmt(const ASR::stmt_t &x) {
+        ASR::StatementWalkVisitor<LiveOutStoreBack>::visit_stmt(x);
+        const Location &loc = x.base.loc;
+        std::vector<ASR::stmt_t*> before, after;
+        parallel_stmt_definitions(x, [&](const ParallelDefinitionSite &d) {
+            // What a construct entity is given is not the variable's; no
+            // copy is defined in an untracked way (parallel_locality.cpp).
+            if (d.how == ParallelDefinition::Untracked
+                    || d.index == ParallelIndex::Construct) {
+                return;
+            }
+            ASR::expr_t *part = designator(d.designator);
+            ASR::symbol_t *copy = copy_of(part);
+            if (copy == nullptr) return;
+            if (d.how != ParallelDefinition::MayDefine) {
+                after.push_back(store(loc, part, copy));
+                return;
+            }
+            std::string name = "__liveout_before";
+            for (int k = 1; scope->resolve_symbol(name) != nullptr; k++) {
+                name = "__liveout_before" + std::to_string(k);
+            }
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::expr_t *old = b.Variable(scope, name,
+                ASRUtils::duplicate_type(al, ASRUtils::expr_type(part)),
+                ASR::intentType::Local);
+            saved.push_back(ASR::down_cast<ASR::Var_t>(old)->m_v);
+            before.push_back(ASRUtils::STMT(ASR::make_Assignment_t(al, loc,
+                old, dup.duplicate_expr(part), nullptr, false, false, false,
+                false)));
+            Vec<ASR::stmt_t*> then;
+            then.reserve(al, 1);
+            then.push_back(al, store(loc, part, copy));
+            after.push_back(ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                parallel_value_changed(al, loc, part, old), then.p, then.n,
+                nullptr, 0)));
+        });
+        if (after.empty()) return;
+        pass_result.n = 0;
+        for (ASR::stmt_t *s : before) pass_result.push_back(al, s);
+        pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x));
+        for (ASR::stmt_t *s : after) pass_result.push_back(al, s);
     }
 
-    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-        std::vector<ASR::stmt_t*> stores;
-        for (size_t i = 0; i < x.n_args; i++) {
-            ASR::expr_t *arg = x.m_args[i].m_value;
-            if (arg == nullptr || !parallel_call_may_define(x, i)) continue;
-            if (ASR::symbol_t *copy = copy_of(arg)) {
-                stores.push_back(store(x.base.base.loc, arg, copy));
-            }
-        }
-        if (x.m_dt && !parallel_call_object_is_argument(x)
-                && parallel_call_may_define(x, x.n_args)) {
-            if (ASR::symbol_t *copy = copy_of(x.m_dt)) {
-                stores.push_back(store(x.base.base.loc, x.m_dt, copy));
-            }
-        }
-        if (stores.empty()) return;
-        pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
-        for (ASR::stmt_t *s : stores) pass_result.push_back(al, s);
-    }
-
-    void visit_DoLoop(const ASR::DoLoop_t &x) {
-        ASR::StatementWalkVisitor<LiveOutStoreBack>::visit_DoLoop(x);
-        ASR::symbol_t *copy = x.m_head.m_v ? copy_of(x.m_head.m_v) : nullptr;
-        if (copy == nullptr) return;
-        pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
-        pass_result.push_back(al, store(x.base.base.loc, x.m_head.m_v, copy));
-    }
+    // A statement that is a part of another one (the call of a defined
+    // assignment or of a defined input/output procedure, the assignment of
+    // a FORALL) is not in a statement list: what it defines is stored after
+    // the statement it is a part of.
+    void visit_Assignment(const ASR::Assignment_t &) {}
+    void visit_FileRead(const ASR::FileRead_t &) {}
+    void visit_FileWrite(const ASR::FileWrite_t &) {}
+    void visit_ForAllSingle(const ASR::ForAllSingle_t &) {}
 
     // The statements of a BLOCK or ASSOCIATE construct in the loop are
     // statements of the loop as well.
@@ -9358,12 +9389,16 @@ public:
     }
 
 private:
+    // A designator, past the change of descriptor it may be passed with.
+    static ASR::expr_t *designator(ASR::expr_t *e) {
+        while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
+            e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+        }
+        return e;
+    }
+
     // The copy `designator` is a part of, if it is one.
     ASR::symbol_t *copy_of(ASR::expr_t *designator) {
-        while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*designator)) {
-            designator = ASR::down_cast<ASR::ArrayPhysicalCast_t>(
-                designator)->m_arg;
-        }
         ASR::symbol_t *sym = parallel_defined_variable(designator);
         return sym != nullptr && shared.count(sym) ? sym : nullptr;
     }
@@ -9371,10 +9406,6 @@ private:
     // `<the same part of the variable> = designator`.
     ASR::stmt_t *store(const Location &loc, ASR::expr_t *designator,
             ASR::symbol_t *copy) {
-        while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*designator)) {
-            designator = ASR::down_cast<ASR::ArrayPhysicalCast_t>(
-                designator)->m_arg;
-        }
         ASRUtils::ExprStmtDuplicator dup(al);
         dup.success = true;
         ASR::expr_t *target = dup.duplicate_expr(designator);
@@ -9438,9 +9469,20 @@ public:
                 shared[copy] = c->m_vars[k];
             }
         }
-        LiveOutStoreBack(al, shared).run(xx.m_body, xx.n_body);
+        LiveOutStoreBack store_back(al, shared, current_scope);
+        store_back.run(xx.m_body, xx.n_body);
         clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
             ASR::make_OMPFirstPrivate_t(al, loc, copies.p, copies.n)));
+        if (!store_back.saved.empty()) {
+            Vec<ASR::expr_t*> saved;
+            saved.reserve(al, store_back.saved.size());
+            for (ASR::symbol_t *v : store_back.saved) {
+                saved.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                    v)));
+            }
+            clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPPrivate_t(al, loc, saved.p, saved.n)));
+        }
         xx.m_clauses = clauses.p;
         xx.n_clauses = clauses.n;
         for (size_t i = 0; i < entries.n; i++) {
