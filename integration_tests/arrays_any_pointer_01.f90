@@ -155,6 +155,14 @@ program arrays_any_pointer_01
     if (maxval(pots(2)%ptype + 1) /= 9) error stop 47
     if (minval(pots(2)%ptype - 1) /= 1) error stop 48
 
+    ! 7. Two pointer components with different lower bounds/strides & expression subscript
+    k = 1
+    if (.not. any(pots(k + 1)%ptype == 5)) error stop 49
+    ! pots(2)%ptype is [2, 5, 8] (strided), pots(4)%ptype is [10, 20, 30]
+    if (any(pots(2)%ptype == pots(4)%ptype)) error stop 50
+    if (.not. all(pots(2)%ptype < pots(4)%ptype)) error stop 51
+    if (count(pots(4)%ptype - pots(2)%ptype > 10) /= 2) error stop 52
+
     deallocate(pots(1)%ptype, pots(3)%ptype, pots(4)%ptype)
     deallocate(b, a2)
     print *, "ok"

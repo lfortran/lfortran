@@ -12258,6 +12258,108 @@ end module
     }
 }
 
+TEST_CASE("Fused elementwise reduction on pointer array component avoids temporary allocation") {
+    std::string source = R"(
+module ptr_reduction_mod
+    implicit none
+    type :: pot_t
+        integer, pointer :: ptype(:) => null()
+        real(8), pointer :: vals(:) => null()
+        logical, pointer :: lmask(:) => null()
+    end type
+contains
+    logical function any_eq_chain(pots, k)
+        type(pot_t), intent(in) :: pots(:)
+        integer, intent(in) :: k
+        any_eq_chain = any(pots(k)%ptype == 5) .or. any(pots(k)%ptype == 6)
+    end function
+
+    logical function any_not_mask(pots, k)
+        type(pot_t), intent(in) :: pots(:)
+        integer, intent(in) :: k
+        any_not_mask = any(.not. pots(k)%lmask)
+    end function
+
+    real(8) function sum_neg_vals(pots, k)
+        type(pot_t), intent(in) :: pots(:)
+        integer, intent(in) :: k
+        sum_neg_vals = sum(-pots(k)%vals)
+    end function
+
+    real(8) function sum_cast_ptype(pots, k)
+        type(pot_t), intent(in) :: pots(:)
+        integer, intent(in) :: k
+        sum_cast_ptype = sum(real(pots(k)%ptype, 8) + 1.0d0)
+    end function
+end module
+)";
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = fast;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "ptr_reduction_mod.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+                co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        auto count_mallocs = [](llvm::Function &fn) {
+            unsigned count = 0;
+            for (llvm::BasicBlock &bb : fn) {
+                for (llvm::Instruction &inst : bb) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (!call || !call->getCalledFunction()) continue;
+                    std::string callee = call->getCalledFunction()->getName().str();
+                    if (callee.compare(0, 16, "_lfortran_malloc") == 0) {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        };
+        llvm::Function *any_eq_fn = nullptr;
+        llvm::Function *any_not_fn = nullptr;
+        llvm::Function *sum_neg_fn = nullptr;
+        llvm::Function *sum_cast_fn = nullptr;
+        for (llvm::Function &f : *res.result->m_m) {
+            if (f.isDeclaration()) continue;
+            std::string name = f.getName().str();
+            if (name.find("any_eq_chain") != std::string::npos) {
+                any_eq_fn = &f;
+            } else if (name.find("any_not_mask") != std::string::npos) {
+                any_not_fn = &f;
+            } else if (name.find("sum_neg_vals") != std::string::npos) {
+                sum_neg_fn = &f;
+            } else if (name.find("sum_cast_ptype") != std::string::npos) {
+                sum_cast_fn = &f;
+            }
+        }
+        REQUIRE(any_eq_fn != nullptr);
+        REQUIRE(any_not_fn != nullptr);
+        REQUIRE(sum_neg_fn != nullptr);
+        REQUIRE(sum_cast_fn != nullptr);
+        CHECK(count_mallocs(*any_eq_fn) == 0);
+        CHECK(count_mallocs(*any_not_fn) == 0);
+        CHECK(count_mallocs(*sum_neg_fn) == 0);
+        CHECK(count_mallocs(*sum_cast_fn) == 0);
+    }
+}
+
 TEST_CASE("In-place elementwise cast assignment avoids temporary allocation") {
     std::string source = R"(
 module cast_inplace_mod
