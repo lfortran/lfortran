@@ -137,6 +137,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_13gpu_
     int __workspace_extent = __scalar_args.__workspace_extent;
     int __flat_idx;
     int __gpu_bc_i;
+    int __gpu_bc_value;
     int* __libasr_created__array_bound_v = ((__workspace_extent) > 0) ? (__workspace_3 + ((long)(blockIdx.x * blockDim.x + threadIdx.x)) * __workspace_extent) : nullptr;
     int* __libasr_created__array_section_pointer_;
     int __libasr_index_0_;
@@ -147,16 +148,18 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_13gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc6 = (__flat_idx + 1);
+    __libasr_created__array_section_pointer_ = tmp + ((int)(tmp[((int)(1) - (1))]) - (1));
+    __libasr_index_0_1 = 1;
+    const int __lfortran_end_0 = __workspace_extent;
+    #pragma unroll 16
+    for (__libasr_index_0_ = 1; __libasr_index_0_ <= __lfortran_end_0; __libasr_index_0_++) {
+        __libasr_created__array_bound_v[((int)(__libasr_index_0_) - (1))] = __libasr_created__array_section_pointer_[((int)(__libasr_index_0_1) - (1))];
+        __libasr_index_0_1 = (__libasr_index_0_1 + 1);
+    }
+    __gpu_bc_value = __workspace_extent;
+    #pragma unroll 16
     for (__gpu_bc_i = 1; __gpu_bc_i <= 4; __gpu_bc_i++) {
-        __libasr_created__array_section_pointer_ = tmp + ((int)(tmp[((int)(1) - (1))]) - (1));
-        __libasr_index_0_1 = 1;
-        const int __lfortran_end_0 = __workspace_extent;
-        #pragma unroll 16
-        for (__libasr_index_0_ = 1; __libasr_index_0_ <= __lfortran_end_0; __libasr_index_0_++) {
-            __libasr_created__array_bound_v[((int)(__libasr_index_0_) - (1))] = __libasr_created__array_section_pointer_[((int)(__libasr_index_0_1) - (1))];
-            __libasr_index_0_1 = (__libasr_index_0_1 + 1);
-        }
-        tmp[((int)(__gpu_bc_i) - (1))] = __workspace_extent;
+        tmp[((int)(__gpu_bc_i) - (1))] = __gpu_bc_value;
     }
     out[((int)(i__dc6) - (1))] = tmp[((int)(4) - (1))];
 }
