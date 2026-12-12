@@ -1173,6 +1173,7 @@ RUN(NAME arrays_op_29 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArr
 RUN(NAME arrays_op_30 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray fortran)
 RUN(NAME arrays_op_31 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME arrays_op_32 LABELS gfortran llvm)
+RUN(NAME arrays_any_pointer_01 LABELS gfortran llvm)
 RUN(NAME arrays_op_33 LABELS gfortran llvm)
 RUN(NAME arrays_op_35 LABELS gfortran llvm)
 RUN(NAME arrays_op_36 LABELS gfortran llvm)
