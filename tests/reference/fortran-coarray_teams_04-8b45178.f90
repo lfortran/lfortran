@@ -90,7 +90,7 @@ interface
 end interface
 
 integer(4) function lcompilers_prif_this_image()
-    call __module_prif_prif_this_image_no_coarray(lcompilers_prif_this_image)
+    call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
 end function lcompilers_prif_this_image
 
 end program coarray_teams_04
