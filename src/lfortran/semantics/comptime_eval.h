@@ -240,12 +240,15 @@ struct IntrinsicProcedures {
             double val = eval2_double(rv1, rv2);
             return ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(al, loc, val, t1));
         } else if (ASR::is_a<ASR::Integer_t>(*t1) && ASR::is_a<ASR::Integer_t>(*t2)) {
-            int64_t rv1 = ASR::down_cast<ASR::IntegerConstant_t>(trig_arg1)->m_n;
-            int64_t rv2 = ASR::down_cast<ASR::IntegerConstant_t>(trig_arg2)->m_n;
+            int64_t rv1 = 0, rv2 = 0;
+            if (!ASRUtils::extract_int64_from_constant(trig_arg1, rv1) ||
+                !ASRUtils::extract_int64_from_constant(trig_arg2, rv2)) {
+                return nullptr;
+            }
             int64_t val = eval2_int(rv1, rv2);
             ASR::ttype_t *type = ASRUtils::TYPE(
                     ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
-            return ASR::down_cast<ASR::expr_t>(ASR::make_IntegerConstant_t(al, loc, val, type));
+            return ASRUtils::make_IntegerConstant_util(al, loc, val, type);
         } else {
             diag.add(diag::Diagnostic(
                 "Arguments for this intrinsic function must be Real or Integer",

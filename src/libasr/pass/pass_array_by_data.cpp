@@ -1488,12 +1488,31 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
         }
 
         bool can_edit_call(ASR::call_arg_t* args, size_t n_args) {
+            bool gpu_offload = pass_options.gpu_offload_metal || pass_options.gpu_offload_cuda;
             for ( size_t i = 0; i < n_args; i++ ) {
                 if( args[i].m_value &&
                     ASRUtils::expr_type(args[i].m_value) &&
                     ASR::is_a<ASR::Pointer_t>(*
                         ASRUtils::expr_type(args[i].m_value)) ) {
-                    return false;
+                    if( gpu_offload ) {
+                        return false;
+                    }
+                    ASR::expr_t* val = ASRUtils::get_past_array_physical_cast(args[i].m_value);
+                    bool is_contig = false;
+                    if( ASR::is_a<ASR::Var_t>(*val) ) {
+                        ASR::symbol_t* s = ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::Var_t>(val)->m_v);
+                        if( ASR::is_a<ASR::Variable_t>(*s) ) {
+                            ASR::Variable_t* sv = ASR::down_cast<ASR::Variable_t>(s);
+                            if( sv->m_contiguous_attr &&
+                                sv->m_presence == ASR::presenceType::Required ) {
+                                is_contig = true;
+                            }
+                        }
+                    }
+                    if( !is_contig ) {
+                        return false;
+                    }
                 }
             }
             return true;

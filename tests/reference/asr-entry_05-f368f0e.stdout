@@ -94,14 +94,12 @@
                                     ()
                                     ()
                                     Default
-                                    (Pointer
-                                        (Array
-                                            (Real 4)
-                                            [(()
-                                            ())]
-                                            DescriptorArray
-                                            Global
-                                        )
+                                    (Array
+                                        (Real 4)
+                                        [(()
+                                        ())]
+                                        UnboundedPointerArray
+                                        Global
                                     )
                                     ()
                                     Source
@@ -197,12 +195,12 @@
                         ((IntegerConstant 0 (Integer 4) Decimal))
                         ((ArrayPhysicalCast
                             (Var 3 r)
-                            DescriptorArray
+                            UnboundedPointerArray
                             PointerArray
                             (Array
                                 (Real 4)
-                                [(()
-                                ())]
+                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                (IntegerConstant 0 (Integer 4) Decimal))]
                                 PointerArray
                                 Global
                             )

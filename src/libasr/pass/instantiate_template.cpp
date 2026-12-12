@@ -1716,9 +1716,14 @@ public:
         ASR::expr_t* arg_value = ASRUtils::expr_value(arg);
         if (value == nullptr && arg_value
                 && ASR::is_a<ASR::IntegerConstant_t>(*arg_value)) {
-            value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-                x->base.base.loc,
-                -ASR::down_cast<ASR::IntegerConstant_t>(arg_value)->m_n, type));
+            if (ASRUtils::extract_kind_from_ttype_t(type) == 16) {
+                value = ASRUtils::make_IntegerConstant_i16(al, x->base.base.loc,
+                    lf_i128_neg(ASRUtils::extract_int128_value(arg_value)), type);
+            } else {
+                value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+                    x->base.base.loc,
+                    -ASR::down_cast<ASR::IntegerConstant_t>(arg_value)->m_n, type));
+            }
         }
         return ASR::make_IntegerUnaryMinus_t(al, x->base.base.loc, arg, type,
             value);

@@ -29,8 +29,8 @@ void main2() {
     int32_t i;
     bool l;
     bool l8;
-    std::string lfortran_iomsg;
-    std::string lfortran_iomsg1;
+    std::string lfortran_iomsg = std::string(0, ' ');
+    std::string lfortran_iomsg1 = std::string(0, ' ');
     l = true;
     f = false;
     l8 = true;

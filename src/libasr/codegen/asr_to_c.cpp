@@ -832,21 +832,33 @@ public:
             v.m_value : v.m_symbolic_value;
         if (initializer) {
             ASR::expr_t* value = ASRUtils::expr_value(initializer);
-            if (!value || !ASR::is_a<ASR::ArrayConstant_t>(*value)) {
+            if (value == nullptr && ASR::is_a<ASR::ArrayBroadcast_t>(*initializer)) {
+                ASR::ArrayBroadcast_t* b = ASR::down_cast<ASR::ArrayBroadcast_t>(initializer);
+                ASR::expr_t* elem = ASRUtils::expr_value(b->m_array);
+                if (elem == nullptr) elem = b->m_array;
+                if (ASRUtils::get_fixed_size_of_array(b->m_type) != count
+                        || !ASRUtils::is_value_constant(elem)) {
+                    throw CodeGenError("the module array '" + name +
+                        "' needs a constant initializer in the c backend",
+                        v.base.base.loc);
+                }
+                init = array_broadcast_initializer(b, count);
+            } else if (!value || !ASR::is_a<ASR::ArrayConstant_t>(*value)) {
                 throw CodeGenError("the module array '" + name +
                     "' needs a constant initializer in the c backend",
                     v.base.base.loc);
+            } else {
+                ASR::ArrayConstant_t* a = ASR::down_cast<ASR::ArrayConstant_t>(
+                    value);
+                if (ASRUtils::get_fixed_size_of_array(a->m_type) != count ||
+                        (rank > 1 &&
+                         a->m_storage_format != ASR::arraystorageType::ColMajor)) {
+                    throw CodeGenError("the module array '" + name +
+                        "' has an unsupported initializer layout in the c "
+                        "backend", v.base.base.loc);
+                }
+                init = array_constant_initializer(a, lengths);
             }
-            ASR::ArrayConstant_t* a = ASR::down_cast<ASR::ArrayConstant_t>(
-                value);
-            if (ASRUtils::get_fixed_size_of_array(a->m_type) != count ||
-                    (rank > 1 &&
-                     a->m_storage_format != ASR::arraystorageType::ColMajor)) {
-                throw CodeGenError("the module array '" + name +
-                    "' has an unsupported initializer layout in the c "
-                    "backend", v.base.base.loc);
-            }
-            init = array_constant_initializer(a, lengths);
         }
         std::string dims_init = "{";
         for (size_t i = 0; i < rank; i++) {

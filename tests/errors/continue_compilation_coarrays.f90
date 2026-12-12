@@ -69,6 +69,7 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     type(c_funptr) :: cfunptr_coarr[*]
     type(team_type) :: cteam_coarr[*]
     type(team_type) :: tn_team, tn_team_arr(2)
+    integer :: ti_x, ti_a[*], ti_b[2,*]
 
     ! the `team` argument of `team_number` must be of type team_type -> ERROR
     print *, team_number(1)
@@ -79,5 +80,12 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
 
     ! the `team` argument of `team_number` must be a scalar -> ERROR
     print *, team_number(tn_team_arr)
+
+    ! this_image: argument checks -> ERROR
+    print *, this_image(ti_x)
+    print *, this_image(ti_b, 3)
+    print *, this_image(ti_a, 1.5)
+    print *, this_image(ti_b, [1, 2])
+    print *, this_image(dim=1)
 
 end program continue_compilation_coarrays

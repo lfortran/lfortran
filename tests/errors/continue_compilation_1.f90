@@ -5881,3 +5881,420 @@ type(cc1_pit_t), pointer :: cc1_pit_q3(:) => cc1_pit_g([1,2])  ! {Error} the poi
 type(cc1_pit_t), pointer :: cc1_pit_q4 => cc1_pit_g(1:2)  ! {Error} rank mismatch in pointer initialization of `cc1_pit_q4`
 type(cc1_pit_t), pointer :: cc1_pit_q5 => cc1_pit_gu(2)  ! {Error} type mismatch in pointer initialization of `cc1_pit_q5`
 end module cc1_pointer_init_target
+
+! An array constructor value that is a structure constructor of another
+! derived type, or of an extension of the type-spec's type, must be
+! diagnosed (C7122, #16106).
+subroutine cc1_ac_struct_ctor_type_spec()
+    implicit none
+    type :: cc1_acsc_a
+        integer :: i = 1
+    end type
+    type :: cc1_acsc_b
+        real :: r = 2
+    end type
+    type, extends(cc1_acsc_a) :: cc1_acsc_c
+    end type
+    type(cc1_acsc_a), allocatable :: cc1_acsc_x(:)
+    cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_b()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+    cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+end subroutine
+
+! An entity shall not be explicitly given an access-spec more than once in a
+! scoping unit (C815), whether by access statements or in its declaration
+! (#16884).
+module access_spec_twice_1
+    implicit none
+    private
+    public :: access_twice_t
+    type, public :: access_twice_t  ! {Error} access-spec for 'access_twice_t' was already specified
+        integer :: i = 1
+    end type
+    type, public :: access_twice_u
+        integer :: i = 3
+    end type
+    public :: access_twice_u  ! {Error} access-spec for 'access_twice_u' was already specified
+    public :: access_twice_x
+    integer, public :: access_twice_x = 2  ! {Error} access-spec for 'access_twice_x' was already specified
+    public :: access_twice_a
+    public :: access_twice_a  ! {Error} access-spec for 'access_twice_a' was already specified
+    public :: access_twice_b, access_twice_b  ! {Error} access-spec for 'access_twice_b' was already specified
+    public :: access_twice_c
+    private :: access_twice_c  ! {Error} access-spec for 'access_twice_c' was already specified
+    public :: operator(+)
+    public :: operator(+)  ! {Error} access-spec for 'operator(+)' was already specified
+    public :: assignment(=)
+    public :: assignment(=)  ! {Error} access-spec for 'assignment(=)' was already specified
+    public :: operator(.twice.)
+    public :: operator(.twice.)  ! {Error} access-spec for 'operator(.twice.)' was already specified
+    public :: write(formatted), write(unformatted)
+    public :: write(formatted)  ! {Error} access-spec for 'write(formatted)' was already specified
+    integer :: access_twice_a, access_twice_b, access_twice_c
+    interface operator(+)
+        module procedure access_twice_add
+    end interface
+contains
+    integer function access_twice_add(x, y)
+        type(access_twice_t), intent(in) :: x, y
+        access_twice_add = x%i + y%i
+    end function
+end module
+
+! Missing USE ONLY symbol from intrinsic IEEE modules names the module as written.
+module cc1_ieee_use_only
+    use, intrinsic :: ieee_arithmetic, only: no_such_name  ! {Error} The symbol 'no_such_name' not found in the module 'ieee_arithmetic'
+    use, intrinsic :: ieee_exceptions, only: no_such_exc  ! {Error} The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
+    implicit none
+end module cc1_ieee_use_only
+
+! The parent component of an extended type has the accessibility of the parent
+! type (F2018 7.5.7.2), so a structure constructor outside the module that
+! defines the extended type must not give a value to a private parent
+! component, by keyword or positionally (F2018 C7107).
+module cc1_private_parent_def
+    implicit none
+    private
+    public :: cc1_pp_child_t, cc1_pp_hidden_var, cc1_pp_sub_ok
+    type :: cc1_pp_hidden_t
+        integer :: h = 0
+    end type
+    type, extends(cc1_pp_hidden_t) :: cc1_pp_child_t
+        integer :: c = 0
+    end type
+    type(cc1_pp_hidden_t) :: cc1_pp_hidden_var
+    interface
+        module subroutine cc1_pp_sub_ok(ch)
+            type(cc1_pp_child_t), intent(out) :: ch
+        end subroutine
+    end interface
+contains
+    subroutine cc1_pp_in_module(ch)
+        type(cc1_pp_child_t), intent(out) :: ch
+        ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1)
+        ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)
+    end subroutine
+end module
+
+submodule (cc1_private_parent_def) cc1_private_parent_sub
+    implicit none
+contains
+    module subroutine cc1_pp_sub_ok(ch)
+        type(cc1_pp_child_t), intent(out) :: ch
+        ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=2)
+    end subroutine
+end submodule
+
+module cc1_private_parent_ext
+    use cc1_private_parent_def
+    implicit none
+    type, extends(cc1_pp_child_t) :: cc1_pp_grandchild_t
+        integer :: g = 0
+    end type
+contains
+    subroutine cc1_pp_ext_use()
+        type(cc1_pp_grandchild_t) :: gc
+        gc = cc1_pp_grandchild_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1, g=2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+        gc = cc1_pp_grandchild_t(cc1_pp_hidden_var, 1, 2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+        gc = cc1_pp_grandchild_t(c=1, g=2)
+    end subroutine
+end module
+
+subroutine cc1_private_parent_use()
+    use cc1_private_parent_def
+    implicit none
+    type(cc1_pp_child_t) :: ch
+    ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    ch = cc1_pp_child_t(c=1)
+end subroutine
+
+! Derived type declaration conflicting with an existing declaration.
+module cc1_derived_type_conflict
+    implicit none
+    integer :: cc1_dt_var
+    type :: cc1_dt_var
+        integer :: a
+    end type
+    type :: cc1_dt_dup
+        integer :: a
+    end type
+    type :: cc1_dt_dup
+        integer :: b
+    end type
+end module cc1_derived_type_conflict
+
+! Subroutine calls through procedure pointer components must be checked against
+! the component's explicit interface, honoring PASS and NOPASS.
+module cc1_proc_ptr_comp_call
+implicit none
+type :: cc1_ppc_t
+    integer :: n = 0
+    procedure(cc1_ppc_pass_iface), pointer, pass :: sp => null()
+    procedure(cc1_ppc_nopass_iface), pointer, nopass :: np => null()
+end type
+abstract interface
+    subroutine cc1_ppc_pass_iface(self, x)
+        import :: cc1_ppc_t
+        class(cc1_ppc_t), intent(inout) :: self
+        integer, intent(in) :: x
+    end subroutine
+    subroutine cc1_ppc_nopass_iface(x)
+        integer, intent(in) :: x
+    end subroutine
+end interface
+contains
+    subroutine cc1_ppc_test()
+        type(cc1_ppc_t) :: obj
+        call obj%sp(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+        call obj%np(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+    end subroutine
+end module cc1_proc_ptr_comp_call
+
+! GNU GETENV requires a scalar default-kind character NAME and a definable
+! scalar default-kind character VALUE, warns as a GNU extension, and is impure.
+! A user procedure named getenv shadows it.
+subroutine cc1_getenv_subroutine_errors(cc1_ge_in)
+    character(*), intent(in) :: cc1_ge_in
+    character(100) :: cc1_ge_c, cc1_ge_arr(2)
+    integer :: cc1_ge_i
+    call getenv(cc1_ge_i, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+    call getenv(cc1_ge_arr, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+    call getenv('HOME', cc1_ge_i)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', cc1_ge_arr)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', 'xxx')  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', cc1_ge_in)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME')  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+    call getenv('HOME', cc1_ge_c, cc1_ge_i)  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+    call getenv(var='HOME', value=cc1_ge_c)  ! {Error} Unrecognized keyword argument var passed to getenv intrinsic.
+end subroutine cc1_getenv_subroutine_errors
+
+pure subroutine cc1_getenv_pure_subroutine(cc1_ge_c)
+    character(*), intent(out) :: cc1_ge_c
+    call getenv('HOME', cc1_ge_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+end subroutine cc1_getenv_pure_subroutine
+
+subroutine cc1_getenv_user_shadow()
+    character(4) :: cc1_ge_c
+    call getenv('HOME', cc1_ge_c)
+contains
+    subroutine getenv(k, v)
+        character(*), intent(in) :: k
+        character(*), intent(out) :: v
+        v = k
+    end subroutine getenv
+end subroutine cc1_getenv_user_shadow
+
+! Semantic diagnostics for Fortran 2023 TOKENIZE intrinsic subroutine (#19471).
+subroutine cc1_tokenize_errors(in_tok, in_first)
+    implicit none
+    character(:), allocatable, intent(in) :: in_tok(:)
+    integer, allocatable, intent(in) :: in_first(:)
+    character(:), allocatable :: tok(:), sep(:), tok2d(:,:)
+    character(len=:, kind=4), allocatable :: tok4(:)
+    character(len=1, kind=4) :: set4
+    character(5), allocatable :: fixed_tok(:)
+    character(5) :: non_alloc_tok(2)
+    character(1) :: carr(2)
+    integer, allocatable :: f(:), l(:), f2d(:,:)
+    integer :: non_alloc_f(2)
+    real, allocatable :: r(:)
+
+    call tokenize("a", ",")  ! {Error} argument count < 3
+    call tokenize("a", ",", tok, sep, sep)  ! {Error} argument count > 4
+    call tokenize("a", ",", foo=tok)  ! {Error} unrecognized keyword
+    call tokenize("a", ",", tokens=tok, first=f)  ! {Error} mixing form 1 and form 2
+    call tokenize("a", ",", first=f, separator=sep)  ! {Error} mixing form 1 and form 2
+    call tokenize("a", ",", separator=sep)  ! {Error} missing tokens
+    call tokenize("a", ",", first=f)  ! {Error} missing last
+    call tokenize(1, ",", tok)  ! {Error} string not character
+    call tokenize(carr, ",", tok)  ! {Error} string not scalar
+    call tokenize("a", 1, tok)  ! {Error} set not character
+    call tokenize("a", carr, tok)  ! {Error} set not scalar
+    call tokenize("a", ",", non_alloc_tok)  ! {Error} tokens not allocatable
+    call tokenize("a", ",", fixed_tok)  ! {Error} tokens not deferred length
+    call tokenize("a", ",", tok2d)  ! {Error} tokens wrong rank
+    call tokenize("a", ",", in_tok)  ! {Error} tokens not definable
+    call tokenize("a", ",", tok, fixed_tok)  ! {Error} separator not deferred length
+    call tokenize("a", ",", tok, f)  ! {Error} separator not character
+    call tokenize("a", ",", r)  ! {Error} tokens not character
+    call tokenize("a", ",", non_alloc_f, l)  ! {Error} first not allocatable
+    call tokenize("a", ",", f2d, l)  ! {Error} first wrong rank
+    call tokenize("a", ",", in_first, l)  ! {Error} first not definable
+    call tokenize("a", ",", f, tok)  ! {Error} last not integer
+    call tokenize("a", set4, tok)  ! {Error} set kind mismatch
+    call tokenize("a", ",", tok4)  ! {Error} tokens kind mismatch
+end subroutine
+
+module cc1_tokenize_pure_mod
+    implicit none
+contains
+    impure function cc1_tok_impure_str() result(s)
+        character(len=3) :: s
+        print *, "impure"
+        s = "a,b"
+    end function
+
+    impure function cc1_tok_impure_set() result(s)
+        character(len=1) :: s
+        print *, "impure"
+        s = ","
+    end function
+
+    pure subroutine cc1_tok_pure_impure_string(tok)
+        character(:), allocatable, intent(out) :: tok(:)
+        call tokenize(cc1_tok_impure_str(), ",", tok)  ! {Error} Call to impure procedure 'cc1_tok_impure_str' is not allowed inside a PURE procedure
+    end subroutine
+
+    pure subroutine cc1_tok_pure_impure_set(first, last)
+        integer, allocatable, intent(out) :: first(:), last(:)
+        call tokenize("a,b", cc1_tok_impure_set(), first, last)  ! {Error} Call to impure procedure 'cc1_tok_impure_set' is not allowed inside a PURE procedure
+    end subroutine
+end module cc1_tokenize_pure_mod
+
+! The arguments of `c_associated` are scalars of type(c_ptr) or
+! type(c_funptr), both of the same type; `null()` is not one of them.
+subroutine cc1_c_associated_invalid_arguments()
+    use iso_c_binding, only: c_ptr, c_funptr, c_associated
+    implicit none
+    real, target :: cc1_ca_x
+    type(c_ptr) :: cc1_ca_p
+    type(c_funptr) :: cc1_ca_f
+    print *, c_associated(cc1_ca_x)  ! {Error} the 'c_ptr_1' argument of 'c_associated' must be a scalar of type(c_ptr) or type(c_funptr), found real(4)
+    print *, c_associated(cc1_ca_p, cc1_ca_f)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found type(c_funptr)
+    print *, c_associated(cc1_ca_p, cc1_ca_x)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found real(4)
+    print *, c_associated(cc1_ca_p, null())  ! {Error} NULL() is not permitted as the C_PTR_2= argument to 'c_associated'
+end subroutine
+
+! A name in a PUBLIC or PRIVATE statement must be an entity of the module (#17799).
+module cc1_access_stmt_used_m
+    implicit none
+    integer :: cc1_asu_x = 1
+end module
+
+module cc1_access_stmt_undeclared_m
+    use cc1_access_stmt_used_m
+    implicit none
+    private
+    public :: cc1_asu_missing  ! {Error} 'cc1_asu_missing' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    public :: cc1_asu_sub
+    public :: cc1_access_stmt_used_m  ! {Error} 'cc1_access_stmt_used_m' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    public :: assign  ! {Error} 'assign' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    private :: cc1_asu_also_missing  ! {Error} 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    type :: cc1_asu_t
+        integer :: v = 0
+    end type
+    interface assignment(=)
+        module procedure cc1_asu_assign
+    end interface
+contains
+    subroutine cc1_asu_sub()
+    end subroutine
+    subroutine cc1_asu_assign(a, b)
+        type(cc1_asu_t), intent(out) :: a
+        integer, intent(in) :: b
+        a%v = b
+    end subroutine
+end module
+
+! Equivalencing local variables with multiple members of a common block is
+! rejected when offsets contradict the block's layout, when two different
+! common blocks are associated, or when the block is extended before its first
+! storage unit (#19481).
+subroutine cc1_equivalence_common_inconsistent()
+    real :: a, b, c, n(3)
+    common /cc1_eq_inc/ a, b, c
+    equivalence (a, n(1)), (c, n(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_two_different_commons()
+    real :: a, b, n(2)
+    common /cc1_eq_d1/ a
+    common /cc1_eq_d2/ b
+    equivalence (a, n(1)), (b, n(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_same_var_conflict()
+    real :: a, x(2)
+    common /cc1_eq_same/ a
+    equivalence (a, x(1), x(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_before_start_second_member()
+    real :: a, b, arr(3)
+    common /cc1_eq_pre/ a, b
+    equivalence (b, arr(3))  ! {Error} EQUIVALENCE cannot extend common block /cc1_eq_pre/ before its first storage unit
+end subroutine
+
+subroutine cc1_equivalence_common_after_pointer_inconsistent()
+    real, pointer :: ptr
+    real :: x(2), y(2), xy(4)
+    common /cc1_eq_ptr_inc/ ptr, x, y
+    equivalence (xy(1), x(1)), (xy(4), y(1))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_after_pointer_higher_align()
+    real, pointer :: ptr
+    integer(4) :: a
+    integer(8) :: d
+    integer(4) :: arr(4)
+    common /cc1_eq_ptr_align/ ptr, a, d
+    equivalence (arr(1), a), (arr(3), d)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_unaligned_complex()
+    real(4) :: a
+    complex(8) :: z
+    common /cc1_eq_cmplx/ a, z
+    real(4) :: arr(5)
+    equivalence (a, arr(1)), (z, arr(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_c_ptr()
+    use iso_c_binding, only: c_ptr
+    type(c_ptr) :: p1
+    integer(4) :: a, arr(4)
+    common /cc1_eq_cptr/ p1, a
+    equivalence (arr(1), p1), (arr(3), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_empty_struct()
+    type :: cc1_empty_t
+        sequence
+    end type
+    type(cc1_empty_t) :: e
+    integer(1) :: a, b, arr(2)
+    common /cc1_eq_empty/ e, a, b
+    equivalence (arr(1), e), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_zero_len_char_struct()
+    type :: cc1_zc_t
+        sequence
+        character(len=0) :: c
+        integer(1) :: k
+    end type
+    type(cc1_zc_t) :: u
+    integer(1) :: a, b, arr(2)
+    common /cc1_eq_zc/ u, a, b
+    equivalence (arr(1), u), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_ptr_comp_struct()
+    type :: cc1_sp_t
+        sequence
+        character(len=4), pointer :: s
+    end type
+    type(cc1_sp_t) :: u
+    integer(8) :: x, y, arr(3)
+    common /cc1_eq_sp/ u, x, y
+    equivalence (arr(1), u), (arr(2), x)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+! A generic of ieee_arithmetic without a specific procedure for the type of
+! its argument is accessible, so the error is about the arguments (#15388).
+subroutine cc1_ieee_generic_no_specific()
+    use, intrinsic :: ieee_arithmetic, only: ieee_logb
+    integer :: cc1_igns_x
+    cc1_igns_x = 1
+    print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
+end subroutine

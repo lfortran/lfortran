@@ -65,12 +65,12 @@ define internal void @_lcompilers_stringconcat_1(i8* %s1, i8* %s2, i32* %s1_len,
   store i64 %5, i64* %6, align 8
   %len1 = alloca i32, align 4
   %len2 = alloca i32, align 4
-  %7 = load i32, i32* %use_s1_len, align 1
+  %7 = load i32, i32* %use_s1_len, align 4
   %8 = icmp ne i32 %7, 0
   br i1 %8, label %then, label %else
 
 then:                                             ; preds = %.entry
-  %9 = load i32, i32* %s1_len, align 1
+  %9 = load i32, i32* %s1_len, align 4
   store i32 %9, i32* %len1, align 4
   br label %ifcont
 
@@ -82,12 +82,12 @@ else:                                             ; preds = %.entry
   br label %ifcont
 
 ifcont:                                           ; preds = %else, %then
-  %13 = load i32, i32* %use_s2_len, align 1
+  %13 = load i32, i32* %use_s2_len, align 4
   %14 = icmp ne i32 %13, 0
   br i1 %14, label %then1, label %else2
 
 then1:                                            ; preds = %ifcont
-  %15 = load i32, i32* %s2_len, align 1
+  %15 = load i32, i32* %s2_len, align 4
   store i32 %15, i32* %len2, align 4
   br label %ifcont3
 

@@ -1,0 +1,5 @@
+semantic error: integer(16) constant '170141183460469231731687303715884105728' is out of range for integer(16)
+ --> tests/errors/integer16_overflow.f90:3:35
+  |
+3 |     integer(16), parameter :: x = 170141183460469231731687303715884105728_16
+  |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

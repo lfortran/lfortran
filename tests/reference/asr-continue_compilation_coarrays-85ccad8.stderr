@@ -149,25 +149,55 @@ semantic error: The last upper cobound of a coarray must be `*`
    |                         ^ 
 
 semantic error: The `team` argument of `team_number` must be of type team_type
-  --> tests/errors/continue_compilation_coarrays.f90:74:26
+  --> tests/errors/continue_compilation_coarrays.f90:75:26
    |
-74 |     print *, team_number(1)
+75 |     print *, team_number(1)
    |                          ^ 
 
 semantic error: The `team` argument of `team_number` must be of type team_type
-  --> tests/errors/continue_compilation_coarrays.f90:75:31
+  --> tests/errors/continue_compilation_coarrays.f90:76:31
    |
-75 |     print *, team_number(team=1)
+76 |     print *, team_number(team=1)
    |                               ^ 
 
 semantic error: Incorrect number of arguments passed to the 'team_number' intrinsic. It accepts at least 0 and at most 1 arguments.
-  --> tests/errors/continue_compilation_coarrays.f90:78:14
+  --> tests/errors/continue_compilation_coarrays.f90:79:14
    |
-78 |     print *, team_number(tn_team, tn_team)
+79 |     print *, team_number(tn_team, tn_team)
    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: The `team` argument of `team_number` must be a scalar
-  --> tests/errors/continue_compilation_coarrays.f90:81:26
+  --> tests/errors/continue_compilation_coarrays.f90:82:26
    |
-81 |     print *, team_number(tn_team_arr)
+82 |     print *, team_number(tn_team_arr)
    |                          ^^^^^^^^^^^ 
+
+semantic error: The first argument of `this_image` must be a coarray or of type team_type
+  --> tests/errors/continue_compilation_coarrays.f90:85:14
+   |
+85 |     print *, this_image(ti_x)
+   |              ^^^^^^^^^^^^^^^^ 
+
+semantic error: The `dim` argument of `this_image` must be between 1 and the corank of `coarray` (2)
+  --> tests/errors/continue_compilation_coarrays.f90:86:14
+   |
+86 |     print *, this_image(ti_b, 3)
+   |              ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The `dim` argument of `this_image` must be a scalar integer
+  --> tests/errors/continue_compilation_coarrays.f90:87:14
+   |
+87 |     print *, this_image(ti_a, 1.5)
+   |              ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The `dim` argument of `this_image` must be a scalar integer
+  --> tests/errors/continue_compilation_coarrays.f90:88:14
+   |
+88 |     print *, this_image(ti_b, [1, 2])
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The `dim` argument of `this_image` requires the `coarray` argument
+  --> tests/errors/continue_compilation_coarrays.f90:89:14
+   |
+89 |     print *, this_image(dim=1)
+   |              ^^^^^^^^^^^^^^^^^ 

@@ -2468,33 +2468,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
     // The variable whose dynamic type a polymorphic array `value` has, for
     // a polymorphic `target`, or nullptr when the value is not polymorphic
-    // or that variable is not known. A section of an array has the dynamic
-    // type of the array.
+    // or that variable is not known.
     ASR::expr_t* get_polymorphic_mold(ASR::expr_t* target, ASR::expr_t* value) {
         if (!ASRUtils::is_class_type(ASRUtils::extract_type(
-                    ASRUtils::expr_type(target))) ||
-                !ASRUtils::is_class_type(ASRUtils::extract_type(
-                    ASRUtils::expr_type(value)))) {
+                    ASRUtils::expr_type(target)))) {
             return nullptr;
         }
-        ASR::expr_t* mold = ASRUtils::get_past_array_physical_cast(value);
-        if (ASR::is_a<ASR::ArraySection_t>(*mold)) {
-            mold = ASRUtils::get_past_array_physical_cast(
-                ASR::down_cast<ASR::ArraySection_t>(mold)->m_v);
-        } else if (ASR::is_a<ASR::ArrayItem_t>(*mold)) {
-            mold = ASRUtils::get_past_array_physical_cast(
-                ASR::down_cast<ASR::ArrayItem_t>(mold)->m_v);
-        }
-        ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
-        if (!(ASR::is_a<ASR::Var_t>(*mold) ||
-                ASR::is_a<ASR::StructInstanceMember_t>(*mold)) ||
-                !ASRUtils::is_array(mold_type) ||
-                ASRUtils::extract_physical_type(mold_type) !=
-                    ASR::array_physical_typeType::DescriptorArray) {
-            return nullptr;
-        }
-        ASRUtils::ExprStmtDuplicator d(al);
-        return d.duplicate_expr(mold);
+        return PassUtils::get_polymorphic_array_mold(al, value);
     }
 
     ASR::expr_t* make_allocated(ASR::expr_t* target, const Location& loc) {
@@ -2897,6 +2877,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         pass_result.push_back(al, curr_stmt);
     }
 
+    static bool is_array_indexed_with_array_indices_check(const ASR::expr_t* expr) {
+        return ASR::is_a<ASR::ArraySection_t>(*expr) || (
+            ASR::is_a<ASR::ArrayItem_t>(*expr) &&
+            ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArrayItem_t>(expr)));
+    }
+
     void visit_Allocate(const ASR::Allocate_t& x) {
         ASR::Allocate_t& xx = const_cast<ASR::Allocate_t&>(x);
         if (xx.m_source) {
@@ -2929,40 +2916,57 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 }
                 ASRUtils::ExprStmtDuplicator duplicator(al);
                 ASR::expr_t* source_copy = duplicator.duplicate_expr(xx.m_source);
+                ASR::expr_t* source_unwrapped =
+                    ASRUtils::get_past_array_physical_cast(source_copy);
+                bool source_is_indexed =
+                    is_array_indexed_with_array_indices_check(source_unwrapped);
+                if (source_is_indexed) {
+                    source_copy = source_unwrapped;
+                }
                 // The source is copied into the new elements, which are
                 // defined by the copy and not finalized (F2018 7.5.6.3).
                 ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                     al, xx.m_args[i].m_a->base.loc, xx.m_args[i].m_a, source_copy, nullptr, realloc_lhs, false, true));
                 ASR::Assignment_t* assignment_t = ASR::down_cast<ASR::Assignment_t>(assign);
-                Vec<ASR::expr_t**> fix_type_args;
-                fix_type_args.reserve(al, 2);
-                fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(assignment_t->m_target)));
-                fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(assignment_t->m_value)));
+                if (source_is_indexed) {
+                    if (xx.m_args[i].n_dims == 0) {
+                        insert_realloc_for_indexed_value(
+                            xx.m_args[i].m_a, source_copy, x.base.base.loc);
+                    }
+                    generate_loop_for_array_indexed_with_array_indices(
+                        *assignment_t, &(assignment_t->m_target),
+                        &(assignment_t->m_value), x.base.base.loc);
+                } else {
+                    Vec<ASR::expr_t**> fix_type_args;
+                    fix_type_args.reserve(al, 2);
+                    fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(assignment_t->m_target)));
+                    fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(assignment_t->m_value)));
 
-                Vec<ASR::expr_t**> vars1;
-                vars1.reserve(al, 1);
-                ArrayVarAddressCollector var_collector_target(al, vars1);
-                var_collector_target.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_target));
-                var_collector_target.call_replacer();
-                ArrayVarAddressCollector var_collector_value(al, vars1);
-                var_collector_value.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_value));
-                var_collector_value.call_replacer();
+                    Vec<ASR::expr_t**> vars1;
+                    vars1.reserve(al, 1);
+                    ArrayVarAddressCollector var_collector_target(al, vars1);
+                    var_collector_target.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_target));
+                    var_collector_target.call_replacer();
+                    ArrayVarAddressCollector var_collector_value(al, vars1);
+                    var_collector_value.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_value));
+                    var_collector_value.call_replacer();
 
-                // TODO: Remove the following. Instead directly handle
-                // allocate with source in the backend.
-                if( xx.m_args[i].n_dims == 0 ) {
-                    Vec<ASR::expr_t**> vars2;
-                    vars2.reserve(al, 1);
-                    ArrayVarAddressCollector var_collector2_target(al, vars2);
-                    var_collector2_target.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_target));
-                    var_collector2_target.call_replacer();
-                    ArrayVarAddressCollector var_collector2_value(al, vars2);
-                    var_collector2_value.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_value));
-                    var_collector2_value.call_replacer();
-                    insert_realloc_for_target(
-                        xx.m_args[i].m_a, xx.m_source, vars2);
+                    // TODO: Remove the following. Instead directly handle
+                    // allocate with source in the backend.
+                    if( xx.m_args[i].n_dims == 0 ) {
+                        Vec<ASR::expr_t**> vars2;
+                        vars2.reserve(al, 1);
+                        ArrayVarAddressCollector var_collector2_target(al, vars2);
+                        var_collector2_target.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_target));
+                        var_collector2_target.call_replacer();
+                        ArrayVarAddressCollector var_collector2_value(al, vars2);
+                        var_collector2_value.current_expr = const_cast<ASR::expr_t**>(&(assignment_t->m_value));
+                        var_collector2_value.call_replacer();
+                        insert_realloc_for_target(
+                            xx.m_args[i].m_a, xx.m_source, vars2);
+                    }
+                    generate_loop(*assignment_t, vars1, fix_type_args, x.base.base.loc);
                 }
-                generate_loop(*assignment_t, vars1, fix_type_args, x.base.base.loc);
                 generated_loop = true;
                 // A polymorphic array takes the dynamic type of a
                 // polymorphic source, which the loops do not copy, so it
@@ -3041,6 +3045,177 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         (void)x;
     }
 
+    bool is_scalar_to_array_bitcast(ASR::BitCast_t* bc) {
+        ASR::ttype_t* src_type = ASRUtils::expr_type(bc->m_source);
+        return !ASRUtils::is_array(src_type) &&
+            !ASRUtils::is_string_only(src_type) &&
+            ASRUtils::is_array(bc->m_type) &&
+            !ASRUtils::is_character(*ASRUtils::extract_type(bc->m_type));
+    }
+
+    bool is_contiguous_bitcast_target(ASR::expr_t* target) {
+        ASR::expr_t* underlying_target =
+            ASRUtils::get_past_array_physical_cast(target);
+        if (!ASR::is_a<ASR::Var_t>(*underlying_target) &&
+            !ASR::is_a<ASR::StructInstanceMember_t>(*underlying_target)) {
+            return false;
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*underlying_target)) {
+            ASR::expr_t* base = underlying_target;
+            while (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+                base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+                if (ASRUtils::is_array(ASRUtils::expr_type(base))) {
+                    return false;
+                }
+            }
+        }
+        ASR::ttype_t* target_type = ASRUtils::expr_type(underlying_target);
+        ASR::array_physical_typeType target_ptype =
+            ASRUtils::extract_physical_type(target_type);
+        return target_ptype == ASR::array_physical_typeType::FixedSizeArray ||
+            target_ptype == ASR::array_physical_typeType::PointerArray ||
+            ASRUtils::is_allocatable(target_type);
+    }
+
+    void materialize_scalar_to_array_bitcast(
+            const ASR::Assignment_t& x, ASR::BitCast_t* bc, const Location& loc) {
+        ASR::ttype_t* elem_type = ASRUtils::extract_type(bc->m_type);
+        int64_t bc_n_elems = ASRUtils::get_fixed_size_of_array(bc->m_type);
+        int64_t elem_bytes = ASRUtils::get_type_byte_size(elem_type);
+        bool use_fixed_tmp = (bc_n_elems > 0 && elem_bytes > 0 &&
+            bc_n_elems * elem_bytes <= 4096);
+
+        ASR::symbol_t* elem_struct_sym = ASR::is_a<ASR::StructType_t>(*elem_type)
+            ? ASRUtils::import_type_declaration(al,
+                ASRUtils::get_struct_sym_from_struct_expr(bc->m_mold),
+                current_scope)
+            : nullptr;
+        std::string tmp_name = current_scope->get_unique_name(
+            "__libasr_bitcast_tmp_");
+        ASR::symbol_t* tmp_sym = nullptr;
+        ASR::expr_t* tmp_var = nullptr;
+
+        if (use_fixed_tmp) {
+            ASR::ttype_t* tmp_type = ASRUtils::duplicate_type(al, bc->m_type);
+            if (ASR::is_a<ASR::Array_t>(*tmp_type)) {
+                ASR::down_cast<ASR::Array_t>(tmp_type)->m_physical_type =
+                    ASR::array_physical_typeType::FixedSizeArray;
+            }
+            tmp_sym = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Variable_t_util(
+                    al, loc, current_scope, s2c(al, tmp_name), nullptr, 0,
+                    ASR::intentType::Local, nullptr, nullptr,
+                    ASR::storage_typeType::Default, tmp_type, elem_struct_sym,
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false));
+            current_scope->add_symbol(tmp_name, tmp_sym);
+            tmp_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, tmp_sym));
+        } else {
+            Vec<ASR::dimension_t> empty_dims;
+            empty_dims.reserve(al, 1);
+            ASR::dimension_t empty_dim;
+            empty_dim.loc = loc;
+            empty_dim.m_start = nullptr;
+            empty_dim.m_length = nullptr;
+            empty_dims.push_back(al, empty_dim);
+            ASR::ttype_t* arr_type = ASRUtils::make_Array_t_util(
+                al, loc, elem_type, empty_dims.p, empty_dims.size(),
+                ASR::abiType::Source, false,
+                ASR::array_physical_typeType::DescriptorArray);
+            ASR::ttype_t* alloc_type = ASRUtils::TYPE(
+                ASR::make_Allocatable_t(al, loc, arr_type));
+            tmp_sym = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Variable_t_util(
+                    al, loc, current_scope, s2c(al, tmp_name), nullptr, 0,
+                    ASR::intentType::Local, nullptr, nullptr,
+                    ASR::storage_typeType::Default, alloc_type, elem_struct_sym,
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false));
+            current_scope->add_symbol(tmp_name, tmp_sym);
+            tmp_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, tmp_sym));
+
+            ASR::dimension_t* bc_dims = nullptr;
+            size_t bc_ndims = ASRUtils::extract_dimensions_from_ttype(
+                bc->m_type, bc_dims);
+            ASRUtils::ExprStmtDuplicator d(al);
+            ASR::expr_t* len_expr = nullptr;
+            if (bc->m_size != nullptr) {
+                len_expr = d.duplicate_expr(bc->m_size);
+            } else if (bc_ndims > 0 && bc_dims[0].m_length != nullptr) {
+                len_expr = d.duplicate_expr(bc_dims[0].m_length);
+            } else {
+                ASR::ttype_t* idx_type = get_index_type(loc);
+                len_expr = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                    al, loc, d.duplicate_expr(x.m_target),
+                    make_ConstantWithKind(make_IntegerConstant_t,
+                        make_Integer_t, 1, get_index_kind(), loc),
+                    idx_type, nullptr));
+            }
+            Vec<ASR::dimension_t> alloc_dims;
+            alloc_dims.reserve(al, 1);
+            ASR::dimension_t alloc_dim;
+            alloc_dim.loc = loc;
+            alloc_dim.m_start = make_ConstantWithKind(
+                make_IntegerConstant_t, make_Integer_t, 1,
+                get_index_kind(), loc);
+            alloc_dim.m_length = len_expr;
+            alloc_dims.push_back(al, alloc_dim);
+            Vec<ASR::alloc_arg_t> alloc_args;
+            alloc_args.reserve(al, 1);
+            ASR::alloc_arg_t alloc_arg;
+            alloc_arg.loc = loc;
+            alloc_arg.m_a = tmp_var;
+            alloc_arg.m_dims = alloc_dims.p;
+            alloc_arg.n_dims = alloc_dims.size();
+            alloc_arg.m_len_expr = nullptr;
+            alloc_arg.m_type = nullptr;
+            alloc_arg.m_sym_subclass = nullptr;
+            alloc_arg.m_codims = nullptr;
+            alloc_arg.n_codims = 0;
+            alloc_args.push_back(al, alloc_arg);
+            pass_result.push_back(al, ASRUtils::STMT(
+                ASR::make_Allocate_t(al, loc, alloc_args.p, alloc_args.size(),
+                    nullptr, nullptr, nullptr)));
+        }
+
+        // tmp = BitCast(...) — contiguous target, lowered directly in backend
+        ASR::expr_t* bc_expr = ASRUtils::EXPR((ASR::asr_t*)bc);
+        pass_result.push_back(al, ASRUtils::STMT(
+            ASRUtils::make_Assignment_t_util(
+                al, loc, tmp_var, bc_expr, nullptr, false, false)));
+
+        // Copy tmp into the possibly non-contiguous target via normal array_op
+        ASR::stmt_t* copy_stmt = ASRUtils::STMT(
+            ASRUtils::make_Assignment_t_util(
+                al, loc, x.m_target, tmp_var, x.m_overloaded,
+                x.m_realloc_lhs, x.m_move_allocation,
+                x.m_new_target, x.m_new_allocation));
+        Vec<ASR::stmt_t*> saved_pass_result;
+        saved_pass_result.from_pointer_n_copy(al,
+            pass_result.p, pass_result.size());
+        pass_result.n = 0;
+        pass_result.reserve(al, 1);
+        visit_stmt(*copy_stmt);
+        if (pass_result.size() > 0) {
+            for (size_t i = 0; i < pass_result.size(); i++) {
+                saved_pass_result.push_back(al, pass_result[i]);
+            }
+        } else {
+            saved_pass_result.push_back(al, copy_stmt);
+        }
+        pass_result.from_pointer_n_copy(al,
+            saved_pass_result.p, saved_pass_result.size());
+
+        if (!use_fixed_tmp) {
+            Vec<ASR::expr_t*> dealloc_vars;
+            dealloc_vars.reserve(al, 1);
+            dealloc_vars.push_back(al, tmp_var);
+            pass_result.push_back(al, ASRUtils::STMT(
+                ASR::make_ImplicitDeallocate_t(al, loc,
+                    dealloc_vars.p, dealloc_vars.size())));
+        }
+    }
+
     bool is_looping_necessary_for_bitcast(ASR::expr_t* value) {
         if (ASR::is_a<ASR::BitCast_t>(*value)) {
             ASR::BitCast_t* bit_cast = ASR::down_cast<ASR::BitCast_t>(value);
@@ -3080,6 +3255,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
     // generic lowering.
     bool lower_character_bitcast(const ASR::Assignment_t& x,
             ASR::BitCast_t* bc, const Location& loc) {
+        if( !ASRUtils::is_array(bc->m_type) ) {
+            return false;
+        }
         ASR::expr_t* target = ASRUtils::get_past_array_physical_cast(
             const_cast<ASR::expr_t*>(x.m_target));
         if( !ASR::is_a<ASR::Var_t>(*target) &&
@@ -3521,11 +3699,21 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         xx.m_value = ASRUtils::get_past_array_broadcast(xx.m_value);
         const Location loc = x.base.base.loc;
 
-        #define is_array_indexed_with_array_indices_check(expr) \
-            (ASR::is_a<ASR::ArraySection_t>(*expr) || ( \
-            ASR::is_a<ASR::ArrayItem_t>(*expr) && \
-            ASRUtils::is_array_indexed_with_array_indices( \
-                ASR::down_cast<ASR::ArrayItem_t>(expr))))
+        // A BitCast from a scalar to an array reinterprets consecutive bytes of
+        // the scalar across elements of the result array and is never an
+        // element-wise operation. When the target may be non-contiguous (array
+        // sections, strided component slices, or non-allocatable descriptors),
+        // materialize the BitCast into a contiguous temporary first so normal
+        // array_op lowering handles indexing and strides cleanly.
+        if (ASR::is_a<ASR::BitCast_t>(*xx.m_value)) {
+            ASR::BitCast_t* bc = ASR::down_cast<ASR::BitCast_t>(xx.m_value);
+            if (is_scalar_to_array_bitcast(bc) &&
+                !is_contiguous_bitcast_target(xx.m_target)) {
+                materialize_scalar_to_array_bitcast(x, bc, loc);
+                return;
+            }
+        }
+
         // A section target with scalar and triplet subscripts only, such as
         // `a(:, i)`, is assigned element by element through its base array
         // in the general loop below. Any section left in the value by
@@ -3855,6 +4043,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         if (ASR::is_a<ASR::BitCast_t>(*xx.m_value)) {
             ASR::BitCast_t* bc = ASR::down_cast<ASR::BitCast_t>(xx.m_value);
             ASR::ttype_t* src_type = ASRUtils::expr_type(bc->m_source);
+
+            if (is_scalar_to_array_bitcast(bc)) {
+                pass_result.push_back(al,
+                    const_cast<ASR::stmt_t*>(&(x.base)));
+                return;
+            }
 
             if (lower_character_bitcast(x, bc, loc)) {
                 return;

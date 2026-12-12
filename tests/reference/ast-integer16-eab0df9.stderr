@@ -1,5 +1,5 @@
-syntax error: kind 16 is not supported yet.
+style suggestion: Use integer(16) instead of integer*16
  --> tests/errors/integer16.f90:2:2
   |
 2 |  integer*16 x
-  |  ^^^^^^^^^^ 
+  |  ^^^^^^^^^^ help: write this as 'integer(16)'
