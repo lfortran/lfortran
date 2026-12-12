@@ -1,12 +1,41 @@
 #include <tests/doctest.h>
 
 #include <libasr/asr_utils.h>
+#include <libasr/asr_verify.h>
+#include <libasr/pass/replace_class_constructor.h>
+#include <lfortran/parser/parser.h>
+#include <lfortran/semantics/ast_to_asr.h>
 
 namespace ASR = LCompilers::ASR;
 namespace ASRUtils = LCompilers::ASRUtils;
 
 using LCompilers::Location;
 using LCompilers::SymbolTable;
+using LCompilers::TRY;
+using LCompilers::Vec;
+
+namespace {
+
+ASR::TranslationUnit_t* compile_to_asr(Allocator &al, const std::string &src,
+        LCompilers::LocationManager &lm) {
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::CompilerOptions compiler_options;
+    LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+        LCompilers::LFortran::parse(al, src, diagnostics, compiler_options));
+    lm.file_ends.push_back(src.size());
+    LCompilers::LocationManager::FileLocations file;
+    file.out_start.push_back(0); file.in_start.push_back(0);
+    file.in_newlines.push_back(0); file.in_filename = "test";
+    file.current_line = 1; file.preprocessor = false;
+    file.out_start0.push_back(0); file.in_start0.push_back(0);
+    file.in_size0.push_back(0); file.interval_type0.push_back(0);
+    file.in_newlines0.push_back(0);
+    lm.files.push_back(file);
+    return TRY(LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics,
+        nullptr, false, compiler_options, lm));
+}
+
+} // namespace
 
 TEST_CASE("expr_references_symbol looks past ExternalSymbol") {
     Allocator al(4 * 1024);
@@ -48,3 +77,43 @@ TEST_CASE("expr_references_symbol looks past ExternalSymbol") {
     CHECK(ASRUtils::expr_references_symbol(ref_ext1, ext2));
     CHECK_FALSE(ASRUtils::expr_references_symbol(ref_b, ext1));
 }
+
+TEST_CASE("class_constructor resets result_var after empty StructConstructor") {
+    Allocator al(64 * 1024);
+    LCompilers::LocationManager lm;
+    const std::string src = R"(
+program test_empty_struct
+    implicit none
+    type :: empty_t
+    end type
+    type :: box_t
+        integer :: x
+    end type
+    integer :: n
+    n = 42
+    call take_both(empty_t(), box_t(n))
+contains
+    subroutine take_both(e, b)
+        type(empty_t), intent(in) :: e
+        type(box_t), intent(in) :: b
+    end subroutine
+end program
+)";
+    ASR::TranslationUnit_t *tu = compile_to_asr(al, src, lm);
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::PassOptions pass_options;
+    LCompilers::pass_replace_class_constructor(al, *tu, pass_options);
+    CHECK(LCompilers::asr_verify(*tu, true, diagnostics));
+
+    ASR::symbol_t *prog_sym = tu->m_symtab->get_symbol("test_empty_struct");
+    REQUIRE(prog_sym != nullptr);
+    ASR::Program_t *prog = ASR::down_cast<ASR::Program_t>(prog_sym);
+    bool found_call = false;
+    for (size_t i = 0; i < prog->n_body; i++) {
+        if (ASR::is_a<ASR::SubroutineCall_t>(*prog->m_body[i])) {
+            found_call = true;
+        }
+    }
+    CHECK(found_call);
+}
+
