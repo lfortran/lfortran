@@ -7589,6 +7589,18 @@ semantic error: branch to label 10 outside of a `change team` construct is not a
 6322 |         go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
      |         ^^^^^^^^ 
 
+semantic error: branch to label 40 outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6330:9
+     |
+6330 |         go to 40  ! {Error} branch to label 40 outside of a `change team` construct is not allowed
+     |         ^^^^^^^^ 
+
+semantic error: `exit` from a construct outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6334:13
+     |
+6334 |             exit cc1_ct_named  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+     |             ^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

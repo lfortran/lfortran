@@ -13,8 +13,8 @@ namespace LCompilers::ASRUtils {
 // constructs that contain the statement being visited, outermost first: the
 // BLOCK, ASSOCIATE and CHANGE TEAM constructs (BlockCall,
 // AssociateBlockCall, ChangeTeam) and the loops (DoLoop, DoConcurrentLoop,
-// WhileLoop), each identified by its statement. A branch may leave these
-// constructs, but not enter them.
+// WhileLoop), each identified by its statement. A branch may not enter
+// these constructs; some of them allow branches to exit, some do not.
 template <class Derived>
 class ConstructNestingVisitor : public ASR::BaseWalkVisitor<Derived> {
 private:

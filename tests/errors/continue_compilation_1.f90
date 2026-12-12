@@ -6326,4 +6326,12 @@ subroutine cc1_change_team_branches()
     change team (t)
 30      continue
     end team
+40  change team (t)
+        go to 40  ! {Error} branch to label 40 outside of a `change team` construct is not allowed
+    end team
+    cc1_ct_named: change team (t)
+        change team (t)
+            exit cc1_ct_named  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+        end team
+    end team cc1_ct_named
 end subroutine cc1_change_team_branches

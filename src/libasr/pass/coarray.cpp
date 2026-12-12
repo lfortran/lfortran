@@ -3397,9 +3397,55 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         }
 };
 
+// Replaces each EXIT that names a CHANGE TEAM construct with a branch to
+// `label`, which the caller places at the end of the construct's body, so
+// that END TEAM still executes. The construct disappears when it is lowered
+// to PRIF calls, so the EXIT has nothing else to refer to.
+class ChangeTeamExitReplacer : public ASR::BaseStmtReplacer<ChangeTeamExitReplacer> {
+    public:
+        Allocator &al;
+        std::string name;
+        int64_t label;
+        bool used = false;
+
+        ChangeTeamExitReplacer(Allocator &al, const std::string &name,
+                int64_t label) : al{al}, name{name}, label{label} {}
+
+        void replace_body(ASR::stmt_t **m_body, size_t n_body) {
+            for (size_t i = 0; i < n_body; i++) {
+                ASR::stmt_t **saved = current_stmt;
+                current_stmt = &m_body[i];
+                replace_stmt(m_body[i]);
+                current_stmt = saved;
+            }
+        }
+
+        void replace_Exit(ASR::Exit_t *x) {
+            if (x->m_stmt_name && to_lower(x->m_stmt_name) == name) {
+                *current_stmt = ASRUtils::STMT(ASR::make_GoTo_t(al,
+                    x->base.base.loc, label, s2c(al, std::to_string(label))));
+                used = true;
+            }
+        }
+
+        void replace_BlockCall(ASR::BlockCall_t *x) {
+            ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(x->m_m);
+            replace_body(block->m_body, block->n_body);
+        }
+
+        void replace_AssociateBlockCall(ASR::AssociateBlockCall_t *x) {
+            ASR::AssociateBlock_t *block =
+                ASR::down_cast<ASR::AssociateBlock_t>(x->m_m);
+            replace_body(block->m_body, block->n_body);
+        }
+};
+
 class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor> {
     private:
         CoarrayPrifReplacer replacer;
+        // Labels made for the end of a named CHANGE TEAM construct. User
+        // labels have at most 5 digits, so these start above them.
+        int64_t next_change_team_exit_label = 100000;
 
         void emit_packed_co_broadcast(const Location &loc,
                 ASR::expr_t* a, ASR::expr_t* source_image,
@@ -3566,8 +3612,22 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     body.push_back(replacer.al, replacer.prif.make_prif_change_team_call(
                         x->base.base.loc, x->m_team, x->m_stat, x->m_errmsg));
                     transform_stmts(x->m_body, x->n_body);
+                    bool exit_label_used = false;
+                    int64_t exit_label = 0;
+                    if (x->m_name) {
+                        exit_label = next_change_team_exit_label++;
+                        ChangeTeamExitReplacer exits(replacer.al,
+                            to_lower(x->m_name), exit_label);
+                        exits.replace_body(x->m_body, x->n_body);
+                        exit_label_used = exits.used;
+                    }
                     for (size_t j = 0; j < x->n_body; j++) {
                         body.push_back(replacer.al, x->m_body[j]);
+                    }
+                    if (exit_label_used) {
+                        body.push_back(replacer.al, ASRUtils::STMT(
+                            ASR::make_GoToTarget_t(replacer.al, x->base.base.loc,
+                                exit_label, s2c(replacer.al, std::to_string(exit_label)))));
                     }
                     body.push_back(replacer.al, replacer.prif.make_prif_end_team_call(
                         x->base.base.loc, x->m_end_stat, x->m_end_errmsg));

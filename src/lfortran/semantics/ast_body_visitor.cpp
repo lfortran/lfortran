@@ -13991,7 +13991,9 @@ public:
 
     // Enforces C1111 and C1112 (F2023): the body of a CHANGE TEAM
     // construct must not contain a RETURN statement, nor a branch, EXIT or
-    // CYCLE whose target is outside the construct.
+    // CYCLE whose target is outside the construct. A branch to a label in
+    // the body, which includes a label on END TEAM, and an EXIT that names
+    // the CHANGE TEAM construct itself stay inside it.
     struct ChangeTeamBranchChecker
             : public AST::BaseWalkVisitor<ChangeTeamBranchChecker> {
         typedef AST::BaseWalkVisitor<ChangeTeamBranchChecker> Base;
@@ -14149,6 +14151,8 @@ public:
         }
         size_t n_diagnostics = diag.diagnostics.size();
         ChangeTeamBranchChecker branch_checker(diag, label_collector.labels);
+        // An EXIT that names this construct is allowed (F2023 11.1.12).
+        branch_checker.enter(x.m_stmt_name, false);
         for (size_t i = 0; i < x.n_body; i++) {
             branch_checker.visit_decl_stmt(*x.m_body[i]);
         }
@@ -14159,13 +14163,17 @@ public:
 
         Vec<ASR::stmt_t*> body;
         body.reserve(al, x.n_body);
+        // An EXIT that names this construct may appear in its body.
+        all_loops_blocks_nesting++;
         transform_stmts(body, x.n_body, x.m_body);
+        all_loops_blocks_nesting--;
 
         ASR::expr_t *end_stat = nullptr;
         ASR::expr_t *end_errmsg = nullptr;
         resolve_stat_errmsg(x.m_sync_stat, x.n_sync_stat, x.base.base.loc, "end team", end_stat, end_errmsg);
 
-        tmp = ASR::make_ChangeTeam_t(al, x.base.base.loc, team_value, stat, errmsg,
+        tmp = ASR::make_ChangeTeam_t(al, x.base.base.loc, x.m_stmt_name,
+            team_value, stat, errmsg,
             body.p, body.size(), end_stat, end_errmsg);
     }
 
