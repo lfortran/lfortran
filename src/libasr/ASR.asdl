@@ -507,6 +507,14 @@ omp_clause
   -- read this from records it from the loop as it was; a pass that changes
   -- which iterations the region runs, or takes it off the device, drops it.
   | OMPOverwrite(expr array, expr condition)
+  | OMPAtomicKind(omp_atomic_kind kind)
+  | OMPAtomicMemoryOrder(omp_memory_order order)
+
+omp_atomic_kind
+    = AtomicUpdate | AtomicRead | AtomicWrite | AtomicCapture
+
+omp_memory_order
+    = AtomicRelaxed | AtomicAcquire | AtomicRelease | AtomicAcqRel | AtomicSeqCst
 
 map_type 
     = To | From | ToFrom | Alloc | Release | Delete

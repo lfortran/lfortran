@@ -14808,15 +14808,34 @@ public:
             } else if (to_lower(x.m_construct_name) == "atomic" &&
                     clause == clause_name &&
                     (clause_name == "read" || clause_name == "write" ||
-                     clause_name == "update" || clause_name == "capture" ||
-                     clause_name == "seq_cst" || clause_name == "acq_rel" ||
+                     clause_name == "update" || clause_name == "capture")) {
+                ASR::omp_atomic_kindType kind = ASR::omp_atomic_kindType::AtomicUpdate;
+                if (clause_name == "read") {
+                    kind = ASR::omp_atomic_kindType::AtomicRead;
+                } else if (clause_name == "write") {
+                    kind = ASR::omp_atomic_kindType::AtomicWrite;
+                } else if (clause_name == "capture") {
+                    kind = ASR::omp_atomic_kindType::AtomicCapture;
+                }
+                clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                    ASR::make_OMPAtomicKind_t(al, loc, kind)));
+            } else if (to_lower(x.m_construct_name) == "atomic" &&
+                    clause == clause_name &&
+                    (clause_name == "seq_cst" || clause_name == "acq_rel" ||
                      clause_name == "acquire" || clause_name == "release" ||
                      clause_name == "relaxed")) {
-                // The OpenMP pass lowers every atomic construct with
-                // GOMP_atomic_start/GOMP_atomic_end around its statement(s),
-                // providing sequentially consistent mutual exclusion for
-                // read, write, update, capture, and all memory-order clauses.
-                continue;
+                ASR::omp_memory_orderType order = ASR::omp_memory_orderType::AtomicRelaxed;
+                if (clause_name == "seq_cst") {
+                    order = ASR::omp_memory_orderType::AtomicSeqCst;
+                } else if (clause_name == "acq_rel") {
+                    order = ASR::omp_memory_orderType::AtomicAcqRel;
+                } else if (clause_name == "acquire") {
+                    order = ASR::omp_memory_orderType::AtomicAcquire;
+                } else if (clause_name == "release") {
+                    order = ASR::omp_memory_orderType::AtomicRelease;
+                }
+                clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                    ASR::make_OMPAtomicMemoryOrder_t(al, loc, order)));
             } else {
                 diag.add(Diagnostic("the clause " + clause_name + " is not supported for " + to_lower(x.m_construct_name), Level::Error, Stage::Semantic, {Label("", {loc})}));
                 throw SemanticAbort();

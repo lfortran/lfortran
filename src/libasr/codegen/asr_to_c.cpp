@@ -2281,6 +2281,42 @@ R"(    // Initialise Numpy
             }
         } else if (x.m_region == ASR::omp_region_typeType::Atomic) {
             opening_pragma = "#pragma omp atomic ";
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (ASR::is_a<ASR::OMPAtomicKind_t>(*x.m_clauses[i])) {
+                    switch (ASR::down_cast<ASR::OMPAtomicKind_t>(x.m_clauses[i])->m_kind) {
+                        case ASR::omp_atomic_kindType::AtomicRead:
+                            opening_pragma += "read ";
+                            break;
+                        case ASR::omp_atomic_kindType::AtomicWrite:
+                            opening_pragma += "write ";
+                            break;
+                        case ASR::omp_atomic_kindType::AtomicUpdate:
+                            opening_pragma += "update ";
+                            break;
+                        case ASR::omp_atomic_kindType::AtomicCapture:
+                            opening_pragma += "capture ";
+                            break;
+                    }
+                } else if (ASR::is_a<ASR::OMPAtomicMemoryOrder_t>(*x.m_clauses[i])) {
+                    switch (ASR::down_cast<ASR::OMPAtomicMemoryOrder_t>(x.m_clauses[i])->m_order) {
+                        case ASR::omp_memory_orderType::AtomicSeqCst:
+                            opening_pragma += "seq_cst ";
+                            break;
+                        case ASR::omp_memory_orderType::AtomicAcqRel:
+                            opening_pragma += "acq_rel ";
+                            break;
+                        case ASR::omp_memory_orderType::AtomicAcquire:
+                            opening_pragma += "acquire ";
+                            break;
+                        case ASR::omp_memory_orderType::AtomicRelease:
+                            opening_pragma += "release ";
+                            break;
+                        case ASR::omp_memory_orderType::AtomicRelaxed:
+                            opening_pragma += "relaxed ";
+                            break;
+                    }
+                }
+            }
         } else if (x.m_region == ASR::omp_region_typeType::Barrier) {
             opening_pragma = "#pragma omp barrier ";
         } else if (x.m_region == ASR::omp_region_typeType::Task) {

@@ -26,6 +26,8 @@ omp_clause
   | OMPTargetRequested()
   | OMPCriticalName(identifier name)
   | OMPOverwrite(expr array, expr condition)
+  | OMPAtomicKind(omp_atomic_kind kind)
+  | OMPAtomicMemoryOrder(omp_memory_order order)
 ```
 
 ### Arguments
