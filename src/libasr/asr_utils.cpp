@@ -16828,19 +16828,21 @@ ASR::ttype_t* ReplaceWithFunctionParamVisitor::replace_args_with_FunctionParam(A
 
 void SymbolDuplicator::duplicate_SymbolTable(SymbolTable* symbol_table,
     SymbolTable* destination_symtab) {
-    std::vector<std::pair<ASR::Variable_t*, ASR::Variable_t*>> variables;
     for( auto& item: symbol_table->get_scope() ) {
-        bool is_new = destination_symtab->get_symbol(item.first) == nullptr;
-        duplicate_symbol(item.second, destination_symtab);
-        ASR::symbol_t* copy = destination_symtab->get_symbol(item.first);
-        if (is_new && copy && ASR::is_a<ASR::Variable_t>(*item.second)
-                && ASR::is_a<ASR::Variable_t>(*copy)) {
-            variables.push_back({ASR::down_cast<ASR::Variable_t>(item.second),
-                ASR::down_cast<ASR::Variable_t>(copy)});
+        if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+            if (destination_symtab->get_symbol(item.first)) continue;
+            // Keep declaration references intact until the complete scope
+            // has been copied, including declarations that sort later.
+            ExprStmtDuplicator node_duplicator(al);
+            ASR::symbol_t *copy = duplicate_Variable(
+                ASR::down_cast<ASR::Variable_t>(item.second),
+                destination_symtab, node_duplicator);
+            if (copy) destination_symtab->add_symbol(item.first, copy);
+        } else {
+            duplicate_symbol(item.second, destination_symtab);
         }
     }
-    remap_local_references(variables, destination_symtab);
-    fixup_local_type_declarations(destination_symtab, symbol_table);
+    fixup_local_declarations(destination_symtab, symbol_table);
 }
 
 void SymbolDuplicator::remap_local_references(
@@ -16992,31 +16994,7 @@ void SymbolDuplicator::duplicate_symbol(ASR::symbol_t* symbol,
 ASR::symbol_t* SymbolDuplicator::duplicate_Variable(ASR::Variable_t* variable,
     SymbolTable* destination_symtab) {
     ExprStmtWithScopeDuplicator node_duplicator(al, destination_symtab);
-    node_duplicator.success = true;
-    ASR::expr_t* m_symbolic_value = node_duplicator.duplicate_expr(variable->m_symbolic_value);
-    if( !node_duplicator.success ) {
-        return nullptr;
-    }
-    node_duplicator.success = true;
-    ASR::expr_t* m_value = node_duplicator.duplicate_expr(variable->m_value);
-    if( !node_duplicator.success ) {
-        return nullptr;
-    }
-    node_duplicator.success = true;
-    ASR::ttype_t* m_type = node_duplicator.duplicate_ttype(variable->m_type);
-    if( !node_duplicator.success ) {
-        return nullptr;
-    }
-    return ASR::down_cast<ASR::symbol_t>(
-        ASRUtils::make_Variable_t_util(al, variable->base.base.loc, destination_symtab,
-            variable->m_name, variable->m_dependencies, variable->n_dependencies,
-            variable->m_intent, m_symbolic_value, m_value, variable->m_storage,
-            m_type, variable->m_type_declaration, variable->m_abi, variable->m_access,
-            variable->m_presence, variable->m_value_attr, variable->m_target_attr,
-            variable->m_contiguous_attr, variable->m_bindc_name, variable->m_is_volatile,
-            variable->m_is_asynchronous, variable->m_is_protected, variable->m_pass_attr, variable->m_self_argument,
-            variable->m_codims, variable->n_codims
-        ));
+    return duplicate_Variable(variable, destination_symtab, node_duplicator);
 }
 
 ASR::symbol_t* SymbolDuplicator::duplicate_AssociateBlock(ASR::AssociateBlock_t* associate_block,
@@ -17061,41 +17039,11 @@ bool SymbolDuplicator::reduplicate_body_in_scope(SymbolTable *new_symtab,
     return true;
 }
 
-void SymbolDuplicator::fixup_type_declarations_in_scope(SymbolTable *new_scope,
+void SymbolDuplicator::fixup_declarations_in_scope(SymbolTable *new_scope,
         SymbolTable *orig_scope,
         std::vector<std::pair<SymbolTable*, SymbolTable*>> &copied_scopes) {
-    class RetargetToCopies : public ASR::BaseWalkVisitor<RetargetToCopies> {
-    public:
-        const std::vector<std::pair<SymbolTable*, SymbolTable*>> &scopes;
-        RetargetToCopies(const std::vector<std::pair<SymbolTable*,
-                SymbolTable*>> &scopes) : scopes(scopes) {}
-        void visit_Var(const ASR::Var_t &x) {
-            SymbolTable *parent = ASRUtils::symbol_parent_symtab(x.m_v);
-            for (auto &s : scopes) {
-                if (parent != s.first) continue;
-                ASR::symbol_t *copy = s.second->get_symbol(
-                    ASRUtils::symbol_name(x.m_v));
-                if (copy != nullptr && copy->type == x.m_v->type) {
-                    const_cast<ASR::Var_t&>(x).m_v = copy;
-                }
-                return;
-            }
-        }
-        void visit_ScopedVariableAttribute(const ASR::ScopedVariableAttribute_t &x) {
-            SymbolTable *parent = ASRUtils::symbol_parent_symtab(x.m_variable);
-            for (auto &s: scopes) {
-                if (parent != s.first) continue;
-                ASR::symbol_t *copy = s.second->get_symbol(
-                    ASRUtils::symbol_name(x.m_variable));
-                if (copy != nullptr && copy->type == x.m_variable->type) {
-                    const_cast<ASR::ScopedVariableAttribute_t&>(x).m_variable = copy;
-                }
-                return;
-            }
-        }
-    };
     copied_scopes.push_back({orig_scope, new_scope});
-    RetargetToCopies retarget(copied_scopes);
+    DeclarationSymbolRemapper remapper(copied_scopes);
     for (auto &item : new_scope->get_scope()) {
         // The name in the scope of a component of a derived type of the
         // scope, or of an enclosing copied scope, refers to the component
@@ -17127,27 +17075,16 @@ void SymbolDuplicator::fixup_type_declarations_in_scope(SymbolTable *new_scope,
             }
             continue;
         }
+        ASR::symbol_t *orig_sym = orig_scope->get_symbol(item.first);
+        if (!orig_sym || orig_sym->type != item.second->type) continue;
         if (ASR::is_a<ASR::ScopedVariableAttribute_t>(*item.second)) {
-            retarget.visit_symbol(*item.second);
+            remapper.visit_symbol(*item.second);
             continue;
         }
         if (ASR::is_a<ASR::Variable_t>(*item.second)) {
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
-            if (copied_scopes.size() > 1) {
-                retarget.visit_symbol(*item.second);
-            }
-            if (v->m_type_declaration == nullptr) continue;
-            SymbolTable *declared_in =
-                ASRUtils::symbol_parent_symtab(v->m_type_declaration);
-            for (auto &scopes : copied_scopes) {
-                if (declared_in != scopes.first) continue;
-                ASR::symbol_t *copy = scopes.second->get_symbol(
-                    ASRUtils::symbol_name(v->m_type_declaration));
-                if (copy != nullptr) {
-                    v->m_type_declaration = copy;
-                }
-                break;
-            }
+            v->m_type_declaration = remapper.remap(v->m_type_declaration);
+            remapper.visit_Variable(*v);
             continue;
         }
         SymbolTable *new_nested = nullptr;
@@ -17159,15 +17096,15 @@ void SymbolDuplicator::fixup_type_declarations_in_scope(SymbolTable *new_scope,
                 ASR::is_a<ASR::Struct_t>(*item.second)) {
             new_nested = ASRUtils::symbol_symtab(item.second);
         }
-        ASR::symbol_t *orig_sym = orig_scope->get_symbol(item.first);
-        if (new_nested == nullptr || orig_sym == nullptr ||
-                orig_sym->type != item.second->type) {
-            continue;
-        }
+        if (new_nested == nullptr) continue;
         SymbolTable *orig_nested = ASRUtils::symbol_symtab(orig_sym);
         if (orig_nested != nullptr && orig_nested != new_nested) {
-            fixup_type_declarations_in_scope(new_nested, orig_nested,
+            fixup_declarations_in_scope(new_nested, orig_nested,
                 copied_scopes);
+            if (ASR::is_a<ASR::Function_t>(*item.second)) {
+                remapper.visit_ttype(
+                    *ASR::down_cast<ASR::Function_t>(item.second)->m_function_signature);
+            }
         }
     }
     copied_scopes.pop_back();
