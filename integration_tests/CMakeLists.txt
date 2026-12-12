@@ -778,6 +778,7 @@ RUN(NAME conditional_expr_08 LABELS llvm)
 RUN(NAME conditional_expr_09 LABELS llvm)
 RUN(NAME conditional_expr_10 LABELS llvm)
 RUN(NAME conditional_expr_11 LABELS llvm cpp)
+RUN(NAME conditional_expr_12 LABELS llvm)
 RUN(NAME conditional_arg_01 LABELS llvm)
 RUN(NAME conditional_arg_02 LABELS llvm)
 RUN(NAME conditional_arg_03 LABELS llvm)
@@ -8032,6 +8033,7 @@ RUN(NAME coarrays_59 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
 RUN(NAME coarrays_60 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
 RUN(NAME coarrays_61 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
 RUN(NAME coarrays_65 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_70 EXTRA_ARGS --coarray=true)
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

@@ -4489,6 +4489,45 @@ class SymbolDuplicator {
     ASR::symbol_t* duplicate_Variable(ASR::Variable_t* variable,
         SymbolTable* destination_symtab);
 
+    template <class Duplicator>
+    ASR::symbol_t* duplicate_Variable(ASR::Variable_t* variable,
+        SymbolTable* destination_symtab, Duplicator &node_duplicator) {
+        node_duplicator.success = true;
+        ASR::expr_t* m_symbolic_value = node_duplicator.duplicate_expr(variable->m_symbolic_value);
+        if( !node_duplicator.success ) {
+            return nullptr;
+        }
+        node_duplicator.success = true;
+        ASR::expr_t* m_value = node_duplicator.duplicate_expr(variable->m_value);
+        if( !node_duplicator.success ) {
+            return nullptr;
+        }
+        node_duplicator.success = true;
+        ASR::ttype_t* m_type = node_duplicator.duplicate_ttype(variable->m_type);
+        if( !node_duplicator.success ) {
+            return nullptr;
+        }
+        Vec<ASR::codimension_t> codims;
+        codims.reserve(al, variable->n_codims);
+        for (size_t i = 0; i < variable->n_codims; i++) {
+            ASR::codimension_t codim = variable->m_codims[i];
+            codim.m_start = node_duplicator.duplicate_expr(codim.m_start);
+            codim.m_end = node_duplicator.duplicate_expr(codim.m_end);
+            if (!node_duplicator.success) return nullptr;
+            codims.push_back(al, codim);
+        }
+        return ASR::down_cast<ASR::symbol_t>(
+            ASRUtils::make_Variable_t_util(al, variable->base.base.loc, destination_symtab,
+                variable->m_name, variable->m_dependencies, variable->n_dependencies,
+                variable->m_intent, m_symbolic_value, m_value, variable->m_storage,
+                m_type, variable->m_type_declaration, variable->m_abi, variable->m_access,
+                variable->m_presence, variable->m_value_attr, variable->m_target_attr,
+                variable->m_contiguous_attr, variable->m_bindc_name, variable->m_is_volatile,
+                variable->m_is_asynchronous, variable->m_is_protected, variable->m_pass_attr, variable->m_self_argument,
+                codims.p, codims.size()
+            ));
+    }
+
     ASR::symbol_t* duplicate_ExternalSymbol(ASR::ExternalSymbol_t* external_symbol,
         SymbolTable* destination_symtab) {
             return ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
@@ -4510,6 +4549,67 @@ class SymbolDuplicator {
             ASR::stmt_t **orig_body, size_t orig_n_body,
             Vec<ASR::stmt_t*> &new_body);
 
+    class DeclarationSymbolRemapper:
+            public ASR::BaseWalkVisitor<DeclarationSymbolRemapper> {
+        const std::vector<std::pair<SymbolTable*, SymbolTable*>> &copied_scopes;
+
+    public:
+        DeclarationSymbolRemapper(
+                const std::vector<std::pair<SymbolTable*, SymbolTable*>> &scopes):
+            copied_scopes(scopes) {}
+
+        ASR::symbol_t *remap(ASR::symbol_t *symbol) {
+            if (!symbol) return nullptr;
+            SymbolTable *owner = ASRUtils::symbol_parent_symtab(symbol);
+            for (const auto &scopes : copied_scopes) {
+                if (owner != scopes.first) continue;
+                ASR::symbol_t *copy = scopes.second->get_symbol(
+                    ASRUtils::symbol_name(symbol));
+                return copy && copy->type == symbol->type ? copy : symbol;
+            }
+            return symbol;
+        }
+
+        void visit_Var(const ASR::Var_t &x) {
+            const_cast<ASR::Var_t&>(x).m_v = remap(x.m_v);
+        }
+
+        void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+            ASR::BaseWalkVisitor<DeclarationSymbolRemapper>::visit_FunctionCall(x);
+            auto &call = const_cast<ASR::FunctionCall_t&>(x);
+            call.m_name = remap(call.m_name);
+            call.m_original_name = remap(call.m_original_name);
+        }
+
+        void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
+            ASR::BaseWalkVisitor<DeclarationSymbolRemapper>::visit_StructInstanceMember(x);
+            const_cast<ASR::StructInstanceMember_t&>(x).m_m = remap(x.m_m);
+        }
+
+        void visit_FunctionPointerCast(const ASR::FunctionPointerCast_t &x) {
+            ASR::BaseWalkVisitor<DeclarationSymbolRemapper>::visit_FunctionPointerCast(x);
+            const_cast<ASR::FunctionPointerCast_t&>(x).m_to = remap(x.m_to);
+        }
+
+        void visit_ScopedVariableAttribute(const ASR::ScopedVariableAttribute_t &x) {
+            const_cast<ASR::ScopedVariableAttribute_t&>(x).m_variable =
+                remap(x.m_variable);
+        }
+    };
+
+    // The second copying phase remaps only declarations from copied scopes.
+    // Host-associated symbols and members of uncopied nominal types retain
+    // their identities, even when a local declaration has the same name.
+    void fixup_local_declarations(SymbolTable *new_scope,
+            SymbolTable *orig_scope) {
+        std::vector<std::pair<SymbolTable*, SymbolTable*>> copied_scopes;
+        fixup_declarations_in_scope(new_scope, orig_scope, copied_scopes);
+    }
+
+    void fixup_declarations_in_scope(SymbolTable *new_scope,
+            SymbolTable *orig_scope,
+            std::vector<std::pair<SymbolTable*, SymbolTable*>> &copied_scopes);
+
     // Recursively re-duplicate AssociateBlock and Block bodies with
     // scope awareness. duplicate_AssociateBlock and duplicate_Block use
     // a non-scoped duplicator, so Var references in the body still
@@ -4517,28 +4617,6 @@ class SymbolDuplicator {
     // and Blocks (including nested ones) and re-duplicates from the
     // original bodies using a scoped duplicator that resolves symbols
     // through the new scope chain.
-    // A variable copied from `orig_scope` into `new_scope` whose type is
-    // declared by a symbol of `orig_scope` (e.g. a procedure variable
-    // declared with an interface of the same procedure) is declared by the
-    // copy of that symbol, so the copy does not refer into the original.
-    // The same holds for a variable of a scope nested in the copy (a BLOCK,
-    // ASSOCIATE or contained procedure) declared by a symbol of any
-    // enclosing copied scope. Such a variable also reads the copies of the
-    // variables of the enclosing copied scopes in its type and values, such
-    // as the extent `n` of `real :: w(n)` in a BLOCK of a routine with the
-    // dummy argument `n`: a nested scope is copied before the variables of
-    // its enclosing scope may exist, so remap_local_references, which
-    // resolves names in the variable's own scope, cannot do it.
-    void fixup_local_type_declarations(SymbolTable *new_scope,
-            SymbolTable *orig_scope) {
-        std::vector<std::pair<SymbolTable*, SymbolTable*>> copied_scopes;
-        fixup_type_declarations_in_scope(new_scope, orig_scope, copied_scopes);
-    }
-
-    void fixup_type_declarations_in_scope(SymbolTable *new_scope,
-            SymbolTable *orig_scope,
-            std::vector<std::pair<SymbolTable*, SymbolTable*>> &copied_scopes);
-
     void fixup_nested_block_bodies(SymbolTable *new_scope,
             SymbolTable *orig_scope);
 
