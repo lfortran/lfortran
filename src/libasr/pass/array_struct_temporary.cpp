@@ -98,7 +98,7 @@ bool is_unaliased_designator(ASR::expr_t* x) {
     }
 }
 
-bool is_vectorise_able(ASR::expr_t* x) {
+bool is_vectorise_able(ASR::expr_t* x, bool allow_aliased_designator = false) {
     switch( x->type ) {
         case ASR::exprType::FunctionCall: {
             return ASRUtils::is_elemental(ASR::down_cast<ASR::FunctionCall_t>(x)->m_name);
@@ -134,12 +134,17 @@ bool is_vectorise_able(ASR::expr_t* x) {
                 ASRUtils::ElementwiseReduction::has_elementwise_element_type(c->m_arg) &&
                 (ASR::is_a<ASR::ArraySection_t>(*arg) ||
                  ASR::is_a<ASR::ArrayConstant_t>(*arg) ||
-                 is_vectorise_able(arg));
+                 is_vectorise_able(arg, allow_aliased_designator));
         }
         // An array component, such as `a%x`, `o%in%x` or `arr(i)%x`, that
         // no pointer can reach is read element by element like a variable.
+        // Inside a reduction lowered to a loop, no array is written, so any
+        // reevaluable component designator (including pointer components)
+        // can be read in place without aliasing concerns.
         case ASR::exprType::StructInstanceMember: {
-            return is_unaliased_designator(x);
+            return allow_aliased_designator
+                ? PassUtils::is_reevaluable_designator(x, true, false)
+                : is_unaliased_designator(x);
         }
         default: {
             return false;
@@ -4452,6 +4457,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     // Whether an argument of the call being visited was replaced by a
     // temporary
     bool replaced_call_arg = false;
+    // Whether we are simplifying an operand of a reduction lowered into a loop
+    // (which writes no array elements, so pointer components cannot alias it)
+    bool inside_reduction_lowered_to_loop = false;
     // The temporary pointer associated with an optional dummy array, keyed by
     // the scope of the call and the dummy (see guard_maybe_absent_actuals)
     std::map<std::pair<SymbolTable*, ASR::symbol_t*>, ASR::symbol_t*>
@@ -5813,7 +5821,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if (ASRUtils::is_array(ASRUtils::expr_type(expr)) &&
             !(reads_elementwise_operands_in_place(allowed_expr) &&
                 (ASR::is_a<ASR::ArrayBroadcast_t>(*expr) ||
-                 is_vectorise_able(expr))) &&
+                 is_vectorise_able(expr, inside_reduction_lowered_to_loop))) &&
             (expr->type != allowed_expr)
         ) {
             visit_expr(*expr);
@@ -5921,7 +5929,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         // must need evaluation. For example -some_function_call, here some_function_call
         // needs temporary if it is non-elemental and returns an array. -(a + b) doesn't
         // need a temporary because it can be vectorised as -(a(i) + b(i))
-        if( !is_vectorise_able(xx.m_arg) ) {
+        if( !is_vectorise_able(xx.m_arg, inside_reduction_lowered_to_loop) ) {
             xx.m_arg = visit_BinOp_expr(x.m_arg, "real_unary_minus_", ASR::exprType::RealUnaryMinus);
         }
         CallReplacerOnExpressionsVisitor::visit_RealUnaryMinus(x);
@@ -6160,6 +6168,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             std::string name_hint = "_intrinsic_array_function_" +
                 ASRUtils::get_array_intrinsic_name(x.m_arr_intrinsic_id);
             Vec<ASR::expr_t*> x_m_args; x_m_args.reserve(al, x.n_args);
+            bool saved_inside_reduction = inside_reduction_lowered_to_loop;
+            inside_reduction_lowered_to_loop = true;
             for (size_t i = 0; i < x.n_args; i++) {
                 if (x.m_args[i] != nullptr &&
                         ASRUtils::ElementwiseReduction::is_elementwise_operation(x.m_args[i])) {
@@ -6171,6 +6181,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     traverse_args(x_m_args, x.m_args + i, 1, name_hint);
                 }
             }
+            inside_reduction_lowered_to_loop = saved_inside_reduction;
             xx.m_args = x_m_args.p;
             xx.n_args = x_m_args.size();
             return;
