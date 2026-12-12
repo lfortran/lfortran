@@ -1403,9 +1403,12 @@ public:
     }
 
     static bool is_constant(ASR::symbol_t *sym) {
-        return ASR::is_a<ASR::Variable_t>(*sym) &&
-            ASR::down_cast<ASR::Variable_t>(sym)->m_storage ==
-                ASR::storage_typeType::Parameter;
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+        return v->m_storage == ASR::storage_typeType::Parameter &&
+            (v->m_value != nullptr || v->m_symbolic_value != nullptr);
     }
 
     ASR::Variable_t *add_variable(SymbolTable *scope, const std::string &hint,
