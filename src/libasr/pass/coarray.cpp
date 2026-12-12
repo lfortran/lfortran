@@ -2537,7 +2537,7 @@ class PRIFInterface {
         }
 
         // A local allocatable coarray that is neither SAVE nor a dummy is
-        // deallocated when its procedure is left (F2018 9.7.3.2). Its
+        // deallocated when its procedure is left (F2023 9.7.3.2). Its
         // companions only hold something after an ALLOCATE statement, so the
         // pointer is nullified on entry and the exit code deallocates only
         // when the pointer is associated.
