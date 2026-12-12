@@ -7883,6 +7883,54 @@ semantic error: Type mismatch in assignment, the types must be compatible
 6453 |     y = "bad_in_following_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
      |     ^   ^^^^^^^^^^^^^^^^^^^^^^ type mismatch (integer and string)
 
+semantic error: the first argument of 'cmplx' must be integer, real or complex
+    --> tests/errors/continue_compilation_1.f90:6460:14
+     |
+6460 |     print *, cmplx(c)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+     |              ^^^^^^^^ 
+
+semantic error: the first argument of 'cmplx' must be integer, real or complex
+    --> tests/errors/continue_compilation_1.f90:6461:14
+     |
+6461 |     print *, cmplx(l)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+     |              ^^^^^^^^ 
+
+semantic error: the first argument of 'cmplx' must be integer, real or complex
+    --> tests/errors/continue_compilation_1.f90:6462:14
+     |
+6462 |     print *, cmplx('a')      ! {Error} the first argument of 'cmplx' must be integer, real or complex
+     |              ^^^^^^^^^^ 
+
+semantic error: the first argument of 'cmplx' must be integer, real or complex
+    --> tests/errors/continue_compilation_1.f90:6463:14
+     |
+6463 |     print *, cmplx(.true.)   ! {Error} the first argument of 'cmplx' must be integer, real or complex
+     |              ^^^^^^^^^^^^^ 
+
+semantic error: the second argument of 'cmplx' must be integer or real
+    --> tests/errors/continue_compilation_1.f90:6464:14
+     |
+6464 |     print *, cmplx(1.0, c)   ! {Error} the second argument of 'cmplx' must be integer or real
+     |              ^^^^^^^^^^^^^ 
+
+semantic error: the second argument of 'cmplx' must be integer or real
+    --> tests/errors/continue_compilation_1.f90:6465:14
+     |
+6465 |     print *, cmplx(1.0, l)   ! {Error} the second argument of 'cmplx' must be integer or real
+     |              ^^^^^^^^^^^^^ 
+
+semantic error: the second argument of 'cmplx' must be integer or real
+    --> tests/errors/continue_compilation_1.f90:6466:14
+     |
+6466 |     print *, cmplx(1.0, 'b') ! {Error} the second argument of 'cmplx' must be integer or real
+     |              ^^^^^^^^^^^^^^^ 
+
+semantic error: the second argument of 'cmplx' must be integer or real
+    --> tests/errors/continue_compilation_1.f90:6467:14
+     |
+6467 |     print *, cmplx(1.0, z)   ! {Error} the second argument of 'cmplx' must be integer or real
+     |              ^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
