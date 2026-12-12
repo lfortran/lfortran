@@ -4169,6 +4169,23 @@ class CoarrayCompanionVisitor : public ASR::BaseWalkVisitor<CoarrayCompanionVisi
         void visit_Function(const ASR::Function_t &x) {
             process_scope(x.m_symtab, x.base.base.loc);
         }
+
+        // The scope of a BLOCK construct is never given companions, so an
+        // allocatable coarray declared there cannot be lowered (nor
+        // deallocated at END BLOCK). Refuse it instead of crashing later.
+        void visit_Block(const ASR::Block_t &x) {
+            for (auto &item : x.m_symtab->get_scope()) {
+                if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+                ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (var->n_codims > 0 && var->m_intent == ASR::intentType::Local
+                        && var->m_storage != ASR::storage_typeType::Save
+                        && ASRUtils::is_allocatable(var->m_type)) {
+                    throw LCompilersException("automatic deallocation of allocatable coarrays "
+                        "declared in a BLOCK construct is not implemented yet (see #20652)");
+                }
+            }
+            ASR::BaseWalkVisitor<CoarrayCompanionVisitor>::visit_Block(x);
+        }
 };
 
 // CoarrayInitVisitor traverses the AST and inserts initialization
