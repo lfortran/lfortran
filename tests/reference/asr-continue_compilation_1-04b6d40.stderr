@@ -7799,6 +7799,24 @@ semantic error: an associate name with a nondefinable selector cannot appear in 
 6366 |         open(newunit=ac, status="scratch")
      |                      ^^ 
 
+semantic error: type mismatch in pointer assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:6379:5
+     |
+6379 |     p3 => t3  ! {Error} type mismatch (character(len=3) and character(len=3, kind=4))
+     |     ^^    ^^ type mismatch (character(len=3) and character(len=3, kind=4))
+
+semantic error: type mismatch in pointer assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:6380:5
+     |
+6380 |     pd => tn  ! {Error} type mismatch (character(len=:) and character(kind=4))
+     |     ^^    ^^ type mismatch (character(len=:) and character(kind=4))
+
+semantic error: type mismatch in pointer assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:6381:5
+     |
+6381 |     pd => ta  ! {Error} type mismatch (character(len=:) and character(len=*, kind=4))
+     |     ^^    ^^ type mismatch (character(len=:) and character(len=*, kind=4))
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
