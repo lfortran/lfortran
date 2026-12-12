@@ -529,6 +529,13 @@ omp_clause
   -- read this from records it from the loop as it was; a pass that changes
   -- which iterations the region runs, or takes it off the device, drops it.
   | OMPOverwrite(expr array, expr condition)
+  -- Each thread of a parallel loop keeps a copy of its own of each of
+  -- `vars`, with the value the variable had on entry to the loop, and what
+  -- an iteration defines of the copy is stored back to the variable: the
+  -- value one iteration gives a variable of unspecified locality is the
+  -- one it has once the loop has run (parallel_locality.h). Only the pass
+  -- that decides locality writes it.
+  | OMPLiveOut(expr* vars)
 
 map_type 
     = To | From | ToFrom | Alloc | Release | Delete

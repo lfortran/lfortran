@@ -12,6 +12,7 @@
 #include <libasr/codegen/gpu_utils.h>
 #include <libasr/pass/gpu_procedure_implementation.h>
 #include <libasr/pass/parallel_canonicalize.h>
+#include <libasr/pass/parallel_locality.h>
 #include <libasr/pass/pass_utils.h>
 
 namespace LCompilers {
@@ -261,123 +262,6 @@ public:
 bool is_single_assignment_binding(ASR::symbol_t *sym,
         ASR::stmt_t **body, size_t n_body);
 
-// The dummy argument the `i`-th actual argument of a call is associated
-// with, or, for `i` equal to the number of actual arguments, the passed
-// object of a type-bound call; for a type-bound call, of the procedure
-// the binding names. Nullptr when it is not known, or when the object of
-// a NOPASS binding is asked for, which is not passed (`not_passed`).
-ASR::Variable_t *gpu_call_dummy(const ASR::SubroutineCall_t &x, size_t i,
-    bool *not_passed = nullptr);
-ASR::Variable_t *gpu_call_dummy(const ASR::FunctionCall_t &x, size_t i,
-    bool *not_passed = nullptr);
-
-// Whether the passed object of a type-bound call is also one of its actual
-// arguments, as it is once the call has been resolved: it is then not
-// looked at a second time.
-bool gpu_call_object_is_argument(const ASR::SubroutineCall_t &x);
-
-// Whether the procedure a call names may define its `i`-th actual argument
-// (see gpu_call_dummy): the dummy argument it is associated with is not
-// `intent(in)` and not passed by value, or is not known.
-bool gpu_call_may_define(const ASR::SubroutineCall_t &x, size_t i);
-
-// Whether the procedure a call names defines its `i`-th actual argument
-// whole: the dummy argument it is associated with is `intent(out)`.
-bool gpu_call_defines(const ASR::SubroutineCall_t &x, size_t i);
-
-// The scalar variable whose own storage a designator that is defined
-// defines: `k`, `y`, `y%k`, `y%a%x` or `y%c(i)` for a component `c` that is
-// neither allocatable nor a pointer. Nullptr for anything else: an array
-// variable, or a part of an allocatable or pointer array or component,
-// which is not stored in the variable.
-ASR::symbol_t *gpu_defined_variable(ASR::expr_t *designator);
-
-// Collects local variables used in do concurrent body that are NOT
-// arrays and NOT the loop variables — these are per-thread temporaries
-class GpuLocalVarCollector :
-        public ASRUtils::BlockBodyWalkVisitor<GpuLocalVarCollector> {
-public:
-    // What the body assigns.
-    std::set<std::string> &assigned_vars;
-    std::set<std::string> &inner_loop_vars;
-    std::set<SymbolTable*> enclosing_scopes;
-    // What the body passes to a procedure that may define it, or may
-    // leave it alone, and does not also assign. An `intent(out)` actual
-    // argument counts here too: the call may not run in every iteration.
-    std::set<std::string> may_define;
-
-    GpuLocalVarCollector(std::set<std::string> &av,
-        std::set<std::string> &ilv,
-        const std::set<SymbolTable*> &scopes = {})
-        : assigned_vars(av), inner_loop_vars(ilv), enclosing_scopes(scopes) {}
-
-    // A variable the body defines (into `defined`), unless it is a local
-    // of a BLOCK or ASSOCIATE in the body.
-    void note(ASR::symbol_t *sym) { note(sym, assigned_vars); }
-    void note(ASR::symbol_t *sym, std::set<std::string> &defined) {
-        if (sym == nullptr || ASR::is_a<ASR::Variable_t>(*sym) == false) {
-            if (sym != nullptr && ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
-                defined.insert(ASRUtils::symbol_name(sym));
-            }
-            return;
-        }
-        ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
-        if (var->m_parent_symtab->asr_owner) {
-            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
-                var->m_parent_symtab->asr_owner);
-            if ((ASR::is_a<ASR::Block_t>(*owner) ||
-                    ASR::is_a<ASR::AssociateBlock_t>(*owner)) &&
-                    enclosing_scopes.find(var->m_parent_symtab)
-                        == enclosing_scopes.end()) {
-                return;
-            }
-        }
-        defined.insert(ASRUtils::symbol_name(sym));
-    }
-
-    void visit_Assignment(const ASR::Assignment_t &x) {
-        note(gpu_defined_variable(x.m_target));
-        ASR::BaseWalkVisitor<GpuLocalVarCollector>::visit_Assignment(x);
-    }
-
-    // An actual argument the procedure may define.
-    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-        for (size_t i = 0; i < x.n_args; i++) {
-            if (x.m_args[i].m_value && gpu_call_may_define(x, i)) {
-                note(gpu_defined_variable(x.m_args[i].m_value), may_define);
-            }
-        }
-        if (x.m_dt && !gpu_call_object_is_argument(x)
-                && gpu_call_may_define(x, x.n_args)) {
-            note(gpu_defined_variable(x.m_dt), may_define);
-        }
-        ASR::BaseWalkVisitor<GpuLocalVarCollector>::visit_SubroutineCall(x);
-    }
-
-    void visit_DoLoop(const ASR::DoLoop_t &x) {
-        // DoLoop loop variables are local temporaries
-        if (x.m_head.m_v && ASR::is_a<ASR::Var_t>(*x.m_head.m_v)) {
-            ASR::Var_t *v = ASR::down_cast<ASR::Var_t>(x.m_head.m_v);
-            std::string name = ASRUtils::symbol_name(v->m_v);
-            assigned_vars.insert(name);
-            inner_loop_vars.insert(name);
-        }
-        ASR::BaseWalkVisitor<GpuLocalVarCollector>::visit_DoLoop(x);
-    }
-
-    void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
-        for (size_t i = 0; i < x.n_head; i++) {
-            if (x.m_head[i].m_v && ASR::is_a<ASR::Var_t>(*x.m_head[i].m_v)) {
-                ASR::Var_t *v = ASR::down_cast<ASR::Var_t>(x.m_head[i].m_v);
-                std::string name = ASRUtils::symbol_name(v->m_v);
-                assigned_vars.insert(name);
-                inner_loop_vars.insert(name);
-            }
-        }
-        ASR::BaseWalkVisitor<GpuLocalVarCollector>::visit_DoConcurrentLoop(x);
-    }
-};
-
 // Collects all Function symbols referenced by FunctionCall/SubroutineCall
 // nodes in the loop body so they can be imported into the kernel, and the
 // routines named as actual arguments, which whoever receives them calls.
@@ -614,58 +498,6 @@ GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
 // Collects StructInstanceMember references to allocatable array members
 // in the loop body. Used to decompose struct-typed kernel
 // parameters into separate flat array buffers for Metal.
-// Collects all variable names referenced in a set of statements, except
-// in the parallel loop `skip`. Used to determine which variables are live
-// after that loop.
-class PostLoopVarCollector :
-        public ASRUtils::BlockBodyWalkVisitor<PostLoopVarCollector> {
-public:
-    std::set<std::string> &referenced_vars;
-    const ASR::OMPRegion_t *skip;
-    PostLoopVarCollector(std::set<std::string> &rv,
-        const ASR::OMPRegion_t *skip_ = nullptr)
-        : referenced_vars(rv), skip(skip_) {}
-    void visit_Var(const ASR::Var_t &x) {
-        referenced_vars.insert(ASRUtils::symbol_name(x.m_v));
-    }
-    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
-        if (&x == skip) return;
-        ASR::BaseWalkVisitor<PostLoopVarCollector>::visit_OMPRegion(x);
-    }
-};
-
-// The names of the variables that may be referenced once the parallel
-// loop `loop` has run: by a statement of the procedure (or main program)
-// that holds it -- the statements after it, in the statement list that
-// holds it and in each construct around it, and every other statement of
-// a loop around it, which can run again -- or by a procedure it contains,
-// which a later statement may call. When the procedure has a GO TO, which
-// can run any statement again, `everything` is set instead.
-std::set<std::string> gpu_names_referenced_after_loop(
-    const ASR::OMPRegion_t &loop, SymbolTable *scope, bool &everything);
-
-// Whether the value a parallel loop in `scope` gives the variable `sym`
-// can be read once the procedure (or main program) holding the loop has
-// returned, or by another procedure: it is a dummy argument or the
-// function result, it is saved, or it belongs to a module or to a host
-// procedure.
-bool gpu_visible_outside_procedure(ASR::symbol_t *sym, SymbolTable *scope);
-
-// Collects the symbols targeted by Var nodes in a set of statements,
-// including the bodies of nested Block and AssociateBlock scopes. Used to
-// decide whether a scope is still needed after its associate aliases have
-// been inlined.
-class VarSymbolCollector :
-        public ASRUtils::BlockBodyWalkVisitor<VarSymbolCollector> {
-public:
-    std::set<ASR::symbol_t*> &referenced_syms;
-    VarSymbolCollector(std::set<ASR::symbol_t*> &rs) : referenced_syms(rs) {}
-
-    void visit_Var(const ASR::Var_t &x) {
-        referenced_syms.insert(x.m_v);
-    }
-};
-
 class GpuAllocStructMemberCollector :
     public ASRUtils::BlockBodyWalkVisitor<GpuAllocStructMemberCollector> {
 public:

@@ -7257,6 +7257,21 @@ public:
                         "scalar logical");
                     break;
                 }
+                case ASR::omp_clauseType::OMPLiveOut: {
+                    ASR::OMPLiveOut_t *c =
+                        ASR::down_cast<ASR::OMPLiveOut_t>(x.m_clauses[i]);
+                    bool independent = false;
+                    for (size_t j = 0; j < x.n_clauses; j++) {
+                        independent = independent || x.m_clauses[j]->type
+                            == ASR::omp_clauseType::OMPIndependent;
+                    }
+                    require(x.m_region == ASR::omp_region_typeType::ParallelDo
+                        && independent,
+                        "OMPLiveOut may only be a clause of a canonical "
+                        "parallel loop");
+                    vars = c->m_vars; n_vars = c->n_vars;
+                    break;
+                }
                 case ASR::omp_clauseType::OMPOverwrite: {
                     ASR::OMPOverwrite_t *c =
                         ASR::down_cast<ASR::OMPOverwrite_t>(x.m_clauses[i]);
