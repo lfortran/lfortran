@@ -6298,3 +6298,40 @@ subroutine cc1_ieee_generic_no_specific()
     cc1_igns_x = 1
     print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
 end subroutine
+
+subroutine cc1_change_team_branches()
+    use iso_fortran_env, only: team_type
+    implicit none
+    type(team_type) :: t
+    integer :: i
+    form team (1, t)
+    change team (t)
+        return  ! {Error} `return` statement is not allowed in a `change team` construct
+    end team
+    cc1_ct_outer: do i = 1, 2
+        change team (t)
+            exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+        end team
+    end do cc1_ct_outer
+    do i = 1, 2
+        change team (t)
+            cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
+        end team
+    end do
+    change team (t)
+        go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
+    end team
+10  continue
+    go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
+    change team (t)
+30      continue
+    end team
+40  change team (t)
+        go to 40  ! {Error} branch to label 40 outside of a `change team` construct is not allowed
+    end team
+    cc1_ct_named: change team (t)
+        change team (t)
+            exit cc1_ct_named  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+        end team
+    end team cc1_ct_named
+end subroutine cc1_change_team_branches

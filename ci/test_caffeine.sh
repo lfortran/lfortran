@@ -180,6 +180,7 @@ opencoarrays_unsupported+=" coarrays_55"  # gfortran 13.3 rejects it (CURRENT_TE
 opencoarrays_unsupported+=" coarrays_56"  # same reason as coarrays_55 (GET_TEAM)
 opencoarrays_unsupported+=" coarrays_57"  # same reason as coarrays_55 (GET_TEAM)
 opencoarrays_unsupported+=" coarrays_58"  # same reason as coarrays_54 (THIS_IMAGE(TEAM))
+opencoarrays_unsupported+=" coarrays_62"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1); gfortran 13.4 compiles FORM TEAM, CHANGE TEAM and END TEAM with -fcoarray=single to exit(0), so the program stops with status 0 before any check runs
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then

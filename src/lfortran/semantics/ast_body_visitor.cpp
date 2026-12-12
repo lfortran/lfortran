@@ -3073,6 +3073,11 @@ public:
                     collect_labels_in_stmts(s->m_items, s->n_items, collect_labels_in_stmt_ref);
                     break;
                 }
+                case AST::decl_stmtType::ChangeTeam: {
+                    AST::ChangeTeam_t* s = AST::down_cast<AST::ChangeTeam_t>(stmt);
+                    collect_labels_in_stmts(s->m_body, s->n_body, collect_labels_in_stmt_ref);
+                    break;
+                }
                 case AST::decl_stmtType::Select: {
                     AST::Select_t* s = AST::down_cast<AST::Select_t>(stmt);
                     for (size_t i = 0; i < s->n_body; ++i) {
@@ -14165,6 +14170,160 @@ public:
     }
 
 
+    // Collects the statement labels defined in a block of statements,
+    // including those of nested constructs.
+    struct StmtLabelCollector
+            : public AST::BaseWalkVisitor<StmtLabelCollector> {
+        std::set<int64_t> labels;
+
+        void visit_decl_stmt(const AST::decl_stmt_t &x) {
+            int64_t label = stmt_label(const_cast<AST::decl_stmt_t*>(&x));
+            if (label != 0) labels.insert(label);
+            AST::BaseWalkVisitor<StmtLabelCollector>::visit_decl_stmt(x);
+        }
+
+        void visit_DoLoop(const AST::DoLoop_t &x) {
+            if (x.m_do_label != 0) labels.insert(x.m_do_label);
+            AST::BaseWalkVisitor<StmtLabelCollector>::visit_DoLoop(x);
+        }
+    };
+
+    // Enforces C1111 and C1112 (F2023): the body of a CHANGE TEAM
+    // construct must not contain a RETURN statement, nor a branch, EXIT or
+    // CYCLE whose target is outside the construct. A branch to a label in
+    // the body, which includes a label on END TEAM, and an EXIT that names
+    // the CHANGE TEAM construct itself stay inside it.
+    struct ChangeTeamBranchChecker
+            : public AST::BaseWalkVisitor<ChangeTeamBranchChecker> {
+        typedef AST::BaseWalkVisitor<ChangeTeamBranchChecker> Base;
+        diag::Diagnostics &diag;
+        const std::set<int64_t> &labels;
+        // Names of the enclosing constructs inside the CHANGE TEAM body,
+        // innermost last, and whether each is a loop.
+        std::vector<std::pair<std::string, bool>> constructs;
+        int loop_depth = 0;
+
+        ChangeTeamBranchChecker(diag::Diagnostics &diag,
+                const std::set<int64_t> &labels)
+            : diag{diag}, labels{labels} {}
+
+        void check_label(int64_t label, const Location &loc) {
+            if (labels.find(label) == labels.end()) {
+                diag.add(Diagnostic("branch to label " + std::to_string(label)
+                    + " outside of a `change team` construct is not allowed",
+                    Level::Error, Stage::Semantic, {Label("", {loc})}));
+            }
+        }
+
+        bool has_construct(const char *name, bool loops_only) {
+            std::string n = to_lower(name);
+            for (auto &c : constructs) {
+                if (c.first == n && (c.second || !loops_only)) return true;
+            }
+            return false;
+        }
+
+        void enter(const char *name, bool is_loop) {
+            constructs.push_back({name ? to_lower(name) : std::string(),
+                is_loop});
+            if (is_loop) loop_depth++;
+        }
+
+        void leave() {
+            if (constructs.back().second) loop_depth--;
+            constructs.pop_back();
+        }
+
+        void visit_DoLoop(const AST::DoLoop_t &x) {
+            enter(x.m_stmt_name, true); Base::visit_DoLoop(x); leave();
+        }
+        void visit_DoConcurrentLoop(const AST::DoConcurrentLoop_t &x) {
+            enter(x.m_stmt_name, true); Base::visit_DoConcurrentLoop(x); leave();
+        }
+        void visit_WhileLoop(const AST::WhileLoop_t &x) {
+            enter(x.m_stmt_name, true); Base::visit_WhileLoop(x); leave();
+        }
+        void visit_AssociateBlock(const AST::AssociateBlock_t &x) {
+            enter(x.m_stmt_name, false); Base::visit_AssociateBlock(x); leave();
+        }
+        void visit_Block(const AST::Block_t &x) {
+            enter(x.m_stmt_name, false); Base::visit_Block(x); leave();
+        }
+        // A nested CHANGE TEAM construct is checked by its own visit: any
+        // branch that leaves the outer construct also leaves the nested one.
+        void visit_ChangeTeam(const AST::ChangeTeam_t &/*x*/) {}
+        // The body visitor does not support the CRITICAL construct yet; it
+        // is tracked here so that the check is already correct once it does.
+        void visit_Critical(const AST::Critical_t &x) {
+            enter(x.m_stmt_name, false); Base::visit_Critical(x); leave();
+        }
+        void visit_If(const AST::If_t &x) {
+            enter(x.m_stmt_name, false); Base::visit_If(x); leave();
+        }
+        void visit_Select(const AST::Select_t &x) {
+            enter(x.m_stmt_name, false); Base::visit_Select(x); leave();
+        }
+        void visit_SelectRank(const AST::SelectRank_t &x) {
+            enter(x.m_stmt_name, false); Base::visit_SelectRank(x); leave();
+        }
+        void visit_SelectType(const AST::SelectType_t &x) {
+            enter(x.m_stmt_name, false); Base::visit_SelectType(x); leave();
+        }
+
+        void visit_Return(const AST::Return_t &x) {
+            diag.add(Diagnostic("`return` statement is not allowed in a "
+                "`change team` construct",
+                Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+        }
+
+        void visit_Exit(const AST::Exit_t &x) {
+            if (x.m_stmt_name) {
+                if (!has_construct(x.m_stmt_name, false)) {
+                    diag.add(Diagnostic("`exit` from a construct outside of a "
+                        "`change team` construct is not allowed",
+                        Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+                }
+            } else if (loop_depth == 0) {
+                diag.add(Diagnostic("`exit` from a loop outside of a `change team` "
+                    "construct is not allowed",
+                    Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+            }
+        }
+
+        void visit_Cycle(const AST::Cycle_t &x) {
+            if (x.m_stmt_name) {
+                if (!has_construct(x.m_stmt_name, true)) {
+                    diag.add(Diagnostic("`cycle` of a loop outside of a `change team` "
+                        "construct is not allowed",
+                        Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+                }
+            } else if (loop_depth == 0) {
+                diag.add(Diagnostic("`cycle` of a loop outside of a `change team` "
+                    "construct is not allowed",
+                    Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+            }
+        }
+
+        void visit_GoTo(const AST::GoTo_t &x) {
+            if (x.m_goto_label && AST::is_a<AST::Num_t>(*x.m_goto_label)) {
+                check_label(AST::down_cast<AST::Num_t>(x.m_goto_label)->m_n,
+                    x.base.base.loc);
+            }
+            for (size_t i = 0; i < x.n_labels; i++) {
+                if (AST::is_a<AST::Num_t>(*x.m_labels[i])) {
+                    check_label(AST::down_cast<AST::Num_t>(x.m_labels[i])->m_n,
+                        x.base.base.loc);
+                }
+            }
+        }
+
+        void visit_IfArithmetic(const AST::IfArithmetic_t &x) {
+            check_label(x.m_lt_label, x.base.base.loc);
+            check_label(x.m_eq_label, x.base.base.loc);
+            check_label(x.m_gt_label, x.base.base.loc);
+        }
+    };
+
     void visit_ChangeTeam(const AST::ChangeTeam_t &x) {
         if (x.n_coarray_assoc > 0) {
             diag.add(Diagnostic(
@@ -14185,15 +14344,35 @@ public:
         ASR::expr_t *errmsg = nullptr;
         resolve_stat_errmsg(x.m_sync, x.n_sync, x.base.base.loc, "change team", stat, errmsg);
 
+        StmtLabelCollector label_collector;
+        for (size_t i = 0; i < x.n_body; i++) {
+            label_collector.visit_decl_stmt(*x.m_body[i]);
+        }
+        size_t n_diagnostics = diag.diagnostics.size();
+        ChangeTeamBranchChecker branch_checker(diag, label_collector.labels);
+        // An EXIT that names this construct is allowed (F2023 11.1.12).
+        branch_checker.enter(x.m_stmt_name, false);
+        for (size_t i = 0; i < x.n_body; i++) {
+            branch_checker.visit_decl_stmt(*x.m_body[i]);
+        }
+        if (diag.diagnostics.size() > n_diagnostics
+                && !compiler_options.continue_compilation) {
+            throw SemanticAbort();
+        }
+
         Vec<ASR::stmt_t*> body;
         body.reserve(al, x.n_body);
+        // An EXIT that names this construct may appear in its body.
+        all_loops_blocks_nesting++;
         transform_stmts(body, x.n_body, x.m_body);
+        all_loops_blocks_nesting--;
 
         ASR::expr_t *end_stat = nullptr;
         ASR::expr_t *end_errmsg = nullptr;
         resolve_stat_errmsg(x.m_sync_stat, x.n_sync_stat, x.base.base.loc, "end team", end_stat, end_errmsg);
 
-        tmp = ASR::make_ChangeTeam_t(al, x.base.base.loc, team_value, stat, errmsg,
+        tmp = ASR::make_ChangeTeam_t(al, x.base.base.loc, x.m_stmt_name,
+            team_value, stat, errmsg,
             body.p, body.size(), end_stat, end_errmsg);
     }
 
@@ -15319,6 +15498,7 @@ std::string construct_description(const ASR::stmt_t *s) {
         case ASR::stmtType::DoConcurrentLoop: return "DO CONCURRENT construct";
         case ASR::stmtType::BlockCall: return "BLOCK construct";
         case ASR::stmtType::AssociateBlockCall: return "ASSOCIATE construct";
+        case ASR::stmtType::ChangeTeam: return "CHANGE TEAM construct";
         default: return "DO loop";
     }
 }

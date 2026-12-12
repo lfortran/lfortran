@@ -7565,6 +7565,42 @@ semantic error: no specific procedure of the generic 'ieee_logb' matches the arg
 6299 |     print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
      |              ^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: `return` statement is not allowed in a `change team` construct
+    --> tests/errors/continue_compilation_1.f90:6309:9
+     |
+6309 |         return  ! {Error} `return` statement is not allowed in a `change team` construct
+     |         ^^^^^^ 
+
+semantic error: `exit` from a construct outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6313:13
+     |
+6313 |             exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+     |             ^^^^^^^^^^^^^^^^^ 
+
+semantic error: `cycle` of a loop outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6318:13
+     |
+6318 |             cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
+     |             ^^^^^ 
+
+semantic error: branch to label 10 outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6322:9
+     |
+6322 |         go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
+     |         ^^^^^^^^ 
+
+semantic error: branch to label 40 outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6330:9
+     |
+6330 |         go to 40  ! {Error} branch to label 40 outside of a `change team` construct is not allowed
+     |         ^^^^^^^^ 
+
+semantic error: `exit` from a construct outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6334:13
+     |
+6334 |             exit cc1_ct_named  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+     |             ^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
@@ -7590,3 +7626,16 @@ semantic error: branch to label 30 enters a BLOCK construct from outside it
      |
 4033 |            end block
      | ...~~~~~~~~~~~~~~~~~ label 30 is inside this BLOCK construct
+
+semantic error: branch to label 30 enters a CHANGE TEAM construct from outside it
+    --> tests/errors/continue_compilation_1.f90:6325:5
+     |
+6325 |     go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
+     |     ^^^^^^^^ 
+     |
+6326 |        change team (t)
+     |        ~~~~~~~~~~~~~~~...
+...
+     |
+6328 |        end team
+     | ...~~~~~~~~~~~~ label 30 is inside this CHANGE TEAM construct
