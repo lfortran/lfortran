@@ -12505,7 +12505,7 @@ public:
                         }
                         check_call_actual_type(passed_arg, explicit_interface.m_args[i],
                             has_passed_object);
-                        check_definable_array_actual_if_needed(passed_arg, *v);
+                        check_definable_actual_if_needed(passed_arg, *v);
                     }
                 } else if (ASR::is_a<ASR::Function_t>(*var->m_v)) {
                     // A procedure actual of another type than the dummy

@@ -7817,6 +7817,60 @@ semantic error: type mismatch in pointer assignment, the types must be compatibl
 6381 |     pd => ta  ! {Error} type mismatch (character(len=:) and character(len=*, kind=4))
      |     ^^    ^^ type mismatch (character(len=:) and character(len=*, kind=4))
 
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6402:24
+     |
+6402 |     call cc1_pd_inout((x))  ! {Error} Non-variable expression in variable definition context
+     |                        ^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6403:22
+     |
+6403 |     call cc1_pd_out((x))  ! {Error} Non-variable expression in variable definition context
+     |                      ^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6404:20
+     |
+6404 |     y = cc1_pd_fn((x))  ! {Error} Non-variable expression in variable definition context
+     |                    ^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6405:24
+     |
+6405 |     call cc1_pd_inout((a(1)))  ! {Error} Non-variable expression in variable definition context
+     |                        ^^^^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6406:24
+     |
+6406 |     call cc1_pd_inout((o%v))  ! {Error} Non-variable expression in variable definition context
+     |                        ^^^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6407:22
+     |
+6407 |     call cc1_pd_arr((a))  ! {Error} Non-variable expression in variable definition context
+     |                      ^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6408:22
+     |
+6408 |     call cc1_pd_arr((a(1:2)))  ! {Error} Non-variable expression in variable definition context
+     |                      ^^^^^^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6409:22
+     |
+6409 |     call cc1_pd_str((s))  ! {Error} Non-variable expression in variable definition context
+     |                      ^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:6410:22
+     |
+6410 |     call cc1_pd_str((s(1:2)))  ! {Error} Non-variable expression in variable definition context
+     |                      ^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
