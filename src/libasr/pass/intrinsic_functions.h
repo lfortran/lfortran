@@ -2662,9 +2662,11 @@ namespace Rand {
     }
 } // namespace Rand
 
-// Whether `expr` is of type ISO_FORTRAN_ENV's TEAM_TYPE
-static inline bool is_intrinsic_team_expr(ASR::expr_t *expr) {
-    if (!ASRUtils::is_struct(*ASRUtils::expr_type(expr))) {
+// Whether `expr` is a scalar of type ISO_FORTRAN_ENV's TEAM_TYPE. Every
+// intrinsic that accepts a TEAM_TYPE argument requires it to be a scalar.
+static inline bool is_scalar_intrinsic_team_expr(ASR::expr_t *expr) {
+    ASR::ttype_t *type = ASRUtils::expr_type(expr);
+    if (ASRUtils::is_array(type) || !ASRUtils::is_struct(*type)) {
         return false;
     }
     ASR::symbol_t *team_sym = ASRUtils::symbol_get_past_external(
@@ -2699,8 +2701,8 @@ namespace ThisImage {
             "this_image() overload must match its number of arguments",
             x.base.base.loc, diagnostics);
         if (x.n_args == 1) {
-            ASRUtils::require_impl(is_intrinsic_team_expr(x.m_args[0]),
-                "The argument of this_image() must be of type team_type",
+            ASRUtils::require_impl(is_scalar_intrinsic_team_expr(x.m_args[0]),
+                "The argument of this_image() must be a scalar of type team_type",
                 x.base.base.loc, diagnostics);
         }
         if (x.n_args >= 2) {
@@ -2710,8 +2712,8 @@ namespace ThisImage {
                 x.base.base.loc, diagnostics);
         }
         if (x.n_args == 3) {
-            ASRUtils::require_impl(is_intrinsic_team_expr(x.m_args[2]),
-                "The team argument of this_image() must be of type team_type",
+            ASRUtils::require_impl(is_scalar_intrinsic_team_expr(x.m_args[2]),
+                "The team argument of this_image() must be a scalar of type team_type",
                 x.base.base.loc, diagnostics);
         }
     }
@@ -2745,7 +2747,7 @@ namespace ThisImage {
         ASR::expr_t *a1 = args.size() > 1 ? args[1] : nullptr;
         ASR::expr_t *a2 = args.size() > 2 ? args[2] : nullptr;
         ASR::expr_t *coarray = nullptr, *dim = nullptr, *team = nullptr;
-        if (a0 != nullptr && is_intrinsic_team_expr(a0)) {
+        if (a0 != nullptr && is_scalar_intrinsic_team_expr(a0)) {
             if (a1 != nullptr || a2 != nullptr) {
                 append_error(diag, "`this_image` with a `team` as its first "
                     "positional argument takes no other argument", loc);
@@ -2754,7 +2756,7 @@ namespace ThisImage {
             team = a0;
         } else {
             coarray = a0;
-            if (a1 != nullptr && is_intrinsic_team_expr(a1)) {
+            if (a1 != nullptr && is_scalar_intrinsic_team_expr(a1)) {
                 if (a2 != nullptr) {
                     append_error(diag, "`this_image` has two `team` arguments", loc);
                     return nullptr;
@@ -2770,9 +2772,9 @@ namespace ThisImage {
                 "the `coarray` argument", loc);
             return nullptr;
         }
-        if (team != nullptr && !is_intrinsic_team_expr(team)) {
+        if (team != nullptr && !is_scalar_intrinsic_team_expr(team)) {
             append_error(diag, "The `team` argument of `this_image` "
-                "must be of type team_type", loc);
+                "must be a scalar of type team_type", loc);
             return nullptr;
         }
         int64_t corank = 0;
@@ -2780,7 +2782,7 @@ namespace ThisImage {
             corank = coarray_corank(coarray);
             if (corank <= 0) {
                 append_error(diag, "The first argument of `this_image` must be "
-                    "a coarray or of type team_type", loc);
+                    "a coarray or a scalar of type team_type", loc);
                 return nullptr;
             }
             if (dim != nullptr) {
@@ -2966,8 +2968,8 @@ namespace NumImages {
                 "num_images() without an argument must be overload 0",
                 x.base.base.loc, diagnostics);
         } else if (x.m_overload_id == 1) {
-            ASRUtils::require_impl(is_intrinsic_team_expr(x.m_args[0]),
-                "The team argument of num_images() must be of type team_type",
+            ASRUtils::require_impl(is_scalar_intrinsic_team_expr(x.m_args[0]),
+                "The team argument of num_images() must be a scalar of type team_type",
                 x.base.base.loc, diagnostics);
         } else {
             ASRUtils::require_impl(x.m_overload_id == 2
@@ -3003,13 +3005,13 @@ namespace NumImages {
             }
             arg = args[i];
             ASR::ttype_t *arg_type = ASRUtils::expr_type(arg);
-            if (i == 0 && is_intrinsic_team_expr(arg)) {
+            if (i == 0 && is_scalar_intrinsic_team_expr(arg)) {
                 overload_id = 1;
             } else if (ASRUtils::is_integer(*arg_type) && !ASRUtils::is_array(arg_type)) {
                 overload_id = 2;
             } else if (i == 0) {
-                append_error(diag, "The argument of `num_images` must be of "
-                    "type team_type or an integer scalar", loc);
+                append_error(diag, "The argument of `num_images` must be a "
+                    "scalar of type team_type or an integer scalar", loc);
                 return nullptr;
             } else {
                 append_error(diag, "The `team_number` argument of "
@@ -3087,11 +3089,8 @@ namespace TeamNumber {
             "team_number() overload must match its number of arguments",
             x.base.base.loc, diagnostics);
         if (x.n_args == 1) {
-            ASRUtils::require_impl(is_intrinsic_team_expr(x.m_args[0]),
-                "The argument of team_number() must be of type team_type",
-                x.base.base.loc, diagnostics);
-            ASRUtils::require_impl(!ASRUtils::is_array(ASRUtils::expr_type(x.m_args[0])),
-                "The argument of team_number() must be a scalar",
+            ASRUtils::require_impl(is_scalar_intrinsic_team_expr(x.m_args[0]),
+                "The argument of team_number() must be a scalar of type team_type",
                 x.base.base.loc, diagnostics);
         }
     }
@@ -3109,14 +3108,9 @@ namespace TeamNumber {
         ASR::expr_t *team = nullptr;
         for (size_t i = 0; i < args.size(); i++) {
             if (args[i] == nullptr) continue;
-            if (!is_intrinsic_team_expr(args[i])) {
+            if (!is_scalar_intrinsic_team_expr(args[i])) {
                 append_error(diag, "The `team` argument of `team_number` "
-                    "must be of type team_type", args[i]->base.loc);
-                return nullptr;
-            }
-            if (ASRUtils::is_array(ASRUtils::expr_type(args[i]))) {
-                append_error(diag, "The `team` argument of `team_number` "
-                    "must be a scalar", args[i]->base.loc);
+                    "must be a scalar of type team_type", args[i]->base.loc);
                 return nullptr;
             }
             team = args[i];

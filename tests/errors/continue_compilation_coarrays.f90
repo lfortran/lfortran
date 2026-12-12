@@ -88,4 +88,10 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     print *, this_image(ti_b, [1, 2])
     print *, this_image(dim=1)
 
+    ! the `team` argument of an intrinsic must be a scalar -> ERROR
+    print *, this_image(tn_team_arr)
+    print *, this_image(team=tn_team_arr)
+    print *, num_images(tn_team_arr)
+    print *, num_images(team=tn_team_arr)
+
 end program continue_compilation_coarrays

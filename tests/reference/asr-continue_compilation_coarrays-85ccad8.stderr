@@ -148,13 +148,13 @@ semantic error: The last upper cobound of a coarray must be `*`
 34 |     allocate(acoarr2[2, 2])
    |                         ^ 
 
-semantic error: The `team` argument of `team_number` must be of type team_type
+semantic error: The `team` argument of `team_number` must be a scalar of type team_type
   --> tests/errors/continue_compilation_coarrays.f90:75:26
    |
 75 |     print *, team_number(1)
    |                          ^ 
 
-semantic error: The `team` argument of `team_number` must be of type team_type
+semantic error: The `team` argument of `team_number` must be a scalar of type team_type
   --> tests/errors/continue_compilation_coarrays.f90:76:31
    |
 76 |     print *, team_number(team=1)
@@ -166,13 +166,13 @@ semantic error: Incorrect number of arguments passed to the 'team_number' intrin
 79 |     print *, team_number(tn_team, tn_team)
    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: The `team` argument of `team_number` must be a scalar
+semantic error: The `team` argument of `team_number` must be a scalar of type team_type
   --> tests/errors/continue_compilation_coarrays.f90:82:26
    |
 82 |     print *, team_number(tn_team_arr)
    |                          ^^^^^^^^^^^ 
 
-semantic error: The first argument of `this_image` must be a coarray or of type team_type
+semantic error: The first argument of `this_image` must be a coarray or a scalar of type team_type
   --> tests/errors/continue_compilation_coarrays.f90:85:14
    |
 85 |     print *, this_image(ti_x)
@@ -201,3 +201,27 @@ semantic error: The `dim` argument of `this_image` requires the `coarray` argume
    |
 89 |     print *, this_image(dim=1)
    |              ^^^^^^^^^^^^^^^^^ 
+
+semantic error: The first argument of `this_image` must be a coarray or a scalar of type team_type
+  --> tests/errors/continue_compilation_coarrays.f90:92:14
+   |
+92 |     print *, this_image(tn_team_arr)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The `team` argument of `this_image` must be a scalar of type team_type
+  --> tests/errors/continue_compilation_coarrays.f90:93:14
+   |
+93 |     print *, this_image(team=tn_team_arr)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The argument of `num_images` must be a scalar of type team_type or an integer scalar
+  --> tests/errors/continue_compilation_coarrays.f90:94:14
+   |
+94 |     print *, num_images(tn_team_arr)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The argument of `num_images` must be a scalar of type team_type or an integer scalar
+  --> tests/errors/continue_compilation_coarrays.f90:95:14
+   |
+95 |     print *, num_images(team=tn_team_arr)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
