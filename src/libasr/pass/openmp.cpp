@@ -6,6 +6,7 @@
 #include <libasr/asr_verify.h>
 #include <libasr/asr_builder.h>
 #include <libasr/pass/pass_utils.h>
+#include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/symbol_expr_substitution.h>
 #include <libasr/pass/replace_openmp.h>
 #include <libasr/pass/function_result_scope.h>
@@ -1239,6 +1240,8 @@ class InvolvedSymbolsCollector:
         // and bound as HostAssociated in the outlined body, preserving their
         // Allocatable type and propagating allocations/deallocations back.
         std::set<std::string> reference_allocatables;
+        // Variables explicitly listed in a private clause (not firstprivate/intent(in))
+        std::set<std::string> explicit_private_vars;
         // Named constants used in the region. They are not data passed to
         // the region; its procedure declares them with their values.
         std::map<std::string, ASR::symbol_t*> named_constants;
@@ -2540,6 +2543,9 @@ class ParallelRegionVisitor :
                     if (x.m_clauses[i]->type != ASR::omp_clauseType::OMPReduction) {
                         c.private_clause_vars.insert(var_name);
                     }
+                    if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPPrivate) {
+                        c.explicit_private_vars.insert(var_name);
+                    }
                     auto sym = c.symbols.find(var_name);
                     if (sym != c.symbols.end() && ASRUtils::is_array(sym->second.first)
                             && !is_program_pointer_array(current_scope, var_name)) {
@@ -2555,9 +2561,10 @@ class ParallelRegionVisitor :
         }
 
         ASR::expr_t* make_allocated_check(const Location& loc, ASR::expr_t* var_expr) {
+            ASRUtils::ExprStmtDuplicator d(al);
             Vec<ASR::expr_t*> args;
             args.reserve(al, 1);
-            args.push_back(al, var_expr);
+            args.push_back(al, d.duplicate_expr(var_expr));
             return ASRUtils::EXPR(ASR::make_IntrinsicImpureFunction_t(
                 al, loc,
                 static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated),
@@ -2565,6 +2572,60 @@ class ParallelRegionVisitor :
                 ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
         }
 
+        static bool is_private_allocatable_scalar(const std::string& name,
+                ASR::ttype_t* sym_type, InvolvedSymbolsCollector* c) {
+            bool is_shared = c->variable_accessibility[name] == ASR::omp_clauseType::OMPShared;
+            return !ASRUtils::is_array(sym_type) && !is_shared
+                && !c->passes_struct_address(name)
+                && !c->descriptor_strings.count(name)
+                && !c->reference_allocatables.count(name)
+                && !is_non_polymorphic_struct_pointer(sym_type)
+                && ASRUtils::is_allocatable(sym_type);
+        }
+
+        ASR::stmt_t* copy_allocatable_scalar(ASR::expr_t* dst, ASR::expr_t* src,
+                ASR::ttype_t* sym_type, bool copy_data, const Location& loc) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator d(al);
+            ASR::expr_t* len_expr = nullptr;
+            if (ASRUtils::is_string_only(sym_type)) {
+                len_expr = ASRUtils::EXPR(ASR::make_StringLen_t(
+                    al, loc, d.duplicate_expr(src),
+                    ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr));
+            }
+            std::vector<ASR::stmt_t*> body = {
+                b.Allocate(d.duplicate_expr(dst), nullptr, 0, len_expr)
+            };
+            if (copy_data) {
+                body.push_back(copy_value(d.duplicate_expr(dst), d.duplicate_expr(src)));
+            }
+            return b.If(make_allocated_check(loc, src), body, {});
+        }
+
+        template <typename BodyVec>
+        void deallocate_packed_allocatable_scalars(const Location& loc,
+                InvolvedSymbolsCollector* c, ASR::symbol_t* thread_data_sym,
+                ASR::expr_t* data_expr, BodyVec& body) {
+            ASRUtils::ASRBuilder b(al, loc);
+            for (auto& it: c->symbols) {
+                ASR::ttype_t* sym_type = it.second.first;
+                if (!is_private_allocatable_scalar(it.first, sym_type, c)) {
+                    continue;
+                }
+                ASR::symbol_t* member_sym = current_scope->get_symbol(
+                    std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + it.first);
+                LCOMPILERS_ASSERT(member_sym != nullptr);
+                ASR::expr_t* member = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                    al, loc, data_expr, member_sym, ASRUtils::symbol_type(member_sym), nullptr));
+                ASR::stmt_t* cleanup = b.If(make_allocated_check(loc, member),
+                    {b.Deallocate(member)}, {});
+                if constexpr (std::is_same_v<BodyVec, Vec<ASR::stmt_t*>>) {
+                    body.push_back(al, cleanup);
+                } else {
+                    body.push_back(cleanup);
+                }
+            }
+        }
         // Frees the storage of the private arrays of the outlined function
         // whose scope is current_scope, at the end of its body
         void deallocate_private_arrays(const Location& loc, InvolvedSymbolsCollector* c, Vec<ASR::stmt_t*>& body) {
@@ -2582,6 +2643,13 @@ class ParallelRegionVisitor :
                 ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
                     private_str, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
                 body.push_back(al, b.If(is_associated, {b.Deallocate(private_str)}, {}));
+            }
+            for (auto& it: c->symbols) {
+                if (is_private_allocatable_scalar(it.first, it.second.first, c)) {
+                    ASR::expr_t* private_scalar = b.Var(current_scope->get_symbol(it.first));
+                    body.push_back(al, b.If(make_allocated_check(loc, private_scalar),
+                        {b.Deallocate(private_scalar)}, {}));
+                }
             }
         }
 
@@ -3180,11 +3248,16 @@ class ParallelRegionVisitor :
                 // Handle private non-array variables (direct value assignment)
                 if (!is_array && !is_shared && !c->descriptor_strings.count(it.first)
                         && !is_non_polymorphic_struct_pointer(sym_type)) {
-                    body.push_back(al, copy_value(
-                        b.Var(current_scope->get_symbol(it.first)),
-                        ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
-                        sym, ASRUtils::symbol_type(sym), nullptr))
-                    ));
+                    ASR::expr_t* local_var = b.Var(current_scope->get_symbol(it.first));
+                    ASR::expr_t* member = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
+                        sym, ASRUtils::symbol_type(sym), nullptr));
+                    if (ASRUtils::is_allocatable(sym_type)) {
+                        bool copy_data = !c->explicit_private_vars.count(it.first);
+                        body.push_back(al, copy_allocatable_scalar(
+                            local_var, member, sym_type, copy_data, loc));
+                    } else {
+                        body.push_back(al, copy_value(local_var, member));
+                    }
                 }
             }
 
@@ -3631,11 +3704,16 @@ class ParallelRegionVisitor :
                     ));
                 } else {
                     // Handle private variables (direct value assignment)
-                    nested_lowered_body.push_back(copy_value(
-                        ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
-                        sym, ASRUtils::symbol_type(sym), nullptr)),
-                        b.Var(current_scope->resolve_symbol(it.first))
-                    ));
+                    ASR::expr_t* member = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, data_expr,
+                        sym, ASRUtils::symbol_type(sym), nullptr));
+                    ASR::expr_t* orig = b.Var(current_scope->resolve_symbol(it.first));
+                    if (ASRUtils::is_allocatable(sym_type)) {
+                        bool copy_data = !c->explicit_private_vars.count(it.first);
+                        nested_lowered_body.push_back(copy_allocatable_scalar(
+                            member, orig, sym_type, copy_data, loc));
+                    } else {
+                        nested_lowered_body.push_back(copy_value(member, orig));
+                    }
                 }
             }
             
@@ -4256,6 +4334,8 @@ class ParallelRegionVisitor :
                         ASR::pointer_bounds_formType::NoPointerBounds)));
                 }
             }
+            deallocate_packed_allocatable_scalars(x.base.base.loc, &c, thread_data_sym,
+                data_expr, nested_lowered_body);
 
             // A shared scalar is the address stored in the thread data. The
             // outlined procedure associates its own pointer with that address
@@ -5143,6 +5223,7 @@ class ParallelRegionVisitor :
             visit_OMPBody(&x, fn_body);
             if (failed()) return nullptr;
             deallocate_private_arrays(loc, c, fn_body);
+            deallocate_packed_allocatable_scalars(loc, c, thread_data_sym, tdata_expr, fn_body);
             prepend_frame_bindings(current_scope, fn_body);
             
             // Create function
@@ -6017,6 +6098,8 @@ class ParallelRegionVisitor :
                 ));
             }
             reduction_variables.clear();
+            deallocate_packed_allocatable_scalars(x.base.base.loc, &c, thread_data_sym,
+                data_expr, nested_lowered_body);
 
             // Same as visit_OMPParallel: the outlined procedure already uses
             // the shared scalar through the address in the thread data.

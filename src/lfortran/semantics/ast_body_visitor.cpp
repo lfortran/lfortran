@@ -670,6 +670,7 @@ public:
             bool is_omp_pragma = m_body[i]->type == AST::decl_stmtType::Pragma &&
                 AST::down_cast<AST::Pragma_t>(m_body[i])->m_type == AST::OMPPragma;
             int open_omp_regions = pragma_nesting_level_2;
+            size_t body_size_before = body.size();
             // If there is a label, create a GoToTarget node first
             int64_t label = stmt_label(m_body[i]);
             if (label != 0) {
@@ -690,6 +691,21 @@ public:
                 }
             }
             if (in_current_omp_region() && !omp_region_body.empty() && !is_omp_pragma) {
+                // Statements emitted directly into `current_body` while
+                // visiting this statement (e.g., ALLOCATE with SOURCE=/MOLD=,
+                // temporary setup statements, or GoToTarget labels) belong
+                // inside the enclosing OpenMP region, not hoisted before it.
+                // Loop-associated constructs (Do, ParallelDo, Simd, Distribute,
+                // Taskloop) expect their associated DO loop to be m_body[0], so
+                // keep any label or pre-loop setup before the loop construct.
+                bool is_loop_construct = omp_region_without_end != nullptr &&
+                    omp_region_without_end->m_region != ASR::omp_region_typeType::Atomic;
+                if (!is_loop_construct && body.size() > body_size_before) {
+                    for (size_t j = body_size_before; j < body.size(); j++) {
+                        omp_region_body.push_back(body[j]);
+                    }
+                    body.n = body_size_before;
+                }
                 if (tmp && ASR::is_a<ASR::stmt_t>(*tmp)) {
                     ASR::stmt_t* tmp_stmt = ASRUtils::STMT(tmp);
                     omp_region_body.push_back(tmp_stmt);
