@@ -1443,6 +1443,10 @@ namespace LCompilers {
             llvm::Value* dim_des_val = this->get_pointer_to_dimension_descriptor_array(type, array);
             llvm::Value* tmp = nullptr;
             if( dim ) {
+                if (dim_kind > 8) {
+                    dim = builder->CreateTrunc(dim, llvm::Type::getInt64Ty(context));
+                    dim_kind = 8;
+                }
                 tmp = builder->CreateSub(dim, llvm::ConstantInt::get(context, llvm::APInt(dim_kind * 8, 1)));
                 tmp = this->get_dimension_size(dim_des_val, tmp);
                 tmp = builder->CreateSExtOrTrunc(tmp, llvm_utils->getIntType(kind));
@@ -2291,9 +2295,14 @@ namespace LCompilers {
                 auto copy_dim = [&]() {
                     llvm::Value* src_dim = llvm_utils->create_ptr_gep2(dim_des, src_dim_arr, r);
                     llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(dim_des, dst_dim_arr, r);
-                    // lower_bound
-                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    // lower_bound: per F2018 18.5.3 p3, a C descriptor for a
+                    // nonallocatable nonpointer object (CFI_attribute_other)
+                    // has lower_bound == 0; allocatable and pointer descriptors
+                    // preserve their lower bounds.
+                    llvm::Value* lb = (cfi_attr == CFI_ATTRIBUTE_OTHER)
+                        ? llvm::ConstantInt::get(index_type, 0)
+                        : llvm_utils->CreateLoad2(index_type,
+                            llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
                     builder->CreateStore(lb,
                         llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
                     // extent
@@ -2325,7 +2334,8 @@ namespace LCompilers {
                 llvm::Type* internal_type,
                 llvm::Type* el_type, llvm::Value* cfi_desc,
                 int n_dims, uint64_t elem_size,
-                llvm::Value* internal_desc) {
+                llvm::Value* internal_desc, bool runtime_elem_len,
+                bool reset_lower_bounds_to_one) {
             llvm::StructType* cfi_type = get_cfi_type(el_type, n_dims);
             llvm::Value* internal = internal_desc ? internal_desc
                 : create_descriptor_alloca(
@@ -2366,6 +2376,15 @@ namespace LCompilers {
             // Copy dims, converting byte strides to element strides
             llvm::Value* elem_size_val = llvm::ConstantInt::get(
                 context, llvm::APInt(64, elem_size));
+            if (runtime_elem_len) {
+                // Zero-length elements keep their byte strides
+                llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+                llvm::Value* elem_len = llvm_utils->CreateLoad2(i64,
+                    llvm_utils->create_gep2(cfi_type, cfi_ptr, CFI_FIELD_ELEM_LEN));
+                elem_size_val = builder->CreateSelect(
+                    builder->CreateICmpEQ(elem_len, llvm::ConstantInt::get(i64, 0)),
+                    llvm::ConstantInt::get(i64, 1), elem_len);
+            }
             llvm::Value* src_dim_arr = llvm_utils->create_gep2(
                 cfi_type, cfi_ptr, CFI_FIELD_DIMS);
             src_dim_arr = llvm_utils->create_gep2(
@@ -2383,9 +2402,13 @@ namespace LCompilers {
                         dim_des, src_dim_arr, r);
                     llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(
                         dim_des, dst_dim_arr, r);
-                    // lower_bound
-                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    // lower_bound: for nonallocatable nonpointer bind(C)
+                    // dummies, C descriptors carry lower_bound == 0 while
+                    // Fortran assumes lower bound 1.
+                    llvm::Value* lb = reset_lower_bounds_to_one
+                        ? llvm::ConstantInt::get(index_type, 1)
+                        : llvm_utils->CreateLoad2(index_type,
+                            llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
                     builder->CreateStore(lb,
                         llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
                     // extent
@@ -2418,7 +2441,7 @@ namespace LCompilers {
                     llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), elem_size),
                     llvm_utils->create_gep2(internal_type, internal, FIELD_ELEM_LEN));
                 cfi_to_internal_string(internal_type, el_type, cfi_desc, n_dims,
-                    internal);
+                    internal, reset_lower_bounds_to_one);
             } else if (rank) {
                 update_folded_offset_dynamic(internal_type, internal, rank);
             } else {
@@ -2431,7 +2454,8 @@ namespace LCompilers {
         void SimpleCMODescriptor::cfi_to_internal_string(
                 llvm::Type* internal_type, llvm::Type* str_desc_type,
                 llvm::Value* cfi_desc, int n_dims,
-                llvm::Value* internal_desc) {
+                llvm::Value* internal_desc,
+                bool reset_lower_bounds_to_one) {
             llvm::StructType* cfi_type = get_cfi_type(str_desc_type, n_dims);
             llvm::Value* cfi_ptr = builder->CreateBitCast(
                 cfi_desc, cfi_type->getPointerTo());
@@ -2476,8 +2500,10 @@ namespace LCompilers {
                         dim_des, src_dim_arr, r);
                     llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(
                         dim_des, dst_dim_arr, r);
-                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    llvm::Value* lb = reset_lower_bounds_to_one
+                        ? llvm::ConstantInt::get(index_type, 1)
+                        : llvm_utils->CreateLoad2(index_type,
+                            llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
                     builder->CreateStore(lb,
                         llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
                     llvm::Value* ext = llvm_utils->CreateLoad2(index_type,
@@ -2513,6 +2539,7 @@ namespace LCompilers {
                     case 2: return 10;
                     case 4: return 2;
                     case 8: return 3;
+                    case 16: return 18;
                     default: break;
                 }
             } else if (ASR::is_a<ASR::String_t>(*val_type)) {

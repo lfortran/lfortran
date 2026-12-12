@@ -239,6 +239,12 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                 x.m_storage != ASR::storage_typeType::Parameter &&
                 x.m_storage != ASR::storage_typeType::Save &&
                 !(asr_owner && ASR::is_a<ASR::Module_t>(*asr_owner));
+            bool can_lower_intrinsic_array_broadcast = symbolic_value &&
+                ASR::is_a<ASR::ArrayBroadcast_t>(*symbolic_value) &&
+                !is_struct_array_broadcast &&
+                x.m_storage != ASR::storage_typeType::Parameter &&
+                x.m_abi != ASR::abiType::BindC &&
+                !is_static_global;
             // The initial value of a variable in a common block is the
             // initial value of the block's static storage, not code.
             // A constant initializer, including a derived-type StructConstant
@@ -251,7 +257,8 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                    ASR::is_a<ASR::StructConstructor_t>(*symbolic_value) ||
                    (ASR::is_a<ASR::Cast_t>(*x.m_symbolic_value) && ASR::is_a<ASR::ArrayReshape_t>(*symbolic_value)) ||
                    ASR::is_a<ASR::ArrayConstructor_t>(*symbolic_value) ||
-                   can_lower_struct_array_broadcast)) ||
+                   can_lower_struct_array_broadcast ||
+                   can_lower_intrinsic_array_broadcast)) ||
                  (is_static_global &&
                   (ASR::is_a<ASR::ArrayConstant_t>(*symbolic_value) ||
                    ASR::is_a<ASR::ArrayConstructor_t>(*symbolic_value) ||
@@ -270,7 +277,7 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
             SymbolTable* current_scope_copy = current_scope;
             current_scope = x.m_parent_symtab;
             if (x.m_symbolic_value && (x.m_storage != ASR::storage_typeType::Parameter ||
-                ASR::is_a<ASR::ArrayReshape_t>(*symbolic_value))) {
+                (x.m_value == nullptr && ASR::is_a<ASR::ArrayReshape_t>(*symbolic_value)))) {
                 ASR::expr_t** current_expr_copy = current_expr;
                 current_expr = const_cast<ASR::expr_t**>(&(x.m_symbolic_value));
                 call_replacer();

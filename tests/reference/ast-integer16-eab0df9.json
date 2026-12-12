@@ -5,9 +5,9 @@
     "infile_hash": "baf6d6f3f106302b5334bdba9d405160f52d531ac537d6268cc984fb",
     "outfile": null,
     "outfile_hash": null,
-    "stdout": null,
-    "stdout_hash": null,
+    "stdout": "ast-integer16-eab0df9.stdout",
+    "stdout_hash": "6aa3b343e3f59c3e35fce0abea35e8dacd3277ee452e96d3cdb9ca12",
     "stderr": "ast-integer16-eab0df9.stderr",
-    "stderr_hash": "dc07b98205e0d06bb0c8691f4c1f3888b088c8c43f984be4fe7ea2f0",
-    "returncode": 2
+    "stderr_hash": "b12f6b953dfe8a407f816287445edb8e1f3705e87d24b6a231771e93",
+    "returncode": 0
 }

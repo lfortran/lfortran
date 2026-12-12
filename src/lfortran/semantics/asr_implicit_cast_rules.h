@@ -103,7 +103,14 @@ public:
   // real(10), real(16) or complex(16) element, which the casts of the raw
   // data of an array constant do not handle.
   static bool is_extended_array_cast(ASR::expr_t *value, ASR::ttype_t *dest_type) {
-      return ASRUtils::is_extended_real_or_complex(ASRUtils::expr_type(value))
+      ASR::ttype_t *src_elem = ASRUtils::extract_type(ASRUtils::expr_type(value));
+      ASR::ttype_t *dst_elem = ASRUtils::extract_type(dest_type);
+      bool src_i16 = ASR::is_a<ASR::Integer_t>(*src_elem)
+          && ASRUtils::extract_kind_from_ttype_t(src_elem) == 16;
+      bool dst_i16 = ASR::is_a<ASR::Integer_t>(*dst_elem)
+          && ASRUtils::extract_kind_from_ttype_t(dst_elem) == 16;
+      return src_i16 || dst_i16
+          || ASRUtils::is_extended_real_or_complex(ASRUtils::expr_type(value))
           || ASRUtils::is_extended_real_or_complex(dest_type);
   }
 
@@ -235,14 +242,26 @@ public:
                     ASR::RealConstant_t *r = ASR::down_cast<ASR::RealConstant_t>(value);
                     // kind=10 and kind=16 m_r is a pointer to the value's bytes
                     int src_kind = ASRUtils::extract_kind_from_ttype_t(r->m_type);
-                    int64_t i = src_kind == 10
-                        ? static_cast<int64_t>(ASRUtils::real_constant_get_r10(r))
-                        : src_kind == 16
-                        ? static_cast<int64_t>(lf_f128_to_double(
-                            ASRUtils::real_constant_get_r16(r)))
-                        : static_cast<int64_t>(r->m_r);
-                    value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
-                        i, dest_type2);
+                    int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
+                    if (dest_kind == 16) {
+                        lf_int128 i128 = src_kind == 10
+                            ? lf_i128_from_ld(ASRUtils::real_constant_get_r10(r))
+                            : src_kind == 16
+                            ? lf_i128_from_f128(ASRUtils::real_constant_get_r16(r))
+                            : src_kind == 4
+                            ? lf_i128_from_f32(static_cast<float>(r->m_r))
+                            : lf_i128_from_f64(r->m_r);
+                        value = ASRUtils::make_IntegerConstant_i16(al, a_loc, i128, dest_type2);
+                    } else {
+                        int64_t i = src_kind == 10
+                            ? static_cast<int64_t>(ASRUtils::real_constant_get_r10(r))
+                            : src_kind == 16
+                            ? static_cast<int64_t>(_lfortran_f128_to_double(
+                                ASRUtils::real_constant_get_r16(r)))
+                            : static_cast<int64_t>(r->m_r);
+                        value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
+                            i, dest_type2);
+                    }
                 } else {
                   LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));
                   ASR::ArrayConstant_t* array = ASR::down_cast<ASR::ArrayConstant_t>(value);
@@ -252,32 +271,48 @@ public:
                   int kind = ASRUtils::extract_kind_from_ttype_t(array->m_type);
                   int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
                   void *new_data = nullptr;
-                  if (dest_kind == 4) {
-                    int *new_array = al.allocate<int>(array_size);
-                    for (size_t i = 0; i < array_size; i++) {
-                      if ( kind == 4 ) {
-                        new_array[i] = static_cast<int>(((float*) data)[i]);
-                      } else {
-                        new_array[i] = static_cast<int>(((double*) data)[i]);
+                  if (kind == 4 || kind == 8) {
+                    if (dest_kind == 4) {
+                      int *new_array = al.allocate<int>(array_size);
+                      for (size_t i = 0; i < array_size; i++) {
+                        if ( kind == 4 ) {
+                          new_array[i] = static_cast<int>(((float*) data)[i]);
+                        } else {
+                          new_array[i] = static_cast<int>(((double*) data)[i]);
+                        }
                       }
-                    }
-                    new_data = new_array;
-                  } else if (dest_kind == 8) {
-                    int64_t *new_array = al.allocate<int64_t>(array_size);
-                    for (size_t i = 0; i < array_size; i++) {
-                      if ( kind == 4 ) {
-                        new_array[i] = static_cast<int64_t>(((float*) data)[i]);
-                      } else {
-                        new_array[i] = static_cast<int64_t>(((double*) data)[i]);
+                      new_data = new_array;
+                    } else if (dest_kind == 8) {
+                      int64_t *new_array = al.allocate<int64_t>(array_size);
+                      for (size_t i = 0; i < array_size; i++) {
+                        if ( kind == 4 ) {
+                          new_array[i] = static_cast<int64_t>(((float*) data)[i]);
+                        } else {
+                          new_array[i] = static_cast<int64_t>(((double*) data)[i]);
+                        }
                       }
+                      new_data = new_array;
+                    } else if (dest_kind == 16) {
+                      lf_int128 *new_array = al.allocate<lf_int128>(array_size);
+                      for (size_t i = 0; i < array_size; i++) {
+                        if ( kind == 4 ) {
+                          new_array[i] = lf_i128_from_f32(((float*) data)[i]);
+                        } else {
+                          new_array[i] = lf_i128_from_f64(((double*) data)[i]);
+                        }
+                      }
+                      new_data = new_array;
                     }
-                    new_data = new_array;
                   }
                   if (new_data) {
                     ASR::ttype_t* new_array_type = ASRUtils::TYPE(ASR::make_Array_t(al, dest_type2->base.loc, dest_type2,
                                               array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                     value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
+                  } else if (dest_kind < 1000) {
+                    // Preserve original value for PDT kind placeholders (>= 1000);
+                    // ast_common_visitor.h clears it after initializer checks.
+                    value = nullptr;
                   }
                 }
             }
@@ -289,8 +324,24 @@ public:
                 value = ASRUtils::expr_value(*convert_can);
                 if (ASR::is_a<ASR::IntegerConstant_t>(*value)) {
                     ASR::IntegerConstant_t *i = ASR::down_cast<ASR::IntegerConstant_t>(value);
+                    int src_kind = ASRUtils::extract_kind_from_ttype_t(i->m_type);
                     int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
-                    if (dest_kind == 10) {
+                    if (src_kind == 16) {
+                        lf_int128 v = ASRUtils::int128_constant_get(i);
+                        if (dest_kind == 10) {
+                            value = ASRUtils::make_RealConstant_r10(al, a_loc,
+                                lf_i128_to_ld(v), dest_type2);
+                        } else if (ASRUtils::is_wide_float_kind(dest_kind)) {
+                            value = ASRUtils::make_RealConstant_r16(al, a_loc,
+                                lf_i128_to_f128(v), dest_type2);
+                        } else if (dest_kind == 4) {
+                            value = (ASR::expr_t *)ASR::make_RealConstant_t(al, a_loc,
+                                static_cast<double>(lf_i128_to_f32(v)), dest_type2);
+                        } else {
+                            value = (ASR::expr_t *)ASR::make_RealConstant_t(al, a_loc,
+                                lf_i128_to_f64(v), dest_type2);
+                        }
+                    } else if (dest_kind == 10) {
                         // kind=10 m_r is a pointer to the long double bytes
                         value = ASRUtils::make_RealConstant_r10(al, a_loc,
                             static_cast<long double>(i->m_n), dest_type2);
@@ -298,7 +349,7 @@ public:
                         // kind=16 m_r is a pointer to the binary128 bytes;
                         // every int64 value is exact in binary128.
                         value = ASRUtils::make_RealConstant_r16(al, a_loc,
-                            lf_f128_from_int64(i->m_n), dest_type2);
+                            _lfortran_f128_from_int64(i->m_n), dest_type2);
                     } else {
                         double rval = static_cast<double>(i->m_n);
                         value = (ASR::expr_t *)ASR::make_RealConstant_t(al, a_loc,
@@ -324,6 +375,10 @@ public:
                             new_array[i] = float(((int16_t*) data)[i]);
                           } else if ( kind == 1 ) {
                             new_array[i] = float(((int8_t*) data)[i]);
+                          } else if ( kind == 16 ) {
+                            lf_int128 v128;
+                            std::memcpy(v128.bytes, static_cast<const uint8_t*>(data) + 16 * i, 16);
+                            new_array[i] = lf_i128_to_f32(v128);
                           }
                         }
                         new_data = new_array;
@@ -338,6 +393,10 @@ public:
                             new_array[i] = double(((int16_t*) data)[i]);
                           } else if ( kind == 1 ) {
                             new_array[i] = double(((int8_t*) data)[i]);
+                          } else if ( kind == 16 ) {
+                            lf_int128 v128;
+                            std::memcpy(v128.bytes, static_cast<const uint8_t*>(data) + 16 * i, 16);
+                            new_array[i] = lf_i128_to_f64(v128);
                           }
                         }
                         new_data = new_array;
@@ -347,8 +406,7 @@ public:
                                                   array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                         value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
-                    } else if (dest_kind == 10) {
-                        // the data of a constant array has no real(10) or complex(10) element: not folded
+                    } else if (dest_kind < 1000) {
                         value = nullptr;
                     }
                 }
@@ -370,7 +428,7 @@ public:
                             ASRUtils::real_constant_get_r10(r), dest_type2);
                     } else if (src_kind == 16 && dest_kind == 10) {
                         value = ASRUtils::make_RealConstant_r10(al, a_loc,
-                            lf_f128_to_long_double(
+                            _lfortran_f128_to_long_double(
                                 ASRUtils::real_constant_get_r16(r)), dest_type2);
                     } else if (dest_kind == 10) {
                         // real(4) and real(8) values are exact in real(10)
@@ -382,7 +440,7 @@ public:
                         value = dest_kind == 16
                             ? ASRUtils::make_RealConstant_r16(al, a_loc, v, dest_type2)
                             : ASRUtils::make_RealConstant_util(al, a_loc,
-                                lf_f128_to_double(v), dest_type2);
+                                _lfortran_f128_to_double(v), dest_type2);
                     } else {
                         value = ASRUtils::make_RealConstant_util(al, a_loc,
                             r->m_r, dest_type2);
@@ -435,12 +493,12 @@ public:
                       value = ASRUtils::make_wide_complex_from_real(al, a_loc, value, dest_type2);
                     } else if (src_kind == 16 && dest_kind == 16) {
                       value = ASRUtils::make_ComplexConstant_r16(al, a_loc,
-                          ASRUtils::real_constant_get_r16(r), lf_f128_from_double(0.0), dest_type2);
+                          ASRUtils::real_constant_get_r16(r), _lfortran_f128_from_double(0.0), dest_type2);
                     } else {
                     double rval = src_kind == 10
                         ? ASRUtils::real_constant_get_r10(r)
                         : src_kind == 16
-                        ? lf_f128_to_double(ASRUtils::real_constant_get_r16(r))
+                        ? _lfortran_f128_to_double(ASRUtils::real_constant_get_r16(r))
                         : r->m_r;
                     value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
                       rval, 0, dest_type2);
@@ -511,10 +569,18 @@ public:
                 value = ASRUtils::expr_value(*convert_can);
                 if (ASR::is_a<ASR::ComplexConstant_t>(*value)) {
                   ASR::ComplexConstant_t *r = ASR::down_cast<ASR::ComplexConstant_t>(value);
-                  double rval = ASRUtils::complex_constant_re(r);
-                  int64_t ival = (int64_t)rval;
-                  value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
-                      ival, dest_type2);
+                  int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
+                  if (dest_kind == 16) {
+                    lf_int128 i128 = ASRUtils::complex_constant_is_r16(r)
+                        ? lf_i128_from_f128(ASRUtils::complex_constant_re_r16(r))
+                        : lf_i128_from_f64(ASRUtils::complex_constant_re(r));
+                    value = ASRUtils::make_IntegerConstant_i16(al, a_loc, i128, dest_type2);
+                  } else {
+                    double rval = ASRUtils::complex_constant_re(r);
+                    int64_t ival = (int64_t)rval;
+                    value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
+                        ival, dest_type2);
+                  }
                 } else {
                   value = nullptr;
                 }
@@ -526,9 +592,20 @@ public:
                 value = ASRUtils::expr_value(*convert_can);
                 if( ASR::is_a<ASR::IntegerConstant_t>(*value) ) {
                     ASR::IntegerConstant_t *i = ASR::down_cast<ASR::IntegerConstant_t>(value);
-                    int64_t ival = i->m_n;
-                    value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
-                        ival, dest_type2);
+                    int src_kind = ASRUtils::extract_kind_from_ttype_t(i->m_type);
+                    int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
+                    if (dest_kind == 16) {
+                        value = ASRUtils::make_IntegerConstant_i16(al, a_loc,
+                            ASRUtils::extract_int128_value(value), dest_type2);
+                    } else if (src_kind == 16) {
+                        int64_t ival = lf_i128_to_i64(ASRUtils::int128_constant_get(i));
+                        value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
+                            ival, dest_type2);
+                    } else {
+                        int64_t ival = i->m_n;
+                        value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
+                            ival, dest_type2);
+                    }
                 } else {
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));
                     ASR::ArrayConstant_t* array = ASR::down_cast<ASR::ArrayConstant_t>(value);
@@ -547,6 +624,10 @@ public:
                             new_array[i] = ((int16_t*) data)[i];
                           } else if ( kind == 1 ) {
                             new_array[i] = ((int8_t*) data)[i];
+                          } else if ( kind == 16 ) {
+                            lf_int128 v128;
+                            std::memcpy(v128.bytes, static_cast<const uint8_t*>(data) + 16 * i, 16);
+                            new_array[i] = static_cast<int>(lf_i128_to_i64(v128));
                           }
                         }
                         new_data = new_array;
@@ -559,6 +640,10 @@ public:
                             new_array[i] = ((int16_t*) data)[i];
                           } else if ( kind == 1 ) {
                             new_array[i] = ((int8_t*) data)[i];
+                          } else if ( kind == 16 ) {
+                            lf_int128 v128;
+                            std::memcpy(v128.bytes, static_cast<const uint8_t*>(data) + 16 * i, 16);
+                            new_array[i] = lf_i128_to_i64(v128);
                           }
                         }
                         new_data = new_array;
@@ -571,6 +656,10 @@ public:
                             new_array[i] = static_cast<int16_t>(((int64_t*) data)[i]);
                           } else if ( kind == 1 ) {
                             new_array[i] = ((int8_t*) data)[i];
+                          } else if ( kind == 16 ) {
+                            lf_int128 v128;
+                            std::memcpy(v128.bytes, static_cast<const uint8_t*>(data) + 16 * i, 16);
+                            new_array[i] = static_cast<int16_t>(lf_i128_to_i64(v128));
                           }
                         }
                         new_data = new_array;
@@ -583,6 +672,24 @@ public:
                             new_array[i] = static_cast<int8_t>(((int64_t*) data)[i]);
                           } else if ( kind == 2) {
                             new_array[i] = static_cast<int8_t>(((int16_t*) data)[i]);
+                          } else if ( kind == 16 ) {
+                            lf_int128 v128;
+                            std::memcpy(v128.bytes, static_cast<const uint8_t*>(data) + 16 * i, 16);
+                            new_array[i] = static_cast<int8_t>(lf_i128_to_i64(v128));
+                          }
+                        }
+                        new_data = new_array;
+                    } else if (dest_kind == 16) {
+                        lf_int128 *new_array = al.allocate<lf_int128>(array_size);
+                        for (size_t i = 0; i < array_size; i++) {
+                          if ( kind == 4) {
+                            new_array[i] = lf_i128_from_i64(((int*) data)[i]);
+                          } else if ( kind == 8 ) {
+                            new_array[i] = lf_i128_from_i64(((int64_t*) data)[i]);
+                          } else if ( kind == 2) {
+                            new_array[i] = lf_i128_from_i64(((int16_t*) data)[i]);
+                          } else if ( kind == 1 ) {
+                            new_array[i] = lf_i128_from_i64(((int8_t*) data)[i]);
                           }
                         }
                         new_data = new_array;
@@ -592,6 +699,8 @@ public:
                                                   array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                         value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
+                    } else if (dest_kind < 1000) {
+                        value = nullptr;
                     }
                 }
             }
@@ -602,12 +711,31 @@ public:
                 value = ASRUtils::expr_value(*convert_can);
                 if( ASR::is_a<ASR::IntegerConstant_t>(*value) ) {
                     ASR::IntegerConstant_t *i = ASR::down_cast<ASR::IntegerConstant_t>(value);
-                    int64_t ival = i->m_n;
-                    if (ASRUtils::extract_kind_from_ttype_t(dest_type2) == 10) {
-                        value = ASRUtils::make_wide_complex_from_integer(al, a_loc, ival, dest_type2);
+                    int src_kind = ASRUtils::extract_kind_from_ttype_t(i->m_type);
+                    int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type2);
+                    if (src_kind == 16) {
+                        lf_int128 v = ASRUtils::int128_constant_get(i);
+                        if (dest_kind == 10) {
+                            value = ASRUtils::make_ComplexConstant_r10(al, a_loc,
+                                std::complex<long double>(lf_i128_to_ld(v), 0.0L), dest_type2);
+                        } else if (dest_kind == 16) {
+                            value = ASRUtils::make_ComplexConstant_r16(al, a_loc,
+                                lf_i128_to_f128(v), _lfortran_f128_from_double(0.0), dest_type2);
+                        } else if (dest_kind == 4) {
+                            value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
+                                static_cast<double>(lf_i128_to_f32(v)), 0, dest_type2);
+                        } else {
+                            value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
+                                lf_i128_to_f64(v), 0, dest_type2);
+                        }
+                    } else if (dest_kind == 10) {
+                        value = ASRUtils::make_wide_complex_from_integer(al, a_loc, i->m_n, dest_type2);
+                    } else if (dest_kind == 16) {
+                        value = ASRUtils::make_ComplexConstant_r16(al, a_loc,
+                            _lfortran_f128_from_int64(i->m_n), _lfortran_f128_from_double(0.0), dest_type2);
                     } else {
-                    value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
-                      static_cast<double>(ival), 0, dest_type2);
+                        value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
+                          static_cast<double>(i->m_n), 0, dest_type2);
                     }
                 } else {
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));
@@ -627,6 +755,10 @@ public:
                                 new_array[i] = std::complex<double>(static_cast<double>(((int64_t*)data)[i]), 0);
                             } else if (kind == 2) {
                                 new_array[i] = std::complex<double>(((int16_t*)data)[i], 0);
+                            } else if (kind == 16) {
+                                lf_int128 v128;
+                                std::memcpy(v128.bytes, static_cast<const uint8_t*>(data) + 16 * i, 16);
+                                new_array[i] = std::complex<double>(lf_i128_to_f64(v128), 0);
                             } else {
                                 new_array[i] = std::complex<double>(((int8_t*)data)[i], 0);
                             }
@@ -641,6 +773,10 @@ public:
                                 new_array[i] = std::complex<float>(static_cast<float>(((int64_t*)data)[i]), 0);
                             } else if (kind == 2) {
                                 new_array[i] = std::complex<float>(((int16_t*)data)[i], 0);
+                            } else if (kind == 16) {
+                                lf_int128 v128;
+                                std::memcpy(v128.bytes, static_cast<const uint8_t*>(data) + 16 * i, 16);
+                                new_array[i] = std::complex<float>(lf_i128_to_f32(v128), 0);
                             } else {
                                 new_array[i] = std::complex<float>(((int8_t*)data)[i], 0);
                             }
@@ -652,8 +788,7 @@ public:
                                                   array_type->m_dims, array_type->n_dims, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
                         value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, value->base.loc,
                             new_data, new_array_type, array->m_storage_format));
-                    } else if (dest_kind == 10) {
-                        // the data of a constant array has no real(10) or complex(10) element: not folded
+                    } else if (dest_kind < 1000) {
                         value = nullptr;
                     }
                 }
@@ -738,7 +873,7 @@ public:
                 if (ASR::is_a<ASR::LogicalConstant_t>(*value)) {
                     ASR::LogicalConstant_t *l = ASR::down_cast<ASR::LogicalConstant_t>(value);
                     int64_t ival = l->m_value ? 1 : 0;
-                    value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
+                    value = ASRUtils::make_IntegerConstant_util(al, a_loc,
                         ival, dest_type2);
                 } else {
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));

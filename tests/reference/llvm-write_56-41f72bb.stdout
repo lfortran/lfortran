@@ -171,7 +171,7 @@ free_done6:                                       ; preds = %free_nonnull5, %fre
   %72 = getelementptr %string_descriptor, %string_descriptor* %buf, i32 0, i32 0
   %73 = load i8*, i8** %72, align 8
   %74 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.8, i32 0, i32 0), align 8
-  %75 = call i32 @str_compare(i8* %73, i64 10, i8* %74, i64 3)
+  %75 = call i32 @_lfortran_str_compare(i8* %73, i64 10, i8* %74, i64 3)
   %76 = icmp ne i32 %75, 0
   br i1 %76, label %then, label %else
 
@@ -212,7 +212,7 @@ free_done9:                                       ; preds = %free_nonnull8, %ifc
   %90 = getelementptr %string_descriptor, %string_descriptor* %buf, i32 0, i32 0
   %91 = load i8*, i8** %90, align 8
   %92 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.13, i32 0, i32 0), align 8
-  %93 = call i32 @str_compare(i8* %91, i64 10, i8* %92, i64 3)
+  %93 = call i32 @_lfortran_str_compare(i8* %91, i64 10, i8* %92, i64 3)
   %94 = icmp ne i32 %93, 0
   br i1 %94, label %then10, label %else11
 
@@ -287,7 +287,7 @@ declare void @_lfortran_free_alloc(i8*, i8*)
 declare void @_lfortran_string_write(i8*, i8**, i8, i8, i8, i32, i64, i64*, i32*, i8*, i64, ...)
 
 ; Function Attrs: nounwind readonly willreturn
-declare i32 @str_compare(i8*, i64, i8*, i64) #0
+declare i32 @_lfortran_str_compare(i8*, i64, i8*, i64) #0
 
 declare void @_lcompilers_print_error(i8*, ...)
 

@@ -291,10 +291,18 @@ class GlobalInitVisitor {
             }
             if (!ASR::is_a<ASR::ArrayBroadcast_t>(*init)) return false;
             ASR::ttype_t *type = ASRUtils::expr_type(init);
-            if (!ASRUtils::is_array(type) ||
-                    !ASR::is_a<ASR::StructType_t>(
-                        *ASRUtils::type_get_past_array(type))) {
-                return false;
+            if (!ASRUtils::is_array(type)) return false;
+            if (!ASR::is_a<ASR::StructType_t>(
+                    *ASRUtils::type_get_past_array(type))) {
+                // BIND(C) globals must be laid out statically so C callers
+                // observe their initial values without a Fortran main running
+                // global initializers.
+                if (v.m_abi == ASR::abiType::BindC) return false;
+                // An intrinsic-type ArrayBroadcast without a folded constant
+                // value (a large scalar-broadcast declaration initializer) is
+                // assigned at run time instead of materialized into static
+                // data.
+                return ASR::down_cast<ASR::ArrayBroadcast_t>(init)->m_value == nullptr;
             }
             // An element a backend can describe with static data is left on
             // the declaration for it to lay out. That is what lets a
@@ -421,8 +429,16 @@ class GlobalInitVisitor {
             for (ASR::stmt_t *stmt : stmts) guarded.push_back(stmt);
             Vec<ASR::stmt_t*> body;
             body.reserve(al, owner->n_body + 1);
+            size_t i = 0;
+            for (; i < owner->n_body; i++) {
+                if (ASR::is_a<ASR::CPtrToPointer_t>(*owner->m_body[i])) {
+                    body.push_back(al, owner->m_body[i]);
+                } else {
+                    break;
+                }
+            }
             body.push_back(al, b.If(b.Not(guard), guarded, {}));
-            for (size_t i = 0; i < owner->n_body; i++) {
+            for (; i < owner->n_body; i++) {
                 body.push_back(al, owner->m_body[i]);
             }
             owner->m_body = body.p;

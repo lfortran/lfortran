@@ -59,7 +59,7 @@ define internal void @_lcompilers_get_command_argument_(i32* %number, i8* %value
   store %string_descriptor zeroinitializer, %string_descriptor* %command_argument_holder, align 8
   %length_to_allocate = alloca i32, align 4
   store i32 0, i32* %length_to_allocate, align 4
-  %4 = load i32, i32* %number, align 1
+  %4 = load i32, i32* %number, align 4
   %5 = call i32 @_lfortran_get_command_argument_length(i32 %4)
   store i32 %5, i32* %length_to_allocate, align 4
   %6 = load i32, i32* %length_to_allocate, align 4
@@ -106,7 +106,7 @@ ifcont2:                                          ; preds = %allocate.failed
   br label %allocate.end
 
 allocate.end:                                     ; preds = %ifcont2, %allocate.ok
-  %20 = load i32, i32* %number, align 1
+  %20 = load i32, i32* %number, align 4
   %21 = getelementptr %string_descriptor, %string_descriptor* %command_argument_holder, i32 0, i32 0
   %22 = load i8*, i8** %21, align 8
   %23 = getelementptr %string_descriptor, %string_descriptor* %command_argument_holder, i32 0, i32 0
@@ -233,7 +233,7 @@ define i32 @main(i32 %0, i8** %1) {
   %20 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
   %21 = load i8*, i8** %20, align 8
   %22 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const, i32 0, i32 0), align 8
-  %23 = call i32 @str_compare(i8* %21, i64 32, i8* %22, i64 12)
+  %23 = call i32 @_lfortran_str_compare(i8* %21, i64 32, i8* %22, i64 12)
   %24 = icmp eq i32 %23, 0
   br i1 %24, label %then, label %else
 
@@ -296,7 +296,7 @@ declare void @_lpython_call_initial_functions(i32, i8**)
 declare i8* @_lfortran_malloc_alloc(i8*, i64)
 
 ; Function Attrs: nounwind readonly willreturn
-declare i32 @str_compare(i8*, i64, i8*, i64) #3
+declare i32 @_lfortran_str_compare(i8*, i64, i8*, i64) #3
 
 declare void @_lfortran_printf(i8*, i8*, i32, i32, i8*, i32)
 

@@ -22,16 +22,18 @@ jobs:
   Build:
     name: LFortran CI (OS=${{ matrix.os }}, LLVM=${{ matrix.llvm-version }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.llvm-version == '11' && 100 || 90 }}
     env:
       LFORTRAN_TEST_SUITE: smoke
+      LFORTRAN_CI_SCOPE: quick
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Quick runs only the core Linux LLVM 11/21 jobs to keep PR queues
-          # short. macOS, Windows, additional LLVM versions, LLVM-WASM,
-          # no-LLVM, MLIR, and compiler-to-WASM builds run in Exhaustive.
+          # Quick runs only the two core Linux LLVM 11/21 jobs to keep PR
+          # queues short without duplicating the LLVM 11 Debug build. macOS,
+          # Windows, additional LLVM versions, LLVM-WASM, no-LLVM, MLIR, and
+          # compiler-to-WASM builds run in Exhaustive.
           - os: ubuntu-latest
             llvm-version: "11"
           - os: ubuntu-latest
@@ -55,6 +57,16 @@ jobs:
           echo "Concurrency Group: quick-${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || github.event.number || github.sha }}"
           echo "Cancel-in-progress: ${{ github.event_name == 'pull_request' }}"
 
+      - name: Test Debug reference coverage
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        shell: bash -e {0}
+        run: |
+            export PATH="$(pwd)/src/bin:$PATH"
+            ./run_tests.py
+            ./run_tests.py -vh
+            cd integration_tests
+            ./run_tests.py -m
+
       - name: Test (Linux / macOS)
         shell: bash -e {0}
         run: |
@@ -67,6 +79,36 @@ jobs:
         shell: bash -e {0}
         run: |
             ./test_lfortran_cmdline
+
+      - name: Test LLVM integration tests
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        shell: bash -e {0}
+        run: |
+            export PATH="$(pwd)/src/bin:$PATH"
+            export LFORTRAN_LLVM_VERSION="${{ matrix.llvm-version }}"
+            bash ci/test_llvm_integration.sh --core
+
+      - name: Configure Linux MPI transports
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        shell: bash
+        # Hosted runners can expose RDMA devices with unsupported verbs.
+        # Select Open MPI's portable path too: UCX_TLS does not constrain OFI.
+        run: |
+            {
+                echo "UCX_TLS=tcp,sm,self"
+                echo "OMPI_MCA_pml=ob1"
+                echo "OMPI_MCA_btl=tcp,sm,self"
+            } >> "$GITHUB_ENV"
+
+      - name: Test coarray runtime with Caffeine
+        if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')
+        shell: bash -e {0}
+        env:
+          # Compare actual checkout inputs on PRs and pushes alike. Missing
+          # history (including manual/tag runs) requests conservative validation.
+          LFORTRAN_COARRAY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          LFORTRAN_COARRAY_HEAD: ${{ github.sha }}
+        run: ci/test_caffeine.sh --verify-all-passes
 
       - name: Test full descriptor modes
         if: matrix.os == 'ubuntu-latest' && matrix.llvm-version == '21'
@@ -193,9 +235,3 @@ jobs:
         if: contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '21')
         run: |
           python3 check_ai_commit_authorship.py
-
-  compatibility:
-    name: Compiler compatibility
-    uses: ./.github/workflows/Compiler-Compatibility-CI.yml
-    with:
-      scope: quick

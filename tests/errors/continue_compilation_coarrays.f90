@@ -69,15 +69,24 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     type(c_funptr) :: cfunptr_coarr[*]
     type(team_type) :: cteam_coarr[*]
 
-    ! image_index: a positional third argument is a team_type or integer
-    ! scalar, `team` is a team_type and `team_number` an integer scalar -> ERROR
     integer :: ii_co[*], ii_k
     type(team_type) :: ii_team
+    integer :: ti_x, ti_a[*], ti_b[2,*]
+
+    ! image_index: a positional third argument is a team_type or integer
+    ! scalar, `team` is a team_type and `team_number` an integer scalar -> ERROR
     ii_k = image_index(ii_co, [1], 1.0)
     ii_k = image_index(ii_co, [1], [1, 2])
     ii_k = image_index(ii_co, [1], team=ii_team, team_number=1)
     ii_k = image_index(ii_co, [1], team=1.0)
     ii_k = image_index(ii_co, [1], team=1)
     ii_k = image_index(ii_co, [1], team_number=[1, 2])
+
+    ! this_image: argument checks -> ERROR
+    print *, this_image(ti_x)
+    print *, this_image(ti_b, 3)
+    print *, this_image(ti_a, 1.5)
+    print *, this_image(ti_b, [1, 2])
+    print *, this_image(dim=1)
 
 end program continue_compilation_coarrays

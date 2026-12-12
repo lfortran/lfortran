@@ -1,0 +1,13 @@
+{
+    "basename": "asr-integer16_overflow-5d6c907",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/integer16_overflow.f90",
+    "infile_hash": "dda9e045fa3ced9fdcc231b95efb3bce12e12c8c26bb3209ed5e7d9f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-integer16_overflow-5d6c907.stderr",
+    "stderr_hash": "f8edf43c3650754a2f90dec5b4136723f172cf0680d856a2358e4fcf",
+    "returncode": 2
+}

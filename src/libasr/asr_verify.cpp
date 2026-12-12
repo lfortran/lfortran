@@ -70,8 +70,10 @@ public:
                             ASR::down_cast<ASR::BlockCall_t>(
                                 rank_expr->m_body[j])->m_m == block &&
                             ASR::is_a<ASR::IntegerConstant_t>(*rank_expr->m_rank)) {
-                        rank = ASR::down_cast<ASR::IntegerConstant_t>(
-                            rank_expr->m_rank)->m_n;
+                        int64_t r = -1;
+                        if (ASRUtils::extract_int64_from_constant(rank_expr->m_rank, r)) {
+                            rank = r;
+                        }
                     }
                 }
             }
@@ -2034,10 +2036,34 @@ public:
                 (x.m_intent == intentType::Out || x.m_intent == intentType::InOut),
                 "result argument must be an output dummy of a lowered function");
         }
+        if (x.m_storage == storage_typeType::TemporaryValue) {
+            asr_t *owner = x.m_parent_symtab->asr_owner;
+            bool valid_owner = owner != nullptr && (
+                owner->type == asrType::unit ||
+                (is_a<symbol_t>(*owner) && (
+                    is_a<Function_t>(*down_cast<symbol_t>(owner)) ||
+                    is_a<Program_t>(*down_cast<symbol_t>(owner)) ||
+                    is_a<Block_t>(*down_cast<symbol_t>(owner)) ||
+                    is_a<AssociateBlock_t>(*down_cast<symbol_t>(owner)))));
+            require_id(valid_owner,
+                "asr.verify.variable.temporary_value.owner",
+                "temporary value variable must belong to a program, procedure, "
+                "block, associate block, or global scope");
+            require_id(x.m_intent == intentType::Local &&
+                    x.m_symbolic_value == nullptr &&
+                    x.m_value == nullptr &&
+                    x.m_common_block == nullptr &&
+                    x.n_codims == 0,
+                "asr.verify.variable.temporary_value",
+                "temporary value variable must be a plain local without an initializer");
+        }
         std::string current_name_copy = current_name;
         current_name = x.m_name;
         variable_dependencies.clear();
-        if (check_nested_vars) {
+        ASR::symbol_t *var_host = enclosing_procedure(current_symtab);
+        if (check_nested_vars ||
+                (var_host != nullptr &&
+                 declares_frame_type(ASRUtils::symbol_symtab(var_host)))) {
             verify_no_frame_call_in_declaration(x);
         }
         // An assumed-size dummy `a(n, *)` has no extent in its last
@@ -2535,7 +2561,12 @@ public:
     // which it takes its frame. The nested_vars pass replaces it.
     void visit_FrameAddress(const FrameAddress_t &x) {
         BaseWalkVisitor<VerifyVisitor>::visit_FrameAddress(x);
-        require_id(!check_nested_vars,
+        ASR::symbol_t *proc_host = enclosing_procedure(
+            ASRUtils::symbol_parent_symtab(x.m_procedure));
+        bool host_lowered = check_nested_vars ||
+            (proc_host != nullptr &&
+             declares_frame_type(ASRUtils::symbol_symtab(proc_host)));
+        require_id(!host_lowered,
             "asr.verify.nested_vars.frame_address",
             "the address of the frame of '" + std::string(
                 ASRUtils::symbol_name(x.m_procedure)) + "' remains after the "
@@ -2836,9 +2867,28 @@ public:
         if ( x_mv_name != current_name ) {
             variable_dependencies.push_back(x_mv_name);
         }
-        if (check_nested_vars) {
-            verify_not_host_variable(x);
+        verify_not_host_variable(x);
+    }
+
+    // Whether `scope`, or a scope nested in it, declares the type of a frame,
+    // which only the nested_vars pass makes (see ASRVerifyOptions::nested_vars).
+    static bool declares_frame_type(SymbolTable *scope) {
+        if (scope == nullptr) {
+            return false;
         }
+        for (auto &item: scope->get_scope()) {
+            if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
+                continue;
+            }
+            if (ASRUtils::is_frame_type(item.second)) {
+                return true;
+            }
+            SymbolTable *nested = ASRUtils::symbol_symtab(item.second);
+            if (nested != nullptr && declares_frame_type(nested)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The procedure or main program whose scope `scope` is, or is nested in
@@ -2880,6 +2930,10 @@ public:
                 (ASR::is_a<ASR::Function_t>(*here) &&
                  ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(
                     here))->m_deftype != ASR::deftypeType::Implementation)) {
+            return;
+        }
+        if (!check_nested_vars &&
+                !declares_frame_type(ASRUtils::symbol_symtab(owner))) {
             return;
         }
         // A template is not code: only its instantiations are
@@ -4963,6 +5017,15 @@ public:
         }
     }
 
+    void visit_IntegerConstant(const IntegerConstant_t& x) {
+        if (x.m_type != nullptr && ASRUtils::is_integer(*x.m_type) &&
+                ASRUtils::extract_kind_from_ttype_t(x.m_type) == 16) {
+            require(ASRUtils::int128_constant_unpack(x.m_n) != nullptr,
+                "an integer(16) IntegerConstant must point to a 128-bit payload");
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_IntegerConstant(x);
+    }
+
     void visit_ComplexConstant(const ComplexConstant_t& x) {
         require(ASRUtils::is_complex(*x.m_type),
             "ComplexConstant::m_type must be a complex type");
@@ -5457,6 +5520,11 @@ public:
                 down_cast<StringConstant_t>(x.m_end)->m_s[0] == '\0'),
             "FileWrite::m_end of unformatted output must be nil or an empty "
             "StringConstant");
+        require(x.m_overloaded != nullptr || x.m_iostat == nullptr ||
+            ASRUtils::extract_kind_from_ttype_t(
+                ASRUtils::type_get_past_pointer(
+                    ASRUtils::expr_type(x.m_iostat))) == 4,
+            "FileWrite::m_iostat for non-overloaded output must be integer(4)");
         if (check_string_format_array_args && !x.m_overloaded && !x.m_nml) {
             verify_transfer_arrays(x.m_unit, x.m_values, x.n_values, false);
         }
@@ -5548,7 +5616,8 @@ public:
         if (diagnostics.has_error()) return;
         require_id(
             x.m_kind == 1 || x.m_kind == 2 ||
-            x.m_kind == 4 || x.m_kind == 8 || x.m_kind >= 1000,
+            x.m_kind == 4 || x.m_kind == 8 || x.m_kind == 16 ||
+            x.m_kind >= 1000,
             "asr.verify.type.integer_kind_supported",
             "Integer kind " + std::to_string(x.m_kind) +
                 " is not supported");
@@ -6013,7 +6082,16 @@ public:
         if (array_type == nullptr) return;
         int rank = ASRUtils::extract_n_dims_from_ttype(array_type);
         if (rank <= 0) return;
-        int64_t value = ASR::down_cast<ASR::IntegerConstant_t>(dim)->m_n;
+        int64_t value = 0;
+        if (!ASRUtils::extract_int64_from_constant(dim, value)) {
+            require_with_loc_id(
+                false,
+                "asr.verify.array_dimension.dim_within_rank",
+                std::string(name) + " dimension is out of range for an array of rank " +
+                    std::to_string(rank),
+                loc);
+            return;
+        }
         require_with_loc_id(
             value >= 1 && value <= rank,
             "asr.verify.array_dimension.dim_within_rank",
@@ -6611,24 +6689,6 @@ public:
 
 } // namespace ASR
 
-// Whether `scope`, or a scope nested in it, declares the type of a frame,
-// which only the nested_vars pass makes (see ASRVerifyOptions::nested_vars).
-static bool declares_frame_type(SymbolTable *scope) {
-    for (auto &item: scope->get_scope()) {
-        if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
-            continue;
-        }
-        if (ASRUtils::is_frame_type(item.second)) {
-            return true;
-        }
-        SymbolTable *nested = ASRUtils::symbol_symtab(item.second);
-        if (nested != nullptr && declares_frame_type(nested)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 ASR::Function_t* declared_module_interface(SymbolTable *tu_scope,
         const char *parent_module, const std::string &name) {
     std::set<std::string> seen;
@@ -6661,8 +6721,7 @@ bool asr_verify(const ASR::TranslationUnit_t &unit,
     v.check_string_format_array_args = options.string_format_array_args;
     v.check_intrinsic_function = options.intrinsic_function;
     v.skip_bodies_defined_elsewhere = options.skip_bodies_defined_elsewhere;
-    v.check_nested_vars = options.nested_vars ||
-        declares_frame_type(unit.m_symtab);
+    v.check_nested_vars = options.nested_vars;
     try {
         v.visit_TranslationUnit(unit);
     } catch (const ASRUtils::VerifyAbort &) {

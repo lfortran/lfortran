@@ -40,11 +40,12 @@ program iso_fortran_env_02
     if (real64 /= 8) error stop
 
     ! F2008/F2018: Kind arrays
-    if (size(integer_kinds) /= 4) error stop
+    if (size(integer_kinds) /= 5) error stop
     if (integer_kinds(1) /= 1) error stop
     if (integer_kinds(2) /= 2) error stop
     if (integer_kinds(3) /= 4) error stop
     if (integer_kinds(4) /= 8) error stop
+    if (integer_kinds(5) /= 16) error stop
 
     if (size(real_kinds) /= 3 .and. size(real_kinds) /= 4) error stop
     if (real_kinds(1) /= 4) error stop

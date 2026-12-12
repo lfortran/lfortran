@@ -1,48 +1,41 @@
 program coarrays_58
+    use iso_fortran_env, only: team_type
     implicit none
+    type(team_type) :: t
     integer :: a[*]
-    integer :: b(3)[2,*]
-    real :: c[0:1,3:*]
-    integer, allocatable :: d(:)[:,:]
-    integer :: sub(2), k, n
-    integer(8) :: sub8(1)
+    integer :: b[2,*]
+    integer :: c(1), d(2)
+    integer :: me
 
-    n = num_images()
-    if (n /= 4) then
-        print *, 'This test assumes num_images() == 4; got', n
-        error stop
-    end if
+    me = this_image()
+    a = me
+    b = me
 
-    ! corank 1
-    do k = 1, n
-        if (image_index(a, [k]) /= k) error stop
-    end do
-    if (image_index(a, [n + 1]) /= 0) error stop
+    ! this_image(coarray)
+    c = this_image(a)
+    if (c(1) /= me) error stop 1
+    d = this_image(b)
+    if (d(1) /= mod(me - 1, 2) + 1) error stop 2
+    if (d(2) /= (me - 1) / 2 + 1) error stop 3
 
-    ! integer(8) cosubscripts
-    sub8 = 2
-    if (image_index(a, sub8) /= 2) error stop
-    if (image_index(a, [3_8]) /= 3) error stop
+    ! this_image(coarray, dim)
+    if (this_image(a, 1) /= me) error stop 4
+    if (this_image(b, 1) /= d(1)) error stop 5
+    if (this_image(b, 2) /= d(2)) error stop 6
+    ! dim of a non-default kind
+    if (this_image(b, 2_8) /= d(2)) error stop 7
 
-    ! corank 2, cobounds [1:2, 1:*]
-    if (image_index(b, [1, 1]) /= 1) error stop
-    if (image_index(b, [2, 1]) /= 2) error stop
-    if (image_index(b, [1, 2]) /= 3) error stop
-    if (image_index(b, [2, 2]) /= 4) error stop
-    if (image_index(b, [1, 3]) /= 0) error stop
+    ! with a team, positional and keyword arguments in any order
+    t = get_team()
+    if (this_image(a, 1, t) /= me) error stop 8
+    if (this_image(b, 2, t) /= d(2)) error stop 9
+    if (this_image(team=t, coarray=b, dim=1) /= d(1)) error stop 10
+    if (this_image(coarray=b, team=t, dim=2) /= d(2)) error stop 11
+    if (this_image(coarray=b, dim=1, team=t) /= d(1)) error stop 12
+    if (this_image(dim=2, coarray=b) /= d(2)) error stop 13
+    if (any(this_image(b, t) /= d)) error stop 14
+    if (any(this_image(coarray=b, team=t) /= d)) error stop 15
+    if (any(this_image(team=t, coarray=b) /= d)) error stop 16
 
-    ! non-default lower cobounds, cobounds [0:1, 3:*]
-    sub = [0, 3]
-    if (image_index(c, sub) /= 1) error stop
-    sub = [1, 4]
-    if (image_index(c, sub) /= 4) error stop
-    if (image_index(c, [0, 5]) /= 0) error stop
-
-    ! allocatable coarray, cobounds [1:2, 1:*]
-    allocate(d(3)[2,*])
-    if (image_index(d, [2, 1]) /= 2) error stop
-    if (image_index(d, [1, 2]) /= 3) error stop
-    if (image_index(d, [2, 3]) /= 0) error stop
-
-    if (this_image() == 1) print *, "ok"
-end program coarrays_58
+    sync all
+end program

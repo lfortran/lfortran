@@ -24,15 +24,15 @@ define void @__module_recursion_01_sub1(i32* %x) {
   %__lcompilers_frame = alloca %recursion_01.__lcompilers_frame_sub1.6, align 8
   %2 = getelementptr %recursion_01.__lcompilers_frame_sub1.6, %recursion_01.__lcompilers_frame_sub1.6* %__lcompilers_frame, i32 0, i32 0
   store i32* %x, i32** %2, align 8
-  %3 = load i32, i32* %x, align 1
+  %3 = load i32, i32* %x, align 4
   %4 = load i32, i32* @__module_recursion_01_n, align 4
   %5 = icmp slt i32 %3, %4
   br i1 %5, label %then, label %else
 
 then:                                             ; preds = %.entry
-  %6 = load i32, i32* %x, align 1
+  %6 = load i32, i32* %x, align 4
   %7 = add i32 %6, 1
-  store i32 %7, i32* %x, align 1
+  store i32 %7, i32* %x, align 4
   %8 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %0, i8* null, i64 0, i8* getelementptr inbounds ([15 x i8], [15 x i8]* @serialization_info.1, i32 0, i32 0), i64* %1, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, %string_descriptor* @string_const, i32* %x)
   %9 = load i64, i64* %1, align 8
   %10 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc, i32 0, i32 0
@@ -76,10 +76,10 @@ define internal void @sub1.__module_recursion_01_sub2(%recursion_01.__lcompilers
   %0 = call i8* @_lfortran_get_default_allocator()
   %1 = alloca i64, align 8
   %2 = getelementptr %recursion_01.__lcompilers_frame_sub1.6, %recursion_01.__lcompilers_frame_sub1.6* %__lcompilers_frame, i32 0, i32 0
-  %3 = load i32*, i32** %2, align 1
-  %4 = load i32, i32* %3, align 1
+  %3 = load i32*, i32** %2, align 8
+  %4 = load i32, i32* %3, align 4
   %5 = add i32 %4, 1
-  store i32 %5, i32* %3, align 1
+  store i32 %5, i32* %3, align 4
   %6 = call i8* (i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...) @_lcompilers_string_format_fortran(i8* %0, i8* null, i64 0, i8* getelementptr inbounds ([3 x i8], [3 x i8]* @serialization_info, i32 0, i32 0), i64* %1, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i8** null, i32* %3)
   %7 = load i64, i64* %1, align 8
   %8 = getelementptr %string_descriptor, %string_descriptor* %stringFormat_desc, i32 0, i32 0

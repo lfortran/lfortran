@@ -91,6 +91,21 @@ public:
         write_string(symbol_name(&x));
     }
 
+    // Kind 16 IntegerConstants pack a pointer to 16 arena-allocated bytes in
+    // m_n (int128_constant_pack in asr_utils.h). Serialize the 16 payload
+    // bytes instead of the pointer; `type` precedes `n` on the wire (see
+    // serialization_overrides in asdl_cpp.py).
+    void write_integer_constant(int64_t n, ASR::ttype_t *type) {
+        if (ASRUtils::extract_kind_from_ttype_t(type) == 16) {
+            const uint8_t *bytes = ASRUtils::int128_constant_unpack(n);
+            for (int i = 0; i < 16; i++) {
+                write_int8(bytes[i]);
+            }
+        } else {
+            write_int64(n);
+        }
+    }
+
     // Kind 16 and kind 10 RealConstants do not keep their value in m_r. A
     // double cannot hold binary128 or a host long double, so m_r packs a
     // pointer to arena bytes (real_constant_pack_r16 / real_constant_pack_r10
@@ -217,6 +232,18 @@ public:
         cs.from_str_view(s);
         char* p = cs.c_str(al);
         return p;
+    }
+
+    // Counterpart of ASRSerializationVisitor::write_integer_constant().
+    int64_t read_integer_constant(ASR::ttype_t *type) {
+        if (ASRUtils::extract_kind_from_ttype_t(type) == 16) {
+            uint8_t *bytes = static_cast<uint8_t*>(al.alloc(16));
+            for (int i = 0; i < 16; i++) {
+                bytes[i] = read_int8();
+            }
+            return ASRUtils::int128_constant_pack(bytes);
+        }
+        return read_int64();
     }
 
     // Counterpart of ASRSerializationVisitor::write_real(): rebuild the m_r

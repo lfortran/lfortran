@@ -241,7 +241,7 @@ define void @__module_testdrive_derived_types_32_real_dp_to_string(double* %val,
   %8 = getelementptr %string_descriptor, %string_descriptor* %lfortran_iomsg, i32 0, i32 1
   store i8* %6, i8** %7, align 8
   store i64 0, i64* %8, align 8
-  %9 = load %string_descriptor, %string_descriptor* %string, align 1
+  %9 = load %string_descriptor, %string_descriptor* %string, align 8
   %10 = getelementptr %string_descriptor, %string_descriptor* %string, i32 0, i32 0
   %11 = load i8*, i8** %10, align 8
   %12 = icmp ne i8* %11, null
@@ -502,7 +502,7 @@ ifcont3:                                          ; preds = %else2, %then1
   %32 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__1_return_slot, i32 0, i32 1
   %33 = load i64, i64* %32, align 8
   %34 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.5, i32 0, i32 0), align 8
-  %35 = call i32 @str_compare(i8* %31, i64 %33, i8* %34, i64 18)
+  %35 = call i32 @_lfortran_str_compare(i8* %31, i64 %33, i8* %34, i64 18)
   %36 = icmp ne i32 %35, 0
   br i1 %36, label %then4, label %else5
 
@@ -543,7 +543,7 @@ declare void @_lpython_call_initial_functions(i32, i8**)
 declare void @_lfortran_printf(i8*, i8*, i32, i32, i8*, i32)
 
 ; Function Attrs: nounwind readonly willreturn
-declare i32 @str_compare(i8*, i64, i8*, i64) #3
+declare i32 @_lfortran_str_compare(i8*, i64, i8*, i64) #3
 
 declare void @_lfortran_internal_alloc_finalize()
 

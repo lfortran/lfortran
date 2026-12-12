@@ -132,23 +132,23 @@ ASR::symbol_t *SymbolTable::find_scoped_symbol(const std::string &name,
 }
 
 std::string SymbolTable::get_unique_name(const std::string &name, bool use_unique_id) {
-    std::string unique_name = name;
-    if( use_unique_id && !lcompilers_unique_ID_separate_compilation.empty()) {
-        unique_name += "_" + lcompilers_unique_ID_separate_compilation;
+    std::string base_name = name;
+    if (use_unique_id && !lcompilers_unique_ID_separate_compilation.empty()) {
+        base_name += "_" + lcompilers_unique_ID_separate_compilation;
     }
-    if (scope.find(unique_name) == scope.end()) {
-        return unique_name;
+    if (scope.find(base_name) == scope.end()) {
+        return base_name;
     }
-    // Start from the counter where the previous search for `name` stopped,
+    // Start from the counter where the previous search for `base_name` stopped,
     // so that creating many symbols with the same name is not quadratic.
-    int &counter = unique_name_counter[name];
+    int &counter = unique_name_counter[base_name];
     if (counter == 0) {
         counter = 1;
     }
-    unique_name = name + std::to_string(counter);
+    std::string unique_name = base_name + std::to_string(counter);
     while (scope.find(unique_name) != scope.end()) {
         counter++;
-        unique_name = name + std::to_string(counter);
+        unique_name = base_name + std::to_string(counter);
     }
     return unique_name;
 }

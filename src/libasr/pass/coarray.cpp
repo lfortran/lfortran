@@ -2979,6 +2979,251 @@ class PRIFInterface {
                 team_type_sym, false, arg);
         }
 
+        ASR::symbol_t* get_or_create_prif_this_image_with_dim_sub(const Location &loc) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = get_mangled_name("prif", "prif_this_image_with_dim");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) return existing;
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
+            ASR::ttype_t *handle_struct_type = ASRUtils::make_StructType_t_util(al, loc, handle_sym, true);
+            ASR::symbol_t *team_type_sym = get_or_create_prif_team_type_struct(loc);
+            ASR::ttype_t *team_type = ASRUtils::make_StructType_t_util(al, loc, team_type_sym, true);
+            ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+
+            ASR::symbol_t *coarray_sym = declare_variable(fn_symtab, loc, "coarray_handle", handle_struct_type, ASR::intentType::In, handle_sym, ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false);
+            ASR::symbol_t *dim_sym = declare_variable(fn_symtab, loc, "dim", int32, ASR::intentType::In, nullptr, ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false);
+            ASR::symbol_t *team_sym = declare_variable(fn_symtab, loc, "team", team_type, ASR::intentType::In, team_type_sym, ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Optional, false);
+            ASR::symbol_t *cosubscript_sym = declare_variable(fn_symtab, loc, "cosubscript", int64_type, ASR::intentType::Out, nullptr, ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false);
+            Vec<ASR::expr_t*> args; args.reserve(al, 4);
+            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, coarray_sym)));
+            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, dim_sym)));
+            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, team_sym)));
+            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, cosubscript_sym)));
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0, args.p, args.n, nullptr, 0, nullptr, ASR::abiType::Source, ASR::accessType::Public, ASR::deftypeType::Interface, s2c(al, sym_name), false, false, true, false, false, nullptr, 0, false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
+        // THIS_IMAGE(COARRAY, DIM [, TEAM]); `team` is null if absent
+        ASR::expr_t* make_prif_this_image_with_dim_call(const Location &loc, ASR::ttype_t *type,
+                ASR::expr_t *coarray, ASR::expr_t *dim, ASR::expr_t *team = nullptr) {
+            SymbolTable *global_scope = unit.m_symtab;
+            int result_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::type_get_past_array(type));
+            std::string sym_name = std::string("lcompilers_prif_this_image_with_dim")
+                + (team ? "_with_team" : "") + "_k" + std::to_string(result_kind);
+            std::string dep_name = get_mangled_name("prif", "prif_this_image_with_dim");
+            ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
+            ASR::ttype_t *handle_struct_type = ASRUtils::make_StructType_t_util(al, loc, handle_sym, true);
+            ASR::symbol_t *team_type_sym = get_or_create_prif_team_type_struct(loc);
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(dim)) != 4) {
+                ASRUtils::ASRBuilder b(al, loc);
+                dim = b.i2i_t(dim, int32);
+            }
+            ASR::symbol_t *wrapper_fn = global_scope->get_symbol(sym_name);
+            if (!wrapper_fn) {
+                SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+                ASR::symbol_t *ret_sym = declare_variable(
+                    fn_symtab, loc, sym_name, type, ASR::intentType::ReturnVar, nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false);
+                ASR::symbol_t *coarray_sym = declare_variable(
+                    fn_symtab, loc, "coarray_ptr", handle_struct_type, ASR::intentType::In, handle_sym,
+                    ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false);
+                ASR::symbol_t *dim_sym = declare_variable(
+                    fn_symtab, loc, "dim_val", int32, ASR::intentType::In, nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, true);
+                ASR::symbol_t *team_sym = nullptr;
+                if (team) {
+                    team_sym = declare_variable(
+                        fn_symtab, loc, "team", ASRUtils::make_StructType_t_util(al, loc, team_type_sym, true),
+                        ASR::intentType::In, team_type_sym,
+                        ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false);
+                }
+                ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+                ASR::symbol_t *sub_res_sym = declare_variable(
+                    fn_symtab, loc, "sub_res", int64_type, ASR::intentType::Local, nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false);
+
+                ASR::symbol_t *sub = get_or_create_prif_this_image_with_dim_sub(loc);
+                Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 4);
+                ASR::call_arg_t c_arg; c_arg.loc = loc;
+                c_arg.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, coarray_sym));
+                call_args.push_back(al, c_arg);
+                ASR::call_arg_t d_arg; d_arg.loc = loc;
+                d_arg.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, dim_sym));
+                call_args.push_back(al, d_arg);
+                ASR::call_arg_t t_arg; t_arg.loc = loc;
+                t_arg.m_value = team_sym ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, team_sym)) : nullptr;
+                call_args.push_back(al, t_arg);
+                ASR::call_arg_t r_arg; r_arg.loc = loc;
+                r_arg.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sub_res_sym));
+                call_args.push_back(al, r_arg);
+
+                Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_util(
+                    al, loc, sub, sub, call_args.p, call_args.n, nullptr, nullptr, false)));
+                ASR::expr_t *cast_res = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, sub_res_sym)),
+                    ASR::cast_kindType::IntegerToInteger, type, nullptr, nullptr));
+                body.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(
+                    al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, ret_sym)), cast_res, nullptr, false, false, false, false)));
+
+                Vec<char*> deps; deps.reserve(al, 1);
+                deps.push_back(al, s2c(al, dep_name));
+                Vec<ASR::expr_t*> wrapper_args; wrapper_args.reserve(al, 3);
+                wrapper_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, coarray_sym)));
+                wrapper_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, dim_sym)));
+                if (team_sym) {
+                    wrapper_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, team_sym)));
+                }
+                ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                    al, loc, fn_symtab, s2c(al, sym_name), deps.p, deps.n,
+                    wrapper_args.p, wrapper_args.n, body.p, body.n, ASRUtils::EXPR(ASR::make_Var_t(al, loc, ret_sym)),
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::deftypeType::Implementation, nullptr,
+                    false, false, false, false, false, nullptr, 0,
+                    false, false, false, nullptr);
+                wrapper_fn = ASR::down_cast<ASR::symbol_t>(fn);
+                global_scope->add_symbol(sym_name, wrapper_fn);
+            }
+
+            Vec<ASR::call_arg_t> call_wrapper_args; call_wrapper_args.reserve(al, 3);
+            ASR::call_arg_t w_coarray_arg; w_coarray_arg.loc = loc;
+            w_coarray_arg.m_value = make_prif_handle_expr(loc, coarray);
+            call_wrapper_args.push_back(al, w_coarray_arg);
+            ASR::call_arg_t w_dim_arg; w_dim_arg.loc = loc;
+            w_dim_arg.m_value = dim;
+            call_wrapper_args.push_back(al, w_dim_arg);
+            if (team) {
+                ASR::call_arg_t w_team_arg; w_team_arg.loc = loc;
+                w_team_arg.m_value = team;
+                call_wrapper_args.push_back(al, w_team_arg);
+            }
+            return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_fn, wrapper_fn,
+                call_wrapper_args.p, call_wrapper_args.n, type, nullptr, nullptr));
+        }
+
+        ASR::symbol_t* get_or_create_prif_this_image_with_coarray_sub(const Location &loc) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = get_mangled_name("prif", "prif_this_image_with_coarray");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) return existing;
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
+            ASR::expr_t *coarray_handle = make_struct_var(
+                fn_symtab, loc, "coarray_handle", handle_sym,
+                ASR::intentType::In, ASR::presenceType::Required, false);
+            ASR::symbol_t *team_type_sym = get_or_create_prif_team_type_struct(loc);
+            ASR::expr_t *team_var = make_struct_var(
+                fn_symtab, loc, "team", team_type_sym,
+                ASR::intentType::In, ASR::presenceType::Optional, false);
+            ASR::ttype_t *i64 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+            ASR::dimension_t d; d.loc = loc; d.m_start = nullptr; d.m_length = nullptr;
+            dims.push_back(al, d);
+            ASR::ttype_t *i64_arr = ASRUtils::make_Array_t_util(al, loc, i64, dims.p, dims.n);
+            ASR::expr_t *cosubscripts = b.Variable(fn_symtab, "cosubscripts", i64_arr,
+                ASR::intentType::Out, nullptr, ASR::abiType::Source, false);
+            Vec<ASR::expr_t*> args; args.reserve(al, 3);
+            args.push_back(al, coarray_handle);
+            args.push_back(al, team_var);
+            args.push_back(al, cosubscripts);
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
+                args.p, args.n, nullptr, 0, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::Interface,
+                s2c(al, sym_name),
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
+        // THIS_IMAGE(COARRAY [, TEAM]): one call to prif_this_image_with_coarray;
+        // `team` is null if absent
+        ASR::expr_t* make_prif_this_image_coarray_call(const Location &loc, ASR::ttype_t *return_type,
+                int corank, ASR::expr_t *coarray, ASR::expr_t *team = nullptr) {
+            SymbolTable *global_scope = unit.m_symtab;
+            int return_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::type_get_past_array(return_type));
+            std::string symbol_name = std::string("lcompilers_prif_this_image_coarray")
+                + (team ? "_with_team" : "") + "_corank" + std::to_string(corank)
+                + "_k" + std::to_string(return_kind);
+            ASR::symbol_t *wrapper_sym = global_scope->get_symbol(symbol_name);
+            if (!wrapper_sym) {
+                SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+                ASRUtils::ASRBuilder b(al, loc);
+                ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
+                ASR::expr_t *coarray_handle = make_struct_var(
+                    fn_symtab, loc, "coarray_handle", handle_sym,
+                    ASR::intentType::In, ASR::presenceType::Required, false);
+                Vec<ASR::expr_t*> args; args.reserve(al, 2);
+                args.push_back(al, coarray_handle);
+                ASR::expr_t *team_var = nullptr;
+                if (team) {
+                    ASR::symbol_t *team_type_sym = get_or_create_prif_team_type_struct(loc);
+                    team_var = make_struct_var(
+                        fn_symtab, loc, "team", team_type_sym,
+                        ASR::intentType::In, ASR::presenceType::Required, false);
+                    args.push_back(al, team_var);
+                }
+                ASR::expr_t *return_var = b.Variable(fn_symtab, "result", return_type,
+                                                     ASR::intentType::ReturnVar, nullptr,
+                                                     ASR::abiType::Source, true);
+                ASR::symbol_t *prif_sym = get_or_create_prif_this_image_with_coarray_sub(loc);
+
+                ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+                Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+                ASR::dimension_t d; d.loc = loc;
+                d.m_start = b.i2i_t(b.i32(1), int64_type);
+                d.m_length = b.i2i_t(b.i32(corank), int64_type);
+                dims.push_back(al, d);
+                ASR::ttype_t *i64_arr = ASRUtils::make_Array_t_util(al, loc, int64_type, dims.p, dims.n);
+                ASR::symbol_t *cosub_sym = declare_variable(
+                    fn_symtab, loc, "cosubscripts", i64_arr, ASR::intentType::Local, nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false);
+                ASR::expr_t *cosubs = ASRUtils::EXPR(ASR::make_Var_t(al, loc, cosub_sym));
+
+                Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 3);
+                ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
+                ASR::call_arg_t team_arg; team_arg.loc = loc; team_arg.m_value = team_var;
+                ASR::call_arg_t cosub_arg; cosub_arg.loc = loc;
+                // `cosubscripts` is an assumed-shape dummy of prif_this_image_with_coarray.
+                cosub_arg.m_value = ASRUtils::cast_to_descriptor(al, cosubs);
+                call_args.push_back(al, handle_arg);
+                call_args.push_back(al, team_arg);
+                call_args.push_back(al, cosub_arg);
+
+                Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                    al, loc, prif_sym, nullptr, call_args.p, call_args.n, nullptr, false)));
+                body.push_back(al, b.Assignment(return_var, b.i2i_t(cosubs, return_type)));
+
+                Vec<char*> dep; dep.reserve(al, 1);
+                dep.push_back(al, s2c(al, get_mangled_name("prif", "prif_this_image_with_coarray")));
+                ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                    al, loc, fn_symtab, s2c(al, symbol_name), dep.p, dep.n,
+                    args.p, args.n, body.p, body.n, return_var,
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::deftypeType::Implementation, nullptr,
+                    false, false, false, false, false, nullptr, 0,
+                    false, false, false, nullptr);
+                global_scope->add_symbol(symbol_name, ASR::down_cast<ASR::symbol_t>(fn));
+                wrapper_sym = ASR::down_cast<ASR::symbol_t>(fn);
+            }
+            Vec<ASR::call_arg_t> call_wrapper_args; call_wrapper_args.reserve(al, 2);
+            ASR::call_arg_t w_coarray_arg; w_coarray_arg.loc = loc;
+            w_coarray_arg.m_value = make_prif_handle_expr(loc, coarray);
+            call_wrapper_args.push_back(al, w_coarray_arg);
+            if (team) {
+                ASR::call_arg_t w_team_arg; w_team_arg.loc = loc;
+                w_team_arg.m_value = team;
+                call_wrapper_args.push_back(al, w_team_arg);
+            }
+            return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_sym, wrapper_sym,
+                call_wrapper_args.p, call_wrapper_args.n, return_type, nullptr, nullptr));
+        }
+
         // THIS_IMAGE([TEAM]); `team` is null if absent
         ASR::expr_t* make_prif_this_image_call(const Location &loc, ASR::ttype_t *type,
                 ASR::expr_t *team = nullptr) {
@@ -3551,7 +3796,11 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
                     current_expr = saved;
                 }
             }
-            if (intrinsic_name == "NumImages" || intrinsic_name == "ThisImage") {
+            if (intrinsic_name == "ThisImage" && x->n_args >= 2) {
+                ASR::expr_t *team = x->n_args == 3 ? x->m_args[2] : nullptr;
+                *current_expr = prif.make_prif_this_image_with_dim_call(
+                    x->base.base.loc, x->m_type, x->m_args[0], x->m_args[1], team);
+            } else if (intrinsic_name == "NumImages" || intrinsic_name == "ThisImage") {
                 ASR::expr_t *arg = x->n_args == 1 ? x->m_args[0] : nullptr;
                 ASR::expr_t *call = intrinsic_name == "NumImages"
                     ? prif.make_prif_num_images_call(x->base.base.loc, x->m_type, arg)
@@ -3585,6 +3834,25 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
                 ASR::expr_t *coarray = x->m_args[0];
                 int corank = checked_integer_cast<int>(ASRUtils::expr_corank(coarray));
                 *current_expr = prif.make_prif_coshape_call(x->base.base.loc, x->m_type, corank, coarray);
+            } else if (x->m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::ThisImageCoarray)) {
+                ASR::expr_t *coarray = x->m_args[0];
+                ASR::expr_t *team = x->n_args >= 2 ? x->m_args[1] : nullptr;
+                if (team) {
+                    ASR::expr_t **saved = current_expr;
+                    current_expr = &(x->m_args[1]);
+                    replace_expr(*current_expr);
+                    current_expr = saved;
+                    team = x->m_args[1];
+                }
+                ASR::dimension_t *m_dims = nullptr;
+                size_t n_dims = ASRUtils::extract_dimensions_from_ttype(x->m_type, m_dims);
+                LCOMPILERS_ASSERT(n_dims == 1);
+                int64_t corank = 0;
+                bool ok = ASRUtils::extract_value(m_dims[0].m_length, corank);
+                LCOMPILERS_ASSERT(ok);
+                (void)ok; (void)n_dims;
+                *current_expr = prif.make_prif_this_image_coarray_call(
+                    x->base.base.loc, x->m_type, static_cast<int>(corank), coarray, team);
             } else if (x->m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::ImageIndex)) {
                 LCOMPILERS_ASSERT(x->n_args == 2 || x->n_args == 3);
                 *current_expr = prif.make_prif_image_index_call(x->base.base.loc, x->m_type,

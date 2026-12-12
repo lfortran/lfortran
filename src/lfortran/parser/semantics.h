@@ -72,6 +72,7 @@ static inline void set_stmt_name(decl_stmt_t &stmt, char *name) {
     switch (stmt.type) {
         case decl_stmtType::If:                ((If_t&)stmt).m_stmt_name = name; break;
         case decl_stmtType::DoLoop:            ((DoLoop_t&)stmt).m_stmt_name = name; break;
+        case decl_stmtType::InferDoLoop:       ((InferDoLoop_t&)stmt).m_stmt_name = name; break;
         case decl_stmtType::Block:             ((Block_t&)stmt).m_stmt_name = name; break;
         case decl_stmtType::AssociateBlock:    ((AssociateBlock_t&)stmt).m_stmt_name = name; break;
         case decl_stmtType::Critical:          ((Critical_t&)stmt).m_stmt_name = name; break;
@@ -1281,7 +1282,11 @@ ast_t* implied_do_loop(Allocator &al, Location &loc,
         ast_t* i,
         ast_t* low,
         ast_t* high,
-        ast_t* incr) {
+        ast_t* incr, bool infer = false) {
+    if (infer) {
+        return make_InferImpliedDoLoop_t(al, loc, EXPRS(ex_list),
+            ex_list.size(), name2char(i), EXPR(low), EXPR(high), EXPR_OPT(incr));
+    }
     return make_ImpliedDoLoop_t(al, loc,
             EXPRS(ex_list), ex_list.size(),
             name2char(i),
@@ -1295,11 +1300,11 @@ ast_t* implied_do1(Allocator &al, Location &loc,
         ast_t* i,
         ast_t* low,
         ast_t* high,
-        ast_t* incr) {
+        ast_t* incr, bool infer = false) {
     Vec<ast_t*> v;
     v.reserve(al, 1);
     v.push_back(al, ex);
-    return implied_do_loop(al, loc, v, i, low, high, incr);
+    return implied_do_loop(al, loc, v, i, low, high, incr, infer);
 }
 
 ast_t* implied_do2(Allocator &al, Location &loc,
@@ -1308,12 +1313,12 @@ ast_t* implied_do2(Allocator &al, Location &loc,
         ast_t* i,
         ast_t* low,
         ast_t* high,
-        ast_t* incr) {
+        ast_t* incr, bool infer = false) {
     Vec<ast_t*> v;
     v.reserve(al, 2);
     v.push_back(al, ex1);
     v.push_back(al, ex2);
-    return implied_do_loop(al, loc, v, i, low, high, incr);
+    return implied_do_loop(al, loc, v, i, low, high, incr, infer);
 }
 
 ast_t* implied_do3(Allocator &al, Location &loc,
@@ -1323,7 +1328,7 @@ ast_t* implied_do3(Allocator &al, Location &loc,
         ast_t* i,
         ast_t* low,
         ast_t* high,
-        ast_t* incr) {
+        ast_t* incr, bool infer = false) {
     Vec<ast_t*> v;
     v.reserve(al, 2+ex_list.size());
     v.push_back(al, ex1);
@@ -1331,7 +1336,7 @@ ast_t* implied_do3(Allocator &al, Location &loc,
     for (size_t i=0; i<ex_list.size(); i++) {
         v.push_back(al, ex_list[i]);
     }
-    return implied_do_loop(al, loc, v, i, low, high, incr);
+    return implied_do_loop(al, loc, v, i, low, high, incr, infer);
 }
 
 #define IMPLIED_DO_LOOP1(ex, i, low, high, l) \
@@ -2250,7 +2255,7 @@ static inline bool split_omp_directive_word(const std::string &word,
     // `taskloop` comes before its prefix `task`
     static const std::string keywords[] = {"distribute", "workshare", "critical",
         "parallel", "sections", "taskloop", "atomic", "master", "single",
-        "target", "teams", "task", "do"};
+        "target", "teams", "task", "simd", "do"};
     std::string name = word.substr(0, word.find('('));
     std::vector<std::string> parts;
     size_t pos = 0;
@@ -2309,9 +2314,10 @@ static inline ast_t* OMP_PRAGMA2(Allocator &al,
         m_end = true;
         construct_name = omp_stmt[i++];
     }
-    auto is_construct_keyword = [](const std::string &w) {
+    auto is_construct_keyword = [&construct_name](const std::string &w) {
         return w == "do" || w == "sections" || w == "workshare" ||
-               w == "section" || w == "parallel" || w == "distribute";
+               w == "section" || w == "parallel" || w == "distribute" ||
+               (w == "simd" && construct_name != "declare");
     };
     Vec<expr_t *> m_clauses; m_clauses.reserve(al, 1);
     for (; i < omp_stmt.size(); i++) {
@@ -2362,7 +2368,7 @@ void add_ws_warning(const Location &loc,
                             LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
                 }
         } else if (end_token == yytokentype::KW_INTEGER) {
-                if (a_kind == 1 || a_kind == 2 || a_kind == 4 || a_kind == 8) {
+                if (a_kind == 1 || a_kind == 2 || a_kind == 4 || a_kind == 8 || a_kind == 16) {
                         std::string k = std::to_string(a_kind);
                         diagnostics.parser_style_label(
                         "Use integer(" + k + ") instead of integer*" + k,
@@ -2452,6 +2458,15 @@ static inline void drop_trailing_matching_continue(
     if (c->m_label == label) {
         const_cast<LCompilers::Vec<LCompilers::LFortran::AST::ast_t*>&>(body).n--;
     }
+}
+
+static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
+        ast_t* var, ast_t* start, ast_t* end, ast_t* increment,
+        ast_t* trivia, Vec<ast_t*> body, int64_t end_label) {
+    drop_trailing_matching_continue(body, end_label);
+    return make_InferDoLoop_t(al, loc, 0, nullptr, end_label,
+        name2char(var), EXPR(start), EXPR(end), EXPR_OPT(increment),
+        STMTS(body), body.size(), trivia_cast(trivia), nullptr, &var->loc);
 }
 
 #define DO1(trivia, body, end_label, l) ( \
@@ -3320,6 +3335,7 @@ void set_m_trivia(decl_stmt_t *s, trivia_t *trivia) {
         TRIVIA_SET(Allocate)
         TRIVIA_SET(Assign)
         TRIVIA_SET(Assignment)
+        TRIVIA_SET(InferAssignment)
         TRIVIA_SET(Associate)
         TRIVIA_SET(Backspace)
         TRIVIA_SET(Close)
@@ -3362,6 +3378,7 @@ void set_m_trivia(decl_stmt_t *s, trivia_t *trivia) {
         TRIVIA_SET(Critical)
         TRIVIA_SET(DoConcurrentLoop)
         TRIVIA_SET(DoLoop)
+        TRIVIA_SET(InferDoLoop)
         TRIVIA_SET(ForAll)
         TRIVIA_SET(If)
         TRIVIA_SET(IfArithmetic)

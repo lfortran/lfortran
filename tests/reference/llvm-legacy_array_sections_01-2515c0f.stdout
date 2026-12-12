@@ -76,7 +76,7 @@ then:                                             ; preds = %.entry
 
 ifcont:                                           ; preds = %.entry
   %0 = getelementptr inbounds double, double* %con, i64 3
-  store double -4.830000e+00, double* %0, align 1
+  store double -4.830000e+00, double* %0, align 8
   br i1 false, label %then1, label %ifcont2
 
 then1:                                            ; preds = %ifcont
@@ -85,7 +85,7 @@ then1:                                            ; preds = %ifcont
 
 ifcont2:                                          ; preds = %ifcont
   %1 = getelementptr inbounds double, double* %con, i64 2
-  store double 3.140000e+00, double* %1, align 1
+  store double 3.140000e+00, double* %1, align 8
   br label %return
 
 unreachable_after_return:                         ; No predecessors!

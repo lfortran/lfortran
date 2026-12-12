@@ -4474,6 +4474,12 @@ filename = "errors/assign_01.f90"
 asr = true
 semantics_only_cc = true
 
+# An assumed-type (type(*)) variable shall not have a subobject reference
+# (F2018 C709 / C710, #20478).
+[[test]]
+filename = "errors/assumed_type_subobject_01.f90"
+semantics_only_cc = true
+
 [[test]]
 filename = "fixed_form_if_variations.f"
 ast = true
@@ -7224,6 +7230,11 @@ filename = "errors/openmp_if_08.f90"
 asr_openmp = true
 
 [[test]]
+filename = "errors/openmp_host_proc_value_01.f90"
+pass = "openmp"
+options = "--openmp"
+
+[[test]]
 filename = "errors/intrinsics3.f90"
 asr = true
 
@@ -8077,6 +8088,12 @@ pass = "coarray"
 options = "--coarray=true"
 
 [[test]]
+filename = "coarray_image_queries_02.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
 filename = "../integration_tests/logical_short_circuit_01.f90"
 run = true
 
@@ -8897,3 +8914,38 @@ semantics_only_cc = true
 [[test]]
 filename = "read_implied_do_impure_subscript_01.f90"
 asr = true
+
+# A same-file external named `dble` must not satisfy `procedure(dble)` in
+# another program unit (#19472).
+[[test]]
+filename = "errors/procedure_dble_external_01.f90"
+semantics_only_cc = true
+
+# Malformed character type-specs in ALLOCATE statements (#19475).
+[[test]]
+filename = "errors/allocate_char_type_spec_01.f90"
+semantics_only_cc = true
+
+# Leading blank in list-directed PRINT in a procedure with ENTRY (#15027).
+[[test]]
+filename = "../integration_tests/entry_print_leading_blank_01.f90"
+print_leading_space = true
+run = true
+
+[[test]]
+filename = "errors/integer16_overflow.f90"
+asr = true
+
+# A module compiled on its own does not define the procedures of
+# ieee_arithmetic that it does not call, such as those of kinds 10 and 16,
+# which not every target can compile (#18669). The names carry no unit ID.
+[[test]]
+filename = "ieee_arithmetic_separate_compilation_01.f90"
+llvm = true
+options = "--separate-compilation --mangle-underscore"
+
+# A program that uses ieee_arithmetic only with real(8) gets no real(10) or
+# real(16) code, which not every target can compile (#18669).
+[[test]]
+filename = "../integration_tests/test_ieee_real8_only_01.f90"
+llvm = true
