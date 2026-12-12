@@ -17,7 +17,6 @@ struct __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_600 {
     int __loop_end_0;
     int __loop_start_1;
     int __loop_end_1;
-    int __tiled;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_metal_600(
@@ -31,35 +30,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
     int __loop_end_0 = __scalar_args.__loop_end_0;
     int __loop_start_1 = __scalar_args.__loop_start_1;
     int __loop_end_1 = __scalar_args.__loop_end_1;
-    int __tiled = __scalar_args.__tiled;
     int __flat_idx;
-    int __ordinal;
-    int __tiles;
     int i__dc;
     int j__dc;
-    if ((__tiled == 0)) {
-        if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= ((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + 1)) : (0)) * (((__loop_end_1 >= __loop_start_1)) ? (((__loop_end_1 - __loop_start_1) + 1)) : (0))))) {
-            return;
-        }
-        __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
-        i__dc = ((__flat_idx - ((__flat_idx / ((__loop_end_1 - __loop_start_1) + 1)) * ((__loop_end_1 - __loop_start_1) + 1))) + __loop_start_1);
-        __flat_idx = (__flat_idx / ((__loop_end_1 - __loop_start_1) + 1));
-        j__dc = (__flat_idx + __loop_start_0);
-    } else {
-        __flat_idx = blockIdx.x;
-        __tiles = ((((__loop_end_1 - __loop_start_1) + 1) + 31) >> 5);
-        __ordinal = (((__flat_idx - ((__flat_idx / __tiles) * __tiles)) << 5) + (threadIdx.x & 31));
-        if ((__ordinal >= ((__loop_end_1 - __loop_start_1) + 1))) {
-            return;
-        }
-        i__dc = (__ordinal + __loop_start_1);
-        __flat_idx = (__flat_idx / __tiles);
-        __ordinal = ((__flat_idx << 3) + (threadIdx.x >> 5));
-        if ((__ordinal >= ((__loop_end_0 - __loop_start_0) + 1))) {
-            return;
-        }
-        j__dc = (__ordinal + __loop_start_0);
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= ((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + 1)) : (0)) * (((__loop_end_1 >= __loop_start_1)) ? (((__loop_end_1 - __loop_start_1) + 1)) : (0))))) {
+        return;
     }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    i__dc = ((__flat_idx - ((__flat_idx / ((__loop_end_1 - __loop_start_1) + 1)) * ((__loop_end_1 - __loop_start_1) + 1))) + __loop_start_1);
+    __flat_idx = (__flat_idx / ((__loop_end_1 - __loop_start_1) + 1));
+    j__dc = (__flat_idx + __loop_start_0);
     a[((long)((unsigned int)((i__dc) - (__lb_a_0)))) + (__dim_a_0 * ((long)((unsigned int)((j__dc) - (__lb_a_1)))))] = ((100 * i__dc) + j__dc);
 }
 
@@ -72,7 +52,6 @@ struct __ScalarArgs___lfortran_gpu_kernel_10_13gpu_metal_6005twice {
     int __loop_end_0;
     int __loop_start_1;
     int __loop_end_1;
-    int __tiled;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_10_13gpu_metal_6005twice(
@@ -86,35 +65,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_10_13gpu
     int __loop_end_0 = __scalar_args.__loop_end_0;
     int __loop_start_1 = __scalar_args.__loop_start_1;
     int __loop_end_1 = __scalar_args.__loop_end_1;
-    int __tiled = __scalar_args.__tiled;
     int __flat_idx;
-    int __ordinal;
-    int __tiles;
     int i__dc2;
     int j__dc2;
-    if ((__tiled == 0)) {
-        if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= ((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + 1)) : (0)) * (((__loop_end_1 >= __loop_start_1)) ? (((__loop_end_1 - __loop_start_1) + 1)) : (0))))) {
-            return;
-        }
-        __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
-        i__dc2 = ((__flat_idx - ((__flat_idx / ((__loop_end_1 - __loop_start_1) + 1)) * ((__loop_end_1 - __loop_start_1) + 1))) + __loop_start_1);
-        __flat_idx = (__flat_idx / ((__loop_end_1 - __loop_start_1) + 1));
-        j__dc2 = (__flat_idx + __loop_start_0);
-    } else {
-        __flat_idx = blockIdx.x;
-        __tiles = ((((__loop_end_1 - __loop_start_1) + 1) + 31) >> 5);
-        __ordinal = (((__flat_idx - ((__flat_idx / __tiles) * __tiles)) << 5) + (threadIdx.x & 31));
-        if ((__ordinal >= ((__loop_end_1 - __loop_start_1) + 1))) {
-            return;
-        }
-        i__dc2 = (__ordinal + __loop_start_1);
-        __flat_idx = (__flat_idx / __tiles);
-        __ordinal = ((__flat_idx << 3) + (threadIdx.x >> 5));
-        if ((__ordinal >= ((__loop_end_0 - __loop_start_0) + 1))) {
-            return;
-        }
-        j__dc2 = (__ordinal + __loop_start_0);
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= ((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + 1)) : (0)) * (((__loop_end_1 >= __loop_start_1)) ? (((__loop_end_1 - __loop_start_1) + 1)) : (0))))) {
+        return;
     }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    i__dc2 = ((__flat_idx - ((__flat_idx / ((__loop_end_1 - __loop_start_1) + 1)) * ((__loop_end_1 - __loop_start_1) + 1))) + __loop_start_1);
+    __flat_idx = (__flat_idx / ((__loop_end_1 - __loop_start_1) + 1));
+    j__dc2 = (__flat_idx + __loop_start_0);
     t[((long)((unsigned int)((i__dc2) - (__lb_t_0)))) + (__dim_t_0 * ((long)((unsigned int)((j__dc2) - (__lb_t_1)))))] = (2 * t[((long)((unsigned int)((i__dc2) - (__lb_t_0)))) + (__dim_t_0 * ((long)((unsigned int)((j__dc2) - (__lb_t_1)))))]);
 }
 
@@ -138,7 +98,6 @@ struct __ScalarArgs___lfortran_gpu_kernel_1_13gpu_metal_600 {
     int __loop_end_1;
     int __loop_start_2;
     int __loop_end_2;
-    int __tiled;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_metal_600(
@@ -160,40 +119,19 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
     int __loop_end_1 = __scalar_args.__loop_end_1;
     int __loop_start_2 = __scalar_args.__loop_start_2;
     int __loop_end_2 = __scalar_args.__loop_end_2;
-    int __tiled = __scalar_args.__tiled;
     int __flat_idx;
-    int __ordinal;
-    int __tiles;
     int i__dc1;
     int j__dc1;
     int k__dc;
-    if ((__tiled == 0)) {
-        if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + 1)) : (0)) * (((__loop_end_1 >= __loop_start_1)) ? (((__loop_end_1 - __loop_start_1) + 1)) : (0))) * (((__loop_end_2 >= __loop_start_2)) ? (((__loop_end_2 - __loop_start_2) + 1)) : (0))))) {
-            return;
-        }
-        __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
-        i__dc1 = ((__flat_idx - ((__flat_idx / ((__loop_end_2 - __loop_start_2) + 1)) * ((__loop_end_2 - __loop_start_2) + 1))) + __loop_start_2);
-        __flat_idx = (__flat_idx / ((__loop_end_2 - __loop_start_2) + 1));
-        j__dc1 = ((__flat_idx - ((__flat_idx / ((__loop_end_1 - __loop_start_1) + 1)) * ((__loop_end_1 - __loop_start_1) + 1))) + __loop_start_1);
-        __flat_idx = (__flat_idx / ((__loop_end_1 - __loop_start_1) + 1));
-    } else {
-        __flat_idx = blockIdx.x;
-        __tiles = ((((__loop_end_2 - __loop_start_2) + 1) + 31) >> 5);
-        __ordinal = (((__flat_idx - ((__flat_idx / __tiles) * __tiles)) << 5) + (threadIdx.x & 31));
-        if ((__ordinal >= ((__loop_end_2 - __loop_start_2) + 1))) {
-            return;
-        }
-        i__dc1 = (__ordinal + __loop_start_2);
-        __flat_idx = (__flat_idx / __tiles);
-        __tiles = ((((__loop_end_1 - __loop_start_1) + 1) + 7) >> 3);
-        __ordinal = (((__flat_idx - ((__flat_idx / __tiles) * __tiles)) << 3) + (threadIdx.x >> 5));
-        if ((__ordinal >= ((__loop_end_1 - __loop_start_1) + 1))) {
-            return;
-        }
-        j__dc1 = (__ordinal + __loop_start_1);
-        __flat_idx = (__flat_idx / __tiles);
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + 1)) : (0)) * (((__loop_end_1 >= __loop_start_1)) ? (((__loop_end_1 - __loop_start_1) + 1)) : (0))) * (((__loop_end_2 >= __loop_start_2)) ? (((__loop_end_2 - __loop_start_2) + 1)) : (0))))) {
+        return;
     }
-    k__dc = (__flat_idx + __loop_start_0);
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    i__dc1 = ((__flat_idx - ((__flat_idx / ((__loop_end_2 - __loop_start_2) + 1)) * ((__loop_end_2 - __loop_start_2) + 1))) + __loop_start_2);
+    __flat_idx = (__flat_idx / ((__loop_end_2 - __loop_start_2) + 1));
+    k__dc = ((__flat_idx - ((__flat_idx / ((__loop_end_0 - __loop_start_0) + 1)) * ((__loop_end_0 - __loop_start_0) + 1))) + __loop_start_0);
+    __flat_idx = (__flat_idx / ((__loop_end_0 - __loop_start_0) + 1));
+    j__dc1 = (__flat_idx + __loop_start_1);
     c[((long)((unsigned int)((i__dc1) - (__lb_c_0)))) + (__dim_c_0 * ((long)((unsigned int)((j__dc1) - (__lb_c_1))))) + ((((long)(__dim_c_0)) * __dim_c_1) * ((long)((unsigned int)((k__dc) - (__lb_c_2)))))] = ((((10000 * k__dc) + (100 * j__dc1)) + i__dc1) + a[((long)((unsigned int)(((i__dc1 - 4)) - (__lb_a_0)))) + (__dim_a_0 * ((long)((unsigned int)(((j__dc1 + 1)) - (__lb_a_1)))))]);
 }
 
@@ -370,7 +308,6 @@ struct __ScalarArgs___lfortran_gpu_kernel_7_13gpu_metal_600 {
     long __lb_w_1;
     long __loop_start_0;
     long __loop_end_0;
-    long __tiled;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_7_13gpu_metal_600(
@@ -387,35 +324,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_7_13gpu_
     long __lb_w_1 = __scalar_args.__lb_w_1;
     long __loop_start_0 = __scalar_args.__loop_start_0;
     long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __tiled = __scalar_args.__tiled;
     long __flat_idx;
-    long __ordinal;
-    long __tiles;
     long e__dc;
     long i8__dc5;
-    if ((__tiled == ((long)0))) {
-        if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= ((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))) * ((long)2)))) {
-            return;
-        }
-        __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
-        e__dc = ((__flat_idx - ((__flat_idx / ((((long)2) - ((long)1)) + ((long)1))) * ((((long)2) - ((long)1)) + ((long)1)))) + ((long)1));
-        __flat_idx = (__flat_idx / ((((long)2) - ((long)1)) + ((long)1)));
-        i8__dc5 = (__flat_idx + __loop_start_0);
-    } else {
-        __flat_idx = ((long)blockIdx.x);
-        __tiles = ((((((long)2) - ((long)1)) + ((long)1)) + ((long)31)) >> ((long)5));
-        __ordinal = (((__flat_idx - ((__flat_idx / __tiles) * __tiles)) << ((long)5)) + ((long)(threadIdx.x & 31)));
-        if ((__ordinal >= ((((long)2) - ((long)1)) + ((long)1)))) {
-            return;
-        }
-        e__dc = (__ordinal + ((long)1));
-        __flat_idx = (__flat_idx / __tiles);
-        __ordinal = ((__flat_idx << ((long)3)) + ((long)(threadIdx.x >> 5)));
-        if ((__ordinal >= ((__loop_end_0 - __loop_start_0) + ((long)1)))) {
-            return;
-        }
-        i8__dc5 = (__ordinal + __loop_start_0);
+    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= ((((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))) * ((long)2)))) {
+        return;
     }
+    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    e__dc = ((__flat_idx - ((__flat_idx / ((((long)2) - ((long)1)) + ((long)1))) * ((((long)2) - ((long)1)) + ((long)1)))) + ((long)1));
+    __flat_idx = (__flat_idx / ((((long)2) - ((long)1)) + ((long)1)));
+    i8__dc5 = (__flat_idx + __loop_start_0);
     w[((long)(e__dc) - (__lb_w_0)) + (__dim_w_0 * ((long)(i8__dc5) - (__lb_w_1)))] = __data_u_a[__offsets_u_a[((long)(e__dc) - (__lb_u_0))] + ((long)(i8__dc5) - (__sizes_u_a[(((long)(e__dc) - (__lb_u_0))) * 2 + 1]))];
 }
 

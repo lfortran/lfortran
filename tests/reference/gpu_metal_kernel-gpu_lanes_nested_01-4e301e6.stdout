@@ -447,7 +447,7 @@ kernel void __lfortran_gpu_kernel_1_21gpu_lanes_nested_01_m4norm(
             }
         }
         __gpu_sum_tmp_gpu = __gpu_sum_res_gpu;
-        rrms_gpu = (  1.00000000000000000e+00 / sqrt(((__gpu_sum_tmp_gpu / ((float)__dim_x_0_gpu)) + eps_gpu)));
+        rrms_gpu = rsqrt(((__gpu_sum_tmp_gpu / ((float)__dim_x_0_gpu)) + eps_gpu));
         total_gpu = ((float)0);
         if ((__gpu_lanes_gpu > 1)) {
             if ((__gpu_lane != 0)) {

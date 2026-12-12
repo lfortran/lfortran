@@ -349,7 +349,21 @@ __device__ inline int _lcompilers_shiftl_i32_gpu_279(int x, int y) {
 
 __device__ inline float bf_gpu_84(int16_t v) {
     float bf{};
-    bf = __int_as_float(((int)(_lcompilers_shiftl_i32_gpu_279(((int)v), 16))));
+    int _lcompilers_shiftl_i32_result;
+    {
+        int _lcompilers_shiftl_i32_1;
+        int x;
+        int y_1;
+        x = ((int)v);
+        y_1 = 16;
+        if ((((int)y_1) >= 32)) {
+            _lcompilers_shiftl_i32_1 = 0;
+        } else {
+            _lcompilers_shiftl_i32_1 = (x << ((int)y_1));
+        }
+        _lcompilers_shiftl_i32_result = _lcompilers_shiftl_i32_1;
+    }
+    bf = __int_as_float(((int)(_lcompilers_shiftl_i32_result)));
     return bf;
 }
 
@@ -902,13 +916,43 @@ __device__ inline int _lcompilers_shiftl_i329_gpu_299(int x, int y) {
 
 __device__ inline float bf_gpu_191(int16_t v) {
     float bf{};
-    bf = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v), 16))));
+    int _lcompilers_shiftl_i329_result;
+    {
+        int _lcompilers_shiftl_i329_1;
+        int x;
+        int y_1;
+        x = ((int)v);
+        y_1 = 16;
+        if ((((int)y_1) >= 32)) {
+            _lcompilers_shiftl_i329_1 = 0;
+        } else {
+            _lcompilers_shiftl_i329_1 = (x << ((int)y_1));
+        }
+        _lcompilers_shiftl_i329_result = _lcompilers_shiftl_i329_1;
+    }
+    bf = __int_as_float(((int)(_lcompilers_shiftl_i329_result)));
     return bf;
 }
 
 __device__ inline float gate_gpu_192(float x) {
     float gate{};
-    gate = ((x >   0.00000000000000000e+00f) ? x : (  5.00000000000000000e-01f * x));
+    float _lcompilers_merge_r32_l32_device_result;
+    {
+        float fsource;
+        int mask;
+        float merge;
+        float tsource;
+        tsource = x;
+        fsource = (  5.00000000000000000e-01f * x);
+        mask = (x >   0.00000000000000000e+00f);
+        if (mask) {
+            merge = tsource;
+        } else {
+            merge = fsource;
+        }
+        _lcompilers_merge_r32_l32_device_result = merge;
+    }
+    gate = _lcompilers_merge_r32_l32_device_result;
     return gate;
 }
 
@@ -1154,6 +1198,14 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                     float a2;
                     float a3;
                     float a4;
+                    float bf_result;
+                    float bf_result1;
+                    float bf_result2;
+                    float bf_result3;
+                    float bf_result4;
+                    float bf_result5;
+                    float bf_result6;
+                    float bf_result7;
                     int c;
                     int n;
                     float t;
@@ -1193,10 +1245,66 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                             __gpu_element5 = b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 2) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))];
                             __gpu_element6 = s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 3) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))];
                             __gpu_element7 = b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 3) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))];
-                            a1 = (a1 + ((bf_gpu_191(__gpu_element) * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide1)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide2)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide3)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide4) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide5)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide6)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide7))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide8) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide9)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide10)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide11))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide12) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide13)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide14)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide15)))) + (bf_gpu_191(__gpu_element1) * (((((__gpu_wide + __gpu_wide1) + (__gpu_wide2 + __gpu_wide3)) + ((__gpu_wide4 + __gpu_wide5) + (__gpu_wide6 + __gpu_wide7))) + ((__gpu_wide8 + __gpu_wide9) + (__gpu_wide10 + __gpu_wide11))) + ((__gpu_wide12 + __gpu_wide13) + (__gpu_wide14 + __gpu_wide15))))));
-                            a2 = (a2 + ((bf_gpu_191(__gpu_element2) * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide20) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide21)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide22)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide23)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide24) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide25)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide26)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide27))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide28) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide29)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide30)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide31))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide32) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide33)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide34)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide35)))) + (bf_gpu_191(__gpu_element3) * (((((__gpu_wide20 + __gpu_wide21) + (__gpu_wide22 + __gpu_wide23)) + ((__gpu_wide24 + __gpu_wide25) + (__gpu_wide26 + __gpu_wide27))) + ((__gpu_wide28 + __gpu_wide29) + (__gpu_wide30 + __gpu_wide31))) + ((__gpu_wide32 + __gpu_wide33) + (__gpu_wide34 + __gpu_wide35))))));
-                            a3 = (a3 + ((bf_gpu_191(__gpu_element4) * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide40) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide41)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide42)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide43)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide44) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide45)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide46)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide47))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide48) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide49)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide50)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide51))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide52) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide53)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide54)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide55)))) + (bf_gpu_191(__gpu_element5) * (((((__gpu_wide40 + __gpu_wide41) + (__gpu_wide42 + __gpu_wide43)) + ((__gpu_wide44 + __gpu_wide45) + (__gpu_wide46 + __gpu_wide47))) + ((__gpu_wide48 + __gpu_wide49) + (__gpu_wide50 + __gpu_wide51))) + ((__gpu_wide52 + __gpu_wide53) + (__gpu_wide54 + __gpu_wide55))))));
-                            a4 = (a4 + ((bf_gpu_191(__gpu_element6) * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide60) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide61)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide62)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide63)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide64) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide65)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide66)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide67))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide68) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide69)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide70)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide71))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide72) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide73)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide74)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide75)))) + (bf_gpu_191(__gpu_element7) * (((((__gpu_wide60 + __gpu_wide61) + (__gpu_wide62 + __gpu_wide63)) + ((__gpu_wide64 + __gpu_wide65) + (__gpu_wide66 + __gpu_wide67))) + ((__gpu_wide68 + __gpu_wide69) + (__gpu_wide70 + __gpu_wide71))) + ((__gpu_wide72 + __gpu_wide73) + (__gpu_wide74 + __gpu_wide75))))));
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result = bf_1;
+                            }
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element1;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result1 = bf_1;
+                            }
+                            a1 = (a1 + ((bf_result * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide1)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide2)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide3)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide4) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide5)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide6)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide7))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide8) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide9)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide10)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide11))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide12) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide13)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide14)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide15)))) + (bf_result1 * (((((__gpu_wide + __gpu_wide1) + (__gpu_wide2 + __gpu_wide3)) + ((__gpu_wide4 + __gpu_wide5) + (__gpu_wide6 + __gpu_wide7))) + ((__gpu_wide8 + __gpu_wide9) + (__gpu_wide10 + __gpu_wide11))) + ((__gpu_wide12 + __gpu_wide13) + (__gpu_wide14 + __gpu_wide15))))));
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element2;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result2 = bf_1;
+                            }
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element3;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result3 = bf_1;
+                            }
+                            a2 = (a2 + ((bf_result2 * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide20) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide21)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide22)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide23)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide24) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide25)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide26)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide27))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide28) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide29)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide30)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide31))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide32) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide33)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide34)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide35)))) + (bf_result3 * (((((__gpu_wide20 + __gpu_wide21) + (__gpu_wide22 + __gpu_wide23)) + ((__gpu_wide24 + __gpu_wide25) + (__gpu_wide26 + __gpu_wide27))) + ((__gpu_wide28 + __gpu_wide29) + (__gpu_wide30 + __gpu_wide31))) + ((__gpu_wide32 + __gpu_wide33) + (__gpu_wide34 + __gpu_wide35))))));
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element4;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result4 = bf_1;
+                            }
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element5;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result5 = bf_1;
+                            }
+                            a3 = (a3 + ((bf_result4 * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide40) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide41)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide42)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide43)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide44) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide45)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide46)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide47))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide48) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide49)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide50)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide51))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide52) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide53)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide54)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide55)))) + (bf_result5 * (((((__gpu_wide40 + __gpu_wide41) + (__gpu_wide42 + __gpu_wide43)) + ((__gpu_wide44 + __gpu_wide45) + (__gpu_wide46 + __gpu_wide47))) + ((__gpu_wide48 + __gpu_wide49) + (__gpu_wide50 + __gpu_wide51))) + ((__gpu_wide52 + __gpu_wide53) + (__gpu_wide54 + __gpu_wide55))))));
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element6;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result6 = bf_1;
+                            }
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element7;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result7 = bf_1;
+                            }
+                            a4 = (a4 + ((bf_result6 * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide60) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide61)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide62)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide63)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide64) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide65)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide66)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide67))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide68) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide69)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide70)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide71))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide72) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide73)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide74)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide75)))) + (bf_result7 * (((((__gpu_wide60 + __gpu_wide61) + (__gpu_wide62 + __gpu_wide63)) + ((__gpu_wide64 + __gpu_wide65) + (__gpu_wide66 + __gpu_wide67))) + ((__gpu_wide68 + __gpu_wide69) + (__gpu_wide70 + __gpu_wide71))) + ((__gpu_wide72 + __gpu_wide73) + (__gpu_wide74 + __gpu_wide75))))));
                         }
                     } else {
                         #pragma unroll 2
@@ -1229,21 +1337,93 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                             __gpu_element5 = b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 2) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))];
                             __gpu_element6 = s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 3) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))];
                             __gpu_element7 = b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 3) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))];
-                            a1 = (a1 + ((bf_gpu_191(__gpu_element) * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide1)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide2)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide3)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide4) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide5)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide6)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide7))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide8) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide9)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide10)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide11))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide12) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide13)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide14)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide15)))) + (bf_gpu_191(__gpu_element1) * (((((__gpu_wide + __gpu_wide1) + (__gpu_wide2 + __gpu_wide3)) + ((__gpu_wide4 + __gpu_wide5) + (__gpu_wide6 + __gpu_wide7))) + ((__gpu_wide8 + __gpu_wide9) + (__gpu_wide10 + __gpu_wide11))) + ((__gpu_wide12 + __gpu_wide13) + (__gpu_wide14 + __gpu_wide15))))));
-                            a2 = (a2 + ((bf_gpu_191(__gpu_element2) * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide20) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide21)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide22)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide23)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide24) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide25)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide26)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide27))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide28) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide29)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide30)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide31))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide32) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide33)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide34)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide35)))) + (bf_gpu_191(__gpu_element3) * (((((__gpu_wide20 + __gpu_wide21) + (__gpu_wide22 + __gpu_wide23)) + ((__gpu_wide24 + __gpu_wide25) + (__gpu_wide26 + __gpu_wide27))) + ((__gpu_wide28 + __gpu_wide29) + (__gpu_wide30 + __gpu_wide31))) + ((__gpu_wide32 + __gpu_wide33) + (__gpu_wide34 + __gpu_wide35))))));
-                            a3 = (a3 + ((bf_gpu_191(__gpu_element4) * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide40) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide41)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide42)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide43)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide44) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide45)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide46)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide47))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide48) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide49)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide50)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide51))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide52) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide53)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide54)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide55)))) + (bf_gpu_191(__gpu_element5) * (((((__gpu_wide40 + __gpu_wide41) + (__gpu_wide42 + __gpu_wide43)) + ((__gpu_wide44 + __gpu_wide45) + (__gpu_wide46 + __gpu_wide47))) + ((__gpu_wide48 + __gpu_wide49) + (__gpu_wide50 + __gpu_wide51))) + ((__gpu_wide52 + __gpu_wide53) + (__gpu_wide54 + __gpu_wide55))))));
-                            a4 = (a4 + ((bf_gpu_191(__gpu_element6) * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide60) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide61)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide62)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide63)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide64) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide65)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide66)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide67))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide68) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide69)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide70)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide71))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide72) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide73)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide74)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide75)))) + (bf_gpu_191(__gpu_element7) * (((((__gpu_wide60 + __gpu_wide61) + (__gpu_wide62 + __gpu_wide63)) + ((__gpu_wide64 + __gpu_wide65) + (__gpu_wide66 + __gpu_wide67))) + ((__gpu_wide68 + __gpu_wide69) + (__gpu_wide70 + __gpu_wide71))) + ((__gpu_wide72 + __gpu_wide73) + (__gpu_wide74 + __gpu_wide75))))));
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result = bf_1;
+                            }
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element1;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result1 = bf_1;
+                            }
+                            a1 = (a1 + ((bf_result * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide1)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide2)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide16, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide3)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide4) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide5)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide6)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide17, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide7))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide8) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide9)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide10)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide18, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide11))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide12) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide13)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide14)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide19, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide15)))) + (bf_result1 * (((((__gpu_wide + __gpu_wide1) + (__gpu_wide2 + __gpu_wide3)) + ((__gpu_wide4 + __gpu_wide5) + (__gpu_wide6 + __gpu_wide7))) + ((__gpu_wide8 + __gpu_wide9) + (__gpu_wide10 + __gpu_wide11))) + ((__gpu_wide12 + __gpu_wide13) + (__gpu_wide14 + __gpu_wide15))))));
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element2;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result2 = bf_1;
+                            }
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element3;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result3 = bf_1;
+                            }
+                            a2 = (a2 + ((bf_result2 * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide20) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide21)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide22)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide36, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide23)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide24) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide25)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide26)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide37, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide27))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide28) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide29)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide30)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide38, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide31))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide32) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide33)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide34)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide39, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide35)))) + (bf_result3 * (((((__gpu_wide20 + __gpu_wide21) + (__gpu_wide22 + __gpu_wide23)) + ((__gpu_wide24 + __gpu_wide25) + (__gpu_wide26 + __gpu_wide27))) + ((__gpu_wide28 + __gpu_wide29) + (__gpu_wide30 + __gpu_wide31))) + ((__gpu_wide32 + __gpu_wide33) + (__gpu_wide34 + __gpu_wide35))))));
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element4;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result4 = bf_1;
+                            }
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element5;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result5 = bf_1;
+                            }
+                            a3 = (a3 + ((bf_result4 * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide40) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide41)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide42)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide56, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide43)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide44) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide45)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide46)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide57, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide47))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide48) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide49)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide50)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide58, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide51))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide52) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide53)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide54)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide59, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide55)))) + (bf_result5 * (((((__gpu_wide40 + __gpu_wide41) + (__gpu_wide42 + __gpu_wide43)) + ((__gpu_wide44 + __gpu_wide45) + (__gpu_wide46 + __gpu_wide47))) + ((__gpu_wide48 + __gpu_wide49) + (__gpu_wide50 + __gpu_wide51))) + ((__gpu_wide52 + __gpu_wide53) + (__gpu_wide54 + __gpu_wide55))))));
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element6;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result6 = bf_1;
+                            }
+                            {
+                                float bf_1;
+                                int16_t v_1;
+                                v_1 = __gpu_element7;
+                                bf_1 = __int_as_float(((int)(_lcompilers_shiftl_i329_gpu_299(((int)v_1), 16))));
+                                bf_result7 = bf_1;
+                            }
+                            a4 = (a4 + ((bf_result6 * ((((((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide60) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide61)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide62)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide76, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide63)) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide64) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide65)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide66)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide77, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide67))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide68) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide69)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide70)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide78, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide71))) + (((((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30288))))) -   8.38860800000000000e+06f) * __gpu_wide72) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30289))))) -   8.38860800000000000e+06f) * __gpu_wide73)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30290))))) -   8.38860800000000000e+06f) * __gpu_wide74)) + ((__int_as_float(((int)(((int)__byte_perm(__gpu_wide79, 1258291200, 30291))))) -   8.38860800000000000e+06f) * __gpu_wide75)))) + (bf_result7 * (((((__gpu_wide60 + __gpu_wide61) + (__gpu_wide62 + __gpu_wide63)) + ((__gpu_wide64 + __gpu_wide65) + (__gpu_wide66 + __gpu_wide67))) + ((__gpu_wide68 + __gpu_wide69) + (__gpu_wide70 + __gpu_wide71))) + ((__gpu_wide72 + __gpu_wide73) + (__gpu_wide74 + __gpu_wide75))))));
                         }
                     }
                     if (gated) {
                         {
                             float g;
-                            g = gate_gpu_192((a1 * r));
+                            float gate_result;
+                            {
+                                float gate_1;
+                                float x;
+                                x = (a1 * r);
+                                gate_1 = ((x >   0.00000000000000000e+00f) ? x : (  5.00000000000000000e-01f * x));
+                                gate_result = gate_1;
+                            }
+                            g = gate_result;
                             y[((int)(((2 * __gpu_frame_i__dc) - 1)) - (__lb_y_0))] = (y[((int)(((2 * __gpu_frame_i__dc) - 1)) - (__lb_y_0))] + (g * (a3 * r)));
                         }
                         {
                             float g;
-                            g = gate_gpu_192((a2 * r));
+                            float gate_result;
+                            {
+                                float gate_1;
+                                float x;
+                                x = (a2 * r);
+                                gate_1 = ((x >   0.00000000000000000e+00f) ? x : (  5.00000000000000000e-01f * x));
+                                gate_result = gate_1;
+                            }
+                            g = gate_result;
                             y[((int)((2 * __gpu_frame_i__dc)) - (__lb_y_0))] = (y[((int)((2 * __gpu_frame_i__dc)) - (__lb_y_0))] + (g * (a4 * r)));
                         }
                     } else {
@@ -1303,8 +1483,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                                 float __gpu_wide7;
                                 float __gpu_wide8;
                                 float __gpu_wide9;
-                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i321_gpu_281(((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)((n + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]), 16))));
-                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i322_gpu_283(((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)((n + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]), 16))));
+                                int _lcompilers_shiftl_i321_result;
+                                int _lcompilers_shiftl_i322_result;
+                                {
+                                    int _lcompilers_shiftl_i321_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)((n + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i321_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i321_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i321_result = _lcompilers_shiftl_i321_1;
+                                }
+                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i321_result)));
+                                {
+                                    int _lcompilers_shiftl_i322_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)((n + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i322_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i322_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i322_result = _lcompilers_shiftl_i322_1;
+                                }
+                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i322_result)));
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 15) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide, __gpu_wide1, __gpu_wide2, __gpu_wide3);
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 11) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7);
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 7) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
@@ -1339,8 +1547,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                                 float __gpu_wide7;
                                 float __gpu_wide8;
                                 float __gpu_wide9;
-                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i323_gpu_285(((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 1) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]), 16))));
-                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i324_gpu_287(((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 1) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]), 16))));
+                                int _lcompilers_shiftl_i323_result;
+                                int _lcompilers_shiftl_i324_result;
+                                {
+                                    int _lcompilers_shiftl_i323_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 1) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i323_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i323_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i323_result = _lcompilers_shiftl_i323_1;
+                                }
+                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i323_result)));
+                                {
+                                    int _lcompilers_shiftl_i324_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 1) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i324_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i324_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i324_result = _lcompilers_shiftl_i324_1;
+                                }
+                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i324_result)));
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 15) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide, __gpu_wide1, __gpu_wide2, __gpu_wide3);
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 11) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7);
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 7) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
@@ -1375,8 +1611,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                                 float __gpu_wide7;
                                 float __gpu_wide8;
                                 float __gpu_wide9;
-                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i325_gpu_289(((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 2) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]), 16))));
-                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i326_gpu_291(((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 2) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]), 16))));
+                                int _lcompilers_shiftl_i325_result;
+                                int _lcompilers_shiftl_i326_result;
+                                {
+                                    int _lcompilers_shiftl_i325_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 2) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i325_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i325_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i325_result = _lcompilers_shiftl_i325_1;
+                                }
+                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i325_result)));
+                                {
+                                    int _lcompilers_shiftl_i326_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 2) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i326_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i326_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i326_result = _lcompilers_shiftl_i326_1;
+                                }
+                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i326_result)));
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 15) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide, __gpu_wide1, __gpu_wide2, __gpu_wide3);
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 11) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7);
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 7) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
@@ -1411,8 +1675,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                                 float __gpu_wide7;
                                 float __gpu_wide8;
                                 float __gpu_wide9;
-                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i327_gpu_293(((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 3) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]), 16))));
-                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i328_gpu_295(((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 3) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]), 16))));
+                                int _lcompilers_shiftl_i327_result;
+                                int _lcompilers_shiftl_i328_result;
+                                {
+                                    int _lcompilers_shiftl_i327_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 3) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i327_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i327_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i327_result = _lcompilers_shiftl_i327_1;
+                                }
+                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i327_result)));
+                                {
+                                    int _lcompilers_shiftl_i328_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 3) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i328_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i328_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i328_result = _lcompilers_shiftl_i328_1;
+                                }
+                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i328_result)));
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 15) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide, __gpu_wide1, __gpu_wide2, __gpu_wide3);
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 11) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7);
                                 __lfortran_wide_load(true, &(v[((int)((((16 * c) - 7) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
@@ -1451,8 +1743,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                                 float __gpu_wide7;
                                 float __gpu_wide8;
                                 float __gpu_wide9;
-                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i321_gpu_281(((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)((n + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]), 16))));
-                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i322_gpu_283(((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)((n + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]), 16))));
+                                int _lcompilers_shiftl_i321_result;
+                                int _lcompilers_shiftl_i322_result;
+                                {
+                                    int _lcompilers_shiftl_i321_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)((n + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i321_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i321_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i321_result = _lcompilers_shiftl_i321_1;
+                                }
+                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i321_result)));
+                                {
+                                    int _lcompilers_shiftl_i322_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)((n + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i322_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i322_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i322_result = _lcompilers_shiftl_i322_1;
+                                }
+                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i322_result)));
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 15) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide, __gpu_wide1, __gpu_wide2, __gpu_wide3);
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 11) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7);
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 7) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
@@ -1487,8 +1807,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                                 float __gpu_wide7;
                                 float __gpu_wide8;
                                 float __gpu_wide9;
-                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i323_gpu_285(((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 1) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]), 16))));
-                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i324_gpu_287(((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 1) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]), 16))));
+                                int _lcompilers_shiftl_i323_result;
+                                int _lcompilers_shiftl_i324_result;
+                                {
+                                    int _lcompilers_shiftl_i323_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 1) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i323_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i323_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i323_result = _lcompilers_shiftl_i323_1;
+                                }
+                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i323_result)));
+                                {
+                                    int _lcompilers_shiftl_i324_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 1) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i324_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i324_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i324_result = _lcompilers_shiftl_i324_1;
+                                }
+                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i324_result)));
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 15) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide, __gpu_wide1, __gpu_wide2, __gpu_wide3);
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 11) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7);
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 7) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
@@ -1523,8 +1871,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                                 float __gpu_wide7;
                                 float __gpu_wide8;
                                 float __gpu_wide9;
-                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i325_gpu_289(((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 2) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]), 16))));
-                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i326_gpu_291(((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 2) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]), 16))));
+                                int _lcompilers_shiftl_i325_result;
+                                int _lcompilers_shiftl_i326_result;
+                                {
+                                    int _lcompilers_shiftl_i325_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 2) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i325_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i325_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i325_result = _lcompilers_shiftl_i325_1;
+                                }
+                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i325_result)));
+                                {
+                                    int _lcompilers_shiftl_i326_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 2) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i326_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i326_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i326_result = _lcompilers_shiftl_i326_1;
+                                }
+                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i326_result)));
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 15) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide, __gpu_wide1, __gpu_wide2, __gpu_wide3);
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 11) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7);
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 7) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
@@ -1559,8 +1935,36 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                                 float __gpu_wide7;
                                 float __gpu_wide8;
                                 float __gpu_wide9;
-                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i327_gpu_293(((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 3) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]), 16))));
-                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i328_gpu_295(((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 3) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]), 16))));
+                                int _lcompilers_shiftl_i327_result;
+                                int _lcompilers_shiftl_i328_result;
+                                {
+                                    int _lcompilers_shiftl_i327_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)s[((int)(((((c - 1) / 4) + 1) + (((int)__lb_s_0) - 1))) - (__lb_s_0)) + (__dim_s_0 * ((int)(((n + 3) + (((int)__lb_s_1) - 1))) - (__lb_s_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i327_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i327_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i327_result = _lcompilers_shiftl_i327_1;
+                                }
+                                __bf_bf = __int_as_float(((int)(_lcompilers_shiftl_i327_result)));
+                                {
+                                    int _lcompilers_shiftl_i328_1;
+                                    int x;
+                                    int y_1;
+                                    x = ((int)b[((int)(((((c - 1) / 4) + 1) + (((int)__lb_b_0) - 1))) - (__lb_b_0)) + (__dim_b_0 * ((int)(((n + 3) + (((int)__lb_b_1) - 1))) - (__lb_b_1)))]);
+                                    y_1 = 16;
+                                    if ((((int)y_1) >= 32)) {
+                                        _lcompilers_shiftl_i328_1 = 0;
+                                    } else {
+                                        _lcompilers_shiftl_i328_1 = (x << ((int)y_1));
+                                    }
+                                    _lcompilers_shiftl_i328_result = _lcompilers_shiftl_i328_1;
+                                }
+                                __bf_bf1 = __int_as_float(((int)(_lcompilers_shiftl_i328_result)));
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 15) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide, __gpu_wide1, __gpu_wide2, __gpu_wide3);
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 11) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7);
                                 __lfortran_wide_load(((true) && (reinterpret_cast<size_t>(v) & 15u) == 0), &(v[((int)((((16 * c) - 7) + (((int)__lb_v_0) - 1))) - (__lb_v_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
@@ -1577,7 +1981,23 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                         float g;
                         {
                             float __gate_gate;
-                            __gate_gate = (((a1 * r) >   0.00000000000000000e+00f) ? (a1 * r) : (  5.00000000000000000e-01f * (a1 * r)));
+                            float _lcompilers_merge_r32_l32_device_result;
+                            {
+                                float fsource;
+                                int mask;
+                                float merge;
+                                float tsource;
+                                tsource = (a1 * r);
+                                fsource = (  5.00000000000000000e-01f * (a1 * r));
+                                mask = ((a1 * r) >   0.00000000000000000e+00f);
+                                if (mask) {
+                                    merge = tsource;
+                                } else {
+                                    merge = fsource;
+                                }
+                                _lcompilers_merge_r32_l32_device_result = merge;
+                            }
+                            __gate_gate = _lcompilers_merge_r32_l32_device_result;
                             g = __gate_gate;
                         }
                         y[((int)(((2 * i__dc) - 1)) - (__lb_y_0))] = (y[((int)(((2 * i__dc) - 1)) - (__lb_y_0))] + (g * (a3 * r)));
@@ -1586,7 +2006,23 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                         float g;
                         {
                             float __gate_gate;
-                            __gate_gate = (((a2 * r) >   0.00000000000000000e+00f) ? (a2 * r) : (  5.00000000000000000e-01f * (a2 * r)));
+                            float _lcompilers_merge_r32_l32_device_result;
+                            {
+                                float fsource;
+                                int mask;
+                                float merge;
+                                float tsource;
+                                tsource = (a2 * r);
+                                fsource = (  5.00000000000000000e-01f * (a2 * r));
+                                mask = ((a2 * r) >   0.00000000000000000e+00f);
+                                if (mask) {
+                                    merge = tsource;
+                                } else {
+                                    merge = fsource;
+                                }
+                                _lcompilers_merge_r32_l32_device_result = merge;
+                            }
+                            __gate_gate = _lcompilers_merge_r32_l32_device_result;
                             g = __gate_gate;
                         }
                         y[((int)((2 * i__dc)) - (__lb_y_0))] = (y[((int)((2 * i__dc)) - (__lb_y_0))] + (g * (a4 * r)));
@@ -1618,13 +2054,43 @@ __device__ inline int _lcompilers_shiftl_i3210_gpu_302(int x, int y) {
 
 __device__ inline float bf_gpu_229(int16_t v) {
     float bf{};
-    bf = __int_as_float(((int)(_lcompilers_shiftl_i3210_gpu_302(((int)v), 16))));
+    int _lcompilers_shiftl_i3210_result;
+    {
+        int _lcompilers_shiftl_i3210_1;
+        int x;
+        int y_1;
+        x = ((int)v);
+        y_1 = 16;
+        if ((((int)y_1) >= 32)) {
+            _lcompilers_shiftl_i3210_1 = 0;
+        } else {
+            _lcompilers_shiftl_i3210_1 = (x << ((int)y_1));
+        }
+        _lcompilers_shiftl_i3210_result = _lcompilers_shiftl_i3210_1;
+    }
+    bf = __int_as_float(((int)(_lcompilers_shiftl_i3210_result)));
     return bf;
 }
 
 __device__ inline float gate_gpu_230(float x) {
     float gate{};
-    gate = ((x >   0.00000000000000000e+00f) ? x : (  5.00000000000000000e-01f * x));
+    float _lcompilers_merge_r32_l32_device_result;
+    {
+        float fsource;
+        int mask;
+        float merge;
+        float tsource;
+        tsource = x;
+        fsource = (  5.00000000000000000e-01f * x);
+        mask = (x >   0.00000000000000000e+00f);
+        if (mask) {
+            merge = tsource;
+        } else {
+            merge = fsource;
+        }
+        _lcompilers_merge_r32_l32_device_result = merge;
+    }
+    gate = _lcompilers_merge_r32_l32_device_result;
     return gate;
 }
 
@@ -1913,7 +2379,15 @@ extern "C" __global__ void __launch_bounds__(64, 14) __lfortran_gpu_kernel_3_20g
             for (__gpu_lane_group = __gpu_lane; __gpu_lane_group <= 1; __gpu_lane_group += __gpu_lanes) {
                 {
                     float g;
-                    g = gate_gpu_230(((((__gpu_lane_group == 0)) ? (a1) : (a2)) * r));
+                    float gate_result;
+                    {
+                        float gate_1;
+                        float x;
+                        x = ((((__gpu_lane_group == 0)) ? (a1) : (a2)) * r);
+                        gate_1 = ((x >   0.00000000000000000e+00f) ? x : (  5.00000000000000000e-01f * x));
+                        gate_result = gate_1;
+                    }
+                    g = gate_result;
                     y[((int)((((2 * i__dc) - 1) + ((int)__gpu_lane_group))) - (__lb_y_0))] = (y[((int)((((2 * i__dc) - 1) + ((int)__gpu_lane_group))) - (__lb_y_0))] + (g * ((((__gpu_lane_group == 0)) ? (a3) : (a4)) * r)));
                 }
             }
@@ -2194,7 +2668,15 @@ extern "C" __global__ void __launch_bounds__(64, 16) __lfortran_gpu_kernel_3_20g
             for (__gpu_lane_group = __gpu_lane; __gpu_lane_group <= 1; __gpu_lane_group += __gpu_lanes) {
                 {
                     float g;
-                    g = gate_gpu_230(((((__gpu_lane_group == 0)) ? (a1) : (a2)) * r));
+                    float gate_result;
+                    {
+                        float gate_1;
+                        float x;
+                        x = ((((__gpu_lane_group == 0)) ? (a1) : (a2)) * r);
+                        gate_1 = ((x >   0.00000000000000000e+00f) ? x : (  5.00000000000000000e-01f * x));
+                        gate_result = gate_1;
+                    }
+                    g = gate_result;
                     y[((int)((((2 * i__dc) - 1) + ((int)__gpu_lane_group))) - (__lb_y_0))] = (y[((int)((((2 * i__dc) - 1) + ((int)__gpu_lane_group))) - (__lb_y_0))] + (g * ((((__gpu_lane_group == 0)) ? (a3) : (a4)) * r)));
                 }
             }
@@ -2227,7 +2709,21 @@ __device__ inline int _lcompilers_shiftl_i3211_gpu_305(int x, int y) {
 
 __device__ inline float bf_gpu_257(int16_t v) {
     float bf{};
-    bf = __int_as_float(((int)(_lcompilers_shiftl_i3211_gpu_305(((int)v), 16))));
+    int _lcompilers_shiftl_i3211_result;
+    {
+        int _lcompilers_shiftl_i3211_1;
+        int x_1;
+        int y;
+        x_1 = ((int)v);
+        y = 16;
+        if ((((int)y) >= 32)) {
+            _lcompilers_shiftl_i3211_1 = 0;
+        } else {
+            _lcompilers_shiftl_i3211_1 = (x_1 << ((int)y));
+        }
+        _lcompilers_shiftl_i3211_result = _lcompilers_shiftl_i3211_1;
+    }
+    bf = __int_as_float(((int)(_lcompilers_shiftl_i3211_result)));
     return bf;
 }
 

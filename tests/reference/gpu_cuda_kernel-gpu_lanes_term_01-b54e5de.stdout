@@ -115,7 +115,19 @@ __device__ inline int _lcompilers_ibits_i32_gpu_24(int x, int y, int z) {
 
 __device__ inline int code_gpu_18(int word, int part) {
     int value{};
-    value = _lcompilers_ibits_i32_gpu_24(word, (8 * part), 8);
+    int _lcompilers_ibits_i32_result;
+    {
+        int _lcompilers_ibits_i32_1;
+        int x_1;
+        int y_1;
+        int z;
+        x_1 = word;
+        y_1 = (8 * part);
+        z = 8;
+        _lcompilers_ibits_i32_1 = ((x_1 >> ((int)y_1)) & ((1 << ((int)z)) - 1));
+        _lcompilers_ibits_i32_result = _lcompilers_ibits_i32_1;
+    }
+    value = _lcompilers_ibits_i32_result;
     return value;
 }
 
@@ -184,6 +196,22 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
         {
             int __gpu_residue_element;
             int __gpu_residue_group;
+            float _lcompilers_real_i321_result;
+            float _lcompilers_real_i321_result1;
+            float _lcompilers_real_i321_result2;
+            float _lcompilers_real_i321_result3;
+            float _lcompilers_real_i322_result;
+            float _lcompilers_real_i322_result1;
+            float _lcompilers_real_i322_result2;
+            float _lcompilers_real_i322_result3;
+            float _lcompilers_real_i323_result;
+            float _lcompilers_real_i323_result1;
+            float _lcompilers_real_i323_result2;
+            float _lcompilers_real_i323_result3;
+            float _lcompilers_real_i32_result;
+            float _lcompilers_real_i32_result1;
+            float _lcompilers_real_i32_result2;
+            float _lcompilers_real_i32_result3;
             float acc;
             int g;
             float term;
@@ -203,18 +231,73 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                         }
                         __gpu_residue_group = ((((g - 1) * 64) + 1) + (((int)__gpu_lane) * 4));
                         __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(n__dc) - (__lb_w_1)))];
-                        acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 0)) * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
-                        acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 1)) * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
-                        acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 2)) * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
-                        acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 3)) * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
+                        {
+                            float _lcompilers_real_i32_1;
+                            int x_1;
+                            x_1 = code_gpu_18(__gpu_residue_element, 0);
+                            _lcompilers_real_i32_1 = ((float)x_1);
+                            _lcompilers_real_i32_result = _lcompilers_real_i32_1;
+                        }
+                        acc = (acc + (_lcompilers_real_i32_result * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
+                        {
+                            float _lcompilers_real_i321_1;
+                            int x_1;
+                            x_1 = code_gpu_18(__gpu_residue_element, 1);
+                            _lcompilers_real_i321_1 = ((float)x_1);
+                            _lcompilers_real_i321_result = _lcompilers_real_i321_1;
+                        }
+                        acc = (acc + (_lcompilers_real_i321_result * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
+                        {
+                            float _lcompilers_real_i322_1;
+                            int x_1;
+                            x_1 = code_gpu_18(__gpu_residue_element, 2);
+                            _lcompilers_real_i322_1 = ((float)x_1);
+                            _lcompilers_real_i322_result = _lcompilers_real_i322_1;
+                        }
+                        acc = (acc + (_lcompilers_real_i322_result * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
+                        {
+                            float _lcompilers_real_i323_1;
+                            int x_1;
+                            x_1 = code_gpu_18(__gpu_residue_element, 3);
+                            _lcompilers_real_i323_1 = ((float)x_1);
+                            _lcompilers_real_i323_result = _lcompilers_real_i323_1;
+                        }
+                        acc = (acc + (_lcompilers_real_i323_result * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
                     } else {
-                        #pragma unroll 16
                         for (__gpu_residue_group = (((g - 1) * 64) + 1); __gpu_residue_group <= ((g * 64) - 3); __gpu_residue_group += 4) {
                             __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(n__dc) - (__lb_w_1)))];
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 0)) * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 1)) * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 2)) * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 3)) * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i32_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 0);
+                                _lcompilers_real_i32_1 = ((float)x_1);
+                                _lcompilers_real_i32_result1 = _lcompilers_real_i32_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i32_result1 * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i321_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 1);
+                                _lcompilers_real_i321_1 = ((float)x_1);
+                                _lcompilers_real_i321_result1 = _lcompilers_real_i321_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i321_result1 * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i322_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 2);
+                                _lcompilers_real_i322_1 = ((float)x_1);
+                                _lcompilers_real_i322_result1 = _lcompilers_real_i322_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i322_result1 * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i323_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 3);
+                                _lcompilers_real_i323_1 = ((float)x_1);
+                                _lcompilers_real_i323_result1 = _lcompilers_real_i323_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i323_result1 * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
                         }
                     }
                     term = (scales[((int)(g) - (__lb_scales_0)) + (__dim_scales_0 * ((int)(n__dc) - (__lb_scales_1)))] * acc);
@@ -227,24 +310,76 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                         if ((__gpu_lane != 0)) {
                             acc =   0.00000000000000000e+00f;
                         }
-                        __gpu_residue_group = ((((g - 1) * 64) + 1) + (((int)__gpu_lane) * 4));
-                        const int __lfortran_trips_0 = ((g * 64) - 3) >= __gpu_residue_group ? (int)((unsigned)(((g * 64) - 3) - __gpu_residue_group) / (unsigned)((4 * ((int)__gpu_lanes)))) + 1 : 0;
-                        #pragma unroll 16
-                        for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_residue_group += (4 * ((int)__gpu_lanes))) {
+                        for (__gpu_residue_group = ((((g - 1) * 64) + 1) + (((int)__gpu_lane) * 4)); __gpu_residue_group <= ((g * 64) - 3); __gpu_residue_group += (4 * ((int)__gpu_lanes))) {
                             __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(n__dc) - (__lb_w_1)))];
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 0)) * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 1)) * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 2)) * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 3)) * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i32_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 0);
+                                _lcompilers_real_i32_1 = ((float)x_1);
+                                _lcompilers_real_i32_result2 = _lcompilers_real_i32_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i32_result2 * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i321_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 1);
+                                _lcompilers_real_i321_1 = ((float)x_1);
+                                _lcompilers_real_i321_result2 = _lcompilers_real_i321_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i321_result2 * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i322_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 2);
+                                _lcompilers_real_i322_1 = ((float)x_1);
+                                _lcompilers_real_i322_result2 = _lcompilers_real_i322_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i322_result2 * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i323_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 3);
+                                _lcompilers_real_i323_1 = ((float)x_1);
+                                _lcompilers_real_i323_result2 = _lcompilers_real_i323_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i323_result2 * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
                         }
                     } else {
-                        #pragma unroll 16
                         for (__gpu_residue_group = (((g - 1) * 64) + 1); __gpu_residue_group <= ((g * 64) - 3); __gpu_residue_group += 4) {
                             __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(n__dc) - (__lb_w_1)))];
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 0)) * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 1)) * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 2)) * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 3)) * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i32_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 0);
+                                _lcompilers_real_i32_1 = ((float)x_1);
+                                _lcompilers_real_i32_result3 = _lcompilers_real_i32_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i32_result3 * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i321_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 1);
+                                _lcompilers_real_i321_1 = ((float)x_1);
+                                _lcompilers_real_i321_result3 = _lcompilers_real_i321_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i321_result3 * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i322_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 2);
+                                _lcompilers_real_i322_1 = ((float)x_1);
+                                _lcompilers_real_i322_result3 = _lcompilers_real_i322_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i322_result3 * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i323_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 3);
+                                _lcompilers_real_i323_1 = ((float)x_1);
+                                _lcompilers_real_i323_result3 = _lcompilers_real_i323_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i323_result3 * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
                         }
                     }
                     term = (scales[((int)(g) - (__lb_scales_0)) + (__dim_scales_0 * ((int)(n__dc) - (__lb_scales_1)))] * acc);
@@ -252,9 +387,9 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                 }
             }
             __gpu_lane_group = (1 + (((int)__gpu_lane) * 1));
-            const int __lfortran_trips_1 = groups >= __gpu_lane_group ? (int)((unsigned)(groups - __gpu_lane_group) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            const int __lfortran_trips_0 = groups >= __gpu_lane_group ? (int)((unsigned)(groups - __gpu_lane_group) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (int __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, __gpu_lane_group += (1 * ((int)__gpu_lanes))) {
+            for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_lane_group += (1 * ((int)__gpu_lanes))) {
                 total = (total - (offsets[((int)(__gpu_lane_group) - (__lb_offsets_0)) + (__dim_offsets_0 * ((int)(n__dc) - (__lb_offsets_1)))] * sums[((int)(__gpu_lane_group) - (__lb_sums_0))]));
             }
             if ((__gpu_lanes > 1)) {
@@ -296,6 +431,22 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
         {
             int __gpu_residue_element;
             int __gpu_residue_group;
+            float _lcompilers_real_i321_result;
+            float _lcompilers_real_i321_result1;
+            float _lcompilers_real_i321_result2;
+            float _lcompilers_real_i321_result3;
+            float _lcompilers_real_i322_result;
+            float _lcompilers_real_i322_result1;
+            float _lcompilers_real_i322_result2;
+            float _lcompilers_real_i322_result3;
+            float _lcompilers_real_i323_result;
+            float _lcompilers_real_i323_result1;
+            float _lcompilers_real_i323_result2;
+            float _lcompilers_real_i323_result3;
+            float _lcompilers_real_i32_result;
+            float _lcompilers_real_i32_result1;
+            float _lcompilers_real_i32_result2;
+            float _lcompilers_real_i32_result3;
             float acc;
             int g;
             float term;
@@ -315,18 +466,73 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                         }
                         __gpu_residue_group = ((((g - 1) * 64) + 1) + (((int)__gpu_lane) * 4));
                         __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(n__dc) - (__lb_w_1)))];
-                        acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 0)) * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
-                        acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 1)) * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
-                        acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 2)) * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
-                        acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 3)) * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
+                        {
+                            float _lcompilers_real_i32_1;
+                            int x_1;
+                            x_1 = code_gpu_18(__gpu_residue_element, 0);
+                            _lcompilers_real_i32_1 = ((float)x_1);
+                            _lcompilers_real_i32_result = _lcompilers_real_i32_1;
+                        }
+                        acc = (acc + (_lcompilers_real_i32_result * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
+                        {
+                            float _lcompilers_real_i321_1;
+                            int x_1;
+                            x_1 = code_gpu_18(__gpu_residue_element, 1);
+                            _lcompilers_real_i321_1 = ((float)x_1);
+                            _lcompilers_real_i321_result = _lcompilers_real_i321_1;
+                        }
+                        acc = (acc + (_lcompilers_real_i321_result * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
+                        {
+                            float _lcompilers_real_i322_1;
+                            int x_1;
+                            x_1 = code_gpu_18(__gpu_residue_element, 2);
+                            _lcompilers_real_i322_1 = ((float)x_1);
+                            _lcompilers_real_i322_result = _lcompilers_real_i322_1;
+                        }
+                        acc = (acc + (_lcompilers_real_i322_result * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
+                        {
+                            float _lcompilers_real_i323_1;
+                            int x_1;
+                            x_1 = code_gpu_18(__gpu_residue_element, 3);
+                            _lcompilers_real_i323_1 = ((float)x_1);
+                            _lcompilers_real_i323_result = _lcompilers_real_i323_1;
+                        }
+                        acc = (acc + (_lcompilers_real_i323_result * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
                     } else {
-                        #pragma unroll 16
                         for (__gpu_residue_group = (((g - 1) * 64) + 1); __gpu_residue_group <= ((g * 64) - 3); __gpu_residue_group += 4) {
                             __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(n__dc) - (__lb_w_1)))];
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 0)) * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 1)) * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 2)) * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 3)) * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i32_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 0);
+                                _lcompilers_real_i32_1 = ((float)x_1);
+                                _lcompilers_real_i32_result1 = _lcompilers_real_i32_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i32_result1 * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i321_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 1);
+                                _lcompilers_real_i321_1 = ((float)x_1);
+                                _lcompilers_real_i321_result1 = _lcompilers_real_i321_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i321_result1 * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i322_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 2);
+                                _lcompilers_real_i322_1 = ((float)x_1);
+                                _lcompilers_real_i322_result1 = _lcompilers_real_i322_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i322_result1 * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i323_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 3);
+                                _lcompilers_real_i323_1 = ((float)x_1);
+                                _lcompilers_real_i323_result1 = _lcompilers_real_i323_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i323_result1 * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
                         }
                     }
                     term = (scales[((int)(g) - (__lb_scales_0)) + (__dim_scales_0 * ((int)(n__dc) - (__lb_scales_1)))] * acc);
@@ -339,24 +545,76 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                         if ((__gpu_lane != 0)) {
                             acc =   0.00000000000000000e+00f;
                         }
-                        __gpu_residue_group = ((((g - 1) * 64) + 1) + (((int)__gpu_lane) * 4));
-                        const int __lfortran_trips_0 = ((g * 64) - 3) >= __gpu_residue_group ? (int)((unsigned)(((g * 64) - 3) - __gpu_residue_group) / (unsigned)((4 * ((int)__gpu_lanes)))) + 1 : 0;
-                        #pragma unroll 16
-                        for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_residue_group += (4 * ((int)__gpu_lanes))) {
+                        for (__gpu_residue_group = ((((g - 1) * 64) + 1) + (((int)__gpu_lane) * 4)); __gpu_residue_group <= ((g * 64) - 3); __gpu_residue_group += (4 * ((int)__gpu_lanes))) {
                             __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(n__dc) - (__lb_w_1)))];
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 0)) * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 1)) * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 2)) * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 3)) * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i32_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 0);
+                                _lcompilers_real_i32_1 = ((float)x_1);
+                                _lcompilers_real_i32_result2 = _lcompilers_real_i32_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i32_result2 * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i321_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 1);
+                                _lcompilers_real_i321_1 = ((float)x_1);
+                                _lcompilers_real_i321_result2 = _lcompilers_real_i321_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i321_result2 * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i322_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 2);
+                                _lcompilers_real_i322_1 = ((float)x_1);
+                                _lcompilers_real_i322_result2 = _lcompilers_real_i322_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i322_result2 * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i323_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 3);
+                                _lcompilers_real_i323_1 = ((float)x_1);
+                                _lcompilers_real_i323_result2 = _lcompilers_real_i323_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i323_result2 * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
                         }
                     } else {
-                        #pragma unroll 16
                         for (__gpu_residue_group = (((g - 1) * 64) + 1); __gpu_residue_group <= ((g * 64) - 3); __gpu_residue_group += 4) {
                             __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (__lb_w_0)) + (__dim_w_0 * ((int)(n__dc) - (__lb_w_1)))];
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 0)) * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 1)) * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 2)) * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
-                            acc = (acc + (((float)code_gpu_18(__gpu_residue_element, 3)) * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i32_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 0);
+                                _lcompilers_real_i32_1 = ((float)x_1);
+                                _lcompilers_real_i32_result3 = _lcompilers_real_i32_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i32_result3 * x[((int)(__gpu_residue_group) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i321_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 1);
+                                _lcompilers_real_i321_1 = ((float)x_1);
+                                _lcompilers_real_i321_result3 = _lcompilers_real_i321_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i321_result3 * x[((int)((__gpu_residue_group + 1)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i322_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 2);
+                                _lcompilers_real_i322_1 = ((float)x_1);
+                                _lcompilers_real_i322_result3 = _lcompilers_real_i322_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i322_result3 * x[((int)((__gpu_residue_group + 2)) - (__lb_x_0))]));
+                            {
+                                float _lcompilers_real_i323_1;
+                                int x_1;
+                                x_1 = code_gpu_18(__gpu_residue_element, 3);
+                                _lcompilers_real_i323_1 = ((float)x_1);
+                                _lcompilers_real_i323_result3 = _lcompilers_real_i323_1;
+                            }
+                            acc = (acc + (_lcompilers_real_i323_result3 * x[((int)((__gpu_residue_group + 3)) - (__lb_x_0))]));
                         }
                     }
                     term = (scales[((int)(g) - (__lb_scales_0)) + (__dim_scales_0 * ((int)(n__dc) - (__lb_scales_1)))] * acc);
@@ -364,9 +622,9 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                 }
             }
             __gpu_lane_group = (1 + (((int)__gpu_lane) * 1));
-            const int __lfortran_trips_1 = groups >= __gpu_lane_group ? (int)((unsigned)(groups - __gpu_lane_group) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            const int __lfortran_trips_0 = groups >= __gpu_lane_group ? (int)((unsigned)(groups - __gpu_lane_group) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
-            for (int __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, __gpu_lane_group += (1 * ((int)__gpu_lanes))) {
+            for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_lane_group += (1 * ((int)__gpu_lanes))) {
                 total = (total - (offsets[((int)(__gpu_lane_group) - (__lb_offsets_0)) + (__dim_offsets_0 * ((int)(n__dc) - (__lb_offsets_1)))] * sums[((int)(__gpu_lane_group) - (__lb_sums_0))]));
             }
             if ((__gpu_lanes > 1)) {

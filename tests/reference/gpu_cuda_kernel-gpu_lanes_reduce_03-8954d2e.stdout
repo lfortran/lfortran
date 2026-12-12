@@ -137,6 +137,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
         {
             int __gpu_residue_first;
             int __gpu_residue_group;
+            int _lcompilers_optimization_mod_i321_result;
+            int _lcompilers_optimization_mod_i321_result1;
+            int _lcompilers_optimization_mod_i32_result;
+            int _lcompilers_optimization_mod_i32_result1;
             int count;
             float hi;
             int k;
@@ -154,10 +158,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     lo =   3.40282346638528860e+38f;
                     total =   0.00000000000000000e+00f;
                 }
-                k = (1 + (((int)__gpu_lane) * 1));
-                const int __lfortran_trips_0 = (__gpu_residue_first - 1) >= k ? (int)((unsigned)((__gpu_residue_first - 1) - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
-                #pragma unroll 16
-                for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, k += (1 * ((int)__gpu_lanes))) {
+                for (k = (1 + (((int)__gpu_lane) * 1)); k <= (__gpu_residue_first - 1); k += (1 * ((int)__gpu_lanes))) {
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] > hi)) {
                         hi = a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))];
                     }
@@ -167,7 +168,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] <  -4.00000000000000000e+01f)) {
                         count = (count + 1);
                     }
-                    if ((((k) % (3)) == 0)) {
+                    {
+                        int _lcompilers_optimization_mod_i32_1;
+                        int a_1;
+                        int p;
+                        a_1 = k;
+                        p = 3;
+                        _lcompilers_optimization_mod_i32_1 = (((int)a_1) - (((int)p) * (((int)a_1) / ((int)p))));
+                        _lcompilers_optimization_mod_i32_result = _lcompilers_optimization_mod_i32_1;
+                    }
+                    if ((_lcompilers_optimization_mod_i32_result == 0)) {
                         total = (total + a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))]);
                     }
                 }
@@ -204,7 +214,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     total = __lfortran_lane_reduce<0>(total, __gpu_lanes_n, __gpu_lane_mask);
                 }
             } else {
-                #pragma unroll 16
                 for (k = 1; k <= (__gpu_residue_first - 1); k++) {
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] > hi)) {
                         hi = a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))];
@@ -215,7 +224,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] <  -4.00000000000000000e+01f)) {
                         count = (count + 1);
                     }
-                    if ((((k) % (3)) == 0)) {
+                    {
+                        int _lcompilers_optimization_mod_i32_1;
+                        int a_1;
+                        int p;
+                        a_1 = k;
+                        p = 3;
+                        _lcompilers_optimization_mod_i32_1 = (((int)a_1) - (((int)p) * (((int)a_1) / ((int)p))));
+                        _lcompilers_optimization_mod_i32_result1 = _lcompilers_optimization_mod_i32_1;
+                    }
+                    if ((_lcompilers_optimization_mod_i32_result1 == 0)) {
                         total = (total + a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))]);
                     }
                 }
@@ -330,10 +348,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     lo =   3.40282346638528860e+38f;
                     total =   0.00000000000000000e+00f;
                 }
-                k = (__gpu_residue_group + (((int)__gpu_lane) * 1));
-                const int __lfortran_trips_1 = 1003 >= k ? (int)((unsigned)(1003 - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
-                #pragma unroll 16
-                for (int __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, k += (1 * ((int)__gpu_lanes))) {
+                for (k = (__gpu_residue_group + (((int)__gpu_lane) * 1)); k <= 1003; k += (1 * ((int)__gpu_lanes))) {
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] > hi)) {
                         hi = a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))];
                     }
@@ -343,7 +358,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] <  -4.00000000000000000e+01f)) {
                         count = (count + 1);
                     }
-                    if ((((k) % (3)) == 0)) {
+                    {
+                        int _lcompilers_optimization_mod_i321_1;
+                        int a_1;
+                        int p;
+                        a_1 = k;
+                        p = 3;
+                        _lcompilers_optimization_mod_i321_1 = (((int)a_1) - (((int)p) * (((int)a_1) / ((int)p))));
+                        _lcompilers_optimization_mod_i321_result = _lcompilers_optimization_mod_i321_1;
+                    }
+                    if ((_lcompilers_optimization_mod_i321_result == 0)) {
                         total = (total + a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))]);
                     }
                 }
@@ -380,7 +404,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     total = __lfortran_lane_reduce<0>(total, __gpu_lanes_n, __gpu_lane_mask);
                 }
             } else {
-                #pragma unroll 16
                 for (k = __gpu_residue_group; k <= 1003; k++) {
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] > hi)) {
                         hi = a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))];
@@ -391,7 +414,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] <  -4.00000000000000000e+01f)) {
                         count = (count + 1);
                     }
-                    if ((((k) % (3)) == 0)) {
+                    {
+                        int _lcompilers_optimization_mod_i321_1;
+                        int a_1;
+                        int p;
+                        a_1 = k;
+                        p = 3;
+                        _lcompilers_optimization_mod_i321_1 = (((int)a_1) - (((int)p) * (((int)a_1) / ((int)p))));
+                        _lcompilers_optimization_mod_i321_result1 = _lcompilers_optimization_mod_i321_1;
+                    }
+                    if ((_lcompilers_optimization_mod_i321_result1 == 0)) {
                         total = (total + a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))]);
                     }
                 }
@@ -421,6 +453,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
         {
             int __gpu_residue_first;
             int __gpu_residue_group;
+            int _lcompilers_optimization_mod_i321_result;
+            int _lcompilers_optimization_mod_i321_result1;
+            int _lcompilers_optimization_mod_i32_result;
+            int _lcompilers_optimization_mod_i32_result1;
             int count;
             float hi;
             int k;
@@ -438,10 +474,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     lo =   3.40282346638528860e+38f;
                     total =   0.00000000000000000e+00f;
                 }
-                k = (1 + (((int)__gpu_lane) * 1));
-                const int __lfortran_trips_0 = (__gpu_residue_first - 1) >= k ? (int)((unsigned)((__gpu_residue_first - 1) - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
-                #pragma unroll 16
-                for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, k += (1 * ((int)__gpu_lanes))) {
+                for (k = (1 + (((int)__gpu_lane) * 1)); k <= (__gpu_residue_first - 1); k += (1 * ((int)__gpu_lanes))) {
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] > hi)) {
                         hi = a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))];
                     }
@@ -451,7 +484,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] <  -4.00000000000000000e+01f)) {
                         count = (count + 1);
                     }
-                    if ((((k) % (3)) == 0)) {
+                    {
+                        int _lcompilers_optimization_mod_i32_1;
+                        int a_1;
+                        int p;
+                        a_1 = k;
+                        p = 3;
+                        _lcompilers_optimization_mod_i32_1 = (((int)a_1) - (((int)p) * (((int)a_1) / ((int)p))));
+                        _lcompilers_optimization_mod_i32_result = _lcompilers_optimization_mod_i32_1;
+                    }
+                    if ((_lcompilers_optimization_mod_i32_result == 0)) {
                         total = (total + a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))]);
                     }
                 }
@@ -488,7 +530,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     total = __lfortran_lane_reduce<0>(total, __gpu_lanes_n, __gpu_lane_mask);
                 }
             } else {
-                #pragma unroll 16
                 for (k = 1; k <= (__gpu_residue_first - 1); k++) {
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] > hi)) {
                         hi = a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))];
@@ -499,7 +540,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] <  -4.00000000000000000e+01f)) {
                         count = (count + 1);
                     }
-                    if ((((k) % (3)) == 0)) {
+                    {
+                        int _lcompilers_optimization_mod_i32_1;
+                        int a_1;
+                        int p;
+                        a_1 = k;
+                        p = 3;
+                        _lcompilers_optimization_mod_i32_1 = (((int)a_1) - (((int)p) * (((int)a_1) / ((int)p))));
+                        _lcompilers_optimization_mod_i32_result1 = _lcompilers_optimization_mod_i32_1;
+                    }
+                    if ((_lcompilers_optimization_mod_i32_result1 == 0)) {
                         total = (total + a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))]);
                     }
                 }
@@ -614,10 +664,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     lo =   3.40282346638528860e+38f;
                     total =   0.00000000000000000e+00f;
                 }
-                k = (__gpu_residue_group + (((int)__gpu_lane) * 1));
-                const int __lfortran_trips_1 = 1003 >= k ? (int)((unsigned)(1003 - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
-                #pragma unroll 16
-                for (int __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, k += (1 * ((int)__gpu_lanes))) {
+                for (k = (__gpu_residue_group + (((int)__gpu_lane) * 1)); k <= 1003; k += (1 * ((int)__gpu_lanes))) {
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] > hi)) {
                         hi = a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))];
                     }
@@ -627,7 +674,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] <  -4.00000000000000000e+01f)) {
                         count = (count + 1);
                     }
-                    if ((((k) % (3)) == 0)) {
+                    {
+                        int _lcompilers_optimization_mod_i321_1;
+                        int a_1;
+                        int p;
+                        a_1 = k;
+                        p = 3;
+                        _lcompilers_optimization_mod_i321_1 = (((int)a_1) - (((int)p) * (((int)a_1) / ((int)p))));
+                        _lcompilers_optimization_mod_i321_result = _lcompilers_optimization_mod_i321_1;
+                    }
+                    if ((_lcompilers_optimization_mod_i321_result == 0)) {
                         total = (total + a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))]);
                     }
                 }
@@ -664,7 +720,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     total = __lfortran_lane_reduce<0>(total, __gpu_lanes_n, __gpu_lane_mask);
                 }
             } else {
-                #pragma unroll 16
                 for (k = __gpu_residue_group; k <= 1003; k++) {
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] > hi)) {
                         hi = a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))];
@@ -675,7 +730,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
                     if ((a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))] <  -4.00000000000000000e+01f)) {
                         count = (count + 1);
                     }
-                    if ((((k) % (3)) == 0)) {
+                    {
+                        int _lcompilers_optimization_mod_i321_1;
+                        int a_1;
+                        int p;
+                        a_1 = k;
+                        p = 3;
+                        _lcompilers_optimization_mod_i321_1 = (((int)a_1) - (((int)p) * (((int)a_1) / ((int)p))));
+                        _lcompilers_optimization_mod_i321_result1 = _lcompilers_optimization_mod_i321_1;
+                    }
+                    if ((_lcompilers_optimization_mod_i321_result1 == 0)) {
                         total = (total + a[((int)(k) - (1)) + (1003 * ((int)(j__dc) - (1)))]);
                     }
                 }

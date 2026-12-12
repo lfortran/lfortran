@@ -171,6 +171,62 @@ loop of a file is reported before the compilation stops.
 `--gpu-allow-cpu-fallback` does, so that the kernels of the other loops are
 still shown. A failure of the offloading pipeline is an error there too.
 
+## Debug and `--fast`
+
+`--gpu` alone does not optimize the device code. Without `--fast` (and
+without `--fast-safe`, which sets it too) a kernel is the plain lowering of
+its loop, which is the code to debug against: an iteration runs on one
+thread, the iterations of a nest are numbered in one flat range, every
+thread of a reduction has a slot of its own, nothing is read as a vector and
+no loop is unrolled or transformed. `--fast` adds the optimizations. Both
+modes accept the same programs and compute the same results, except that a
+parallel reduction of reals or complex numbers combines its partial results
+in an unspecified order in both, and that fast math changes floating-point
+results as it does on the host.
+
+The mode is read in two places only: the pass pipeline
+(`PassManager::pipeline_pass_runs`, where a pass marked `RunGpu | RunFast`
+runs only with a GPU backend and `--fast`), and `gpu_device_capabilities`
+(`gpu_decline.cpp`). These passes run only with `--fast`:
+
+| Pass | What it does |
+|---|---|
+| `dead_array_store` | removes a whole-array assignment assigned again before it is read (also on the host) |
+| `gpu_call_guards` | tests the early return of a subroutine before its call |
+| `gpu_loop_transforms` | fuses, skews and splits device loops ([GPU loop optimization passes](gpu_optimization_passes.md)) |
+| `gpu_array_statements` | runs whole-array assignments between launches on the device |
+| `gpu_residue_unroll` | unrolls a loop over packed data by its divisor |
+| `gpu_inline_loop_calls` | inlines the calls of small functions that run a loop |
+| `gpu_dp4a` | writes a packed byte dot product as `__dp4a` |
+| `gpu_vector_lanes` | runs an iteration on the lanes of a SIMD-group |
+| `gpu_wide_loads` | reads adjacent elements as one vector |
+| `gpu_sequential_unroll` | unrolls the short loops of Metal and HIP device code |
+
+Every other GPU pass runs in both modes. Some of them look like
+optimizations but are needed for a valid program to compile:
+`gpu_private_map_forwarding` and `gpu_private_reduction_fusion` (without
+them a workspace cannot be sized on the host), `gpu_device_guard_fold`
+(without it a `stop` whose code is not a constant reaches the device),
+`gpu_integer_powers` (so that host and device compute a power alike) and
+`gpu_launch_sync` (it defines the names a using unit links against).
+
+Two rewrites are not passes: `gpu_offload` chooses them while it builds a
+kernel, from the tuning fields of `GpuDeviceCapabilities`, which only
+`--fast` sets. A nest of two or more dimensions runs in tiles of
+`tile_width` iterations along the dimension its stores are contiguous in by
+the rest of a block (32 by 8 on CUDA and HIP); without `--fast` it is
+numbered flat, as on Metal. The threads of a warp combine their
+accumulators of a reduction with shuffles and the host folds one slot per
+warp (`reduction_warp_slots`, an NVIDIA GPU); without `--fast` the host
+folds one slot per thread, as on Metal, HIP and `cuda_cpu`. The other
+tuning fields are the lanes, the wide loads and the unroll factor that the
+passes above read. The capabilities of a device, what it can lower, are the
+same in both modes.
+
+`--gpu-loop-transforms`, `--gpu-cache-bytes`, `--gpu-split-min-iterations`
+and the warps that `--gpu=cuda` selects (`PassOptions::gpu_cuda_warps`) take
+effect only with `--fast`.
+
 ## The offloading pipeline
 
 Once a loop is assigned to the device, the offloading pipeline extracts the
@@ -1050,8 +1106,9 @@ stop. It waits:
 A wait in a loop that launches nothing is placed before the loop instead.
 A call of a subroutine whose first statement is `if (c) return`, such as a
 debug hook that returns unless a dump directory is set, tests `c` first
-(the `gpu_call_guards` pass, which runs before the temporaries of actual
-arguments are made), so its wait goes into the branch that calls it. It does
+(with `--fast`, the `gpu_call_guards` pass, which runs before the
+temporaries of actual arguments are made), so its wait goes into the branch
+that calls it. It does
 so only when that is not observable: `c` calls no function and names no
 dummy or local of the subroutine, the subroutine has no `intent(out)` dummy,
 and the actual arguments call no function.
@@ -1222,9 +1279,9 @@ the kernels use -- clearing an accumulator (`dcdw = 0.`), or reducing what a
 kernel wrote (`dcdb = sum(reduce_dcdb, dim=3)`) -- would make the host wait
 for the device and copy the data back in every iteration, only to hand it to
 the next launch again. Such an assignment is a loop over the elements of its
-target whose iterations are independent, so the `gpu_array_statements` pass,
-which runs right after `parallel_dispatch`, makes it a parallel loop and
-sends it to the device too:
+target whose iterations are independent, so with `--fast` the
+`gpu_array_statements` pass, which runs right after `parallel_dispatch`,
+makes it a parallel loop and sends it to the device too:
 
 ```fortran
 dcdb = sum(reduce_dcdb, dim=3)
@@ -1263,13 +1320,16 @@ read only the shape of the arrays.
 
 An assignment whose every element is assigned again before anything reads it
 (`dcdw = 0.` followed by `dcdw = sum(reduce_dcdw, dim=4)`) is removed before
-this, by the `dead_array_store` pass, so it costs no launch at all.
+this, by the `dead_array_store` pass (also `--fast` only), so it costs no
+launch at all.
 
 ### Reductions of arrays
 
 A reduction of a scalar (`reduce(+: s)`) gives each thread an accumulator,
-the threads of a warp combine theirs, and the host folds one slot per warp
-into `s` once the launch is done, so the host waits for the launch. A
+which the host folds into `s` once the launch is done, so the host waits for
+the launch. With `--fast` on an NVIDIA GPU the threads of a warp combine
+their accumulators first and the host folds one slot per warp; otherwise it
+folds one slot per thread. A
 reduction of an array (`reduce(+: ss)`) whose iterations name the same
 elements of it -- `ss(1)`, or `ss(k)` for a `k` the loop does not change --
 is combined on the device instead, and the host does not wait: a later
@@ -1346,12 +1406,12 @@ do d = (g - 1)*64 + 1, g*64
 end do
 ```
 
-The `gpu_residue_unroll` pass unrolls such a loop (a `do` or a one-index
-`do concurrent` of device code) by the constant divisor, in groups that
-start where the numerator `d - 1` is a multiple of it. In each of the four
-copies the part is a constant and the quotient the same, so the word is
-read once per group, and a call of a small pure function with a constant
-argument is inlined so that its check folds away: no reloaded word, no
+With `--fast`, the `gpu_residue_unroll` pass unrolls such a loop (a `do`
+or a one-index `do concurrent` of device code) by the constant divisor, in
+groups that start where the numerator `d - 1` is a multiple of it. In each
+of the four copies the part is a constant and the quotient the same, so the
+word is read once per group, and a call of a small pure function with a
+constant argument is inlined so that its check folds away: no reloaded word, no
 `modulo`, no call and no test for a stop remain in the loop. A check that
 still fails, such as `packed_byte(w, 4)`, still stops the program. The
 iterations run in their original order, so the results are the same bits.
@@ -1391,8 +1451,8 @@ r = c + shifta(shiftl(a, 24), 24) * shifta(shiftl(b, 24), 24) &
       + shifta(a, 24) * shifta(b, 24)
 ```
 
-is written as one call of the `__dp4a` instruction (`gpu_dp4a`), whether it
-is in a function of its own, in the loop or inlined into it. The results
+is written, with `--fast`, as one call of the `__dp4a` instruction
+(`gpu_dp4a`), whether it is in a function of its own, in the loop or inlined into it. The results
 are the same as the plain arithmetic's, except that the instruction wraps
 where the sum overflows. The additions may be associated any way, the
 factors of a product may be swapped, `a` and `b` may be any expressions
@@ -1417,8 +1477,9 @@ A GPU hides the latency of memory with many threads, each waiting for a
 load, or with few threads that each have many loads in flight. A loop with
 few iterations -- the rows of a matrix-vector product -- has few threads, so
 each must stream down its row with many loads outstanding. Two things in
-the device code for an NVIDIA GPU (`--gpu=cuda`) give it that; HIP unrolls
-such loops four times in the `gpu_sequential_unroll` pass instead:
+the device code for an NVIDIA GPU (`--gpu=cuda`) give it that; with
+`--fast`, HIP unrolls such loops four times in the `gpu_sequential_unroll`
+pass instead:
 
 * A small innermost sequential loop (at most 8 statements, no loop inside)
   is unrolled 16 times (`#pragma unroll 16`), as nvfortran does, so a thread
@@ -1450,7 +1511,7 @@ loop over the layers of a network -- leaves most of the GPU idle, and runs
 each iteration as one long chain of dependent memory accesses on one
 thread: a GPU thread does not run ahead of a load the way a CPU core does,
 so every element of every array statement inside the iteration costs a
-memory latency. The `gpu_vector_lanes` pass, right after
+memory latency. With `--fast`, the `gpu_vector_lanes` pass, right after
 `gpu_kernel_finalize`, rewrites such a kernel so that each iteration runs on
 the lanes of a SIMD-group, which share the loops inside it (32 lanes on
 Metal and on an NVIDIA GPU; a device's capabilities say how many, see
@@ -1551,7 +1612,8 @@ index then numbers the iterations, the host starts `lanes` threads per
 iteration, and a workspace slice belongs to an iteration, shared by its
 lanes.
 
-The `gpu_wide_loads` pass runs after `gpu_vector_lanes`, on an NVIDIA GPU. A
+The `gpu_wide_loads` pass runs after `gpu_vector_lanes`, on an NVIDIA GPU
+and with `--fast`. A
 statement of device code that reads, for certain, the elements `a(c, ...)`,
 `a(c + 1, ...)`, ... of an array the kernel is given, enough of them to fill
 16 bytes (4 of a 4-byte type, 8 of a 2-byte one), and whose first subscript
@@ -1688,6 +1750,12 @@ LFORTRAN_GPU_PROFILE=2 LFORTRAN_GPU_PROFILE_FILE=profile.txt ./a.out
   are tested by running a backend with `LFORTRAN_GPU_MEMORY=copy` and
   `unified`: the CPU emulation in either, an AMD APU with XNACK on in
   either, and a discrete GPU in the copy model.
+* Every GPU test must pass with and without `--fast`: CI runs
+  `integration_tests -b cuda_cpu` and `-b metal` in both modes (`-f` adds
+  `--fast`). A test of an optimization (lanes, tiles, wide loads, the loop
+  transformations) passes `--fast` in its `EXTRA_ARGS` or, as a kernel
+  reference, in its `options` in `tests/tests.toml`, so that the
+  optimization is checked in both runs.
 * Compiling is not enough: an offloaded loop can compile and still compute the
   wrong values. Integration tests therefore check their results in the program,
   and third-party codes whose test suites check values (Formal, Fiats) are run
