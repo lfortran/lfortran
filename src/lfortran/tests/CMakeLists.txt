@@ -259,6 +259,14 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
                     $<TARGET_FILE:lfortran>
             )
             set_tests_properties(test_gpu_lanes_short PROPERTIES TIMEOUT 180)
+            add_test(
+                NAME test_coarray_link_error
+                COMMAND ${LFORTRAN_TEST_PYTHON}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/test_coarray_link_error.py
+                    --lfortran $<TARGET_FILE:lfortran>
+                    --workdir ${PROJECT_BINARY_DIR}/coarray-link-error
+            )
+            set_tests_properties(test_coarray_link_error PROPERTIES TIMEOUT 180)
             if (APPLE)
                 add_test(
                     NAME test_gpu_launch_geometry_metal
