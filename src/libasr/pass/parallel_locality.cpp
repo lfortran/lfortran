@@ -12,6 +12,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/containers.h>
 #include <libasr/pass/access_paths.h>
+#include <libasr/pass/gpu_offload_collect.h>
 #include <libasr/pass/parallel_canonicalize.h>
 #include <libasr/pass/parallel_locality.h>
 #include <libasr/pass/pass_utils.h>
@@ -120,10 +121,24 @@ bool parallel_call_defines(const ASR::SubroutineCall_t &x, size_t i) {
     return v != nullptr && v->m_intent == ASR::intentType::Out;
 }
 
-ASR::symbol_t *parallel_defined_variable(ASR::expr_t *e) {
-    while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
-        e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
-    }
+ASR::symbol_t *parallel_defined_variable(ASR::expr_t *e,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> *associates) {
+    // An associate name stands for what it is associated with. A name an
+    // outer construct gives may be associated with an inner one's, hence
+    // the loop, bounded in case a map ever relates a name to itself.
+    auto resolve = [&](ASR::expr_t *d) {
+        for (int depth = 0; depth < 16; depth++) {
+            while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*d)) {
+                d = ASR::down_cast<ASR::ArrayPhysicalCast_t>(d)->m_arg;
+            }
+            if (associates == nullptr || !ASR::is_a<ASR::Var_t>(*d)) break;
+            auto it = associates->find(ASR::down_cast<ASR::Var_t>(d)->m_v);
+            if (it == associates->end()) break;
+            d = it->second;
+        }
+        return d;
+    };
+    e = resolve(e);
     // An allocatable or pointer array component handed over whole: what
     // is defined is its elements.
     if (!ASR::is_a<ASR::Var_t>(*e) && ASRUtils::is_array(
@@ -145,6 +160,7 @@ ASR::symbol_t *parallel_defined_variable(ASR::expr_t *e) {
         } else {
             return nullptr;
         }
+        base = resolve(base);
         // A part of what an allocatable or a pointer designates is not
         // stored in the variable.
         if (!ASR::is_a<ASR::Var_t>(*base) &&
@@ -1547,6 +1563,38 @@ ASR::symbol_t *parallel_localize(Allocator &al, SymbolTable *scope,
     return ASR::down_cast<ASR::Var_t>(local)->m_v;
 }
 
+std::map<ASR::symbol_t*, ParallelClass> parallel_region_classes(
+        const ASR::OMPRegion_t &region) {
+    std::map<ASR::symbol_t*, ParallelClass> classes;
+    for (size_t i = 0; i < region.n_clauses; i++) {
+        ASR::omp_clause_t *c = region.m_clauses[i];
+        ParallelClass cls;
+        ASR::expr_t **vars;
+        size_t n_vars;
+        if (ASR::is_a<ASR::OMPPrivate_t>(*c)) {
+            cls = ParallelClass::Private;
+            vars = ASR::down_cast<ASR::OMPPrivate_t>(c)->m_vars;
+            n_vars = ASR::down_cast<ASR::OMPPrivate_t>(c)->n_vars;
+        } else if (ASR::is_a<ASR::OMPFirstPrivate_t>(*c)) {
+            cls = ParallelClass::FirstPrivate;
+            vars = ASR::down_cast<ASR::OMPFirstPrivate_t>(c)->m_vars;
+            n_vars = ASR::down_cast<ASR::OMPFirstPrivate_t>(c)->n_vars;
+        } else if (ASR::is_a<ASR::OMPLiveOut_t>(*c)) {
+            cls = ParallelClass::LiveOut;
+            vars = ASR::down_cast<ASR::OMPLiveOut_t>(c)->m_vars;
+            n_vars = ASR::down_cast<ASR::OMPLiveOut_t>(c)->n_vars;
+        } else {
+            continue;
+        }
+        for (size_t k = 0; k < n_vars; k++) {
+            if (!ASR::is_a<ASR::Var_t>(*vars[k])) continue;
+            classes[ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(vars[k])->m_v)] = cls;
+        }
+    }
+    return classes;
+}
+
 // --- the pass ---------------------------------------------------------------
 
 namespace {
@@ -1588,18 +1636,36 @@ class ParallelLocalityVisitor :
         public ASR::ASRPassBaseWalkVisitor<ParallelLocalityVisitor> {
 public:
     Allocator &al;
+    // Each region with the clauses it gets. They are written once every
+    // region has been classified: what is read after a loop includes the
+    // other regions, and their clauses, of a loop around it, and a clause
+    // this pass wrote on one of them would count as a reference to the
+    // variable, so the result would depend on the order of the regions.
+    std::vector<std::pair<ASR::OMPRegion_t*, Vec<ASR::omp_clause_t*>>>
+        decisions;
 
     explicit ParallelLocalityVisitor(Allocator &al_) : al(al_) {}
 
-    // Whether the consumer of a region can give each thread a copy of its
-    // own of the variable.
-    bool private_copy(const ASR::OMPRegion_t &x, ASR::symbol_t *sym) {
+    // Whether the consumer of a region (`nest`) can give each thread a copy
+    // of its own of the variable.
+    bool private_copy(const ASR::OMPRegion_t &x, const ParallelLoopNest &nest,
+            ASR::symbol_t *sym) {
         sym = ASRUtils::symbol_get_past_external(sym);
         if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
         const ASR::Variable_t &v = *ASR::down_cast<ASR::Variable_t>(sym);
         switch (x.m_exec_target) {
             case ASR::exec_targetType::ExecHostThreads:
                 return openmp_private_copy_supported(v);
+            case ASR::exec_targetType::ExecDevice:
+                // The offload has a kernel representation for every class
+                // of a scalar, of every type (gpu_locality). An array is
+                // made local to a thread by a BLOCK around the body, which
+                // only works for the elements a thread can hold and when
+                // every ASSOCIATE of the body is inlined into the kernel.
+                if (!ASRUtils::is_array(v.m_type)) return true;
+                return gpu_private_element_type(
+                        ASRUtils::type_get_past_array(v.m_type))
+                    && gpu_associates_inlined(nest.body, nest.n_body, true);
             default:
                 return false;
         }
@@ -1607,7 +1673,8 @@ public:
 
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
         ParallelLoopNest nest;
-        if (x.m_exec_target == ASR::exec_targetType::ExecHostThreads
+        if ((x.m_exec_target == ASR::exec_targetType::ExecHostThreads
+                    || x.m_exec_target == ASR::exec_targetType::ExecDevice)
                 && omp_region_has_clause(x,
                     ASR::omp_clauseType::OMPIndependent)
                 && parallel_loop_nest(x, nest)) {
@@ -1685,6 +1752,14 @@ private:
         std::set<std::string> assigned, inner_loop_vars;
         ParallelDefinedCollector defined(assigned, inner_loop_vars,
             enclosing_construct_scopes(current_scope));
+        // The device offload replaces the names the ASSOCIATE constructs
+        // around the loop give by what they stand for, since a kernel
+        // cannot name a variable of such a construct: what its body
+        // defines is then what the names stand for. The host threads keep
+        // the names.
+        if (x.m_exec_target == ASR::exec_targetType::ExecDevice) {
+            defined.associates = &assoc_map;
+        }
         for (size_t i = 0; i < nest.n_body; i++) {
             defined.visit_stmt(*nest.body[i]);
         }
@@ -1714,7 +1789,7 @@ private:
             for (auto &name : *names) {
                 ASR::symbol_t *sym = current_scope->resolve_symbol(name);
                 if (sym == nullptr || decided.count(sym)
-                        || !private_copy(x, sym)) {
+                        || !private_copy(x, nest, sym)) {
                     continue;
                 }
                 if (live.count(name)) {
@@ -1736,7 +1811,7 @@ private:
                     < std::string(ASRUtils::symbol_name(b));
             });
         for (ASR::symbol_t *sym : arrays) {
-            if (!decided.count(sym) && private_copy(x, sym)) {
+            if (!decided.count(sym) && private_copy(x, nest, sym)) {
                 priv.push_back(sym);
             }
         }
@@ -1762,8 +1837,7 @@ private:
             clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                 ASR::make_OMPLiveOut_t(al, loc, v.p, v.n)));
         }
-        x.m_clauses = clauses.p;
-        x.n_clauses = clauses.n;
+        decisions.push_back({&x, clauses});
     }
 };
 
@@ -1773,6 +1847,10 @@ void pass_parallel_locality(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &/*pass_options*/) {
     ParallelLocalityVisitor v(al);
     v.visit_TranslationUnit(unit);
+    for (auto &d : v.decisions) {
+        d.first->m_clauses = d.second.p;
+        d.first->n_clauses = d.second.n;
+    }
 }
 
 } // namespace LCompilers

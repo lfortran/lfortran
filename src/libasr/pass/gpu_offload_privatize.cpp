@@ -23,51 +23,6 @@ namespace {
 
 using namespace AccessPaths;
 
-class GpuAssociateFinder
-        : public ASRUtils::BlockBodyWalkVisitor<GpuAssociateFinder> {
-public:
-    bool found = false;
-    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &) {
-        found = true;
-    }
-};
-
-// Whether every ASSOCIATE in `stmts` is one the kernel inlines once the
-// statements are a BLOCK's (rewrite_loop_body_for_kernel): a statement of
-// that BLOCK or of a BLOCK it reaches through BLOCKs (`in_block`), or one
-// directly in such an ASSOCIATE. Any other one would reach the kernel
-// whole.
-bool gpu_associates_inlined(ASR::stmt_t **stmts, size_t n_stmts,
-        bool in_block) {
-    for (size_t i = 0; i < n_stmts; i++) {
-        ASR::stmt_t *s = stmts[i];
-        if (in_block && ASR::is_a<ASR::BlockCall_t>(*s) &&
-                ASR::is_a<ASR::Block_t>(
-                    *ASR::down_cast<ASR::BlockCall_t>(s)->m_m)) {
-            ASR::Block_t *b = ASR::down_cast<ASR::Block_t>(
-                ASR::down_cast<ASR::BlockCall_t>(s)->m_m);
-            if (!gpu_associates_inlined(b->m_body, b->n_body, true)) {
-                return false;
-            }
-            continue;
-        }
-        if (ASR::is_a<ASR::AssociateBlockCall_t>(*s) &&
-                ASR::is_a<ASR::AssociateBlock_t>(
-                    *ASR::down_cast<ASR::AssociateBlockCall_t>(s)->m_m)) {
-            ASR::AssociateBlock_t *ab = ASR::down_cast<ASR::AssociateBlock_t>(
-                ASR::down_cast<ASR::AssociateBlockCall_t>(s)->m_m);
-            if (!gpu_associates_inlined(ab->m_body, ab->n_body, false)) {
-                return false;
-            }
-            continue;
-        }
-        GpuAssociateFinder finder;
-        finder.visit_stmt(*s);
-        if (finder.found) return false;
-    }
-    return true;
-}
-
 // The BLOCK and ASSOCIATE constructs a loop body runs that belong to
 // `scope`: those of the body itself, not those nested in one of them.
 class GpuScopedConstructs
@@ -102,14 +57,6 @@ private:
     }
 };
 
-// Whether a thread can hold a copy of its own of a variable whose
-// elements are of type `elem`.
-bool gpu_private_element_type(ASR::ttype_t *elem) {
-    return ASR::is_a<ASR::Integer_t>(*elem) || ASR::is_a<ASR::Real_t>(*elem)
-        || ASR::is_a<ASR::Complex_t>(*elem)
-        || ASR::is_a<ASR::Logical_t>(*elem);
-}
-
 // The variables the statements of a loop body name.
 std::set<ASR::symbol_t*> gpu_body_names(const ParallelLoopNest &work) {
     std::set<ASR::symbol_t*> named;
@@ -118,13 +65,60 @@ std::set<ASR::symbol_t*> gpu_body_names(const ParallelLoopNest &work) {
     return named;
 }
 
+class GpuAssociateFinder
+        : public ASRUtils::BlockBodyWalkVisitor<GpuAssociateFinder> {
+public:
+    bool found = false;
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &) {
+        found = true;
+    }
+};
+
 } // namespace
 
-// A variable of LOCAL locality (`local(t)`, the OMPPrivate clause of the
-// canonical region) is a construct entity: each iteration has its own,
-// undefined on entry, and the variable outside the loop is not affected
-// by it (Fortran 2018, 11.1.7.5). It becomes a local of the BLOCK around
-// the body, with no analysis of the body.
+bool gpu_associates_inlined(ASR::stmt_t **stmts, size_t n_stmts,
+        bool in_block) {
+    for (size_t i = 0; i < n_stmts; i++) {
+        ASR::stmt_t *s = stmts[i];
+        if (in_block && ASR::is_a<ASR::BlockCall_t>(*s) &&
+                ASR::is_a<ASR::Block_t>(
+                    *ASR::down_cast<ASR::BlockCall_t>(s)->m_m)) {
+            ASR::Block_t *b = ASR::down_cast<ASR::Block_t>(
+                ASR::down_cast<ASR::BlockCall_t>(s)->m_m);
+            if (!gpu_associates_inlined(b->m_body, b->n_body, true)) {
+                return false;
+            }
+            continue;
+        }
+        if (ASR::is_a<ASR::AssociateBlockCall_t>(*s) &&
+                ASR::is_a<ASR::AssociateBlock_t>(
+                    *ASR::down_cast<ASR::AssociateBlockCall_t>(s)->m_m)) {
+            ASR::AssociateBlock_t *ab = ASR::down_cast<ASR::AssociateBlock_t>(
+                ASR::down_cast<ASR::AssociateBlockCall_t>(s)->m_m);
+            if (!gpu_associates_inlined(ab->m_body, ab->n_body, false)) {
+                return false;
+            }
+            continue;
+        }
+        GpuAssociateFinder finder;
+        finder.visit_stmt(*s);
+        if (finder.found) return false;
+    }
+    return true;
+}
+
+bool gpu_private_element_type(ASR::ttype_t *elem) {
+    return ASR::is_a<ASR::Integer_t>(*elem) || ASR::is_a<ASR::Real_t>(*elem)
+        || ASR::is_a<ASR::Complex_t>(*elem)
+        || ASR::is_a<ASR::Logical_t>(*elem);
+}
+
+// An array of Private locality (the OMPPrivate clause of the canonical
+// region, parallel_locality.h) has, in each iteration, a value of its own,
+// undefined on entry, and the variable outside the loop is not affected by
+// it. It becomes a local of the BLOCK around the body, with no analysis of
+// the body. A scalar of Private locality is a kernel local instead (see
+// visit_OMPRegion).
 bool GpuOffloadVisitor::locality_spec_variables(
         const ASR::OMPRegion_t &region, ParallelLoopNest &work,
         const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map,
@@ -156,6 +150,7 @@ bool GpuOffloadVisitor::locality_spec_variables(
                 clause->m_vars[k])->m_v;
             if (!ASR::is_a<ASR::Variable_t>(*sym) || !named.count(sym) ||
                     indices.count(sym) ||
+                    !ASRUtils::is_array(ASRUtils::symbol_type(sym)) ||
                     std::find(local.begin(), local.end(), sym)
                         != local.end()) {
                 continue;
@@ -176,22 +171,18 @@ bool GpuOffloadVisitor::locality_spec_variables(
                 local.push_back(sym);
                 continue;
             }
-            // A scalar the body assigns is still a local of each thread
-            // (see visit_OMPRegion); an array would be one buffer that
-            // every thread shares.
-            if (ASRUtils::is_array(v->m_type)) {
-                rejected = GpuDecline(why, v->m_name);
-                rejected.type_name = ASRUtils::type_to_str_fortran_symbol(
-                    elem, v->m_type_declaration, true);
-                if (ASR::is_a<ASR::StructType_t>(*elem) &&
-                        !ASR::down_cast<ASR::StructType_t>(elem)
-                            ->m_is_unlimited_polymorphic) {
-                    rejected.type_name = (ASR::down_cast<ASR::StructType_t>(
-                        elem)->m_is_cstruct ? "type(" : "class(")
-                        + rejected.type_name + ")";
-                }
-                return false;
+            // One buffer every thread shares would be a race.
+            rejected = GpuDecline(why, v->m_name);
+            rejected.type_name = ASRUtils::type_to_str_fortran_symbol(
+                elem, v->m_type_declaration, true);
+            if (ASR::is_a<ASR::StructType_t>(*elem) &&
+                    !ASR::down_cast<ASR::StructType_t>(elem)
+                        ->m_is_unlimited_polymorphic) {
+                rejected.type_name = (ASR::down_cast<ASR::StructType_t>(
+                    elem)->m_is_cstruct ? "type(" : "class(")
+                    + rejected.type_name + ")";
             }
+            return false;
         }
     }
     return true;
@@ -209,22 +200,6 @@ bool GpuOffloadVisitor::privatize_iteration_arrays(
             privatized, rejected)) {
         report_not_offloaded(region.base.base.loc, rejected);
         return false;
-    }
-    // The arrays that are temporaries of an iteration (parallel_locality.h),
-    // of those a thread can hold a copy of. The body becomes the statements
-    // of a BLOCK (below).
-    if (gpu_associates_inlined(work.body, work.n_body, true)) {
-        for (ASR::symbol_t *sym : parallel_iteration_arrays(current_scope,
-                region, work, enclosing_assoc_map)) {
-            if (!gpu_private_element_type(ASRUtils::type_get_past_array(
-                    ASRUtils::symbol_type(sym)))) {
-                continue;
-            }
-            if (std::find(privatized.begin(), privatized.end(), sym)
-                    == privatized.end()) {
-                privatized.push_back(sym);
-            }
-        }
     }
     if (privatized.empty()) return true;
     std::sort(privatized.begin(), privatized.end(),

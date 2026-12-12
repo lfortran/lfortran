@@ -88,8 +88,11 @@ bool parallel_call_defines(const ASR::SubroutineCall_t &x, size_t i);
 // defines: `k`, `y`, `y%k`, `y%a%x` or `y%c(i)` for a component `c` that is
 // neither allocatable nor a pointer. Nullptr for anything else: an array
 // variable, or a part of an allocatable or pointer array or component,
-// which is not stored in the variable.
-ASR::symbol_t *parallel_defined_variable(ASR::expr_t *designator);
+// which is not stored in the variable. With `associates` (what
+// parallel_enclosing_associates gives), a name an ASSOCIATE gives stands
+// for what it is associated with.
+ASR::symbol_t *parallel_defined_variable(ASR::expr_t *designator,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> *associates = nullptr);
 
 // Collects local variables used in do concurrent body that are NOT
 // arrays and NOT the loop variables — these are per-thread temporaries
@@ -104,21 +107,22 @@ public:
     // leave it alone, and does not also assign. An `intent(out)` actual
     // argument counts here too: the call may not run in every iteration.
     std::set<std::string> may_define;
+    // The names the ASSOCIATE constructs around the loop give, with what
+    // each stands for (parallel_enclosing_associates), when the body is
+    // read as the consumer that resolves them sees it: a definition of
+    // such a name is one of what it stands for.
+    const std::map<ASR::symbol_t*, ASR::expr_t*> *associates = nullptr;
 
     ParallelDefinedCollector(std::set<std::string> &av,
         std::set<std::string> &ilv,
         const std::set<SymbolTable*> &scopes = {})
         : assigned_vars(av), inner_loop_vars(ilv), enclosing_scopes(scopes) {}
 
-    // A variable the body defines (into `defined`), unless it is a local
-    // of a BLOCK or ASSOCIATE in the body.
-    void note(ASR::symbol_t *sym) { note(sym, assigned_vars); }
-    void note(ASR::symbol_t *sym, std::set<std::string> &defined) {
+    // Whether `sym` is declared outside the body: not a local of a BLOCK
+    // or ASSOCIATE in it. Such a local is the iteration's already.
+    bool outside_body(ASR::symbol_t *sym) {
         if (sym == nullptr || ASR::is_a<ASR::Variable_t>(*sym) == false) {
-            if (sym != nullptr && ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
-                defined.insert(ASRUtils::symbol_name(sym));
-            }
-            return;
+            return sym != nullptr && ASR::is_a<ASR::ExternalSymbol_t>(*sym);
         }
         ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
         if (var->m_parent_symtab->asr_owner) {
@@ -128,14 +132,33 @@ public:
                     ASR::is_a<ASR::AssociateBlock_t>(*owner)) &&
                     enclosing_scopes.find(var->m_parent_symtab)
                         == enclosing_scopes.end()) {
-                return;
+                return false;
             }
         }
-        defined.insert(ASRUtils::symbol_name(sym));
+        return true;
+    }
+
+    // A variable the body defines (into `defined`), unless it is a local
+    // of a BLOCK or ASSOCIATE in the body.
+    void note(ASR::symbol_t *sym) { note(sym, assigned_vars); }
+    void note(ASR::symbol_t *sym, std::set<std::string> &defined) {
+        if (outside_body(sym)) defined.insert(ASRUtils::symbol_name(sym));
+    }
+
+    // The index of a loop in the body, which the loop defines. One a
+    // BLOCK in the body declares is not a variable of the loop, and
+    // another variable of the same name may be.
+    void note_index(ASR::expr_t *index) {
+        if (index == nullptr || !ASR::is_a<ASR::Var_t>(*index)) return;
+        ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(index)->m_v;
+        if (!outside_body(sym)) return;
+        std::string name = ASRUtils::symbol_name(sym);
+        assigned_vars.insert(name);
+        inner_loop_vars.insert(name);
     }
 
     void visit_Assignment(const ASR::Assignment_t &x) {
-        note(parallel_defined_variable(x.m_target));
+        note(parallel_defined_variable(x.m_target, associates));
         ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_Assignment(x);
     }
 
@@ -143,36 +166,24 @@ public:
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         for (size_t i = 0; i < x.n_args; i++) {
             if (x.m_args[i].m_value && parallel_call_may_define(x, i)) {
-                note(parallel_defined_variable(x.m_args[i].m_value), may_define);
+                note(parallel_defined_variable(x.m_args[i].m_value,
+                    associates), may_define);
             }
         }
         if (x.m_dt && !parallel_call_object_is_argument(x)
                 && parallel_call_may_define(x, x.n_args)) {
-            note(parallel_defined_variable(x.m_dt), may_define);
+            note(parallel_defined_variable(x.m_dt, associates), may_define);
         }
         ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_SubroutineCall(x);
     }
 
     void visit_DoLoop(const ASR::DoLoop_t &x) {
-        // DoLoop loop variables are local temporaries
-        if (x.m_head.m_v && ASR::is_a<ASR::Var_t>(*x.m_head.m_v)) {
-            ASR::Var_t *v = ASR::down_cast<ASR::Var_t>(x.m_head.m_v);
-            std::string name = ASRUtils::symbol_name(v->m_v);
-            assigned_vars.insert(name);
-            inner_loop_vars.insert(name);
-        }
+        note_index(x.m_head.m_v);
         ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_DoLoop(x);
     }
 
     void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
-        for (size_t i = 0; i < x.n_head; i++) {
-            if (x.m_head[i].m_v && ASR::is_a<ASR::Var_t>(*x.m_head[i].m_v)) {
-                ASR::Var_t *v = ASR::down_cast<ASR::Var_t>(x.m_head[i].m_v);
-                std::string name = ASRUtils::symbol_name(v->m_v);
-                assigned_vars.insert(name);
-                inner_loop_vars.insert(name);
-            }
-        }
+        for (size_t i = 0; i < x.n_head; i++) note_index(x.m_head[i].m_v);
         ASR::BaseWalkVisitor<ParallelDefinedCollector>::visit_DoConcurrentLoop(x);
     }
 };
@@ -305,6 +316,15 @@ std::set<std::string> parallel_scalars_read_after_region(
 // in the statements by it, and returns it.
 ASR::symbol_t *parallel_localize(Allocator &al, SymbolTable *scope,
     ASR::symbol_t *v, ASR::stmt_t **body, size_t n_body);
+
+// The class of a variable of a canonical region (see the top of this file).
+enum class ParallelClass { Shared, Private, FirstPrivate, LiveOut };
+
+// The class the `OMPPrivate`, `OMPFirstPrivate` and `OMPLiveOut` clauses of
+// `region` give each variable they name, by its symbol past any external
+// symbol. A variable the map does not hold is Shared.
+std::map<ASR::symbol_t*, ParallelClass> parallel_region_classes(
+    const ASR::OMPRegion_t &region);
 
 void pass_parallel_locality(Allocator &al, ASR::TranslationUnit_t &unit,
     const PassOptions &pass_options);

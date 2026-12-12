@@ -126,43 +126,41 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
+        int ci;
+        int i;
         int j__dc;
+        float t;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 40)) {
             return;
         }
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc = (__flat_idx + 1);
-        {
-            int ci;
-            int i;
-            float t;
-            t = ((float)0);
-            ci = 0;
+        t = ((float)0);
+        ci = 0;
+        #pragma unroll 16
+        for (i = 1; i <= 200; i++) {
+            t = (t + a[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
+        }
+        if ((__gpu_lanes > 1)) {
+            if ((__gpu_lane != 0)) {
+                ci = 0;
+            }
+            i = (1 + (((int)__gpu_lane) * 1));
+            const int __lfortran_trips_0 = 200 >= i ? (int)((unsigned)(200 - i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            #pragma unroll 7
+            for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, i += (1 * ((int)__gpu_lanes))) {
+                ci = (ci + k[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
+            }
+            ci = __lfortran_lane_reduce_block<0>(ci, __gpu_lanes_n, __gpu_lane_mask);
+        } else {
             #pragma unroll 16
             for (i = 1; i <= 200; i++) {
-                t = (t + a[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
+                ci = (ci + k[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
             }
-            if ((__gpu_lanes > 1)) {
-                if ((__gpu_lane != 0)) {
-                    ci = 0;
-                }
-                i = (1 + (((int)__gpu_lane) * 1));
-                const int __lfortran_trips_0 = 200 >= i ? (int)((unsigned)(200 - i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
-                #pragma unroll 7
-                for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, i += (1 * ((int)__gpu_lanes))) {
-                    ci = (ci + k[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
-                }
-                ci = __lfortran_lane_reduce_block<0>(ci, __gpu_lanes_n, __gpu_lane_mask);
-            } else {
-                #pragma unroll 16
-                for (i = 1; i <= 200; i++) {
-                    ci = (ci + k[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
-                }
-            }
-            if ((__gpu_lane == 0)) {
-                s[((int)(j__dc) - (1))] = t;
-                c[((int)(j__dc) - (1))] = ci;
-            }
+        }
+        if ((__gpu_lane == 0)) {
+            s[((int)(j__dc) - (1))] = t;
+            c[((int)(j__dc) - (1))] = ci;
         }
     } else {
         int __gpu_lanes = __scalar_args.__gpu_lanes;
@@ -172,43 +170,41 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_19gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
+        int ci;
+        int i;
         int j__dc;
+        float t;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 40)) {
             return;
         }
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         j__dc = (__flat_idx + 1);
-        {
-            int ci;
-            int i;
-            float t;
-            t = ((float)0);
-            ci = 0;
+        t = ((float)0);
+        ci = 0;
+        #pragma unroll 16
+        for (i = 1; i <= 200; i++) {
+            t = (t + a[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
+        }
+        if ((__gpu_lanes > 1)) {
+            if ((__gpu_lane != 0)) {
+                ci = 0;
+            }
+            i = (1 + (((int)__gpu_lane) * 1));
+            const int __lfortran_trips_0 = 200 >= i ? (int)((unsigned)(200 - i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            #pragma unroll 7
+            for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, i += (1 * ((int)__gpu_lanes))) {
+                ci = (ci + k[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
+            }
+            ci = __lfortran_lane_reduce_block<0>(ci, __gpu_lanes_n, __gpu_lane_mask);
+        } else {
             #pragma unroll 16
             for (i = 1; i <= 200; i++) {
-                t = (t + a[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
+                ci = (ci + k[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
             }
-            if ((__gpu_lanes > 1)) {
-                if ((__gpu_lane != 0)) {
-                    ci = 0;
-                }
-                i = (1 + (((int)__gpu_lane) * 1));
-                const int __lfortran_trips_0 = 200 >= i ? (int)((unsigned)(200 - i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
-                #pragma unroll 7
-                for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, i += (1 * ((int)__gpu_lanes))) {
-                    ci = (ci + k[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
-                }
-                ci = __lfortran_lane_reduce_block<0>(ci, __gpu_lanes_n, __gpu_lane_mask);
-            } else {
-                #pragma unroll 16
-                for (i = 1; i <= 200; i++) {
-                    ci = (ci + k[((int)(i) - (1)) + (200 * ((int)(j__dc) - (1)))]);
-                }
-            }
-            if ((__gpu_lane == 0)) {
-                s[((int)(j__dc) - (1))] = t;
-                c[((int)(j__dc) - (1))] = ci;
-            }
+        }
+        if ((__gpu_lane == 0)) {
+            s[((int)(j__dc) - (1))] = t;
+            c[((int)(j__dc) - (1))] = ci;
         }
     }
 }

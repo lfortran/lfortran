@@ -455,6 +455,19 @@ private:
 bool gpu_no_kernel_local_struct(SymbolTable *scope,
     const std::string &name, ASR::ttype_t *type);
 
+// Whether a thread can hold a copy of its own of a variable whose
+// elements are of type `elem` (gpu_offload_privatize.cpp).
+bool gpu_private_element_type(ASR::ttype_t *elem);
+
+// Whether every ASSOCIATE in `stmts` is one the kernel inlines once the
+// statements are a BLOCK's (rewrite_loop_body_for_kernel): a statement of
+// that BLOCK or of a BLOCK it reaches through BLOCKs (`in_block`), or one
+// directly in such an ASSOCIATE. Any other one would reach the kernel
+// whole, and an array the kernel makes local to each thread would not be
+// replaced in it.
+bool gpu_associates_inlined(ASR::stmt_t **stmts, size_t n_stmts,
+    bool in_block);
+
 // Whether `name`, of type `type`, is a derived-type variable that each
 // thread can keep a private copy of whole: not polymorphic, allocatable or
 // a pointer, of a type without allocatable or pointer parts, and small
@@ -462,8 +475,8 @@ bool gpu_no_kernel_local_struct(SymbolTable *scope,
 bool gpu_struct_privately_copyable(SymbolTable *scope, const std::string &name,
     ASR::ttype_t *type);
 
-// Where a kernel keeps a variable that a parallel loop assigns (`assigned`)
-// or passes to a procedure that may define it.
+// Where a kernel keeps a variable that a parallel loop defines or may
+// define.
 enum class GpuLocality {
     // A local of the kernel, which starts undefined in every thread.
     KernelLocal,
@@ -471,28 +484,30 @@ enum class GpuLocality {
     KernelArgument,
     // A kernel argument of which each thread keeps private copies of the
     // parts the loop defines, taken on entry, and puts back what it defines
-    // of them when `live` (plan_liveouts in gpu_offload_liveout.cpp).
+    // of them when the variable is LiveOut (plan_liveouts in
+    // gpu_offload_liveout.cpp).
     PrivateCopies,
 };
 
-// The one place that decides it. The invariant: a variable the loop
-// assigns is a kernel local iff its value is not kept after the loop
-// (`live`), it is not an array, and either every assignment to it assigns
-// it whole, or the first statement of the loop body that names it assigns
-// it whole, so that every iteration defines all of it first -- or, for a
-// derived-type value no thread can copy whole and the kernel can hold as a
-// local, every assignment assigns it whole or a component of it whole
-// (`y%k = ...`, `y%c = ...`); the components such a local leaves
-// undefined are then undefined, as before this pass kept anything after the
-// loop. A derived-type value the loop otherwise defines in parts
-// (`y%c(i)`, `y%in%k`), in parts at all when each thread can copy it
-// whole, or that the kernel cannot hold as a local
-// (gpu_no_kernel_local_struct) gets private copies of those parts, taken
-// from the kernel argument; so does one each thread can copy whole that a
-// procedure may define. Anything else is a kernel argument: a variable
-// only a procedure may define keeps its value.
+// The kernel representation of a scalar of class `cls`
+// (parallel_locality.h): the one place that decides it. A LiveOut variable
+// gets private copies, stored back. A Private one is a kernel local, which
+// for a derived type needs every iteration to define all of it first --
+// every assignment assigns it whole, or the first statement of the loop
+// body that names it does -- or, for a value no thread can copy whole and
+// the kernel can hold as a local, every assignment to assign it whole or a
+// component of it whole (`y%k = ...`, `y%c = ...`); the components such a
+// local leaves undefined are then undefined. A Private derived-type value
+// the loop otherwise defines in parts (`y%c(i)`, `y%in%k`), in parts at all
+// when each thread can copy it whole, or that the kernel cannot hold as a
+// local (gpu_no_kernel_local_struct) gets private copies of those parts,
+// taken from the kernel argument. A FirstPrivate scalar of intrinsic type
+// is the kernel argument, passed by value; a FirstPrivate derived-type
+// value is copied whole by each thread where it can be, and is the kernel
+// argument otherwise. A Shared variable, and an array, is the kernel
+// argument.
 GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
-    ASR::ttype_t *type, bool live, bool assigned, ASR::stmt_t **body,
+    ASR::ttype_t *type, ParallelClass cls, ASR::stmt_t **body,
     size_t n_body);
 
 // Collects StructInstanceMember references to allocatable array members

@@ -499,17 +499,19 @@ bool gpu_struct_privately_copyable(SymbolTable *scope, const std::string &name,
 }
 
 GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
-        ASR::ttype_t *type, bool live, bool assigned, ASR::stmt_t **body,
+        ASR::ttype_t *type, ParallelClass cls, ASR::stmt_t **body,
         size_t n_body) {
-    if (live) return GpuLocality::PrivateCopies;
+    if (cls == ParallelClass::Shared) return GpuLocality::KernelArgument;
+    if (cls == ParallelClass::LiveOut) return GpuLocality::PrivateCopies;
     if (ASRUtils::is_array(type)) return GpuLocality::KernelArgument;
     if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type))) {
-        return assigned ? GpuLocality::KernelLocal
+        return cls == ParallelClass::Private ? GpuLocality::KernelLocal
             : GpuLocality::KernelArgument;
     }
     bool copyable = gpu_struct_privately_copyable(scope, name, type);
-    if (!assigned) {
-        // Only passed to procedures that may define it.
+    if (cls == ParallelClass::FirstPrivate) {
+        // Each thread starts from the value on entry: a copy of its own
+        // where it can hold one, else the variable in place.
         return copyable ? GpuLocality::PrivateCopies
             : GpuLocality::KernelArgument;
     }

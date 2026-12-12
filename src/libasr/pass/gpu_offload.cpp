@@ -676,7 +676,9 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         loop_var_names.push_back(ASRUtils::symbol_name(lv->m_v));
     }
 
-    // Find local scalar temporaries (assigned but not arrays, not loop vars)
+    // The scalars the rewritten body defines or may define, which need a
+    // kernel representation below: those of the region, whose class its
+    // clauses give, and the temporaries this pass created while rewriting.
     std::set<std::string> assigned_vars, inner_loop_vars;
     ParallelDefinedCollector lv_collector(assigned_vars, inner_loop_vars, enclosing_block_scopes);
     for (size_t i = 0; i < work.n_body; i++) {
@@ -685,10 +687,6 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     std::set<std::string> &may_define = lv_collector.may_define;
     for (auto &name : assigned_vars) may_define.erase(name);
 
-    // Separate into kernel params vs local vars
-    // Params: arrays + scalars that are read but NOT assigned in loop body
-    // (unless they're also read from arrays, in which case they're params)
-    // Local: scalars that are assigned in the loop body and not arrays
     std::set<std::string> loop_var_set(loop_var_names.begin(), loop_var_names.end());
 
     // Remove loop variables from involved_syms (kernel computes them)
@@ -696,22 +694,8 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         involved_syms.erase(lvn);
     }
 
-    // Identify which symbols are local temporaries (assigned scalar, non-array)
-    // vs kernel parameters (arrays or read-only scalars).
-    // Assigned scalars are kernel-local unless they are reduction
-    // targets from inlined all(), or their value can be read once the
-    // loop has run (liveout): a statement that can run after the loop or a
-    // contained procedure references them, or they outlive the procedure
-    // holding the loop -- a dummy argument, the function result, a saved,
-    // module or host variable. A variable defined in only one iteration
-    // has that value after the loop (Fortran 2018, 11.1.7.5), so those
-    // have to be communicated back to the host (plan_liveouts).
-    bool everything_live = false;
-    std::set<std::string> post_loop_vars = parallel_names_referenced_after_loop(
-        region, current_scope, everything_live);
-
     // A `reduce` accumulator is live after the loop by definition, whether
-    // or not anything the scan above found reads it: an intent(out) dummy
+    // or not anything after the loop reads it: an intent(out) dummy
     // at the end of a procedure, or a loop nested in another construct,
     // leaves no later statement in the body it scans. It is never a
     // kernel local.
@@ -721,28 +705,14 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         reduction_names.insert(ASRUtils::symbol_name(r.array));
     }
 
-    std::set<std::string> live_vars;
-    for (auto *names : {&assigned_vars, &may_define}) {
-        for (auto &name : *names) {
-            if (inner_loop_vars.count(name)) continue;
-            if (everything_live || post_loop_vars.count(name) > 0
-                    || parallel_visible_outside_procedure(
-                        current_scope->resolve_symbol(name), current_scope)) {
-                live_vars.insert(name);
-            }
-        }
-    }
-    // A later statement that names a scalar keeps the value the loop leaves
-    // in it only if it may read that value: `t = 0` does not, nor does a
-    // later loop every iteration of which assigns `t` first. One the body
-    // may read before assigning it stays live, which copies its value in.
-    if (!everything_live && !live_vars.empty()) {
-        live_vars = parallel_scalars_read_after_region(current_scope,
-            region, work, live_vars, enclosing_assoc_map);
-    }
-    // Where the kernel keeps each variable the loop defines or may define
-    // (gpu_locality).
-    std::set<std::string> local_scalar_names, liveout_candidates;
+    // Where the kernel keeps each variable the loop defines or may define:
+    // the class the clauses of the region give it (parallel_locality.h),
+    // in the representation the kernel has for it (gpu_locality). The
+    // copy names the variables of the region by the same symbols, and its
+    // ASSOCIATE names are resolved as the locality pass read them.
+    std::map<ASR::symbol_t*, ParallelClass> classes =
+        parallel_region_classes(region);
+    std::set<std::string> local_scalar_names, liveout_candidates, live_vars;
     for (auto *names : {&assigned_vars, &may_define}) {
         for (auto &name : *names) {
             if (loop_var_set.count(name)) continue;
@@ -754,8 +724,24 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             }
             auto it = involved_syms.find(name);
             if (it == involved_syms.end()) continue;
-            switch (gpu_locality(current_scope, name, it->second.first,
-                    live_vars.count(name) > 0, assigned_vars.count(name) > 0,
+            ASR::symbol_t *sym = current_scope->resolve_symbol(name);
+            auto c = sym ? classes.find(ASRUtils::symbol_get_past_external(
+                sym)) : classes.end();
+            ParallelClass cls;
+            if (c != classes.end()) {
+                cls = c->second;
+            } else {
+                // No clause: a temporary this pass created while it
+                // rewrote the body, which is the iteration's, or a variable
+                // the locality pass left shared. Either is lowered as one
+                // whose value is not kept after the loop: a kernel local
+                // where the body assigns it, the kernel argument where only
+                // a procedure may define it.
+                cls = assigned_vars.count(name) ? ParallelClass::Private
+                    : ParallelClass::FirstPrivate;
+            }
+            if (cls == ParallelClass::LiveOut) live_vars.insert(name);
+            switch (gpu_locality(current_scope, name, it->second.first, cls,
                     work.body, work.n_body)) {
                 case GpuLocality::KernelLocal:
                     local_scalar_names.insert(name);
