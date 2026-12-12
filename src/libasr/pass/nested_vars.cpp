@@ -1763,7 +1763,7 @@ public:
             }
         }
         duplicator.remap_local_references(variables, scope);
-        duplicator.fixup_local_type_declarations(scope, p->m_symtab);
+        duplicator.fixup_local_declarations(scope, p->m_symtab);
 
         std::string name = host->get_unique_name(std::string(p->m_name) +
             suffix, false);

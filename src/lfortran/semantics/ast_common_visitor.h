@@ -28219,7 +28219,7 @@ public:
             }
         }
         duplicator.remap_local_references(variables, iface_scope);
-        duplicator.fixup_local_type_declarations(iface_scope, fn->m_symtab);
+        duplicator.fixup_local_declarations(iface_scope, fn->m_symtab);
         // A copied generic name or defined operator names the copies of its
         // specific procedures of `fn`, not the procedures themselves.
         auto copied_procs = [&](ASR::symbol_t** procs, size_t n_procs) {
