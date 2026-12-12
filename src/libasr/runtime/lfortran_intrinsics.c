@@ -279,8 +279,31 @@ static char *input_gets(char *buffer, int size, FILE *file)
 static int64_t ra_big_read(FILE *file, void *buffer, size_t bytes);
 #endif
 
+// Set by the GPU runtime of a program that has one, when it starts. It is
+// told about memory the runtime is about to read a file into or write to a
+// file from: with host access tracking that memory may be protected, and a
+// read()/write() or ReadFile()/WriteFile() on a protected page fails instead
+// of faulting.
+static void (*gpu_host_write)(const void *p, size_t n) = NULL;
+static void (*gpu_host_read)(const void *p, size_t n) = NULL;
+
+LFORTRAN_API void _lfortran_set_gpu_host_write(
+    void (*function)(const void *p, size_t n))
+{
+    gpu_host_write = function;
+}
+
+LFORTRAN_API void _lfortran_set_gpu_host_read(
+    void (*function)(const void *p, size_t n))
+{
+    gpu_host_read = function;
+}
+
 static size_t input_read(void *buffer, size_t size, size_t count, FILE *file)
 {
+    if (gpu_host_write && size && count <= SIZE_MAX / size) {
+        gpu_host_write(buffer, size * count);
+    }
 #ifdef LFORTRAN_READAHEAD
     if (size && count <= SIZE_MAX / size && size * count >= (1u << 20)) {
         int64_t got = ra_big_read(file, buffer, size * count);
@@ -19407,6 +19430,9 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
                 written += fwrite(swapped, 1, data[i].len, filep);
                 internal_free(swapped);
             } else {
+                if (gpu_host_read && data[i].len > 0) {
+                    gpu_host_read(data[i].ptr, data[i].len);
+                }
                 written += fwrite(data[i].ptr, 1, data[i].len, filep);
             }
         }
