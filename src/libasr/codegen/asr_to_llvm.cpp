@@ -15684,7 +15684,9 @@ public:
             ASR::Variable_t* cptr_var = ASRUtils::EXPR2VAR(cptr);
             reduce_loads = LLVM::is_cptr_dummy_held_by_value(*cptr_var);
         }
-        if( ASRUtils::is_array(ASRUtils::expr_type(fptr)) ) {
+        if( ASRUtils::is_array(ASRUtils::expr_type(fptr)) &&
+            ASRUtils::extract_physical_type(ASRUtils::expr_type(fptr)) !=
+                ASR::array_physical_typeType::UnboundedPointerArray ) {
             int64_t ptr_loads_copy = ptr_loads;
             ptr_loads = 1 - reduce_loads;
             this->visit_expr(*cptr);
@@ -15823,7 +15825,15 @@ public:
                 llvm::Type* cptr_llvm_type = llvm_utils->get_type_from_ttype_t_util(cptr, ASRUtils::expr_type(cptr), module.get());
                 llvm_cptr = llvm_utils->CreateLoad2(cptr_llvm_type, llvm_cptr);
             }
+            bool is_unbounded_array = ASRUtils::is_array(ASRUtils::expr_type(fptr)) &&
+                ASRUtils::extract_physical_type(ASRUtils::expr_type(fptr)) ==
+                    ASR::array_physical_typeType::UnboundedPointerArray;
+            bool skip_load_copy = skip_local_unbounded_array_load;
+            if (is_unbounded_array) {
+                skip_local_unbounded_array_load = true;
+            }
             this->visit_expr_load_wrapper(fptr, 0);
+            skip_local_unbounded_array_load = skip_load_copy;
             llvm::Value*  const llvm_fptr = tmp;
             ASR::ttype_t* const fptr_type = ASRUtils::expr_type(fptr);
             if (ASRUtils::is_string_only(fptr_type)) {
@@ -15837,8 +15847,8 @@ public:
                 ASR::ttype_t* fptr_contained = ASRUtils::type_get_past_pointer(fptr_asr_type);
                 bool is_proc_ptr = ASR::is_a<ASR::FunctionType_t>(*fptr_contained);
                 llvm::Type* llvm_fptr_elem_type =llvm_utils->get_type_from_ttype_t_util(fptr, fptr_contained, module.get());
-                if (is_proc_ptr) {
-                    // procedure pointer cast to function pointer
+                if (is_proc_ptr || is_unbounded_array) {
+                    // procedure pointer or UnboundedPointerArray (whose LLVM type is already T*)
                     llvm_cptr = builder->CreateBitCast(llvm_cptr,llvm_fptr_elem_type);
                     builder->CreateStore(llvm_cptr, llvm_fptr);
                 } else {

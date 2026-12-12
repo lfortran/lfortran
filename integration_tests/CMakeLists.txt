@@ -5984,6 +5984,7 @@ RUN(NAME dtio_write_19 LABELS gfortran llvm) # write(formatted), write(unformatt
 
 RUN(NAME do_loop_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c cpp wasm mlir x86)
 RUN(NAME dtio_read_01 LABELS gfortran llvm) # defined input from an internal file, list-directed and DT with a v_list
+RUN(NAME dtio_read_02 LABELS gfortran llvm) # list-directed defined input skips leading blanks and blank records
 
 RUN(NAME iso_c_binding_01 LABELS lean gfortran llvm fortran)
 RUN(NAME iso_c_binding_02 LABELS gfortran llvm)
@@ -7409,6 +7410,7 @@ RUN(NAME openmp_assumed_len_char_01 LABELS gfortran llvm_omp GFORTRAN_ARGS -fope
 RUN(NAME openmp_array_constructor_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_shared_allocatable_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_private_allocatable_01 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_assumed_size_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_threadprivate_tls LABELS gfortran llvm_omp
     EXTRAFILES openmp_threadprivate_tls_mod.f90
     EXTRA_ARGS --separate-compilation GFORTRAN_ARGS -fopenmp)

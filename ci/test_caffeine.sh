@@ -161,20 +161,26 @@ echo "Using CAF_IMAGES=$CAF_IMAGES"
 # OpenCoarrays (caf/cafrun) does not support character arguments to co_max/co_min,
 # so the gfortran cross-check is skipped for those tests. LFortran + Caffeine still
 # runs them, so LFortran's own behaviour stays verified.
-# coarrays_06: gfortran 15.3 + OpenCoarrays 2.10.2 fails to link __caf_get_from_remote (coindexed get)
-# coarrays_21: intermittent failures on OpenCoarrays
-# coarrays_27: intermittent UCX/IB failures with OpenCoarrays + OpenMPI (4 images) - gfortran only, LFortran+Caffeine passes
-# coarrays_31, coarrays_32: gfortran rejects allocate(arr_coarray[*], SOURCE/MOLD=...) for array coarrays
-# coarrays_34: gfortran added change team support in 16.1, but CI tests with version 13.3, so skip for now
-# coarrays_39: gfortran doesn't support coshape intrinsic with version 13.3.
-# coarrays_45, coarrays_46, coarrays_47: gfortran-13/OpenCoarrays lacks support for co_broadcast of PDT/extended/allocatable derived-type arrays (strided section)
-# coarrays_49: gfortran ICEs on the `ptr => co_var` declaration initializer (internal compiler error in record_reference, cgraphbuild.cc:65, with 13.3); per @bonachea 16.2 still does not run this correctly
-# coarrays_54: gfortran rejects the TEAM and TEAM_NUMBER arguments of NUM_IMAGES and the TEAM argument of THIS_IMAGE
-#   (13.3 and 16.2: gcc issue 126781, expected to be fixed in 17.x)
-# coarrays_58: same reason (THIS_IMAGE(TEAM))
-# coarrays_55: gfortran 13.3 rejects it (CURRENT_TEAM missing from ISO_FORTRAN_ENV, GET_TEAM() mis-typed: gcc PR 97210)
-# coarrays_56, coarrays_57: same reason (GET_TEAM)
-opencoarrays_unsupported="coarrays_06 coarrays_11 coarrays_13 coarrays_21 coarrays_27 coarrays_31 coarrays_32 coarrays_34 coarrays_39 coarrays_45 coarrays_46 coarrays_47 coarrays_49 coarrays_54 coarrays_55 coarrays_56 coarrays_57 coarrays_58 coarrays_65"
+opencoarrays_unsupported=""
+opencoarrays_unsupported+=" coarrays_06"  # gfortran 15.3 + OpenCoarrays 2.10.2 fails to link __caf_get_from_remote (coindexed get)
+opencoarrays_unsupported+=" coarrays_11"
+opencoarrays_unsupported+=" coarrays_13"
+opencoarrays_unsupported+=" coarrays_21"  # intermittent failures on OpenCoarrays
+opencoarrays_unsupported+=" coarrays_27"  # intermittent UCX/IB failures with OpenCoarrays + OpenMPI (4 images) - gfortran only, LFortran+Caffeine passes
+opencoarrays_unsupported+=" coarrays_31"  # gfortran rejects allocate(arr_coarray[*], SOURCE/MOLD=...) for array coarrays
+opencoarrays_unsupported+=" coarrays_32"  # gfortran rejects allocate(arr_coarray[*], SOURCE/MOLD=...) for array coarrays
+opencoarrays_unsupported+=" coarrays_34"  # gfortran added change team support in 16.1, but CI tests with version 13.3, so skip for now
+opencoarrays_unsupported+=" coarrays_39"  # gfortran doesn't support coshape intrinsic with version 13.3.
+opencoarrays_unsupported+=" coarrays_45"  # gfortran-13/OpenCoarrays lacks support for co_broadcast of PDT/extended/allocatable derived-type arrays (strided section)
+opencoarrays_unsupported+=" coarrays_46"  # gfortran-13/OpenCoarrays lacks support for co_broadcast of PDT/extended/allocatable derived-type arrays (strided section)
+opencoarrays_unsupported+=" coarrays_47"  # gfortran-13/OpenCoarrays lacks support for co_broadcast of PDT/extended/allocatable derived-type arrays (strided section)
+opencoarrays_unsupported+=" coarrays_49"  # gfortran ICEs on the `ptr => co_var` declaration initializer (internal compiler error in record_reference, cgraphbuild.cc:65, with 13.3); per @bonachea 16.2 still does not run this correctly
+opencoarrays_unsupported+=" coarrays_54"  # gfortran rejects the TEAM and TEAM_NUMBER arguments of NUM_IMAGES and the TEAM argument of THIS_IMAGE (13.3 and 16.2: gcc issue 126781, expected to be fixed in 17.x)
+opencoarrays_unsupported+=" coarrays_55"  # gfortran 13.3 rejects it (CURRENT_TEAM missing from ISO_FORTRAN_ENV, GET_TEAM() mis-typed: gcc PR 97210)
+opencoarrays_unsupported+=" coarrays_56"  # same reason as coarrays_55 (GET_TEAM)
+opencoarrays_unsupported+=" coarrays_57"  # same reason as coarrays_55 (GET_TEAM)
+opencoarrays_unsupported+=" coarrays_58"  # same reason as coarrays_54 (THIS_IMAGE(TEAM))
+opencoarrays_unsupported+=" coarrays_65"
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then

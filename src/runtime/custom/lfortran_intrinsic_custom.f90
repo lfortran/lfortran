@@ -112,4 +112,23 @@ contains
         close(unit)
     end subroutine dtio_internal_read_end
 
+    ! Skips leading blanks (including blank records) on `unit` before a
+    ! list-directed defined input procedure is called (F2023 13.10.3.1).
+    subroutine dtio_list_directed_skip_blanks(unit, iostat, report_flags)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(in) :: unit
+        integer(4), intent(out) :: iostat
+        integer(4), intent(in) :: report_flags
+        interface
+            subroutine c_dtio_list_directed_skip_blanks(unit, iostat, report_flags) &
+                    bind(c, name="_lfortran_dtio_list_directed_skip_blanks")
+                import :: c_int32_t
+                integer(c_int32_t), intent(in) :: unit
+                integer(c_int32_t), intent(out) :: iostat
+                integer(c_int32_t), intent(in) :: report_flags
+            end subroutine
+        end interface
+        call c_dtio_list_directed_skip_blanks(unit, iostat, report_flags)
+    end subroutine dtio_list_directed_skip_blanks
+
 end module
