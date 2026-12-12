@@ -127,7 +127,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         int __flat_idx;
         int j__dc;
         int k;
-        const int m = 64;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 10000)) {
             return;
         }
@@ -135,10 +134,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         j__dc = (__flat_idx + 1);
         {
             k = (1 + (((int)__gpu_lane) * 1));
-            const int __lfortran_trips_0 = m >= k ? (int)((unsigned)(m - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            const int __lfortran_trips_0 = 64 >= k ? (int)((unsigned)(64 - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 2
             for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, k += (1 * ((int)__gpu_lanes))) {
-                g[((int)(k) - (1)) + (64 * ((int)(j__dc) - (1)))] = ((float)((j__dc + ((m + 1) - k)) + it));
+                g[((int)(k) - (1)) + (64 * ((int)(j__dc) - (1)))] = ((float)((j__dc + (65 - k)) + it));
             }
         }
     } else {
@@ -152,7 +151,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         int __flat_idx;
         int j__dc;
         int k;
-        const int m = 64;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 10000)) {
             return;
         }
@@ -160,10 +158,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         j__dc = (__flat_idx + 1);
         {
             k = (1 + (((int)__gpu_lane) * 1));
-            const int __lfortran_trips_0 = m >= k ? (int)((unsigned)(m - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            const int __lfortran_trips_0 = 64 >= k ? (int)((unsigned)(64 - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 2
             for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, k += (1 * ((int)__gpu_lanes))) {
-                g[((int)(k) - (1)) + (64 * ((int)(j__dc) - (1)))] = ((float)((j__dc + ((m + 1) - k)) + it));
+                g[((int)(k) - (1)) + (64 * ((int)(j__dc) - (1)))] = ((float)((j__dc + (65 - k)) + it));
             }
         }
     }
@@ -188,13 +186,13 @@ extern "C" __global__ void __launch_bounds__(256, 1) __lfortran_gpu_kernel_1_13g
         int __gpu_sum_k;
         float __gpu_sum_res;
         #pragma unroll 16
-        for (__gpu_sec_i = 1; __gpu_sec_i <= ((((int)64) + ((int)1)) - 1); __gpu_sec_i++) {
-            g[((int)(__gpu_sec_i) - (1)) + (64 * ((int)(j__dc1) - (1)))] = (x[((int)((m + ((__gpu_sec_i - 1) * (-(1))))) - (1)) + (64 * ((int)(j__dc1) - (1)))] + ((float)1));
+        for (__gpu_sec_i = 1; __gpu_sec_i <= ((64 + 1) - 1); __gpu_sec_i++) {
+            g[((int)(__gpu_sec_i) - (1)) + (64 * ((int)(j__dc1) - (1)))] = (x[((int)((m + ((__gpu_sec_i - 1) * (-(1))))) - (1)) + (64 * ((int)(j__dc1) - (1)))] +   1.00000000000000000e+00f);
         }
         if ((j__dc1 == 1)) {
             __gpu_sum_res =   0.00000000000000000e+00f;
             #pragma unroll 16
-            for (__gpu_sum_k = ((int)1); __gpu_sum_k <= ((((int)16384) + ((int)1)) - 1); __gpu_sum_k++) {
+            for (__gpu_sum_k = 1; __gpu_sum_k <= ((16384 + 1) - 1); __gpu_sum_k++) {
                 __gpu_sum_res = (__gpu_sum_res + xr[((int)(4) - (1)) + (4 * ((int)(__gpu_sum_k) - (1)))]);
             }
             y[((int)(1) - (1))] = __gpu_sum_res;

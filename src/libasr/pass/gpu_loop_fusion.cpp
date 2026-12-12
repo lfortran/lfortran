@@ -3309,10 +3309,12 @@ void pass_gpu_loop_fusion(Allocator &al, ASR::TranslationUnit_t &unit,
     gpu_loop_fusion(al, unit, pass_options, rarely_run);
 }
 
+// This pass and the next do not depend on --gpu-loop-transforms: without
+// them a valid program can have a private map whose workspace cannot be
+// sized on the host, so they enable the offload rather than tune it.
 void pass_gpu_private_reduction_fusion(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
-    if (gpu_device_selected(pass_options) == GpuDevice::None
-            || !gpu_loop_transform_enabled(pass_options, GpuLoopFuse)) return;
+    if (gpu_device_selected(pass_options) == GpuDevice::None) return;
     GpuRarelyRun rarely_run;
     LoopFusion fusion(al, pass_options, rarely_run);
     gpu_collect_address_taken(unit, fusion.address_taken);
@@ -3338,8 +3340,7 @@ void pass_gpu_private_reduction_fusion(Allocator &al, ASR::TranslationUnit_t &un
 
 void pass_gpu_private_map_forwarding(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
-    if (gpu_device_selected(pass_options) == GpuDevice::None
-            || !gpu_loop_transform_enabled(pass_options, GpuLoopFuse)) return;
+    if (gpu_device_selected(pass_options) == GpuDevice::None) return;
     GpuRarelyRun rarely_run;
     LoopFusion fusion(al, pass_options, rarely_run);
     gpu_collect_address_taken(unit, fusion.address_taken);

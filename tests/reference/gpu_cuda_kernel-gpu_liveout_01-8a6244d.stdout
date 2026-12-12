@@ -25,13 +25,13 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_14gpu_
     {
         long __gpu_frame;
         int __gpu_frame_i__dc;
-        if ((((long)i__dc) < (((long)1) + ((long)0)))) {
-            __gpu_frame = ((((long)i__dc) - ((((long)1) + ((long)0)) - ((((long)1) + (((long)1) - ((long)1))) / ((long)1)))) * ((long)1));
+        if ((((long)i__dc) < ((long)1))) {
+            __gpu_frame = ((((long)i__dc) - (((long)1) - (((long)1) / ((long)1)))) * ((long)1));
             if ((__gpu_frame < ((long)1))) {
                 if ((__gpu_frame < ((long)0))) {
                     __gpu_frame_i__dc = ((int)(((long)1) + __gpu_frame));
                 } else {
-                    __gpu_frame_i__dc = ((int)(((((long)100) + ((long)1)) - ((long)1)) + (__gpu_frame - ((long)0))));
+                    __gpu_frame_i__dc = ((int)(((long)100) + (__gpu_frame - ((long)0))));
                 }
                 k = (__gpu_frame_i__dc * 10);
                 b[((int)(__gpu_frame_i__dc) - (1))] = (k + 1);

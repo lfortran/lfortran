@@ -248,7 +248,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
             const int __lfortran_trips_1 = 2 >= __gpu_lane_group ? (int)((unsigned)(2 - __gpu_lane_group) / (unsigned)(__gpu_lanes)) + 1 : 0;
             #pragma unroll 1
             for (int __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, __gpu_lane_group += __gpu_lanes) {
-                y[((int)((((3 * i__dc) - 2) + ((int)__gpu_lane_group))) - (__lb_y_0))] = (y[((int)((((3 * i__dc) - 2) + ((int)__gpu_lane_group))) - (__lb_y_0))] + (((float)2) * (((__gpu_lane_group == 0)) ? (s1) : ((((__gpu_lane_group == 1)) ? (s2) : (s3))))));
+                y[((int)((((3 * i__dc) - 2) + ((int)__gpu_lane_group))) - (__lb_y_0))] = (y[((int)((((3 * i__dc) - 2) + ((int)__gpu_lane_group))) - (__lb_y_0))] + (  2.00000000000000000e+00f * (((__gpu_lane_group == 0)) ? (s1) : ((((__gpu_lane_group == 1)) ? (s2) : (s3))))));
             }
         }
     } else {
@@ -331,7 +331,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
             const int __lfortran_trips_1 = 2 >= __gpu_lane_group ? (int)((unsigned)(2 - __gpu_lane_group) / (unsigned)(__gpu_lanes)) + 1 : 0;
             #pragma unroll 1
             for (int __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, __gpu_lane_group += __gpu_lanes) {
-                y[((int)((((3 * i__dc) - 2) + ((int)__gpu_lane_group))) - (__lb_y_0))] = (y[((int)((((3 * i__dc) - 2) + ((int)__gpu_lane_group))) - (__lb_y_0))] + (((float)2) * (((__gpu_lane_group == 0)) ? (s1) : ((((__gpu_lane_group == 1)) ? (s2) : (s3))))));
+                y[((int)((((3 * i__dc) - 2) + ((int)__gpu_lane_group))) - (__lb_y_0))] = (y[((int)((((3 * i__dc) - 2) + ((int)__gpu_lane_group))) - (__lb_y_0))] + (  2.00000000000000000e+00f * (((__gpu_lane_group == 0)) ? (s1) : ((((__gpu_lane_group == 1)) ? (s2) : (s3))))));
             }
         }
     }
@@ -908,7 +908,7 @@ __device__ inline float bf_gpu_191(int16_t v) {
 
 __device__ inline float gate_gpu_192(float x) {
     float gate{};
-    gate = ((x > ((float)0)) ? x : (  5.00000000000000000e-01f * x));
+    gate = ((x >   0.00000000000000000e+00f) ? x : (  5.00000000000000000e-01f * x));
     return gate;
 }
 
@@ -1053,8 +1053,8 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
     {
         long __gpu_frame;
         int __gpu_frame_i__dc;
-        if ((((long)i__dc) < (((long)1) + ((long)1)))) {
-            __gpu_frame = ((((long)i__dc) - ((((long)1) + ((long)1)) - ((((long)1) + (((long)1) - ((long)1))) / ((long)1)))) * ((long)1));
+        if ((((long)i__dc) < ((long)2))) {
+            __gpu_frame = ((((long)i__dc) - (((long)2) - (((long)1) / ((long)1)))) * ((long)1));
             if ((__gpu_frame < ((long)1))) {
                 if ((__gpu_frame < ((long)1))) {
                     __gpu_frame_i__dc = ((int)(((long)1) + __gpu_frame));
@@ -1577,7 +1577,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                         float g;
                         {
                             float __gate_gate;
-                            __gate_gate = (((a1 * r) > ((float)0)) ? (a1 * r) : (  5.00000000000000000e-01f * (a1 * r)));
+                            __gate_gate = (((a1 * r) >   0.00000000000000000e+00f) ? (a1 * r) : (  5.00000000000000000e-01f * (a1 * r)));
                             g = __gate_gate;
                         }
                         y[((int)(((2 * i__dc) - 1)) - (__lb_y_0))] = (y[((int)(((2 * i__dc) - 1)) - (__lb_y_0))] + (g * (a3 * r)));
@@ -1586,7 +1586,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
                         float g;
                         {
                             float __gate_gate;
-                            __gate_gate = (((a2 * r) > ((float)0)) ? (a2 * r) : (  5.00000000000000000e-01f * (a2 * r)));
+                            __gate_gate = (((a2 * r) >   0.00000000000000000e+00f) ? (a2 * r) : (  5.00000000000000000e-01f * (a2 * r)));
                             g = __gate_gate;
                         }
                         y[((int)((2 * i__dc)) - (__lb_y_0))] = (y[((int)((2 * i__dc)) - (__lb_y_0))] + (g * (a4 * r)));
@@ -1624,7 +1624,7 @@ __device__ inline float bf_gpu_229(int16_t v) {
 
 __device__ inline float gate_gpu_230(float x) {
     float gate{};
-    gate = ((x > ((float)0)) ? x : (  5.00000000000000000e-01f * x));
+    gate = ((x >   0.00000000000000000e+00f) ? x : (  5.00000000000000000e-01f * x));
     return gate;
 }
 

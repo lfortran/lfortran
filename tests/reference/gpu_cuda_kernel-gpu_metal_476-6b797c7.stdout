@@ -112,14 +112,13 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
 {
     int __flat_idx;
     int j__dc;
-    const int m = 150000;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 4)) {
         return;
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     j__dc = (__flat_idx + 1);
     {
-        y[((int)(j__dc) - (1))] = (((float)(j__dc + 1)) + ((float)(j__dc + m)));
+        y[((int)(j__dc) - (1))] = (((float)(j__dc + 1)) + ((float)(j__dc + 150000)));
     }
 }
 

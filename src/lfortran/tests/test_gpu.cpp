@@ -1206,6 +1206,9 @@ end program
 TEST_CASE("A private map feeds an ordered reduction without a workspace") {
     std::string source = read_project_file(
         "integration_tests/gpu_private_reduction_01.f90");
+    // The fusion is not a loop transformation --gpu-loop-transforms
+    // selects: without it a valid program can have a workspace that cannot
+    // be sized on the host.
     for (const std::string transforms : {"all", "none"}) {
         INFO(transforms);
         CompilerOptions options;
@@ -1235,7 +1238,7 @@ TEST_CASE("A private map feeds an ordered reduction without a workspace") {
             if (!ASRUtils::is_device_kernel(entry.second)) continue;
             auto* kernel = ASR::down_cast<ASR::Function_t>(entry.second);
             REQUIRE(kernel->m_gpu != nullptr);
-            CHECK(kernel->m_gpu->n_workspaces == (transforms == "all" ? 0 : 1));
+            CHECK(kernel->m_gpu->n_workspaces == 0);
             kernels++;
         }
         CHECK(kernels == 1);

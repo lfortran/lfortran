@@ -2,7 +2,7 @@
 
 __device__ inline float twice_gpu_11(float v) {
     float twice{};
-    twice = (((float)2) * v);
+    twice = (  2.00000000000000000e+00f * v);
     return twice;
 }
 

@@ -23,7 +23,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
     b2 =   0.00000000000000000e+00f;
     twox = (  2.00000000000000000e+00f * x[((int)(i__dc) - (1))]);
     #pragma unroll 16
-    for (j = 1; j <= nc; j++) {
+    for (j = 1; j <= 5; j++) {
         b2 = b1;
         b1 = b0;
         b0 = (((twox * b1) - b2) + cs[((int)(((nc - j) + 1)) - (1))]);

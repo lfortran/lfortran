@@ -74,7 +74,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_26gpu_
     __gpu_private_self_k = i__dc;
     self.k = __gpu_private_self_k;
     a[((int)(i__dc) - (__lb_a_0))] = __gpu_private_self_k;
-    __data_self_w[((int)(i__dc) - (__lb_self_w_dim1))] = (__data_self_w[((int)(i__dc) - (__lb_self_w_dim1))] + ((float)1));
+    __data_self_w[((int)(i__dc) - (__lb_self_w_dim1))] = (__data_self_w[((int)(i__dc) - (__lb_self_w_dim1))] +   1.00000000000000000e+00f);
     if ((i__dc == (1 * ((int)__dim_a_0)))) {
         __gpu_private_self_last = (2 * i__dc);
         self.last = __gpu_private_self_last;

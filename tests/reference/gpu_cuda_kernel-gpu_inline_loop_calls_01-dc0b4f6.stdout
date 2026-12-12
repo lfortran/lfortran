@@ -172,7 +172,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_26gpu_
                 }
             }
             if ((__gpu_lane == 0)) {
-                t[((int)(m__dc) - (__lb_t_0))] = ((((float)2) * __weighted_total) + ((float)1));
+                t[((int)(m__dc) - (__lb_t_0))] = ((  2.00000000000000000e+00f * __weighted_total) +   1.00000000000000000e+00f);
             }
         }
     } else {
@@ -221,7 +221,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_26gpu_
                 }
             }
             if ((__gpu_lane == 0)) {
-                t[((int)(m__dc) - (__lb_t_0))] = ((((float)2) * __weighted_total) + ((float)1));
+                t[((int)(m__dc) - (__lb_t_0))] = ((  2.00000000000000000e+00f * __weighted_total) +   1.00000000000000000e+00f);
             }
         }
     }

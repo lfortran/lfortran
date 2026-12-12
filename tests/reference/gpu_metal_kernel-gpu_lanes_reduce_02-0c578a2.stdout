@@ -17,7 +17,6 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_02(
     int __gpu_lane = (int)(__gpu_grid_thread % (uint)__gpu_lanes_gpu);
     int __flat_idx_gpu;
     int j__dc_gpu;
-    const int n_gpu = 101;
     if ((((0 * 0) + __thread_id) >= 37)) {
         return;
     }
@@ -37,7 +36,7 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_02(
                 t_gpu =   0.00000000000000000e+00;
             }
             __gpu_loop_start_gpu = (1 + (((int)__gpu_lane) * 1));
-            __gpu_loop_end_gpu = n_gpu;
+            __gpu_loop_end_gpu = 101;
             i_gpu = __gpu_loop_start_gpu;
             if ((__gpu_loop_end_gpu >= __gpu_loop_start_gpu)) {
                 for (__gpu_loop_group_gpu = __gpu_loop_start_gpu; __gpu_loop_group_gpu <= (__gpu_loop_end_gpu - (15 * (1 * ((int)__gpu_lanes_gpu)))); __gpu_loop_group_gpu += (16 * (1 * ((int)__gpu_lanes_gpu)))) {
@@ -80,7 +79,7 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_02(
             }
             t_gpu = simd_sum(t_gpu);
         } else {
-            __gpu_loop_end1_gpu = n_gpu;
+            __gpu_loop_end1_gpu = 101;
             i_gpu = 1;
             if ((__gpu_loop_end1_gpu >= 1)) {
                 for (__gpu_loop_group1_gpu = 1; __gpu_loop_group1_gpu <= (__gpu_loop_end1_gpu - 15); __gpu_loop_group1_gpu += 16) {
@@ -136,7 +135,6 @@ kernel void __lfortran_gpu_kernel_1_19gpu_lanes_reduce_02(
 {
     int __flat_idx_gpu;
     int i__dc_gpu;
-    const int m_gpu = 37;
     const int n_gpu = 101;
     if ((((0 * 0) + __thread_id) >= 101)) {
         return;
@@ -149,7 +147,7 @@ kernel void __lfortran_gpu_kernel_1_19gpu_lanes_reduce_02(
         int j_gpu;
         float t_gpu;
         t_gpu = ((float)0);
-        __gpu_loop_end_gpu = m_gpu;
+        __gpu_loop_end_gpu = 37;
         j_gpu = 1;
         if ((__gpu_loop_end_gpu >= 1)) {
             for (__gpu_loop_group_gpu = 1; __gpu_loop_group_gpu <= (__gpu_loop_end_gpu - 15); __gpu_loop_group_gpu += 16) {
@@ -216,7 +214,6 @@ kernel void __lfortran_gpu_kernel_2_19gpu_lanes_reduce_02(
     int __gpu_lane_after_gpu;
     const float f_gpu[3] = {5.00000000e-01, 1.00000000e+00, 2.00000000e+00};
     int j__dc1_gpu;
-    const int n_gpu = 101;
     if ((((0 * 0) + __thread_id) >= 37)) {
         return;
     }
@@ -499,9 +496,9 @@ kernel void __lfortran_gpu_kernel_2_19gpu_lanes_reduce_02(
                     t_gpu =   1.00000000000000000e+00;
                     u_gpu =  -3.40282346638528860e+38;
                 }
-                __gpu_lane_after_gpu = (__gpu_residue_first_gpu + (((int)(((((((n_gpu - 2) - __gpu_residue_first_gpu) + 3) / 3) > 0)) ? (((((n_gpu - 2) - __gpu_residue_first_gpu) + 3) / 3)) : (0))) * 3));
+                __gpu_lane_after_gpu = (__gpu_residue_first_gpu + (((int)(((((((101 - 2) - __gpu_residue_first_gpu) + 3) / 3) > 0)) ? (((((101 - 2) - __gpu_residue_first_gpu) + 3) / 3)) : (0))) * 3));
                 __gpu_loop_start1_gpu = (__gpu_residue_first_gpu + (((int)__gpu_lane) * 3));
-                __gpu_loop_end2_gpu = (n_gpu - 2);
+                __gpu_loop_end2_gpu = (101 - 2);
                 __gpu_residue_group_gpu = __gpu_loop_start1_gpu;
                 if ((__gpu_loop_end2_gpu >= __gpu_loop_start1_gpu)) {
                     for (__gpu_loop_group2_gpu = __gpu_loop_start1_gpu; __gpu_loop_group2_gpu <= (__gpu_loop_end2_gpu - (15 * (3 * ((int)__gpu_lanes_gpu)))); __gpu_loop_group2_gpu += (16 * (3 * ((int)__gpu_lanes_gpu)))) {
@@ -787,7 +784,7 @@ kernel void __lfortran_gpu_kernel_2_19gpu_lanes_reduce_02(
                 u_gpu = simd_max(u_gpu);
                 __gpu_residue_group_gpu = __gpu_lane_after_gpu;
             } else {
-                for (__gpu_residue_group_gpu = __gpu_residue_first_gpu; __gpu_residue_group_gpu <= (n_gpu - 2); __gpu_residue_group_gpu += 3) {
+                for (__gpu_residue_group_gpu = __gpu_residue_first_gpu; __gpu_residue_group_gpu <= (101 - 2); __gpu_residue_group_gpu += 3) {
                     t_gpu = (t_gpu * f_gpu[((int)((0 + 1)) - (1))]);
                     u_gpu = max(u_gpu, (a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (101 * ((int)(j__dc1_gpu) - (1)))] * ((float)__gpu_residue_group_gpu)));
                     r_gpu = min((a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (101 * ((int)(j__dc1_gpu) - (1)))] - ((float)__gpu_residue_group_gpu)), r_gpu);
@@ -814,7 +811,7 @@ kernel void __lfortran_gpu_kernel_2_19gpu_lanes_reduce_02(
                     u_gpu =  -3.40282346638528860e+38;
                 }
                 __gpu_loop_start2_gpu = (__gpu_residue_group_gpu + (((int)__gpu_lane) * 1));
-                __gpu_loop_end3_gpu = n_gpu;
+                __gpu_loop_end3_gpu = 101;
                 i_gpu = __gpu_loop_start2_gpu;
                 if ((__gpu_loop_end3_gpu >= __gpu_loop_start2_gpu)) {
                     for (__gpu_loop_group3_gpu = __gpu_loop_start2_gpu; __gpu_loop_group3_gpu <= (__gpu_loop_end3_gpu - (15 * (1 * ((int)__gpu_lanes_gpu)))); __gpu_loop_group3_gpu += (16 * (1 * ((int)__gpu_lanes_gpu)))) {
@@ -930,7 +927,7 @@ kernel void __lfortran_gpu_kernel_2_19gpu_lanes_reduce_02(
                 u_gpu = simd_max(u_gpu);
             } else {
                 __gpu_loop_start3_gpu = __gpu_residue_group_gpu;
-                __gpu_loop_end4_gpu = n_gpu;
+                __gpu_loop_end4_gpu = 101;
                 i_gpu = __gpu_loop_start3_gpu;
                 if ((__gpu_loop_end4_gpu >= __gpu_loop_start3_gpu)) {
                     for (__gpu_loop_group4_gpu = __gpu_loop_start3_gpu; __gpu_loop_group4_gpu <= (__gpu_loop_end4_gpu - 15); __gpu_loop_group4_gpu += 16) {
@@ -1050,7 +1047,7 @@ kernel void __lfortran_gpu_kernel_2_19gpu_lanes_reduce_02(
                     u_gpu =  -3.40282346638528860e+38;
                 }
                 __gpu_loop_start4_gpu = (1 + (((int)__gpu_lane) * 1));
-                __gpu_loop_end5_gpu = n_gpu;
+                __gpu_loop_end5_gpu = 101;
                 i_gpu = __gpu_loop_start4_gpu;
                 if ((__gpu_loop_end5_gpu >= __gpu_loop_start4_gpu)) {
                     for (__gpu_loop_group5_gpu = __gpu_loop_start4_gpu; __gpu_loop_group5_gpu <= (__gpu_loop_end5_gpu - (15 * (1 * ((int)__gpu_lanes_gpu)))); __gpu_loop_group5_gpu += (16 * (1 * ((int)__gpu_lanes_gpu)))) {
@@ -1165,7 +1162,7 @@ kernel void __lfortran_gpu_kernel_2_19gpu_lanes_reduce_02(
                 t_gpu = simd_product(t_gpu);
                 u_gpu = simd_max(u_gpu);
             } else {
-                __gpu_loop_end6_gpu = n_gpu;
+                __gpu_loop_end6_gpu = 101;
                 i_gpu = 1;
                 if ((__gpu_loop_end6_gpu >= 1)) {
                     for (__gpu_loop_group6_gpu = 1; __gpu_loop_group6_gpu <= (__gpu_loop_end6_gpu - 15); __gpu_loop_group6_gpu += 16) {
@@ -1292,7 +1289,6 @@ kernel void __lfortran_gpu_kernel_3_19gpu_lanes_reduce_02(
 {
     int __flat_idx_gpu;
     int j__dc2_gpu;
-    const int n_gpu = 101;
     if ((((0 * 0) + __thread_id) >= 37)) {
         return;
     }
@@ -1304,7 +1300,7 @@ kernel void __lfortran_gpu_kernel_3_19gpu_lanes_reduce_02(
         long c8_gpu;
         int i_gpu;
         c8_gpu = ((long)0);
-        __gpu_loop_end_gpu = n_gpu;
+        __gpu_loop_end_gpu = 101;
         i_gpu = 1;
         if ((__gpu_loop_end_gpu >= 1)) {
             for (__gpu_loop_group_gpu = 1; __gpu_loop_group_gpu <= (__gpu_loop_end_gpu - 15); __gpu_loop_group_gpu += 16) {
@@ -1355,7 +1351,6 @@ kernel void __lfortran_gpu_kernel_4_19gpu_lanes_reduce_02(
 {
     int __flat_idx_gpu;
     int j__dc3_gpu;
-    const int n_gpu = 101;
     if ((((0 * 0) + __thread_id) >= 37)) {
         return;
     }
@@ -1367,7 +1362,7 @@ kernel void __lfortran_gpu_kernel_4_19gpu_lanes_reduce_02(
         int i_gpu;
         int nn_gpu;
         float t_gpu;
-        nn_gpu = (n_gpu + j__dc3_gpu);
+        nn_gpu = (101 + j__dc3_gpu);
         t_gpu = ((float)0);
         __gpu_loop_end_gpu = nn_gpu;
         i_gpu = 1;
@@ -1450,7 +1445,6 @@ kernel void __lfortran_gpu_kernel_5_19gpu_lanes_reduce_02(
     int __gpu_lane_after_gpu;
     int j__dc4_gpu;
     const int m_gpu = 37;
-    const int n_gpu = 101;
     if ((((0 * 0) + __thread_id) >= 3000)) {
         return;
     }
@@ -1616,9 +1610,9 @@ kernel void __lfortran_gpu_kernel_5_19gpu_lanes_reduce_02(
                     c_gpu = 0;
                     t_gpu =   0.00000000000000000e+00;
                 }
-                __gpu_lane_after_gpu = (__gpu_residue_first_gpu + (((int)(((((((n_gpu - 6) - __gpu_residue_first_gpu) + 7) / 7) > 0)) ? (((((n_gpu - 6) - __gpu_residue_first_gpu) + 7) / 7)) : (0))) * 7));
+                __gpu_lane_after_gpu = (__gpu_residue_first_gpu + (((int)(((((((101 - 6) - __gpu_residue_first_gpu) + 7) / 7) > 0)) ? (((((101 - 6) - __gpu_residue_first_gpu) + 7) / 7)) : (0))) * 7));
                 __gpu_loop_start1_gpu = (__gpu_residue_first_gpu + (((int)__gpu_lane) * 7));
-                __gpu_loop_end2_gpu = (n_gpu - 6);
+                __gpu_loop_end2_gpu = (101 - 6);
                 __gpu_residue_group_gpu = __gpu_loop_start1_gpu;
                 if ((__gpu_loop_end2_gpu >= __gpu_loop_start1_gpu)) {
                     for (__gpu_loop_group2_gpu = __gpu_loop_start1_gpu; __gpu_loop_group2_gpu <= (__gpu_loop_end2_gpu - (15 * (7 * ((int)__gpu_lanes_gpu)))); __gpu_loop_group2_gpu += (16 * (7 * ((int)__gpu_lanes_gpu)))) {
@@ -1884,7 +1878,7 @@ kernel void __lfortran_gpu_kernel_5_19gpu_lanes_reduce_02(
                 t_gpu = simd_sum(t_gpu);
                 __gpu_residue_group_gpu = __gpu_lane_after_gpu;
             } else {
-                for (__gpu_residue_group_gpu = __gpu_residue_first_gpu; __gpu_residue_group_gpu <= (n_gpu - 6); __gpu_residue_group_gpu += 7) {
+                for (__gpu_residue_group_gpu = __gpu_residue_first_gpu; __gpu_residue_group_gpu <= (101 - 6); __gpu_residue_group_gpu += 7) {
                     t_gpu = (t_gpu + a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (101 * ((int)((((j__dc4_gpu) % (m_gpu)) + 1)) - (1)))]);
                     c_gpu = (c_gpu + 0);
                     t_gpu = (t_gpu + a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (101 * ((int)((((j__dc4_gpu) % (m_gpu)) + 1)) - (1)))]);
@@ -1907,7 +1901,7 @@ kernel void __lfortran_gpu_kernel_5_19gpu_lanes_reduce_02(
                     t_gpu =   0.00000000000000000e+00;
                 }
                 __gpu_loop_start2_gpu = (__gpu_residue_group_gpu + (((int)__gpu_lane) * 1));
-                __gpu_loop_end3_gpu = n_gpu;
+                __gpu_loop_end3_gpu = 101;
                 i_gpu = __gpu_loop_start2_gpu;
                 if ((__gpu_loop_end3_gpu >= __gpu_loop_start2_gpu)) {
                     for (__gpu_loop_group3_gpu = __gpu_loop_start2_gpu; __gpu_loop_group3_gpu <= (__gpu_loop_end3_gpu - (15 * (1 * ((int)__gpu_lanes_gpu)))); __gpu_loop_group3_gpu += (16 * (1 * ((int)__gpu_lanes_gpu)))) {
@@ -1969,7 +1963,7 @@ kernel void __lfortran_gpu_kernel_5_19gpu_lanes_reduce_02(
                 t_gpu = simd_sum(t_gpu);
             } else {
                 __gpu_loop_start3_gpu = __gpu_residue_group_gpu;
-                __gpu_loop_end4_gpu = n_gpu;
+                __gpu_loop_end4_gpu = 101;
                 i_gpu = __gpu_loop_start3_gpu;
                 if ((__gpu_loop_end4_gpu >= __gpu_loop_start3_gpu)) {
                     for (__gpu_loop_group4_gpu = __gpu_loop_start3_gpu; __gpu_loop_group4_gpu <= (__gpu_loop_end4_gpu - 15); __gpu_loop_group4_gpu += 16) {
@@ -2035,7 +2029,7 @@ kernel void __lfortran_gpu_kernel_5_19gpu_lanes_reduce_02(
                     t_gpu =   0.00000000000000000e+00;
                 }
                 __gpu_loop_start4_gpu = (1 + (((int)__gpu_lane) * 1));
-                __gpu_loop_end5_gpu = n_gpu;
+                __gpu_loop_end5_gpu = 101;
                 i_gpu = __gpu_loop_start4_gpu;
                 if ((__gpu_loop_end5_gpu >= __gpu_loop_start4_gpu)) {
                     for (__gpu_loop_group5_gpu = __gpu_loop_start4_gpu; __gpu_loop_group5_gpu <= (__gpu_loop_end5_gpu - (15 * (1 * ((int)__gpu_lanes_gpu)))); __gpu_loop_group5_gpu += (16 * (1 * ((int)__gpu_lanes_gpu)))) {
@@ -2096,7 +2090,7 @@ kernel void __lfortran_gpu_kernel_5_19gpu_lanes_reduce_02(
                 c_gpu = simd_sum(c_gpu);
                 t_gpu = simd_sum(t_gpu);
             } else {
-                __gpu_loop_end6_gpu = n_gpu;
+                __gpu_loop_end6_gpu = 101;
                 i_gpu = 1;
                 if ((__gpu_loop_end6_gpu >= 1)) {
                     for (__gpu_loop_group6_gpu = 1; __gpu_loop_group6_gpu <= (__gpu_loop_end6_gpu - 15); __gpu_loop_group6_gpu += 16) {

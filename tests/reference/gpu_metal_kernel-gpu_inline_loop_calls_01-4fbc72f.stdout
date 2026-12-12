@@ -140,7 +140,7 @@ kernel void __lfortran_gpu_kernel_0_26gpu_inline_loop_calls_01_m4dots(
             }
         }
         if ((__gpu_lane == 0)) {
-            t_gpu[((int)(m__dc_gpu) - (__lb_t_0_gpu))] = ((((float)2) * __weighted_total_gpu) + ((float)1));
+            t_gpu[((int)(m__dc_gpu) - (__lb_t_0_gpu))] = ((  2.00000000000000000e+00 * __weighted_total_gpu) +   1.00000000000000000e+00);
         }
     }
 }

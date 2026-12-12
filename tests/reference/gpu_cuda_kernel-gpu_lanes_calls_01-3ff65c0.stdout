@@ -138,7 +138,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_18gpu_
     int __flat_idx;
     int __gpu_residue_element;
     int __gpu_residue_group;
-    const int k = 512;
     int r__dc;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 40)) {
         return;
@@ -146,7 +145,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_18gpu_
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     r__dc = (__flat_idx + 1);
     #pragma unroll 16
-    for (__gpu_residue_group = 1; __gpu_residue_group <= (k - 3); __gpu_residue_group += 4) {
+    for (__gpu_residue_group = 1; __gpu_residue_group <= (512 - 3); __gpu_residue_group += 4) {
         __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (1)) + (128 * ((int)(r__dc) - (1)))];
         codes[((int)(__gpu_residue_group) - (1)) + (512 * ((int)(r__dc) - (1)))] = _lcompilers_ibits_i32_gpu_29(__gpu_residue_element, (8 * 0), 8);
         codes[((int)((__gpu_residue_group + 1)) - (1)) + (512 * ((int)(r__dc) - (1)))] = _lcompilers_ibits_i321_gpu_30(__gpu_residue_element, (8 * 1), 8);
@@ -196,7 +195,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_18gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        const int k = 512;
         int r__dc1;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 40)) {
             return;
@@ -214,7 +212,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_18gpu_
                         s = 0;
                     }
                     __gpu_residue_group = (1 + (((int)__gpu_lane) * 4));
-                    const int __lfortran_trips_0 = (k - 3) >= __gpu_residue_group ? (int)((unsigned)((k - 3) - __gpu_residue_group) / (unsigned)((4 * ((int)__gpu_lanes)))) + 1 : 0;
+                    const int __lfortran_trips_0 = (512 - 3) >= __gpu_residue_group ? (int)((unsigned)((512 - 3) - __gpu_residue_group) / (unsigned)((4 * ((int)__gpu_lanes)))) + 1 : 0;
                     #pragma unroll 16
                     for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_residue_group += (4 * ((int)__gpu_lanes))) {
                         __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (1)) + (128 * ((int)(r__dc1) - (1)))];
@@ -226,7 +224,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_18gpu_
                     s = __lfortran_lane_reduce_block<0>(s, __gpu_lanes_n, __gpu_lane_mask);
                 } else {
                     #pragma unroll 16
-                    for (__gpu_residue_group = 1; __gpu_residue_group <= (k - 3); __gpu_residue_group += 4) {
+                    for (__gpu_residue_group = 1; __gpu_residue_group <= (512 - 3); __gpu_residue_group += 4) {
                         __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (1)) + (128 * ((int)(r__dc1) - (1)))];
                         s = (s + _lcompilers_ibits_i324_gpu_33(__gpu_residue_element, (8 * 0), 8));
                         s = (s + _lcompilers_ibits_i325_gpu_34(__gpu_residue_element, (8 * 1), 8));
@@ -247,7 +245,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_18gpu_
         unsigned __gpu_iteration_thread = threadIdx.x / (unsigned)__gpu_lanes_n;
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
-        const int k = 512;
         int r__dc1;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 40)) {
             return;
@@ -265,7 +262,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_18gpu_
                         s = 0;
                     }
                     __gpu_residue_group = (1 + (((int)__gpu_lane) * 4));
-                    const int __lfortran_trips_0 = (k - 3) >= __gpu_residue_group ? (int)((unsigned)((k - 3) - __gpu_residue_group) / (unsigned)((4 * ((int)__gpu_lanes)))) + 1 : 0;
+                    const int __lfortran_trips_0 = (512 - 3) >= __gpu_residue_group ? (int)((unsigned)((512 - 3) - __gpu_residue_group) / (unsigned)((4 * ((int)__gpu_lanes)))) + 1 : 0;
                     #pragma unroll 16
                     for (int __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_residue_group += (4 * ((int)__gpu_lanes))) {
                         __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (1)) + (128 * ((int)(r__dc1) - (1)))];
@@ -277,7 +274,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_18gpu_
                     s = __lfortran_lane_reduce_block<0>(s, __gpu_lanes_n, __gpu_lane_mask);
                 } else {
                     #pragma unroll 16
-                    for (__gpu_residue_group = 1; __gpu_residue_group <= (k - 3); __gpu_residue_group += 4) {
+                    for (__gpu_residue_group = 1; __gpu_residue_group <= (512 - 3); __gpu_residue_group += 4) {
                         __gpu_residue_element = w[((int)((((__gpu_residue_group - 1) / 4) + 1)) - (1)) + (128 * ((int)(r__dc1) - (1)))];
                         s = (s + _lcompilers_ibits_i324_gpu_33(__gpu_residue_element, (8 * 0), 8));
                         s = (s + _lcompilers_ibits_i325_gpu_34(__gpu_residue_element, (8 * 1), 8));
@@ -313,7 +310,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_18gpu_
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
         int d;
-        const int k = 512;
         int r__dc2;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 40)) {
             return;
@@ -324,10 +320,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_18gpu_
             long position;
             position = (offset + ((long)(r__dc2 - 1)));
             d = (1 + (((int)__gpu_lane) * 1));
-            const int __lfortran_trips_1 = k >= d ? (int)((unsigned)(k - d) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            const int __lfortran_trips_1 = 512 >= d ? (int)((unsigned)(512 - d) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
             for (int __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, d += (1 * ((int)__gpu_lanes))) {
-                o[((int)(d) - (1)) + (512 * ((int)(r__dc2) - (1)))] = ((((float)2) * q[((int)(d) - (1)) + (512 * ((int)(r__dc2) - (1)))]) + ((float)position));
+                o[((int)(d) - (1)) + (512 * ((int)(r__dc2) - (1)))] = ((  2.00000000000000000e+00f * q[((int)(d) - (1)) + (512 * ((int)(r__dc2) - (1)))]) + ((float)position));
             }
         }
     } else {
@@ -340,7 +336,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_18gpu_
         unsigned __gpu_iteration_block = blockDim.x / (unsigned)__gpu_lanes_n;
         int __flat_idx;
         int d;
-        const int k = 512;
         int r__dc2;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 40)) {
             return;
@@ -351,10 +346,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_18gpu_
             long position;
             position = (offset + ((long)(r__dc2 - 1)));
             d = (1 + (((int)__gpu_lane) * 1));
-            const int __lfortran_trips_1 = k >= d ? (int)((unsigned)(k - d) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            const int __lfortran_trips_1 = 512 >= d ? (int)((unsigned)(512 - d) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
             for (int __lfortran_count_1 = 0; __lfortran_count_1 < __lfortran_trips_1; __lfortran_count_1++, d += (1 * ((int)__gpu_lanes))) {
-                o[((int)(d) - (1)) + (512 * ((int)(r__dc2) - (1)))] = ((((float)2) * q[((int)(d) - (1)) + (512 * ((int)(r__dc2) - (1)))]) + ((float)position));
+                o[((int)(d) - (1)) + (512 * ((int)(r__dc2) - (1)))] = ((  2.00000000000000000e+00f * q[((int)(d) - (1)) + (512 * ((int)(r__dc2) - (1)))]) + ((float)position));
             }
         }
     }

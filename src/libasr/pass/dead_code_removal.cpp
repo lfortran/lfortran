@@ -390,5 +390,17 @@ void pass_dead_code_removal(Allocator &al, ASR::TranslationUnit_t &unit,
     update_dependencies.visit_TranslationUnit(unit);
 }
 
+bool dead_code_removal_in_statements(Allocator &al, ASR::stmt_t **&body,
+        size_t &n_body) {
+    DeadCodeRemovalVisitor v(al, "");
+    bool removed = false;
+    do {
+        v.dead_code_removed = false;
+        v.transform_stmts(body, n_body);
+        removed = removed || v.dead_code_removed;
+    } while (v.dead_code_removed);
+    return removed;
+}
+
 
 } // namespace LCompilers
