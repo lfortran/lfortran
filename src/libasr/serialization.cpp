@@ -428,16 +428,6 @@ public:
                 deps.push_back(std::move(d));
             }
         }
-        const std::string intrinsic_prefix = "lfortran_intrinsic_";
-        for (const std::string &d : mic.mod_deps) {
-            if (d == x.m_name) continue;
-            if (deps_seen.count(d) || deps_seen.count(intrinsic_prefix + d)) continue;
-            if (d.size() > intrinsic_prefix.size()
-                    && d.compare(0, intrinsic_prefix.size(), intrinsic_prefix) == 0
-                    && deps_seen.count(d.substr(intrinsic_prefix.size()))) continue;
-            deps_seen.insert(d);
-            deps.push_back(d);
-        }
 
         write_int8(x.base.type);
         write_location(x.base.base.loc);
