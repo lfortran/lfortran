@@ -31428,6 +31428,204 @@ public:
         throw CodeGenError("GpuAtomicFetchAdd should not appear in LLVM backend");
     }
 
+    static bool atomic_target_matches(const ASR::expr_t *a, const ASR::expr_t *b) {
+        if (a == b) return true;
+        if (!a || !b || a->type != b->type) return false;
+        switch (a->type) {
+            case ASR::exprType::Var:
+                return ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(a)->m_v) ==
+                       ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(b)->m_v);
+            case ASR::exprType::IntegerConstant:
+                return ASR::down_cast<ASR::IntegerConstant_t>(a)->m_n ==
+                       ASR::down_cast<ASR::IntegerConstant_t>(b)->m_n;
+            case ASR::exprType::IntegerBinOp: {
+                auto *ba = ASR::down_cast<ASR::IntegerBinOp_t>(a);
+                auto *bb = ASR::down_cast<ASR::IntegerBinOp_t>(b);
+                return ba->m_op == bb->m_op &&
+                       atomic_target_matches(ba->m_left, bb->m_left) &&
+                       atomic_target_matches(ba->m_right, bb->m_right);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return atomic_target_matches(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(a)->m_arg,
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(b)->m_arg);
+            case ASR::exprType::Cast: {
+                auto *ca = ASR::down_cast<ASR::Cast_t>(a);
+                auto *cb = ASR::down_cast<ASR::Cast_t>(b);
+                return ca->m_kind == cb->m_kind && atomic_target_matches(ca->m_arg, cb->m_arg);
+            }
+            case ASR::exprType::StructInstanceMember: {
+                auto *sa = ASR::down_cast<ASR::StructInstanceMember_t>(a);
+                auto *sb = ASR::down_cast<ASR::StructInstanceMember_t>(b);
+                return ASRUtils::symbol_get_past_external(sa->m_m) ==
+                       ASRUtils::symbol_get_past_external(sb->m_m) &&
+                       atomic_target_matches(sa->m_v, sb->m_v);
+            }
+            case ASR::exprType::ArrayItem: {
+                auto *aa = ASR::down_cast<ASR::ArrayItem_t>(a);
+                auto *ab = ASR::down_cast<ASR::ArrayItem_t>(b);
+                if (aa->n_args != ab->n_args || !atomic_target_matches(aa->m_v, ab->m_v)) {
+                    return false;
+                }
+                for (size_t i = 0; i < aa->n_args; i++) {
+                    if (!atomic_target_matches(aa->m_args[i].m_right, ab->m_args[i].m_right)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        if (x.m_region != ASR::omp_region_typeType::Atomic || x.n_body != 1 ||
+                !ASR::is_a<ASR::Assignment_t>(*x.m_body[0])) {
+            for (size_t i = 0; i < x.n_body; i++) {
+                this->visit_stmt(*x.m_body[i]);
+            }
+            return;
+        }
+        DeallocateStringsScope _scope(this);
+        if (compiler_options.emit_debug_info) debug_emit_loc(x);
+        ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(x.m_body[0]);
+        ASR::ttype_t *raw_target_type = ASRUtils::expr_type(assign->m_target);
+        ASR::ttype_t *target_type = ASRUtils::type_get_past_pointer(raw_target_type);
+
+        // Compute target address once
+        llvm::Value *target_ptr = nullptr;
+        if (ASR::is_a<ASR::Var_t>(*assign->m_target)) {
+            target_ptr = get_var_target_address(assign->m_target);
+        } else {
+            bool prev_is_target = is_assignment_target;
+            is_assignment_target = true;
+            this->visit_expr(*assign->m_target);
+            is_assignment_target = prev_is_target;
+            target_ptr = tmp;
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*assign->m_target) &&
+                ASR::is_a<ASR::Pointer_t>(*raw_target_type) &&
+                !ASRUtils::is_array(raw_target_type) &&
+                !ASRUtils::is_character(*raw_target_type)) {
+                llvm::Type *member_ptr_type = llvm_utils->get_type_from_ttype_t_util(
+                    assign->m_target, raw_target_type, module.get());
+                target_ptr = llvm_utils->CreateLoad2(member_ptr_type, target_ptr);
+            }
+        }
+        LCOMPILERS_ASSERT(target_ptr && target_ptr->getType()->isPointerTy());
+
+        bool is_real = ASR::is_a<ASR::Real_t>(*target_type);
+        int kind = is_real
+            ? ASR::down_cast<ASR::Real_t>(target_type)->m_kind
+            : ASR::down_cast<ASR::Integer_t>(target_type)->m_kind;
+        ASR::binopType op;
+        ASR::expr_t *rhs_expr = nullptr;
+        bool target_on_left = true;
+        if (is_real) {
+            auto *bin = ASR::down_cast<ASR::RealBinOp_t>(assign->m_value);
+            op = bin->m_op;
+            if (atomic_target_matches(assign->m_target, bin->m_left)) {
+                rhs_expr = bin->m_right;
+                target_on_left = true;
+            } else {
+                rhs_expr = bin->m_left;
+                target_on_left = false;
+            }
+        } else {
+            auto *bin = ASR::down_cast<ASR::IntegerBinOp_t>(assign->m_value);
+            op = bin->m_op;
+            if (atomic_target_matches(assign->m_target, bin->m_left)) {
+                rhs_expr = bin->m_right;
+                target_on_left = true;
+            } else {
+                rhs_expr = bin->m_left;
+                target_on_left = false;
+            }
+        }
+
+        // Evaluate RHS once outside any CAS loop
+        this->visit_expr_wrapper(rhs_expr, true);
+        llvm::Value *rhs_val = tmp;
+
+        if (!is_real && (op == ASR::binopType::Add || op == ASR::binopType::Sub)) {
+            llvm::AtomicRMWInst::BinOp rmw_op = (op == ASR::binopType::Add)
+                ? llvm::AtomicRMWInst::Add
+                : llvm::AtomicRMWInst::Sub;
+#if LLVM_VERSION_MAJOR >= 13
+            builder->CreateAtomicRMW(rmw_op, target_ptr, rhs_val,
+                llvm::MaybeAlign(static_cast<uint64_t>(kind)),
+                llvm::AtomicOrdering::Monotonic);
+#else
+            builder->CreateAtomicRMW(rmw_op, target_ptr, rhs_val,
+                llvm::AtomicOrdering::Monotonic);
+#endif
+            return;
+        }
+
+        // Lock-free CAS loop for floating-point updates and integer multiply
+        llvm::Type *int_ty = (kind == 8)
+            ? llvm::Type::getInt64Ty(context)
+            : llvm::Type::getInt32Ty(context);
+        llvm::Type *fp_ty = (kind == 8)
+            ? llvm::Type::getDoubleTy(context)
+            : llvm::Type::getFloatTy(context);
+        llvm::Value *int_ptr = is_real
+            ? builder->CreateBitCast(target_ptr, int_ty->getPointerTo())
+            : target_ptr;
+
+        llvm::Function *fn = builder->GetInsertBlock()->getParent();
+        llvm::BasicBlock *entry_bb = builder->GetInsertBlock();
+        llvm::LoadInst *init_load = builder->CreateLoad(int_ty, int_ptr);
+        init_load->setOrdering(llvm::AtomicOrdering::Monotonic);
+        init_load->setAlignment(llvm::Align(static_cast<uint64_t>(kind)));
+
+        llvm::BasicBlock *cas_loop = llvm::BasicBlock::Create(context, "atomic.cas.loop", fn);
+        llvm::BasicBlock *cas_done = llvm::BasicBlock::Create(context, "atomic.cas.done", fn);
+        builder->CreateBr(cas_loop);
+
+        builder->SetInsertPoint(cas_loop);
+        llvm::PHINode *old_int = builder->CreatePHI(int_ty, 2, "atomic.old");
+        old_int->addIncoming(init_load, entry_bb);
+
+        llvm::Value *new_int = nullptr;
+        if (is_real) {
+            llvm::Value *old_fp = builder->CreateBitCast(old_int, fp_ty);
+            llvm::Value *a = target_on_left ? old_fp : rhs_val;
+            llvm::Value *b = target_on_left ? rhs_val : old_fp;
+            llvm::Value *new_fp = nullptr;
+            switch (op) {
+                case ASR::binopType::Add: new_fp = builder->CreateFAdd(a, b); break;
+                case ASR::binopType::Sub: new_fp = builder->CreateFSub(a, b); break;
+                case ASR::binopType::Mul: new_fp = builder->CreateFMul(a, b); break;
+                case ASR::binopType::Div: new_fp = builder->CreateFDiv(a, b); break;
+                default: LCOMPILERS_ASSERT(false);
+            }
+            new_int = builder->CreateBitCast(new_fp, int_ty);
+        } else {
+            new_int = builder->CreateMul(old_int, rhs_val);
+        }
+
+#if LLVM_VERSION_MAJOR >= 13
+        llvm::AtomicCmpXchgInst *cmpxchg = builder->CreateAtomicCmpXchg(
+            int_ptr, old_int, new_int,
+            llvm::MaybeAlign(static_cast<uint64_t>(kind)),
+            llvm::AtomicOrdering::Monotonic,
+            llvm::AtomicOrdering::Monotonic);
+#else
+        llvm::AtomicCmpXchgInst *cmpxchg = builder->CreateAtomicCmpXchg(
+            int_ptr, old_int, new_int,
+            llvm::AtomicOrdering::Monotonic,
+            llvm::AtomicOrdering::Monotonic);
+#endif
+        cmpxchg->setWeak(true);
+        llvm::Value *loaded_int = builder->CreateExtractValue(cmpxchg, 0);
+        llvm::Value *success = builder->CreateExtractValue(cmpxchg, 1);
+        old_int->addIncoming(loaded_int, cas_loop);
+        builder->CreateCondBr(success, cas_done, cas_loop);
+
+        builder->SetInsertPoint(cas_done);
+    }
+
     void visit_GpuLaneIndex(const ASR::GpuLaneIndex_t & /* x */) {
         throw CodeGenError("GpuLaneIndex should not appear in LLVM backend");
     }
