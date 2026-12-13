@@ -1314,7 +1314,7 @@ class PRIFInterface {
                     if (ASRUtils::extract_kind_from_ttype_t(t) != 4) {
                         ASR::ttype_t *i4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                         sci = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, code,
-                            ASR::cast_kindType::IntegerToInteger, i4, nullptr));
+                            ASR::cast_kindType::IntegerToInteger, i4, nullptr, nullptr));
                     } else {
                         sci = code;
                     }
