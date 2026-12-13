@@ -6452,3 +6452,17 @@ subroutine cc1_unit_after_abandoned()
     integer :: y
     y = "bad_in_following_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
 end subroutine cc1_unit_after_abandoned
+
+subroutine cc1_cmplx_invalid_arg_types()
+    character :: c
+    logical :: l
+    complex :: z
+    print *, cmplx(c)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(l)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx('a')      ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(.true.)   ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(1.0, c)   ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, l)   ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, 'b') ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, z)   ! {Error} the second argument of 'cmplx' must be integer or real
+end subroutine
