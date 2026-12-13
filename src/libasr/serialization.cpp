@@ -87,12 +87,7 @@ public:
     }
 
     static bool is_preserved_fn_local(const ASR::symbol_t *s) {
-        return ASR::is_a<ASR::Struct_t>(*s)
-            || ASR::is_a<ASR::Enum_t>(*s)
-            || ASR::is_a<ASR::Union_t>(*s)
-            || ASR::is_a<ASR::CommonBlock_t>(*s)
-            || ASR::is_a<ASR::GenericProcedure_t>(*s)
-            || ASR::is_a<ASR::StructMethodDeclaration_t>(*s)
+        return ASR::is_a<ASR::CommonBlock_t>(*s)
             || (ASR::is_a<ASR::Variable_t>(*s)
                 && ASR::down_cast<ASR::Variable_t>(s)->m_common_block != nullptr);
     }
@@ -418,9 +413,21 @@ public:
     }
 
     void visit_Module(const ASR::Module_t &x) {
+        bool has_template = false;
+        if (omit_function_bodies) {
+            for (const auto &kv : x.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Template_t>(*kv.second)) {
+                    has_template = true;
+                    break;
+                }
+            }
+        }
         if (!omit_function_bodies || x.m_intrinsic || x.m_has_submodules
-                || x.m_parent_module != nullptr) {
+                || x.m_parent_module != nullptr || has_template) {
+            bool prev_omit = omit_function_bodies;
+            omit_function_bodies = false;
             ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_Module(x);
+            omit_function_bodies = prev_omit;
             return;
         }
         InterfaceRefCollector mic(x.m_symtab, true);
