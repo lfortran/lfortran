@@ -136,7 +136,7 @@ call explicit_dealloc()
 call saved_coarray()
 r = with_result()
 if (r /= 3) then
-    error stop
+    call __module_prif_prif_error_stop(.false., 1)
 end if
 call __module_prif_prif_stop(.false.)
 
@@ -164,6 +164,14 @@ interface
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
     end subroutine __module_prif_prif_deallocate_coarray
+end interface
+
+interface
+    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+        logical(1), intent(in) :: quiet
+        character(len=*, kind=1), intent(in), optional :: stop_code_char
+        integer(4), intent(in), optional :: stop_code_int
+    end subroutine __module_prif_prif_error_stop
 end interface
 
 interface

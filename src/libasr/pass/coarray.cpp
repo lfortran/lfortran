@@ -1291,8 +1291,48 @@ class PRIFInterface {
         }
 
         ASR::symbol_t* get_or_create_prif_stop_sub(const Location &loc) {
+            return get_or_create_prif_stop_like_sub(loc, "prif_stop");
+        }
+
+        ASR::symbol_t* get_or_create_prif_error_stop_sub(const Location &loc) {
+            return get_or_create_prif_stop_like_sub(loc, "prif_error_stop");
+        }
+
+        // ERROR STOP becomes a call of prif_error_stop, so that PRIF takes
+        // care of terminating all the images. The stop code is passed as
+        // stop_code_int or stop_code_char. Returns nullptr when the stop code
+        // has a type or kind that cannot be passed that way; the statement is
+        // then left as it is.
+        ASR::stmt_t* make_prif_error_stop_call(const Location &loc, ASR::expr_t *code) {
+            ASR::expr_t *sci = nullptr, *scc = nullptr;
+            if (code) {
+                ASR::ttype_t *t = ASRUtils::expr_type(code);
+                if (ASRUtils::is_integer(*t)) {
+                    if (ASRUtils::extract_kind_from_ttype_t(t) != 4) return nullptr;
+                    sci = code;
+                } else if (ASRUtils::is_string_only(t)) {
+                    scc = code;
+                } else {
+                    return nullptr;
+                }
+            }
+            ASR::symbol_t *error_stop_sub = get_or_create_prif_error_stop_sub(loc);
+            Vec<ASR::call_arg_t> args; args.reserve(al, 3);
+            ASR::call_arg_t quiet_arg; quiet_arg.loc = loc;
+            quiet_arg.m_value = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
+                al, loc, false, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1))));
+            ASR::call_arg_t sci_arg; sci_arg.loc = loc; sci_arg.m_value = sci;
+            ASR::call_arg_t scc_arg; scc_arg.loc = loc; scc_arg.m_value = scc;
+            args.push_back(al, quiet_arg);
+            args.push_back(al, sci_arg);
+            args.push_back(al, scc_arg);
+            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                al, loc, error_stop_sub, nullptr, args.p, args.n, nullptr, false));
+        }
+
+        ASR::symbol_t* get_or_create_prif_stop_like_sub(const Location &loc, const std::string &prif_name) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_stop");
+            std::string sym_name = get_mangled_name("prif", prif_name);
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
@@ -4151,6 +4191,11 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     ASR::SyncAll_t *x = ASR::down_cast<ASR::SyncAll_t>(m_body[i]);
                     body.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
                         x->base.base.loc, x->m_stat, x->m_errmsg));
+                } else if (m_body[i]->type == ASR::stmtType::ErrorStop) {
+                    ASR::ErrorStop_t *x = ASR::down_cast<ASR::ErrorStop_t>(m_body[i]);
+                    ASR::stmt_t *call = replacer.prif.make_prif_error_stop_call(
+                        x->base.base.loc, x->m_code);
+                    body.push_back(replacer.al, call ? call : m_body[i]);
                 } else if (m_body[i]->type == ASR::stmtType::SyncImages) {
                     ASR::SyncImages_t *x = ASR::down_cast<ASR::SyncImages_t>(m_body[i]);
                     ASR::expr_t *image_set = x->m_image_set;

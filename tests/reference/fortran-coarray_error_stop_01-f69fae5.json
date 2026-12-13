@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_error_stop_01-f69fae5",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/coarray_error_stop_01.f90",
+    "infile_hash": "6abab79d00f1b43e0cbc980a7d76be7a9e6f33d284610c7567b84acb",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_error_stop_01-f69fae5.f90",
+    "stdout_hash": "4d6ea0b5f3c2c395f9f8d497c8d926b5137d1b2debc80a8516b9fc91",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

@@ -29,13 +29,13 @@ call __module_prif_prif_sync_team(lcompilers_prif_get_team())
 call __module_prif_prif_form_team(int(team_num, kind=8), team)
 call __module_prif_prif_change_team(team)
 if (int(lcompilers_prif_team_number(), kind=4) /= team_num) then
-    error stop
+    call __module_prif_prif_error_stop(.false., stop_code_char="incorrect team number")
 end if
 if (int(lcompilers_prif_team_number_with_team(team), kind=4) /= team_num) then
-    error stop
+    call __module_prif_prif_error_stop(.false., stop_code_char="incorrect team number of team")
 end if
 if (lcompilers_prif_this_image() /= expected_image(old_image)) then
-    error stop
+    call __module_prif_prif_error_stop(.false., stop_code_char="incorrect image index")
 end if
 call __module_prif_prif_end_team()
 call __module_prif_prif_stop(.false.)
@@ -57,6 +57,14 @@ interface
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
     end subroutine __module_prif_prif_end_team
+end interface
+
+interface
+    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+        logical(1), intent(in) :: quiet
+        character(len=*, kind=1), intent(in), optional :: stop_code_char
+        integer(4), intent(in), optional :: stop_code_int
+    end subroutine __module_prif_prif_error_stop
 end interface
 
 interface
