@@ -137,16 +137,10 @@ public:
     }
 
     void visit_ExternalSymbol(const ASR::ExternalSymbol_t &x) {
-        if (x.m_module_name && x.m_module_name[0] != '\0') {
-            if (collecting_module && target_symtab) {
-                ASR::symbol_t *local = target_symtab->get_symbol(x.m_module_name);
-                if (local) mark_symbol(local);
-            }
-            mod_deps.insert(x.m_module_name);
+        if (x.m_module_name && x.m_module_name[0] != '\0' && collecting_module && target_symtab) {
+            ASR::symbol_t *local = target_symtab->get_symbol(x.m_module_name);
+            if (local) mark_symbol(local);
         }
-        // If this ExternalSymbol targets a symbol nested inside an Enum/Struct
-        // of another module (e.g. an enumerator whose m_module_name is the
-        // Enum's name), also record the enclosing module's name as a dependency.
         if (x.m_external) {
             SymbolTable *st = symbol_parent_symtab(x.m_external);
             while (st) {
@@ -154,12 +148,19 @@ public:
                         && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(st->asr_owner))) {
                     ASR::Module_t *owner_mod = ASR::down_cast<ASR::Module_t>(
                         ASR::down_cast<ASR::symbol_t>(st->asr_owner));
-                    if (owner_mod->m_name && owner_mod->m_name[0] != '\0') {
+                    if (owner_mod->m_intrinsic && x.m_module_name && x.m_module_name[0] != '\0') {
+                        mod_deps.insert(x.m_module_name);
+                    } else if (owner_mod->m_name && owner_mod->m_name[0] != '\0') {
                         mod_deps.insert(owner_mod->m_name);
                     }
-                    break;
+                    return;
                 }
                 st = st->parent;
+            }
+        }
+        if (x.m_module_name && x.m_module_name[0] != '\0') {
+            if (!collecting_module || !target_symtab || !target_symtab->get_symbol(x.m_module_name)) {
+                mod_deps.insert(x.m_module_name);
             }
         }
     }
@@ -456,6 +457,24 @@ public:
             if (is_mod_dep_used(d) && deps_seen.insert(d).second) {
                 deps.push_back(std::move(d));
             }
+        }
+        const std::string intrinsic_prefix = "lfortran_intrinsic_";
+        auto is_intrinsic_mod = [&](const std::string &d) -> bool {
+            return (d.size() > intrinsic_prefix.size()
+                    && d.compare(0, intrinsic_prefix.size(), intrinsic_prefix) == 0)
+                || d == "iso_fortran_env" || d == "iso_c_binding"
+                || d == "ieee_arithmetic" || d == "ieee_exceptions"
+                || d == "ieee_features" || d == "omp_lib";
+        };
+        for (const std::string &d_raw : mic.mod_deps) {
+            if (d_raw == x.m_name || !is_intrinsic_mod(d_raw)) continue;
+            std::string d = d_raw;
+            if (d.size() > 22 && d.compare(0, 22, "lfortran_intrinsic_iso") == 0) {
+                d = d.substr(19);
+            }
+            if (deps_seen.count(d)) continue;
+            deps_seen.insert(d);
+            deps.push_back(std::move(d));
         }
 
         write_int8(x.base.type);
