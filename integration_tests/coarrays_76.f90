@@ -14,6 +14,7 @@ program coarrays_76
     allocate(a[*], stat=s, errmsg=msg)
     if (s == 0) error stop 2
     if (len_trim(msg) == 0) error stop 3
+    if (.not. allocated(a)) error stop 10
 
     ! the failed ALLOCATE left the coarray allocated
     deallocate(a, stat=s)
@@ -39,8 +40,10 @@ contains
         if (st /= 0) error stop 6
         allocate(b(3)[*], stat=st)
         if (st == 0) error stop 7
+        if (.not. allocated(b)) error stop 11
 
         ! c is saved: it is allocated from the second call on
+        if (allocated(c) .neqv. (calls > 1)) error stop 12
         allocate(c[*], stat=st)
         if (calls == 1 .and. st /= 0) error stop 8
         if (calls > 1 .and. st == 0) error stop 9
