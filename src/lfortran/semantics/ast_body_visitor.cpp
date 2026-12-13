@@ -14907,20 +14907,413 @@ public:
                     collect_omp_body(ASR::omp_region_typeType::Parallel);
                     if (!omp_region_body.empty() && ASR::is_a<ASR::OMPRegion_t>(*omp_region_body.back())) {
                         ASR::OMPRegion_t* parallel_region = ASR::down_cast<ASR::OMPRegion_t>(omp_region_body.back());
-                        Vec<ASR::omp_clause_t*> single_clauses;
-                        single_clauses.reserve(al, 1);
-                        single_clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
-                            ASR::make_OMPNowait_t(al, loc)));
-                        ASR::stmt_t* single_region = ASRUtils::STMT(ASR::make_OMPRegion_t(
-                            al, parallel_region->base.base.loc, ASR::omp_region_typeType::Single,
-                            single_clauses.p, single_clauses.n,
-                            parallel_region->m_body, parallel_region->n_body,
-                            ASR::exec_targetType::ExecAuto));
-                        Vec<ASR::stmt_t*> wrapped_body;
-                        wrapped_body.reserve(al, 1);
-                        wrapped_body.push_back(al, single_region);
-                        parallel_region->m_body = wrapped_body.p;
-                        parallel_region->n_body = wrapped_body.size();
+                        bool parallelized = false;
+                        if (parallel_region->n_body == 1 &&
+                                ASR::is_a<ASR::Assignment_t>(*parallel_region->m_body[0])) {
+                            ASR::Assignment_t* assign = ASR::down_cast<ASR::Assignment_t>(parallel_region->m_body[0]);
+                            ASR::ttype_t* lhs_type = ASRUtils::expr_type(assign->m_target);
+                            int rank = ASRUtils::is_array(lhs_type)
+                                ? ASRUtils::extract_n_dims_from_ttype(lhs_type) : 0;
+                            auto is_plain_scalar_elem = [](ASR::ttype_t* t) -> bool {
+                                ASR::ttype_t* et = ASRUtils::extract_type(t);
+                                return et && (ASR::is_a<ASR::Integer_t>(*et) ||
+                                              ASR::is_a<ASR::Real_t>(*et) ||
+                                              ASR::is_a<ASR::Complex_t>(*et) ||
+                                              ASR::is_a<ASR::Logical_t>(*et));
+                            };
+                            auto is_simple_arr_designator = [&](ASR::expr_t* e) -> bool {
+                                e = ASRUtils::get_past_array_physical_cast(e);
+                                if (ASR::is_a<ASR::Var_t>(*e)) return true;
+                                if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+                                    auto* sm = ASR::down_cast<ASR::StructInstanceMember_t>(e);
+                                    return !ASRUtils::is_array(ASRUtils::expr_type(sm->m_v));
+                                }
+                                if (ASR::is_a<ASR::ArraySection_t>(*e)) {
+                                    auto* sec = ASR::down_cast<ASR::ArraySection_t>(e);
+                                    ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(sec->m_v);
+                                    if (!ASR::is_a<ASR::Var_t>(*base) &&
+                                        !(ASR::is_a<ASR::StructInstanceMember_t>(*base) &&
+                                          !ASRUtils::is_array(ASRUtils::expr_type(
+                                              ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v)))) {
+                                        return false;
+                                    }
+                                    for (size_t k = 0; k < sec->n_args; k++) {
+                                        if (sec->m_args[k].m_step != nullptr) {
+                                            ASR::expr_t* sv = ASRUtils::expr_value(sec->m_args[k].m_step);
+                                            if (!sv || !ASR::is_a<ASR::IntegerConstant_t>(*sv) ||
+                                                ASR::down_cast<ASR::IntegerConstant_t>(sv)->m_n != 1) {
+                                                return false;
+                                            }
+                                        }
+                                    }
+                                    return true;
+                                }
+                                return false;
+                            };
+                            std::function<bool(ASR::expr_t*)> is_eligible_ws_expr = [&](ASR::expr_t* e) -> bool {
+                                if (!e) return false;
+                                ASR::ttype_t* et = ASRUtils::expr_type(e);
+                                if (!is_plain_scalar_elem(et)) return false;
+                                if (!ASRUtils::is_array(et)) {
+                                    switch (e->type) {
+                                        case ASR::exprType::IntegerConstant:
+                                        case ASR::exprType::RealConstant:
+                                        case ASR::exprType::ComplexConstant:
+                                        case ASR::exprType::LogicalConstant:
+                                        case ASR::exprType::Var:
+                                            return true;
+                                        case ASR::exprType::StructInstanceMember:
+                                            return !ASRUtils::is_array(ASRUtils::expr_type(
+                                                ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v));
+                                        case ASR::exprType::Cast:
+                                            return is_eligible_ws_expr(ASR::down_cast<ASR::Cast_t>(e)->m_arg);
+                                        case ASR::exprType::IntegerBinOp: {
+                                            auto* b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                                            return is_eligible_ws_expr(b->m_left) && is_eligible_ws_expr(b->m_right);
+                                        }
+                                        case ASR::exprType::RealBinOp: {
+                                            auto* b = ASR::down_cast<ASR::RealBinOp_t>(e);
+                                            return is_eligible_ws_expr(b->m_left) && is_eligible_ws_expr(b->m_right);
+                                        }
+                                        case ASR::exprType::ComplexBinOp: {
+                                            auto* b = ASR::down_cast<ASR::ComplexBinOp_t>(e);
+                                            return is_eligible_ws_expr(b->m_left) && is_eligible_ws_expr(b->m_right);
+                                        }
+                                        case ASR::exprType::IntegerUnaryMinus:
+                                            return is_eligible_ws_expr(ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg);
+                                        case ASR::exprType::RealUnaryMinus:
+                                            return is_eligible_ws_expr(ASR::down_cast<ASR::RealUnaryMinus_t>(e)->m_arg);
+                                        case ASR::exprType::ComplexUnaryMinus:
+                                            return is_eligible_ws_expr(ASR::down_cast<ASR::ComplexUnaryMinus_t>(e)->m_arg);
+                                        case ASR::exprType::ComplexConstructor: {
+                                            auto* cc = ASR::down_cast<ASR::ComplexConstructor_t>(e);
+                                            return is_eligible_ws_expr(cc->m_re) && is_eligible_ws_expr(cc->m_im);
+                                        }
+                                        default:
+                                            return false;
+                                    }
+                                }
+                                if (ASRUtils::extract_n_dims_from_ttype(et) != rank) return false;
+                                switch (e->type) {
+                                    case ASR::exprType::Var:
+                                    case ASR::exprType::StructInstanceMember:
+                                    case ASR::exprType::ArraySection:
+                                        return is_simple_arr_designator(e);
+                                    case ASR::exprType::ArrayPhysicalCast:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg);
+                                    case ASR::exprType::ArrayBroadcast:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::ArrayBroadcast_t>(e)->m_array);
+                                    case ASR::exprType::Cast:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::Cast_t>(e)->m_arg);
+                                    case ASR::exprType::IntegerBinOp: {
+                                        auto* b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                                        return is_eligible_ws_expr(b->m_left) && is_eligible_ws_expr(b->m_right);
+                                    }
+                                    case ASR::exprType::RealBinOp: {
+                                        auto* b = ASR::down_cast<ASR::RealBinOp_t>(e);
+                                        return is_eligible_ws_expr(b->m_left) && is_eligible_ws_expr(b->m_right);
+                                    }
+                                    case ASR::exprType::ComplexBinOp: {
+                                        auto* b = ASR::down_cast<ASR::ComplexBinOp_t>(e);
+                                        return is_eligible_ws_expr(b->m_left) && is_eligible_ws_expr(b->m_right);
+                                    }
+                                    case ASR::exprType::LogicalBinOp: {
+                                        auto* b = ASR::down_cast<ASR::LogicalBinOp_t>(e);
+                                        return is_eligible_ws_expr(b->m_left) && is_eligible_ws_expr(b->m_right);
+                                    }
+                                    case ASR::exprType::IntegerUnaryMinus:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg);
+                                    case ASR::exprType::RealUnaryMinus:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::RealUnaryMinus_t>(e)->m_arg);
+                                    case ASR::exprType::ComplexUnaryMinus:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::ComplexUnaryMinus_t>(e)->m_arg);
+                                    case ASR::exprType::LogicalNot:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::LogicalNot_t>(e)->m_arg);
+                                    case ASR::exprType::ComplexRe:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::ComplexRe_t>(e)->m_arg);
+                                    case ASR::exprType::ComplexIm:
+                                        return is_eligible_ws_expr(ASR::down_cast<ASR::ComplexIm_t>(e)->m_arg);
+                                    case ASR::exprType::ComplexConstructor: {
+                                        auto* cc = ASR::down_cast<ASR::ComplexConstructor_t>(e);
+                                        return is_eligible_ws_expr(cc->m_re) && is_eligible_ws_expr(cc->m_im);
+                                    }
+                                    case ASR::exprType::IntrinsicElementalFunction: {
+                                        auto* f = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(e);
+                                        for (size_t k = 0; k < f->n_args; k++) {
+                                            if (f->m_args[k] && !is_eligible_ws_expr(f->m_args[k])) return false;
+                                        }
+                                        return true;
+                                    }
+                                    default:
+                                        return false;
+                                }
+                            };
+
+                            if (assign->m_overloaded == nullptr && !assign->m_move_allocation &&
+                                    rank >= 1 && rank <= 3 &&
+                                    !ASRUtils::is_allocatable(lhs_type) &&
+                                    is_plain_scalar_elem(lhs_type) &&
+                                    is_simple_arr_designator(assign->m_target) &&
+                                    is_eligible_ws_expr(assign->m_value)) {
+                                ASRUtils::ASRBuilder b(al, assign->base.base.loc);
+                                ASRUtils::ExprStmtDuplicator dup(al);
+                                ASR::ttype_t* i32_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                                std::vector<ASR::expr_t*> idx_vars;
+                                idx_vars.reserve(rank);
+                                for (int d = 0; d < rank; d++) {
+                                    std::string vname = current_scope->get_unique_name("__omp_ws_i");
+                                    ASR::symbol_t* vsym = ASR::down_cast<ASR::symbol_t>(
+                                        ASRUtils::make_Variable_t_util(al, loc, current_scope, s2c(al, vname),
+                                            nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
+                                            ASR::storage_typeType::Default, i32_t, nullptr,
+                                            ASR::abiType::Source, ASR::accessType::Public,
+                                            ASR::presenceType::Required, false));
+                                    current_scope->add_symbol(vname, vsym);
+                                    idx_vars.push_back(ASRUtils::EXPR(ASR::make_Var_t(al, loc, vsym)));
+                                }
+                                auto make_arr_item = [&](ASR::expr_t* arr_expr) -> ASR::expr_t* {
+                                    arr_expr = ASRUtils::get_past_array_physical_cast(arr_expr);
+                                    ASR::ttype_t* elem_t = ASRUtils::extract_type(ASRUtils::expr_type(arr_expr));
+                                    Vec<ASR::array_index_t> indices;
+                                    if (ASR::is_a<ASR::ArraySection_t>(*arr_expr)) {
+                                        auto* sec = ASR::down_cast<ASR::ArraySection_t>(arr_expr);
+                                        ASR::expr_t* base = dup.duplicate_expr(
+                                            ASRUtils::get_past_array_physical_cast(sec->m_v));
+                                        indices.reserve(al, sec->n_args);
+                                        int slice_d = 0;
+                                        for (size_t k = 0; k < sec->n_args; k++) {
+                                            ASR::array_index_t ai;
+                                            ai.loc = loc;
+                                            ai.m_left = nullptr;
+                                            ai.m_step = nullptr;
+                                            if (sec->m_args[k].m_left == nullptr && sec->m_args[k].m_step == nullptr) {
+                                                ai.m_right = dup.duplicate_expr(sec->m_args[k].m_right);
+                                            } else {
+                                                ASR::expr_t* lb = sec->m_args[k].m_left
+                                                    ? dup.duplicate_expr(sec->m_args[k].m_left)
+                                                    : ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc,
+                                                        dup.duplicate_expr(ASRUtils::get_past_array_physical_cast(sec->m_v)),
+                                                        b.i32(k + 1), i32_t, ASR::arrayboundType::LBound, nullptr));
+                                                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(lb)) != 4) {
+                                                    lb = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, lb,
+                                                        ASR::cast_kindType::IntegerToInteger, i32_t, nullptr, nullptr));
+                                                }
+                                                ai.m_right = b.Add(lb, idx_vars[slice_d++]);
+                                            }
+                                            indices.push_back(al, ai);
+                                        }
+                                        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+                                            al, loc, base, indices.p, indices.n, elem_t,
+                                            ASR::arraystorageType::ColMajor, nullptr));
+                                    }
+                                    ASR::expr_t* base = dup.duplicate_expr(arr_expr);
+                                    indices.reserve(al, rank);
+                                    for (int d = 0; d < rank; d++) {
+                                        ASR::expr_t* lb = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc,
+                                            dup.duplicate_expr(arr_expr), b.i32(d + 1),
+                                            i32_t, ASR::arrayboundType::LBound, nullptr));
+                                        ASR::array_index_t ai;
+                                        ai.loc = loc;
+                                        ai.m_left = nullptr;
+                                        ai.m_step = nullptr;
+                                        ai.m_right = b.Add(lb, idx_vars[d]);
+                                        indices.push_back(al, ai);
+                                    }
+                                    return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+                                        al, loc, base, indices.p, indices.n, elem_t,
+                                        ASR::arraystorageType::ColMajor, nullptr));
+                                };
+                                std::function<ASR::expr_t*(ASR::expr_t*)> index_ws_expr = [&](ASR::expr_t* e) -> ASR::expr_t* {
+                                    ASR::ttype_t* et = ASRUtils::expr_type(e);
+                                    if (!ASRUtils::is_array(et)) {
+                                        return dup.duplicate_expr(e);
+                                    }
+                                    ASR::ttype_t* scalar_t = ASRUtils::extract_type(et);
+                                    switch (e->type) {
+                                        case ASR::exprType::Var:
+                                        case ASR::exprType::StructInstanceMember:
+                                        case ASR::exprType::ArraySection:
+                                            return make_arr_item(e);
+                                        case ASR::exprType::ArrayPhysicalCast:
+                                            return index_ws_expr(ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg);
+                                        case ASR::exprType::ArrayBroadcast:
+                                            return index_ws_expr(ASR::down_cast<ASR::ArrayBroadcast_t>(e)->m_array);
+                                        case ASR::exprType::Cast: {
+                                            auto* c = ASR::down_cast<ASR::Cast_t>(e);
+                                            return ASRUtils::EXPR(ASR::make_Cast_t(al, loc,
+                                                index_ws_expr(c->m_arg), c->m_kind, scalar_t, nullptr, nullptr));
+                                        }
+                                        case ASR::exprType::IntegerBinOp: {
+                                            auto* op = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                                            return ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc,
+                                                index_ws_expr(op->m_left), op->m_op, index_ws_expr(op->m_right),
+                                                scalar_t, nullptr));
+                                        }
+                                        case ASR::exprType::RealBinOp: {
+                                            auto* op = ASR::down_cast<ASR::RealBinOp_t>(e);
+                                            return ASRUtils::EXPR(ASR::make_RealBinOp_t(al, loc,
+                                                index_ws_expr(op->m_left), op->m_op, index_ws_expr(op->m_right),
+                                                scalar_t, nullptr));
+                                        }
+                                        case ASR::exprType::ComplexBinOp: {
+                                            auto* op = ASR::down_cast<ASR::ComplexBinOp_t>(e);
+                                            return ASRUtils::EXPR(ASR::make_ComplexBinOp_t(al, loc,
+                                                index_ws_expr(op->m_left), op->m_op, index_ws_expr(op->m_right),
+                                                scalar_t, nullptr));
+                                        }
+                                        case ASR::exprType::LogicalBinOp: {
+                                            auto* op = ASR::down_cast<ASR::LogicalBinOp_t>(e);
+                                            return ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, loc,
+                                                index_ws_expr(op->m_left), op->m_op, index_ws_expr(op->m_right),
+                                                scalar_t, nullptr));
+                                        }
+                                        case ASR::exprType::IntegerUnaryMinus:
+                                            return ASRUtils::EXPR(ASR::make_IntegerUnaryMinus_t(al, loc,
+                                                index_ws_expr(ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg),
+                                                scalar_t, nullptr));
+                                        case ASR::exprType::RealUnaryMinus:
+                                            return ASRUtils::EXPR(ASR::make_RealUnaryMinus_t(al, loc,
+                                                index_ws_expr(ASR::down_cast<ASR::RealUnaryMinus_t>(e)->m_arg),
+                                                scalar_t, nullptr));
+                                        case ASR::exprType::ComplexUnaryMinus:
+                                            return ASRUtils::EXPR(ASR::make_ComplexUnaryMinus_t(al, loc,
+                                                index_ws_expr(ASR::down_cast<ASR::ComplexUnaryMinus_t>(e)->m_arg),
+                                                scalar_t, nullptr));
+                                        case ASR::exprType::LogicalNot:
+                                            return ASRUtils::EXPR(ASR::make_LogicalNot_t(al, loc,
+                                                index_ws_expr(ASR::down_cast<ASR::LogicalNot_t>(e)->m_arg),
+                                                scalar_t, nullptr));
+                                        case ASR::exprType::ComplexRe:
+                                            return ASRUtils::EXPR(ASR::make_ComplexRe_t(al, loc,
+                                                index_ws_expr(ASR::down_cast<ASR::ComplexRe_t>(e)->m_arg),
+                                                scalar_t, nullptr));
+                                        case ASR::exprType::ComplexIm:
+                                            return ASRUtils::EXPR(ASR::make_ComplexIm_t(al, loc,
+                                                index_ws_expr(ASR::down_cast<ASR::ComplexIm_t>(e)->m_arg),
+                                                scalar_t, nullptr));
+                                        case ASR::exprType::ComplexConstructor: {
+                                            auto* cc = ASR::down_cast<ASR::ComplexConstructor_t>(e);
+                                            return ASRUtils::EXPR(ASR::make_ComplexConstructor_t(al, loc,
+                                                index_ws_expr(cc->m_re), index_ws_expr(cc->m_im),
+                                                scalar_t, nullptr));
+                                        }
+                                        case ASR::exprType::IntrinsicElementalFunction: {
+                                            auto* f = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(e);
+                                            Vec<ASR::expr_t*> new_args;
+                                            new_args.reserve(al, f->n_args);
+                                            for (size_t k = 0; k < f->n_args; k++) {
+                                                new_args.push_back(al, f->m_args[k] ? index_ws_expr(f->m_args[k]) : nullptr);
+                                            }
+                                            return ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(al, loc,
+                                                f->m_intrinsic_id, new_args.p, new_args.n, f->m_overload_id,
+                                                scalar_t, nullptr));
+                                        }
+                                        default:
+                                            return dup.duplicate_expr(e);
+                                    }
+                                };
+
+                                ASR::expr_t* scalar_lhs = make_arr_item(assign->m_target);
+                                ASR::expr_t* scalar_rhs = index_ws_expr(assign->m_value);
+                                ASR::stmt_t* inner_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                                    al, loc, scalar_lhs, scalar_rhs, nullptr, false, false));
+
+                                // Compute extent along each dimension of lhs
+                                ASR::expr_t* lhs_unwrapped = ASRUtils::get_past_array_physical_cast(assign->m_target);
+                                std::vector<ASR::expr_t*> extents(rank, nullptr);
+                                if (ASR::is_a<ASR::ArraySection_t>(*lhs_unwrapped)) {
+                                    auto* sec = ASR::down_cast<ASR::ArraySection_t>(lhs_unwrapped);
+                                    int slice_d = 0;
+                                    for (size_t k = 0; k < sec->n_args; k++) {
+                                        if (sec->m_args[k].m_left == nullptr && sec->m_args[k].m_step == nullptr) continue;
+                                        ASR::expr_t* lb = sec->m_args[k].m_left
+                                            ? dup.duplicate_expr(sec->m_args[k].m_left)
+                                            : ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc,
+                                                dup.duplicate_expr(ASRUtils::get_past_array_physical_cast(sec->m_v)),
+                                                b.i32(k + 1), i32_t, ASR::arrayboundType::LBound, nullptr));
+                                        ASR::expr_t* ub = sec->m_args[k].m_right
+                                            ? dup.duplicate_expr(sec->m_args[k].m_right)
+                                            : ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc,
+                                                dup.duplicate_expr(ASRUtils::get_past_array_physical_cast(sec->m_v)),
+                                                b.i32(k + 1), i32_t, ASR::arrayboundType::UBound, nullptr));
+                                        if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(lb)) != 4) {
+                                            lb = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, lb,
+                                                ASR::cast_kindType::IntegerToInteger, i32_t, nullptr, nullptr));
+                                        }
+                                        if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(ub)) != 4) {
+                                            ub = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, ub,
+                                                ASR::cast_kindType::IntegerToInteger, i32_t, nullptr, nullptr));
+                                        }
+                                        extents[slice_d++] = b.Sub(ub, lb);
+                                    }
+                                } else {
+                                    for (int d = 0; d < rank; d++) {
+                                        ASR::expr_t* lb = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc,
+                                            dup.duplicate_expr(lhs_unwrapped), b.i32(d + 1),
+                                            i32_t, ASR::arrayboundType::LBound, nullptr));
+                                        ASR::expr_t* ub = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc,
+                                            dup.duplicate_expr(lhs_unwrapped), b.i32(d + 1),
+                                            i32_t, ASR::arrayboundType::UBound, nullptr));
+                                        extents[d] = b.Sub(ub, lb);
+                                    }
+                                }
+
+                                ASR::stmt_t* loop_stmt = inner_stmt;
+                                for (int d = 0; d < rank; d++) {
+                                    ASR::do_loop_head_t head;
+                                    head.loc = loc;
+                                    head.m_v = idx_vars[d];
+                                    head.m_start = b.i32(0);
+                                    head.m_end = extents[d];
+                                    head.m_increment = b.i32(1);
+                                    Vec<ASR::stmt_t*> body;
+                                    body.reserve(al, 1);
+                                    body.push_back(al, loop_stmt);
+                                    loop_stmt = ASRUtils::STMT(ASR::make_DoLoop_t(
+                                        al, loc, nullptr, head, body.p, body.n, nullptr, 0));
+                                }
+
+                                // Add loop index variables to PRIVATE clauses
+                                Vec<ASR::expr_t*> priv_vars;
+                                priv_vars.reserve(al, rank);
+                                for (int d = 0; d < rank; d++) {
+                                    priv_vars.push_back(al, idx_vars[d]);
+                                }
+                                ASR::omp_clause_t* priv_clause = ASR::down_cast<ASR::omp_clause_t>(
+                                    ASR::make_OMPPrivate_t(al, loc, priv_vars.p, priv_vars.n));
+                                Vec<ASR::omp_clause_t*> new_clauses;
+                                new_clauses.reserve(al, parallel_region->n_clauses + 1);
+                                for (size_t k = 0; k < parallel_region->n_clauses; k++) {
+                                    new_clauses.push_back(al, parallel_region->m_clauses[k]);
+                                }
+                                new_clauses.push_back(al, priv_clause);
+                                parallel_region->m_clauses = new_clauses.p;
+                                parallel_region->n_clauses = new_clauses.size();
+                                parallel_region->m_region = ASR::omp_region_typeType::ParallelDo;
+                                Vec<ASR::stmt_t*> wrapped_body;
+                                wrapped_body.reserve(al, 1);
+                                wrapped_body.push_back(al, loop_stmt);
+                                parallel_region->m_body = wrapped_body.p;
+                                parallel_region->n_body = wrapped_body.size();
+                                parallelized = true;
+                            }
+                        }
+                        if (!parallelized) {
+                            Vec<ASR::omp_clause_t*> single_clauses;
+                            single_clauses.reserve(al, 1);
+                            single_clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                                ASR::make_OMPNowait_t(al, loc)));
+                            ASR::stmt_t* single_region = ASRUtils::STMT(ASR::make_OMPRegion_t(
+                                al, parallel_region->base.base.loc, ASR::omp_region_typeType::Single,
+                                single_clauses.p, single_clauses.n,
+                                parallel_region->m_body, parallel_region->n_body,
+                                ASR::exec_targetType::ExecAuto));
+                            Vec<ASR::stmt_t*> wrapped_body;
+                            wrapped_body.reserve(al, 1);
+                            wrapped_body.push_back(al, single_region);
+                            parallel_region->m_body = wrapped_body.p;
+                            parallel_region->n_body = wrapped_body.size();
+                        }
                     }
                 } else if (LCompilers::startswith(x.m_construct_name, "parallel")) {
                     collect_omp_body(ASR::omp_region_typeType::Parallel);
