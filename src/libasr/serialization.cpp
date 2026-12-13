@@ -143,7 +143,29 @@ public:
 
     void visit_ExternalSymbol(const ASR::ExternalSymbol_t &x) {
         if (x.m_module_name && x.m_module_name[0] != '\0') {
+            if (collecting_module && target_symtab) {
+                ASR::symbol_t *local = target_symtab->get_symbol(x.m_module_name);
+                if (local) mark_symbol(local);
+            }
             mod_deps.insert(x.m_module_name);
+        }
+        // If this ExternalSymbol targets a symbol nested inside an Enum/Struct
+        // of another module (e.g. an enumerator whose m_module_name is the
+        // Enum's name), also record the enclosing module's name as a dependency.
+        if (x.m_external) {
+            SymbolTable *st = symbol_parent_symtab(x.m_external);
+            while (st) {
+                if (st->asr_owner && ASR::is_a<ASR::symbol_t>(*st->asr_owner)
+                        && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(st->asr_owner))) {
+                    ASR::Module_t *owner_mod = ASR::down_cast<ASR::Module_t>(
+                        ASR::down_cast<ASR::symbol_t>(st->asr_owner));
+                    if (owner_mod->m_name && owner_mod->m_name[0] != '\0') {
+                        mod_deps.insert(owner_mod->m_name);
+                    }
+                    break;
+                }
+                st = st->parent;
+            }
         }
     }
 
