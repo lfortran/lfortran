@@ -158,6 +158,35 @@ Address            Line   Column File   ISA Discriminator Flags
                 (0x140, 8, 2),
             ])
 
+    def test_sequence_moved_after_later_tables(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary).resolve()
+            # An optimized build can place one sequence of a compilation
+            # unit, such as a `.cold` function, after the code of later
+            # compilation units.
+            first = line_table(directory, "a.f90", '''0x1000 1 0 1 0 0 is_stmt
+0x1010 2 0 1 0 0 is_stmt
+0x1020 2 0 1 0 0 end_sequence
+0x3000 9 0 1 0 0 is_stmt
+0x3008 9 0 1 0 0 is_stmt end_sequence''')
+            second = line_table(directory, "b.f90", '''0x2000 5 0 1 0 0 is_stmt
+0x2004 0 0 1 0 0
+0x2010 6 0 1 0 0 end_sequence''')
+            filenames, rows = self.convert(directory, [first, second])
+            self.assertEqual(filenames, [
+                str(directory / "a.f90"),
+                str(directory / "b.f90"),
+            ])
+            self.assertEqual(rows, [
+                (0x1000, 1, 0),
+                (0x1010, 2, 0),
+                (0x1020, 2, 0),
+                (0x2000, 5, 1),
+                (0x2010, 6, 1),
+                (0x3000, 9, 0),
+                (0x3008, 9, 0),
+            ])
+
 
 if __name__ == "__main__":
     unittest.main()
