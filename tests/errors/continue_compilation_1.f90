@@ -6466,3 +6466,55 @@ subroutine cc1_cmplx_invalid_arg_types()
     print *, cmplx(1.0, 'b') ! {Error} the second argument of 'cmplx' must be integer or real
     print *, cmplx(1.0, z)   ! {Error} the second argument of 'cmplx' must be integer or real
 end subroutine
+
+! Overriding type-bound procedures must agree with the overridden binding on
+! the VALUE attribute of corresponding dummy arguments (F2018 7.5.7.3).
+module cc1_override_value_attr_m
+    implicit none
+    type :: base_ref
+    contains
+        procedure :: f => base_ref_f
+    end type
+    type, extends(base_ref) :: child_add_val
+    contains
+        procedure :: f => child_add_val_f  ! {Error} Type bound procedure 'f' of 'child_add_val' overriding the binding of the same name in 'base_ref', argument 2 'x', must agree with 'x' on the VALUE attribute
+    end type
+    type :: base_val
+    contains
+        procedure :: f => base_val_f
+    end type
+    type, extends(base_val) :: child_drop_val
+    contains
+        procedure :: f => child_drop_val_f  ! {Error} Type bound procedure 'f' of 'child_drop_val' overriding the binding of the same name in 'base_val', argument 2 'x', must agree with 'x' on the VALUE attribute
+    end type
+    type, extends(base_val) :: child_keep_val
+    contains
+        procedure :: f => child_keep_val_f
+    end type
+contains
+    integer function base_ref_f(self, x)
+        class(base_ref), intent(in) :: self
+        integer, intent(in) :: x
+        base_ref_f = x
+    end function
+    integer function child_add_val_f(self, x)
+        class(child_add_val), intent(in) :: self
+        integer, intent(in), value :: x
+        child_add_val_f = x
+    end function
+    integer function base_val_f(self, x)
+        class(base_val), intent(in) :: self
+        integer, intent(in), value :: x
+        base_val_f = x
+    end function
+    integer function child_drop_val_f(self, x)
+        class(child_drop_val), intent(in) :: self
+        integer, intent(in) :: x
+        child_drop_val_f = x
+    end function
+    integer function child_keep_val_f(self, x)
+        class(child_keep_val), intent(in) :: self
+        integer, intent(in), value :: x
+        child_keep_val_f = x
+    end function
+end module
