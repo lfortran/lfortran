@@ -8963,24 +8963,28 @@ std::string type_to_str_fortran_symbol(const ASR::ttype_t* t,
         case ASR::ttypeType::String: {
             if (show_kind) {
                 ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(t);
-                std::string res = "character";
+                std::string parameters;
                 if (str_t->m_len_kind == ASR::string_length_kindType::AssumedLength) {
-                    res += "(len=*)";
+                    parameters = "len=*";
                 } else if (str_t->m_len_kind == ASR::string_length_kindType::DeferredLength) {
-                    res += "(len=:)";
+                    parameters = "len=:";
                 } else if (str_t->m_len) {
                     if (ASR::is_a<ASR::IntegerConstant_t>(*str_t->m_len)) {
                         ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(str_t->m_len);
                         if (ASRUtils::extract_kind_from_ttype_t(ic->m_type) == 16) {
                             char buf[64];
                             lf_i128_to_decimal(buf, sizeof(buf), ASRUtils::int128_constant_get(ic));
-                            res += "(len=" + std::string(buf) + ")";
+                            parameters = "len=" + std::string(buf);
                         } else {
-                            res += "(len=" + std::to_string(ic->m_n) + ")";
+                            parameters = "len=" + std::to_string(ic->m_n);
                         }
                     }
                 }
-                return res;
+                if (str_t->m_kind != 1) {
+                    parameters += (parameters.empty() ? "kind=" : ", kind=") +
+                        std::to_string(str_t->m_kind);
+                }
+                return parameters.empty() ? "character" : "character(" + parameters + ")";
             }
             return "string";
         }

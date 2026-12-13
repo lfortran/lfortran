@@ -6366,3 +6366,17 @@ subroutine cc1_associate_nondefinable_expr(x)
         open(newunit=ac, status="scratch")
     end associate
 end subroutine
+
+! Character type mismatch diagnostics include kind= for non-default kinds.
+subroutine cc1_character_kind_in_diagnostic(n, ta)
+    implicit none
+    integer, intent(in) :: n
+    character(len=*, kind=4), target, intent(in) :: ta
+    character(len=3, kind=4), target :: t3
+    character(len=3, kind=1), pointer :: p3
+    character(len=n, kind=4), target :: tn
+    character(len=:, kind=1), pointer :: pd
+    p3 => t3  ! {Error} type mismatch (character(len=3) and character(len=3, kind=4))
+    pd => tn  ! {Error} type mismatch (character(len=:) and character(kind=4))
+    pd => ta  ! {Error} type mismatch (character(len=:) and character(len=*, kind=4))
+end subroutine
