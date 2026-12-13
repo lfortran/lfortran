@@ -2575,6 +2575,82 @@ class PRIFInterface {
             new_body.push_back(al, nullify_stmt);
         }
 
+        // The statements run when ALLOCATE or DEALLOCATE of an allocatable
+        // coarray finds its allocation status wrong. Both are error conditions
+        // (F2023 9.7.1.3 and 9.7.3.2) that prif_allocate_coarray and
+        // prif_deallocate_coarray cannot detect, because PRIF never sees the
+        // variable. With STAT= the status is set to 1 and ERRMSG= is filled in,
+        // otherwise error termination is started.
+        void make_error_condition_stmts(const Location &loc,
+                const std::string &message, ASR::expr_t *stat,
+                ASR::expr_t *errmsg, Vec<ASR::stmt_t*> &out) {
+            auto make_string = [&](int kind) {
+                ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                ASR::expr_t *len = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                    message.size(), int_type));
+                ASR::ttype_t *str_type = ASRUtils::TYPE(ASR::make_String_t(al, loc,
+                    kind, len, ASR::string_length_kindType::ExpressionLength,
+                    ASR::string_physical_typeType::DescriptorString));
+                return ASRUtils::EXPR(ASR::make_StringConstant_t(al, loc,
+                    s2c(al, message), str_type));
+            };
+            if (stat) {
+                ASR::ttype_t *stat_type = ASRUtils::extract_type(ASRUtils::expr_type(stat));
+                ASR::expr_t *one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, loc, 1, stat_type));
+                out.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                    al, loc, stat, one, nullptr, false, false)));
+                if (errmsg) {
+                    ASR::ttype_t *errmsg_type = ASRUtils::expr_type(errmsg);
+                    int kind = ASRUtils::extract_kind_from_ttype_t(errmsg_type);
+                    out.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                        al, loc, errmsg, make_string(kind), nullptr,
+                        ASRUtils::is_allocatable(errmsg_type), false)));
+                }
+            } else {
+                out.push_back(al, ASRUtils::STMT(ASR::make_ErrorStop_t(
+                    al, loc, make_string(1))));
+            }
+        }
+
+        ASR::expr_t *make_is_allocated_test(const Location &loc, ASR::expr_t *expr) {
+            ASR::ttype_t *bool_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+            return ASRUtils::EXPR(ASR::make_PointerAssociated_t(
+                al, loc, expr, nullptr, bool_type, nullptr));
+        }
+
+        // DEALLOCATE of an allocatable coarray: an unallocated one is an error.
+        void make_checked_deallocate_coarray_stmts(const Location &loc,
+                ASR::expr_t *expr, ASR::expr_t *stat, ASR::expr_t *errmsg,
+                Vec<ASR::stmt_t*> &new_body) {
+            Vec<ASR::stmt_t*> then_body; then_body.reserve(al, 2);
+            make_deallocate_coarray_stmts(loc, expr, stat, errmsg, then_body);
+            Vec<ASR::stmt_t*> else_body; else_body.reserve(al, 2);
+            make_error_condition_stmts(loc,
+                "Attempt to deallocate an unallocated allocatable variable",
+                stat, errmsg, else_body);
+            new_body.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                al, loc, nullptr, make_is_allocated_test(loc, expr),
+                then_body.p, then_body.n, else_body.p, else_body.n)));
+        }
+
+        // ALLOCATE of an allocatable coarray: an allocated one is an error.
+        // `alloc_body` holds the statements that do the allocation; they only
+        // run when the coarray is not allocated yet. The pointer is null
+        // before the first ALLOCATE (a local one is nullified on entry, the
+        // others are null from the start).
+        void make_checked_allocate_stmts(const Location &loc, ASR::expr_t *expr,
+                Vec<ASR::stmt_t*> &alloc_body, ASR::expr_t *stat,
+                ASR::expr_t *errmsg, Vec<ASR::stmt_t*> &new_body) {
+            Vec<ASR::stmt_t*> then_body; then_body.reserve(al, 2);
+            make_error_condition_stmts(loc,
+                "Attempt to allocate an already allocated allocatable variable",
+                stat, errmsg, then_body);
+            new_body.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                al, loc, nullptr, make_is_allocated_test(loc, expr),
+                then_body.p, then_body.n, alloc_body.p, alloc_body.n)));
+        }
+
         // A local allocatable coarray that is neither SAVE nor a dummy is
         // deallocated when its procedure is left (F2023 9.7.3.2). Its
         // companions only hold something after an ALLOCATE statement, so the
@@ -4317,8 +4393,9 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 size_t n_dims = x->m_args[j].n_dims;
                                 ASR::codimension_t *codims = x->m_args[j].m_codims;
                                 size_t n_codims = x->m_args[j].n_codims;
+                                Vec<ASR::stmt_t*> alloc_body; alloc_body.reserve(replacer.al, 4);
                                 replacer.prif.make_allocate_coarray_stmts(
-                                    x->base.base.loc, a, dims, n_dims, codims, n_codims, x->m_stat, x->m_errmsg, body, x->m_source);
+                                    x->base.base.loc, a, dims, n_dims, codims, n_codims, x->m_stat, x->m_errmsg, alloc_body, x->m_source);
                                 // The Allocate is replaced, so the array_op
                                 // pass does not copy SOURCE= into the new
                                 // elements of an array: copy it here. The
@@ -4328,11 +4405,13 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                         ASRUtils::is_array(ASRUtils::expr_type(a))) {
                                     ASRUtils::ExprStmtDuplicator duplicator(replacer.al);
                                     ASR::expr_t *source_copy = duplicator.duplicate_expr(x->m_source);
-                                    body.push_back(replacer.al, ASRUtils::STMT(
+                                    alloc_body.push_back(replacer.al, ASRUtils::STMT(
                                         ASRUtils::make_Assignment_t_util(replacer.al,
                                             x->base.base.loc, a, source_copy, nullptr,
                                             false, false, true)));
                                 }
+                            replacer.prif.make_checked_allocate_stmts(
+                                    x->base.base.loc, a, alloc_body, x->m_stat, x->m_errmsg, body);
                             } else {
                                 non_coarray_args.push_back(replacer.al, x->m_args[j]);
                             }
@@ -4376,7 +4455,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 }
                             }
                             if (is_co) {
-                                replacer.prif.make_deallocate_coarray_stmts(
+                                replacer.prif.make_checked_deallocate_coarray_stmts(
                                     x->base.base.loc, a, x->m_stat, x->m_errmsg, body);
                             } else {
                                 non_coarray_vars.push_back(replacer.al, a);
