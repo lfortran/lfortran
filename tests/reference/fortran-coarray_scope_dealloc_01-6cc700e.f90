@@ -35,8 +35,12 @@ subroutine explicit_dealloc()
     call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
     call c_f_pointer(a__coarray_data, a)
-    call __module_prif_prif_deallocate_coarray(a__coarray_handle)
-    nullify (a)
+    if (associated(a)) then
+        call __module_prif_prif_deallocate_coarray(a__coarray_handle)
+        nullify (a)
+    else
+        error stop
+    end if
     if (associated(a)) then
         call __module_prif_prif_deallocate_coarray(a__coarray_handle)
         nullify (a)

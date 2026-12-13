@@ -30,12 +30,27 @@ call __module_prif_prif_allocate_coarray([int(1, kind=8), int(1, kind=8)], [int(
 call c_f_pointer(__cac_x__coarray_data, x)
 a = lcompilers_prif_this_image()
 x = lcompilers_prif_this_image()
-call __module_prif_prif_deallocate_coarray(__cac_a__coarray_handle, stat, errmsg)
-nullify (a)
-call __module_prif_prif_deallocate_coarray(__cac_b__coarray_handle, stat, errmsg)
-nullify (b)
-call __module_prif_prif_deallocate_coarray(__cac_x__coarray_handle, stat, errmsg)
-nullify (x)
+if (associated(a)) then
+    call __module_prif_prif_deallocate_coarray(__cac_a__coarray_handle, stat, errmsg)
+    nullify (a)
+else
+    stat = 1
+    errmsg = "Attempt to deallocate an unallocated allocatable variable"
+end if
+if (associated(b)) then
+    call __module_prif_prif_deallocate_coarray(__cac_b__coarray_handle, stat, errmsg)
+    nullify (b)
+else
+    stat = 1
+    errmsg = "Attempt to deallocate an unallocated allocatable variable"
+end if
+if (associated(x)) then
+    call __module_prif_prif_deallocate_coarray(__cac_x__coarray_handle, stat, errmsg)
+    nullify (x)
+else
+    stat = 1
+    errmsg = "Attempt to deallocate an unallocated allocatable variable"
+end if
 call __module_prif_prif_stop(.false.)
 
 contains
