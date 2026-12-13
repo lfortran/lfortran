@@ -184,7 +184,8 @@ void SymbolTable::mark_all_variables_external(Allocator &al, bool strip_bodies) 
                 if (strip_bodies &&
                         (v_func_type->m_deftype == ASR::deftypeType::Interface ||
                          (v_func_type->m_abi == ASR::abiType::ExternalUndefined &&
-                          v_func_type->m_deftype == ASR::deftypeType::Implementation))) {
+                          v_func_type->m_deftype == ASR::deftypeType::Implementation &&
+                          !ASRUtils::is_eligible_for_available_externally_body(*v)))) {
                     v->m_body = nullptr;
                     v->n_body = 0;
                     v->m_dependencies = nullptr;

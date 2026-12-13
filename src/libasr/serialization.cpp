@@ -99,6 +99,12 @@ public:
 
     void visit_Function(const ASR::Function_t &x) {
         if (collecting_module) {
+            if (ASRUtils::is_eligible_for_available_externally_body(x)) {
+                // Keep tiny inlinable bodies intact for `--fast` cross-module
+                // available_externally inlining, so also mark symbols they use.
+                ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_Function(x);
+                return;
+            }
             // Walk ONLY the procedure's interface (never m_body or dead locals).
             InterfaceRefCollector fic(x.m_symtab, false, target_symtab);
             fic.collect_function_interface(x);
@@ -474,7 +480,8 @@ public:
     }
 
     void visit_Function(const ASR::Function_t &x) {
-        if (!omit_function_bodies) {
+        if (!omit_function_bodies
+                || ASRUtils::is_eligible_for_available_externally_body(x)) {
             ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_Function(x);
             return;
         }
