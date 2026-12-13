@@ -4375,6 +4375,7 @@ public:
         // accessibility of the enclosing module (see visit_DerivedTypeUtil).
         ASR::accessType union_access = dflt_access;
         DefaultAccessScope component_dflt_access(dflt_access);
+        PendingAttributeScope pending_attribute_scope(*this);
         for (size_t i=0; i<x.n_items; i++) {
             try {
                 this->visit_decl_stmt(*x.m_items[i]);

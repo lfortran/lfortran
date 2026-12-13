@@ -200,7 +200,7 @@ integer(4) function lcompilers_prif_get_integer(4)(coarray_handle, sub, offset) 
 end function lcompilers_prif_get_integer(4)
 
 integer(4) function lcompilers_prif_this_image()
-    call __module_prif_prif_this_image_no_coarray(lcompilers_prif_this_image)
+    call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
 end function lcompilers_prif_this_image
 
 interface

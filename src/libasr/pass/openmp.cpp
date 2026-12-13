@@ -850,7 +850,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             ASRUtils::SymbolDuplicator duplicator(al);
             ASR::Block_t* copy = ASR::down_cast<ASR::Block_t>(
                 duplicator.duplicate_Block(block, current_scope));
-            duplicator.fixup_local_type_declarations(copy->m_symtab, block->m_symtab);
+            duplicator.fixup_local_declarations(copy->m_symtab, block->m_symtab);
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,

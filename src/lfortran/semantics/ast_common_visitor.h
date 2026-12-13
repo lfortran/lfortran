@@ -2156,6 +2156,7 @@ public:
         {"atan2pi", IntrinsicSignature({"y", "x"}, 2, 2)},
         {"shape", IntrinsicSignature({"source", "kind"}, 1, 2)},
         {"coshape", IntrinsicSignature({"coarray", "kind"}, 1, 2)},
+        {"image_index", IntrinsicSignature({"coarray", "sub", "team", "team_number"}, 2, 4)},
         {"mod", IntrinsicSignature({"a", "p"}, 2, 2)},
         {"repeat", IntrinsicSignature({"string", "ncopies"}, 2, 2)},
         {"verify", IntrinsicSignature({"string", "set", "back", "kind"}, 2, 4)},
@@ -2206,6 +2207,7 @@ public:
         {"this_image", IntrinsicSignature({"coarray", "dim", "team"}, 0, 3)},
         {"num_images", IntrinsicSignature({"team", "team_number"}, 0, 2)},
         {"get_team", IntrinsicSignature({"level"}, 0, 1)},
+        {"team_number", IntrinsicSignature({"team"}, 0, 1)},
         {"ishftc", IntrinsicSignature({"i", "shift", "size"}, 2, 3)},
         {"ichar", IntrinsicSignature({"C", "kind"}, 1, 2)},
         {"char", IntrinsicSignature({"I", "kind"}, 1, 2)},
@@ -2649,9 +2651,10 @@ public:
     // above and applied to the entity when it is declared. A DIMENSION or COMMON
     // statement that gives such an entity its bounds records it in
     // `symbols_having_only_attributes_without_type`. Such a statement applies
-    // only to the scoping unit or BLOCK construct in which it appears (8.6),
-    // so this guard gives the unit empty records and restores the host's when
-    // it ends, also when a diagnostic aborts the visit. Otherwise
+    // only to the scoping unit or BLOCK construct in which it appears (8.6)
+    // and never to components of a derived-type or union definition, so this
+    // guard gives each unit or type definition empty records and restores the
+    // enclosing unit's when it ends, also when a diagnostic aborts the visit. Otherwise
     // `parameter (m = 10)` in one subroutine would make a later `integer m` in
     // another one a constant, and `dimension x(1)` would give a later
     // `real x(2)` in another one the entity and bounds of the first.
@@ -9913,25 +9916,20 @@ public:
     }
 
     bool check_is_explicit_intrinsic(std::string sym, SymbolTable* scope=nullptr) {
-        if (scope && scope->asr_owner) {
-            explicit_intrinsic_procedures = explicit_intrinsic_procedures_mapping[get_hash(scope->asr_owner)];
-        } else if (current_scope && current_scope->asr_owner) {
-            explicit_intrinsic_procedures = explicit_intrinsic_procedures_mapping[get_hash(current_scope->asr_owner)];
-        }
-        if (std::find(explicit_intrinsic_procedures.begin(), explicit_intrinsic_procedures.end(), sym) != explicit_intrinsic_procedures.end()) {
+        if (scope == nullptr &&
+            std::find(explicit_intrinsic_procedures.begin(),
+                explicit_intrinsic_procedures.end(), sym) != explicit_intrinsic_procedures.end()) {
             return true;
         }
-        SymbolTable* s = (scope ? scope : current_scope);
-        s = s->parent;
-        while (s && s->asr_owner) {
+        for (SymbolTable *s = (scope ? scope : current_scope); s; s = s->parent) {
+            if (!s->asr_owner) continue;
             auto it = explicit_intrinsic_procedures_mapping.find(get_hash(s->asr_owner));
             if (it != explicit_intrinsic_procedures_mapping.end()) {
-                const std::vector<std::string>& parent_procs = it->second;
-                if (std::find(parent_procs.begin(), parent_procs.end(), sym) != parent_procs.end()) {
+                const std::vector<std::string>& procs = it->second;
+                if (std::find(procs.begin(), procs.end(), sym) != procs.end()) {
                     return true;
                 }
             }
-            s = s->parent;
         }
         return false;
     }
@@ -15228,6 +15226,7 @@ public:
         // of the enclosing module does not apply to components. The module
         // default is restored on every exit.
         DefaultAccessScope component_dflt_access(dflt_access);
+        PendingAttributeScope pending_attribute_scope(*this);
         ASR::symbol_t* parent_sym = nullptr;
         if( attr_extend != nullptr ) {
             std::string parent_sym_name = to_lower(attr_extend->m_name);
@@ -17516,20 +17515,13 @@ public:
                 // A module procedure or an internal procedure may be defined
                 // after it is used as an interface. Then the name is not the
                 // specific intrinsic function, unless it has the INTRINSIC
-                // attribute. The INTRINSIC statements of a module seen so far
-                // are in `explicit_intrinsic_procedures`;
-                // check_is_explicit_intrinsic would replace that list with
-                // the module's entry of
-                // `explicit_intrinsic_procedures_mapping`, which is empty.
+                // attribute.
                 ProcedureDeclaredLater declared_later = ProcedureDeclaredLater::No;
                 bool is_explicit_intrinsic = false;
                 if (!v) {
                     declared_later = static_cast<Derived&>(*this)
                         .procedure_declared_later(func_name);
-                    is_explicit_intrinsic = std::find(
-                        explicit_intrinsic_procedures.begin(),
-                        explicit_intrinsic_procedures.end(), func_name)
-                        != explicit_intrinsic_procedures.end();
+                    is_explicit_intrinsic = check_is_explicit_intrinsic(func_name);
                 }
                 if (declared_later == ProcedureDeclaredLater::InHost
                         && !is_explicit_intrinsic
@@ -26368,14 +26360,13 @@ public:
 
     void is_coarray_or_atomic(std::string intrinsic_name, const Location& loc){
         std::vector<std::string> coarray_intrinsics, atomic_intrinsics;
-        coarray_intrinsics = {"co_reduce", "lcobound", "ucobound", "failed_images",
-            "image_status", "get_team", "image_index", "stopped_images", "team_number", "coshape", "corank",
-            "event_query"};
+        coarray_intrinsics = {"co_reduce", "failed_images",
+            "image_status", "stopped_images", "event_query"};
         atomic_intrinsics = {"atomic_add", "atomic_and", "atomic_cas", "atomic_define", "atomic_fetch_add", "atomic_fetch_and",
             "atomic_fetch_or", "atomic_fetch_xor", "atomic_or", "atomic_ref", "atomic_xor"};
         if (std::find(coarray_intrinsics.begin(), coarray_intrinsics.end(), intrinsic_name) != coarray_intrinsics.end()) {
             diag.add(diag::Diagnostic(
-                    "Coarrays are not supported yet",
+                    "Multi-image intrinsic " + intrinsic_name + " is not supported yet",
                     diag::Level::Error, diag::Stage::Semantic, {
                     diag::Label("", {loc})}));
             throw SemanticAbort();
@@ -26596,6 +26587,27 @@ public:
                                 throw SemanticAbort();
                             }
                         }
+                    }
+                }
+                if (var_name == "image_index" && x.n_args >= 3
+                        && args[2] != nullptr && args[3] == nullptr) {
+                    // IMAGE_INDEX (COARRAY, SUB, TEAM) and IMAGE_INDEX (COARRAY,
+                    // SUB, TEAM_NUMBER) are told apart by the type of a
+                    // positional third argument, so an integer one is
+                    // TEAM_NUMBER. A keyword `team` or `team_number` argument is
+                    // checked by create_ImageIndex.
+                    ASR::ttype_t *third_type = ASRUtils::expr_type(args[2]);
+                    if (ASRUtils::is_integer(*third_type)
+                            && !ASRUtils::is_array(third_type)) {
+                        args.p[3] = args[2];
+                        args.p[2] = nullptr;
+                    } else if (!ASRUtils::ImageIndex::is_team_type_scalar(args[2])) {
+                        diag.add(Diagnostic(
+                            "positional third argument of `image_index` must be an "
+                            "integer scalar or a scalar of type `team_type`",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {x.base.base.loc})}));
+                        throw SemanticAbort();
                     }
                 }
                 if( ASRUtils::IntrinsicElementalFunctionRegistry::is_intrinsic_function(var_name) ) {
@@ -28218,7 +28230,7 @@ public:
             }
         }
         duplicator.remap_local_references(variables, iface_scope);
-        duplicator.fixup_local_type_declarations(iface_scope, fn->m_symtab);
+        duplicator.fixup_local_declarations(iface_scope, fn->m_symtab);
         // A copied generic name or defined operator names the copies of its
         // specific procedures of `fn`, not the procedures themselves.
         auto copied_procs = [&](ASR::symbol_t** procs, size_t n_procs) {
@@ -28451,6 +28463,108 @@ public:
     // value (F2018 11.1.3.3).
     std::set<ASR::symbol_t*> expression_associate_variables;
 
+    // An associate name whose selector is a nondefinable variable (such as an
+    // INTENT(IN) nonpointer dummy argument, a PROTECTED variable outside its
+    // module, or a nonpointer subobject of one) (F2018 11.1.3.3, 9.2).
+    std::set<ASR::symbol_t*> readonly_associate_variables;
+
+    bool is_nondefinable_associate(ASR::expr_t *expression) {
+        if (!expression) return false;
+        // Defining a pointer component's target does not define the associate
+        // name itself (F2018 9.2, 11.1.3.3).
+        if (designator_traverses_pointer(expression, false)) return false;
+        ASR::symbol_t *base = extract_assignment_base_symbol(expression);
+        if (!base) return false;
+        ASR::symbol_t *resolved = ASRUtils::symbol_get_past_external(base);
+        auto in_set = [&](const std::set<ASR::symbol_t*> &s) {
+            return s.count(base) || (resolved && resolved != base && s.count(resolved));
+        };
+        return in_set(non_definable_associate_variables) ||
+               in_set(expression_associate_variables) ||
+               in_set(readonly_associate_variables);
+    }
+
+    void check_association_definable(ASR::expr_t *expression) {
+        if (is_nondefinable_associate(expression)) {
+            diag.add(diag::Diagnostic(
+                "an associate name with a nondefinable selector "
+                "cannot appear in a variable definition context",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {expression->base.loc})}));
+            throw SemanticAbort();
+        }
+    }
+
+    // Whether an expression designates a definable variable (F2018 9.2).
+    // Walks array items, components, substrings, complex parts, and sections
+    // without assuming a Var base.
+    bool is_expr_definable(ASR::expr_t *expr) {
+        if (!expr) return false;
+        switch (expr->type) {
+            case ASR::exprType::Var: {
+                ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
+                if (non_definable_associate_variables.count(sym) ||
+                        expression_associate_variables.count(sym) ||
+                        readonly_associate_variables.count(sym)) {
+                    return false;
+                }
+                ASR::symbol_t *resolved = ASRUtils::symbol_get_past_external(sym);
+                if (!resolved || !ASR::is_a<ASR::Variable_t>(*resolved)) return false;
+                if (resolved != sym &&
+                        (non_definable_associate_variables.count(resolved) ||
+                         expression_associate_variables.count(resolved) ||
+                         readonly_associate_variables.count(resolved))) {
+                    return false;
+                }
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(resolved);
+                // Outside its module and that module's descendants, a
+                // nonpointer PROTECTED variable is not definable (F2018
+                // 8.5.15); a submodule is a descendant.
+                ASR::Module_t *owner = ASRUtils::get_sym_module0(resolved);
+                bool protected_here = sym != resolved && v->m_is_protected
+                    && !ASRUtils::is_pointer(v->m_type)
+                    && !(owner != nullptr
+                        && is_scope_in_module(current_scope, owner->m_name));
+                return v->m_storage != ASR::storage_typeType::Parameter
+                    && (v->m_intent != ASR::intentType::In
+                        || ASRUtils::is_pointer(v->m_type))
+                    && !protected_here;
+            }
+            case ASR::exprType::StringItem:
+                return is_expr_definable(ASR::down_cast<ASR::StringItem_t>(expr)->m_arg);
+            case ASR::exprType::StringSection:
+                return is_expr_definable(ASR::down_cast<ASR::StringSection_t>(expr)->m_arg);
+            case ASR::exprType::ArrayItem: {
+                auto *item = ASR::down_cast<ASR::ArrayItem_t>(expr);
+                if (ASRUtils::is_array_indexed_with_array_indices(item)) return false;
+                return is_expr_definable(item->m_v);
+            }
+            case ASR::exprType::ArraySection: {
+                auto *sec = ASR::down_cast<ASR::ArraySection_t>(expr);
+                if (ASRUtils::is_array_indexed_with_array_indices(sec)) return false;
+                return is_expr_definable(sec->m_v);
+            }
+            case ASR::exprType::ArrayPhysicalCast:
+                return is_expr_definable(ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+            case ASR::exprType::ComplexRe:
+                return is_expr_definable(ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+            case ASR::exprType::ComplexIm:
+                return is_expr_definable(ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+            case ASR::exprType::StructInstanceMember: {
+                auto *member = ASR::down_cast<ASR::StructInstanceMember_t>(expr);
+                // Defining a pointer's target does not define its containing object.
+                return ASRUtils::is_pointer(member->m_type)
+                    || is_expr_definable(member->m_v);
+            }
+            case ASR::exprType::CoarrayRef:
+                return is_expr_definable(ASR::down_cast<ASR::CoarrayRef_t>(expr)->m_var);
+            case ASR::exprType::FunctionCall:
+                return ASRUtils::is_pointer(ASRUtils::expr_type(expr));
+            default:
+                return false;
+        }
+    }
+
     // Peel one designator/subobject wrapper from `expr`, returning the
     // underlying expression or nullptr at the base.
     static ASR::expr_t* peel_designator_part(ASR::expr_t* expr) {
@@ -28570,6 +28684,11 @@ public:
                 diag::Level::Error, diag::Stage::Semantic,
                 {diag::Label("", {object->base.loc})}));
             throw SemanticAbort();
+        }
+        if (!designator_traverses_pointer(object, false) && base &&
+                (readonly_associate_variables.count(base) ||
+                 (variable && variable != base && readonly_associate_variables.count(variable)))) {
+            check_association_definable(object);
         }
     }
 

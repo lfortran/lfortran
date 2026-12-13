@@ -7565,6 +7565,240 @@ semantic error: no specific procedure of the generic 'ieee_logb' matches the arg
 6299 |     print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
      |              ^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6318:9
+     |
+6318 |         an = 1
+     |         ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6319:9
+     |
+6319 |         ax = 2
+     |         ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6320:9
+     |
+6320 |         ab%n = 3
+     |         ^^^^ 
+
+semantic error: iolength in inquire must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6321:26
+     |
+6321 |         inquire(iolength=an) 7
+     |                          ^^ 
+
+semantic error: number in inquire must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6322:33
+     |
+6322 |         inquire(unit=20, number=an)
+     |                                 ^^ 
+
+semantic error: opened in inquire must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6323:33
+     |
+6323 |         inquire(unit=20, opened=af)
+     |                                 ^^ 
+
+semantic error: name in inquire must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6324:31
+     |
+6324 |         inquire(unit=20, name=as)
+     |                               ^^ 
+
+semantic error: name in inquire must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6325:31
+     |
+6325 |         inquire(unit=20, name=as(1:10))
+     |                               ^^^^^^^^ 
+
+semantic error: iomsg in inquire must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6326:32
+     |
+6326 |         inquire(unit=20, iomsg=as)
+     |                                ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6327:22
+     |
+6327 |         open(newunit=an, status="scratch")
+     |                      ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6328:30
+     |
+6328 |         open(unit=20, iostat=an)
+     |                              ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6329:29
+     |
+6329 |         open(unit=20, iomsg=as)
+     |                             ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6330:26
+     |
+6330 |         close(20, iostat=an)
+     |                          ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6331:25
+     |
+6331 |         close(20, iomsg=as)
+     |                         ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6332:27
+     |
+6332 |         rewind(20, iostat=an)
+     |                           ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6333:26
+     |
+6333 |         rewind(20, iomsg=as)
+     |                          ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6334:30
+     |
+6334 |         backspace(20, iostat=an)
+     |                              ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6335:29
+     |
+6335 |         backspace(20, iomsg=as)
+     |                             ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6336:28
+     |
+6336 |         endfile(20, iostat=an)
+     |                            ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6337:27
+     |
+6337 |         endfile(20, iomsg=as)
+     |                           ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6338:26
+     |
+6338 |         flush(20, iostat=an)
+     |                          ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6339:25
+     |
+6339 |         flush(20, iomsg=as)
+     |                         ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6340:45
+     |
+6340 |         read(20, "(i1)", advance="no", size=an) item
+     |                                             ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6341:28
+     |
+6341 |         read(20, *, iostat=an) item
+     |                            ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6342:27
+     |
+6342 |         read(20, *, iomsg=as) item
+     |                           ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6343:21
+     |
+6343 |         read(20, *) an
+     |                     ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6344:29
+     |
+6344 |         write(20, *, iostat=an) item
+     |                             ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6345:28
+     |
+6345 |         write(20, *, iomsg=as) item
+     |                            ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6346:15
+     |
+6346 |         write(as(1:10), "(i1)") item
+     |               ^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6347:22
+     |
+6347 |         write(20, *) (item, an=1,2)
+     |                      ^^^^^^^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6348:32
+     |
+6348 |         inquire(iolength=item) (item, an=1,2)
+     |                                ^^^^^^^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6349:18
+     |
+6349 |         print *, (item, an=1,2)
+     |                  ^^^^^^^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6360:9
+     |
+6360 |         e = 1
+     |         ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6361:9
+     |
+6361 |         p = 2
+     |         ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6362:9
+     |
+6362 |         v = 0
+     |         ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6363:21
+     |
+6363 |         read(20, *) e
+     |                     ^ 
+
+semantic error: iolength in inquire must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6364:26
+     |
+6364 |         inquire(iolength=p) 7
+     |                          ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6365:21
+     |
+6365 |         read(20, *) ac
+     |                     ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6366:22
+     |
+6366 |         open(newunit=ac, status="scratch")
+     |                      ^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

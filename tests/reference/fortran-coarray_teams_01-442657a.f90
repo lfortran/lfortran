@@ -25,8 +25,8 @@ team_num = Mod(lcompilers_prif_this_image() - 1, 2) + 1
 call __module_prif_prif_form_team(int(1, kind=8), team1)
 call __module_prif_prif_form_team(int(team_num, kind=8), team2)
 call __module_prif_prif_form_team(int(1, kind=8), team1, 1)
-call __module_prif_prif_form_team(int(1, kind=8), team1, iostat)
-call __module_prif_prif_form_team(int(1, kind=8), team1, errmsg)
+call __module_prif_prif_form_team(int(1, kind=8), team1, stat=iostat)
+call __module_prif_prif_form_team(int(1, kind=8), team1, errmsg=errmsg)
 call __module_prif_prif_form_team(int(team_num, kind=8), team2, (lcompilers_prif_this_image() - 1)/2 + 1, iostat,&
          errmsg)
 call __module_prif_prif_stop(.false.)
@@ -74,7 +74,7 @@ interface
 end interface
 
 integer(4) function lcompilers_prif_this_image()
-    call __module_prif_prif_this_image_no_coarray(lcompilers_prif_this_image)
+    call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
 end function lcompilers_prif_this_image
 
 end program coarray_teams_01

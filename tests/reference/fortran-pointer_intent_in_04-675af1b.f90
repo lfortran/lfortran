@@ -37,14 +37,14 @@ subroutine forward(x, y, z, n)
                 call count_present(__libasr_created__subroutine_call_, __libasr_created__subroutine_call_1,&
          __libasr_created__subroutine_call_2, n)
             else
-                call count_present(__libasr_created__subroutine_call_, __libasr_created__subroutine_call_1, n)
+                call count_present(__libasr_created__subroutine_call_, __libasr_created__subroutine_call_1, n=n)
             end if
         else
             if (Present(z)) then
                 __libasr_created__subroutine_call_2 => z
-                call count_present(__libasr_created__subroutine_call_, __libasr_created__subroutine_call_2, n)
+                call count_present(__libasr_created__subroutine_call_, r=__libasr_created__subroutine_call_2, n=n)
             else
-                call count_present(__libasr_created__subroutine_call_, n)
+                call count_present(__libasr_created__subroutine_call_, n=n)
             end if
         end if
     else
@@ -52,16 +52,16 @@ subroutine forward(x, y, z, n)
             __libasr_created__subroutine_call_1 => y
             if (Present(z)) then
                 __libasr_created__subroutine_call_2 => z
-                call count_present(__libasr_created__subroutine_call_1, __libasr_created__subroutine_call_2, n)
+                call count_present(q=__libasr_created__subroutine_call_1, r=__libasr_created__subroutine_call_2, n=n)
             else
-                call count_present(__libasr_created__subroutine_call_1, n)
+                call count_present(q=__libasr_created__subroutine_call_1, n=n)
             end if
         else
             if (Present(z)) then
                 __libasr_created__subroutine_call_2 => z
-                call count_present(__libasr_created__subroutine_call_2, n)
+                call count_present(r=__libasr_created__subroutine_call_2, n=n)
             else
-                call count_present(n)
+                call count_present(n=n)
             end if
         end if
     end if
@@ -80,31 +80,31 @@ integer(4) :: n
 a = 1
 b = 2
 c = 3
-call forward(n)
+call forward(n=n)
 if (n /= 0) then
     error stop
 end if
-call forward(a, n)
+call forward(a, n=n)
 if (n /= 1) then
     error stop
 end if
-call forward(b, n)
+call forward(y=b, n=n)
 if (n /= 20) then
     error stop
 end if
-call forward(c, n)
+call forward(z=c, n=n)
 if (n /= 300) then
     error stop
 end if
-call forward(a, b, n)
+call forward(a, b, n=n)
 if (n /= 21) then
     error stop
 end if
-call forward(a, c, n)
+call forward(a, z=c, n=n)
 if (n /= 301) then
     error stop
 end if
-call forward(b, c, n)
+call forward(y=b, z=c, n=n)
 if (n /= 320) then
     error stop
 end if

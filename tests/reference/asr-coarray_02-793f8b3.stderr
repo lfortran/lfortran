@@ -1,4 +1,4 @@
-semantic error: Coarrays are not supported yet
+semantic error: Multi-image intrinsic event_query is not supported yet
  --> tests/errors/coarray_02.f90:2:5
   |
 2 |     call event_query(1, 1, 1)

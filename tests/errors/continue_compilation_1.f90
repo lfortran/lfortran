@@ -6298,3 +6298,71 @@ subroutine cc1_ieee_generic_no_specific()
     cc1_igns_x = 1
     print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
 end subroutine
+
+! Associate names with nondefinable selectors (INTENT(IN), expression,
+! parenthesized, vector subscript, constant) cannot appear in variable
+! definition contexts (assignment or I/O).
+subroutine cc1_associate_readonly_io_assign(b, x, s, flag)
+    implicit none
+    type :: cc1_ar_box
+        integer :: n
+        logical :: flag
+        character(80) :: text
+    end type
+    type(cc1_ar_box), intent(in) :: b
+    integer, intent(in) :: x
+    character(80), intent(in) :: s
+    logical, intent(in) :: flag
+    integer :: item
+    associate (an => b%n, ax => x, as => s, af => flag, ab => b)
+        an = 1
+        ax = 2
+        ab%n = 3
+        inquire(iolength=an) 7
+        inquire(unit=20, number=an)
+        inquire(unit=20, opened=af)
+        inquire(unit=20, name=as)
+        inquire(unit=20, name=as(1:10))
+        inquire(unit=20, iomsg=as)
+        open(newunit=an, status="scratch")
+        open(unit=20, iostat=an)
+        open(unit=20, iomsg=as)
+        close(20, iostat=an)
+        close(20, iomsg=as)
+        rewind(20, iostat=an)
+        rewind(20, iomsg=as)
+        backspace(20, iostat=an)
+        backspace(20, iomsg=as)
+        endfile(20, iostat=an)
+        endfile(20, iomsg=as)
+        flush(20, iostat=an)
+        flush(20, iomsg=as)
+        read(20, "(i1)", advance="no", size=an) item
+        read(20, *, iostat=an) item
+        read(20, *, iomsg=as) item
+        read(20, *) an
+        write(20, *, iostat=an) item
+        write(20, *, iomsg=as) item
+        write(as(1:10), "(i1)") item
+        write(20, *) (item, an=1,2)
+        inquire(iolength=item) (item, an=1,2)
+        print *, (item, an=1,2)
+    end associate
+end subroutine
+
+subroutine cc1_associate_nondefinable_expr(x)
+    implicit none
+    integer, intent(inout) :: x
+    integer :: arr(3)
+    integer, parameter :: c = 5
+    arr = [1, 2, 3]
+    associate (e => x + 1, p => (x), v => arr([1, 3]), ac => c)
+        e = 1
+        p = 2
+        v = 0
+        read(20, *) e
+        inquire(iolength=p) 7
+        read(20, *) ac
+        open(newunit=ac, status="scratch")
+    end associate
+end subroutine

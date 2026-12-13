@@ -2417,8 +2417,8 @@ data_statement
     ;
 
 form_team_statement
-    : form_team "(" expr "," id ")" { $$ = FORMTEAM1($3, $5, @$); }
-    | form_team "(" expr "," id sync_stat_list ")" {
+    : form_team "(" expr "," expr ")" { $$ = FORMTEAM1($3, $5, @$); }
+    | form_team "(" expr "," expr sync_stat_list ")" {
             $$ = FORMTEAM2($3, $5, $6, @$); }
     ;
 
