@@ -33602,11 +33602,9 @@ public:
         } else if ( r_kind == 10 ) {
             // kind=10 is x86 80-bit extended precision (x86_fp80).
             // Parse with strtold for full 80-bit mantissa precision into arena bytes.
-            uint8_t* bytes = (uint8_t*)al.alloc(sizeof(long double));
             std::string r_str = ASRUtils::extract_real_16_str(x.m_n);
             long double v = std::strtold(r_str.c_str(), nullptr);
-            std::memcpy(bytes, &v, sizeof(long double));
-            r = ASRUtils::real_constant_pack_r10(bytes);
+            r = ASRUtils::real_constant_alloc_pack_r10(al, v);
         } else if ( r_kind == 16 ) {
             // kind=16 (real128) cannot fit in `double m_r`. Allocate 16 bytes
             // on the ASR arena, parse the literal into them via the runtime

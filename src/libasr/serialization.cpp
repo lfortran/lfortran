@@ -1,4 +1,7 @@
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -112,7 +115,9 @@ public:
     // in asr_utils.h). That pointer is worthless once the module file is read
     // back, so write the payload itself. The kind is known here because
     // RealConstant serializes `type` before `r` (see serialization_overrides
-    // in asdl_cpp.py). Kind 10's payload is sizeof(long double) bytes.
+    // in asdl_cpp.py). Kind 10 is serialized as canonical 16-byte little-endian
+    // IEEE 754 binary128 (lf_float128) so module files are portable across
+    // hosts with different long double ABIs.
     void write_real(double r, ASR::ttype_t *type) {
         int64_t kind = ASRUtils::extract_kind_from_ttype_t(type);
         if (kind == 16) {
@@ -121,9 +126,11 @@ public:
                 write_int8(bytes[i]);
             }
         } else if (kind == 10) {
-            const uint8_t *bytes = ASRUtils::real_constant_unpack_r10(r);
-            for (size_t i = 0; i < sizeof(long double); i++) {
-                write_int8(bytes[i]);
+            long double v = ASRUtils::load_long_double(
+                ASRUtils::real_constant_unpack_r10(r));
+            lf_float128 q = _lfortran_f128_from_long_double(v);
+            for (int i = 0; i < 16; i++) {
+                write_int8(q.bytes[i]);
             }
         } else {
             write_float64(r);
@@ -140,6 +147,52 @@ public:
             }
         } else {
             write_float64(part);
+        }
+    }
+
+    // ArrayConstant::m_data layout depends on the element type:
+    // - StructType / CPtr: host ASR::expr_t* pointer array -> element count +
+    //   each element expression.
+    // - Real(kind=10): host `long double` array -> element count + canonical
+    //   16-byte little-endian IEEE 754 binary128 (lf_float128) per element.
+    // - Other element types: byte count + raw bytes.
+    // `type` precedes `data` on the wire (see serialization_overrides in
+    // asdl_cpp.py), so host sizeof(void*) and sizeof(long double) never leak
+    // into serialized module files.
+    void write_array_constant_data(void *data, int64_t n_data, ASR::ttype_t *type) {
+        ASR::ttype_t *element_type = ASRUtils::extract_type(type);
+        if (ASR::is_a<ASR::StructType_t>(*element_type) ||
+                ASR::is_a<ASR::CPtr_t>(*element_type)) {
+            LCOMPILERS_ASSERT(n_data >= 0 &&
+                n_data % static_cast<int64_t>(sizeof(ASR::expr_t*)) == 0);
+            int64_t n_exprs = n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
+            write_int64(static_cast<uint64_t>(n_exprs));
+            ASR::expr_t **exprs = static_cast<ASR::expr_t**>(data);
+            for (int64_t i = 0; i < n_exprs; i++) {
+                write_bool(exprs[i] != nullptr);
+                if (exprs[i] != nullptr) {
+                    visit_expr(*exprs[i]);
+                }
+            }
+        } else if (ASR::is_a<ASR::Real_t>(*element_type) &&
+                ASR::down_cast<ASR::Real_t>(element_type)->m_kind == 10) {
+            LCOMPILERS_ASSERT(n_data >= 0 &&
+                n_data % static_cast<int64_t>(sizeof(long double)) == 0);
+            int64_t n_elems = n_data / static_cast<int64_t>(sizeof(long double));
+            write_int64(static_cast<uint64_t>(n_elems));
+            const uint8_t *bytes = static_cast<const uint8_t*>(data);
+            for (int64_t i = 0; i < n_elems; i++) {
+                long double v = ASRUtils::load_long_double(
+                    bytes + static_cast<size_t>(i) * sizeof(long double));
+                lf_float128 q = _lfortran_f128_from_long_double(v);
+                for (int b = 0; b < 16; b++) {
+                    write_int8(q.bytes[b]);
+                }
+            }
+        } else {
+            LCOMPILERS_ASSERT(n_data >= 0);
+            write_int64(static_cast<uint64_t>(n_data));
+            write_void(data, n_data);
         }
     }
 
@@ -249,7 +302,8 @@ public:
     // Counterpart of ASRSerializationVisitor::write_real(): rebuild the m_r
     // payload of a RealConstant. For kind 16 and kind 10 the payload bytes
     // are copied into the current allocator and their address is packed back
-    // into m_r. Kind 10 is sizeof(long double) host long-double bytes.
+    // into m_r. Kind 10 is decoded from canonical 16-byte little-endian IEEE
+    // 754 binary128 (lf_float128) into the host long double representation.
     double read_real(ASR::ttype_t *type) {
         int64_t kind = ASRUtils::extract_kind_from_ttype_t(type);
         if (kind == 16) {
@@ -259,12 +313,12 @@ public:
             }
             return ASRUtils::real_constant_pack_r16(bytes);
         } else if (kind == 10) {
-            constexpr size_t n = sizeof(long double);
-            uint8_t *bytes = static_cast<uint8_t*>(al.alloc(n));
-            for (size_t i = 0; i < n; i++) {
-                bytes[i] = read_int8();
+            lf_float128 q;
+            for (int i = 0; i < 16; i++) {
+                q.bytes[i] = read_int8();
             }
-            return ASRUtils::real_constant_pack_r10(bytes);
+            long double v = _lfortran_f128_to_long_double(q);
+            return ASRUtils::real_constant_alloc_pack_r10(al, v);
         } else {
             return read_float64();
         }
@@ -280,6 +334,64 @@ public:
             return ASRUtils::real_constant_pack_r16(bytes);
         }
         return read_float64();
+    }
+
+    // Counterpart of ASRSerializationVisitor::write_array_constant_data().
+    void *read_array_constant_data(ASR::ttype_t *type, int64_t &m_n_data) {
+        const uint64_t max_bytes = std::min<uint64_t>(
+            static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
+            static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
+        ASR::ttype_t *element_type = ASRUtils::extract_type(type);
+        if (ASR::is_a<ASR::StructType_t>(*element_type) ||
+                ASR::is_a<ASR::CPtr_t>(*element_type)) {
+            uint64_t n_exprs = read_int64();
+            if (n_exprs > max_bytes / sizeof(ASR::expr_t*)) {
+                throw LCompilersException(
+                    "Deserialization failed: ArrayConstant element count out of range");
+            }
+            m_n_data = static_cast<int64_t>(n_exprs * sizeof(ASR::expr_t*));
+            Vec<ASR::expr_t*> data;
+            data.reserve(al, static_cast<size_t>(n_exprs));
+            for (uint64_t i = 0; i < n_exprs; i++) {
+                ASR::expr_t *value = nullptr;
+                if (read_bool()) {
+                    value = ASR::down_cast<ASR::expr_t>(deserialize_expr());
+                }
+                data.push_back(al, value);
+            }
+            return data.p;
+        } else if (ASR::is_a<ASR::Real_t>(*element_type) &&
+                ASR::down_cast<ASR::Real_t>(element_type)->m_kind == 10) {
+            uint64_t n_elems = read_int64();
+            if (n_elems > max_bytes / sizeof(long double)) {
+                throw LCompilersException(
+                    "Deserialization failed: ArrayConstant element count out of range");
+            }
+            m_n_data = static_cast<int64_t>(n_elems * sizeof(long double));
+            if (n_elems == 0) {
+                return nullptr;
+            }
+            uint8_t *buf = static_cast<uint8_t*>(al.alloc(static_cast<size_t>(m_n_data)));
+            std::memset(buf, 0, static_cast<size_t>(m_n_data));
+            for (uint64_t i = 0; i < n_elems; i++) {
+                lf_float128 q;
+                for (int b = 0; b < 16; b++) {
+                    q.bytes[b] = read_int8();
+                }
+                long double v = _lfortran_f128_to_long_double(q);
+                std::memcpy(buf + static_cast<size_t>(i) * sizeof(long double),
+                    &v, ASRUtils::real10_value_size);
+            }
+            return buf;
+        } else {
+            uint64_t n_bytes = read_int64();
+            if (n_bytes > max_bytes) {
+                throw LCompilersException(
+                    "Deserialization failed: ArrayConstant byte count out of range");
+            }
+            m_n_data = static_cast<int64_t>(n_bytes);
+            return read_void(m_n_data);
+        }
     }
 
     // Counterpart of ASRSerializationVisitor::visit_ttype().

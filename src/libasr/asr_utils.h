@@ -269,9 +269,13 @@ static inline std::string extract_real_16_str(const char *s) {
 // Recover the pointer to the 16 binary128 bytes from an m_r payload. Inverse of
 // `real_constant_pack_r16`. Only valid for a kind=16 payload.
 static inline const uint8_t* real_constant_unpack_r16(double m_r) {
-    uintptr_t addr;
-    std::memcpy(&addr, &m_r, sizeof(addr));
-    return reinterpret_cast<const uint8_t*>(addr);
+    static_assert(sizeof(double) == sizeof(uint64_t),
+        "real_constant_unpack_r16 requires 64-bit double");
+    static_assert(sizeof(uintptr_t) <= sizeof(uint64_t),
+        "real_constant_unpack_r16 requires pointer width <= 64 bits");
+    uint64_t bits = 0;
+    std::memcpy(&bits, &m_r, sizeof(bits));
+    return reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(bits));
 }
 
 // Read the 16 raw bytes of a kind=16 RealConstant (binary128, little-endian).
@@ -285,9 +289,13 @@ static inline const uint8_t* real_constant_get_r16_bytes(
 // Pack 16 bytes into the m_r payload (compose the pointer-encoded double).
 // Used by the literal handler and by f_t when constructing kind=16 constants.
 static inline double real_constant_pack_r16(const uint8_t* bytes) {
-    uintptr_t addr = reinterpret_cast<uintptr_t>(bytes);
-    double m_r;
-    std::memcpy(&m_r, &addr, sizeof(addr));
+    static_assert(sizeof(double) == sizeof(uint64_t),
+        "real_constant_pack_r16 requires 64-bit double");
+    static_assert(sizeof(uintptr_t) <= sizeof(uint64_t),
+        "real_constant_pack_r16 requires pointer width <= 64 bits");
+    uint64_t bits = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(bytes));
+    double m_r = 0;
+    std::memcpy(&m_r, &bits, sizeof(m_r));
     return m_r;
 }
 
@@ -311,9 +319,13 @@ static inline ASR::expr_t* make_RealConstant_r16(Allocator& al,
 
 // --- real(10) value access ---------------------------------------------------
 static inline const uint8_t* real_constant_unpack_r10(double m_r) {
-    uintptr_t addr;
-    std::memcpy(&addr, &m_r, sizeof(addr));
-    return reinterpret_cast<const uint8_t*>(addr);
+    static_assert(sizeof(double) == sizeof(uint64_t),
+        "real_constant_unpack_r10 requires 64-bit double");
+    static_assert(sizeof(uintptr_t) <= sizeof(uint64_t),
+        "real_constant_unpack_r10 requires pointer width <= 64 bits");
+    uint64_t bits = 0;
+    std::memcpy(&bits, &m_r, sizeof(bits));
+    return reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(bits));
 }
 
 static inline const uint8_t* real_constant_get_r10_bytes(
@@ -329,9 +341,13 @@ static inline long double real_constant_get_r10(const ASR::RealConstant_t* c) {
 }
 
 static inline double real_constant_pack_r10(const uint8_t* bytes) {
-    uintptr_t addr = reinterpret_cast<uintptr_t>(bytes);
-    double m_r;
-    std::memcpy(&m_r, &addr, sizeof(addr));
+    static_assert(sizeof(double) == sizeof(uint64_t),
+        "real_constant_pack_r10 requires 64-bit double");
+    static_assert(sizeof(uintptr_t) <= sizeof(uint64_t),
+        "real_constant_pack_r10 requires pointer width <= 64 bits");
+    uint64_t bits = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(bytes));
+    double m_r = 0;
+    std::memcpy(&m_r, &bits, sizeof(m_r));
     return m_r;
 }
 
@@ -340,12 +356,20 @@ static inline double real_constant_pack_r10(const uint8_t* bytes) {
 constexpr size_t real10_value_size =
     std::numeric_limits<long double>::digits == 64 ? 10 : sizeof(long double);
 
+// Allocate zero-initialized arena storage for a host `long double`, copy its
+// value bytes (leaving any x87 padding bytes deterministic zero), and return
+// the pointer-encoded m_r payload for a kind=10 RealConstant.
+static inline double real_constant_alloc_pack_r10(Allocator& al, long double v) {
+    uint8_t* bytes = static_cast<uint8_t*>(al.alloc(sizeof(long double)));
+    std::memset(bytes, 0, sizeof(long double));
+    std::memcpy(bytes, &v, real10_value_size);
+    return real_constant_pack_r10(bytes);
+}
+
 static inline ASR::expr_t* make_RealConstant_r10(Allocator& al,
         const Location& loc, long double v, ASR::ttype_t* type) {
-    uint8_t* bytes = static_cast<uint8_t*>(al.alloc(sizeof(long double)));
-    std::memcpy(bytes, &v, sizeof(long double));
     return ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(
-        al, loc, real_constant_pack_r10(bytes), type));
+        al, loc, real_constant_alloc_pack_r10(al, v), type));
 }
 
 // --- integer(16) value access -----------------------------------------------

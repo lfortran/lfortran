@@ -3101,6 +3101,12 @@ class ASRSymbolHelperVisitor(ASDLVisitor):
 #
 # ComplexConstant: the same holds for the `re` and `im` parts of a `complex(16)`
 # value, which are written and read by write_complex_part()/read_complex_part().
+#
+# ArrayConstant: `type` precedes `n_data` and `data` on the wire so that
+# write_array_constant_data()/read_array_constant_data() in serialization.cpp
+# can dispatch on the element type (StructType/CPtr pointer arrays, Real(10)
+# canonical binary128 payloads, or raw byte buffers) without leaking host
+# sizeof(void*) or sizeof(long double) into the wire format.
 serialization_overrides = {
     "IntegerConstant": {
         "order": ["type", "n", "intboz_type"],
@@ -3134,53 +3140,15 @@ serialization_overrides = {
         },
     },
     "ArrayConstant": {
-        "order": ["n_data", "type", "data", "storage_format"],
+        "order": ["type", "n_data", "data", "storage_format"],
         "fields": {
+            "n_data": {
+                "write": "// Written as part of data by write_array_constant_data().",
+                "read": "int64_t m_n_data = 0;",
+            },
             "data": {
-                "write": """ASR::ttype_t* element_type = x.m_type;
-        while (ASR::is_a<ASR::Allocatable_t>(*element_type) ||
-                ASR::is_a<ASR::Array_t>(*element_type)) {
-            if (ASR::is_a<ASR::Allocatable_t>(*element_type)) {
-                element_type = ASR::down_cast<ASR::Allocatable_t>(element_type)->m_type;
-            } else {
-                element_type = ASR::down_cast<ASR::Array_t>(element_type)->m_type;
-            }
-        }
-        bool pointer_backed_constant =
-            ASR::is_a<ASR::StructType_t>(*element_type) ||
-            ASR::is_a<ASR::CPtr_t>(*element_type);
-        self().write_bool(pointer_backed_constant);
-        if (pointer_backed_constant) {
-            int64_t n_exprs = x.m_n_data / sizeof(ASR::expr_t*);
-            self().write_int64(n_exprs);
-            ASR::expr_t** data = (ASR::expr_t**)x.m_data;
-            for (int64_t i = 0; i < n_exprs; i++) {
-                self().write_bool(data[i] != nullptr);
-                if (data[i] != nullptr) {
-                    self().visit_expr(*data[i]);
-                }
-            }
-        } else {
-            self().write_void(x.m_data, x.m_n_data);
-        }""",
-                "read": """void *m_data = nullptr;
-        bool pointer_backed_constant = self().read_bool();
-        if (pointer_backed_constant) {
-            int64_t n_exprs = self().read_int64();
-            Vec<ASR::expr_t*> data;
-            data.reserve(al, n_exprs);
-            for (int64_t i = 0; i < n_exprs; i++) {
-                ASR::expr_t* value = nullptr;
-                if (self().read_bool()) {
-                    value = ASR::down_cast<ASR::expr_t>(self().deserialize_expr());
-                }
-                data.push_back(al, value);
-            }
-            m_data = data.p;
-            m_n_data = n_exprs * sizeof(ASR::expr_t*);
-        } else {
-            m_data = self().read_void(m_n_data);
-        }""",
+                "write": "self().write_array_constant_data(x.m_data, x.m_n_data, x.m_type);",
+                "read": "void *m_data = self().read_array_constant_data(m_type, m_n_data);",
             },
         },
     },
