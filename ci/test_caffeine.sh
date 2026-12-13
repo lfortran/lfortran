@@ -182,6 +182,7 @@ opencoarrays_unsupported+=" coarrays_57"  # same reason as coarrays_55 (GET_TEAM
 opencoarrays_unsupported+=" coarrays_58"  # same reason as coarrays_54 (THIS_IMAGE(TEAM))
 opencoarrays_unsupported+=" coarrays_59"  # gfortran 13.3 rejects it (GET_TEAM() mis-typed: gcc PR 97210)
 opencoarrays_unsupported+=" coarrays_61"  # same reason as coarrays_55 (INITIAL_TEAM and TEAM_NUMBER(GET_TEAM()), gcc PR 97210)
+opencoarrays_unsupported+=" coarrays_65" # Invalid implementation of FORM TEAM(NEW_INDEX=)
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then
