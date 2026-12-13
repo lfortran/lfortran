@@ -9,7 +9,7 @@ integer(4), pointer :: x
 call __module_prif_prif_init(stat)
 call __module_prif_prif_sync_all()
 if (Any(lcompilers_prif_coshape_corank1_k8(__cac_x__coarray_handle) /= [2_8])) then
-    error stop
+    call __module_prif_prif_error_stop(.false.)
 end if
 call __module_prif_prif_stop(.false.)
 
@@ -47,6 +47,14 @@ interface
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(8), dimension(:), intent(out) :: sizes
     end subroutine __module_prif_prif_coshape
+end interface
+
+interface
+    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+        logical(1), intent(in) :: quiet
+        character(len=*, kind=1), intent(in), optional :: stop_code_char
+        integer(4), intent(in), optional :: stop_code_int
+    end subroutine __module_prif_prif_error_stop
 end interface
 
 interface
