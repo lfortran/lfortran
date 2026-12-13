@@ -724,3 +724,364 @@ end module
     }
 #endif
 }
+
+TEST_CASE("ArrayConstant Real(kind=10) canonical binary128 serialization") {
+    auto compile_module = [](Allocator &al, const std::string &src) {
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::CompilerOptions co;
+        LCompilers::LFortran::AST::TranslationUnit_t *ast0 =
+            TRY(LCompilers::LFortran::parse(al, src, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::ASR::TranslationUnit_t *tu = TRY(LCompilers::LFortran::ast_to_asr(
+            al, *ast0, diagnostics, nullptr, false, co, lm));
+        return tu;
+    };
+
+    auto roundtrip_tu = [](Allocator &al, const std::string &binary) {
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::SymbolTable symtab(nullptr);
+        LCompilers::ASR::asr_t *asr_new0 =
+            LCompilers::deserialize_asr(al, binary, true, symtab, 0);
+        REQUIRE(LCompilers::ASR::is_a<LCompilers::ASR::unit_t>(*asr_new0));
+        LCompilers::ASR::TranslationUnit_t *tu =
+            LCompilers::ASR::down_cast2<LCompilers::ASR::TranslationUnit_t>(asr_new0);
+        LCompilers::fix_external_symbols(*tu, symtab);
+        CHECK(LCompilers::asr_verify(*tu, true, diagnostics));
+        return tu;
+    };
+
+    auto make_r10_array_buf = [](Allocator &al, const std::vector<long double> &vals) -> void* {
+        if (vals.empty()) {
+            return nullptr;
+        }
+        size_t n_bytes = vals.size() * sizeof(long double);
+        uint8_t *buf = static_cast<uint8_t*>(al.alloc(n_bytes));
+        std::memset(buf, 0, n_bytes);
+        for (size_t i = 0; i < vals.size(); i++) {
+            std::memcpy(buf + i * sizeof(long double), &vals[i],
+                LCompilers::ASRUtils::real10_value_size);
+        }
+        return buf;
+    };
+
+    // (a) Round-trip ArrayConstant(Real(kind=10)) with special/boundary values
+    // and an empty real(10) array constant.
+    {
+        const std::string src = R"""(
+module real10_arr_roundtrip_mod
+implicit none
+real(10), parameter :: arr(11) = [ &
+    0.0_10, 0.0_10, 0.0_10, 0.0_10, 0.0_10, &
+    0.0_10, 0.0_10, 0.0_10, 0.0_10, 0.0_10, 0.0_10]
+real(10), parameter :: empty_arr(0) = [real(10) ::]
+integer, parameter :: sentinel = 91
+end module
+)""";
+        const std::vector<long double> values = {
+            0.0L,
+            -0.0L,
+            1.0L,
+            -2.5L,
+            3.14159265358979323846L,
+            std::numeric_limits<long double>::min(),
+            std::numeric_limits<long double>::max(),
+            std::numeric_limits<long double>::denorm_min(),
+            std::numeric_limits<long double>::infinity(),
+            -std::numeric_limits<long double>::infinity(),
+            std::numeric_limits<long double>::quiet_NaN(),
+        };
+
+        Allocator al_src(64*1024);
+        LCompilers::ASR::TranslationUnit_t *tu = compile_module(al_src, src);
+        auto *mod = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(
+            tu->m_symtab->get_symbol("real10_arr_roundtrip_mod"));
+        REQUIRE(mod != nullptr);
+        auto *arr_var = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+            mod->m_symtab->get_symbol("arr"));
+        REQUIRE(arr_var != nullptr);
+        auto *ac_val_src = LCompilers::ASR::down_cast<LCompilers::ASR::ArrayConstant_t>(
+            arr_var->m_value);
+        auto *ac_sym_src = LCompilers::ASR::down_cast<LCompilers::ASR::ArrayConstant_t>(
+            arr_var->m_symbolic_value);
+        ac_val_src->m_data = make_r10_array_buf(al_src, values);
+        ac_val_src->m_n_data = static_cast<int64_t>(values.size() * sizeof(long double));
+        ac_sym_src->m_data = make_r10_array_buf(al_src, values);
+        ac_sym_src->m_n_data = static_cast<int64_t>(values.size() * sizeof(long double));
+
+        std::string binary = LCompilers::serialize(*tu);
+
+        Allocator al_dst(64*1024);
+        LCompilers::ASR::TranslationUnit_t *tu2 = roundtrip_tu(al_dst, binary);
+        auto *mod2 = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(
+            tu2->m_symtab->get_symbol("real10_arr_roundtrip_mod"));
+        REQUIRE(mod2 != nullptr);
+
+        auto *sentinel = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+            mod2->m_symtab->get_symbol("sentinel"));
+        REQUIRE(sentinel != nullptr);
+        CHECK(LCompilers::ASR::down_cast<LCompilers::ASR::IntegerConstant_t>(
+            sentinel->m_value)->m_n == 91);
+
+        auto *empty_var2 = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+            mod2->m_symtab->get_symbol("empty_arr"));
+        REQUIRE(empty_var2 != nullptr);
+        auto *ac_empty = LCompilers::ASR::down_cast<LCompilers::ASR::ArrayConstant_t>(
+            empty_var2->m_value);
+        CHECK(ac_empty->m_n_data == 0);
+
+        auto *arr_var2 = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+            mod2->m_symtab->get_symbol("arr"));
+        REQUIRE(arr_var2 != nullptr);
+        auto *ac_val2 = LCompilers::ASR::down_cast<LCompilers::ASR::ArrayConstant_t>(
+            arr_var2->m_value);
+        auto *ac_sym2 = LCompilers::ASR::down_cast<LCompilers::ASR::ArrayConstant_t>(
+            arr_var2->m_symbolic_value);
+        REQUIRE(ac_val2->m_n_data == static_cast<int64_t>(values.size() * sizeof(long double)));
+        REQUIRE(ac_sym2->m_n_data == static_cast<int64_t>(values.size() * sizeof(long double)));
+        REQUIRE(ac_val2->m_data != nullptr);
+        REQUIRE(ac_sym2->m_data != nullptr);
+
+        LCompilers::ASR::ttype_t *elem_type = LCompilers::ASRUtils::extract_type(ac_val2->m_type);
+        for (size_t i = 0; i < values.size(); i++) {
+            long double expected = values[i];
+            long double got_raw = LCompilers::ASRUtils::load_long_double(
+                static_cast<const uint8_t*>(ac_val2->m_data) + i * sizeof(long double));
+            long double got_sym = LCompilers::ASRUtils::load_long_double(
+                static_cast<const uint8_t*>(ac_sym2->m_data) + i * sizeof(long double));
+            LCompilers::ASR::expr_t *fetched =
+                LCompilers::ASRUtils::fetch_ArrayConstant_value_helper(
+                    al_dst, ac_val2->base.base.loc, ac_val2->m_data, elem_type,
+                    static_cast<int64_t>(i));
+            long double got_fetched = LCompilers::ASRUtils::real_constant_get_r10(
+                LCompilers::ASR::down_cast<LCompilers::ASR::RealConstant_t>(fetched));
+
+            if (std::isnan(expected)) {
+                CHECK(std::isnan(got_raw));
+                CHECK(std::isnan(got_sym));
+                CHECK(std::isnan(got_fetched));
+            } else if (std::isinf(expected)) {
+                CHECK(std::isinf(got_raw));
+                CHECK(std::signbit(got_raw) == std::signbit(expected));
+                CHECK(std::isinf(got_sym));
+                CHECK(std::signbit(got_sym) == std::signbit(expected));
+                CHECK(std::isinf(got_fetched));
+                CHECK(std::signbit(got_fetched) == std::signbit(expected));
+            } else {
+                CHECK(got_raw == expected);
+                CHECK(std::signbit(got_raw) == std::signbit(expected));
+                CHECK(got_sym == expected);
+                CHECK(std::signbit(got_sym) == std::signbit(expected));
+                CHECK(got_fetched == expected);
+                CHECK(std::signbit(got_fetched) == std::signbit(expected));
+            }
+        }
+    }
+
+#ifdef WITH_LFORTRAN_BINARY_MODFILES
+    // (b) Exact canonical 16-byte LE IEEE 754 binary128 wire bytes for each
+    // element, and element count (not host sizeof(long double) byte count) on
+    // the wire.
+    {
+        Allocator al(16*1024);
+        LCompilers::Location loc{};
+        LCompilers::ASR::ttype_t *i4_t = LCompilers::ASRUtils::TYPE(
+            LCompilers::ASR::make_Integer_t(al, loc, 4));
+        LCompilers::ASR::ttype_t *r10_t = LCompilers::ASRUtils::TYPE(
+            LCompilers::ASR::make_Real_t(al, loc, 10));
+        LCompilers::ASR::ttype_t *r16_t = LCompilers::ASRUtils::TYPE(
+            LCompilers::ASR::make_Real_t(al, loc, 16));
+
+        auto make_1d_type = [&](LCompilers::ASR::ttype_t *elem_t, int64_t len) {
+            LCompilers::Vec<LCompilers::ASR::dimension_t> dims;
+            dims.reserve(al, 1);
+            LCompilers::ASR::dimension_t dim;
+            dim.loc = loc;
+            dim.m_start = LCompilers::ASRUtils::EXPR(
+                LCompilers::ASR::make_IntegerConstant_t(al, loc, 1, i4_t));
+            dim.m_length = LCompilers::ASRUtils::EXPR(
+                LCompilers::ASR::make_IntegerConstant_t(al, loc, len, i4_t));
+            dims.push_back(al, dim);
+            return LCompilers::ASRUtils::TYPE(LCompilers::ASR::make_Array_t(
+                al, loc, elem_t, dims.p, dims.n,
+                LCompilers::ASR::array_physical_typeType::FixedSizeArray,
+                LCompilers::ASR::memory_spaceType::Global));
+        };
+
+        const std::vector<long double> vals = {
+            0.0L,
+            -0.0L,
+            1.0L,
+            -2.5L,
+            std::numeric_limits<long double>::infinity(),
+            -std::numeric_limits<long double>::infinity(),
+        };
+        const std::vector<std::array<uint8_t, 16>> expected_elems = {
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x80},
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0x3f},
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x40,0x00,0xc0},
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0x7f},
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0xff},
+        };
+
+        LCompilers::ASR::ttype_t *arr10_t = make_1d_type(r10_t, 6);
+        LCompilers::ASR::ttype_t *arr16_t = make_1d_type(r16_t, 6);
+        void *data10 = make_r10_array_buf(al, vals);
+        uint8_t *data16 = static_cast<uint8_t*>(al.alloc(6 * 16));
+        for (size_t i = 0; i < 6; i++) {
+            std::memcpy(data16 + i * 16, expected_elems[i].data(), 16);
+        }
+
+        LCompilers::ASR::asr_t *ac10 = LCompilers::ASR::make_ArrayConstant_t(
+            al, loc, static_cast<int64_t>(vals.size() * sizeof(long double)),
+            data10, arr10_t, LCompilers::ASR::arraystorageType::ColMajor);
+        LCompilers::ASR::asr_t *ac16 = LCompilers::ASR::make_ArrayConstant_t(
+            al, loc, 6 * 16, data16, arr16_t,
+            LCompilers::ASR::arraystorageType::ColMajor);
+
+        std::string bin10 = LCompilers::serialize(*ac10);
+        std::string bin16 = LCompilers::serialize(*ac16);
+        // Same wire size regardless of host sizeof(long double).
+        CHECK(bin10.size() == bin16.size());
+
+        // Wire tail layout: <n_elems varint (0x06)> <6 * 16 binary128 bytes> <storage_format (0x00)>.
+        const size_t payload_bytes = 6 * 16;
+        REQUIRE(bin10.size() >= payload_bytes + 2);
+        CHECK(static_cast<uint8_t>(bin10.back()) ==
+            static_cast<uint8_t>(LCompilers::ASR::arraystorageType::ColMajor));
+        const size_t payload_start = bin10.size() - 1 - payload_bytes;
+        // Must encode element count (6), not host byte count (6 * sizeof(long double)).
+        CHECK(static_cast<uint8_t>(bin10[payload_start - 1]) == 6u);
+        for (size_t i = 0; i < 6; i++) {
+            std::array<uint8_t, 16> elem_bytes{};
+            std::memcpy(elem_bytes.data(), bin10.data() + payload_start + i * 16, 16);
+            CHECK(elem_bytes == expected_elems[i]);
+        }
+
+        // Empty real(10) ArrayConstant: count varint is 0, no payload bytes.
+        LCompilers::ASR::ttype_t *empty10_t = make_1d_type(r10_t, 0);
+        LCompilers::ASR::ttype_t *empty16_t = make_1d_type(r16_t, 0);
+        LCompilers::ASR::asr_t *ac10_empty = LCompilers::ASR::make_ArrayConstant_t(
+            al, loc, 0, nullptr, empty10_t,
+            LCompilers::ASR::arraystorageType::ColMajor);
+        LCompilers::ASR::asr_t *ac16_empty = LCompilers::ASR::make_ArrayConstant_t(
+            al, loc, 0, nullptr, empty16_t,
+            LCompilers::ASR::arraystorageType::ColMajor);
+        std::string bin10_empty = LCompilers::serialize(*ac10_empty);
+        std::string bin16_empty = LCompilers::serialize(*ac16_empty);
+        CHECK(bin10_empty.size() == bin16_empty.size());
+        REQUIRE(bin10_empty.size() >= 2);
+        CHECK(static_cast<uint8_t>(bin10_empty[bin10_empty.size() - 2]) == 0u);
+    }
+
+    // (c) Cross-architecture deserialization: patch canonical 16-byte LE
+    // binary128 elements (including x87-precision/range values) into a
+    // serialized module stream and verify clean deserialization and values.
+    {
+        const std::string src = R"""(
+module real10_arr_cross_arch_mod
+implicit none
+real(10), parameter :: arr(6) = [ &
+    1.0_10, 1.0_10, 1.0_10, 1.0_10, 1.0_10, 1.0_10]
+integer, parameter :: sentinel = 42
+end module
+)""";
+        Allocator al_src(64*1024);
+        LCompilers::ASR::TranslationUnit_t *tu = compile_module(al_src, src);
+        std::string base_binary = LCompilers::serialize(*tu);
+
+        const std::string one_f128(
+            "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\x3f", 16);
+        std::string six_ones;
+        for (int i = 0; i < 6; i++) {
+            six_ones += one_f128;
+        }
+
+        const std::vector<std::array<uint8_t, 16>> cross_arch_elems = {
+            // 1.0 + 2^-60 (needs >53-bit significand)
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x10,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0x3f},
+            // 2^2000 (exceeds binary64 max exponent)
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xcf,0x47},
+            // 2^-2000 (below binary64 min subnormal)
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x2f,0x38},
+            // -0.0
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x80},
+            // -Inf
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0xff},
+            // Quiet NaN
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x80,0xff,0x7f},
+        };
+        std::string replacement;
+        for (const auto &elem : cross_arch_elems) {
+            replacement.append(reinterpret_cast<const char*>(elem.data()), 16);
+        }
+
+        std::string patched = base_binary;
+        size_t count = 0;
+        size_t pos = 0;
+        while ((pos = patched.find(six_ones, pos)) != std::string::npos) {
+            REQUIRE(pos > 0);
+            // Element count varint (6) immediately precedes the 6*16-byte payload.
+            CHECK(static_cast<uint8_t>(patched[pos - 1]) == 6u);
+            patched.replace(pos, six_ones.size(), replacement);
+            pos += replacement.size();
+            count++;
+        }
+        // Variable_t parameter stores both m_symbolic_value and m_value.
+        REQUIRE(count == 2);
+
+        Allocator al_dst(64*1024);
+        LCompilers::ASR::TranslationUnit_t *tu2 = roundtrip_tu(al_dst, patched);
+        auto *mod2 = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(
+            tu2->m_symtab->get_symbol("real10_arr_cross_arch_mod"));
+        REQUIRE(mod2 != nullptr);
+        auto *sentinel = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+            mod2->m_symtab->get_symbol("sentinel"));
+        REQUIRE(sentinel != nullptr);
+        CHECK(LCompilers::ASR::down_cast<LCompilers::ASR::IntegerConstant_t>(
+            sentinel->m_value)->m_n == 42);
+
+        auto *arr_var2 = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+            mod2->m_symtab->get_symbol("arr"));
+        REQUIRE(arr_var2 != nullptr);
+        auto *ac2 = LCompilers::ASR::down_cast<LCompilers::ASR::ArrayConstant_t>(
+            arr_var2->m_value);
+        REQUIRE(ac2->m_n_data == static_cast<int64_t>(6 * sizeof(long double)));
+        REQUIRE(ac2->m_data != nullptr);
+
+        auto get_elem = [&](size_t idx) {
+            return LCompilers::ASRUtils::load_long_double(
+                static_cast<const uint8_t*>(ac2->m_data) + idx * sizeof(long double));
+        };
+
+        // 0: 1.0 + 2^-60
+        if (LDBL_MANT_DIG >= 64) {
+            CHECK(get_elem(0) == 1.0L + std::ldexp(1.0L, -60));
+        } else {
+            CHECK(get_elem(0) == 1.0L);
+        }
+        // 1: 2^2000
+        if (LDBL_MAX_EXP >= 2001) {
+            CHECK(get_elem(1) == std::ldexp(1.0L, 2000));
+        } else {
+            CHECK(std::isinf(get_elem(1)));
+            CHECK(!std::signbit(get_elem(1)));
+        }
+        // 2: 2^-2000
+        if (LDBL_MIN_EXP <= -1999) {
+            CHECK(get_elem(2) == std::ldexp(1.0L, -2000));
+        } else {
+            CHECK(get_elem(2) == 0.0L);
+            CHECK(!std::signbit(get_elem(2)));
+        }
+        // 3: -0.0
+        CHECK(get_elem(3) == 0.0L);
+        CHECK(std::signbit(get_elem(3)));
+        // 4: -Inf
+        CHECK(std::isinf(get_elem(4)));
+        CHECK(std::signbit(get_elem(4)));
+        // 5: Quiet NaN
+        CHECK(std::isnan(get_elem(5)));
+    }
+#endif
+}
