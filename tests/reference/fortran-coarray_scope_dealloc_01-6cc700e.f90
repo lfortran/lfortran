@@ -9,9 +9,13 @@ subroutine early_return(flag)
     type(prif_coarray_handle) :: a__coarray_handle
     logical(4), intent(in) :: flag
     nullify (a)
-    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
+    if (associated(a)) then
+        error stop
+    else
+        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
-    call c_f_pointer(a__coarray_data, a)
+        call c_f_pointer(a__coarray_data, a)
+    end if
     a = 1
     if (flag) then
         if (associated(a)) then
@@ -32,9 +36,13 @@ subroutine explicit_dealloc()
     type(c_ptr) :: a__coarray_data
     type(prif_coarray_handle) :: a__coarray_handle
     nullify (a)
-    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
+    if (associated(a)) then
+        error stop
+    else
+        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
-    call c_f_pointer(a__coarray_data, a)
+        call c_f_pointer(a__coarray_data, a)
+    end if
     if (associated(a)) then
         call __module_prif_prif_deallocate_coarray(a__coarray_handle)
         nullify (a)
@@ -54,9 +62,13 @@ subroutine not_allocated(flag)
     logical(4), intent(in) :: flag
     nullify (a)
     if (flag) then
-        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
+        if (associated(a)) then
+            error stop
+        else
+            call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
-        call c_f_pointer(a__coarray_data, a)
+            call c_f_pointer(a__coarray_data, a)
+        end if
     end if
     if (associated(a)) then
         call __module_prif_prif_deallocate_coarray(a__coarray_handle)
@@ -67,9 +79,13 @@ end subroutine not_allocated
 subroutine saved_coarray()
     integer(4), pointer, save :: a
     if (.not. Allocated(a)) then
-        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(),&
+        if (associated(a)) then
+            error stop
+        else
+            call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(),&
          __module_scope_dealloc_mod_saved_coarray_a__coarray_handle, __module_scope_dealloc_mod_saved_coarray_a__coarray_data)
-        call c_f_pointer(__module_scope_dealloc_mod_saved_coarray_a__coarray_data, a)
+            call c_f_pointer(__module_scope_dealloc_mod_saved_coarray_a__coarray_data, a)
+        end if
     end if
 end subroutine saved_coarray
 
@@ -81,12 +97,20 @@ subroutine two_coarrays()
     type(c_ptr) :: b__coarray_data
     type(prif_coarray_handle) :: b__coarray_handle
     nullify (a, b)
-    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
+    if (associated(a)) then
+        error stop
+    else
+        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
-    call c_f_pointer(a__coarray_data, a)
-    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
+        call c_f_pointer(a__coarray_data, a)
+    end if
+    if (associated(b)) then
+        error stop
+    else
+        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
          b__coarray_handle, b__coarray_data)
-    call c_f_pointer(b__coarray_data, b, [10], [1])
+        call c_f_pointer(b__coarray_data, b, [10], [1])
+    end if
     if (associated(a)) then
         call __module_prif_prif_deallocate_coarray(a__coarray_handle)
         nullify (a)
@@ -102,9 +126,13 @@ integer(4) function with_result() result(r)
     type(c_ptr) :: a__coarray_data
     type(prif_coarray_handle) :: a__coarray_handle
     nullify (a)
-    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
+    if (associated(a)) then
+        error stop
+    else
+        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
-    call c_f_pointer(a__coarray_data, a)
+        call c_f_pointer(a__coarray_data, a)
+    end if
     a = 3
     r = a
     if (associated(a)) then
