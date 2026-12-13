@@ -112,7 +112,9 @@ public:
     // in asr_utils.h). That pointer is worthless once the module file is read
     // back, so write the payload itself. The kind is known here because
     // RealConstant serializes `type` before `r` (see serialization_overrides
-    // in asdl_cpp.py). Kind 10's payload is sizeof(long double) bytes.
+    // in asdl_cpp.py). Kind 10 is serialized as canonical 16-byte little-endian
+    // IEEE 754 binary128 (lf_float128) so module files are portable across
+    // hosts with different long double ABIs.
     void write_real(double r, ASR::ttype_t *type) {
         int64_t kind = ASRUtils::extract_kind_from_ttype_t(type);
         if (kind == 16) {
@@ -121,9 +123,11 @@ public:
                 write_int8(bytes[i]);
             }
         } else if (kind == 10) {
-            const uint8_t *bytes = ASRUtils::real_constant_unpack_r10(r);
-            for (size_t i = 0; i < sizeof(long double); i++) {
-                write_int8(bytes[i]);
+            long double v = ASRUtils::load_long_double(
+                ASRUtils::real_constant_unpack_r10(r));
+            lf_float128 q = _lfortran_f128_from_long_double(v);
+            for (int i = 0; i < 16; i++) {
+                write_int8(q.bytes[i]);
             }
         } else {
             write_float64(r);
@@ -249,7 +253,8 @@ public:
     // Counterpart of ASRSerializationVisitor::write_real(): rebuild the m_r
     // payload of a RealConstant. For kind 16 and kind 10 the payload bytes
     // are copied into the current allocator and their address is packed back
-    // into m_r. Kind 10 is sizeof(long double) host long-double bytes.
+    // into m_r. Kind 10 is decoded from canonical 16-byte little-endian IEEE
+    // 754 binary128 (lf_float128) into the host long double representation.
     double read_real(ASR::ttype_t *type) {
         int64_t kind = ASRUtils::extract_kind_from_ttype_t(type);
         if (kind == 16) {
@@ -259,12 +264,12 @@ public:
             }
             return ASRUtils::real_constant_pack_r16(bytes);
         } else if (kind == 10) {
-            constexpr size_t n = sizeof(long double);
-            uint8_t *bytes = static_cast<uint8_t*>(al.alloc(n));
-            for (size_t i = 0; i < n; i++) {
-                bytes[i] = read_int8();
+            lf_float128 q;
+            for (int i = 0; i < 16; i++) {
+                q.bytes[i] = read_int8();
             }
-            return ASRUtils::real_constant_pack_r10(bytes);
+            long double v = _lfortran_f128_to_long_double(q);
+            return ASRUtils::real_constant_alloc_pack_r10(al, v);
         } else {
             return read_float64();
         }

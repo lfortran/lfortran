@@ -1,6 +1,12 @@
 #include <tests/doctest.h>
+#include <array>
+#include <cfloat>
+#include <cmath>
+#include <cstring>
 #include <iostream>
+#include <limits>
 
+#include <libasr/config.h>
 #include <libasr/bwriter.h>
 #include <libasr/serialization.h>
 #include <lfortran/ast_serialization.h>
@@ -458,4 +464,263 @@ TEST_CASE("Topological sorting string") {
     deps["module_d"].push_back("module_a");
     CHECK(LCompilers::ASRUtils::order_deps(deps) == std::vector<std::string>(
                 {"module_b", "module_a", "module_d", "module_c"}));
+}
+
+TEST_CASE("RealConstant kind=10 canonical binary128 serialization") {
+    auto compile_module = [](Allocator &al, const std::string &src) {
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::CompilerOptions co;
+        LCompilers::LFortran::AST::TranslationUnit_t *ast0 =
+            TRY(LCompilers::LFortran::parse(al, src, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::ASR::TranslationUnit_t *tu = TRY(LCompilers::LFortran::ast_to_asr(
+            al, *ast0, diagnostics, nullptr, false, co, lm));
+        return tu;
+    };
+
+    auto roundtrip_tu = [](Allocator &al, const std::string &binary) {
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::SymbolTable symtab(nullptr);
+        LCompilers::ASR::asr_t *asr_new0 =
+            LCompilers::deserialize_asr(al, binary, true, symtab, 0);
+        REQUIRE(LCompilers::ASR::is_a<LCompilers::ASR::unit_t>(*asr_new0));
+        LCompilers::ASR::TranslationUnit_t *tu =
+            LCompilers::ASR::down_cast2<LCompilers::ASR::TranslationUnit_t>(asr_new0);
+        LCompilers::fix_external_symbols(*tu, symtab);
+        CHECK(LCompilers::asr_verify(*tu, true, diagnostics));
+        return tu;
+    };
+
+    // (a) Round-trip RealConstant(kind=10) special and boundary values.
+    {
+        const std::string src = R"""(
+module real10_roundtrip_mod
+implicit none
+real(10), parameter :: c = 0.0_10
+integer, parameter :: sentinel = 77
+end module
+)""";
+        const std::vector<long double> values = {
+            0.0L,
+            -0.0L,
+            1.0L,
+            -1.5L,
+            3.14159265358979323846L,
+            std::numeric_limits<long double>::min(),
+            std::numeric_limits<long double>::max(),
+            std::numeric_limits<long double>::denorm_min(),
+            std::numeric_limits<long double>::infinity(),
+            -std::numeric_limits<long double>::infinity(),
+            std::numeric_limits<long double>::quiet_NaN(),
+        };
+
+        for (long double expected : values) {
+            Allocator al_src(64*1024);
+            LCompilers::ASR::TranslationUnit_t *tu = compile_module(al_src, src);
+            auto *mod = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(
+                tu->m_symtab->get_symbol("real10_roundtrip_mod"));
+            REQUIRE(mod != nullptr);
+            auto *var = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+                mod->m_symtab->get_symbol("c"));
+            REQUIRE(var != nullptr);
+            LCompilers::Location loc = var->base.base.loc;
+            var->m_symbolic_value = LCompilers::ASRUtils::make_RealConstant_r10(
+                al_src, loc, expected, var->m_type);
+            var->m_value = LCompilers::ASRUtils::make_RealConstant_r10(
+                al_src, loc, expected, var->m_type);
+
+            std::string binary = LCompilers::serialize(*tu);
+
+            Allocator al_dst(64*1024);
+            LCompilers::ASR::TranslationUnit_t *tu2 = roundtrip_tu(al_dst, binary);
+            auto *mod2 = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(
+                tu2->m_symtab->get_symbol("real10_roundtrip_mod"));
+            REQUIRE(mod2 != nullptr);
+            auto *sentinel = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+                mod2->m_symtab->get_symbol("sentinel"));
+            REQUIRE(sentinel != nullptr);
+            auto *sentinel_val = LCompilers::ASR::down_cast<LCompilers::ASR::IntegerConstant_t>(
+                sentinel->m_value);
+            CHECK(sentinel_val->m_n == 77);
+
+            auto *var2 = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+                mod2->m_symtab->get_symbol("c"));
+            REQUIRE(var2 != nullptr);
+            auto *rc_val = LCompilers::ASR::down_cast<LCompilers::ASR::RealConstant_t>(
+                var2->m_value);
+            auto *rc_sym = LCompilers::ASR::down_cast<LCompilers::ASR::RealConstant_t>(
+                var2->m_symbolic_value);
+            long double got_val = LCompilers::ASRUtils::real_constant_get_r10(rc_val);
+            long double got_sym = LCompilers::ASRUtils::real_constant_get_r10(rc_sym);
+
+            if (std::isnan(expected)) {
+                CHECK(std::isnan(got_val));
+                CHECK(std::isnan(got_sym));
+            } else if (std::isinf(expected)) {
+                CHECK(std::isinf(got_val));
+                CHECK(std::signbit(got_val) == std::signbit(expected));
+                CHECK(std::isinf(got_sym));
+                CHECK(std::signbit(got_sym) == std::signbit(expected));
+            } else {
+                CHECK(got_val == expected);
+                CHECK(std::signbit(got_val) == std::signbit(expected));
+                CHECK(got_sym == expected);
+                CHECK(std::signbit(got_sym) == std::signbit(expected));
+            }
+        }
+    }
+
+#ifdef WITH_LFORTRAN_BINARY_MODFILES
+    // (b) Exact canonical 16-byte LE IEEE 754 binary128 wire bytes.
+    {
+        Allocator al(16*1024);
+        LCompilers::Location loc{};
+        LCompilers::ASR::ttype_t *r10_t = LCompilers::ASRUtils::TYPE(
+            LCompilers::ASR::make_Real_t(al, loc, 10));
+        LCompilers::ASR::ttype_t *r16_t = LCompilers::ASRUtils::TYPE(
+            LCompilers::ASR::make_Real_t(al, loc, 16));
+
+        // Wire length must match RealConstant(kind=16) regardless of sizeof(long double).
+        LCompilers::ASR::expr_t *rc10_ref =
+            LCompilers::ASRUtils::make_RealConstant_r10(al, loc, 1.0L, r10_t);
+        LCompilers::ASR::expr_t *rc16_ref =
+            LCompilers::ASRUtils::make_RealConstant_r16(
+                al, loc, _lfortran_f128_from_long_double(1.0L), r16_t);
+        std::string bin10_ref = LCompilers::serialize(rc10_ref->base);
+        std::string bin16_ref = LCompilers::serialize(rc16_ref->base);
+        CHECK(bin10_ref.size() == bin16_ref.size());
+
+        struct WireCase {
+            long double value;
+            std::array<uint8_t, 16> expected_bytes;
+        };
+        const std::vector<WireCase> wire_cases = {
+            {0.0L,  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}},
+            {-0.0L, {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x80}},
+            {1.0L,  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0x3f}},
+            {-2.5L, {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x40,0x00,0xc0}},
+            {std::numeric_limits<long double>::infinity(),
+                    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0x7f}},
+            {-std::numeric_limits<long double>::infinity(),
+                    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0xff}},
+        };
+
+        for (const auto &wc : wire_cases) {
+            LCompilers::ASR::expr_t *rc =
+                LCompilers::ASRUtils::make_RealConstant_r10(al, loc, wc.value, r10_t);
+            std::string bin = LCompilers::serialize(rc->base);
+            REQUIRE(bin.size() >= 16);
+            std::array<uint8_t, 16> tail{};
+            std::memcpy(tail.data(), bin.data() + (bin.size() - 16), 16);
+            CHECK(tail == wc.expected_bytes);
+        }
+    }
+
+    // (c) Cross-architecture deserialization: patch canonical 16-byte LE binary128
+    // payloads (including x87-precision/range values) into a serialized module stream
+    // and verify clean deserialization with no stream desync.
+    {
+        const std::string src = R"""(
+module real10_cross_arch_mod
+implicit none
+real(10), parameter :: x = 1.0_10
+integer, parameter :: sentinel = 42
+end module
+)""";
+        Allocator al_src(64*1024);
+        LCompilers::ASR::TranslationUnit_t *tu = compile_module(al_src, src);
+        std::string base_binary = LCompilers::serialize(*tu);
+
+        const std::string one_f128(
+            "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\x3f", 16);
+
+        auto patch_payload = [&](const std::array<uint8_t, 16> &payload) {
+            std::string patched = base_binary;
+            std::string repl(reinterpret_cast<const char*>(payload.data()), 16);
+            size_t count = 0;
+            size_t pos = 0;
+            while ((pos = patched.find(one_f128, pos)) != std::string::npos) {
+                patched.replace(pos, 16, repl);
+                pos += 16;
+                count++;
+            }
+            // Variable_t parameter stores both m_symbolic_value and m_value.
+            REQUIRE(count == 2);
+            return patched;
+        };
+
+        auto deserialize_patched = [&](const std::array<uint8_t, 16> &payload) {
+            std::string patched = patch_payload(payload);
+            Allocator al_dst(64*1024);
+            LCompilers::ASR::TranslationUnit_t *tu2 = roundtrip_tu(al_dst, patched);
+            auto *mod2 = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(
+                tu2->m_symtab->get_symbol("real10_cross_arch_mod"));
+            REQUIRE(mod2 != nullptr);
+            auto *sentinel = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+                mod2->m_symtab->get_symbol("sentinel"));
+            REQUIRE(sentinel != nullptr);
+            CHECK(LCompilers::ASR::down_cast<LCompilers::ASR::IntegerConstant_t>(
+                sentinel->m_value)->m_n == 42);
+            auto *var2 = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(
+                mod2->m_symtab->get_symbol("x"));
+            REQUIRE(var2 != nullptr);
+            auto *rc = LCompilers::ASR::down_cast<LCompilers::ASR::RealConstant_t>(
+                var2->m_value);
+            return LCompilers::ASRUtils::real_constant_get_r10(rc);
+        };
+
+        // 1.0 + 2^-60 (needs >53-bit significand)
+        {
+            long double got = deserialize_patched(
+                {0x00,0x00,0x00,0x00,0x00,0x00,0x10,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0x3f});
+            if (LDBL_MANT_DIG >= 64) {
+                CHECK(got == 1.0L + std::ldexp(1.0L, -60));
+            } else {
+                CHECK(got == 1.0L);
+            }
+        }
+        // 2^2000 (exceeds binary64 max exponent)
+        {
+            long double got = deserialize_patched(
+                {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xcf,0x47});
+            if (LDBL_MAX_EXP >= 2001) {
+                CHECK(got == std::ldexp(1.0L, 2000));
+            } else {
+                CHECK(std::isinf(got));
+                CHECK(!std::signbit(got));
+            }
+        }
+        // 2^-2000 (below binary64 min subnormal)
+        {
+            long double got = deserialize_patched(
+                {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x2f,0x38});
+            if (LDBL_MIN_EXP <= -1999) {
+                CHECK(got == std::ldexp(1.0L, -2000));
+            } else {
+                CHECK(got == 0.0L);
+                CHECK(!std::signbit(got));
+            }
+        }
+        // -0.0
+        {
+            long double got = deserialize_patched(
+                {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x80});
+            CHECK(got == 0.0L);
+            CHECK(std::signbit(got));
+        }
+        // -Inf
+        {
+            long double got = deserialize_patched(
+                {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0xff});
+            CHECK(std::isinf(got));
+            CHECK(std::signbit(got));
+        }
+        // Quiet NaN
+        {
+            long double got = deserialize_patched(
+                {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x80,0xff,0x7f});
+            CHECK(std::isnan(got));
+        }
+    }
+#endif
 }
