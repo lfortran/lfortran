@@ -15,6 +15,7 @@ program coarrays_75
     allocate(a[*])
     deallocate(a, stat=s)
     if (s /= 0) error stop 3
+    if (allocated(a)) error stop 8
 
     ! the coarray is unallocated again
     deallocate(a, stat=s)
