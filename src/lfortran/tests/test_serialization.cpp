@@ -1193,3 +1193,52 @@ end program
     }
 }
 #endif
+
+TEST_CASE("Continue-compilation recovery recomputes dependencies") {
+    namespace ASR = LCompilers::ASR;
+    const std::string prefix = R"(
+module recovery_m
+contains
+logical function needs_real(x)
+    real, intent(in) :: x
+    needs_real = (x > 0.0)
+end function
+subroutine invalid()
+)";
+    const std::string suffix = R"(
+end subroutine
+subroutine valid()
+    if (needs_real(1.0)) error stop 2
+end subroutine
+end module
+)";
+    for (const std::string statement : {
+            "if (needs_real(1)) error stop 1\n",
+            "block\nif (needs_real(1)) error stop 1\nend block\n",
+            "associate(flag => 1)\nif (needs_real(1)) error stop 1\nend associate\n"}) {
+        Allocator al(1024 * 1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::CompilerOptions options;
+        options.continue_compilation = true;
+        auto parsed = LCompilers::LFortran::parse(al, prefix + statement + suffix,
+            diagnostics, options);
+        REQUIRE(parsed.ok);
+        LCompilers::LocationManager lm;
+        auto result = LCompilers::LFortran::ast_to_asr(
+            al, *parsed.result, diagnostics, nullptr, false, options, lm);
+        INFO(diagnostics.render2());
+        REQUIRE(result.ok);
+        CHECK(diagnostics.has_error());
+        auto *module = ASR::down_cast<ASR::Module_t>(
+            result.result->m_symtab->get_symbol("recovery_m"));
+        auto *invalid = ASR::down_cast<ASR::Function_t>(
+            module->m_symtab->get_symbol("invalid"));
+        auto *valid = ASR::down_cast<ASR::Function_t>(
+            module->m_symtab->get_symbol("valid"));
+        CHECK(invalid->n_dependencies == 0);
+        REQUIRE(valid->n_dependencies == 1);
+        CHECK(std::string(valid->m_dependencies[0]) == "needs_real");
+        LCompilers::diag::Diagnostics verified;
+        CHECK(LCompilers::asr_verify(*result.result, true, verified));
+    }
+}

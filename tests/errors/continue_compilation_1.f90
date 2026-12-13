@@ -6440,3 +6440,15 @@ contains
         v = "ef"
     end subroutine
 end subroutine
+
+subroutine cc1_entry_unit_abort(x)
+    integer :: x
+    x = "bad_in_entry_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+entry cc1_entry_unit_abort_alt(x)
+    x = 1
+end subroutine cc1_entry_unit_abort
+
+subroutine cc1_unit_after_abandoned()
+    integer :: y
+    y = "bad_in_following_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+end subroutine cc1_unit_after_abandoned

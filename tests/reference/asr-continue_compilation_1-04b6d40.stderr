@@ -7871,6 +7871,18 @@ semantic error: Non-variable expression in variable definition context (actual a
 6410 |     call cc1_pd_str((s(1:2)))  ! {Error} Non-variable expression in variable definition context
      |                      ^^^^^^ 
 
+semantic error: Type mismatch in assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:6446:5
+     |
+6446 |     x = "bad_in_entry_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+     |     ^   ^^^^^^^^^^^^^^^^^^ type mismatch (integer and string)
+
+semantic error: Type mismatch in assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:6453:5
+     |
+6453 |     y = "bad_in_following_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+     |     ^   ^^^^^^^^^^^^^^^^^^^^^^ type mismatch (integer and string)
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
