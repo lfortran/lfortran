@@ -608,7 +608,8 @@ class PRIFInterface {
                     ASR::expr_t *len = b.i2i_t(dims[i].m_length, int64_type);
                     total = b.Mul(total, len);
                 }
-            } else if (source && n_dims > 0) {
+            } else if (source && n_dims > 0 &&
+                    ASRUtils::is_array(ASRUtils::expr_type(source))) {
                 for (size_t i = 0; i < n_dims; i++) {
                     ASR::expr_t *dim_idx = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i+1, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
                     ASR::expr_t *len_expr = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, source, dim_idx, int64_type, nullptr));
@@ -670,7 +671,9 @@ class PRIFInterface {
                 } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr)) != 4) {
                     len_expr = b.i2i_t(len_expr, int32_type);
                 }
-                else if (source) {
+                else if (source && ASRUtils::is_array(ASRUtils::expr_type(source))) {
+                    // A scalar SOURCE= or MOLD= is broadcast, so the shape
+                    // comes from the allocate's own bounds.
                     ASR::expr_t *dim_idx = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i+1, int32_type));
                     len_expr = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, source, dim_idx, int32_type, nullptr));
                 }
