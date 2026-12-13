@@ -4,13 +4,23 @@ end type prif_coarray_handle
 
 program coarray_error_stop_01
 implicit none
+character(len=32, kind=1) :: arg
 integer(4) :: k
 character(len=5, kind=1) :: msg
+integer(4) :: n
 integer(4) :: stat
-call __module_prif_prif_init(stat)
+integer(4) :: stat1
+call __module_prif_prif_init(stat1)
 call __module_prif_prif_sync_all()
 k = 1
 msg = "boom"
+call get_command_argument(1, arg, stat)
+if (stat == 0) then
+    read(arg, *, iostat=stat) n
+    if (stat == 0) then
+        k = n
+    end if
+end if
 if (k == 5) then
     call __module_prif_prif_error_stop(.false.)
 end if
@@ -25,6 +35,12 @@ if (k == 8) then
 end if
 if (k == 9) then
     call __module_prif_prif_error_stop(.false., stop_code_char=msg)
+end if
+if (k == 11) then
+    call __module_prif_prif_error_stop(.false., int(7_8, kind=4))
+end if
+if (k == 12) then
+    call __module_prif_prif_error_stop(.false., int(Int(k, 2), kind=4))
 end if
 call s(k)
 call __module_prif_prif_stop(.false.)

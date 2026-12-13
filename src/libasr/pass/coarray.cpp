@@ -1300,20 +1300,31 @@ class PRIFInterface {
 
         // ERROR STOP becomes a call of prif_error_stop, so that PRIF takes
         // care of terminating all the images. The stop code is passed as
-        // stop_code_int or stop_code_char. Returns nullptr when the stop code
-        // has a type or kind that cannot be passed that way; the statement is
-        // then left as it is.
+        // stop_code_int or stop_code_char. An integer stop code of another
+        // kind is converted to integer(4), as an exit status cannot be wider.
+        // F2023 requires a scalar default character or scalar integer.
         ASR::stmt_t* make_prif_error_stop_call(const Location &loc, ASR::expr_t *code) {
             ASR::expr_t *sci = nullptr, *scc = nullptr;
             if (code) {
                 ASR::ttype_t *t = ASRUtils::expr_type(code);
+                if (ASRUtils::is_array(t)) {
+                    throw LCompilersException("ERROR STOP: the stop code must be a scalar");
+                }
                 if (ASRUtils::is_integer(*t)) {
-                    if (ASRUtils::extract_kind_from_ttype_t(t) != 4) return nullptr;
-                    sci = code;
+                    if (ASRUtils::extract_kind_from_ttype_t(t) != 4) {
+                        ASR::ttype_t *i4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                        sci = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, code,
+                            ASR::cast_kindType::IntegerToInteger, i4, nullptr));
+                    } else {
+                        sci = code;
+                    }
                 } else if (ASRUtils::is_string_only(t)) {
+                    if (ASRUtils::extract_kind_from_ttype_t(t) != 1) {
+                        throw LCompilersException("ERROR STOP: a character stop code must be of default kind");
+                    }
                     scc = code;
                 } else {
-                    return nullptr;
+                    throw LCompilersException("ERROR STOP: the stop code must be of type integer or character");
                 }
             }
             ASR::symbol_t *error_stop_sub = get_or_create_prif_error_stop_sub(loc);
