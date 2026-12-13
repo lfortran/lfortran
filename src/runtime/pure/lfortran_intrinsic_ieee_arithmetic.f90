@@ -1031,14 +1031,18 @@ module lfortran_intrinsic_ieee_arithmetic
                 y = ieee_positive_zero
             end if
         else
-            ! tiny(x) is never below the smallest normal value N, but it is
-            ! above it where real(10) is binary128 (#17203). Below N, and up
-            ! to 2*N, adjacent values are the smallest denormal dmin apart;
-            ! from 2*N they are 2*dmin apart, so 2*N is the smallest power of
-            ! two to which adding dmin is rounded away. That takes at most
-            ! 113 doublings.
+            ! Use tiny(0.0_8) = 2^-1022 as the fast-path guard rather than
+            ! tiny(x): 2^-1022 is exact in binary64, x87 80-bit and binary128,
+            ! is never below the smallest normal value N on any of the three
+            ! formats (#17203), and avoids baking a host-specific tiny(real(10))
+            ! (2^-16382 on x87/binary128 hosts) into the .mod file, which would
+            ! underflow to 0.0_10 when loaded on a binary64-long-double host.
+            ! Below N, and up to 2*N, adjacent values are the smallest denormal
+            ! dmin apart; from 2*N they are 2*dmin apart, so 2*N is the smallest
+            ! power of two to which adding dmin is rounded away. That takes at
+            ! most 113 doublings.
             denormal = .false.
-            if (abs(x) < tiny(x)) then
+            if (abs(x) < real(tiny(0.0_8), kind=10)) then
                 dmin = transfer([1_8, 0_8], dmin)
                 nmin = dmin
                 do i = 1, 128
@@ -1070,7 +1074,7 @@ module lfortran_intrinsic_ieee_arithmetic
         inf = d
         if (x /= x .or. abs(x) == inf) then
             r = .false.
-        else if (x == 0.0_10 .or. .not. (abs(x) < tiny(x))) then
+        else if (x == 0.0_10 .or. .not. (abs(x) < real(tiny(0.0_8), kind=10))) then
             r = .true.
         else
             dmin = transfer([1_8, 0_8], dmin)

@@ -2,6 +2,7 @@
 #include <array>
 #include <cfloat>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -17,6 +18,7 @@
 #include <lfortran/parser/parser.h>
 #include <lfortran/semantics/ast_to_asr.h>
 #include <libasr/asr_utils.h>
+#include <libasr/asr_walk_visitor.h>
 #include <libasr/asr_verify.h>
 #include <libasr/utils.h>
 
@@ -1085,3 +1087,109 @@ end module
     }
 #endif
 }
+
+#ifndef __EMSCRIPTEN__
+TEST_CASE("ieee_arithmetic modfile real(10) constants are portable across targets") {
+    // Runtime .mod files may be built on a host where real(10) has a 15-bit
+    // exponent (x87 80-bit or IEEE binary128) and shipped to a target where
+    // host long double is IEEE binary64 (e.g. osx-arm64 cross-compiled on
+    // osx-64). Any host-folded real(10) TypeInquiry (such as tiny(x) or
+    // huge(x)) or finite non-zero real(10) constant outside binary64 normal
+    // range would differ across hosts and underflow/overflow on binary64 hosts.
+    const std::string src = R"""(
+program check_ieee_real10_constants
+use, intrinsic :: ieee_arithmetic
+end program
+)""";
+    Allocator al(256 * 1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    if (const char *env_dir = std::getenv("LFORTRAN_RUNTIME_LIBRARY_DIR");
+            env_dir && env_dir[0] != '\0') {
+        co.po.runtime_library_dir = env_dir;
+    }
+    LCompilers::LFortran::AST::TranslationUnit_t *ast0 =
+        TRY(LCompilers::LFortran::parse(al, src, diagnostics, co));
+    LCompilers::LocationManager lm;
+    LCompilers::ASR::TranslationUnit_t *tu = TRY(LCompilers::LFortran::ast_to_asr(
+        al, *ast0, diagnostics, nullptr, false, co, lm));
+    auto *ieee_mod = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(
+        tu->m_symtab->get_symbol("lfortran_intrinsic_ieee_arithmetic"));
+    REQUIRE(ieee_mod != nullptr);
+
+    struct Real10PortabilityChecker
+            : public LCompilers::ASR::BaseWalkVisitor<Real10PortabilityChecker> {
+        size_t real10_count = 0;
+        size_t nonzero_finite_count = 0;
+        size_t real10_type_inquiry_count = 0;
+        bool has_dbl_min = false;
+
+        void check_value(long double v) {
+            real10_count++;
+            if (std::isfinite(v) && v != 0.0L) {
+                nonzero_finite_count++;
+                long double a = std::fabs(v);
+                CHECK(a >= static_cast<long double>(DBL_MIN));
+                CHECK(a <= static_cast<long double>(DBL_MAX));
+                if (v == static_cast<long double>(DBL_MIN)) {
+                    has_dbl_min = true;
+                }
+            }
+        }
+
+        void visit_TypeInquiry(const LCompilers::ASR::TypeInquiry_t &x) {
+            LCompilers::ASR::ttype_t *arg_t =
+                LCompilers::ASRUtils::extract_type(x.m_arg_type);
+            if (LCompilers::ASRUtils::is_real(*arg_t) &&
+                    LCompilers::ASRUtils::extract_kind_from_ttype_t(arg_t) == 10) {
+                real10_type_inquiry_count++;
+            }
+            LCompilers::ASR::BaseWalkVisitor<Real10PortabilityChecker>::visit_TypeInquiry(x);
+        }
+
+        void visit_RealConstant(const LCompilers::ASR::RealConstant_t &x) {
+            if (LCompilers::ASRUtils::extract_kind_from_ttype_t(x.m_type) == 10) {
+                check_value(LCompilers::ASRUtils::real_constant_get_r10(&x));
+            }
+        }
+
+        void visit_ArrayConstant(const LCompilers::ASR::ArrayConstant_t &x) {
+            LCompilers::ASR::ttype_t *elem_t =
+                LCompilers::ASRUtils::extract_type(x.m_type);
+            if (LCompilers::ASRUtils::is_real(*elem_t) &&
+                    LCompilers::ASRUtils::extract_kind_from_ttype_t(elem_t) == 10 &&
+                    x.m_data != nullptr && x.m_n_data > 0) {
+                size_t n_elems =
+                    static_cast<size_t>(x.m_n_data) / sizeof(long double);
+                const uint8_t *bytes = static_cast<const uint8_t*>(x.m_data);
+                for (size_t i = 0; i < n_elems; i++) {
+                    check_value(LCompilers::ASRUtils::load_long_double(
+                        bytes + i * sizeof(long double)));
+                }
+            }
+        }
+    };
+
+    Real10PortabilityChecker mod_checker;
+    mod_checker.visit_Module(*ieee_mod);
+    CHECK(mod_checker.real10_count >= 10);
+    CHECK(mod_checker.nonzero_finite_count >= 4);
+    CHECK(mod_checker.real10_type_inquiry_count == 0);
+
+    // xpieee_class and xpieee_is_normal guard their denormal loop with
+    // real(tiny(0.0_8), kind=10) == DBL_MIN, which must survive serialization
+    // without underflowing to 0.0 on binary64 hosts.
+    for (const char *fn_name : {"xpieee_class", "xpieee_is_normal"}) {
+        CAPTURE(fn_name);
+        auto *fn = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(
+            ieee_mod->m_symtab->get_symbol(fn_name));
+        REQUIRE(fn != nullptr);
+        Real10PortabilityChecker fn_checker;
+        fn_checker.visit_Function(*fn);
+        CHECK(fn_checker.real10_count >= 1);
+        CHECK(fn_checker.real10_type_inquiry_count == 0);
+        CHECK(fn_checker.has_dbl_min);
+    }
+}
+#endif
