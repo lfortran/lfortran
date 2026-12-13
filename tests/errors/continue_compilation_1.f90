@@ -6380,3 +6380,63 @@ subroutine cc1_character_kind_in_diagnostic(n, ta)
     pd => tn  ! {Error} type mismatch (character(len=:) and character(kind=4))
     pd => ta  ! {Error} type mismatch (character(len=:) and character(len=*, kind=4))
 end subroutine
+
+! A parenthesized designator is an expression, not a variable, so it cannot be
+! passed to an intent(out) or intent(inout) dummy argument (Related: #15660).
+subroutine cc1_parenthesized_designator_definable()
+    type :: cc1_pd_t
+        integer :: v = 1
+    end type
+    integer :: x, i, y, a(3)
+    type(cc1_pd_t) :: o
+    character(len=4) :: s
+    x = 1
+    i = 2
+    a = [1, 2, 3]
+    s = "abcd"
+    ! Valid controls: intent(in), parenthesized subscript, mixed args.
+    call cc1_pd_in((x))
+    call cc1_pd_inout(a((i)))
+    call cc1_pd_two((x), x)
+    ! Invalid: parenthesized designators passed to intent(out)/intent(inout).
+    call cc1_pd_inout((x))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_out((x))  ! {Error} Non-variable expression in variable definition context
+    y = cc1_pd_fn((x))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_inout((a(1)))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_inout((o%v))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_arr((a))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_arr((a(1:2)))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_str((s))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_str((s(1:2)))  ! {Error} Non-variable expression in variable definition context
+contains
+    subroutine cc1_pd_in(v)
+        integer, intent(in) :: v
+        print *, v
+    end subroutine
+    subroutine cc1_pd_inout(v)
+        integer, intent(inout) :: v
+        v = v + 1
+    end subroutine
+    subroutine cc1_pd_out(v)
+        integer, intent(out) :: v
+        v = 2
+    end subroutine
+    subroutine cc1_pd_two(v_in, v_inout)
+        integer, intent(in) :: v_in
+        integer, intent(inout) :: v_inout
+        v_inout = v_inout + v_in
+    end subroutine
+    integer function cc1_pd_fn(v)
+        integer, intent(inout) :: v
+        v = v + 1
+        cc1_pd_fn = v
+    end function
+    subroutine cc1_pd_arr(v)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+    end subroutine
+    subroutine cc1_pd_str(v)
+        character(len=*), intent(inout) :: v
+        v = "ef"
+    end subroutine
+end subroutine

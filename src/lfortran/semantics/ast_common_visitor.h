@@ -21084,7 +21084,7 @@ public:
             }
         }
         validate_function_call_argument_count(loc, args, &explicit_interface);
-        check_definable_array_arguments(args, explicit_interface);
+        check_definable_arguments(args, explicit_interface);
         ASRUtils::set_absent_optional_arguments_to_null(
             args, &explicit_interface, al);
         ASR::call_arg_t* call_args = args.p;
@@ -21396,7 +21396,7 @@ public:
                 ASR::Function_t explicit_interface = make_explicit_interface(
                     func, true, cp_s, explicit_dummies);
                 validate_missing_required_arguments(loc, args_without_dt, &explicit_interface);
-                check_definable_array_arguments(args_without_dt, explicit_interface);
+                check_definable_arguments(args_without_dt, explicit_interface);
                 ASRUtils::set_absent_optional_arguments_to_null(args_without_dt, &explicit_interface, al);
                 ASR::call_arg_t* call_args = args_without_dt.p;
                 size_t n_call_args = args_without_dt.size();
@@ -21429,7 +21429,7 @@ public:
                 // The passed-object has already been dropped from `args`, so
                 // the call arguments map directly onto the procedure's args.
                 validate_missing_required_arguments(loc, args, func);
-                check_definable_array_arguments(args, *func);
+                check_definable_arguments(args, *func);
                 ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             }
             return ASRUtils::make_FunctionCall_t_util(al, loc,
@@ -21443,7 +21443,7 @@ public:
             ASRUtils::insert_module_dependency(v, al, current_module_dependencies);
             ASRUtils::insert_module_dependency(final_sym, al, current_module_dependencies);
             validate_missing_required_arguments(loc, args, func);
-            check_definable_array_arguments(args, *func);
+            check_definable_arguments(args, *func);
             ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             cast_procedure_actuals(args, func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
@@ -21877,7 +21877,7 @@ public:
         // Currently present function is supporting only integer arguments
         // After implementing present below if condition should be removed
         if( to_lower(func->m_name) != "present" ){
-            check_definable_array_arguments(args, *func);
+            check_definable_arguments(args, *func);
             for( size_t i = 0; i < args.size(); i++ ) {
                 if( args.p[i].m_value == nullptr ) {
                     continue;
@@ -28660,11 +28660,22 @@ public:
         return false;
     }
 
+    void check_not_parenthesized_designator(ASR::expr_t *object) {
+        if (is_parenthesized_designator(object)) {
+            diag.add(diag::Diagnostic("Non-variable expression in variable definition "
+                "context (actual argument to INTENT = OUT/INOUT)",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {object->base.loc})}));
+            throw SemanticAbort();
+        }
+    }
+
     // The actual `object` of an INTENT(OUT) or INTENT(INOUT) dummy, such as
     // the passed object of a type-bound call, is in a variable definition
     // context: it must be definable. The target of a pointer is definable
     // even when the pointer is not.
     void check_definable_actual(ASR::expr_t *object) {
+        check_not_parenthesized_designator(object);
         bool through_pointer = designator_traverses_pointer(object, true);
         ASR::symbol_t *base = extract_assignment_base_symbol(object);
         ASR::symbol_t *variable = base ? ASRUtils::symbol_get_past_external(base) : nullptr;
@@ -28723,18 +28734,21 @@ public:
         }
     }
 
-    void check_definable_array_actual_if_needed(ASR::expr_t *actual,
+    void check_definable_actual_if_needed(ASR::expr_t *actual,
             const ASR::Variable_t &dummy) {
         if ((dummy.m_intent == ASR::intentType::Out ||
                 dummy.m_intent == ASR::intentType::InOut) &&
-                ASRUtils::is_array(dummy.m_type) &&
-                !ASRUtils::is_pointer(dummy.m_type) &&
-                !ASRUtils::is_allocatable(dummy.m_type)) {
-            check_definable_array_actual(actual, dummy);
+                !ASR::is_a<ASR::FunctionType_t>(*dummy.m_type)) {
+            check_not_parenthesized_designator(actual);
+            if (ASRUtils::is_array(dummy.m_type) &&
+                    !ASRUtils::is_pointer(dummy.m_type) &&
+                    !ASRUtils::is_allocatable(dummy.m_type)) {
+                check_definable_array_actual(actual, dummy);
+            }
         }
     }
 
-    void check_definable_array_arguments(const Vec<ASR::call_arg_t> &args,
+    void check_definable_arguments(const Vec<ASR::call_arg_t> &args,
             const ASR::Function_t &function) {
         size_t n = std::min(args.size(), function.n_args);
         for (size_t i = 0; i < n; i++) {
@@ -28743,7 +28757,7 @@ public:
             ASR::Variable_t *dummy = ASRUtils::get_variable_from_symbol(
                 ASR::down_cast<ASR::Var_t>(function.m_args[i])->m_v);
             if (dummy) {
-                check_definable_array_actual_if_needed(actual, *dummy);
+                check_definable_actual_if_needed(actual, *dummy);
             }
         }
     }
@@ -32574,8 +32588,43 @@ public:
                                             compiler_options, diag);
     }
 
+    // Designators written in parentheses. `(x)` is an expression, not a
+    // variable, although visit_Parenthesis drops the parentheses.
+    std::set<const ASR::expr_t*> parenthesized_designators;
+
+    bool is_parenthesized_designator(const ASR::expr_t *expr) const {
+        while (expr) {
+            if (parenthesized_designators.count(expr)) {
+                return true;
+            }
+            switch (expr->type) {
+                case ASR::exprType::Cast:
+                    expr = ASR::down_cast<ASR::Cast_t>(expr)->m_arg;
+                    break;
+                case ASR::exprType::ArrayPhysicalCast:
+                    expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg;
+                    break;
+                case ASR::exprType::StringPhysicalCast:
+                    expr = ASR::down_cast<ASR::StringPhysicalCast_t>(expr)->m_arg;
+                    break;
+                case ASR::exprType::GetPointer:
+                    expr = ASR::down_cast<ASR::GetPointer_t>(expr)->m_arg;
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return false;
+    }
+
     void visit_Parenthesis(const AST::Parenthesis_t &x) {
         this->visit_expr(*x.m_operand);
+        if (tmp && ASR::is_a<ASR::expr_t>(*tmp)) {
+            ASR::expr_t *operand = ASRUtils::EXPR(tmp);
+            if (ASRUtils::is_modifiable_actual_argument_expr(operand)) {
+                parenthesized_designators.insert(operand);
+            }
+        }
     }
 
     // A conditional expression is a primary (R1001), but 10.1.11 and 10.1.12
