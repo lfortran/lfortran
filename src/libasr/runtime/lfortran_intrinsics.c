@@ -5771,8 +5771,9 @@ static char* try_fast_format_fortran(
                 while (*sp >= '0' && *sp <= '9') { slen__ = slen__ * 10 + (*sp - '0'); sp++; } \
                 void *p__ = va_arg(args, void*); \
                 if (!p__) { (out_kind) = '!'; break; } \
+                const char *cp__ = *(const char * const *)p__; \
                 (out_kind) = 'S'; \
-                (out_s) = (const char*)p__; \
+                (out_s) = cp__ ? cp__ : ""; \
                 (out_slen) = slen__; \
                 break; \
             } else { \
@@ -5815,9 +5816,17 @@ static char* try_fast_format_fortran(
     int64_t p_slen = 0;
 
     int64_t fp = f_start;
+    bool need_comma = false;
     while (fp < f_end) {
-        while (fp < f_end && (format[fp] == ' ' || format[fp] == '\t' || format[fp] == ',')) fp++;
+        while (fp < f_end && (format[fp] == ' ' || format[fp] == '\t')) fp++;
         if (fp >= f_end) break;
+        if (need_comma) {
+            if (format[fp] != ',') { va_end(args); return NULL; }
+            fp++;
+            while (fp < f_end && (format[fp] == ' ' || format[fp] == '\t')) fp++;
+            if (fp >= f_end) { va_end(args); return NULL; }
+        }
+        need_comma = true;
 
         // Quoted string literal
         if (format[fp] == '\'' || format[fp] == '"') {
