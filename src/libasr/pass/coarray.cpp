@@ -1291,8 +1291,59 @@ class PRIFInterface {
         }
 
         ASR::symbol_t* get_or_create_prif_stop_sub(const Location &loc) {
+            return get_or_create_prif_stop_like_sub(loc, "prif_stop");
+        }
+
+        ASR::symbol_t* get_or_create_prif_error_stop_sub(const Location &loc) {
+            return get_or_create_prif_stop_like_sub(loc, "prif_error_stop");
+        }
+
+        // ERROR STOP becomes a call of prif_error_stop, so that PRIF takes
+        // care of terminating all the images. The stop code is passed as
+        // stop_code_int or stop_code_char. An integer stop code of another
+        // kind is converted to integer(4), as an exit status cannot be wider.
+        // F2023 requires a scalar default character or scalar integer.
+        ASR::stmt_t* make_prif_error_stop_call(const Location &loc, ASR::expr_t *code) {
+            ASR::expr_t *sci = nullptr, *scc = nullptr;
+            if (code) {
+                ASR::ttype_t *t = ASRUtils::expr_type(code);
+                if (ASRUtils::is_array(t)) {
+                    throw LCompilersException("ERROR STOP: the stop code must be a scalar");
+                }
+                if (ASRUtils::is_integer(*t)) {
+                    if (ASRUtils::extract_kind_from_ttype_t(t) != 4) {
+                        ASR::ttype_t *i4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                        sci = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, code,
+                            ASR::cast_kindType::IntegerToInteger, i4, nullptr, nullptr));
+                    } else {
+                        sci = code;
+                    }
+                } else if (ASRUtils::is_string_only(t)) {
+                    if (ASRUtils::extract_kind_from_ttype_t(t) != 1) {
+                        throw LCompilersException("ERROR STOP: a character stop code must be of default kind");
+                    }
+                    scc = code;
+                } else {
+                    throw LCompilersException("ERROR STOP: the stop code must be of type integer or character");
+                }
+            }
+            ASR::symbol_t *error_stop_sub = get_or_create_prif_error_stop_sub(loc);
+            Vec<ASR::call_arg_t> args; args.reserve(al, 3);
+            ASR::call_arg_t quiet_arg; quiet_arg.loc = loc;
+            quiet_arg.m_value = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
+                al, loc, false, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1))));
+            ASR::call_arg_t sci_arg; sci_arg.loc = loc; sci_arg.m_value = sci;
+            ASR::call_arg_t scc_arg; scc_arg.loc = loc; scc_arg.m_value = scc;
+            args.push_back(al, quiet_arg);
+            args.push_back(al, sci_arg);
+            args.push_back(al, scc_arg);
+            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                al, loc, error_stop_sub, nullptr, args.p, args.n, nullptr, false));
+        }
+
+        ASR::symbol_t* get_or_create_prif_stop_like_sub(const Location &loc, const std::string &prif_name) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_stop");
+            std::string sym_name = get_mangled_name("prif", prif_name);
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
@@ -4083,9 +4134,55 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         }
 };
 
+// Replaces each EXIT that names a CHANGE TEAM construct with a branch to
+// `label`, which the caller places at the end of the construct's body, so
+// that END TEAM still executes. The construct disappears when it is lowered
+// to PRIF calls, so the EXIT has nothing else to refer to.
+class ChangeTeamExitReplacer : public ASR::BaseStmtReplacer<ChangeTeamExitReplacer> {
+    public:
+        Allocator &al;
+        std::string name;
+        int64_t label;
+        bool used = false;
+
+        ChangeTeamExitReplacer(Allocator &al, const std::string &name,
+                int64_t label) : al{al}, name{name}, label{label} {}
+
+        void replace_body(ASR::stmt_t **m_body, size_t n_body) {
+            for (size_t i = 0; i < n_body; i++) {
+                ASR::stmt_t **saved = current_stmt;
+                current_stmt = &m_body[i];
+                replace_stmt(m_body[i]);
+                current_stmt = saved;
+            }
+        }
+
+        void replace_Exit(ASR::Exit_t *x) {
+            if (x->m_stmt_name && to_lower(x->m_stmt_name) == name) {
+                *current_stmt = ASRUtils::STMT(ASR::make_GoTo_t(al,
+                    x->base.base.loc, label, s2c(al, std::to_string(label))));
+                used = true;
+            }
+        }
+
+        void replace_BlockCall(ASR::BlockCall_t *x) {
+            ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(x->m_m);
+            replace_body(block->m_body, block->n_body);
+        }
+
+        void replace_AssociateBlockCall(ASR::AssociateBlockCall_t *x) {
+            ASR::AssociateBlock_t *block =
+                ASR::down_cast<ASR::AssociateBlock_t>(x->m_m);
+            replace_body(block->m_body, block->n_body);
+        }
+};
+
 class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor> {
     private:
         CoarrayPrifReplacer replacer;
+        // Labels made for the end of a named CHANGE TEAM construct. User
+        // labels have at most 5 digits, so these start above them.
+        int64_t next_change_team_exit_label = 100000;
         ASR::Function_t *current_func = nullptr;
 
         void emit_packed_co_broadcast(const Location &loc,
@@ -4253,6 +4350,11 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     ASR::SyncAll_t *x = ASR::down_cast<ASR::SyncAll_t>(m_body[i]);
                     body.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
                         x->base.base.loc, x->m_stat, x->m_errmsg));
+                } else if (m_body[i]->type == ASR::stmtType::ErrorStop) {
+                    ASR::ErrorStop_t *x = ASR::down_cast<ASR::ErrorStop_t>(m_body[i]);
+                    ASR::stmt_t *call = replacer.prif.make_prif_error_stop_call(
+                        x->base.base.loc, x->m_code);
+                    body.push_back(replacer.al, call ? call : m_body[i]);
                 } else if (m_body[i]->type == ASR::stmtType::SyncImages) {
                     ASR::SyncImages_t *x = ASR::down_cast<ASR::SyncImages_t>(m_body[i]);
                     ASR::expr_t *image_set = x->m_image_set;
@@ -4281,8 +4383,22 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     body.push_back(replacer.al, replacer.prif.make_prif_change_team_call(
                         x->base.base.loc, x->m_team, x->m_stat, x->m_errmsg));
                     transform_stmts(x->m_body, x->n_body);
+                    bool exit_label_used = false;
+                    int64_t exit_label = 0;
+                    if (x->m_name) {
+                        exit_label = next_change_team_exit_label++;
+                        ChangeTeamExitReplacer exits(replacer.al,
+                            to_lower(x->m_name), exit_label);
+                        exits.replace_body(x->m_body, x->n_body);
+                        exit_label_used = exits.used;
+                    }
                     for (size_t j = 0; j < x->n_body; j++) {
                         body.push_back(replacer.al, x->m_body[j]);
+                    }
+                    if (exit_label_used) {
+                        body.push_back(replacer.al, ASRUtils::STMT(
+                            ASR::make_GoToTarget_t(replacer.al, x->base.base.loc,
+                                exit_label, s2c(replacer.al, std::to_string(exit_label)))));
                     }
                     body.push_back(replacer.al, replacer.prif.make_prif_end_team_call(
                         x->base.base.loc, x->m_end_stat, x->m_end_errmsg));

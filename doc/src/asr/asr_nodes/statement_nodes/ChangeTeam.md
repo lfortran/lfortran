@@ -7,14 +7,15 @@ Runs a block with a team as the current team.
 ### Syntax
 
 ```text
-ChangeTeam(expr team, expr? stat, expr? errmsg, stmt* body,
-    expr? end_stat, expr? end_errmsg)
+ChangeTeam(identifier? name, expr team, expr? stat, expr? errmsg,
+    stmt* body, expr? end_stat, expr? end_errmsg)
 ```
 
 ### Arguments
 
 | Argument | Description |
 |----------|-------------|
+| `name` | the construct name, or `nil`. An [Exit](Exit.md) that names it leaves the construct. |
 | `team` | the team to switch to. |
 | `stat` | a variable receiving the status on entry. |
 | `errmsg` | a character variable receiving the error message on entry. |
@@ -37,6 +38,7 @@ barrier at the end can fail.
 
 ```clojure
 (ChangeTeam
+  :name nil
   :team (Var
     :v (SymbolRef 1 "team")
   )

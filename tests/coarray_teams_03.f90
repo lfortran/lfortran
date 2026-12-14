@@ -18,7 +18,7 @@ program coarray_teams_03
 
     form team (team_num, team)
 
-    change team (team)
+    teams: change team (team)
         if (team_number() /= team_num) then
             error stop "incorrect team number"
         end if
@@ -31,5 +31,8 @@ program coarray_teams_03
         if (this_image() /= expected_image(old_image)) then
             error stop "incorrect image index"
         end if
-    end team
+
+        if (this_image() >= 1) exit teams
+        error stop "exit teams did not leave the construct"
+    end team teams
 end program coarray_teams_03

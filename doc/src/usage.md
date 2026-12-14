@@ -472,7 +472,11 @@ variable is set. This does not change the C++ compiler used for generated C++.
 
 The LLVM backend links Linux and macOS executables itself, with LLD built
 into the `lfortran` binary. On Linux it locates the C runtime (startup
-objects, dynamic linker, libc and libgcc); on macOS it links against
+objects, dynamic linker, libc and libgcc). For GCC and startup objects it
+checks `CONDA_PREFIX`, `PREFIX`, parents of absolute `bin` directories on
+`PATH`, `/usr/local`, then `/usr`. As a last resort it checks the prefix
+of the installed `bin/lfortran` executable, following symlinks. The
+development files must already be present. On macOS it links against
 `libSystem` from the SDK in `SDKROOT` or the one `xcrun` selects, for the
 release in `MACOSX_DEPLOYMENT_TARGET`. When that variable is unset, the
 minimum is the macOS version implied by the target triple, which is the
