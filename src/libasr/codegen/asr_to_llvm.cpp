@@ -17114,14 +17114,21 @@ public:
                     llvm::Type* target_type_llvm = llvm_utils->get_type_from_ttype_t_util(
                         x.m_target, target_type, module.get());
                     llvm_target = llvm_utils->CreateLoad2(target_type_llvm, llvm_target);
+                    llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(x.m_target,
+                        ASRUtils::type_get_past_allocatable_pointer(target_type), module.get());
                     if (ASRUtils::is_character(*target_type)) {
                         llvm_utils->disassociate_own_string_descriptor(
-                            llvm_utils->get_type_from_ttype_t_util(x.m_target,
-                                ASRUtils::type_get_past_allocatable_pointer(target_type), module.get()),
+                            desc_type,
                             llvm_target, llvm_utils->get_type_from_ttype_t_util(x.m_target,
                                 ASRUtils::extract_type(target_type), module.get()));
                         return;
                     }
+                    // A disassociated array has a zero offset, so that its
+                    // data pointer stays NULL when passed on by address.
+                    builder->CreateStore(llvm::ConstantInt::get(i64, 0),
+                        arr_descr->get_offset(desc_type, llvm_target, false));
+                    builder->CreateStore(llvm::ConstantInt::get(i64, 0),
+                        arr_descr->get_folded_offset(desc_type, llvm_target, false));
                     llvm_target = arr_descr->get_pointer_to_data(x.m_target, target_type, llvm_target, module.get());
                     free_owned_class_array_wrapper(x.m_target, llvm_target);
                 }
