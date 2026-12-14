@@ -2074,6 +2074,38 @@ end module
     }
 }
 
+TEST_CASE("OpenMP workers narrow only bounded zero-based trip counts") {
+    for (const std::string first: {"2", "0"}) {
+        const std::string source = R"(
+subroutine update(n, x)
+    integer, intent(in) :: n
+    integer, intent(out) :: x(0:n)
+    integer :: i
+    do concurrent (i=)" + first + R"(:n)
+        x(i) = i
+    end do
+end subroutine
+)";
+        inspect_definitions(source, true, {{"worker", "lcompilers_parallel_func"}},
+            [&](const std::string &, llvm::Function &fn) {
+                bool found = false;
+                for (llvm::BasicBlock &block: fn) {
+                    auto *branch = llvm::dyn_cast<llvm::BranchInst>(block.getTerminator());
+                    if (!branch || !branch->isConditional() ||
+                            !branch->getMetadata(llvm::LLVMContext::MD_loop)) continue;
+                    auto *cmp = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+                    REQUIRE(cmp);
+                    CHECK(cmp->getOperand(0)->getType()->isIntegerTy(first == "2" ? 32 : 64));
+                    found = true;
+                }
+                CHECK(found);
+            }, false, false, false, [](CompilerOptions &co) {
+                co.openmp = co.po.openmp = true;
+                co.po.verify_all_passes = true;
+            });
+    }
+}
+
 TEST_CASE("LLVM loops are not runtime unrolled under --fast") {
     std::string source = R"(module runtime_unroll_m
 implicit none
