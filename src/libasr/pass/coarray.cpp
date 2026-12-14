@@ -1291,8 +1291,59 @@ class PRIFInterface {
         }
 
         ASR::symbol_t* get_or_create_prif_stop_sub(const Location &loc) {
+            return get_or_create_prif_stop_like_sub(loc, "prif_stop");
+        }
+
+        ASR::symbol_t* get_or_create_prif_error_stop_sub(const Location &loc) {
+            return get_or_create_prif_stop_like_sub(loc, "prif_error_stop");
+        }
+
+        // ERROR STOP becomes a call of prif_error_stop, so that PRIF takes
+        // care of terminating all the images. The stop code is passed as
+        // stop_code_int or stop_code_char. An integer stop code of another
+        // kind is converted to integer(4), as an exit status cannot be wider.
+        // F2023 requires a scalar default character or scalar integer.
+        ASR::stmt_t* make_prif_error_stop_call(const Location &loc, ASR::expr_t *code) {
+            ASR::expr_t *sci = nullptr, *scc = nullptr;
+            if (code) {
+                ASR::ttype_t *t = ASRUtils::expr_type(code);
+                if (ASRUtils::is_array(t)) {
+                    throw LCompilersException("ERROR STOP: the stop code must be a scalar");
+                }
+                if (ASRUtils::is_integer(*t)) {
+                    if (ASRUtils::extract_kind_from_ttype_t(t) != 4) {
+                        ASR::ttype_t *i4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                        sci = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, code,
+                            ASR::cast_kindType::IntegerToInteger, i4, nullptr, nullptr));
+                    } else {
+                        sci = code;
+                    }
+                } else if (ASRUtils::is_string_only(t)) {
+                    if (ASRUtils::extract_kind_from_ttype_t(t) != 1) {
+                        throw LCompilersException("ERROR STOP: a character stop code must be of default kind");
+                    }
+                    scc = code;
+                } else {
+                    throw LCompilersException("ERROR STOP: the stop code must be of type integer or character");
+                }
+            }
+            ASR::symbol_t *error_stop_sub = get_or_create_prif_error_stop_sub(loc);
+            Vec<ASR::call_arg_t> args; args.reserve(al, 3);
+            ASR::call_arg_t quiet_arg; quiet_arg.loc = loc;
+            quiet_arg.m_value = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
+                al, loc, false, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1))));
+            ASR::call_arg_t sci_arg; sci_arg.loc = loc; sci_arg.m_value = sci;
+            ASR::call_arg_t scc_arg; scc_arg.loc = loc; scc_arg.m_value = scc;
+            args.push_back(al, quiet_arg);
+            args.push_back(al, sci_arg);
+            args.push_back(al, scc_arg);
+            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                al, loc, error_stop_sub, nullptr, args.p, args.n, nullptr, false));
+        }
+
+        ASR::symbol_t* get_or_create_prif_stop_like_sub(const Location &loc, const std::string &prif_name) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_stop");
+            std::string sym_name = get_mangled_name("prif", prif_name);
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
@@ -4227,6 +4278,11 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     ASR::SyncAll_t *x = ASR::down_cast<ASR::SyncAll_t>(m_body[i]);
                     body.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
                         x->base.base.loc, x->m_stat, x->m_errmsg));
+                } else if (m_body[i]->type == ASR::stmtType::ErrorStop) {
+                    ASR::ErrorStop_t *x = ASR::down_cast<ASR::ErrorStop_t>(m_body[i]);
+                    ASR::stmt_t *call = replacer.prif.make_prif_error_stop_call(
+                        x->base.base.loc, x->m_code);
+                    body.push_back(replacer.al, call ? call : m_body[i]);
                 } else if (m_body[i]->type == ASR::stmtType::SyncImages) {
                     ASR::SyncImages_t *x = ASR::down_cast<ASR::SyncImages_t>(m_body[i]);
                     ASR::expr_t *image_set = x->m_image_set;

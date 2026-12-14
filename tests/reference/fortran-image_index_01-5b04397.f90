@@ -9,7 +9,7 @@ integer(4), pointer :: x
 call __module_prif_prif_init(stat)
 call __module_prif_prif_sync_all()
 if (lcompilers_prif_image_index(__cac_x__coarray_handle, int([1, 1], kind=8)) /= 1) then
-    error stop
+    call __module_prif_prif_error_stop(.false.)
 end if
 call __module_prif_prif_stop(.false.)
 
@@ -40,6 +40,14 @@ interface
         integer(4), intent(out), optional :: stat
         integer(8), dimension(:), intent(in) :: ucobounds
     end subroutine __module_prif_prif_allocate_coarray
+end interface
+
+interface
+    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+        logical(1), intent(in) :: quiet
+        character(len=*, kind=1), intent(in), optional :: stop_code_char
+        integer(4), intent(in), optional :: stop_code_int
+    end subroutine __module_prif_prif_error_stop
 end interface
 
 interface

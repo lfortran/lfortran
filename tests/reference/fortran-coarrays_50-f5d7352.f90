@@ -61,28 +61,28 @@ call __module_prif_prif_sync_all()
 if (lcompilers_prif_this_image() /= 2) then
     call mod_bump(a)
     if (a /= 101) then
-        error stop
+        call __module_prif_prif_error_stop(.false., 1)
     end if
     call mod_bump(b)
     if (b /= 102) then
-        error stop
+        call __module_prif_prif_error_stop(.false., 2)
     end if
     call int_bump(a)
     if (a /= 201) then
-        error stop
+        call __module_prif_prif_error_stop(.false., 3)
     end if
     call int_bump(b)
     if (b /= 202) then
-        error stop
+        call __module_prif_prif_error_stop(.false., 4)
     end if
 end if
 call mod_remote(a)
 if (a /= 501) then
-    error stop
+    call __module_prif_prif_error_stop(.false., 5)
 end if
 call int_remote(b)
 if (b /= 601) then
-    error stop
+    call __module_prif_prif_error_stop(.false., 6)
 end if
 if (lcompilers_prif_this_image() == 1) then
     print *, "ok"
@@ -136,6 +136,14 @@ interface
         integer(4), intent(out), optional :: stat
         integer(8), dimension(:), intent(in) :: ucobounds
     end subroutine __module_prif_prif_allocate_coarray
+end interface
+
+interface
+    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+        logical(1), intent(in) :: quiet
+        character(len=*, kind=1), intent(in), optional :: stop_code_char
+        integer(4), intent(in), optional :: stop_code_int
+    end subroutine __module_prif_prif_error_stop
 end interface
 
 interface
