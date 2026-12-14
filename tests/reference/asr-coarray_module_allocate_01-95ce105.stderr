@@ -1,0 +1,23 @@
+semantic error: Allocating an allocatable coarray declared in a module and used from another program unit is not supported yet
+  --> tests/errors/coarray_module_allocate_01.f90:13:14
+   |
+13 |     allocate(mc[*])
+   |              ^^^^^ 
+
+semantic error: Allocating an allocatable coarray declared in a module and used from another program unit is not supported yet
+  --> tests/errors/coarray_module_allocate_01.f90:14:14
+   |
+14 |     allocate(marr(10)[*])
+   |              ^^^^^^^^^^^ 
+
+semantic error: Deallocating an allocatable coarray declared in a module and used from another program unit is not supported yet
+  --> tests/errors/coarray_module_allocate_01.f90:15:16
+   |
+15 |     deallocate(mc)
+   |                ^^ 
+
+semantic error: Deallocating an allocatable coarray declared in a module and used from another program unit is not supported yet
+  --> tests/errors/coarray_module_allocate_01.f90:16:16
+   |
+16 |     deallocate(marr)
+   |                ^^^^ 

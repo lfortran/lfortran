@@ -7305,6 +7305,14 @@ public:
             }
         }
 
+        for (size_t ai = 0; ai < alloc_args_vec.size(); ai++) {
+            ASR::expr_t *obj = alloc_args_vec.p[ai].m_a;
+            if (obj && ASR::is_a<ASR::Var_t>(*obj)) {
+                check_module_coarray_alloc(ASR::down_cast<ASR::Var_t>(obj)->m_v,
+                    obj->base.loc, "Allocating");
+            }
+        }
+
         tmp = ASR::make_Allocate_t(al, x.base.base.loc,
                                     alloc_args_vec.p, alloc_args_vec.size(),
                                     stat, errmsg, source);
@@ -7391,6 +7399,32 @@ public:
         return nullptr;
     }
 
+    // With --coarray=true, an allocatable coarray that is declared in a module
+    // and used from another program unit is not lowered to PRIF yet (#20711).
+    // Reject it, instead of silently generating wrong code.
+    void check_module_coarray_alloc(ASR::symbol_t *sym, const Location &loc,
+            const std::string &what) {
+        if (!compiler_options.po.coarray || !sym ||
+                !ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
+            return;
+        }
+        ASR::symbol_t *past = ASRUtils::symbol_get_past_external(sym);
+        if (!past || !ASR::is_a<ASR::Variable_t>(*past)) {
+            return;
+        }
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(past);
+        if (v->n_codims == 0 || !ASR::is_a<ASR::Allocatable_t>(*v->m_type)) {
+            return;
+        }
+        diag.add(Diagnostic(
+            what + " an allocatable coarray declared in a module and used from "
+            "another program unit is not supported yet",
+            Level::Error, Stage::Semantic, {
+                Label("", {loc})
+            }));
+        throw SemanticAbort();
+    }
+
     inline void check_for_deallocation(ASR::symbol_t* tmp_sym, const Location& loc) {
         tmp_sym = ASRUtils::symbol_get_past_external(tmp_sym);
         if( !ASR::is_a<ASR::Variable_t>(*tmp_sym) ) {
@@ -7432,6 +7466,7 @@ public:
                 const ASR::Var_t* tmp_var = ASR::down_cast<ASR::Var_t>(tmp_expr);
                 ASR::symbol_t* tmp_sym = tmp_var->m_v;
                 check_for_deallocation(tmp_sym, tmp_expr->base.loc);
+                check_module_coarray_alloc(tmp_sym, tmp_expr->base.loc, "Deallocating");
             } else if( ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr) ) {
                 const ASR::StructInstanceMember_t* tmp_struct_ref = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
                 ASR::symbol_t* tmp_member = tmp_struct_ref->m_m;

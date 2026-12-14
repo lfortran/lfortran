@@ -8973,3 +8973,9 @@ options = "--separate-compilation --mangle-underscore"
 [[test]]
 filename = "../integration_tests/test_ieee_real8_only_01.f90"
 llvm = true
+
+# Allocate/deallocate of a module allocatable coarray used from another unit (#20711).
+[[test]]
+filename = "errors/coarray_module_allocate_01.f90"
+options = "--coarray=true --continue-compilation"
+asr = true
