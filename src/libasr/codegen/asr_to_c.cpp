@@ -2385,6 +2385,10 @@ R"(    // Initialise Numpy
                     op += "max";
                 } else if(c->m_operator == ASR::reduction_opType::ReduceMIN) {
                     op += "min";
+                } else if(c->m_operator == ASR::reduction_opType::ReduceAND) {
+                    op += "&&";
+                } else if(c->m_operator == ASR::reduction_opType::ReduceOR) {
+                    op += "||";
                 } else {
                     throw CodeGenError("Unsupported OpenMP reduction operator: " +
                         std::to_string((int)c->m_operator));

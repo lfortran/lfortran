@@ -14701,8 +14701,8 @@ public:
                 ASR::map_typeType map_type = ASR::map_typeType::To;
                 if (clause_name == "reduction") {
                     size_t colon = list.find(':');
-                    std::string reduction_op = trim_omp_ws(
-                        colon == std::string::npos ? list : list.substr(0, colon));
+                    std::string reduction_op = to_lower(trim_omp_ws(
+                        colon == std::string::npos ? list : list.substr(0, colon)));
                     if ( reduction_op == "+" ) {
                         op = ASR::reduction_opType::ReduceAdd;
                     } else if ( reduction_op == "-" ) {
@@ -14713,6 +14713,14 @@ public:
                         op = ASR::reduction_opType::ReduceMAX;
                     } else if ( reduction_op == "min" ) {
                         op = ASR::reduction_opType::ReduceMIN;
+                    } else if ( reduction_op == ".and." ) {
+                        op = ASR::reduction_opType::ReduceAND;
+                    } else if ( reduction_op == ".or." ) {
+                        op = ASR::reduction_opType::ReduceOR;
+                    } else if ( reduction_op == ".eqv." ) {
+                        op = ASR::reduction_opType::ReduceEQV;
+                    } else if ( reduction_op == ".neqv." ) {
+                        op = ASR::reduction_opType::ReduceNEQV;
                     } else {
                         diag.add(Diagnostic(
                             "The reduction operator "+ reduction_op
@@ -14850,6 +14858,24 @@ public:
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                         ASR::make_OMPMap_t(al, loc, map_type, vars.p, vars.n)));
                 } else {
+                    if (op == ASR::reduction_opType::ReduceAND
+                            || op == ASR::reduction_opType::ReduceOR
+                            || op == ASR::reduction_opType::ReduceEQV
+                            || op == ASR::reduction_opType::ReduceNEQV) {
+                        for (size_t k = 0; k < vars.size(); k++) {
+                            ASR::ttype_t* var_type = ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(vars[k]));
+                            if (!ASRUtils::is_logical(*var_type)) {
+                                diag.add(Diagnostic(
+                                    "reduction variable must be of type logical, found "
+                                    + ASRUtils::type_to_str_with_kind(var_type, vars[k]),
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                        }
+                    }
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                         ASR::make_OMPReduction_t(al, loc, op, vars.p, vars.n)));
                 }
