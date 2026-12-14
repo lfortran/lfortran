@@ -1377,6 +1377,9 @@ class InvolvedSymbolsCollector:
         std::set<std::string> contiguity_checked_arrays;
         // Arrays listed in a private, firstprivate, or reduction clause, with that clause
         std::map<std::string, ASR::omp_clauseType> private_arrays;
+        // Small fixed-size PRIVATE arrays kept as plain stack-allocated local arrays
+        // inside the outlined function instead of heap-allocated DescriptorArray pointers.
+        std::set<std::string> stack_private_arrays;
         // Original shared array pointers inside the outlined procedure for array reductions
         std::map<std::string, ASR::expr_t*> reduction_original_arrays;
         // Scalar descriptor strings passed through a deferred-length pointer
@@ -2748,6 +2751,44 @@ class ParallelRegionVisitor :
         // Pointer arrays of the program own no storage: each thread already
         // gets a pointer of its own that is associated with the original
         // target, and the pass must neither allocate nor free that target
+        static bool is_small_stack_private_array(SymbolTable* scope, const std::string& var_name, ASR::ttype_t* sym_type) {
+            ASR::symbol_t* resolved = scope->resolve_symbol(var_name);
+            if (!resolved) return false;
+            ASR::symbol_t* orig = ASRUtils::symbol_get_past_external(resolved);
+            if (!orig || !ASR::is_a<ASR::Variable_t>(*orig)) return false;
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(orig);
+            if (var->m_target_attr || ASRUtils::is_allocatable(sym_type) || ASRUtils::is_pointer(sym_type)) {
+                return false;
+            }
+            if (!ASR::is_a<ASR::Array_t>(*sym_type)) return false;
+            ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(sym_type);
+            if (arr->m_physical_type != ASR::array_physical_typeType::FixedSizeArray) return false;
+            ASR::ttype_t* elem = arr->m_type;
+            int64_t elem_bytes = 0;
+            if (ASR::is_a<ASR::Integer_t>(*elem)) {
+                elem_bytes = ASR::down_cast<ASR::Integer_t>(elem)->m_kind;
+            } else if (ASR::is_a<ASR::Real_t>(*elem)) {
+                elem_bytes = ASR::down_cast<ASR::Real_t>(elem)->m_kind;
+            } else if (ASR::is_a<ASR::Complex_t>(*elem)) {
+                elem_bytes = 2 * ASR::down_cast<ASR::Complex_t>(elem)->m_kind;
+            } else if (ASR::is_a<ASR::Logical_t>(*elem)) {
+                elem_bytes = ASR::down_cast<ASR::Logical_t>(elem)->m_kind;
+            } else {
+                return false;
+            }
+            int64_t total_elems = 1;
+            for (size_t k = 0; k < arr->n_dims; k++) {
+                int64_t start_v = 0, len_v = 0;
+                if (!arr->m_dims[k].m_start || !arr->m_dims[k].m_length) return false;
+                if (!ASRUtils::extract_value(ASRUtils::expr_value(arr->m_dims[k].m_start), start_v)) return false;
+                if (!ASRUtils::extract_value(ASRUtils::expr_value(arr->m_dims[k].m_length), len_v)) return false;
+                if (len_v <= 0 || len_v > 4096) return false;
+                total_elems *= len_v;
+                if (total_elems * elem_bytes > 4096) return false;
+            }
+            return total_elems * elem_bytes <= 4096;
+        }
+
         void collect_private_arrays(const ASR::OMPRegion_t& x, InvolvedSymbolsCollector& c) {
             for (size_t i = 0; i < x.n_clauses; i++) {
                 ASR::expr_t** vars = nullptr;
@@ -2776,7 +2817,12 @@ class ParallelRegionVisitor :
                     auto sym = c.symbols.find(var_name);
                     if (sym != c.symbols.end() && ASRUtils::is_array(sym->second.first)
                             && !is_program_pointer_array(current_scope, var_name)) {
-                        c.private_arrays[var_name] = x.m_clauses[i]->type;
+                        if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPPrivate &&
+                                is_small_stack_private_array(current_scope, var_name, sym->second.first)) {
+                            c.stack_private_arrays.insert(var_name);
+                        } else {
+                            c.private_arrays[var_name] = x.m_clauses[i]->type;
+                        }
                     } else if (sym != c.symbols.end()
                             && is_descriptor_string_scalar(sym->second.first)
                             && has_nonconstant_string_length(sym->second.first)
@@ -3292,6 +3338,9 @@ class ParallelRegionVisitor :
             SetChar involved_symbols_set; involved_symbols_set.reserve(al, involved_symbols.size());
             
             for (auto it: involved_symbols) {
+                if (c->stack_private_arrays.count(it.first)) {
+                    continue;
+                }
                 ASR::ttype_t* sym_type = nullptr;
                 bool is_array = ASRUtils::is_array(it.second.first);
                 ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(current_scope_copy->resolve_symbol(it.first)));
@@ -3469,7 +3518,8 @@ class ParallelRegionVisitor :
                         outlined_optional_vars.insert(local_sym);
                     }
                 }
-                if (c->reference_allocatables.count(it.first)) {
+                if (c->reference_allocatables.count(it.first) ||
+                        c->stack_private_arrays.count(it.first)) {
                     continue;
                 }
                 std::string sym_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + it.first;
@@ -3556,7 +3606,8 @@ class ParallelRegionVisitor :
                         outlined_optional_vars.insert(local_sym);
                     }
                 }
-                if (c->reference_allocatables.count(it.first)) {
+                if (c->reference_allocatables.count(it.first) ||
+                        c->stack_private_arrays.count(it.first)) {
                     continue;
                 }
                 std::string sym_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + it.first;
@@ -3788,7 +3839,8 @@ class ParallelRegionVisitor :
 
             // Process arrays first (existing logic with some modifications)
             for (auto it: involved_symbols) {
-                if (c->reference_allocatables.count(it.first)) {
+                if (c->reference_allocatables.count(it.first) ||
+                        c->stack_private_arrays.count(it.first)) {
                     continue;
                 }
                 ASR::ttype_t* sym_type = it.second.first;
@@ -3900,7 +3952,8 @@ class ParallelRegionVisitor :
             }
             
             for (auto it: involved_symbols) {
-                if (c->reference_allocatables.count(it.first)) {
+                if (c->reference_allocatables.count(it.first) ||
+                        c->stack_private_arrays.count(it.first)) {
                     continue;
                 }
                 std::string sym_name = std::string(ASRUtils::symbol_name(thread_data_sym)) + "_" + it.first;
@@ -4304,6 +4357,12 @@ class ParallelRegionVisitor :
 
             // Declare involved variables with correct types
             for (auto it : involved_symbols) {
+                if (c->stack_private_arrays.count(it.first)) {
+                    ASRUtils::ExprStmtDuplicator dup(al);
+                    b.VariableDeclaration(current_scope, it.first,
+                        dup.duplicate_ttype(it.second.first), ASR::intentType::Local);
+                    continue;
+                }
                 if (c->reference_allocatables.count(it.first)) {
                     declare_host_associated_allocatable(loc, current_scope, thread_data_sym,
                         tdata_expr, it.first, it.second.second);
@@ -5653,6 +5712,12 @@ class ParallelRegionVisitor :
             
 
             for (auto it : involved_symbols) {
+                if (c->stack_private_arrays.count(it.first)) {
+                    ASRUtils::ExprStmtDuplicator dup(al);
+                    b.VariableDeclaration(current_scope, it.first,
+                        dup.duplicate_ttype(it.second.first), ASR::intentType::Local);
+                    continue;
+                }
                 bool is_shared = c->variable_accessibility[it.first] == ASR::omp_clauseType::OMPShared;
                 ASR::ttype_t* var_type = it.second.first;
                 
@@ -6315,6 +6380,12 @@ class ParallelRegionVisitor :
             
             // Declare involved variables
             for (auto it : involved_symbols) {
+                if (c->stack_private_arrays.count(it.first)) {
+                    ASRUtils::ExprStmtDuplicator dup(al);
+                    b.VariableDeclaration(current_scope, it.first,
+                        dup.duplicate_ttype(it.second.first), ASR::intentType::Local);
+                    continue;
+                }
                 if (c->reference_allocatables.count(it.first)) {
                     declare_host_associated_allocatable(loc, current_scope, thread_data_sym,
                         tdata_expr, it.first, it.second.second);
