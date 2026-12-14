@@ -10,7 +10,8 @@ subroutine early_return(flag)
     logical(4), intent(in) :: flag
     nullify (a)
     if (associated(a)) then
-        error stop
+        call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
     else
         call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
@@ -37,7 +38,8 @@ subroutine explicit_dealloc()
     type(prif_coarray_handle) :: a__coarray_handle
     nullify (a)
     if (associated(a)) then
-        error stop
+        call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
     else
         call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
@@ -47,7 +49,8 @@ subroutine explicit_dealloc()
         call __module_prif_prif_deallocate_coarray(a__coarray_handle)
         nullify (a)
     else
-        error stop
+        call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to deallocate an unallocated allocatable variable")
     end if
     if (associated(a)) then
         call __module_prif_prif_deallocate_coarray(a__coarray_handle)
@@ -63,7 +66,8 @@ subroutine not_allocated(flag)
     nullify (a)
     if (flag) then
         if (associated(a)) then
-            error stop
+            call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
         else
             call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
@@ -80,7 +84,8 @@ subroutine saved_coarray()
     integer(4), pointer, save :: a
     if (.not. Allocated(a)) then
         if (associated(a)) then
-            error stop
+            call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
         else
             call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(),&
          __module_scope_dealloc_mod_saved_coarray_a__coarray_handle, __module_scope_dealloc_mod_saved_coarray_a__coarray_data)
@@ -98,14 +103,16 @@ subroutine two_coarrays()
     type(prif_coarray_handle) :: b__coarray_handle
     nullify (a, b)
     if (associated(a)) then
-        error stop
+        call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
     else
         call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
         call c_f_pointer(a__coarray_data, a)
     end if
     if (associated(b)) then
-        error stop
+        call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
     else
         call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
          b__coarray_handle, b__coarray_data)
@@ -127,7 +134,8 @@ integer(4) function with_result() result(r)
     type(prif_coarray_handle) :: a__coarray_handle
     nullify (a)
     if (associated(a)) then
-        error stop
+        call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
     else
         call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), a__coarray_handle,&
          a__coarray_data)
