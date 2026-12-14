@@ -1159,6 +1159,35 @@ void inspect_definitions(const std::string &source, bool fast,
     }
 }
 
+TEST_CASE("OpenMP workers avoid allocating known unit lower bounds") {
+    const std::string source = R"(
+subroutine update(n, x, y)
+    implicit none
+    integer, intent(in) :: n
+    real, intent(in) :: x(n)
+    real, intent(out) :: y(n)
+    integer :: i
+    do concurrent (i=1:n)
+        y(i) = x(i) + 1
+    end do
+end subroutine
+)";
+    inspect_definitions(source, true, {{"worker", "lcompilers_parallel_func"}},
+        [&](const std::string &, llvm::Function &fn) {
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (call && call->getCalledFunction()) {
+                        CHECK(call->getCalledFunction()->getName() != "_lfortran_arena_alloc");
+                    }
+                }
+            }
+        }, false, false, false, [](CompilerOptions &co) {
+            co.openmp = co.po.openmp = true;
+            co.po.verify_all_passes = true;
+        });
+}
+
 TEST_CASE("LLVM statement-local stack storage for numeric function results") {
     std::string source = R"(module stack_results
 implicit none
