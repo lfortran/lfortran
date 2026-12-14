@@ -1597,14 +1597,18 @@ bool set_allocation_size(
                         allocate_dims.push_back(al, allocate_dim);
                     } else if (n_dims_a == 2 && n_dims_b == 2) {
                         // matrix multiplication of a matrix and a matrix is a matrix
+                        // overload_id: 3 = A*B, 4 = A*B^T, 5 = A^T*B, 6 = A^T*B^T
+                        int64_t oid = intrinsic_array_function->m_overload_id;
+                        int64_t dim_a = (oid == 5 || oid == 6) ? 2 : 1;
+                        int64_t dim_b = (oid == 4 || oid == 6) ? 1 : 2;
                         allocate_dims.reserve(al, 2);
                         ASR::dimension_t allocate_dim1, allocate_dim2;
                         allocate_dim1.loc = loc;
                         allocate_dim1.m_start = int32_one;
-                        allocate_dim1.m_length = b.ArraySize(intrinsic_array_function->m_args[0], b.i32(1), ASRUtils::expr_type(int32_one));
+                        allocate_dim1.m_length = b.ArraySize(intrinsic_array_function->m_args[0], b.i32(dim_a), ASRUtils::expr_type(int32_one));
                         allocate_dim2.loc = loc;
                         allocate_dim2.m_start = int32_one;
-                        allocate_dim2.m_length = b.ArraySize(intrinsic_array_function->m_args[1], b.i32(2), ASRUtils::expr_type(int32_one));
+                        allocate_dim2.m_length = b.ArraySize(intrinsic_array_function->m_args[1], b.i32(dim_b), ASRUtils::expr_type(int32_one));
                         allocate_dims.push_back(al, allocate_dim1);
                         allocate_dims.push_back(al, allocate_dim2);
                     }
@@ -10698,6 +10702,45 @@ public:
     }
 };
 
+// Fuse 2D x 2D numeric matmul(a, transpose(b)), matmul(transpose(a), b),
+// and matmul(transpose(a), transpose(b)) into fused MatMul overloads
+// (4 = A*B^T, 5 = A^T*B, 6 = A^T*B^T) before ArgSimplifier hoists Transpose
+// into a temporary array.
+class FusedMatMulTransposeRewriter
+    : public ASR::BaseWalkVisitor<FusedMatMulTransposeRewriter> {
+public:
+    static ASR::expr_t* unwrap_transpose(ASR::expr_t* e) {
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(e);
+        if (inner && ASR::is_a<ASR::IntrinsicArrayFunction_t>(*inner)) {
+            ASR::IntrinsicArrayFunction_t* iaf =
+                ASR::down_cast<ASR::IntrinsicArrayFunction_t>(inner);
+            if (iaf->m_arr_intrinsic_id ==
+                    static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Transpose) &&
+                    iaf->n_args == 1 && iaf->m_value == nullptr &&
+                    ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(iaf->m_args[0])) == 2) {
+                return iaf->m_args[0];
+            }
+        }
+        return nullptr;
+    }
+
+    void visit_IntrinsicArrayFunction(const ASR::IntrinsicArrayFunction_t& x) {
+        ASR::IntrinsicArrayFunction_t& xx = const_cast<ASR::IntrinsicArrayFunction_t&>(x);
+        if (xx.m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::MatMul) &&
+                xx.m_overload_id == 3 && xx.n_args == 2 && xx.m_value == nullptr &&
+                !ASRUtils::is_logical(*xx.m_type)) {
+            ASR::expr_t* a_unwrapped = unwrap_transpose(xx.m_args[0]);
+            ASR::expr_t* b_unwrapped = unwrap_transpose(xx.m_args[1]);
+            if (a_unwrapped || b_unwrapped) {
+                if (a_unwrapped) xx.m_args[0] = a_unwrapped;
+                if (b_unwrapped) xx.m_args[1] = b_unwrapped;
+                xx.m_overload_id = (a_unwrapped && b_unwrapped) ? 6 : (a_unwrapped ? 5 : 4);
+            }
+        }
+        ASR::BaseWalkVisitor<FusedMatMulTransposeRewriter>::visit_IntrinsicArrayFunction(x);
+    }
+};
+
 void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
                      const PassOptions &pass_options) {
     // TODO: Add a visitor in asdl_cpp.py which will replace
@@ -10709,6 +10752,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
         FusedReshapeTransposeLowering fused_reshape_transpose(al);
         fused_reshape_transpose.visit_TranslationUnit(unit);
     }
+    FusedMatMulTransposeRewriter fused_matmul_transpose;
+    fused_matmul_transpose.visit_TranslationUnit(unit);
     ExprsWithTargetType exprs_with_target;
     WhereArrayCallOrderer where_array_call_orderer(al, exprs_with_target);
     where_array_call_orderer.visit_TranslationUnit(unit);
