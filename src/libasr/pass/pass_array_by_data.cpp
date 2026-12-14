@@ -1454,11 +1454,21 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 // presence flags for any converted descriptor array dummies.
                 const std::vector<size_t>& indices = entry.second.second;
                 std::set<size_t> idx_set(indices.begin(), indices.end());
+                std::set<ASR::symbol_t*> arrays;
                 std::map<size_t, ASR::expr_t*> optional_presence;
                 bool ok = true;
-                for (size_t i = 0; i < original->n_args; i++) {
+                for (auto& item : original->m_symtab->get_scope()) {
+                    if (ASR::is_a<ASR::Function_t>(*item.second)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                for (size_t i = 0; i < original->n_args && ok; i++) {
                     ASR::Variable_t* arg = ASRUtils::expr_to_variable_or_null(original->m_args[i]);
-                    if (!arg) { ok = false; break; }
+                    if (!arg || arg->m_storage == ASR::storage_typeType::ResultArgument) {
+                        ok = false;
+                        break;
+                    }
                     if (idx_set.count(i)) {
                         if (!ASRUtils::is_array(arg->m_type) ||
                                 ASRUtils::is_allocatable(arg->m_type) ||
@@ -1472,6 +1482,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                             ok = false;
                             break;
                         }
+                        arrays.insert(&arg->base);
                         if (i + 1 < original->n_args) {
                             ASR::Variable_t* next_arg = ASRUtils::expr_to_variable_or_null(
                                 original->m_args[i + 1]);
@@ -1484,7 +1495,10 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                         }
                     }
                 }
-                if (!ok) continue;
+                if (!ok || arrays.empty()) continue;
+                DescriptorWrapperSafety safety(arrays);
+                safety.check_function(*original);
+                if (!safety.safe) continue;
 
                 current_scope = original->m_symtab;
                 const Location& loc = original->base.base.loc;
