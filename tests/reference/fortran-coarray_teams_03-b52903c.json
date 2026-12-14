@@ -2,11 +2,11 @@
     "basename": "fortran-coarray_teams_03-b52903c",
     "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
     "infile": "tests/coarray_teams_03.f90",
-    "infile_hash": "4e3687a4295fae33a58923e8879aaf3622d5d91086daefdd4b92e883",
+    "infile_hash": "89293f9588e0e4a8e8585f6853edf5fb2dcba27a2e7f799d3ecbc586",
     "outfile": null,
     "outfile_hash": null,
     "stdout": "fortran-coarray_teams_03-b52903c.f90",
-    "stdout_hash": "e5a2e7c20a77e9b7e5838294d288aea95ccf2fab1aa04c4378ecd991",
+    "stdout_hash": "756a7108a4c828b6afe2350d111561d5199b3c63a9f5ae3bd1323f83",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0

@@ -31,6 +31,11 @@ call __module_prif_prif_change_team(team)
 if (lcompilers_prif_this_image() /= expected_image(old_image)) then
     error stop
 end if
+if (lcompilers_prif_this_image() >= 1) then
+    go to 100000
+end if
+error stop
+100000 continue
 call __module_prif_prif_end_team()
 call __module_prif_prif_stop(.false.)
 

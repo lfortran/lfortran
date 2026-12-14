@@ -140,6 +140,7 @@
             :errmsg nil
           )
           (ChangeTeam
+            :name nil
             :team (Var
               :v (SymbolRef 1 "team")
             )
