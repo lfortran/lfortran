@@ -1423,6 +1423,40 @@ end module
     }
 }
 
+TEST_CASE("OpenMP keeps small fixed private arrays local to the worker") {
+    const std::string source = R"(
+subroutine sum_rows(n, a, y)
+    implicit none
+    integer, parameter :: width = 8
+    integer, intent(in) :: n
+    real(8), intent(in) :: a(width,n)
+    real(8), intent(out) :: y(n)
+    real(8) :: tmp(width)
+    integer :: i, j
+    do concurrent (i=1:n) local(tmp,j)
+        do j=1,width
+            tmp(j) = a(j,i) * 2
+        end do
+        y(i) = tmp(1) + tmp(width)
+    end do
+end subroutine
+)";
+    inspect_definitions(source, true, {{"worker", "lcompilers_parallel_func"}},
+        [](const std::string &, llvm::Function &fn) {
+            for (auto &block: fn) {
+                for (auto &inst: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (call && call->getCalledFunction()) {
+                        CHECK(call->getCalledFunction()->getName() != "_lfortran_malloc_alloc");
+                    }
+                }
+            }
+        }, false, false, false, [](CompilerOptions &co) {
+            co.openmp = co.po.openmp = true;
+            co.po.verify_all_passes = true;
+        });
+}
+
 TEST_CASE("LLVM internal procedures have internal linkage") {
     // With --fast, `integrate` is copied into `host` as the internal procedure
     // `integrate__f`, which calls `f` directly. Only `host` can name either,

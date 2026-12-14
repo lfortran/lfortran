@@ -1443,6 +1443,7 @@ class InvolvedSymbolsCollector:
         std::set<std::string> contiguity_checked_arrays;
         // Arrays listed in a private, firstprivate, or reduction clause, with that clause
         std::map<std::string, ASR::omp_clauseType> private_arrays;
+        std::map<std::string, ASR::ttype_t*> fixed_private_arrays;
         // Original shared array pointers inside the outlined procedure for array reductions
         std::map<std::string, ASR::expr_t*> reduction_original_arrays;
         // Scalar descriptor strings passed through a deferred-length pointer
@@ -4582,6 +4583,10 @@ class ParallelRegionVisitor :
             thread_data_sym_copy = thread_data_sym;
 
             // Declare involved variables with correct types
+            for (const auto &it : c->fixed_private_arrays) {
+                b.Variable(current_scope, it.first, it.second, ASR::intentType::Local,
+                    nullptr, ASR::abiType::BindC);
+            }
             for (auto it : involved_symbols) {
                 if (c->optional_dummy_args.count(it.first)) {
                     fn_args.push_back(al, declare_optional_dummy_arg(
@@ -4906,6 +4911,40 @@ class ParallelRegionVisitor :
             }
         }
 
+        // Small explicit private work arrays need neither a captured address
+        // nor dynamic bounds. Keep their fixed shape visible to the optimizer.
+        void localize_fixed_private_arrays(InvolvedSymbolsCollector &c) {
+            for (const auto &entry : c.private_arrays) {
+                if (entry.second != ASR::omp_clauseType::OMPPrivate) continue;
+                const std::string &name = entry.first;
+                auto *var = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(
+                    current_scope->resolve_symbol(name)));
+                if (var->m_intent != ASR::intentType::Local ||
+                        var->m_storage != ASR::storage_typeType::Default ||
+                        !ASR::is_a<ASR::Array_t>(*var->m_type)) continue;
+                auto *arr = ASR::down_cast<ASR::Array_t>(var->m_type);
+                if (arr->m_physical_type != ASR::array_physical_typeType::FixedSizeArray ||
+                        arr->n_dims != 1 || !(ASR::is_a<ASR::Integer_t>(*arr->m_type) ||
+                        ASR::is_a<ASR::Real_t>(*arr->m_type))) continue;
+                const auto &dim = arr->m_dims[0];
+                int64_t lower, length;
+                if (!dim.m_start || !dim.m_length ||
+                        !ASRUtils::extract_value(dim.m_start, lower) || lower != 1 ||
+                        !ASRUtils::extract_value(dim.m_length, length) ||
+                        length <= 0 || length > 64) continue;
+                auto *shape = al.make_new<ASR::dimension_t>(dim);
+                shape->m_start = ASRUtils::expr_value(dim.m_start);
+                shape->m_length = ASRUtils::expr_value(dim.m_length);
+                c.fixed_private_arrays[name] = ASRUtils::TYPE(ASR::make_Array_t(al,
+                    arr->base.base.loc, arr->m_type, shape, 1, arr->m_physical_type,
+                    arr->m_memory_space));
+            }
+            for (const auto &entry : c.fixed_private_arrays) {
+                c.symbols.erase(entry.first);
+                c.private_arrays.erase(entry.first);
+            }
+        }
+
         void visit_OMPParallel(const ASR::OMPRegion_t &x,
                 std::vector<ASR::stmt_t*> *hoisted_present_target = nullptr,
                 SymbolTable *hoist_scope_override = nullptr) {
@@ -4933,6 +4972,7 @@ class ParallelRegionVisitor :
             mark_optional_and_present_vars(c, hoisted_present_flags);
 
             collect_private_arrays(x, c);
+            if (pass_options.fast) localize_fixed_private_arrays(c);
 
             // create thread data module
             std::pair<std::string, ASR::symbol_t*> thread_data_module = create_thread_data_module_omp(&c, x.base.base.loc, "thread_data", true, true);
