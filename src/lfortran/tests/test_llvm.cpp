@@ -5569,6 +5569,32 @@ TEST_CASE("FortranEvaluator program unit in a cell") {
     CHECK(r.result.i32 == 5);
 }
 
+TEST_CASE("FortranEvaluator trailing END in a cell") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+
+    CHECK(e.evaluate2("end").ok);
+    REQUIRE(e.evaluate2("integer :: n").ok);
+    auto r = e.evaluate2("n = 42; print *,huge(1.0); EnD");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::statement);
+    r = e.evaluate2("n");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 42);
+
+    // A binding in this or an earlier cell makes END an expression.
+    r = e.evaluate2("integer :: end; end = 23; end");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 23);
+    r = e.evaluate2("END");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 23);
+}
+
 TEST_CASE("FortranEvaluator array-argument module procedure across cells") {
     // ASR passes rewrite symbols in place. In interactive mode the symbol
     // table is the session state, so a pass that specialises a procedure --

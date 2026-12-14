@@ -50,6 +50,9 @@ Result<AST::TranslationUnit_t*> parse(Allocator &al,
     const CompilerOptions &co,
     uint32_t loc_offset=0);
 
+// The parser represents an implicit main program's terminator as a Name.
+bool is_program_end(const AST::Name_t *name);
+
 // Tokenizes the `input` and return a list of tokens
 Result<std::vector<int>> tokens(Allocator &al, const std::string &input,
         diag::Diagnostics &diagnostics,

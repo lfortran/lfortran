@@ -1260,6 +1260,18 @@ public:
             }
             if (compiler_options.interactive) {
                 implicit_dictionary = implicit_mapping[get_hash(asr)];
+                // A trailing END closes the cell unless it names a variable
+                // declared here or in an earlier cell.
+                if (i + 1 == x.n_items && AST::is_a<AST::expr_t>(*x.m_items[i])) {
+                    auto *expr = AST::down_cast<AST::expr_t>(x.m_items[i]);
+                    if (AST::is_a<AST::Name_t>(*expr)) {
+                        auto *name = AST::down_cast<AST::Name_t>(expr);
+                        if (name->n_member == 0 && is_program_end(name)
+                                && !current_scope->resolve_symbol(to_lower(name->m_id))) {
+                            continue;
+                        }
+                    }
+                }
             }
             // An interactive cell visits a statement with no procedure body.
             // Install one, as transform_stmts does, so a prologue (allocate
