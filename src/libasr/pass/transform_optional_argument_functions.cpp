@@ -850,14 +850,18 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                             s.m_len = one;
                         });
                 }
-                // Pass in a FixedSizeArray of same rank when a non-allocatable array is expected
-                // (including explicit-shape PointerArray dummies whose extents belong to the callee scope)
+                // Pass in a FixedSizeArray matching pointer_variable_type's rank when a
+                // non-allocatable array is expected (including explicit-shape PointerArray
+                // dummies whose extents belong to the callee scope or whose rank differs
+                // from the actual argument via sequence association).
                 if (ASRUtils::is_array(dummy_variable_type) &&
                     !ASRUtils::is_allocatable(dummy_variable_type) &&
                     !ASRUtils::is_assumed_rank_array(dummy_variable_type)) {
+                    size_t n_dims = ASRUtils::is_array(pointer_variable_type)
+                        ? ASRUtils::extract_n_dims_from_ttype(pointer_variable_type)
+                        : ASRUtils::extract_n_dims_from_ttype(dummy_variable_type);
                     Vec<ASR::dimension_t> dims;
-                    dims.reserve(al, 1);
-                    size_t n_dims = ASRUtils::extract_n_dims_from_ttype(dummy_variable_type);
+                    dims.reserve(al, n_dims);
                     for (size_t i = 0; i < n_dims; i++) {
                         ASR::dimension_t dim;
                         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, dummy_variable_type->base.loc, 4));
