@@ -3409,7 +3409,8 @@ class ASRToLLVMVisitor;
          *        the variables are then not finalized (F2018 7.5.6.4), only
          *        their memory is freed.
          */
-        void finalize_symtab(SymbolTable* symtab, const bool call_final_subroutines = true){
+        void finalize_symtab(SymbolTable* symtab, const bool call_final_subroutines = true,
+                const std::set<const ASR::Variable_t*>* skip_vars = nullptr){
             LCOMPILERS_ASSERT(!non_deallocatable_construct(symtab->asr_owner))
             auto const finalize_str = std::string("FINALIZE_SYMTABLE_") + 
                                       std::string(ASRUtils::symbol_name(ASR::down_cast<ASR::symbol_t>(symtab->asr_owner)));
@@ -3421,7 +3422,11 @@ class ASRToLLVMVisitor;
                 for(auto &str_sym_pair : MAP){
                     ASR::symbol_t* const sym = str_sym_pair.second;
                     if (is_variable(sym)){
-                        finalize_variable(ASR::down_cast<ASR::Variable_t>(sym));
+                        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                        if (skip_vars && skip_vars->count(v) > 0) {
+                            continue;
+                        }
+                        finalize_variable(v);
                     }
                 }
             });
