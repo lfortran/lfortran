@@ -2651,6 +2651,26 @@ class PRIFInterface {
                 then_body.p, then_body.n, alloc_body.p, alloc_body.n)));
         }
 
+        // With STAT=, the statements of every object after the first one of an
+        // ALLOCATE or DEALLOCATE run only while STAT is still 0. So the error
+        // of an earlier object is never overwritten by the success of a later
+        // one: the statement stops at the first error.
+        void append_unless_error(const Location &loc, ASR::expr_t *stat,
+                bool not_first, Vec<ASR::stmt_t*> &stmts, Vec<ASR::stmt_t*> &body) {
+            if (!stat || !not_first) {
+                for (size_t k = 0; k < stmts.n; k++) body.push_back(al, stmts.p[k]);
+                return;
+            }
+            ASR::ttype_t *stat_type = ASRUtils::extract_type(ASRUtils::expr_type(stat));
+            ASR::expr_t *zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                al, loc, 0, stat_type));
+            ASR::ttype_t *bool_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+            ASR::expr_t *no_error = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
+                al, loc, stat, ASR::cmpopType::Eq, zero, bool_type, nullptr));
+            body.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                al, loc, nullptr, no_error, stmts.p, stmts.n, nullptr, 0)));
+        }
+
         // A local allocatable coarray that is neither SAVE nor a dummy is
         // deallocated when its procedure is left (F2023 9.7.3.2). Its
         // companions only hold something after an ALLOCATE statement, so the
@@ -4377,6 +4397,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     if (is_coarray_allocate) {
                         Vec<ASR::alloc_arg_t> non_coarray_args;
                         non_coarray_args.reserve(replacer.al, x->n_args);
+                        size_t n_done = 0;
                         for (size_t j = 0; j < x->n_args; j++) {
                             ASR::expr_t *a = x->m_args[j].m_a;
                             bool is_co = false;
@@ -4410,8 +4431,12 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                             x->base.base.loc, a, source_copy, nullptr,
                                             false, false, true)));
                                 }
-                            replacer.prif.make_checked_allocate_stmts(
-                                    x->base.base.loc, a, alloc_body, x->m_stat, x->m_errmsg, body);
+                                Vec<ASR::stmt_t*> obj_body; obj_body.reserve(replacer.al, 2);
+                                replacer.prif.make_checked_allocate_stmts(
+                                    x->base.base.loc, a, alloc_body, x->m_stat, x->m_errmsg, obj_body);
+                                replacer.prif.append_unless_error(x->base.base.loc, x->m_stat,
+                                    n_done > 0, obj_body, body);
+                                n_done++;
                             } else {
                                 non_coarray_args.push_back(replacer.al, x->m_args[j]);
                             }
@@ -4419,7 +4444,9 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (non_coarray_args.size() > 0) {
                             ASR::stmt_t *new_alloc = ASRUtils::STMT(ASR::make_Allocate_t(
                                 replacer.al, x->base.base.loc, non_coarray_args.p, non_coarray_args.size(), x->m_stat, x->m_errmsg, x->m_source));
-                            body.push_back(replacer.al, new_alloc);
+                            Vec<ASR::stmt_t*> rest; rest.reserve(replacer.al, 1);
+                            rest.push_back(replacer.al, new_alloc);
+                            replacer.prif.append_unless_error(x->base.base.loc, x->m_stat, true, rest, body);
                         }
                     } else {
                         body.push_back(replacer.al, m_body[i]);
@@ -4443,6 +4470,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     if (is_coarray_deallocate) {
                         Vec<ASR::expr_t*> non_coarray_vars;
                         non_coarray_vars.reserve(replacer.al, x->n_vars);
+                        size_t n_done = 0;
                         for (size_t j = 0; j < x->n_vars; j++) {
                             ASR::expr_t *a = x->m_vars[j];
                             bool is_co = false;
@@ -4455,8 +4483,12 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 }
                             }
                             if (is_co) {
+                                Vec<ASR::stmt_t*> obj_body; obj_body.reserve(replacer.al, 2);
                                 replacer.prif.make_checked_deallocate_coarray_stmts(
-                                    x->base.base.loc, a, x->m_stat, x->m_errmsg, body);
+                                    x->base.base.loc, a, x->m_stat, x->m_errmsg, obj_body);
+                                replacer.prif.append_unless_error(x->base.base.loc, x->m_stat,
+                                    n_done > 0, obj_body, body);
+                                n_done++;
                             } else {
                                 non_coarray_vars.push_back(replacer.al, a);
                             }
@@ -4464,7 +4496,9 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (non_coarray_vars.size() > 0) {
                             ASR::stmt_t *new_dealloc = ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
                                 replacer.al, x->base.base.loc, non_coarray_vars.p, non_coarray_vars.size(), x->m_stat, x->m_errmsg));
-                            body.push_back(replacer.al, new_dealloc);
+                            Vec<ASR::stmt_t*> rest; rest.reserve(replacer.al, 1);
+                            rest.push_back(replacer.al, new_dealloc);
+                            replacer.prif.append_unless_error(x->base.base.loc, x->m_stat, true, rest, body);
                         }
                     } else {
                         body.push_back(replacer.al, m_body[i]);
