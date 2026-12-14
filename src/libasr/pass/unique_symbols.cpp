@@ -659,8 +659,55 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
         if (sym_to_new_name.find(x.m_external) != sym_to_new_name.end()) {
             xx.m_original_name = s2c(al, sym_to_new_name[x.m_external]);
         }
-        if (sym_to_new_name.find(asr_owner) != sym_to_new_name.end()) {
-            xx.m_module_name = s2c(al, sym_to_new_name[asr_owner]);
+        if (x.n_scope_names > 0) {
+            // Walk up to the enclosing Module or Program that m_module_name
+            // refers to, and update m_scope_names for any renamed intermediate
+            // scopes along the path.
+            std::vector<ASR::symbol_t*> chain;
+            SymbolTable *cur = s;
+            while (cur && cur->asr_owner && ASR::is_a<ASR::symbol_t>(*cur->asr_owner)) {
+                ASR::symbol_t *owner_sym = ASR::down_cast<ASR::symbol_t>(cur->asr_owner);
+                chain.push_back(owner_sym);
+                if (ASR::is_a<ASR::Module_t>(*owner_sym) || ASR::is_a<ASR::Program_t>(*owner_sym)) {
+                    break;
+                }
+                cur = cur->parent;
+            }
+            if (!chain.empty()) {
+                ASR::symbol_t *top = chain.back();
+                if (sym_to_new_name.find(top) != sym_to_new_name.end()) {
+                    xx.m_module_name = s2c(al, sym_to_new_name[top]);
+                }
+                // Intermediate scopes are in reverse order of chain[0..chain.size()-2]
+                if (chain.size() >= 2 && chain.size() - 1 == x.n_scope_names) {
+                    Vec<char*> renamed_scopes;
+                    renamed_scopes.reserve(al, x.n_scope_names);
+                    bool changed = false;
+                    for (size_t i = 0; i < x.n_scope_names; i++) {
+                        char *scope_name = x.m_scope_names[i];
+                        ASR::symbol_t *mid = chain[chain.size() - 2 - i];
+                        auto it = sym_to_new_name.find(mid);
+                        if (it != sym_to_new_name.end()) {
+                            scope_name = s2c(al, it->second);
+                            changed = true;
+                        }
+                        renamed_scopes.push_back(al, scope_name);
+                    }
+                    if (changed) {
+                        xx.m_scope_names = renamed_scopes.p;
+                    }
+                }
+            }
+        } else {
+            ASR::symbol_t *struct_parent = ASR::is_a<ASR::Struct_t>(*asr_owner)
+                ? ASRUtils::get_asr_owner(asr_owner) : nullptr;
+            if (struct_parent && ASR::is_a<ASR::Module_t>(*struct_parent) &&
+                    original_names.find(struct_parent) != original_names.end() &&
+                    original_names[struct_parent] == x.m_module_name) {
+                xx.m_module_name = s2c(al, sym_to_new_name[struct_parent]);
+            } else if (sym_to_new_name.find(asr_owner) != sym_to_new_name.end()) {
+                xx.m_module_name = s2c(al, sym_to_new_name[asr_owner]);
+            }
         }
     }
 

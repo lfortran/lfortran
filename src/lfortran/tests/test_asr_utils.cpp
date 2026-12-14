@@ -1,0 +1,159 @@
+#include <tests/doctest.h>
+
+#include <libasr/asr_utils.h>
+#include <libasr/asr_verify.h>
+#include <libasr/pass/replace_class_constructor.h>
+#include <lfortran/parser/parser.h>
+#include <lfortran/semantics/ast_to_asr.h>
+
+namespace ASR = LCompilers::ASR;
+namespace ASRUtils = LCompilers::ASRUtils;
+
+using LCompilers::Location;
+using LCompilers::SymbolTable;
+using LCompilers::TRY;
+using LCompilers::Vec;
+
+namespace {
+
+ASR::TranslationUnit_t* compile_to_asr(Allocator &al, const std::string &src,
+        LCompilers::LocationManager &lm) {
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::CompilerOptions compiler_options;
+    LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+        LCompilers::LFortran::parse(al, src, diagnostics, compiler_options));
+    lm.file_ends.push_back(src.size());
+    LCompilers::LocationManager::FileLocations file;
+    file.out_start.push_back(0); file.in_start.push_back(0);
+    file.in_newlines.push_back(0); file.in_filename = "test";
+    file.current_line = 1; file.preprocessor = false;
+    file.out_start0.push_back(0); file.in_start0.push_back(0);
+    file.in_size0.push_back(0); file.interval_type0.push_back(0);
+    file.in_newlines0.push_back(0);
+    lm.files.push_back(file);
+    return TRY(LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics,
+        nullptr, false, compiler_options, lm));
+}
+
+} // namespace
+
+TEST_CASE("expr_references_symbol looks past ExternalSymbol") {
+    Allocator al(4 * 1024);
+    Location loc;
+    SymbolTable *global_scope = al.make_new<SymbolTable>(nullptr);
+    SymbolTable *mod_scope = al.make_new<SymbolTable>(global_scope);
+    SymbolTable *use_scope1 = al.make_new<SymbolTable>(global_scope);
+    SymbolTable *use_scope2 = al.make_new<SymbolTable>(global_scope);
+
+    ASR::ttype_t *i4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+    ASR::symbol_t *var_a = ASR::down_cast<ASR::symbol_t>(
+        ASRUtils::make_Variable_t_util(al, loc, mod_scope,
+            LCompilers::s2c(al, "a"), nullptr, 0, ASR::intentType::Local,
+            nullptr, nullptr, ASR::storage_typeType::Default, i4, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false));
+    ASR::symbol_t *var_b = ASR::down_cast<ASR::symbol_t>(
+        ASRUtils::make_Variable_t_util(al, loc, mod_scope,
+            LCompilers::s2c(al, "b"), nullptr, 0, ASR::intentType::Local,
+            nullptr, nullptr, ASR::storage_typeType::Default, i4, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false));
+
+    ASR::symbol_t *ext1 = ASR::down_cast<ASR::symbol_t>(
+        ASR::make_ExternalSymbol_t(al, loc, use_scope1,
+            LCompilers::s2c(al, "a"), var_a, LCompilers::s2c(al, "m"),
+            nullptr, 0, LCompilers::s2c(al, "a"), ASR::accessType::Public));
+    ASR::symbol_t *ext2 = ASR::down_cast<ASR::symbol_t>(
+        ASR::make_ExternalSymbol_t(al, loc, use_scope2,
+            LCompilers::s2c(al, "a"), var_a, LCompilers::s2c(al, "m"),
+            nullptr, 0, LCompilers::s2c(al, "a"), ASR::accessType::Public));
+
+    ASR::expr_t *ref_orig = ASRUtils::EXPR(ASR::make_Var_t(al, loc, var_a));
+    ASR::expr_t *ref_ext1 = ASRUtils::EXPR(ASR::make_Var_t(al, loc, ext1));
+    ASR::expr_t *ref_b = ASRUtils::EXPR(ASR::make_Var_t(al, loc, var_b));
+
+    CHECK(ASRUtils::expr_references_symbol(ref_ext1, var_a));
+    CHECK(ASRUtils::expr_references_symbol(ref_orig, ext1));
+    CHECK(ASRUtils::expr_references_symbol(ref_ext1, ext2));
+    CHECK_FALSE(ASRUtils::expr_references_symbol(ref_b, ext1));
+}
+
+TEST_CASE("class_constructor resets result_var after empty StructConstructor") {
+    Allocator al(64 * 1024);
+    LCompilers::LocationManager lm;
+    const std::string src = R"(
+program test_empty_struct
+    implicit none
+    type :: empty_t
+    end type
+    type :: box_t
+        integer :: x
+    end type
+    integer :: n
+    n = 42
+    call take_both(empty_t(), box_t(n))
+contains
+    subroutine take_both(e, b)
+        type(empty_t), intent(in) :: e
+        type(box_t), intent(in) :: b
+    end subroutine
+end program
+)";
+    ASR::TranslationUnit_t *tu = compile_to_asr(al, src, lm);
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::PassOptions pass_options;
+    LCompilers::pass_replace_class_constructor(al, *tu, pass_options);
+    CHECK(LCompilers::asr_verify(*tu, true, diagnostics));
+
+    ASR::symbol_t *prog_sym = tu->m_symtab->get_symbol("test_empty_struct");
+    REQUIRE(prog_sym != nullptr);
+    ASR::Program_t *prog = ASR::down_cast<ASR::Program_t>(prog_sym);
+    bool found_call = false;
+    for (size_t i = 0; i < prog->n_body; i++) {
+        if (ASR::is_a<ASR::SubroutineCall_t>(*prog->m_body[i])) {
+            found_call = true;
+        }
+    }
+    CHECK(found_call);
+}
+
+TEST_CASE("make_StructType_t_util preserves is_cstruct for self-referential class component") {
+    Allocator al(4 * 1024);
+    Location loc;
+    SymbolTable *global_scope = al.make_new<SymbolTable>(nullptr);
+    SymbolTable *struct_scope = al.make_new<SymbolTable>(global_scope);
+
+    Vec<char*> members;
+    members.reserve(al, 1);
+    members.push_back(al, LCompilers::s2c(al, "next"));
+
+    ASR::symbol_t *struct_sym = ASR::down_cast<ASR::symbol_t>(
+        ASR::make_Struct_t(al, loc, struct_scope,
+            LCompilers::s2c(al, "node_t"), nullptr, nullptr, 0,
+            members.p, members.size(), nullptr, 0,
+            ASR::abiType::Source, ASR::accessType::Public,
+            false, false, false, nullptr, 0, nullptr, nullptr,
+            nullptr, 0, nullptr));
+
+    ASR::ttype_t *class_node = ASRUtils::TYPE(
+        ASR::make_StructType_t(al, loc, nullptr, 0, nullptr, 0, false, false));
+    ASR::ttype_t *ptr_class_node = ASRUtils::TYPE(
+        ASR::make_Pointer_t(al, loc, class_node));
+    ASR::symbol_t *next_var = ASR::down_cast<ASR::symbol_t>(
+        ASRUtils::make_Variable_t_util(al, loc, struct_scope,
+            LCompilers::s2c(al, "next"), nullptr, 0, ASR::intentType::Local,
+            nullptr, nullptr, ASR::storage_typeType::Default, ptr_class_node,
+            struct_sym, ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false));
+    struct_scope->add_symbol("next", next_var);
+
+    ASR::ttype_t *concrete = ASRUtils::make_StructType_t_util(
+        al, loc, struct_sym, /*is_cstruct=*/true);
+    ASR::ttype_t *polymorphic = ASRUtils::make_StructType_t_util(
+        al, loc, struct_sym, /*is_cstruct=*/false);
+
+    REQUIRE(ASR::is_a<ASR::StructType_t>(*concrete));
+    REQUIRE(ASR::is_a<ASR::StructType_t>(*polymorphic));
+    CHECK(ASR::down_cast<ASR::StructType_t>(concrete)->m_is_cstruct == true);
+    CHECK(ASR::down_cast<ASR::StructType_t>(polymorphic)->m_is_cstruct == false);
+}

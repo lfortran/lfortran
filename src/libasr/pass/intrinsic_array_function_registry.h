@@ -77,6 +77,7 @@ enum class IntrinsicArrayFunctions : int64_t {
     Spread,
     Reduce,
     ThisImageCoarray,
+    ImageIndex,
     // ...
 };
 
@@ -102,6 +103,7 @@ inline std::string get_array_intrinsic_name(int64_t x) {
         ARRAY_INTRINSIC_NAME_CASE(Shape)
         ARRAY_INTRINSIC_NAME_CASE(Coshape)
         ARRAY_INTRINSIC_NAME_CASE(ThisImageCoarray)
+        ARRAY_INTRINSIC_NAME_CASE(ImageIndex)
         ARRAY_INTRINSIC_NAME_CASE(Sum)
         ARRAY_INTRINSIC_NAME_CASE(Iparity)
         ARRAY_INTRINSIC_NAME_CASE(Transpose)
@@ -2678,6 +2680,113 @@ namespace ThisImageCoarray {
         throw LCompilersException("this_image(coarray) instantiation without coarrays is not supported yet");
     }
 } // namespace ThisImageCoarray
+
+namespace ImageIndex {
+    static inline void verify_args(const ASR::IntrinsicArrayFunction_t &x,
+            diag::Diagnostics &diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 2 && x.n_args <= 3,
+            "`image_index` intrinsic accepts 2 or 3 arguments",
+            x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(x.m_args[0] && x.m_args[1],
+            "`coarray` and `sub` arguments of `image_index` cannot be nullptr",
+            x.base.base.loc, diagnostics);
+    }
+
+    static ASR::expr_t *eval_ImageIndex(Allocator &/*al*/, const Location &/*loc*/,
+            ASR::ttype_t */*type*/, Vec<ASR::expr_t*> &/*args*/, diag::Diagnostics& /*diag*/) {
+        return nullptr;
+    }
+
+    // Whether `team` is a scalar of type `team_type` from `iso_fortran_env`
+    static inline bool is_team_type_scalar(ASR::expr_t *team) {
+        ASR::ttype_t *team_type = expr_type(team);
+        if (!is_struct(*team_type) || is_array(team_type)) {
+            return false;
+        }
+        ASR::symbol_t *team_decl = get_struct_sym_from_struct_expr(team);
+        return team_decl != nullptr && is_iso_fortran_env_team_type_symbol(
+            symbol_parent_symtab(team_decl), team_decl);
+    }
+
+    static inline ASR::asr_t* create_ImageIndex(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        // Arguments come as (COARRAY, SUB, TEAM, TEAM_NUMBER). The frontend
+        // has already moved a positional integer third argument to the
+        // TEAM_NUMBER slot, so each slot holds the argument it is named for.
+        ASR::expr_t *team = args.n > 2 ? args[2] : nullptr;
+        ASR::expr_t *team_number = args.n > 3 ? args[3] : nullptr;
+        if (team && team_number) {
+            append_error(diag, "`team` and `team_number` arguments of `image_index` "
+                "cannot both be present", loc);
+            return nullptr;
+        }
+        if (team && !is_team_type_scalar(team)) {
+            append_error(diag, "`team` argument of `image_index` must be a "
+                "scalar of type `team_type`", loc);
+            return nullptr;
+        }
+        if (team_number) {
+            ASR::ttype_t *team_number_type = expr_type(team_number);
+            if (!is_integer(*team_number_type) || is_array(team_number_type)) {
+                append_error(diag, "`team_number` argument of `image_index` must be "
+                    "an integer scalar", loc);
+                return nullptr;
+            }
+            // PRIF takes the team number as integer(c_int64_t)
+            if (extract_kind_from_ttype_t(team_number_type) != 8) {
+                team_number = EXPR(make_Cast_t_value(al, loc, team_number,
+                    ASR::cast_kindType::IntegerToInteger,
+                    TYPE(ASR::make_Integer_t(al, loc, 8))));
+            }
+        }
+        int64_t corank = ASRUtils::expr_corank(args[0]);
+        if (corank == 0) {
+            append_error(diag, "`coarray` argument of `image_index` must be a coarray", loc);
+            return nullptr;
+        }
+        ASR::expr_t *sub = args[1];
+        ASR::ttype_t *sub_type = expr_type(sub);
+        if (!is_integer(*type_get_past_array(sub_type)) || extract_n_dims_from_ttype(sub_type) != 1) {
+            append_error(diag, "`sub` argument of `image_index` must be a rank-1 integer array", loc);
+            return nullptr;
+        }
+        int64_t sub_size = ASRUtils::get_fixed_size_of_array(sub_type);
+        if (sub_size >= 0 && sub_size != corank) {
+            append_error(diag, "size of `sub` argument of `image_index` (" + std::to_string(sub_size)
+                + ") must equal the corank of `coarray` (" + std::to_string(corank) + ")", loc);
+            return nullptr;
+        }
+        // PRIF takes the cosubscripts as integer(c_int64_t)
+        if (extract_kind_from_ttype_t(sub_type) != 8) {
+            ASR::dimension_t *m_dims = nullptr;
+            size_t n_dims = extract_dimensions_from_ttype(sub_type, m_dims);
+            ASR::ttype_t *i64_arr = make_Array_t_util(al, loc,
+                TYPE(ASR::make_Integer_t(al, loc, 8)), m_dims, n_dims);
+            sub = EXPR(make_Cast_t_value(al, loc, sub,
+                ASR::cast_kindType::IntegerToInteger, i64_arr));
+        }
+        Vec<ASR::expr_t *> m_args; m_args.reserve(al, 3);
+        m_args.push_back(al, args[0]);
+        m_args.push_back(al, sub);
+        if (team) {
+            m_args.push_back(al, team);
+        } else if (team_number) {
+            m_args.push_back(al, team_number);
+        }
+        ASR::ttype_t *return_type = TYPE(ASR::make_Integer_t(al, loc, 4));
+        ASR::expr_t *m_value = eval_ImageIndex(al, loc, return_type, m_args, diag);
+        return ASRUtils::make_IntrinsicArrayFunction_t_util(al, loc,
+            static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::ImageIndex),
+            m_args.p, m_args.n, 0, return_type, m_value);
+    }
+
+    static inline ASR::expr_t* instantiate_ImageIndex(Allocator &/*al*/,
+            const Location &/*loc*/, SymbolTable */*scope*/, Vec<ASR::ttype_t*>& /*arg_types*/,
+            ASR::ttype_t */*return_type*/, Vec<ASR::call_arg_t>& /*new_args*/, int64_t,
+            int /*index_kind*/) {
+        throw LCompilersException("ImageIndex instantiation without coarrays is not supported yet");
+    }
+} // namespace ImageIndex
 
 namespace Shape {
     static inline void verify_args(const ASR::IntrinsicArrayFunction_t &x,
@@ -9464,6 +9573,8 @@ namespace IntrinsicArrayFunctionRegistry {
             {&Coshape::instantiate_Coshape, &Coshape::verify_args}},
         {static_cast<int64_t>(IntrinsicArrayFunctions::ThisImageCoarray),
             {&ThisImageCoarray::instantiate_ThisImageCoarray, &ThisImageCoarray::verify_args}},
+        {static_cast<int64_t>(IntrinsicArrayFunctions::ImageIndex),
+            {&ImageIndex::instantiate_ImageIndex, &ImageIndex::verify_args}},
         {static_cast<int64_t>(IntrinsicArrayFunctions::Sum),
             {&Sum::instantiate_Sum, &Sum::verify_args}},
         {static_cast<int64_t>(IntrinsicArrayFunctions::Iparity),
@@ -9510,6 +9621,7 @@ namespace IntrinsicArrayFunctionRegistry {
         {"product", {&Product::create_Product, &Product::eval_Product}},
         {"shape", {&Shape::create_Shape, &Shape::eval_Shape}},
         {"coshape", {&Coshape::create_Coshape, &Coshape::eval_Coshape}},
+        {"image_index", {&ImageIndex::create_ImageIndex, &ImageIndex::eval_ImageIndex}},
         {"sum", {&Sum::create_Sum, &Sum::eval_Sum}},
         {"iparity", {&Iparity::create_Iparity, &Iparity::eval_Iparity}},
         {"cshift", {&Cshift::create_Cshift, &Cshift::eval_Cshift}},
@@ -9626,6 +9738,7 @@ namespace IntrinsicArrayFunctionRegistry {
             case IntrinsicArrayFunctions::Shape: return &Shape::eval_Shape;
             case IntrinsicArrayFunctions::Coshape: return &Coshape::eval_Coshape;
             case IntrinsicArrayFunctions::ThisImageCoarray: return &ThisImageCoarray::eval_ThisImageCoarray;
+            case IntrinsicArrayFunctions::ImageIndex: return &ImageIndex::eval_ImageIndex;
             case IntrinsicArrayFunctions::Sum: return &Sum::eval_Sum;
             case IntrinsicArrayFunctions::Iparity: return &Iparity::eval_Iparity;
             case IntrinsicArrayFunctions::Transpose: return &Transpose::eval_Transpose;

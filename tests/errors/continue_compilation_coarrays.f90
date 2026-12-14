@@ -68,13 +68,41 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     type(c_ptr) :: cptr_coarr[*]
     type(c_funptr) :: cfunptr_coarr[*]
     type(team_type) :: cteam_coarr[*]
+    type(team_type) :: tn_team, tn_team_arr(2)
+    integer :: ti_x, ti_a[*], ti_b[2,*]
+    integer :: ii_co[*], ii_k
+    type(team_type) :: ii_team
+
+    ! the `team` argument of `team_number` must be of type team_type -> ERROR
+    print *, team_number(1)
+    print *, team_number(team=1)
+
+    ! `team_number` takes at most one argument -> ERROR
+    print *, team_number(tn_team, tn_team)
+
+    ! the `team` argument of `team_number` must be a scalar -> ERROR
+    print *, team_number(tn_team_arr)
+
+    ! image_index: a positional third argument is a team_type or integer
+    ! scalar, `team` is a team_type and `team_number` an integer scalar -> ERROR
+    ii_k = image_index(ii_co, [1], 1.0)
+    ii_k = image_index(ii_co, [1], [1, 2])
+    ii_k = image_index(ii_co, [1], team=ii_team, team_number=1)
+    ii_k = image_index(ii_co, [1], team=1.0)
+    ii_k = image_index(ii_co, [1], team=1)
+    ii_k = image_index(ii_co, [1], team_number=[1, 2])
 
     ! this_image: argument checks -> ERROR
-    integer :: ti_x, ti_a[*], ti_b[2,*]
     print *, this_image(ti_x)
     print *, this_image(ti_b, 3)
     print *, this_image(ti_a, 1.5)
     print *, this_image(ti_b, [1, 2])
     print *, this_image(dim=1)
+
+    ! the `team` argument of an intrinsic must be a scalar -> ERROR
+    print *, this_image(tn_team_arr)
+    print *, this_image(team=tn_team_arr)
+    print *, num_images(tn_team_arr)
+    print *, num_images(team=tn_team_arr)
 
 end program continue_compilation_coarrays

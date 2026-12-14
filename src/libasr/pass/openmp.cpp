@@ -850,7 +850,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             ASRUtils::SymbolDuplicator duplicator(al);
             ASR::Block_t* copy = ASR::down_cast<ASR::Block_t>(
                 duplicator.duplicate_Block(block, current_scope));
-            duplicator.fixup_local_type_declarations(copy->m_symtab, block->m_symtab);
+            duplicator.fixup_local_declarations(copy->m_symtab, block->m_symtab);
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
@@ -2963,13 +2963,14 @@ class ParallelRegionVisitor :
             the task, so an array that does not match stops with a run-time error.
         */
         void check_task_array_view(const Location& loc, const std::string& name,
-                ASR::expr_t* array_ref, ASR::expr_t* address, ASR::ttype_t* view_type) {
+                ASR::expr_t* array_ref, ASR::expr_t* address, ASR::ttype_t* view_type,
+                ASR::symbol_t* type_decl = nullptr) {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             ASR::ttype_t* cptr_type = ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified));
             size_t n_dims = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array_ref));
             ASR::expr_t* view = b.Variable(current_scope, current_scope->get_unique_name("task_view_" + name),
-                view_type, ASR::intentType::Local);
+                view_type, ASR::intentType::Local, type_decl);
             auto element_address = [&](ASR::expr_t* array, size_t step_dim) {
                 std::vector<ASR::expr_t*> idx;
                 for (size_t i = 0; i < n_dims; i++) {
@@ -3013,8 +3014,8 @@ class ParallelRegionVisitor :
             its data address and bounds do not describe it. The region receives such
             an array through a pointer member of the data struct, which keeps the
             strides. The member type is declared in the data module, so arrays whose
-            element type refers to other symbols (derived types, non-constant
-            character lengths) keep the old path.
+            element type cannot be imported there (local or polymorphic derived types,
+            non-constant character lengths) keep the old path.
         */
         bool may_be_noncontiguous_array(SymbolTable* scope, const std::string& name) {
             ASR::symbol_t* sym = scope->resolve_symbol(name);
@@ -3025,8 +3026,9 @@ class ParallelRegionVisitor :
             if (!ASR::is_a<ASR::Variable_t>(*sym)) {
                 return false;
             }
-            ASR::ttype_t* type = ASR::down_cast<ASR::Variable_t>(sym)->m_type;
-            if (ASR::is_a<ASR::Allocatable_t>(*type) || !can_store_descriptor_in_thread_data(type)) {
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+            ASR::ttype_t* type = var->m_type;
+            if (ASR::is_a<ASR::Allocatable_t>(*type) || !can_store_descriptor_in_thread_data(var)) {
                 return false;
             }
             if (ASR::is_a<ASR::Pointer_t>(*type)) {
@@ -3041,13 +3043,31 @@ class ParallelRegionVisitor :
                 && ASRUtils::extract_physical_type(type) == ASR::array_physical_typeType::DescriptorArray;
         }
 
-        static bool can_store_descriptor_in_thread_data(ASR::ttype_t* type) {
+        static bool is_module_defined_struct(ASR::symbol_t* type_decl) {
+            if (type_decl == nullptr) {
+                return false;
+            }
+            ASR::symbol_t* def = ASRUtils::symbol_get_past_external(type_decl);
+            if (!ASR::is_a<ASR::Struct_t>(*def)) {
+                return false;
+            }
+            SymbolTable* def_parent = ASRUtils::symbol_parent_symtab(def);
+            return def_parent != nullptr && def_parent->asr_owner != nullptr
+                && ASR::is_a<ASR::symbol_t>(*def_parent->asr_owner)
+                && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(def_parent->asr_owner));
+        }
+
+        static bool can_store_descriptor_in_thread_data(ASR::Variable_t* var) {
+            ASR::ttype_t* type = var->m_type;
             if (!ASRUtils::is_array(type)) {
                 return false;
             }
             ASR::ttype_t* element_type = ASRUtils::extract_type(type);
             if (ASR::is_a<ASR::StructType_t>(*element_type)) {
-                return false;
+                if (ASRUtils::is_class_type(element_type)
+                        || !is_module_defined_struct(var->m_type_declaration)) {
+                    return false;
+                }
             }
             if (ASR::is_a<ASR::String_t>(*element_type)) {
                 ASR::String_t* string_type = ASR::down_cast<ASR::String_t>(element_type);
@@ -3073,20 +3093,16 @@ class ParallelRegionVisitor :
                 }
             }
             if (ASR::is_a<ASR::StructType_t>(*elem)) {
-                if (var->m_type_declaration == nullptr) {
-                    return false;
-                }
-                ASR::symbol_t* def = ASRUtils::symbol_get_past_external(var->m_type_declaration);
-                if (!ASR::is_a<ASR::Struct_t>(*def)) {
-                    return false;
-                }
-                if (!ASRUtils::is_unlimited_polymorphic_type(elem)) {
-                    SymbolTable* def_parent = ASRUtils::symbol_parent_symtab(def);
-                    if (def_parent == nullptr || def_parent->asr_owner == nullptr
-                            || !ASR::is_a<ASR::symbol_t>(*def_parent->asr_owner)
-                            || !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(def_parent->asr_owner))) {
+                if (ASRUtils::is_unlimited_polymorphic_type(elem)) {
+                    if (var->m_type_declaration == nullptr) {
                         return false;
                     }
+                    ASR::symbol_t* def = ASRUtils::symbol_get_past_external(var->m_type_declaration);
+                    if (!ASR::is_a<ASR::Struct_t>(*def)) {
+                        return false;
+                    }
+                } else if (!is_module_defined_struct(var->m_type_declaration)) {
+                    return false;
                 }
             }
             return true;
@@ -3293,14 +3309,14 @@ class ParallelRegionVisitor :
                     && !is_reference_allocatable
                     && is_array && is_shared && c->private_arrays.count(it.first) == 0
                     && c->mutated_descriptor_arrays.count(it.first) != 0
-                    && can_store_descriptor_in_thread_data(var->m_type);
+                    && can_store_descriptor_in_thread_data(var);
                 // A shared program pointer array, or a local allocatable array not
                 // passed by reference, also keeps its descriptor in `tdata%<name>`.
                 bool shared_desc_array = share_descriptors && !is_reference_allocatable
                     && is_array && is_shared
                     && c->private_arrays.find(it.first) == c->private_arrays.end()
                     && var->m_intent != ASR::intentType::In
-                    && can_store_descriptor_in_thread_data(var->m_type)
+                    && can_store_descriptor_in_thread_data(var)
                     && (is_program_pointer_array(current_scope_copy, it.first)
                         || is_local_allocatable_array(current_scope_copy, it.first));
                 bool shares_descriptor = (noncontiguous && share_descriptors)
@@ -3364,6 +3380,15 @@ class ParallelRegionVisitor :
                     sym_type = ASRUtils::TYPE(ASR::make_Reference_t(al, loc, dup_type));
                 } else if (shares_descriptor) {
                     sym_type = descriptor_pointer_type(var->m_type);
+                    ASR::ttype_t* elem = ASRUtils::extract_type(sym_type);
+                    if (ASR::is_a<ASR::StructType_t>(*elem)) {
+                        type_decl = import_struct_to_scope(loc, parent_scope,
+                            var->m_type_declaration, &module_dependencies, &added_module_deps);
+                        if (type_decl != nullptr
+                                && added_struct_deps.insert(ASRUtils::symbol_name(type_decl)).second) {
+                            struct_dependencies.push_back(al, s2c(al, ASRUtils::symbol_name(type_decl)));
+                        }
+                    }
                     c->descriptor_arrays.insert(it.first);
                 } else if (is_descriptor_string) {
                     sym_type = descriptor_string_pointer_type(it.second.first);
@@ -3567,9 +3592,12 @@ class ParallelRegionVisitor :
                     //     allocate(<sym>(lbound(original_<sym>):ubound(original_<sym>)))
                     //     <sym> = original_<sym>    ! firstprivate
                     // end if
+                    ASR::symbol_t* declaration = involved_type_declaration(it.second.second);
+                    if (failed()) return;
+                    declaration = outline_type_declaration(declaration, current_scope);
                     ASR::expr_t* original = b.Variable(current_scope,
                         current_scope->get_unique_name("original_" + it.first), ASRUtils::expr_type(descriptor),
-                        ASR::intentType::Local, nullptr, ASR::abiType::BindC);
+                        ASR::intentType::Local, declaration, ASR::abiType::BindC);
                     body.push_back(al, ASRUtils::STMT(ASR::make_Associate_t(al, loc, original, descriptor, ASR::pointer_bounds_formType::NoPointerBounds)));
                     ASR::expr_t* copy = b.Var(current_scope->get_symbol(it.first));
                     size_t n_dims = ASRUtils::extract_n_dims_from_ttype(sym_type);
@@ -3997,9 +4025,11 @@ class ParallelRegionVisitor :
                             }
                         }
                         if (c->contiguity_checked_arrays.count(it.first)) {
+                            ASR::symbol_t* view_type_decl = outline_type_declaration(
+                                var_sym->m_type_declaration, current_scope);
                             check_task_array_view(loc, it.first, resolve_shared_descriptor_expr(current_scope, it.first, loc),
                                 make_data_member(sym),
-                                ptr_type);
+                                ptr_type, view_type_decl);
                         }
                     }
                 } else if (is_shared || is_non_polymorphic_struct_pointer(sym_type)) {

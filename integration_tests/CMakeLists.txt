@@ -778,6 +778,7 @@ RUN(NAME conditional_expr_08 LABELS llvm)
 RUN(NAME conditional_expr_09 LABELS llvm)
 RUN(NAME conditional_expr_10 LABELS llvm)
 RUN(NAME conditional_expr_11 LABELS llvm cpp)
+RUN(NAME conditional_expr_12 LABELS llvm)
 RUN(NAME conditional_arg_01 LABELS llvm)
 RUN(NAME conditional_arg_02 LABELS llvm)
 RUN(NAME conditional_arg_03 LABELS llvm)
@@ -4310,6 +4311,7 @@ RUN(NAME attr_dim_05 LABELS gfortran llvm)
 RUN(NAME attr_dim_06 LABELS gfortran llvm)
 RUN(NAME attr_dim_07 LABELS gfortran llvm)
 RUN(NAME attr_dim_08 LABELS gfortran llvm)
+RUN(NAME attr_dim_09 LABELS gfortran llvm)
 
 RUN(NAME real_dp_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME real_dp_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
@@ -5145,6 +5147,7 @@ RUN(NAME getpid_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME read_internal_end_01 LABELS gfortran llvm)
 RUN(NAME array_index_struct_ptr_01 LABELS gfortran llvm)
 RUN(NAME associate_component_array_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME associate_definable_01 LABELS gfortran llvm)
 RUN(NAME string_pointer_null_01 LABELS gfortran llvm)
 RUN(NAME getenv_01 LABELS gfortran llvm) # GNU GETENV subroutine
 RUN(NAME getcwd_02 LABELS gfortran llvm) # GNU GETCWD function
@@ -6877,6 +6880,8 @@ RUN(NAME mangle_underscore_08 LABELS gfortran llvm EXTRA_ARGS --mangle-underscor
 RUN(NAME mangle_underscore_09 LABELS gfortran llvm EXTRAFILES mangle_underscore_09_m.f90
     EXTRA_ARGS --separate-compilation --all-mangling --mangle-underscore) # bindings override those of a parent type compiled separately (#17305)
 RUN(NAME mangle_underscore_10 LABELS gfortran llvm EXTRA_ARGS --mangle-underscore --all-mangling) # struct components and generic bindings do not collide with specific bindings (#17305)
+RUN(NAME mangle_underscore_scope_01 LABELS gfortran llvm EXTRA_ARGS --module-mangling --mangle-underscore) # ExternalSymbol scope_names and enclosing module updated under unique_symbols (#18132)
+RUN(NAME mangle_underscore_scope_02 LABELS gfortran llvm EXTRAFILES mangle_underscore_scope_02a.f90 EXTRA_ARGS --separate-compilation --module-mangling) # module with derived type compiled separately with --module-mangling (#18132)
 
 RUN(NAME nan_handling_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc)
 
@@ -7442,6 +7447,7 @@ RUN(NAME openmp_shared_pointer_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -f
 RUN(NAME openmp_optional_present_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_optional_forward_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_strided_assumed_shape_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_strided_assumed_shape_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME nullify_01 LABELS gfortran fortran llvm)
 RUN(NAME nullify_02 LABELS gfortran fortran llvm)
@@ -7558,6 +7564,7 @@ RUN(NAME multiple_objects_args LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME module_array_init LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME module_fixed_array_01 LABELS gfortran llvm c)
 RUN(NAME attr_intrinsic LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME explicit_intrinsic_01 LABELS gfortran llvm)
 
 RUN(NAME separate_compilation_01 LABELS gfortran llvm EXTRAFILES separate_compilation_01b.f90)
 RUN(NAME separate_compilation_02 LABELS gfortran llvm EXTRAFILES separate_compilation_02b.f90)
@@ -8023,7 +8030,15 @@ RUN(NAME coarrays_55 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
 RUN(NAME coarrays_56 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_57 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_58 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
+RUN(NAME coarrays_59 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
+RUN(NAME coarrays_60 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
+RUN(NAME coarrays_61 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
 RUN(NAME coarrays_62 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_63 EXTRA_ARGS --coarray=true) # scalar source=/mold= for an array coarray (#20596)
+RUN(NAME coarrays_65 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_70 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_75 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_76 EXTRA_ARGS --coarray=true)
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a
@@ -9231,6 +9246,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     # The value check waits on #17031.
     RUN(NAME separate_compilation_73 LABELS gfortran llvm
         EXTRAFILES separate_compilation_73a.f90) # real(10) constant round-trip through a mod file (#17032)
+    RUN(NAME real10_module_01 LABELS gfortran llvm NO_FAST_MATH
+        EXTRAFILES real10_module_01_mod.f90) # real(10) scalar constants in mod file (#20681)
+    RUN(NAME real10_module_02 LABELS gfortran llvm NO_FAST_MATH
+        EXTRAFILES real10_module_02_mod.f90) # real(10) array constants in mod file (#20681)
 elseif (APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
     # GFortran has no real(10) on arm64. real80_int_to_real_01 is left out
     # because it needs more than double precision, which real(10) constants
@@ -9242,6 +9261,10 @@ elseif (APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
     RUN(NAME real80_literal_01 LABELS llvm)
     RUN(NAME real80_print_01 LABELS llvm)
     RUN(NAME real10_ieee_value_01 LABELS llvm NO_FAST_MATH)
+    RUN(NAME real10_module_01 LABELS llvm NO_FAST_MATH
+        EXTRAFILES real10_module_01_mod.f90) # real(10) scalar constants in mod file (#20681)
+    RUN(NAME real10_module_02 LABELS llvm NO_FAST_MATH
+        EXTRAFILES real10_module_02_mod.f90) # real(10) array constants in mod file (#20681)
 endif()
 RUN(NAME equivalence_39 LABELS gfortran llvm)
 RUN(NAME equivalence_40 LABELS gfortran llvm)
@@ -9304,6 +9327,7 @@ RUN(NAME mod_argmemonly_01 LABELS gfortran llvm EXTRAFILES mod_argmemonly_01_mod
 RUN(NAME arrays_target_inplace_01 LABELS gfortran llvm)
 RUN(NAME optional_21 LABELS gfortran llvm)
 RUN(NAME optional_22 LABELS gfortran llvm)
+RUN(NAME optional_block_nested_01 LABELS gfortran llvm)
 RUN(NAME associate_72 LABELS gfortran llvm)
 RUN(NAME select_type_73 LABELS gfortran llvm)
 RUN(NAME intrinsics_fp_subnormal_01 LABELS gfortran llvm)

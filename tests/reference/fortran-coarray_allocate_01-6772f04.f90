@@ -19,23 +19,53 @@ integer(4) :: stat1
 integer(4), pointer :: x
 call __module_prif_prif_init(stat1)
 call __module_prif_prif_sync_all()
-call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), __cac_a__coarray_handle,&
+if (associated(a)) then
+    stat = 1
+    errmsg = "Attempt to allocate an already allocated allocatable variable"
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), __cac_a__coarray_handle,&
          __cac_a__coarray_data, stat, errmsg)
-call c_f_pointer(__cac_a__coarray_data, a)
-call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
+    call c_f_pointer(__cac_a__coarray_data, a)
+end if
+if (associated(b)) then
+    stat = 1
+    errmsg = "Attempt to allocate an already allocated allocatable variable"
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
          __cac_b__coarray_handle, __cac_b__coarray_data, stat, errmsg)
-call c_f_pointer(__cac_b__coarray_data, b, [10], [1])
-call __module_prif_prif_allocate_coarray([int(1, kind=8), int(1, kind=8)], [int(2, kind=8)], 4_8, null(),&
+    call c_f_pointer(__cac_b__coarray_data, b, [10], [1])
+end if
+if (associated(x)) then
+    stat = 1
+    errmsg = "Attempt to allocate an already allocated allocatable variable"
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8), int(1, kind=8)], [int(2, kind=8)], 4_8, null(),&
          __cac_x__coarray_handle, __cac_x__coarray_data, stat, errmsg)
-call c_f_pointer(__cac_x__coarray_data, x)
+    call c_f_pointer(__cac_x__coarray_data, x)
+end if
 a = lcompilers_prif_this_image()
 x = lcompilers_prif_this_image()
-call __module_prif_prif_deallocate_coarray(__cac_a__coarray_handle, stat, errmsg)
-nullify (a)
-call __module_prif_prif_deallocate_coarray(__cac_b__coarray_handle, stat, errmsg)
-nullify (b)
-call __module_prif_prif_deallocate_coarray(__cac_x__coarray_handle, stat, errmsg)
-nullify (x)
+if (associated(a)) then
+    call __module_prif_prif_deallocate_coarray(__cac_a__coarray_handle, stat, errmsg)
+    nullify (a)
+else
+    stat = 1
+    errmsg = "Attempt to deallocate an unallocated allocatable variable"
+end if
+if (associated(b)) then
+    call __module_prif_prif_deallocate_coarray(__cac_b__coarray_handle, stat, errmsg)
+    nullify (b)
+else
+    stat = 1
+    errmsg = "Attempt to deallocate an unallocated allocatable variable"
+end if
+if (associated(x)) then
+    call __module_prif_prif_deallocate_coarray(__cac_x__coarray_handle, stat, errmsg)
+    nullify (x)
+else
+    stat = 1
+    errmsg = "Attempt to deallocate an unallocated allocatable variable"
+end if
 call __module_prif_prif_stop(.false.)
 
 contains
@@ -94,7 +124,7 @@ interface
 end interface
 
 integer(4) function lcompilers_prif_this_image()
-    call __module_prif_prif_this_image_no_coarray(lcompilers_prif_this_image)
+    call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
 end function lcompilers_prif_this_image
 
 interface

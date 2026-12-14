@@ -62,6 +62,7 @@ set(SRC
     test_asm.cpp
     test_serialization.cpp
     test_type_interning.cpp
+    test_asr_utils.cpp
     test_pickle.cpp
     test_error_rendering.cpp
     test_asr_text.cpp
@@ -275,6 +276,11 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
             NAME test_dwarf_convert
             COMMAND ${LFORTRAN_TEST_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_dwarf_convert.py
+        )
+        add_test(
+            NAME test_asdl_cpp
+            COMMAND ${LFORTRAN_TEST_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_asdl_cpp.py
         )
         add_test(
             NAME test_asr_text_edn_conformance

@@ -698,5 +698,40 @@ TEST_CASE("ASRUtils supported intrinsic kinds") {
     CHECK(!ASRUtils::is_supported_kind(ttypeType::StructType, 4));
 }
 
+TEST_CASE("ASRUtils type_to_str_fortran_symbol character kinds") {
+    Allocator al(64 * 1024);
+    Location loc;
+    ASR::ttype_t *i4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+    ASR::expr_t *len3 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 3, i4));
+
+    auto make_str = [&](int64_t kind, ASR::expr_t *len,
+                        ASR::string_length_kindType len_kind) {
+        return ASRUtils::TYPE(ASR::make_String_t(
+            al, loc, kind, len, len_kind,
+            ASR::string_physical_typeType::DescriptorString));
+    };
+
+    ASR::ttype_t *c1_len3 = make_str(1, len3, ASR::string_length_kindType::ExpressionLength);
+    ASR::ttype_t *c4_len3 = make_str(4, len3, ASR::string_length_kindType::ExpressionLength);
+    ASR::ttype_t *c1_assumed = make_str(1, nullptr, ASR::string_length_kindType::AssumedLength);
+    ASR::ttype_t *c4_assumed = make_str(4, nullptr, ASR::string_length_kindType::AssumedLength);
+    ASR::ttype_t *c1_deferred = make_str(1, nullptr, ASR::string_length_kindType::DeferredLength);
+    ASR::ttype_t *c4_deferred = make_str(4, nullptr, ASR::string_length_kindType::DeferredLength);
+    ASR::ttype_t *c1_expr = make_str(1, nullptr, ASR::string_length_kindType::ExpressionLength);
+    ASR::ttype_t *c4_expr = make_str(4, nullptr, ASR::string_length_kindType::ExpressionLength);
+
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c1_len3, nullptr, false) == "string");
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c4_len3, nullptr, false) == "string");
+
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c1_len3, nullptr, true) == "character(len=3)");
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c4_len3, nullptr, true) == "character(len=3, kind=4)");
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c1_assumed, nullptr, true) == "character(len=*)");
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c4_assumed, nullptr, true) == "character(len=*, kind=4)");
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c1_deferred, nullptr, true) == "character(len=:)");
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c4_deferred, nullptr, true) == "character(len=:, kind=4)");
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c1_expr, nullptr, true) == "character");
+    CHECK(ASRUtils::type_to_str_fortran_symbol(c4_expr, nullptr, true) == "character(kind=4)");
+}
+
 
 } // namespace LCompilers::LFortran

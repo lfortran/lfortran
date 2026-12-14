@@ -6335,3 +6335,223 @@ subroutine cc1_change_team_branches()
         end team
     end team cc1_ct_named
 end subroutine cc1_change_team_branches
+
+! Associate names with nondefinable selectors (INTENT(IN), expression,
+! parenthesized, vector subscript, constant) cannot appear in variable
+! definition contexts (assignment or I/O).
+subroutine cc1_associate_readonly_io_assign(b, x, s, flag)
+    implicit none
+    type :: cc1_ar_box
+        integer :: n
+        logical :: flag
+        character(80) :: text
+    end type
+    type(cc1_ar_box), intent(in) :: b
+    integer, intent(in) :: x
+    character(80), intent(in) :: s
+    logical, intent(in) :: flag
+    integer :: item
+    associate (an => b%n, ax => x, as => s, af => flag, ab => b)
+        an = 1
+        ax = 2
+        ab%n = 3
+        inquire(iolength=an) 7
+        inquire(unit=20, number=an)
+        inquire(unit=20, opened=af)
+        inquire(unit=20, name=as)
+        inquire(unit=20, name=as(1:10))
+        inquire(unit=20, iomsg=as)
+        open(newunit=an, status="scratch")
+        open(unit=20, iostat=an)
+        open(unit=20, iomsg=as)
+        close(20, iostat=an)
+        close(20, iomsg=as)
+        rewind(20, iostat=an)
+        rewind(20, iomsg=as)
+        backspace(20, iostat=an)
+        backspace(20, iomsg=as)
+        endfile(20, iostat=an)
+        endfile(20, iomsg=as)
+        flush(20, iostat=an)
+        flush(20, iomsg=as)
+        read(20, "(i1)", advance="no", size=an) item
+        read(20, *, iostat=an) item
+        read(20, *, iomsg=as) item
+        read(20, *) an
+        write(20, *, iostat=an) item
+        write(20, *, iomsg=as) item
+        write(as(1:10), "(i1)") item
+        write(20, *) (item, an=1,2)
+        inquire(iolength=item) (item, an=1,2)
+        print *, (item, an=1,2)
+    end associate
+end subroutine
+
+subroutine cc1_associate_nondefinable_expr(x)
+    implicit none
+    integer, intent(inout) :: x
+    integer :: arr(3)
+    integer, parameter :: c = 5
+    arr = [1, 2, 3]
+    associate (e => x + 1, p => (x), v => arr([1, 3]), ac => c)
+        e = 1
+        p = 2
+        v = 0
+        read(20, *) e
+        inquire(iolength=p) 7
+        read(20, *) ac
+        open(newunit=ac, status="scratch")
+    end associate
+end subroutine
+
+! Character type mismatch diagnostics include kind= for non-default kinds.
+subroutine cc1_character_kind_in_diagnostic(n, ta)
+    implicit none
+    integer, intent(in) :: n
+    character(len=*, kind=4), target, intent(in) :: ta
+    character(len=3, kind=4), target :: t3
+    character(len=3, kind=1), pointer :: p3
+    character(len=n, kind=4), target :: tn
+    character(len=:, kind=1), pointer :: pd
+    p3 => t3  ! {Error} type mismatch (character(len=3) and character(len=3, kind=4))
+    pd => tn  ! {Error} type mismatch (character(len=:) and character(kind=4))
+    pd => ta  ! {Error} type mismatch (character(len=:) and character(len=*, kind=4))
+end subroutine
+
+! A parenthesized designator is an expression, not a variable, so it cannot be
+! passed to an intent(out) or intent(inout) dummy argument (Related: #15660).
+subroutine cc1_parenthesized_designator_definable()
+    type :: cc1_pd_t
+        integer :: v = 1
+    end type
+    integer :: x, i, y, a(3)
+    type(cc1_pd_t) :: o
+    character(len=4) :: s
+    x = 1
+    i = 2
+    a = [1, 2, 3]
+    s = "abcd"
+    ! Valid controls: intent(in), parenthesized subscript, mixed args.
+    call cc1_pd_in((x))
+    call cc1_pd_inout(a((i)))
+    call cc1_pd_two((x), x)
+    ! Invalid: parenthesized designators passed to intent(out)/intent(inout).
+    call cc1_pd_inout((x))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_out((x))  ! {Error} Non-variable expression in variable definition context
+    y = cc1_pd_fn((x))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_inout((a(1)))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_inout((o%v))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_arr((a))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_arr((a(1:2)))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_str((s))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_str((s(1:2)))  ! {Error} Non-variable expression in variable definition context
+contains
+    subroutine cc1_pd_in(v)
+        integer, intent(in) :: v
+        print *, v
+    end subroutine
+    subroutine cc1_pd_inout(v)
+        integer, intent(inout) :: v
+        v = v + 1
+    end subroutine
+    subroutine cc1_pd_out(v)
+        integer, intent(out) :: v
+        v = 2
+    end subroutine
+    subroutine cc1_pd_two(v_in, v_inout)
+        integer, intent(in) :: v_in
+        integer, intent(inout) :: v_inout
+        v_inout = v_inout + v_in
+    end subroutine
+    integer function cc1_pd_fn(v)
+        integer, intent(inout) :: v
+        v = v + 1
+        cc1_pd_fn = v
+    end function
+    subroutine cc1_pd_arr(v)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+    end subroutine
+    subroutine cc1_pd_str(v)
+        character(len=*), intent(inout) :: v
+        v = "ef"
+    end subroutine
+end subroutine
+
+subroutine cc1_entry_unit_abort(x)
+    integer :: x
+    x = "bad_in_entry_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+entry cc1_entry_unit_abort_alt(x)
+    x = 1
+end subroutine cc1_entry_unit_abort
+
+subroutine cc1_unit_after_abandoned()
+    integer :: y
+    y = "bad_in_following_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+end subroutine cc1_unit_after_abandoned
+
+subroutine cc1_cmplx_invalid_arg_types()
+    character :: c
+    logical :: l
+    complex :: z
+    print *, cmplx(c)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(l)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx('a')      ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(.true.)   ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(1.0, c)   ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, l)   ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, 'b') ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, z)   ! {Error} the second argument of 'cmplx' must be integer or real
+end subroutine
+
+! Overriding type-bound procedures must agree with the overridden binding on
+! the VALUE attribute of corresponding dummy arguments (F2018 7.5.7.3).
+module cc1_override_value_attr_m
+    implicit none
+    type :: base_ref
+    contains
+        procedure :: f => base_ref_f
+    end type
+    type, extends(base_ref) :: child_add_val
+    contains
+        procedure :: f => child_add_val_f  ! {Error} Type bound procedure 'f' of 'child_add_val' overriding the binding of the same name in 'base_ref', argument 2 'x', must agree with 'x' on the VALUE attribute
+    end type
+    type :: base_val
+    contains
+        procedure :: f => base_val_f
+    end type
+    type, extends(base_val) :: child_drop_val
+    contains
+        procedure :: f => child_drop_val_f  ! {Error} Type bound procedure 'f' of 'child_drop_val' overriding the binding of the same name in 'base_val', argument 2 'x', must agree with 'x' on the VALUE attribute
+    end type
+    type, extends(base_val) :: child_keep_val
+    contains
+        procedure :: f => child_keep_val_f
+    end type
+contains
+    integer function base_ref_f(self, x)
+        class(base_ref), intent(in) :: self
+        integer, intent(in) :: x
+        base_ref_f = x
+    end function
+    integer function child_add_val_f(self, x)
+        class(child_add_val), intent(in) :: self
+        integer, intent(in), value :: x
+        child_add_val_f = x
+    end function
+    integer function base_val_f(self, x)
+        class(base_val), intent(in) :: self
+        integer, intent(in), value :: x
+        base_val_f = x
+    end function
+    integer function child_drop_val_f(self, x)
+        class(child_drop_val), intent(in) :: self
+        integer, intent(in) :: x
+        child_drop_val_f = x
+    end function
+    integer function child_keep_val_f(self, x)
+        class(child_keep_val), intent(in) :: self
+        integer, intent(in), value :: x
+        child_keep_val_f = x
+    end function
+end module

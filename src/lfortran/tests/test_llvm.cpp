@@ -6845,6 +6845,258 @@ end function
 #endif
 }
 
+TEST_CASE("FortranEvaluator an inherited component of an earlier cell's extension") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // The copy of an extension names the copy of its parent type, so that a
+    // component it inherits belongs to a type a later cell can name.
+    CHECK(e.evaluate2(R"(module minherit
+implicit none
+type :: base
+    integer :: n = 7
+end type
+type, extends(base) :: ext
+    integer :: extra = 11
+end type
+end module
+)").ok);
+    CHECK(e.evaluate2(R"(use minherit
+type(ext) :: a
+a%n = 1
+a%extra = 2
+)").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(
+        "a%n * 100 + a%extra");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 102);
+}
+
+// Calling a procedure of an earlier cell that takes a polymorphic argument
+// hangs on Windows (https://github.com/lfortran/lfortran/issues/12494).
+#if !defined(_WIN32)
+TEST_CASE("FortranEvaluator a vtable a later cell builds again") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // Each cell that describes an `ext` at run time builds its vtable with the
+    // procedures that finalize it, some of them private to the cell under a
+    // name every cell gives them. A later cell keeps its own.
+    CHECK(e.evaluate2(R"(module mvtable
+implicit none
+type :: base
+    integer :: n = 7
+end type
+type, extends(base) :: ext
+    integer, allocatable :: data(:)
+end type
+class(base), allocatable :: saved
+contains
+subroutine make()
+    type(ext) :: object
+    allocate(object%data(3))
+    object%data = 5
+    allocate(saved, source=object)
+end subroutine
+integer function total(x)
+    class(base), intent(in) :: x
+    total = x%n
+    select type (x)
+    type is (ext)
+        if (allocated(x%data)) total = total + sum(x%data)
+    end select
+end function
+end module
+)").ok);
+    CHECK(e.evaluate2("use mvtable\ncall make()\n").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("total(saved)");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 22);
+    CHECK(e.evaluate2(R"(type(ext) :: a
+if (.not. allocated(a%data)) allocate(a%data(2))
+a%data = 4
+)").ok);
+    r = e.evaluate2("total(a)");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 15);
+}
+#endif
+
+// Calling a procedure of an earlier cell that takes a polymorphic argument
+// hangs on Windows (https://github.com/lfortran/lfortran/issues/12494).
+#if !defined(_WIN32)
+TEST_CASE("FortranEvaluator intent(out) reset from a dynamic type of an earlier cell") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // A polymorphic intent(out) dummy is reset from the dynamic type of its
+    // object: final subroutine, deallocation and default initialization of
+    // the extension, which is an earlier cell's type wherever a cell can
+    // name it. `make` describes an `ext` at run time in the cell that
+    // declares the types; later cells describe one again, and an `ext2`, an
+    // `ext3` and a `bare` (whose reset has no effect) for the first time.
+    CHECK(e.evaluate2(R"(module mreset
+implicit none
+integer :: finals = 0
+type :: base
+    integer :: n = 7
+end type
+type, extends(base) :: ext
+    integer :: extra = 11
+    integer, allocatable :: data(:)
+contains
+    final :: ext_final
+end type
+type :: bare
+    integer :: k
+end type
+class(base), allocatable :: saved
+contains
+subroutine ext_final(self)
+    type(ext), intent(inout) :: self
+    finals = finals + 1
+end subroutine
+subroutine reset(x)
+    class(base), intent(out) :: x
+end subroutine
+subroutine reset_bare(x)
+    class(bare), intent(out) :: x
+    x%k = 5
+end subroutine
+subroutine make()
+    type(ext) :: object
+    object%n = 1
+    object%extra = 2
+    allocate(object%data(3))
+    allocate(saved, source=object)
+end subroutine
+integer function code(x)
+    class(base), intent(in) :: x
+    code = 100 * x%n
+    select type (x)
+    type is (ext)
+        code = code + x%extra
+        if (allocated(x%data)) code = -code
+    end select
+end function
+end module
+)").ok);
+    // An object described at run time by the earlier cell.
+    CHECK(e.evaluate2(R"(use mreset
+call make()
+call reset(saved)
+)").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("code(saved)");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 711);
+    // An object of the same type described by this cell.
+    // A top-level ALLOCATE is taken for a function call, as NULLIFY is
+    // (#13455).
+    CHECK(e.evaluate2(R"(type(ext) :: a
+a%n = 1
+a%extra = 2
+if (.not. allocated(a%data)) allocate(a%data(3))
+call reset(a)
+)").ok);
+    r = e.evaluate2("code(a)");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 711);
+    r = e.evaluate2("finals");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 3);
+    // An extension declared by a later cell, reset in the next.
+    CHECK(e.evaluate2(R"(module mreset2
+use mreset, only: base
+implicit none
+type, extends(base) :: ext2
+    integer :: more = 13
+end type
+end module
+)").ok);
+    CHECK(e.evaluate2(R"(use mreset2
+type(ext2) :: c
+c%n = 1
+c%more = 2
+call reset(c)
+)").ok);
+    r = e.evaluate2("c%n * 100 + c%more");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 713);
+    // An extension declared at the top level of a cell.
+    CHECK(e.evaluate2(R"(type, extends(base) :: ext3
+    integer :: last = 17
+end type
+)").ok);
+    CHECK(e.evaluate2(R"(type(ext3) :: d
+d%n = 1
+d%last = 2
+call reset(d)
+)").ok);
+    r = e.evaluate2("d%n * 100 + d%last");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 717);
+    // A type whose reset has no effect.
+    CHECK(e.evaluate2(R"(type(bare) :: b
+b%k = 1
+call reset_bare(b)
+)").ok);
+    r = e.evaluate2("b%k");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 5);
+}
+#endif
+
+TEST_CASE("pass_intent_out_deallocate keeps interface functions empty") {
+    Allocator al(4 * 1024);
+    CompilerOptions co;
+    co.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    const char *src = R"(module m_iface_intent_out
+    implicit none
+contains
+    subroutine caller(cb)
+        interface
+            subroutine cb(x)
+                real, allocatable, intent(out) :: x(:)
+            end subroutine
+        end interface
+    end subroutine
+end module
+)";
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "input.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::Result<LCompilers::LFortran::AST::TranslationUnit_t*> ast_res =
+        LCompilers::LFortran::parse(al, src, diagnostics, co);
+    REQUIRE(ast_res.ok);
+    LCompilers::Result<LCompilers::ASR::TranslationUnit_t*> asr_res =
+        LCompilers::LFortran::ast_to_asr(al, *ast_res.result, diagnostics,
+            nullptr, false, co, lm);
+    REQUIRE(asr_res.ok);
+    LCompilers::ASR::TranslationUnit_t* tu = asr_res.result;
+    LCompilers::PassManager pm;
+    pm.use_default_passes();
+    pm.apply_passes(al, tu, co.po, diagnostics);
+    REQUIRE(!diagnostics.has_error());
+    LCompilers::ASR::symbol_t* mod_sym = tu->m_symtab->get_symbol("m_iface_intent_out");
+    REQUIRE(mod_sym != nullptr);
+    LCompilers::ASR::Module_t* mod = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(mod_sym);
+    LCompilers::ASR::symbol_t* caller_sym = mod->m_symtab->get_symbol("caller");
+    REQUIRE(caller_sym != nullptr);
+    LCompilers::ASR::Function_t* caller = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(caller_sym);
+    LCompilers::ASR::symbol_t* cb_sym = caller->m_symtab->get_symbol("cb");
+    REQUIRE(cb_sym != nullptr);
+    LCompilers::ASR::Function_t* cb = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(cb_sym);
+    LCompilers::ASR::FunctionType_t* cb_type = LCompilers::ASRUtils::get_FunctionType(cb);
+    CHECK(cb_type->m_deftype == LCompilers::ASR::deftypeType::Interface);
+    CHECK(cb->n_body == 0);
+}
+
 TEST_CASE("FortranEvaluator abstract interface named as an earlier cell's function") {
     CompilerOptions cu;
     cu.interactive = true;
