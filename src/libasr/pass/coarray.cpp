@@ -2530,7 +2530,10 @@ class PRIFInterface {
             ASR::expr_t *var_expr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
             ASR::stmt_t *cfp_stmt = ASRUtils::STMT(
                 ASR::make_CPtrToPointer_t(al, loc, dexpr, var_expr, shape_expr, lbound_expr));
-            new_body.push_back(al, cfp_stmt);
+            Vec<ASR::stmt_t*> cfp_body; cfp_body.reserve(al, 1);
+            cfp_body.push_back(al, cfp_stmt);
+            // With STAT=, the data pointer is undefined after a failed allocation.
+            append_unless_error(loc, stat, true, cfp_body, new_body);
         }
 
         void make_deallocate_coarray_stmts(const Location &loc, ASR::expr_t *expr,
@@ -2572,7 +2575,10 @@ class PRIFInterface {
             nullify_vars.push_back(al, expr);
             ASR::stmt_t *nullify_stmt = ASRUtils::STMT(ASR::make_Nullify_t(
                 al, loc, nullify_vars.p, nullify_vars.n));
-            new_body.push_back(al, nullify_stmt);
+            Vec<ASR::stmt_t*> nullify_body; nullify_body.reserve(al, 1);
+            nullify_body.push_back(al, nullify_stmt);
+            // With STAT=, the pointer is kept when the deallocation failed.
+            append_unless_error(loc, stat, true, nullify_body, new_body);
         }
 
         // The statements run when ALLOCATE or DEALLOCATE of an allocatable
@@ -4426,10 +4432,13 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                         ASRUtils::is_array(ASRUtils::expr_type(a))) {
                                     ASRUtils::ExprStmtDuplicator duplicator(replacer.al);
                                     ASR::expr_t *source_copy = duplicator.duplicate_expr(x->m_source);
-                                    alloc_body.push_back(replacer.al, ASRUtils::STMT(
+                                    Vec<ASR::stmt_t*> copy_body; copy_body.reserve(replacer.al, 1);
+                                    copy_body.push_back(replacer.al, ASRUtils::STMT(
                                         ASRUtils::make_Assignment_t_util(replacer.al,
                                             x->base.base.loc, a, source_copy, nullptr,
                                             false, false, true)));
+                                    replacer.prif.append_unless_error(x->base.base.loc,
+                                        x->m_stat, true, copy_body, alloc_body);
                                 }
                                 Vec<ASR::stmt_t*> obj_body; obj_body.reserve(replacer.al, 2);
                                 replacer.prif.make_checked_allocate_stmts(

@@ -25,7 +25,9 @@ if (associated(a)) then
 else
     call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), __cac_a__coarray_handle,&
          __cac_a__coarray_data, stat, errmsg)
-    call c_f_pointer(__cac_a__coarray_data, a)
+    if (stat == 0) then
+        call c_f_pointer(__cac_a__coarray_data, a)
+    end if
 end if
 if (stat == 0) then
     if (associated(b)) then
@@ -34,7 +36,9 @@ if (stat == 0) then
     else
         call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
          __cac_b__coarray_handle, __cac_b__coarray_data, stat, errmsg)
-        call c_f_pointer(__cac_b__coarray_data, b, [10], [1])
+        if (stat == 0) then
+            call c_f_pointer(__cac_b__coarray_data, b, [10], [1])
+        end if
     end if
 end if
 if (stat == 0) then
@@ -44,14 +48,18 @@ if (stat == 0) then
     else
         call __module_prif_prif_allocate_coarray([int(1, kind=8), int(1, kind=8)], [int(2, kind=8)], 4_8, null(),&
          __cac_x__coarray_handle, __cac_x__coarray_data, stat, errmsg)
-        call c_f_pointer(__cac_x__coarray_data, x)
+        if (stat == 0) then
+            call c_f_pointer(__cac_x__coarray_data, x)
+        end if
     end if
 end if
 a = lcompilers_prif_this_image()
 x = lcompilers_prif_this_image()
 if (associated(a)) then
     call __module_prif_prif_deallocate_coarray(__cac_a__coarray_handle, stat, errmsg)
-    nullify (a)
+    if (stat == 0) then
+        nullify (a)
+    end if
 else
     stat = 1
     errmsg = "Attempt to deallocate an unallocated allocatable variable"
@@ -59,7 +67,9 @@ end if
 if (stat == 0) then
     if (associated(b)) then
         call __module_prif_prif_deallocate_coarray(__cac_b__coarray_handle, stat, errmsg)
-        nullify (b)
+        if (stat == 0) then
+            nullify (b)
+        end if
     else
         stat = 1
         errmsg = "Attempt to deallocate an unallocated allocatable variable"
@@ -68,7 +78,9 @@ end if
 if (stat == 0) then
     if (associated(x)) then
         call __module_prif_prif_deallocate_coarray(__cac_x__coarray_handle, stat, errmsg)
-        nullify (x)
+        if (stat == 0) then
+            nullify (x)
+        end if
     else
         stat = 1
         errmsg = "Attempt to deallocate an unallocated allocatable variable"
