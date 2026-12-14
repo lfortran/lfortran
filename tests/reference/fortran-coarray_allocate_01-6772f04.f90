@@ -13,7 +13,10 @@ program coarray_allocate_01
 implicit none
 integer(4), pointer :: a
 integer(4), dimension(:), pointer, save :: b
+integer(4), dimension(:), pointer :: c
+integer(4), dimension(:), pointer :: d
 character(len=100, kind=1) :: errmsg
+integer(4), dimension(10) :: ref
 integer(4) :: stat
 integer(4) :: stat1
 integer(4), pointer :: x
@@ -80,6 +83,50 @@ if (stat == 0) then
         call __module_prif_prif_deallocate_coarray(__cac_x__coarray_handle, stat, errmsg)
         if (stat == 0) then
             nullify (x)
+        end if
+    else
+        stat = 1
+        errmsg = "Attempt to deallocate an unallocated allocatable variable"
+    end if
+end if
+ref = 7
+if (associated(c)) then
+    stat = 1
+    errmsg = "Attempt to allocate an already allocated allocatable variable"
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
+         __cac_c__coarray_handle, __cac_c__coarray_data, stat, errmsg)
+    if (stat == 0) then
+        call c_f_pointer(__cac_c__coarray_data, c, [size(ref, 1)], [1])
+    end if
+    if (stat == 0) then
+        c = ref
+        call __module_prif_prif_sync_all()
+    end if
+end if
+if (associated(d)) then
+    error stop
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
+         __cac_d__coarray_handle, __cac_d__coarray_data)
+    call c_f_pointer(__cac_d__coarray_data, d, [size(ref, 1)], [1])
+    d = ref
+    call __module_prif_prif_sync_all()
+end if
+if (associated(c)) then
+    call __module_prif_prif_deallocate_coarray(__cac_c__coarray_handle, stat, errmsg)
+    if (stat == 0) then
+        nullify (c)
+    end if
+else
+    stat = 1
+    errmsg = "Attempt to deallocate an unallocated allocatable variable"
+end if
+if (stat == 0) then
+    if (associated(d)) then
+        call __module_prif_prif_deallocate_coarray(__cac_d__coarray_handle, stat, errmsg)
+        if (stat == 0) then
+            nullify (d)
         end if
     else
         stat = 1

@@ -4437,6 +4437,11 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                         ASRUtils::make_Assignment_t_util(replacer.al,
                                             x->base.base.loc, a, source_copy, nullptr,
                                             false, false, true)));
+                                    // prif_allocate_coarray synchronizes the images, but the copy above
+                                    // runs after it returns: synchronize again, so that no image reads
+                                    // the new coarray of another image before the copy is done.
+                                    copy_body.push_back(replacer.al,
+                                        replacer.prif.make_prif_sync_all_call(x->base.base.loc));
                                     replacer.prif.append_unless_error(x->base.base.loc,
                                         x->m_stat, true, copy_body, alloc_body);
                                 }
