@@ -10099,6 +10099,300 @@ public:
     }
 };
 
+// Lower the common 1D-stored block transpose idiom:
+//   dst_1d = reshape(transpose(reshape(src_1d, [r, c])), [n])
+// directly into a zero-allocation nested DoLoop when dst and src cannot alias.
+class FusedReshapeTransposeLowering
+    : public PassUtils::PassVisitor<FusedReshapeTransposeLowering> {
+private:
+    bool inside_where = false;
+
+    static bool is_unit_step(ASR::expr_t* step) {
+        if (step == nullptr) return true;
+        int64_t sv = 0;
+        return ASRUtils::extract_value(step, sv) && sv == 1;
+    }
+
+    static bool is_simple_scalar_elem(ASR::ttype_t* t) {
+        ASR::ttype_t* et = ASRUtils::extract_type(t);
+        return et && (ASR::is_a<ASR::Integer_t>(*et) ||
+                      ASR::is_a<ASR::Real_t>(*et) ||
+                      ASR::is_a<ASR::Complex_t>(*et) ||
+                      ASR::is_a<ASR::Logical_t>(*et));
+    }
+
+    struct Array1DView {
+        ASR::expr_t* base_var = nullptr;
+        ASR::Variable_t* sym = nullptr;
+        ASR::expr_t* left = nullptr; // nullptr means lbound(base_var, 1)
+    };
+
+    static bool extract_1d_view(ASR::expr_t* e, bool allow_allocatable_whole,
+            Array1DView& out) {
+        e = ASRUtils::get_past_array_physical_cast(e);
+        ASR::ttype_t* et = ASRUtils::expr_type(e);
+        if (!ASRUtils::is_array(et) ||
+                ASRUtils::extract_n_dims_from_ttype(et) != 1 ||
+                !is_simple_scalar_elem(et)) {
+            return false;
+        }
+        if (ASR::is_a<ASR::Var_t>(*e)) {
+            if (!allow_allocatable_whole && ASRUtils::is_allocatable(et)) {
+                return false;
+            }
+            ASR::symbol_t* s = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(e)->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*s)) return false;
+            out.base_var = e;
+            out.sym = ASR::down_cast<ASR::Variable_t>(s);
+            out.left = nullptr;
+            return true;
+        }
+        if (ASR::is_a<ASR::ArraySection_t>(*e)) {
+            auto* sec = ASR::down_cast<ASR::ArraySection_t>(e);
+            if (sec->n_args != 1) return false;
+            const auto& idx = sec->m_args[0];
+            if (!is_unit_step(idx.m_step)) return false;
+            ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(sec->m_v);
+            if (!ASR::is_a<ASR::Var_t>(*base)) return false;
+            ASR::ttype_t* bt = ASRUtils::expr_type(base);
+            if (!ASRUtils::is_array(bt) ||
+                    ASRUtils::extract_n_dims_from_ttype(bt) != 1) {
+                return false;
+            }
+            ASR::symbol_t* s = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(base)->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*s)) return false;
+            out.base_var = base;
+            out.sym = ASR::down_cast<ASR::Variable_t>(s);
+            out.left = idx.m_left;
+            return true;
+        }
+        return false;
+    }
+
+    static bool cannot_alias(const ASR::Variable_t* dst,
+            const ASR::Variable_t* src) {
+        if (dst == nullptr || src == nullptr || dst == src) return false;
+        if (dst->m_is_volatile || src->m_is_volatile) return false;
+        if (dst->m_common_block != nullptr || src->m_common_block != nullptr) {
+            return false;
+        }
+        // F2018 15.5.2.13: an INTENT(OUT) dummy cannot alias an INTENT(IN)
+        // dummy (even if both have TARGET).
+        if (dst->m_intent == ASR::intentType::Out &&
+                src->m_intent == ASR::intentType::In &&
+                !ASRUtils::is_pointer(dst->m_type) &&
+                !ASRUtils::is_pointer(src->m_type)) {
+            return true;
+        }
+        bool dst_can_alias = dst->m_target_attr || ASRUtils::is_pointer(dst->m_type);
+        bool src_can_alias = src->m_target_attr || ASRUtils::is_pointer(src->m_type);
+        return !dst_can_alias && !src_can_alias;
+    }
+
+    bool extract_2_int_shape(ASR::expr_t* shape_expr, const Location& loc,
+            ASR::expr_t*& r_out, ASR::expr_t*& c_out) {
+        shape_expr = ASRUtils::get_past_array_physical_cast(shape_expr);
+        ASR::ttype_t* st = ASRUtils::expr_type(shape_expr);
+        if (!ASRUtils::is_array(st) ||
+                ASRUtils::extract_n_dims_from_ttype(st) != 1 ||
+                !ASR::is_a<ASR::Integer_t>(*ASRUtils::extract_type(st))) {
+            return false;
+        }
+        if (ASR::is_a<ASR::ArrayConstructor_t>(*shape_expr)) {
+            auto* ac = ASR::down_cast<ASR::ArrayConstructor_t>(shape_expr);
+            if (ac->n_args != 2) return false;
+            if (ASRUtils::is_array(ASRUtils::expr_type(ac->m_args[0])) ||
+                    ASRUtils::is_array(ASRUtils::expr_type(ac->m_args[1]))) {
+                return false;
+            }
+            if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::expr_type(ac->m_args[0])) ||
+                    !ASR::is_a<ASR::Integer_t>(*ASRUtils::expr_type(ac->m_args[1]))) {
+                return false;
+            }
+            r_out = ac->m_args[0];
+            c_out = ac->m_args[1];
+            return true;
+        }
+        if (ASR::is_a<ASR::ArrayConstant_t>(*shape_expr)) {
+            auto* ac = ASR::down_cast<ASR::ArrayConstant_t>(shape_expr);
+            int kind = ASRUtils::extract_kind_from_ttype_t(st);
+            if ((kind != 4 && kind != 8) ||
+                    ASRUtils::get_fixed_size_of_array(st) != 2 ||
+                    ac->m_data == nullptr) {
+                return false;
+            }
+            const char* raw = static_cast<const char*>(ac->m_data);
+            int64_t rv = 0, cv = 0;
+            if (kind == 4) {
+                int32_t v0 = 0, v1 = 0;
+                std::memcpy(&v0, raw, 4);
+                std::memcpy(&v1, raw + 4, 4);
+                rv = v0; cv = v1;
+            } else {
+                std::memcpy(&rv, raw, 8);
+                std::memcpy(&cv, raw + 8, 8);
+            }
+            ASR::ttype_t* i64_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            r_out = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, rv, i64_t));
+            c_out = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, cv, i64_t));
+            return true;
+        }
+        return false;
+    }
+
+public:
+    FusedReshapeTransposeLowering(Allocator& al_)
+        : PassVisitor(al_, nullptr) {}
+
+    void visit_Where(const ASR::Where_t& x) {
+        bool prev = inside_where;
+        inside_where = true;
+        PassVisitor::visit_Where(x);
+        inside_where = prev;
+    }
+
+    void visit_Assignment(const ASR::Assignment_t& x) {
+        if (inside_where || x.m_overloaded != nullptr || x.m_move_allocation ||
+                current_scope == nullptr) {
+            return;
+        }
+        ASR::expr_t* rhs = ASRUtils::get_past_array_physical_cast(x.m_value);
+        if (!ASR::is_a<ASR::ArrayReshape_t>(*rhs)) return;
+        auto* outer_r = ASR::down_cast<ASR::ArrayReshape_t>(rhs);
+        if (outer_r->m_pad != nullptr || outer_r->m_order != nullptr ||
+                outer_r->m_value != nullptr) {
+            return;
+        }
+        ASR::expr_t* mid = ASRUtils::get_past_array_physical_cast(outer_r->m_array);
+        if (!ASR::is_a<ASR::IntrinsicArrayFunction_t>(*mid)) return;
+        auto* tr = ASR::down_cast<ASR::IntrinsicArrayFunction_t>(mid);
+        if (tr->m_arr_intrinsic_id !=
+                static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Transpose) ||
+                tr->n_args != 1 || tr->m_value != nullptr) {
+            return;
+        }
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(tr->m_args[0]);
+        if (!ASR::is_a<ASR::ArrayReshape_t>(*inner)) return;
+        auto* inner_r = ASR::down_cast<ASR::ArrayReshape_t>(inner);
+        if (inner_r->m_pad != nullptr || inner_r->m_order != nullptr ||
+                inner_r->m_value != nullptr) {
+            return;
+        }
+
+        Array1DView dst_view, src_view;
+        if (!extract_1d_view(x.m_target, false, dst_view) ||
+                !extract_1d_view(inner_r->m_array, true, src_view)) {
+            return;
+        }
+        if (!cannot_alias(dst_view.sym, src_view.sym)) return;
+
+        ASR::ttype_t* dst_elem_t = ASRUtils::extract_type(
+            ASRUtils::expr_type(dst_view.base_var));
+        ASR::ttype_t* src_elem_t = ASRUtils::extract_type(
+            ASRUtils::expr_type(src_view.base_var));
+        if (!ASRUtils::check_equal_type(dst_elem_t, src_elem_t, nullptr, nullptr, false)) return;
+
+        const Location& loc = x.base.base.loc;
+        ASR::expr_t* r_expr = nullptr;
+        ASR::expr_t* c_expr = nullptr;
+        if (!extract_2_int_shape(inner_r->m_shape, loc, r_expr, c_expr)) return;
+
+        ASRUtils::ASRBuilder b(al, loc);
+        ASRUtils::ExprStmtDuplicator dup(al);
+        ASR::ttype_t* i64_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+        auto to_i64 = [&](ASR::expr_t* e) -> ASR::expr_t* {
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(e)) == 8) {
+                return e;
+            }
+            return b.i2i_t(e, i64_t);
+        };
+        auto make_local_i64 = [&](const std::string& hint) -> ASR::expr_t* {
+            std::string name = current_scope->get_unique_name(hint);
+            ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Variable_t_util(al, loc, current_scope,
+                    s2c(al, name), nullptr, 0, ASR::intentType::Local,
+                    nullptr, nullptr, ASR::storage_typeType::Default, i64_t,
+                    nullptr, ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false));
+            current_scope->add_symbol(name, sym);
+            return ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+        };
+
+        ASR::expr_t* r_var = make_local_i64("__tr_r");
+        ASR::expr_t* c_var = make_local_i64("__tr_c");
+        ASR::expr_t* d0_var = make_local_i64("__tr_d0");
+        ASR::expr_t* s0_var = make_local_i64("__tr_s0");
+        ASR::expr_t* i_var = make_local_i64("__tr_i");
+        ASR::expr_t* j_var = make_local_i64("__tr_j");
+
+        ASR::expr_t* d0_val = dst_view.left
+            ? to_i64(dup.duplicate_expr(dst_view.left))
+            : to_i64(b.ArrayLBound(dup.duplicate_expr(dst_view.base_var), 1));
+        ASR::expr_t* s0_val = src_view.left
+            ? to_i64(dup.duplicate_expr(src_view.left))
+            : to_i64(b.ArrayLBound(dup.duplicate_expr(src_view.base_var), 1));
+
+        pass_result.reserve(al, 5);
+        pass_result.push_back(al, b.Assignment(r_var, to_i64(dup.duplicate_expr(r_expr))));
+        pass_result.push_back(al, b.Assignment(c_var, to_i64(dup.duplicate_expr(c_expr))));
+        pass_result.push_back(al, b.Assignment(d0_var, d0_val));
+        pass_result.push_back(al, b.Assignment(s0_var, s0_val));
+
+        // dst(d0 + i*c + j) = src(s0 + j*r + i)  for i = 0..r-1, j = 0..c-1
+        ASR::expr_t* dst_idx = b.Add(b.Add(d0_var, b.Mul(i_var, c_var)), j_var);
+        ASR::expr_t* src_idx = b.Add(b.Add(s0_var, b.Mul(j_var, r_var)), i_var);
+
+        Vec<ASR::array_index_t> dst_idxs; dst_idxs.reserve(al, 1);
+        ASR::array_index_t di; di.loc = loc; di.m_left = nullptr;
+        di.m_right = dst_idx; di.m_step = nullptr;
+        dst_idxs.push_back(al, di);
+        ASR::expr_t* dst_item = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+            al, loc, dup.duplicate_expr(dst_view.base_var),
+            dst_idxs.p, 1, dst_elem_t, ASR::arraystorageType::ColMajor, nullptr));
+
+        Vec<ASR::array_index_t> src_idxs; src_idxs.reserve(al, 1);
+        ASR::array_index_t si; si.loc = loc; si.m_left = nullptr;
+        si.m_right = src_idx; si.m_step = nullptr;
+        src_idxs.push_back(al, si);
+        ASR::expr_t* src_item = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+            al, loc, dup.duplicate_expr(src_view.base_var),
+            src_idxs.p, 1, src_elem_t, ASR::arraystorageType::ColMajor, nullptr));
+
+        Vec<ASR::stmt_t*> inner_body; inner_body.reserve(al, 1);
+        inner_body.push_back(al, b.Assignment(dst_item, src_item));
+
+        ASR::expr_t* zero = b.i64(0);
+        ASR::expr_t* one = b.i64(1);
+        ASR::do_loop_head_t inner_head;
+        inner_head.loc = loc;
+        inner_head.m_v = j_var;
+        inner_head.m_start = zero;
+        inner_head.m_end = b.Sub(c_var, one);
+        inner_head.m_increment = one;
+        ASR::stmt_t* inner_loop = ASRUtils::STMT(ASR::make_DoLoop_t(
+            al, loc, nullptr, inner_head, inner_body.p, inner_body.size(),
+            nullptr, 0));
+
+        Vec<ASR::stmt_t*> outer_body; outer_body.reserve(al, 1);
+        outer_body.push_back(al, inner_loop);
+
+        ASR::do_loop_head_t outer_head;
+        outer_head.loc = loc;
+        outer_head.m_v = i_var;
+        outer_head.m_start = zero;
+        outer_head.m_end = b.Sub(r_var, one);
+        outer_head.m_increment = one;
+        ASR::stmt_t* outer_loop = ASRUtils::STMT(ASR::make_DoLoop_t(
+            al, loc, nullptr, outer_head, outer_body.p, outer_body.size(),
+            nullptr, 0));
+
+        pass_result.push_back(al, outer_loop);
+        remove_original_stmt = true;
+    }
+};
+
 void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
                      const PassOptions &pass_options) {
     // TODO: Add a visitor in asdl_cpp.py which will replace
@@ -10106,6 +10400,10 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
     // Call the visitor here.
     ASRUtils::RemoveArrayProcessingNodeVisitor remove_array_processing_node_visitor(al);
     remove_array_processing_node_visitor.visit_TranslationUnit(unit);
+    if (!pass_options.bounds_checking) {
+        FusedReshapeTransposeLowering fused_reshape_transpose(al);
+        fused_reshape_transpose.visit_TranslationUnit(unit);
+    }
     ExprsWithTargetType exprs_with_target;
     WhereArrayCallOrderer where_array_call_orderer(al, exprs_with_target);
     where_array_call_orderer.visit_TranslationUnit(unit);
