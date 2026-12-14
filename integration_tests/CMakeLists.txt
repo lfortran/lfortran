@@ -9326,6 +9326,7 @@ RUN(NAME mod_argmemonly_01 LABELS gfortran llvm EXTRAFILES mod_argmemonly_01_mod
 RUN(NAME arrays_target_inplace_01 LABELS gfortran llvm)
 RUN(NAME optional_21 LABELS gfortran llvm)
 RUN(NAME optional_22 LABELS gfortran llvm)
+RUN(NAME optional_23 LABELS gfortran llvm)
 RUN(NAME optional_block_nested_01 LABELS gfortran llvm)
 RUN(NAME associate_72 LABELS gfortran llvm)
 RUN(NAME select_type_73 LABELS gfortran llvm)
