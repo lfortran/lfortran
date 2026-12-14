@@ -61,6 +61,19 @@ void set_exec_path_and_mode(std::string &executable_path, int &dirname_length) {
     }
 }
 
+std::string get_installed_prefix()
+{
+    if (execution_mode != ExecutionMode::LFortranInstalled) {
+        return "";
+    }
+    std::filesystem::path dir(lfortran_exec_path_dir);
+    if (!dir.is_absolute() || dir.filename() != "bin"
+            || dir.parent_path() == dir.root_path()) {
+        return "";
+    }
+    return dir.parent_path().string();
+}
+
 std::string get_runtime_library_dir()
 {
 #ifdef HAVE_BUILD_TO_WASM

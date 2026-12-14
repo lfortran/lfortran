@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check built-in ELF LLD toolchain discovery from PATH prefixes.
+"""Check built-in ELF LLD toolchain discovery from PATH and the installation.
 
 Verifies that when CONDA_PREFIX is unset, empty, or points to an environment
 without GCC (such as a Pixi global tool trampoline), discover_elf_toolchain
@@ -10,6 +10,7 @@ the discovered prefix's `lib` directory for library search and rpath.
 import argparse
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -128,6 +129,20 @@ def check_link_and_run(lfortran, cwd, src, exe_name, env, fake_prefix, label):
     return failures
 
 
+def check_installed_link(binary, cwd, src, exe, env, prefix):
+    p = run_cmd([binary, "--no-color", "-v", src, "-o", exe], cwd, env)
+    if p.returncode != 0:
+        return f"{binary}: default link failed ({p.returncode}):\n{p.stdout}"
+    # A complete host toolchain wins. Check the actual search order even
+    # on those machines, where a missing fallback would still link.
+    expected = f"ELF toolchain prefixes: /usr/local /usr {prefix}"
+    if expected not in p.stdout.splitlines():
+        return f"{binary}: wrong toolchain search order:\n{p.stdout}"
+    if not any(has_crtbegin(host) for host in ("/usr/local", "/usr")):
+        if f"{prefix}/lib/gcc/" not in p.stdout:
+            return f"{binary}: did not link with the installed GCC:\n{p.stdout}"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -173,6 +188,28 @@ def main():
             lfortran, cwd, src, "hello_trailing_slash", env2, fake_prefix,
             "empty CONDA_PREFIX + trailing slash PATH",
         )
+
+        # A symlink to the build tree would still resolve to src/bin.
+        fake_prefix = os.path.realpath(fake_prefix)
+        driver = os.path.join(fake_prefix, "bin", "lfortran")
+        shutil.copy2(lfortran, driver)
+        alias = os.path.join(cwd, "lf")
+        os.symlink(driver, alias)
+        env = base_env()
+        env.pop("CONDA_PREFIX", None)
+        env["PATH"] = cwd
+        env["LFORTRAN_RUNTIME_LIBRARY_DIR"] = os.path.join(
+            os.path.dirname(lfortran), "..", "runtime"
+        )
+        for name, binary in (("absolute", driver), ("symlink", "lf")):
+            exe = os.path.join(cwd, "hello_" + name)
+            failure = check_installed_link(binary, cwd, src, exe, env, fake_prefix)
+            if failure:
+                failures.append(failure)
+                continue
+            r = run_cmd([exe], cwd, env)
+            if r.returncode != 0 or "hello from lld" not in r.stdout:
+                failures.append(f"{exe}: run failed ({r.returncode}):\n{r.stdout}")
 
     if failures:
         for msg in failures:
