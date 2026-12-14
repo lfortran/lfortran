@@ -1304,11 +1304,23 @@ class PRIFInterface {
         // kind is converted to integer(4), as an exit status cannot be wider.
         // F2023 requires a scalar default character or scalar integer.
         ASR::stmt_t* make_prif_error_stop_call(const Location &loc, ASR::expr_t *code) {
+            return make_prif_stop_like_call(loc, code, true);
+        }
+
+        // STOP becomes a call of prif_stop, for the same reason and with the
+        // same rules for the stop code as ERROR STOP above.
+        ASR::stmt_t* make_prif_stop_call(const Location &loc, ASR::expr_t *code) {
+            return make_prif_stop_like_call(loc, code, false);
+        }
+
+        ASR::stmt_t* make_prif_stop_like_call(const Location &loc, ASR::expr_t *code,
+                bool is_error_stop) {
+            const std::string what = is_error_stop ? "ERROR STOP" : "STOP";
             ASR::expr_t *sci = nullptr, *scc = nullptr;
             if (code) {
                 ASR::ttype_t *t = ASRUtils::expr_type(code);
                 if (ASRUtils::is_array(t)) {
-                    throw LCompilersException("ERROR STOP: the stop code must be a scalar");
+                    throw LCompilersException(what + ": the stop code must be a scalar");
                 }
                 if (ASRUtils::is_integer(*t)) {
                     if (ASRUtils::extract_kind_from_ttype_t(t) != 4) {
@@ -1320,14 +1332,15 @@ class PRIFInterface {
                     }
                 } else if (ASRUtils::is_string_only(t)) {
                     if (ASRUtils::extract_kind_from_ttype_t(t) != 1) {
-                        throw LCompilersException("ERROR STOP: a character stop code must be of default kind");
+                        throw LCompilersException(what + ": a character stop code must be of default kind");
                     }
                     scc = code;
                 } else {
-                    throw LCompilersException("ERROR STOP: the stop code must be of type integer or character");
+                    throw LCompilersException(what + ": the stop code must be of type integer or character");
                 }
             }
-            ASR::symbol_t *error_stop_sub = get_or_create_prif_error_stop_sub(loc);
+            ASR::symbol_t *stop_sub = is_error_stop ? get_or_create_prif_error_stop_sub(loc)
+                : get_or_create_prif_stop_sub(loc);
             Vec<ASR::call_arg_t> args; args.reserve(al, 3);
             ASR::call_arg_t quiet_arg; quiet_arg.loc = loc;
             quiet_arg.m_value = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
@@ -1338,7 +1351,7 @@ class PRIFInterface {
             args.push_back(al, sci_arg);
             args.push_back(al, scc_arg);
             return ASRUtils::STMT(ASR::make_SubroutineCall_t(
-                al, loc, error_stop_sub, nullptr, args.p, args.n, nullptr, false));
+                al, loc, stop_sub, nullptr, args.p, args.n, nullptr, false));
         }
 
         ASR::symbol_t* get_or_create_prif_stop_like_sub(const Location &loc, const std::string &prif_name) {
@@ -4278,6 +4291,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     ASR::SyncAll_t *x = ASR::down_cast<ASR::SyncAll_t>(m_body[i]);
                     body.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
                         x->base.base.loc, x->m_stat, x->m_errmsg));
+                } else if (m_body[i]->type == ASR::stmtType::Stop) {
+                    ASR::Stop_t *x = ASR::down_cast<ASR::Stop_t>(m_body[i]);
+                    body.push_back(replacer.al, replacer.prif.make_prif_stop_call(
+                        x->base.base.loc, x->m_code));
                 } else if (m_body[i]->type == ASR::stmtType::ErrorStop) {
                     ASR::ErrorStop_t *x = ASR::down_cast<ASR::ErrorStop_t>(m_body[i]);
                     ASR::stmt_t *call = replacer.prif.make_prif_error_stop_call(
