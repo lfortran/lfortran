@@ -15,7 +15,9 @@ integer(4), pointer :: a
 integer(4), dimension(:), pointer, save :: b
 integer(4), dimension(:), pointer :: c
 integer(4), dimension(:), pointer :: d
+integer(4), pointer :: e
 character(len=100, kind=1) :: errmsg
+integer(4), pointer :: g
 integer(4), dimension(10) :: ref
 integer(4) :: stat
 integer(4) :: stat1
@@ -105,7 +107,8 @@ else
     end if
 end if
 if (associated(d)) then
-    error stop
+    call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
 else
     call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
          __cac_d__coarray_handle, __cac_d__coarray_data)
@@ -127,6 +130,50 @@ if (stat == 0) then
         call __module_prif_prif_deallocate_coarray(__cac_d__coarray_handle, stat, errmsg)
         if (stat == 0) then
             nullify (d)
+        end if
+    else
+        stat = 1
+        errmsg = "Attempt to deallocate an unallocated allocatable variable"
+    end if
+end if
+if (associated(e)) then
+    stat = 1
+    errmsg = "Attempt to allocate an already allocated allocatable variable"
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), __cac_e__coarray_handle,&
+         __cac_e__coarray_data, stat, errmsg)
+    if (stat == 0) then
+        call c_f_pointer(__cac_e__coarray_data, e)
+    end if
+end if
+if (stat == 0) then
+    e = 3
+    call __module_prif_prif_sync_all()
+end if
+if (associated(g)) then
+    call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), __cac_g__coarray_handle,&
+         __cac_g__coarray_data)
+    call c_f_pointer(__cac_g__coarray_data, g)
+end if
+g = 4
+call __module_prif_prif_sync_all()
+if (associated(e)) then
+    call __module_prif_prif_deallocate_coarray(__cac_e__coarray_handle, stat, errmsg)
+    if (stat == 0) then
+        nullify (e)
+    end if
+else
+    stat = 1
+    errmsg = "Attempt to deallocate an unallocated allocatable variable"
+end if
+if (stat == 0) then
+    if (associated(g)) then
+        call __module_prif_prif_deallocate_coarray(__cac_g__coarray_handle, stat, errmsg)
+        if (stat == 0) then
+            nullify (g)
         end if
     else
         stat = 1
@@ -159,6 +206,14 @@ interface
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
     end subroutine __module_prif_prif_deallocate_coarray
+end interface
+
+interface
+    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+        logical(1), intent(in) :: quiet
+        character(len=*, kind=1), intent(in), optional :: stop_code_char
+        integer(4), intent(in), optional :: stop_code_int
+    end subroutine __module_prif_prif_error_stop
 end interface
 
 interface
