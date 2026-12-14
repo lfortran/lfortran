@@ -388,6 +388,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <vec_ast> intrinsic_type_spec_list
 %type <ast> union_type_decl
 %type <n> enddo
+%type <n> end_team_stmt
 
 // Nonterminal tokens
 
@@ -2603,17 +2604,33 @@ critical_statement
 
 change_team_statement
     : change_team "(" expr coarray_association_list ")"
-        sep statements end_team {
-            $$ = CHANGETEAM1($3, $4, TRIVIA_AFTER($6, @$), $7, @$); }
+        sep statements end_team_stmt {
+            Vec<ast_t*> stmts = $7;
+            append_labeled_end(p.m_a, stmts, $8, @8);
+            $$ = CHANGETEAM1($3, $4, TRIVIA_AFTER($6, @$), stmts, @$); }
     | change_team "(" expr coarray_association_list ")"
-        sep statements end_team "(" sync_stat_list ")" {
-            $$ = CHANGETEAM2($3, $4, TRIVIA_AFTER($6, @$), $7, $10, @$); }
+        sep statements end_team_stmt "(" sync_stat_list ")" {
+            Vec<ast_t*> stmts = $7;
+            append_labeled_end(p.m_a, stmts, $8, @8);
+            $$ = CHANGETEAM2($3, $4, TRIVIA_AFTER($6, @$), stmts, $10, @$); }
     | change_team "(" expr coarray_association_list sync_stat_list ")"
-        sep statements end_team {
-            $$ = CHANGETEAM3($3, $4, $5, TRIVIA_AFTER($7, @$), $8, @$); }
+        sep statements end_team_stmt {
+            Vec<ast_t*> stmts = $8;
+            append_labeled_end(p.m_a, stmts, $9, @9);
+            $$ = CHANGETEAM3($3, $4, $5, TRIVIA_AFTER($7, @$), stmts, @$); }
     | change_team "(" expr coarray_association_list sync_stat_list ")"
-        sep statements end_team "(" sync_stat_list ")" {
-            $$ = CHANGETEAM4($3, $4, $5, TRIVIA_AFTER($7, @$), $8, $11, @$); }
+        sep statements end_team_stmt "(" sync_stat_list ")" {
+            Vec<ast_t*> stmts = $8;
+            append_labeled_end(p.m_a, stmts, $9, @9);
+            $$ = CHANGETEAM4($3, $4, $5, TRIVIA_AFTER($7, @$), stmts, $11, @$); }
+    ;
+
+// A label on the END TEAM statement makes it a branch target inside the
+// construct: it becomes a labeled CONTINUE at the end of the body, so a
+// branch to it still executes END TEAM.
+end_team_stmt
+    : end_team { $$ = 0; }
+    | TK_LABEL end_team { $$ = $1; }
     ;
 
 coarray_association_list
