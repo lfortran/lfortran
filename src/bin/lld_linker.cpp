@@ -35,6 +35,8 @@ LLD_HAS_DRIVER(elf)
 #include <llvm/Support/JSON.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <libasr/codegen/evaluator.h>
+#else
+#include <lfortran/utils.h>
 #endif
 
 namespace {
@@ -320,7 +322,8 @@ struct ElfToolchain {
     std::vector<std::string> library_dirs;
 };
 
-ElfToolchain discover_elf_toolchain(const std::string &triple, std::string &error) {
+ElfToolchain discover_elf_toolchain(const std::string &triple, bool verbose,
+        std::string &error) {
     ElfToolchain toolchain;
     std::string arch = arch_of(triple);
     std::vector<std::string> prefixes;
@@ -337,6 +340,17 @@ ElfToolchain discover_elf_toolchain(const std::string &triple, std::string &erro
     push_path_prefixes(prefixes);
     push_unique(prefixes, "/usr/local");
     push_unique(prefixes, "/usr");
+    // An absolute invocation can bypass activation and PATH entirely.
+    std::string installed = LCompilers::LFortran::get_installed_prefix();
+    push_unique(prefixes, installed);
+
+    if (verbose && !installed.empty()) {
+        std::cout << "ELF toolchain prefixes:";
+        for (const std::string &prefix : prefixes) {
+            std::cout << " " << prefix;
+        }
+        std::cout << std::endl;
+    }
 
     for (const std::string &prefix : prefixes) {
         std::string gcc_lib = find_gcc_lib(prefix, arch);
@@ -356,8 +370,9 @@ ElfToolchain discover_elf_toolchain(const std::string &triple, std::string &erro
     }
     if (toolchain.gcc_lib.empty() || toolchain.crt_dir.empty()) {
         error = "could not find the C runtime (crtbegin and Scrt1.o/crt1.o). "
-            "Looked in CONDA_PREFIX, PATH prefixes, and /usr for a GCC library "
-            "directory and the matching startup objects";
+            "Looked in CONDA_PREFIX, PREFIX, PATH prefixes, /usr/local, /usr "
+            "and the installation prefix (if applicable) for a GCC library directory and "
+            "the matching startup objects";
         return toolchain;
     }
 
@@ -506,7 +521,7 @@ int link_elf(
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple) {
     std::string error;
-    ElfToolchain toolchain = discover_elf_toolchain(triple, error);
+    ElfToolchain toolchain = discover_elf_toolchain(triple, verbose, error);
     if (!error.empty()) {
         std::cerr << error << std::endl;
         return 10;
