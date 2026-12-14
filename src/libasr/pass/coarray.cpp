@@ -1315,13 +1315,10 @@ class PRIFInterface {
 
         ASR::stmt_t* make_prif_stop_like_call(const Location &loc, ASR::expr_t *code,
                 bool is_error_stop) {
-            const std::string what = is_error_stop ? "ERROR STOP" : "STOP";
             ASR::expr_t *sci = nullptr, *scc = nullptr;
             if (code) {
                 ASR::ttype_t *t = ASRUtils::expr_type(code);
-                if (ASRUtils::is_array(t)) {
-                    throw LCompilersException(what + ": the stop code must be a scalar");
-                }
+                LCOMPILERS_ASSERT(!ASRUtils::is_array(t));
                 if (ASRUtils::is_integer(*t)) {
                     if (ASRUtils::extract_kind_from_ttype_t(t) != 4) {
                         ASR::ttype_t *i4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
@@ -1331,12 +1328,10 @@ class PRIFInterface {
                         sci = code;
                     }
                 } else if (ASRUtils::is_string_only(t)) {
-                    if (ASRUtils::extract_kind_from_ttype_t(t) != 1) {
-                        throw LCompilersException(what + ": a character stop code must be of default kind");
-                    }
+                    LCOMPILERS_ASSERT(ASRUtils::extract_kind_from_ttype_t(t) == 1);
                     scc = code;
                 } else {
-                    throw LCompilersException(what + ": the stop code must be of type integer or character");
+                    LCOMPILERS_ASSERT_MSG(false, "the stop code must be an integer or a character");
                 }
             }
             ASR::symbol_t *stop_sub = is_error_stop ? get_or_create_prif_error_stop_sub(loc)

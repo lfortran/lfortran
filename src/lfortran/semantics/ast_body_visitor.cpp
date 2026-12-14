@@ -13946,11 +13946,37 @@ public:
         }
     }
 
+    // F2023 11.4: the stop code of STOP and ERROR STOP is a scalar default
+    // character expression or a scalar integer expression.
+    void check_stop_code(ASR::expr_t *code, const std::string &stmt_name) {
+        ASR::ttype_t *code_type = ASRUtils::expr_type(code);
+        if (ASRUtils::is_array(code_type) ||
+                !(ASRUtils::is_integer(*code_type) ||
+                  (ASRUtils::is_character(*code_type) &&
+                   ASRUtils::extract_kind_from_ttype_t(code_type) == 1))) {
+            ASR::ttype_t *element_type = ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_allocatable_pointer(code_type));
+            std::string found = ASRUtils::type_to_str_with_kind(
+                element_type, code);
+            if (ASRUtils::is_array(code_type)) {
+                found += " array";
+            }
+            diag.add(Diagnostic(
+                "`" + stmt_name + "` code must be a scalar integer or default "
+                "character expression, found " + found,
+                Level::Error, Stage::Semantic, {
+                    Label("", {code->base.loc})
+                }));
+            throw SemanticAbort();
+        }
+    }
+
     void visit_Stop(const AST::Stop_t &x) {
         ASR::expr_t *code;
         if (x.m_code) {
             visit_expr(*x.m_code);
             code = ASRUtils::EXPR(tmp);
+            check_stop_code(code, "stop");
             code = cast_stop_code_to_int32(code, x.base.base.loc);
         } else {
             code = nullptr;
@@ -13963,6 +13989,7 @@ public:
         if (x.m_code) {
             visit_expr(*x.m_code);
             code = ASRUtils::EXPR(tmp);
+            check_stop_code(code, "error stop");
             code = cast_stop_code_to_int32(code, x.base.base.loc);
         } else {
             code = nullptr;
