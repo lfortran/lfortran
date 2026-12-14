@@ -2,12 +2,12 @@
     "basename": "asr-continue_compilation_coarrays-85ccad8",
     "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
     "infile": "tests/errors/continue_compilation_coarrays.f90",
-    "infile_hash": "41132dbff15273de99b93e86c047eaffca66b412017bf17ae623a871",
+    "infile_hash": "9b8e82c6b37abaef30f7c35a4c6b2dc4fbf215e651acabeb60efa17c",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-continue_compilation_coarrays-85ccad8.stderr",
-    "stderr_hash": "384c2f92a28553970a71af6bbbdcfa671d28967fe4cf1250e18b5752",
+    "stderr_hash": "ce4d75b5f41b47a9a9791cc08b21b02c4733ef0c4235c08b71a313e1",
     "returncode": 1
 }

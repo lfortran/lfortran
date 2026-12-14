@@ -129,4 +129,12 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     change team (ct_team, ct_d[*] => ct_a, ct_d[2,*] => ct_a)
     end team
 
+    ! change team: an associate name is not allocatable, even when its
+    ! selector is -> ERROR
+    integer, allocatable :: ct_alc(:)[:]
+    change team (ct_team, ct_e[*] => ct_alc)
+        allocate(ct_e(3)[*])
+        deallocate(ct_e)
+    end team
+
 end program continue_compilation_coarrays

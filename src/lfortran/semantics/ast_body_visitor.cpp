@@ -7292,6 +7292,9 @@ public:
                 new_arg.m_dims = nullptr;
                 new_arg.n_dims = 0;
             }
+            if( new_arg.m_a ) {
+                check_not_coarray_association_name(new_arg.m_a, "allocated");
+            }
             if( arg_type_spec_template && new_arg.m_a ) {
                 check_allocate_derived_type_spec(new_arg.m_a,
                     new_arg.m_sym_subclass, arg_type_spec_template,
@@ -7854,6 +7857,33 @@ public:
         throw SemanticAbort();
     }
 
+    // Report `expr` if it is the associate name of a coarray association of
+    // CHANGE TEAM: a coarray declared by an associate block (the associate
+    // names of an ASSOCIATE construct are never coarrays). Such a name is
+    // not allocatable, though in ASR it is a pointer to the selector's
+    // storage, so it is not an allocate or a deallocate object.
+    void check_not_coarray_association_name(ASR::expr_t *expr,
+            const std::string &verb) {
+        if (!ASR::is_a<ASR::Var_t>(*expr)) return;
+        ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(expr)->m_v);
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) return;
+        ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
+        ASR::asr_t *owner = var->m_parent_symtab->asr_owner;
+        if (var->n_codims == 0 || owner == nullptr ||
+                !ASR::is_a<ASR::symbol_t>(*owner) ||
+                !ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            return;
+        }
+        diag.add(Diagnostic(
+            "the associate name `" + std::string(var->m_name) + "` of a coarray "
+            "association is not allocatable, so it cannot be " + verb,
+            Level::Error, Stage::Semantic, {
+                Label("", {expr->base.loc})
+            }));
+        throw SemanticAbort();
+    }
+
     inline void check_for_deallocation(ASR::symbol_t* tmp_sym, const Location& loc) {
         tmp_sym = ASRUtils::symbol_get_past_external(tmp_sym);
         if( !ASR::is_a<ASR::Variable_t>(*tmp_sym) ) {
@@ -7892,6 +7922,7 @@ public:
             this->visit_expr(*(x.m_args[i].m_end));
             ASR::expr_t* tmp_expr = ASRUtils::EXPR(tmp);
             if( ASR::is_a<ASR::Var_t>(*tmp_expr) ) {
+                check_not_coarray_association_name(tmp_expr, "deallocated");
                 const ASR::Var_t* tmp_var = ASR::down_cast<ASR::Var_t>(tmp_expr);
                 ASR::symbol_t* tmp_sym = tmp_var->m_v;
                 check_for_deallocation(tmp_sym, tmp_expr->base.loc);
