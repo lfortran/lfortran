@@ -2486,6 +2486,14 @@ public:
         src += "\n";
     }
 
+    void visit_AtomicAdd(const ASR::AtomicAdd_t &x) {
+        visit_expr(*x.m_target);
+        std::string target = src;
+        visit_expr(*x.m_increment);
+        src = indent + "!$omp atomic update relaxed\n" + indent + target
+            + " = " + target + " + (" + src + ")\n";
+    }
+
     void visit_SyncMemory(const ASR::SyncMemory_t & /* x */) {
         src = indent;
         src += "sync memory";
