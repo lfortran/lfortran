@@ -5584,7 +5584,16 @@ TEST_CASE("FortranEvaluator trailing END in a cell") {
     REQUIRE(r.ok);
     CHECK(r.result.i32 == 42);
 
-    // A binding in this or an earlier cell makes END an expression.
+    // A procedure named END is not a variable reference.
+    REQUIRE(e.evaluate2("subroutine end()\nend subroutine end").ok);
+    r = e.evaluate2("n = 31; end");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::statement);
+    r = e.evaluate2("n");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 31);
+
+    // A variable in this or an earlier cell makes END an expression.
     r = e.evaluate2("integer :: end; end = 23; end");
     REQUIRE(r.ok);
     CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);

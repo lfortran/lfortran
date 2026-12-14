@@ -1267,7 +1267,8 @@ public:
                     if (AST::is_a<AST::Name_t>(*expr)) {
                         auto *name = AST::down_cast<AST::Name_t>(expr);
                         if (name->n_member == 0 && is_program_end(name)
-                                && !current_scope->resolve_symbol(to_lower(name->m_id))) {
+                                && !ASRUtils::get_variable_from_symbol(
+                                    current_scope->resolve_symbol(to_lower(name->m_id)))) {
                             continue;
                         }
                     }
