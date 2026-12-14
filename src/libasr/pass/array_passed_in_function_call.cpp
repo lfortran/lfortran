@@ -164,6 +164,8 @@ public:
     //   a(:, j): it is known to be contiguous at compile time, so no
     //   run-time contiguity check is needed.
     std::set<ASR::symbol_t*> vars_from_uncopied_sections;
+    std::set<ASR::symbol_t*> known_contiguous_vars;
+    std::map<ASR::symbol_t*, std::set<ASR::symbol_t*>> flag_proven_contiguous;
 
     // See SelectRankBlockCollector.
     std::map<SymbolTable*, std::pair<ASR::symbol_t*, int64_t>> select_rank_blocks;
@@ -250,7 +252,8 @@ public:
         // array or from a contiguous section of a fixed-size array.
         if ( ASR::is_a<ASR::Var_t>(*inner) ) {
             ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(inner)->m_v;
-            if ( vars_from_uncopied_sections.count(sym) ) {
+            if ( vars_from_uncopied_sections.count(sym) ||
+                 known_contiguous_vars.count(sym) ) {
                 return false;
             }
         }
@@ -354,6 +357,34 @@ public:
         }
     }
 
+    void visit_Assignment(const ASR::Assignment_t& x) {
+        if (ASR::is_a<ASR::Var_t>(*x.m_target)) {
+            ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(x.m_target)->m_v;
+            if (ASR::is_a<ASR::LogicalConstant_t>(*x.m_value) &&
+                    ASR::down_cast<ASR::LogicalConstant_t>(x.m_value)->m_value) {
+                flag_proven_contiguous[sym].clear();
+            } else if (!ASR::is_a<ASR::ArrayIsContiguous_t>(*x.m_value)) {
+                flag_proven_contiguous.erase(sym);
+            }
+        }
+        ASR::CallReplacerOnExpressionsVisitor<CallVisitor>::visit_Assignment(x);
+    }
+
+    static bool test_implies_flag(ASR::expr_t* test, ASR::symbol_t* flag_sym) {
+        if (!test) return false;
+        if (ASR::is_a<ASR::Var_t>(*test)) {
+            return ASR::down_cast<ASR::Var_t>(test)->m_v == flag_sym;
+        }
+        if (ASR::is_a<ASR::LogicalBinOp_t>(*test)) {
+            ASR::LogicalBinOp_t* bin = ASR::down_cast<ASR::LogicalBinOp_t>(test);
+            if (bin->m_op == ASR::logicalbinopType::And) {
+                return test_implies_flag(bin->m_left, flag_sym) ||
+                       test_implies_flag(bin->m_right, flag_sym);
+            }
+        }
+        return false;
+    }
+
     void visit_If(const ASR::If_t& x) {
         ASR::If_t& xx = const_cast<ASR::If_t&>(x);
         if ( is_current_body_set == 0 ) {
@@ -366,7 +397,46 @@ public:
             xx.m_test = assign_to_temporary(xx.m_test, *current_body, "__lcompilers_if_test");
             append_stmts(*current_body, after);
         }
+        // Track `if (flag [and ...]) flag = is_contiguous(v)` accumulation.
+        if (xx.n_body == 1 && xx.n_orelse == 0 &&
+                ASR::is_a<ASR::Assignment_t>(*xx.m_body[0])) {
+            ASR::Assignment_t* asgn = ASR::down_cast<ASR::Assignment_t>(xx.m_body[0]);
+            if (ASR::is_a<ASR::Var_t>(*asgn->m_target) &&
+                    ASR::is_a<ASR::ArrayIsContiguous_t>(*asgn->m_value)) {
+                ASR::symbol_t* flag_sym = ASR::down_cast<ASR::Var_t>(asgn->m_target)->m_v;
+                ASR::ArrayIsContiguous_t* aic = ASR::down_cast<ASR::ArrayIsContiguous_t>(asgn->m_value);
+                if (flag_proven_contiguous.count(flag_sym) &&
+                        test_implies_flag(xx.m_test, flag_sym) &&
+                        ASR::is_a<ASR::Var_t>(*aic->m_array)) {
+                    flag_proven_contiguous[flag_sym].insert(
+                        ASR::down_cast<ASR::Var_t>(aic->m_array)->m_v);
+                }
+            }
+        }
+        std::vector<ASR::symbol_t*> added_contig;
+        if (xx.m_test && ASR::is_a<ASR::ArrayIsContiguous_t>(*xx.m_test)) {
+            ASR::ArrayIsContiguous_t* aic = ASR::down_cast<ASR::ArrayIsContiguous_t>(xx.m_test);
+            if (ASR::is_a<ASR::Var_t>(*aic->m_array)) {
+                ASR::symbol_t* vsym = ASR::down_cast<ASR::Var_t>(aic->m_array)->m_v;
+                if (known_contiguous_vars.insert(vsym).second) {
+                    added_contig.push_back(vsym);
+                }
+            }
+        } else if (xx.m_test && ASR::is_a<ASR::Var_t>(*xx.m_test)) {
+            ASR::symbol_t* flag_sym = ASR::down_cast<ASR::Var_t>(xx.m_test)->m_v;
+            auto it = flag_proven_contiguous.find(flag_sym);
+            if (it != flag_proven_contiguous.end()) {
+                for (ASR::symbol_t* vsym : it->second) {
+                    if (known_contiguous_vars.insert(vsym).second) {
+                        added_contig.push_back(vsym);
+                    }
+                }
+            }
+        }
         transform_stmts(xx.m_body, xx.n_body);
+        for (ASR::symbol_t* vsym : added_contig) {
+            known_contiguous_vars.erase(vsym);
+        }
         transform_stmts(xx.m_orelse, xx.n_orelse);
     }
 
@@ -1417,6 +1487,8 @@ public:
 
     void visit_Function(const ASR::Function_t& x) {
         vars_from_uncopied_sections.clear();
+        known_contiguous_vars.clear();
+        flag_proven_contiguous.clear();
         ASR::CallReplacerOnExpressionsVisitor<CallVisitor>::visit_Function(x);
     }
 
