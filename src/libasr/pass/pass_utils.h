@@ -435,6 +435,9 @@ namespace LCompilers {
 
         bool is_nameable_array_constant(ASR::ArrayConstant_t* x);
 
+        bool is_reevaluable_designator(ASR::expr_t* x,
+            bool through_components, bool non_pointer);
+
         bool is_reevaluable_integer_expr(ASR::expr_t* expr,
             bool through_components=false);
 

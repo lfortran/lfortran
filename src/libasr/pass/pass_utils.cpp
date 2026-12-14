@@ -1510,7 +1510,7 @@ namespace LCompilers {
         // an element of an array selected with reevaluable subscripts (see
         // is_reevaluable_integer_expr), as in `net%layers(k)%w`. With
         // `non_pointer`, no variable or component on the way is a pointer.
-        static bool is_reevaluable_designator(ASR::expr_t* x,
+        bool is_reevaluable_designator(ASR::expr_t* x,
                 bool through_components, bool non_pointer) {
             if (through_components) {
                 x = ASRUtils::get_past_array_physical_cast(x);
