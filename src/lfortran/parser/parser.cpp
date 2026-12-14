@@ -301,6 +301,25 @@ Result<AST::TranslationUnit_t*> parse(Allocator &al, const std::string &s,
         Error error;
         return error;
     }
+    // In interactive mode a cell can end with a bare program-end token
+    // (`end`, `endprogram`, `end program`) left over from copying code out
+    // of a program unit. The grammar keeps those as Name expressions here
+    // (implicit-program wrapping is skipped), so drop a trailing one
+    // instead of reporting it as an undeclared variable. File mode handles
+    // the same tokens in fix_program_without_program_line() instead.
+    if (co.interactive && p.result.size() > 0) {
+        AST::ast_t* last_item = p.result[p.result.size()-1];
+        if (last_item->type == AST::astType::expr) {
+            AST::expr_t* expr = AST::down_cast<AST::expr_t>(last_item);
+            if (AST::is_a<AST::Name_t>(*expr)) {
+                if (is_program_end(AST::down_cast<AST::Name_t>(expr))) {
+                    // Truncate the result; Vec::resize() would reallocate
+                    // and wipe the contents instead of dropping the tail.
+                    p.result.n--;
+                }
+            }
+        }
+    }
     Location l;
     if (p.result.size() == 0) {
         l.first=0;

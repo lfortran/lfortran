@@ -7617,6 +7617,11 @@ options = "--interactive-parse"
 ast = true
 
 [[test]]
+filename = "interactive_trailing_end.f90"
+interactive = true
+asr = true
+
+[[test]]
 filename = "interface_generic_procedure_same_name.f90"
 asr = true
 

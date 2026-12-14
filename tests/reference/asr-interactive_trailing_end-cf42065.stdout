@@ -1,0 +1,33 @@
+(TranslationUnit
+    (SymbolTable
+        1
+        {
+            
+        })
+    [(Print
+        (StringFormat
+            ()
+            [(TypeInquiry
+                Huge
+                (Real 4)
+                (RealConstant
+                    1.000000
+                    (Real 4)
+                )
+                (Real 4)
+                (RealConstant
+                    340282346638528859811704183484516925440.000000
+                    (Real 4)
+                )
+            )]
+            FormatFortran
+            []
+            ()
+            (Allocatable
+                (String 1 () DeferredLength DescriptorString)
+            )
+            ()
+        )
+    )]
+    ()
+)

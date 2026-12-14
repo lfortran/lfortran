@@ -1,0 +1,13 @@
+{
+    "basename": "asr-interactive_trailing_end-cf42065",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/interactive_trailing_end.f90",
+    "infile_hash": "587bc5d01c03e914398377fc05b5c06411be121421b8024b9d277532",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-interactive_trailing_end-cf42065.stdout",
+    "stdout_hash": "ae22a1fc3a1b1a48d98e9944462da7ecba52a781bbfb610ba8000cac",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
