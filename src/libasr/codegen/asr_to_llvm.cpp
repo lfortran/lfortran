@@ -12564,12 +12564,11 @@ public:
 
     // Whether the LLVM backend gives LLVM alias information (noalias
     // parameters and return values, TBAA): under --fast, and not for
-    // --fast-safe, OpenMP, coarray or GPU code (see dummies_may_be_noalias).
+    // --fast-safe, coarray or GPU code (see dummies_may_be_noalias).
     // --fast-safe does not attach noalias or TBAA.
     bool alias_info_enabled() const {
         return compiler_options.po.assume_no_runtime_errors()
-            && !compiler_options.openmp &&
-            !compiler_options.po.coarray &&
+            && !compiler_options.po.coarray &&
             !compiler_options.po.gpu_offload_metal &&
             !compiler_options.po.gpu_offload_cuda;
     }
@@ -12585,8 +12584,11 @@ public:
     //
     // Only procedures with the Fortran ABI whose callers all follow these
     // rules qualify: not bind(c) procedures, which C can call, and not
-    // OpenMP, coarray or GPU code, where other threads, images or the
-    // device access the storage of a dummy argument through the runtime.
+    // coarray or GPU code, where other images or the device access the
+    // storage of a dummy argument through the runtime. Under OpenMP,
+    // threads access shared dummy arguments through pointers derived from
+    // the enclosing procedure's dummy parameters (in thread_data), and
+    // OpenMP synchronization calls act as opaque memory barriers.
     bool dummies_may_be_noalias(const ASR::Function_t &x) {
         if (!alias_info_enabled()) {
             return false;
@@ -14612,7 +14614,22 @@ public:
         builder->SetInsertPoint(BB);
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
         declare_args(x, *F);
-        if (dummies_may_be_noalias(x)) {
+        auto is_omp_outlined_function = [&]() {
+            if (!compiler_options.openmp) {
+                return false;
+            }
+            ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(x);
+            if (ft->m_abi != ASR::abiType::BindC ||
+                    ft->m_deftype != ASR::deftypeType::Implementation ||
+                    ft->m_exec_space != ASR::exec_spaceType::Host ||
+                    x.m_gpu != nullptr) {
+                return false;
+            }
+            std::string fn_name = x.m_name;
+            return fn_name.rfind("lcompilers_parallel_func", 0) == 0;
+        };
+        if (dummies_may_be_noalias(x) ||
+                (alias_info_enabled() && is_omp_outlined_function())) {
             tbaa_functions.insert(F);
         }
 

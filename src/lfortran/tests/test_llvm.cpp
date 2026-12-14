@@ -3801,6 +3801,72 @@ end module)";
     }
 }
 
+TEST_CASE("LLVM alias info and TBAA under --fast --openmp") {
+    const std::string source = R"(module omp_tbaa_ir_m
+implicit none
+type :: field_t
+    real(8), contiguous, pointer :: arr(:) => null()
+end type
+contains
+subroutine scale_plain(a, b, n)
+    integer, intent(in) :: n
+    real(8), intent(in) :: a(n)
+    real(8), intent(out) :: b(n)
+    integer :: i
+    do i = 1, n
+        b(i) = 2.0d0 * a(i)
+    end do
+end subroutine
+subroutine scale_omp(f, alpha)
+    type(field_t), intent(inout) :: f
+    real(8), intent(in) :: alpha
+    integer :: i
+!$omp parallel do default(none) shared(f, alpha) private(i)
+    do i = 1, size(f%arr)
+        f%arr(i) = alpha * f%arr(i)
+    end do
+!$omp end parallel do
+end subroutine
+end module)";
+    bool saw_plain = false;
+    bool saw_omp_outlined = false;
+    bool omp_has_desc_tbaa = false;
+    bool omp_has_data_tbaa = false;
+    inspect_definitions(source, true,
+        {{"scale_plain", "scale_plain"}, {"omp", "lcompilers_parallel_func"}},
+        [&](const std::string &proc, llvm::Function &fn) {
+            if (proc == "scale_plain") {
+                saw_plain = true;
+                size_t noalias_cnt = 0;
+                for (const llvm::Argument &arg : fn.args()) {
+                    if (arg.hasNoAliasAttr()) noalias_cnt++;
+                }
+                CHECK(noalias_cnt == 3);
+            } else if (proc == "omp") {
+                saw_omp_outlined = true;
+                for (llvm::BasicBlock &bb : fn) {
+                    for (llvm::Instruction &inst : bb) {
+                        llvm::MDNode *tag = inst.getMetadata(llvm::LLVMContext::MD_tbaa);
+                        if (!tag || tag->getNumOperands() < 1) continue;
+                        auto *node = llvm::dyn_cast<llvm::MDNode>(tag->getOperand(0));
+                        if (!node || node->getNumOperands() < 1) continue;
+                        auto *s = llvm::dyn_cast<llvm::MDString>(node->getOperand(0));
+                        if (!s) continue;
+                        if (s->getString() == "descriptor") omp_has_desc_tbaa = true;
+                        if (s->getString() == "data") omp_has_data_tbaa = true;
+                    }
+                }
+            }
+        }, false, false, false, [](CompilerOptions &co) {
+            co.openmp = true;
+            co.po.openmp = true;
+        });
+    CHECK(saw_plain);
+    CHECK(saw_omp_outlined);
+    CHECK(omp_has_desc_tbaa);
+    CHECK(omp_has_data_tbaa);
+}
+
 
 TEST_CASE("3D allocatable zero-fill lowers to a single llvm.memset under --fast") {
     std::string source = R"(module flat_memset_test
