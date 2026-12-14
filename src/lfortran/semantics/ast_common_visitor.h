@@ -31208,9 +31208,13 @@ public:
             } else {
                 // x[k]
                 ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
+                // A coindexed object is not a pointer, even when the coarray
+                // is the associate name of a coarray association of CHANGE
+                // TEAM, which is a pointer to the selector's storage.
                 tmp = ASR::make_CoarrayRef_t(
                     al, loc, base,
-                    coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                    coindices.p, coindices.n,
+                    ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
             }
         }
     }

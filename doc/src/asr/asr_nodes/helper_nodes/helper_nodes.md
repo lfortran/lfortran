@@ -15,6 +15,7 @@ array_index
 attribute
 call_arg
 case_stmt
+coarray_association
 coarray_index
 codimension
 common_association

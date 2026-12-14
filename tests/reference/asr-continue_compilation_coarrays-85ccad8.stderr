@@ -309,3 +309,21 @@ semantic error: `error stop` code must be a scalar integer or default character 
     |
 117 |     error stop (1.0, 2.0)
     |                ^^^^^^^^^^ 
+
+semantic error: the selector of a coarray association must be a named coarray that is not coindexed
+   --> tests/errors/continue_compilation_coarrays.f90:123:38
+    |
+123 |     change team (ct_team, ct_b[*] => ct_x)
+    |                                      ^^^^ 
+
+semantic error: the selector of a coarray association must be a named coarray that is not coindexed
+   --> tests/errors/continue_compilation_coarrays.f90:125:38
+    |
+125 |     change team (ct_team, ct_c[*] => ct_a[1])
+    |                                      ^^^^^^^ 
+
+semantic error: `ct_d` appears more than once as a coarray name in the coarray association list of `change team`
+   --> tests/errors/continue_compilation_coarrays.f90:129:44
+    |
+129 |     change team (ct_team, ct_d[*] => ct_a, ct_d[2,*] => ct_a)
+    |                                            ^^^^^^^^^^^^^^^^^ 

@@ -116,4 +116,17 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     error stop ["a", "b"]
     error stop (1.0, 2.0)
 
+    ! change team: the selector of a coarray association must be a named
+    ! coarray that is not coindexed -> ERROR
+    type(team_type) :: ct_team
+    integer :: ct_x, ct_a[*]
+    change team (ct_team, ct_b[*] => ct_x)
+    end team
+    change team (ct_team, ct_c[*] => ct_a[1])
+    end team
+
+    ! change team: a coarray name appears only once in the list -> ERROR
+    change team (ct_team, ct_d[*] => ct_a, ct_d[2,*] => ct_a)
+    end team
+
 end program continue_compilation_coarrays

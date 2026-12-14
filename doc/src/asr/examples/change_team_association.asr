@@ -1,0 +1,180 @@
+(TranslationUnit
+  :symtab (SymbolTable
+    :id 0
+    :symbols {
+      "main" (Program
+        :symtab (SymbolTable
+          :id 1
+          :symbols {
+            "a" (Variable
+              :parent_symtab 1
+              :name "a"
+              :dependencies []
+              :intent :Local
+              :symbolic_value nil
+              :value nil
+              :storage :Default
+              :type (Integer
+                :kind 4
+              )
+              :type_declaration nil
+              :abi :Source
+              :access :Public
+              :presence :Required
+              :value_attr false
+              :target_attr false
+              :contiguous_attr false
+              :bindc_name nil
+              :is_volatile false
+              :is_asynchronous false
+              :is_protected false
+              :pass_attr :NotMethod
+              :self_argument nil
+              :codims [
+                (codimension
+                  :start (IntegerConstant
+                    :n 1
+                    :type (Integer
+                      :kind 4
+                    )
+                    :intboz_type :Decimal
+                  )
+                  :end nil
+                  :end_star :CodimensionStar
+                )
+              ]
+              :common_block nil
+            )
+            "change_team_block" (AssociateBlock
+              :symtab (SymbolTable
+                :id 2
+                :symbols {
+                  "b" (Variable
+                    :parent_symtab 2
+                    :name "b"
+                    :dependencies []
+                    :intent :Local
+                    :symbolic_value nil
+                    :value nil
+                    :storage :Default
+                    :type (Pointer
+                      :type (Integer
+                        :kind 4
+                      )
+                    )
+                    :type_declaration nil
+                    :abi :Source
+                    :access :Private
+                    :presence :Required
+                    :value_attr false
+                    :target_attr false
+                    :contiguous_attr false
+                    :bindc_name nil
+                    :is_volatile false
+                    :is_asynchronous false
+                    :is_protected false
+                    :pass_attr :NotMethod
+                    :self_argument nil
+                    :codims [
+                      (codimension
+                        :start (IntegerConstant
+                          :n 1
+                          :type (Integer
+                            :kind 4
+                          )
+                          :intboz_type :Decimal
+                        )
+                        :end nil
+                        :end_star :CodimensionStar
+                      )
+                    ]
+                    :common_block nil
+                  )
+                }
+              )
+              :name "change_team_block"
+              :body [
+                (ChangeTeam
+                  :name nil
+                  :team (Var
+                    :v (SymbolRef 1 "team")
+                  )
+                  :coarray_associations [
+                    (coarray_association
+                      :associate_name (Var
+                        :v (SymbolRef 2 "b")
+                      )
+                      :selector (Var
+                        :v (SymbolRef 1 "a")
+                      )
+                    )
+                  ]
+                  :stat nil
+                  :errmsg nil
+                  :body [
+                    (Assignment
+                      :target (Var
+                        :v (SymbolRef 2 "b")
+                      )
+                      :value (IntegerConstant
+                        :n 0
+                        :type (Integer
+                          :kind 4
+                        )
+                        :intboz_type :Decimal
+                      )
+                      :overloaded nil
+                      :realloc_lhs false
+                      :move_allocation false
+                      :new_target false
+                      :new_allocation false
+                    )
+                  ]
+                  :end_stat nil
+                  :end_errmsg nil
+                )
+              ]
+            )
+            "team" (Variable
+              :parent_symtab 1
+              :name "team"
+              :dependencies []
+              :intent :Local
+              :symbolic_value nil
+              :value nil
+              :storage :Default
+              :type (Integer
+                :kind 4
+              )
+              :type_declaration nil
+              :abi :Source
+              :access :Public
+              :presence :Required
+              :value_attr false
+              :target_attr false
+              :contiguous_attr false
+              :bindc_name nil
+              :is_volatile false
+              :is_asynchronous false
+              :is_protected false
+              :pass_attr :NotMethod
+              :self_argument nil
+              :codims []
+              :common_block nil
+            )
+          }
+        )
+        :name "main"
+        :dependencies []
+        :body [
+          (AssociateBlockCall
+            :m (SymbolRef 1 "change_team_block")
+          )
+        ]
+        :global_init nil
+      )
+    }
+  )
+  :items []
+  :global_init nil
+)

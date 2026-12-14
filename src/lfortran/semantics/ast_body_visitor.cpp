@@ -7037,6 +7037,64 @@ public:
             current_scope);
     }
 
+    // Lower the codimensions `[...]` written after the name of an allocate
+    // object, or of the associate name of a coarray association.
+    void lower_coarray_codims(const AST::CoarrayRef_t &coarray_ast,
+            Vec<ASR::codimension_t> &codims_vec) {
+        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al,
+            coarray_ast.base.base.loc, compiler_options.po.default_integer_kind));
+        ASR::expr_t *const_1 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+            coarray_ast.base.base.loc, 1, int_type));
+        codims_vec.reserve(al, coarray_ast.n_coargs);
+        for (size_t j = 0; j < coarray_ast.n_coargs; j++) {
+            ASR::codimension_t new_codim;
+            new_codim.loc = coarray_ast.m_coargs[j].loc;
+            new_codim.m_start = nullptr;
+            new_codim.m_end = nullptr;
+            if (coarray_ast.m_coargs[j].m_star == AST::codimension_typeType::CodimensionStar) {
+                if (j != coarray_ast.n_coargs - 1) {
+                    diag.add(Diagnostic(
+                        "The upper cobound `*` must appear "
+                        "only in the last codimension",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {coarray_ast.m_coargs[j].loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                if (coarray_ast.m_coargs[j].m_start) {
+                    this->visit_expr(*(coarray_ast.m_coargs[j].m_start));
+                    new_codim.m_start = ASRUtils::EXPR(tmp);
+                } else {
+                    new_codim.m_start = const_1;
+                }
+                new_codim.m_end = nullptr;
+                new_codim.m_end_star = ASR::codimension_typeType::CodimensionStar;
+            } else {
+                if (j == coarray_ast.n_coargs - 1) {
+                    diag.add(Diagnostic(
+                        "The last upper cobound of a coarray must be `*`",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {coarray_ast.m_coargs[j].loc})
+                        }));
+                    throw SemanticAbort();
+                }
+                if (coarray_ast.m_coargs[j].m_start) {
+                    this->visit_expr(*(coarray_ast.m_coargs[j].m_start));
+                    new_codim.m_start = ASRUtils::EXPR(tmp);
+                } else {
+                    // If only a scalar cobound is provided (e.g. 2), it represents the upper bound.
+                    // The lower bound implicitly defaults to 1.
+                    new_codim.m_start = const_1;
+                }
+                LCOMPILERS_ASSERT_MSG(coarray_ast.m_coargs[j].m_end, "missing ucobound")
+                this->visit_expr(*(coarray_ast.m_coargs[j].m_end));
+                new_codim.m_end = ASRUtils::EXPR(tmp);
+                new_codim.m_end_star = ASR::codimension_typeType::CodimensionExpr;
+            }
+            codims_vec.push_back(al, new_codim);
+        }
+    }
+
     void visit_Allocate(const AST::Allocate_t& x) {
         Vec<ASR::alloc_arg_t> alloc_args_vec;
         alloc_args_vec.reserve(al, x.n_args);
@@ -7121,54 +7179,7 @@ public:
                         throw SemanticAbort();
                     }
                     Vec<ASR::codimension_t> codims_vec;
-                    codims_vec.reserve(al, coarray_ast.n_coargs);
-                    for (size_t j = 0; j < coarray_ast.n_coargs; j++) {
-                        ASR::codimension_t new_codim;
-                        new_codim.loc = coarray_ast.m_coargs[j].loc;
-                        new_codim.m_start = nullptr;
-                        new_codim.m_end = nullptr;
-                        if (coarray_ast.m_coargs[j].m_star == AST::codimension_typeType::CodimensionStar) {
-                            if (j != coarray_ast.n_coargs - 1) {
-                                diag.add(Diagnostic(
-                                    "The upper cobound `*` must appear "
-                                    "only in the last codimension",
-                                    Level::Error, Stage::Semantic, {
-                                        Label("", {coarray_ast.m_coargs[j].loc})
-                                    }));
-                                throw SemanticAbort();
-                            }
-                            if (coarray_ast.m_coargs[j].m_start) {
-                                this->visit_expr(*(coarray_ast.m_coargs[j].m_start));
-                                new_codim.m_start = ASRUtils::EXPR(tmp);
-                            } else {
-                                new_codim.m_start = const_1;
-                            }
-                            new_codim.m_end = nullptr;
-                            new_codim.m_end_star = ASR::codimension_typeType::CodimensionStar;
-                        } else {
-                            if (j == coarray_ast.n_coargs - 1) {
-                                diag.add(Diagnostic(
-                                    "The last upper cobound of a coarray must be `*`",
-                                    Level::Error, Stage::Semantic, {
-                                        Label("", {coarray_ast.m_coargs[j].loc})
-                                    }));
-                                throw SemanticAbort();
-                            }
-                            if (coarray_ast.m_coargs[j].m_start) {
-                                this->visit_expr(*(coarray_ast.m_coargs[j].m_start));
-                                new_codim.m_start = ASRUtils::EXPR(tmp);
-                            } else {
-                                // If only a scalar cobound is provided (e.g. 2), it represents the upper bound.
-                                // The lower bound implicitly defaults to 1.
-                                new_codim.m_start = const_1;
-                            }
-                            LCOMPILERS_ASSERT_MSG(coarray_ast.m_coargs[j].m_end, "missing ucobound")
-                            this->visit_expr(*(coarray_ast.m_coargs[j].m_end));
-                            new_codim.m_end = ASRUtils::EXPR(tmp);
-                            new_codim.m_end_star = ASR::codimension_typeType::CodimensionExpr;
-                        }
-                        codims_vec.push_back(al, new_codim);
-                    }
+                    lower_coarray_codims(coarray_ast, codims_vec);
                     new_arg.m_codims = codims_vec.p;
                     new_arg.n_codims = codims_vec.size();
 
@@ -14791,16 +14802,90 @@ public:
         }
     };
 
-    void visit_ChangeTeam(const AST::ChangeTeam_t &x) {
-        if (x.n_coarray_assoc > 0) {
-            diag.add(Diagnostic(
-                "Coarray association list in `change team` is not supported yet",
-                Level::Error, Stage::Semantic, {
-                    Label("coarray association list is not supported yet", {x.m_coarray_assoc[0]->base.loc})
-                }));
-            throw SemanticAbort();
-        }
+    // Declare, in `assoc_scope`, the associate name of each coarray
+    // association of a CHANGE TEAM statement. The selectors and cobounds are
+    // resolved in the scope enclosing the construct, where the associate
+    // names are not visible.
+    void lower_coarray_associations(const AST::ChangeTeam_t &x,
+            SymbolTable *assoc_scope, Vec<ASR::coarray_association_t> &assocs) {
+        assocs.reserve(al, x.n_coarray_assoc);
+        for (size_t i = 0; i < x.n_coarray_assoc; i++) {
+            AST::CoarrayAssociation_t *ca = AST::down_cast<AST::CoarrayAssociation_t>(
+                x.m_coarray_assoc[i]);
+            LCOMPILERS_ASSERT(AST::is_a<AST::CoarrayRef_t>(*ca->m_coarray));
+            const AST::CoarrayRef_t &name_ast = *AST::down_cast<AST::CoarrayRef_t>(
+                ca->m_coarray);
+            std::string name = to_lower(name_ast.m_name);
+            if (assoc_scope->get_symbol(name) != nullptr) {
+                diag.add(Diagnostic(
+                    "`" + name + "` appears more than once as a coarray name "
+                    "in the coarray association list of `change team`",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {name_ast.base.base.loc})
+                    }));
+                throw SemanticAbort();
+            }
 
+            visit_expr(*ca->m_selector);
+            ASR::expr_t *selector = ASRUtils::EXPR(tmp);
+            ASR::Variable_t *selector_var = nullptr;
+            if (ASR::is_a<ASR::Var_t>(*selector)) {
+                ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(selector)->m_v);
+                if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                    selector_var = ASR::down_cast<ASR::Variable_t>(sym);
+                }
+            }
+            if (selector_var == nullptr || selector_var->n_codims == 0) {
+                diag.add(Diagnostic(
+                    "the selector of a coarray association must be a named "
+                    "coarray that is not coindexed",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {selector->base.loc})
+                    }));
+                throw SemanticAbort();
+            }
+
+            Vec<ASR::codimension_t> codims;
+            lower_coarray_codims(name_ast, codims);
+
+            // The associate name has the type, type parameters and shape of
+            // the selector, but neither the allocatable attribute nor the
+            // codimensions of it. It is associated with the selector's storage
+            // when the construct starts, so it is a pointer, as the associate
+            // name of an ASSOCIATE construct with a variable selector is. The
+            // selector is a pointer itself when it is the associate name of an
+            // enclosing CHANGE TEAM construct.
+            ASR::ttype_t *type = ASRUtils::duplicate_type_with_empty_dims(al,
+                ASRUtils::type_get_past_allocatable_pointer(selector_var->m_type));
+            type = ASRUtils::TYPE(ASR::make_Pointer_t(al, type->base.loc, type));
+            SetChar dependencies;
+            dependencies.reserve(al, 1);
+            ASRUtils::collect_variable_dependencies(al, dependencies, type,
+                nullptr, nullptr, name);
+            ASR::symbol_t *struct_sym = ASRUtils::import_struct_sym_as_external(
+                al, selector, current_scope);
+            ASR::symbol_t *assoc_sym = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Variable_t_util(al, name_ast.base.base.loc,
+                    assoc_scope, s2c(al, name), dependencies.p, dependencies.size(),
+                    ASR::intentType::Local, nullptr, nullptr,
+                    ASR::storage_typeType::Default, type, struct_sym,
+                    ASR::abiType::Source, ASR::accessType::Private,
+                    ASR::presenceType::Required, false, false, false,
+                    nullptr, false, false, false, ASR::pass_attrType::NotMethod,
+                    nullptr, codims.p, codims.size()));
+            assoc_scope->add_symbol(name, assoc_sym);
+
+            ASR::coarray_association_t assoc;
+            assoc.loc = ca->base.base.loc;
+            assoc.m_associate_name = ASRUtils::EXPR(ASR::make_Var_t(al,
+                name_ast.base.base.loc, assoc_sym));
+            assoc.m_selector = selector;
+            assocs.push_back(al, assoc);
+        }
+    }
+
+    void visit_ChangeTeam(const AST::ChangeTeam_t &x) {
         LCOMPILERS_ASSERT(x.m_team_value != nullptr);
         visit_expr(*x.m_team_value);
         ASR::expr_t *team_value = ASRUtils::EXPR(tmp);
@@ -14827,20 +14912,49 @@ public:
             throw SemanticAbort();
         }
 
+        // The associate names of a coarray association list are construct
+        // entities, so the construct gets a scope of its own: an associate
+        // block whose body is the CHANGE TEAM statement.
+        ASR::asr_t *assoc_block = nullptr;
+        SymbolTable *parent_scope = current_scope;
+        Vec<ASR::coarray_association_t> assocs;
+        assocs.reserve(al, 0);
+        if (x.n_coarray_assoc > 0) {
+            SymbolTable *assoc_scope = al.make_new<SymbolTable>(parent_scope);
+            assoc_block = ASR::make_AssociateBlock_t(al, x.base.base.loc,
+                assoc_scope, s2c(al, parent_scope->get_unique_name("change_team_block")),
+                nullptr, 0);
+            lower_coarray_associations(x, assoc_scope, assocs);
+            current_scope = assoc_scope;
+        }
+
         Vec<ASR::stmt_t*> body;
         body.reserve(al, x.n_body);
         // An EXIT that names this construct may appear in its body.
         all_loops_blocks_nesting++;
         transform_stmts(body, x.n_body, x.m_body);
         all_loops_blocks_nesting--;
+        current_scope = parent_scope;
 
         ASR::expr_t *end_stat = nullptr;
         ASR::expr_t *end_errmsg = nullptr;
         resolve_stat_errmsg(x.m_sync_stat, x.n_sync_stat, x.base.base.loc, "end team", end_stat, end_errmsg);
 
         tmp = ASR::make_ChangeTeam_t(al, x.base.base.loc, x.m_stmt_name,
-            team_value, stat, errmsg,
+            team_value, assocs.p, assocs.size(), stat, errmsg,
             body.p, body.size(), end_stat, end_errmsg);
+        if (assoc_block != nullptr) {
+            ASR::AssociateBlock_t *block = ASR::down_cast<ASR::AssociateBlock_t>(
+                ASR::down_cast<ASR::symbol_t>(assoc_block));
+            Vec<ASR::stmt_t*> block_body;
+            block_body.reserve(al, 1);
+            block_body.push_back(al, ASRUtils::STMT(tmp));
+            block->m_body = block_body.p;
+            block->n_body = block_body.size();
+            parent_scope->add_symbol(block->m_name, ASR::down_cast<ASR::symbol_t>(assoc_block));
+            tmp = ASR::make_AssociateBlockCall_t(al, x.base.base.loc,
+                ASR::down_cast<ASR::symbol_t>(assoc_block));
+        }
     }
 
     void visit_FormTeam(const AST::FormTeam_t &x) {
