@@ -1282,6 +1282,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             return new_args;
         }
 
+        std::set<ASR::symbol_t*> wrapped_entries;
+
         void wrap_descriptor_entries() {
             for (auto& entry : v.proc2newproc) {
                 if (!ASR::is_a<ASR::Function_t>(*entry.first)) continue;
@@ -1421,6 +1423,210 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                             ASR::is_a<ASR::Block_t>(*item.second)) unused.push_back(item.first);
                 }
                 for (auto& name : unused) current_scope->erase_symbol(name);
+                wrapped_entries.insert(entry.first);
+            }
+            current_scope = nullptr;
+        }
+
+        // For descriptor entries that were not replaced by wrap_descriptor_entries
+        // (for instance because they have optional array dummies or fixed-size
+        // array arguments), prepend a fast-path contiguity dispatch under --fast:
+        // when all present assumed-shape descriptor dummies are contiguous at
+        // runtime, tail-call the by-data specialization directly without copying
+        // or modifying the general fallback body.
+        void prepend_contiguous_dispatch_for_descriptor_entries() {
+            for (auto& entry : v.proc2newproc) {
+                if (wrapped_entries.count(entry.first)) continue;
+                if (!ASR::is_a<ASR::Function_t>(*entry.first)) continue;
+                ASR::Function_t* original = ASR::down_cast<ASR::Function_t>(entry.first);
+                ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(original);
+                if (original->m_symtab->parent->get_symbol(original->m_name) != entry.first ||
+                        original->m_return_var || original->n_body == 0 ||
+                        ft->m_deftype != ASR::deftypeType::Implementation ||
+                        ft->m_abi != ASR::abiType::Source || original->m_gpu ||
+                        ASRUtils::runs_on_device(*original) ||
+                        entry.second.second.empty()) {
+                    continue;
+                }
+                if (v.proc2inplace.find(entry.first) != v.proc2inplace.end()) continue;
+
+                // Validate all arguments of `original` and locate optional
+                // presence flags for any converted descriptor array dummies.
+                const std::vector<size_t>& indices = entry.second.second;
+                std::set<size_t> idx_set(indices.begin(), indices.end());
+                std::map<size_t, ASR::expr_t*> optional_presence;
+                bool ok = true;
+                for (size_t i = 0; i < original->n_args; i++) {
+                    ASR::Variable_t* arg = ASRUtils::expr_to_variable_or_null(original->m_args[i]);
+                    if (!arg) { ok = false; break; }
+                    if (idx_set.count(i)) {
+                        if (!ASRUtils::is_array(arg->m_type) ||
+                                ASRUtils::is_allocatable(arg->m_type) ||
+                                ASRUtils::is_pointer(arg->m_type) ||
+                                ASRUtils::is_assumed_rank_array(arg->m_type) ||
+                                ASRUtils::extract_physical_type(arg->m_type) !=
+                                    ASR::array_physical_typeType::DescriptorArray ||
+                                arg->m_presence != ASR::presenceType::Required ||
+                                arg->m_is_volatile || arg->m_is_asynchronous ||
+                                arg->n_codims != 0) {
+                            ok = false;
+                            break;
+                        }
+                        if (i + 1 < original->n_args) {
+                            ASR::Variable_t* next_arg = ASRUtils::expr_to_variable_or_null(
+                                original->m_args[i + 1]);
+                            if (next_arg != nullptr &&
+                                    ASRUtils::is_logical(*next_arg->m_type) &&
+                                    std::string(next_arg->m_name) ==
+                                        std::string("__libasr_is_present_") + arg->m_name) {
+                                optional_presence[i] = original->m_args[i + 1];
+                            }
+                        }
+                    }
+                }
+                if (!ok) continue;
+
+                current_scope = original->m_symtab;
+                const Location& loc = original->base.base.loc;
+                ASRUtils::ASRBuilder b(al, loc);
+                ASR::ttype_t* bool_t = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+                int index_kind = get_index_kind();
+                ASR::ttype_t* idx_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, index_kind));
+
+                auto make_local = [&](const std::string& hint, ASR::ttype_t* t) -> ASR::expr_t* {
+                    std::string name = current_scope->get_unique_name(hint);
+                    ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(
+                        ASRUtils::make_Variable_t_util(al, loc, current_scope,
+                            s2c(al, name), nullptr, 0, ASR::intentType::Local,
+                            nullptr, nullptr, ASR::storage_typeType::Default, t,
+                            nullptr, ASR::abiType::Source, ASR::accessType::Public,
+                            ASR::presenceType::Required, false));
+                    current_scope->add_symbol(name, sym);
+                    return ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+                };
+
+                ASR::expr_t* all_contig = make_local("__all_contig", bool_t);
+                Vec<ASR::stmt_t*> prefix;
+                prefix.reserve(al, indices.size() + 3);
+                prefix.push_back(al, b.Assignment(all_contig,
+                    ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, true, bool_t))));
+
+                for (size_t i : indices) {
+                    ASR::expr_t* arr_expr = original->m_args[i];
+                    ASR::expr_t* is_c = ASRUtils::EXPR(ASR::make_ArrayIsContiguous_t(
+                        al, loc, arr_expr, bool_t, nullptr));
+                    ASR::expr_t* guard = all_contig;
+                    auto pit = optional_presence.find(i);
+                    if (pit != optional_presence.end()) {
+                        guard = b.And(all_contig, pit->second);
+                    }
+                    Vec<ASR::stmt_t*> then_b; then_b.reserve(al, 1);
+                    then_b.push_back(al, b.Assignment(all_contig, is_c));
+                    prefix.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                        al, loc, nullptr, guard, then_b.p, then_b.size(), nullptr, 0)));
+                }
+
+                // Inside `if (__all_contig)`: extract dimensions (guarded for
+                // optional dummies), call the by-data clone, and return.
+                Vec<ASR::stmt_t*> fast_body;
+                fast_body.reserve(al, indices.size() * 2 + 2);
+                Vec<ASR::call_arg_t> call_args;
+                call_args.reserve(al, original->n_args + indices.size() * 2);
+
+                for (size_t i = 0; i < original->n_args; i++) {
+                    if (!idx_set.count(i)) {
+                        ASR::call_arg_t ca;
+                        ca.loc = original->m_args[i]->base.loc;
+                        ca.m_value = original->m_args[i];
+                        call_args.push_back(al, ca);
+                        continue;
+                    }
+                    ASR::expr_t* orig_arg_i = original->m_args[i];
+                    ASR::ttype_t* orig_arg_type = ASRUtils::expr_type(orig_arg_i);
+                    ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(
+                        ASRUtils::type_get_past_allocatable(
+                            ASRUtils::type_get_past_pointer(orig_arg_type)));
+                    Vec<ASR::dimension_t> cast_dims;
+                    cast_dims.reserve(al, array_t->n_dims);
+                    for (size_t di = 0; di < array_t->n_dims; di++) {
+                        ASR::dimension_t dim;
+                        dim.loc = loc;
+                        dim.m_start = nullptr;
+                        dim.m_length = nullptr;
+                        cast_dims.push_back(al, dim);
+                    }
+                    ASR::ttype_t* cast_type = ASRUtils::duplicate_type(al, orig_arg_type,
+                        &cast_dims, ASR::array_physical_typeType::PointerArray, true);
+                    ASR::expr_t* physical_cast = ASRUtils::EXPR(
+                        ASRUtils::make_ArrayPhysicalCast_t_util(
+                            al, loc, orig_arg_i, array_t->m_physical_type,
+                            ASR::array_physical_typeType::PointerArray, cast_type, nullptr));
+                    ASR::call_arg_t ca;
+                    ca.loc = loc;
+                    ca.m_value = physical_cast;
+                    call_args.push_back(al, ca);
+
+                    auto pit = optional_presence.find(i);
+                    if (pit != optional_presence.end()) {
+                        std::vector<ASR::expr_t*> dvars;
+                        dvars.reserve(array_t->n_dims);
+                        Vec<ASR::stmt_t*> set_dims;
+                        set_dims.reserve(al, array_t->n_dims);
+                        for (size_t di = 0; di < array_t->n_dims; di++) {
+                            ASR::expr_t* dv = make_local("__contig_dim", idx_t);
+                            dvars.push_back(dv);
+                            fast_body.push_back(al, b.Assignment(dv,
+                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, idx_t))));
+                            ASR::expr_t* sz = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                                al, loc, orig_arg_i,
+                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                    al, loc, static_cast<int64_t>(di + 1), idx_t)),
+                                idx_t, nullptr));
+                            set_dims.push_back(al, b.Assignment(dv, sz));
+                        }
+                        fast_body.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                            al, loc, nullptr, pit->second,
+                            set_dims.p, set_dims.size(), nullptr, 0)));
+                        for (ASR::expr_t* dv : dvars) {
+                            ASR::call_arg_t dca;
+                            dca.loc = loc;
+                            dca.m_value = dv;
+                            call_args.push_back(al, dca);
+                        }
+                    } else {
+                        for (size_t di = 0; di < array_t->n_dims; di++) {
+                            ASR::expr_t* sz = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                                al, loc, orig_arg_i,
+                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                    al, loc, static_cast<int64_t>(di + 1), idx_t)),
+                                idx_t, nullptr));
+                            ASR::call_arg_t dca;
+                            dca.loc = loc;
+                            dca.m_value = sz;
+                            call_args.push_back(al, dca);
+                        }
+                    }
+                }
+
+                fast_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                    al, loc, entry.second.first, entry.second.first,
+                    call_args.p, call_args.size(), nullptr, false)));
+                fast_body.push_back(al, ASRUtils::STMT(ASR::make_Return_t(al, loc)));
+
+                prefix.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                    al, loc, nullptr, all_contig,
+                    fast_body.p, fast_body.size(), nullptr, 0)));
+
+                Vec<ASR::stmt_t*> new_body;
+                new_body.reserve(al, prefix.size() + original->n_body);
+                for (size_t k = 0; k < prefix.size(); k++) {
+                    new_body.push_back(al, prefix[k]);
+                }
+                for (size_t k = 0; k < original->n_body; k++) {
+                    new_body.push_back(al, original->m_body[k]);
+                }
+                original->m_body = new_body.p;
+                original->n_body = new_body.size();
             }
             current_scope = nullptr;
         }
@@ -2141,6 +2347,9 @@ void pass_array_by_data(Allocator &al, ASR::TranslationUnit_t &unit,
     // runtime contiguity checks/copy-in as at an ordinary data-ABI call site.
     if (pass_options.supports_descriptor_entry_wrappers) {
         u.wrap_descriptor_entries();
+        if (pass_options.fast) {
+            u.prepend_contiguous_dispatch_for_descriptor_entries();
+        }
     }
     PassUtils::UpdateDependenciesVisitor y(al);
     y.visit_TranslationUnit(unit);

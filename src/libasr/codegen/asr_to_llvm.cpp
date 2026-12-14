@@ -20422,7 +20422,8 @@ public:
         ASR::expr_t* m_arg_value = ASRUtils::expr_value(m_arg);
         bool is_array_constructor_value = m_arg_value &&
             ASR::is_a<ASR::ArrayConstructor_t>(*m_arg_value);
-        if( m_new == ASR::array_physical_typeType::PointerArray &&
+        if( (m_new == ASR::array_physical_typeType::PointerArray ||
+             m_new == ASR::array_physical_typeType::UnboundedPointerArray) &&
             m_old == ASR::array_physical_typeType::DescriptorArray ) {
             if( ASR::is_a<ASR::StructInstanceMember_t>(*m_arg) ) {
                 arg = llvm_utils->CreateLoad2(m_arg_llvm_type, arg);
@@ -20431,25 +20432,53 @@ public:
             ASR::ttype_t* dst_asr_type = m_type;
             llvm::Type* dst_el_type = llvm_utils->get_el_type(
                 m_arg, ASRUtils::extract_type(ASRUtils::type_get_past_allocatable_pointer(dst_asr_type)), module.get());
-            llvm::Value* src_data_ptr = llvm_utils->CreateLoad2(data_type->getPointerTo(),
-                arr_descr->get_pointer_to_data(m_arg, src_asr_type, arg, module.get()));
-            llvm::Value* src_first_el_ptr = llvm_utils->create_ptr_gep2(data_type, src_data_ptr,
-                arr_descr->get_offset(arr_type, arg));
-            tmp = get_typed_array_data_ptr(src_asr_type, dst_asr_type, data_type, dst_el_type, src_first_el_ptr);
-        } else if( m_new == ASR::array_physical_typeType::UnboundedPointerArray &&
-            m_old == ASR::array_physical_typeType::DescriptorArray ) {
-            if( ASR::is_a<ASR::StructInstanceMember_t>(*m_arg) ) {
-                arg = llvm_utils->CreateLoad2(m_arg_llvm_type, arg);
+            bool may_be_null_arg = false;
+            if (auto* llvm_arg = llvm::dyn_cast<llvm::Argument>(arg)) {
+                if (!llvm_arg->hasNonNullAttr() && ASR::is_a<ASR::Var_t>(*m_arg)) {
+                    ASR::symbol_t* vsym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(m_arg)->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*vsym)) {
+                        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(vsym);
+                        if (v->m_presence == ASR::presenceType::Optional ||
+                                (v->m_parent_symtab != nullptr &&
+                                 v->m_parent_symtab->get_symbol(
+                                     std::string("__libasr_is_present_") + v->m_name) != nullptr)) {
+                            may_be_null_arg = true;
+                        }
+                    }
+                }
             }
-            ASR::ttype_t* src_asr_type = ASRUtils::expr_type(m_arg);
-            ASR::ttype_t* dst_asr_type = m_type;
-            llvm::Type* dst_el_type = llvm_utils->get_el_type(
-                m_arg, ASRUtils::extract_type(ASRUtils::type_get_past_allocatable_pointer(dst_asr_type)), module.get());
-            llvm::Value* src_data_ptr = llvm_utils->CreateLoad2(data_type->getPointerTo(),
-                arr_descr->get_pointer_to_data(m_arg, src_asr_type, arg, module.get()));
-            llvm::Value* src_first_el_ptr = llvm_utils->create_ptr_gep2(data_type, src_data_ptr,
-                arr_descr->get_offset(arr_type, arg));
-            tmp = get_typed_array_data_ptr(src_asr_type, dst_asr_type, data_type, dst_el_type, src_first_el_ptr);
+            if (may_be_null_arg) {
+                llvm::Function* fn = builder->GetInsertBlock()->getParent();
+                llvm::BasicBlock* cur_bb = builder->GetInsertBlock();
+                llvm::BasicBlock* nonnull_bb = llvm::BasicBlock::Create(context, "arr_cast_nonnull", fn);
+                llvm::BasicBlock* merge_bb = llvm::BasicBlock::Create(context, "arr_cast_merge", fn);
+                llvm::Value* is_null = builder->CreateICmpEQ(
+                    arg, llvm::ConstantPointerNull::get(
+                        llvm::cast<llvm::PointerType>(arg->getType())));
+                builder->CreateCondBr(is_null, merge_bb, nonnull_bb);
+                builder->SetInsertPoint(nonnull_bb);
+                llvm::Value* src_data_ptr = llvm_utils->CreateLoad2(data_type->getPointerTo(),
+                    arr_descr->get_pointer_to_data(m_arg, src_asr_type, arg, module.get()));
+                llvm::Value* src_first_el_ptr = llvm_utils->create_ptr_gep2(data_type, src_data_ptr,
+                    arr_descr->get_offset(arr_type, arg));
+                llvm::Value* typed_ptr = get_typed_array_data_ptr(
+                    src_asr_type, dst_asr_type, data_type, dst_el_type, src_first_el_ptr);
+                llvm::BasicBlock* nonnull_end_bb = builder->GetInsertBlock();
+                builder->CreateBr(merge_bb);
+                builder->SetInsertPoint(merge_bb);
+                llvm::PHINode* phi = builder->CreatePHI(typed_ptr->getType(), 2);
+                phi->addIncoming(llvm::ConstantPointerNull::get(
+                    llvm::cast<llvm::PointerType>(typed_ptr->getType())), cur_bb);
+                phi->addIncoming(typed_ptr, nonnull_end_bb);
+                tmp = phi;
+            } else {
+                llvm::Value* src_data_ptr = llvm_utils->CreateLoad2(data_type->getPointerTo(),
+                    arr_descr->get_pointer_to_data(m_arg, src_asr_type, arg, module.get()));
+                llvm::Value* src_first_el_ptr = llvm_utils->create_ptr_gep2(data_type, src_data_ptr,
+                    arr_descr->get_offset(arr_type, arg));
+                tmp = get_typed_array_data_ptr(src_asr_type, dst_asr_type, data_type, dst_el_type, src_first_el_ptr);
+            }
         } else if(
             m_new == ASR::array_physical_typeType::PointerArray &&
             m_old == ASR::array_physical_typeType::UnboundedPointerArray) {
