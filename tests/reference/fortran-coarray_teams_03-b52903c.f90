@@ -37,6 +37,11 @@ end if
 if (lcompilers_prif_this_image() /= expected_image(old_image)) then
     call __module_prif_prif_error_stop(.false., stop_code_char="incorrect image index")
 end if
+if (lcompilers_prif_this_image() >= 1) then
+    go to 100000
+end if
+call __module_prif_prif_error_stop(.false., stop_code_char="exit teams did not leave the construct")
+100000 continue
 call __module_prif_prif_end_team()
 call __module_prif_prif_stop(.false.)
 
