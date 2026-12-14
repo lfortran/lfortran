@@ -423,6 +423,8 @@ static ASR::symbol_t* import_procedure_implementation(Allocator &al,
         OpenMPOutlineState &copies, SymbolTable* scope, ASR::symbol_t* proc);
 static ASR::symbol_t* import_struct_declaration(Allocator &al,
         OpenMPOutlineState &copies, SymbolTable* scope, ASR::symbol_t* decl);
+static void import_scope_type_declarations(Allocator &al,
+        OpenMPOutlineState &copies, SymbolTable* symtab);
 
 // True if `proc` is a procedure (not a procedure variable) that is a dummy
 // argument of the procedure that declares it.
@@ -502,6 +504,9 @@ static void collect_external_module_deps_from_scope(Allocator &al,
         } else if (ASR::is_a<ASR::Block_t>(*sym)) {
             collect_external_module_deps_from_scope(al,
                 ASR::down_cast<ASR::Block_t>(sym)->m_symtab, self_mod, deps);
+        } else if (ASR::is_a<ASR::AssociateBlock_t>(*sym)) {
+            collect_external_module_deps_from_scope(al,
+                ASR::down_cast<ASR::AssociateBlock_t>(sym)->m_symtab, self_mod, deps);
         } else if (ASR::is_a<ASR::Struct_t>(*sym)) {
             collect_external_module_deps_from_scope(al,
                 ASR::down_cast<ASR::Struct_t>(sym)->m_symtab, self_mod, deps);
@@ -851,6 +856,8 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             ASR::Block_t* copy = ASR::down_cast<ASR::Block_t>(
                 duplicator.duplicate_Block(block, current_scope));
             duplicator.fixup_local_declarations(copy->m_symtab, block->m_symtab);
+            import_scope_type_declarations(al, copies, copy->m_symtab);
+            if (copies.failed) return;
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
@@ -872,6 +879,47 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             return;
         }
         visit_Block(*block);
+    }
+
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+        if (copies.failed) return;
+        ASR::AssociateBlock_t* block = ASR::down_cast<ASR::AssociateBlock_t>(x.m_m);
+        if (block->m_symtab->parent != current_scope) {
+            ASRUtils::SymbolDuplicator duplicator(al);
+            ASR::symbol_t* dup = duplicator.duplicate_AssociateBlock(block, current_scope);
+            if (dup == nullptr) {
+                copies.failed = true;
+                copies.diagnostics.message_label(
+                    "could not copy associate block while outlining an openmp region",
+                    {x.base.base.loc}, "associate block could not be copied",
+                    diag::Level::Error, diag::Stage::ASRPass);
+                return;
+            }
+            ASR::AssociateBlock_t* copy = ASR::down_cast<ASR::AssociateBlock_t>(dup);
+            duplicator.fixup_local_declarations(copy->m_symtab, block->m_symtab);
+            import_scope_type_declarations(al, copies, copy->m_symtab);
+            if (copies.failed) return;
+            duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
+            Vec<ASR::stmt_t*> body;
+            if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
+                    block->m_body, block->n_body, body)) {
+                copies.failed = true;
+                copies.diagnostics.message_label(
+                    "could not copy associate block body while outlining an openmp region",
+                    {x.base.base.loc}, "associate block body could not be copied",
+                    diag::Level::Error, diag::Stage::ASRPass);
+                return;
+            }
+            copy->m_body = body.p;
+            copy->n_body = body.n;
+            copy->m_name = s2c(al, current_scope->get_unique_name(block->m_name, false));
+            visit_AssociateBlock(*copy);
+            if (copies.failed) return;
+            current_scope->add_symbol(copy->m_name, &copy->base);
+            const_cast<ASR::AssociateBlockCall_t&>(x).m_m = &copy->base;
+            return;
+        }
+        visit_AssociateBlock(*block);
     }
 
     void call_replacer() {
@@ -1146,6 +1194,10 @@ static void import_scope_type_declarations(Allocator &al,
         } else if (ASR::is_a<ASR::Block_t>(*sym)) {
             import_scope_type_declarations(al, copies,
                 ASR::down_cast<ASR::Block_t>(sym)->m_symtab);
+            if (copies.failed) return;
+        } else if (ASR::is_a<ASR::AssociateBlock_t>(*sym)) {
+            import_scope_type_declarations(al, copies,
+                ASR::down_cast<ASR::AssociateBlock_t>(sym)->m_symtab);
             if (copies.failed) return;
         } else if (ASR::is_a<ASR::Function_t>(*sym)) {
             import_scope_type_declarations(al, copies,
