@@ -824,6 +824,17 @@ public:
                 "asr.verify.associate.pointer_bounds_descriptor_target",
                 "Associate::m_value: the data target of a pointer with "
                 "bounds must be a descriptor array", x.base.base.loc);
+        } else if (!ASR::is_a<ASR::PointerNullConstant_t>(*x.m_value) &&
+                ASRUtils::is_array(target) && ASRUtils::is_array(value) &&
+                !ASRUtils::is_assumed_rank_array(target) &&
+                !ASRUtils::is_assumed_rank_array(value)) {
+            require_with_loc_id(
+                ASRUtils::extract_n_dims_from_ttype(target) ==
+                    ASRUtils::extract_n_dims_from_ttype(value),
+                "asr.verify.associate.rank_mismatch",
+                "Associate: without pointer bounds remapping, array target "
+                "and value must have the same rank",
+                x.base.base.loc);
         }
         verify_procedure_interface(value, target,
             "Procedure pointer association", x.base.base.loc);
