@@ -2640,6 +2640,49 @@ entry:
 #endif
 
 #if defined(HAVE_TARGET_X86) && LLVM_VERSION_MAJOR >= 19
+TEST_CASE("LLVM prefetches segmented input streams on Zen 5") {
+    const std::string source = R"(
+subroutine mv(n, row, col, a, x, y)
+    integer, intent(in) :: n, row(n+1), col(n)
+    real(8), intent(in) :: a(n), x(n)
+    real(8), intent(out) :: y(n)
+    integer :: i, k
+    real(8) :: s
+    do concurrent (i=1:n) local(k,s)
+        s = 0
+        do k=row(i),row(i+1)-1
+            s = s + a(k)*x(col(k))
+        end do
+        y(i) = s
+    end do
+end subroutine
+)";
+    for (bool gather: {false, true}) {
+        auto code = source;
+        if (!gather) code.replace(code.find("col(k)"), 6, "k");
+        inspect_definitions(code, true, {{"worker", "lcompilers_parallel_func"}},
+            [&](const std::string &, llvm::Function &fn) {
+                CompilerOptions co;
+                co.po.fast = true;
+                co.target = "x86_64-unknown-linux-gnu";
+                co.mcpu = "znver5";
+                LCompilers::LLVMEvaluator e(co);
+                llvm::Module *m = fn.getParent();
+                e.opt(*m);
+                unsigned hints = 0;
+                for (auto &f: *m) {
+                    if (f.getIntrinsicID() == llvm::Intrinsic::prefetch) {
+                        hints += f.getNumUses();
+                    }
+                }
+                CAPTURE(gather);
+                CHECK(hints == (gather ? 2u : 0u));
+            }, false, false, false, [](CompilerOptions &co) {
+                co.openmp = co.po.openmp = true;
+            });
+    }
+}
+
 TEST_CASE("LLVM --fast prefers no gather/scatter on x86_64") {
     CompilerOptions fast_options;
     fast_options.po.fast = true;

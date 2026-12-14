@@ -65,6 +65,11 @@
 #else
 #    include <llvm/Support/TargetRegistry.h>
 #endif
+#if LLVM_VERSION_MAJOR >= 19
+    #include <llvm/Analysis/ScalarEvolutionExpressions.h>
+    #include <llvm/Analysis/ValueTracking.h>
+    #include <llvm/Transforms/Utils/ScalarEvolutionExpander.h>
+#endif
 #if LLVM_VERSION_MAJOR >= 17
     // TODO: removed from LLVM 17
     #include <llvm/Passes/PassBuilder.h>
@@ -1546,6 +1551,93 @@ static void add_glibc_libmvec(llvm::TargetLibraryInfoImpl &tlii,
 }
 #endif
 
+#if LLVM_VERSION_MAJOR >= 19
+namespace {
+// On Zen 5 the sequential inputs of a sparse reduction compete for cache
+// with the indirectly indexed vector. Prefetch four cache lines ahead with
+// low locality, once per nonempty segment rather than once per element.
+struct SegmentPrefetch : llvm::PassInfoMixin<SegmentPrefetch> {
+    // Look for a nonempty segment guarded by two loads from the same
+    // offset array. Index kind conversions can obscure their distance.
+    static llvm::LoadInst *segment_start(llvm::Loop *loop, llvm::ScalarEvolution &se) {
+        auto *pre = loop->getLoopPreheader();
+        if (!pre || !pre->getSinglePredecessor()) return nullptr;
+        auto *guard = llvm::dyn_cast<llvm::BranchInst>(
+            pre->getSinglePredecessor()->getTerminator());
+        if (!guard || !guard->isConditional() || guard->getSuccessor(0) != pre) return nullptr;
+        auto *cmp = llvm::dyn_cast<llvm::ICmpInst>(guard->getCondition());
+        if (!cmp || cmp->getPredicate() != llvm::ICmpInst::ICMP_SLT) return nullptr;
+        auto *lo = llvm::dyn_cast<llvm::LoadInst>(cmp->getOperand(0));
+        auto *hi = llvm::dyn_cast<llvm::LoadInst>(cmp->getOperand(1));
+        if (!lo || !hi || !lo->isSimple() || !hi->isSimple()) return nullptr;
+        if (llvm::getUnderlyingObject(lo->getPointerOperand()) !=
+                llvm::getUnderlyingObject(hi->getPointerOperand())) return nullptr;
+        auto *count = se.getBackedgeTakenCount(loop);
+        if (llvm::isa<llvm::SCEVCouldNotCompute>(count) || !depends_on(count, hi)) return nullptr;
+        return lo;
+    }
+
+    static bool depends_on(const llvm::SCEV *expr, llvm::Value *value) {
+        return llvm::SCEVExprContains(expr, [=](const llvm::SCEV *s) {
+            auto *unknown = llvm::dyn_cast<llvm::SCEVUnknown>(s);
+            return unknown && unknown->getValue() == value;
+        });
+    }
+
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        auto &li = am.getResult<llvm::LoopAnalysis>(f);
+        if (li.empty()) return llvm::PreservedAnalyses::all();
+        auto &se = am.getResult<llvm::ScalarEvolutionAnalysis>(f);
+        const auto &dl = f.getParent()->getDataLayout();
+        bool changed = false;
+        for (auto *loop: li.getLoopsInPreorder()) {
+            if (!loop->getParentLoop() || loop->getNumBlocks() != 1) continue;
+            auto *pre = loop->getLoopPreheader();
+            auto *lo = segment_start(loop, se);
+            if (!lo) continue;
+            llvm::SmallVector<const llvm::SCEV *, 2> streams;
+            llvm::LoadInst *index = nullptr;
+            bool gather = false;
+            for (auto &inst: *loop->getHeader()) {
+                if (inst.mayWriteToMemory()) {
+                    gather = false;
+                    break;
+                }
+                auto *load = llvm::dyn_cast<llvm::LoadInst>(&inst);
+                if (!load || !load->isSimple() || load->getPointerAddressSpace() != 0 ||
+                        (!load->getType()->isIntegerTy() && !load->getType()->isFloatingPointTy())) continue;
+                auto *addr = se.getSCEV(load->getPointerOperand());
+                if (index && depends_on(addr, index)) gather = true;
+                auto *rec = llvm::dyn_cast<llvm::SCEVAddRecExpr>(addr);
+                if (!rec || rec->getLoop() != loop || !depends_on(rec->getStart(), lo)) continue;
+                auto *step = llvm::dyn_cast<llvm::SCEVConstant>(rec->getStepRecurrence(se));
+                if (!step || step->getAPInt() != dl.getTypeStoreSize(load->getType()).getFixedValue()) continue;
+                if (load->getType()->isIntegerTy()) index = load;
+                streams.push_back(rec->getStart());
+            }
+            if (!gather || streams.size() != 2) continue;
+#if LLVM_VERSION_MAJOR >= 22
+            llvm::SCEVExpander expander(se, "stream");
+#else
+            llvm::SCEVExpander expander(se, dl, "stream");
+#endif
+            llvm::IRBuilder<> builder(pre->getTerminator());
+            for (auto *start: streams) {
+                if (!expander.isSafeToExpandAt(start, pre->getTerminator())) continue;
+                auto *addr = expander.expandCodeFor(start, start->getType(), pre->getTerminator());
+                // A hint beyond the last segment is not an inbounds access.
+                auto *ahead = builder.CreateGEP(builder.getInt8Ty(), addr, builder.getInt64(256));
+                builder.CreateIntrinsic(llvm::Intrinsic::prefetch, {ahead->getType()},
+                    {ahead, builder.getInt32(0), builder.getInt32(0), builder.getInt32(1)});
+                changed = true;
+            }
+        }
+        return changed ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+}
+#endif
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
 #if LLVM_VERSION_MAJOR >= 13
@@ -1564,6 +1656,12 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     PTO.LoopVectorization = true;
     PTO.SLPVectorization = true;
     llvm::PassBuilder PB = llvm::PassBuilder(TM.get(), PTO);
+#if LLVM_VERSION_MAJOR >= 19
+    if (target_config.fast && target_config.cpu == "znver5") {
+        PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &pm,
+                llvm::OptimizationLevel) { pm.addPass(SegmentPrefetch()); });
+    }
+#endif
 #if defined(__linux__) && defined(__GLIBC__)
     const llvm::Triple &triple = TM->getTargetTriple();
     // libmvec is less accurate than libm (up to 4 ulp), so it is only used
