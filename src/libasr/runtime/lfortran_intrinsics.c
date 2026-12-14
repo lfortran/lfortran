@@ -5970,6 +5970,139 @@ static char* try_fast_format_fortran(
             continue;
         }
 
+        if (desc == 'E') {
+            fp++;
+            bool is_es = false;
+            if (fp < f_end && (format[fp] == 'S' || format[fp] == 's')) {
+                is_es = true;
+                fp++;
+            } else if (fp < f_end && (format[fp] == 'N' || format[fp] == 'n')) {
+                va_end(args);
+                return NULL;
+            }
+            int w = 0, d = 0, e_dig = 2;
+            bool has_w = false, has_d = false, has_e = false;
+            while (fp < f_end && (format[fp] == ' ' || format[fp] == '\t')) fp++;
+            while (fp < f_end && format[fp] >= '0' && format[fp] <= '9') {
+                w = w * 10 + (format[fp++] - '0');
+                has_w = true;
+            }
+            while (fp < f_end && (format[fp] == ' ' || format[fp] == '\t')) fp++;
+            if (fp < f_end && format[fp] == '.') {
+                fp++;
+                while (fp < f_end && (format[fp] == ' ' || format[fp] == '\t')) fp++;
+                while (fp < f_end && format[fp] >= '0' && format[fp] <= '9') {
+                    d = d * 10 + (format[fp++] - '0');
+                    has_d = true;
+                }
+            }
+            while (fp < f_end && (format[fp] == ' ' || format[fp] == '\t')) fp++;
+            if (fp < f_end && (format[fp] == 'E' || format[fp] == 'e')) {
+                fp++;
+                e_dig = 0;
+                while (fp < f_end && (format[fp] == ' ' || format[fp] == '\t')) fp++;
+                while (fp < f_end && format[fp] >= '0' && format[fp] <= '9') {
+                    e_dig = e_dig * 10 + (format[fp++] - '0');
+                    has_e = true;
+                }
+                if (!has_e || e_dig < 1 || e_dig > 4) { va_end(args); return NULL; }
+            }
+            if (!has_w || !has_d || w <= 0 || w > 128 || d > 64 || (!is_es && d == 0)) {
+                va_end(args);
+                return NULL;
+            }
+            for (int r = 0; r < count; r++) {
+                char k; int64_t iv = 0; double rv = 0.0; const char *sv = NULL; int64_t slen = 0;
+                if (has_pending) { k = p_kind; iv = p_i; rv = p_r; sv = p_s; slen = p_slen; has_pending = false; }
+                else { FAST_READ_ITEM(k, iv, rv, sv, slen); }
+                if (k == 0) goto fast_done;
+                if (k != 'R' || !isfinite(rv)) { va_end(args); return NULL; }
+                char ebuf[192];
+                int prec = is_es ? d : (d - 1);
+                int en = lf_c_snprintf(ebuf, sizeof(ebuf), "%#.*e", prec, rv);
+                if (en < 0 || en >= (int)sizeof(ebuf)) { va_end(args); return NULL; }
+                char *ep = strchr(ebuf, 'e');
+                if (!ep) ep = strchr(ebuf, 'E');
+                if (!ep) { va_end(args); return NULL; }
+                int exp_val = atoi(ep + 1);
+                bool neg = (ebuf[0] == '-');
+                const char *digs = neg ? (ebuf + 1) : ebuf;
+                int mant_len = (int)(ep - digs);
+                char mant[160];
+                int mlen = 0;
+                if (is_es) {
+                    if (neg) mant[mlen++] = '-';
+                    memcpy(mant + mlen, digs, (size_t)mant_len);
+                    mlen += mant_len;
+                } else {
+                    if (rv == 0.0) exp_val = 0;
+                    else exp_val += 1;
+                    if (neg) mant[mlen++] = '-';
+                    mant[mlen++] = '0';
+                    mant[mlen++] = '.';
+                    mant[mlen++] = digs[0];
+                    if (mant_len > 2) {
+                        memcpy(mant + mlen, digs + 2, (size_t)(mant_len - 2));
+                        mlen += (mant_len - 2);
+                    }
+                }
+                char exp_str[16];
+                int elen = 0;
+                int aexp = exp_val < 0 ? -exp_val : exp_val;
+                char esign = exp_val < 0 ? '-' : '+';
+                bool exp_overflow = false;
+                if (!has_e) {
+                    if (aexp < 100) {
+                        exp_str[elen++] = 'E';
+                        exp_str[elen++] = esign;
+                        exp_str[elen++] = (char)('0' + (aexp / 10));
+                        exp_str[elen++] = (char)('0' + (aexp % 10));
+                    } else if (aexp < 1000) {
+                        exp_str[elen++] = esign;
+                        exp_str[elen++] = (char)('0' + (aexp / 100));
+                        exp_str[elen++] = (char)('0' + ((aexp / 10) % 10));
+                        exp_str[elen++] = (char)('0' + (aexp % 10));
+                    } else {
+                        exp_overflow = true;
+                    }
+                } else {
+                    char edigs[12];
+                    int nd = 0;
+                    int tmp_e = aexp;
+                    if (tmp_e == 0) { edigs[nd++] = '0'; }
+                    else { while (tmp_e > 0) { edigs[nd++] = (char)('0' + (tmp_e % 10)); tmp_e /= 10; } }
+                    if (nd > e_dig) {
+                        exp_overflow = true;
+                    } else {
+                        exp_str[elen++] = 'E';
+                        exp_str[elen++] = esign;
+                        for (int z = 0; z < e_dig - nd; z++) exp_str[elen++] = '0';
+                        for (int z = nd - 1; z >= 0; z--) exp_str[elen++] = edigs[z];
+                    }
+                }
+                int total = mlen + elen;
+                if (exp_overflow) {
+                    FAST_WRITE_CH('*', w);
+                } else if (total > w) {
+                    if (!is_es && total == w + 1 && !neg && mant[0] == '0' && mant[1] == '.') {
+                        FAST_WRITE_BYTES(mant + 1, mlen - 1);
+                        FAST_WRITE_BYTES(exp_str, elen);
+                    } else if (!is_es && total == w + 1 && neg && mant[1] == '0' && mant[2] == '.') {
+                        FAST_WRITE_CH('-', 1);
+                        FAST_WRITE_BYTES(mant + 2, mlen - 2);
+                        FAST_WRITE_BYTES(exp_str, elen);
+                    } else {
+                        FAST_WRITE_CH('*', w);
+                    }
+                } else {
+                    if (w > total) FAST_WRITE_CH(' ', w - total);
+                    FAST_WRITE_BYTES(mant, mlen);
+                    FAST_WRITE_BYTES(exp_str, elen);
+                }
+            }
+            continue;
+        }
+
         if (desc == 'I') {
             fp++;
             int w = 0, m = -1;
