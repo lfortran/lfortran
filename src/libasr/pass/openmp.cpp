@@ -4954,7 +4954,7 @@ class ParallelRegionVisitor :
                         arr->n_dims != 1 || !(ASR::is_a<ASR::Integer_t>(*arr->m_type) ||
                         ASR::is_a<ASR::Real_t>(*arr->m_type))) continue;
                 const auto &dim = arr->m_dims[0];
-                int64_t lower, length;
+                int64_t lower = 0, length = 0;
                 if (!dim.m_start || !dim.m_length ||
                         !ASRUtils::extract_value(dim.m_start, lower) || lower != 1 ||
                         !ASRUtils::extract_value(dim.m_length, length) ||
