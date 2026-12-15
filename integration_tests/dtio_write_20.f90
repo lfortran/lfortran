@@ -4,7 +4,9 @@ module dtio_write_20_mod
         integer :: v = -1
     contains
         procedure :: wu
+        procedure :: add_i
         generic :: write(unformatted) => wu
+        generic :: operator(+) => add_i
     end type
 
     type :: t2
@@ -49,6 +51,12 @@ contains
         integer, intent(in) :: x
         calls = calls + 1
         make_t2%v = x
+    end function
+
+    integer function add_i(this, k)
+        class(t), intent(in) :: this
+        integer, intent(in) :: k
+        add_i = this%v + k
     end function
 
     integer function make_i(x)
@@ -115,6 +123,12 @@ program dtio_write_20
     rewind(u)
     read(u) val
     if (val /= 13) error stop 16
+
+    ! Type-bound function call (operator) on a structure constructor
+    calls = 0
+    val = t(make_i(21)) + 1
+    if (calls /= 1) error stop 17
+    if (val /= 22) error stop 18
 
     close(u)
 end program

@@ -53,6 +53,13 @@ class ReplaceStructConstructor: public ASR::BaseExprReplacer<ReplaceStructConstr
                 current_expr = current_expr_copy;
             }
         }
+        replace_ttype(x->m_type);
+        if (call_replacer_on_value) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &x->m_value;
+            replace_expr(x->m_value);
+            current_expr = current_expr_copy;
+        }
         ASR::expr_t* dt = x->m_dt;
         for (size_t i = 0; i < x->n_args; i++) {
             x->m_dt = passed_object_dispatch(x->m_dt, original_args[i],
