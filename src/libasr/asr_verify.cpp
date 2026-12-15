@@ -840,12 +840,18 @@ public:
             "Procedure pointer association", x.base.base.loc);
     }
 
-    // A type guard names a type the selector could actually be at run time.
-    // One that names an unrelated type selects a branch nothing can enter,
-    // and the branch then reads the selector as a type it never holds.
+    // A SELECT TYPE selector must be polymorphic, each TYPE IS / CLASS IS
+    // guard must name a derived type compatible with the selector's declared
+    // type, and more-specific CLASS IS guards must precede matching ancestors
+    // (F2018 11.1.11.3).
     void visit_SelectType(const SelectType_t &x) {
         BaseWalkVisitor<VerifyVisitor>::visit_SelectType(x);
         if (!check_external || x.m_selector == nullptr) return;
+        ASR::ttype_t *selector_type = typed_expr_type(x.m_selector);
+        require_id(selector_type != nullptr &&
+                ASRUtils::is_class_type(ASRUtils::extract_type(selector_type)),
+            "asr.verify.select_type.polymorphic",
+            "SELECT TYPE selector must be polymorphic");
         for (size_t i = 0; i < x.n_body; i++) {
             ASR::symbol_t *guard = nullptr;
             if (ASR::is_a<ASR::TypeStmtName_t>(*x.m_body[i])) {
@@ -854,12 +860,28 @@ public:
                 guard = ASR::down_cast<ASR::ClassStmt_t>(x.m_body[i])->m_sym;
             }
             if (guard == nullptr) continue;
+            ASR::symbol_t *concrete = ASRUtils::symbol_get_past_external(guard);
+            require_id(concrete != nullptr && ASR::is_a<ASR::Struct_t>(*concrete),
+                "asr.verify.select_type.concrete_guard",
+                "A type guard must name a derived type");
             require_id(
                 dynamic_type_is_compatible(guard, x.m_selector),
                 "asr.verify.select_type.guard_extends_selector",
                 "The type guard '" +
                 std::string(ASRUtils::symbol_name(guard)) +
                 "' does not extend the declared type of the selector");
+            if (ASR::is_a<ASR::ClassStmt_t>(*x.m_body[i])) {
+                for (size_t j = i + 1; j < x.n_body; j++) {
+                    if (!ASR::is_a<ASR::ClassStmt_t>(*x.m_body[j])) continue;
+                    ASR::symbol_t *later = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::ClassStmt_t>(x.m_body[j])->m_sym);
+                    require_id(later == nullptr || !ASR::is_a<ASR::Struct_t>(*later) ||
+                            !struct_is_or_extends(ASR::down_cast<ASR::Struct_t>(later),
+                                ASR::down_cast<ASR::Struct_t>(concrete)),
+                        "asr.verify.select_type.specificity",
+                        "More-specific CLASS IS guards must precede matching ancestors");
+                }
+            }
         }
     }
 
