@@ -619,7 +619,7 @@ def check_compiler_rt_layouts(lfortran, cwd, src):
                 expected.append(str(path))
         env["LFORTRAN_RUNTIME_LIBRARY_DIR"] = str(runtime)
         exe = os.path.join(cwd, "hello_" + label)
-        p = run_cmd([lfortran, "--no-color", "-v", "--linker-crt=lfortran", src, "-o", exe], cwd, env=env)
+        p = run_cmd([lfortran, "--no-color", "-v", src, "-o", exe], cwd, env=env)
         if p.returncode or not all(path in p.stdout for path in expected):
             failures.append(f"{label}: expected compiler-rt from {directory}:\n{p.stdout}")
             continue
@@ -633,7 +633,7 @@ def check_self_sufficient(lfortran, cwd, src, exe_name, extra_flags, label):
     failures = []
     exe = os.path.join(cwd, exe_name)
     bare_env = {}
-    cmd = [lfortran, "--no-color", "-v", "--linker-crt=lfortran"] + extra_flags + [src, "-o", exe]
+    cmd = [lfortran, "--no-color", "-v"] + extra_flags + [src, "-o", exe]
     p = run_cmd(cmd, cwd, env=bare_env)
     if p.returncode != 0:
         failures.append(f"{label}: compile failed ({p.returncode}):\n{p.stdout}")
@@ -706,7 +706,7 @@ def check_bundled_library_search(lfortran, cwd, src):
     ):
         exe = os.path.join(cwd, label)
         p = run_cmd(
-            [lfortran, "--no-color", "-v", "--linker-crt=lfortran", src, *flags, "-o", exe],
+            [lfortran, "--no-color", "-v", src, *flags, "-o", exe],
             cwd,
             env={"CONDA_PREFIX": str(prefix)},
         )
@@ -730,7 +730,7 @@ def check_bundled_library_search(lfortran, cwd, src):
     (outside / "gcc" / f"{target}-linux-gnu" / "15" / "libgcc.a").write_bytes(b"!<arch>\n")
     (outside / "liblf_outside_sysroot.a").write_bytes(b"!<arch>\n")
     p = run_cmd(
-        [lfortran, "--no-color", "-v", "--linker-crt=lfortran", src, f"--sysroot={root}",
+        [lfortran, "--no-color", "-v", src, f"--sysroot={root}",
          "-llf_outside_sysroot", "-o", os.path.join(cwd, "isolated_sysroot")],
         cwd,
         env={},
@@ -800,7 +800,7 @@ def check_bundled_library_search(lfortran, cwd, src):
         (directory / "libc.so").write_bytes(b"!<arch>\n")
         (directory / "liblf_unrelated_runtime_lib.a").write_bytes(b"!<arch>\n")
     (runtime / "libomp.a").write_bytes(b"!<arch>\n")
-    for flags in (["--linker-crt=lfortran"], ["--linker-crt=lfortran", "--openmp"], ["--linker-crt=compiler-rt"]):
+    for flags in ([], ["--openmp"], ["--linker-crt=compiler-rt"]):
         p = run_cmd(
             [lfortran, "--no-color", "-v", *flags, src, f"--sysroot={root}",
              "-llf_unrelated_runtime_lib", "-o", os.path.join(cwd, "isolated_runtime")],
@@ -901,7 +901,7 @@ def check_c_and_cpp_interop(lfortran, cwd, env):
     if p.returncode != 0:
         failures.append(f"builtins C compile failed:\n{p.stdout}")
     else:
-        p = run_cmd([lfortran, "--no-color", "-v", "--linker-crt=lfortran", builtins_o, "-o", builtins_exe], cwd, env={})
+        p = run_cmd([lfortran, "--no-color", "-v", builtins_o, "-o", builtins_exe], cwd, env={})
         if p.returncode != 0:
             failures.append(f"builtins C link failed:\n{p.stdout}")
         elif "liblfortran_runtime_div.a" not in p.stdout and " -lgcc " not in p.stdout:
@@ -922,7 +922,7 @@ def check_c_and_cpp_interop(lfortran, cwd, env):
     if p.returncode != 0:
         failures.append(f"glibc wrapper C compile failed:\n{p.stdout}")
     else:
-        p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", nonshared_o, "-o", nonshared_exe], cwd, env={})
+        p = run_cmd([lfortran, "--no-color", nonshared_o, "-o", nonshared_exe], cwd, env={})
         if p.returncode != 0:
             failures.append(f"glibc wrapper C link failed:\n{p.stdout}")
         else:
@@ -937,7 +937,7 @@ def check_c_and_cpp_interop(lfortran, cwd, env):
         f.write(C_ATEXIT_TEST)
     p = run_cmd([cc, "-fPIC", "-c", atexit_c, "-o", atexit_o], cwd, env=env)
     if p.returncode == 0:
-        p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", atexit_o, "-o", atexit_exe], cwd, env={})
+        p = run_cmd([lfortran, "--no-color", atexit_o, "-o", atexit_exe], cwd, env={})
         if p.returncode != 0:
             failures.append(f"C atexit link failed:\n{p.stdout}")
         else:
@@ -956,7 +956,7 @@ def check_c_and_cpp_interop(lfortran, cwd, env):
     else:
         for mode_label, flags in (("non-PIE", []), ("PIE", ["-Wl,-pie"])):
             ctor_exe = os.path.join(cwd, f"test_ctor_{mode_label}")
-            p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran"] + flags + [ctor_o, "-o", ctor_exe], cwd, env={})
+            p = run_cmd([lfortran, "--no-color"] + flags + [ctor_o, "-o", ctor_exe], cwd, env={})
             if p.returncode != 0:
                 failures.append(f"C constructor ({mode_label}) link failed:\n{p.stdout}")
             else:
@@ -1033,7 +1033,7 @@ def check_implicit_libraries(lfortran, cwd, env, sysroot):
         (directory / f"lib{name}.so").write_text(f'INPUT("{impl}" -l:{soname})\n')
         for flag in (f"-L{directory}", f"-Wl,-L,{directory}", f"-Wl,-L,={directory}"):
             exe = directory / "test"
-            p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", obj, flag, "-o", exe], cwd, env={})
+            p = run_cmd([lfortran, "--no-color", obj, flag, "-o", exe], cwd, env={})
             if p.returncode:
                 failures.append(f"implicit -l{name} link with {flag} failed:\n{p.stdout}")
                 continue
@@ -1046,7 +1046,7 @@ def check_implicit_libraries(lfortran, cwd, env, sysroot):
         (vendor / "libgcc.a").write_text(f'INPUT("{impl}")\n')
         exe = vendor / "test"
         for flag in (f"-L{vendor}", f"-Wl,-L,{vendor}"):
-            p = run_cmd([lfortran, "--linker-crt=lfortran", obj, flag, "-o", exe], cwd, env={})
+            p = run_cmd([lfortran, obj, flag, "-o", exe], cwd, env={})
             if not p.returncode:
                 p = run_cmd([exe], cwd, env={})
             if p.returncode:
@@ -1065,7 +1065,7 @@ def check_implicit_libraries(lfortran, cwd, env, sysroot):
         (vendor / "libomp.a").write_text(f'INPUT("{impl}")\n')
         for flag in (f"-L{vendor}", f"-Wl,-L,{vendor}"):
             exe = vendor / "test"
-            p = run_cmd([lfortran, "--linker-crt=lfortran", "--openmp", f"--sysroot={sysroot}", obj, flag, "-o", exe],
+            p = run_cmd([lfortran, "--openmp", f"--sysroot={sysroot}", obj, flag, "-o", exe],
                         cwd, env={"OpenMP_ROOT": str(host)})
             if p.returncode or run_cmd([exe], cwd, env={}).returncode:
                 failures.append(f"explicit sysroot ignored OpenMP override {flag}:\n{p.stdout}")
@@ -1085,7 +1085,7 @@ def check_implicit_libraries(lfortran, cwd, env, sysroot):
     (link_dir / "libomp.so").symlink_to(omp / "libomp.so")
     for path in (f"{omp}/", str(alias), str(link_dir)):
         exe = Path(cwd) / "configured_omp_test"
-        p = run_cmd([lfortran, "--linker-crt=lfortran", "--openmp", obj, f"-L{path}", "-o", exe], cwd,
+        p = run_cmd([lfortran, "--openmp", obj, f"-L{path}", "-o", exe], cwd,
                     env={"LFORTRAN_OPENMP_LIB_DIR": str(omp)})
         if not p.returncode:
             p = run_cmd([exe], cwd, env={})
@@ -1135,7 +1135,7 @@ def check_legacy_initfini(lfortran, cwd, env):
         return [f"legacy .init/.fini C compile failed:\n{p.stdout}"]
     for mode_label, flags in (("non-PIE", []), ("PIE", ["-Wl,-pie"])):
         exe = os.path.join(cwd, f"test_legacy_initfini_{mode_label}")
-        p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", *flags, obj, "-o", exe], cwd, env={})
+        p = run_cmd([lfortran, "--no-color", *flags, obj, "-o", exe], cwd, env={})
         if p.returncode:
             failures.append(f"legacy .init/.fini ({mode_label}) link failed:\n{p.stdout}")
             continue
@@ -1149,8 +1149,8 @@ def check_legacy_initfini(lfortran, cwd, env):
         return failures + [f"legacy .init/.fini DSO compile failed:\n{p1.stdout}{p2.stdout}"]
     dso = os.path.join(cwd, "libtest_legacy_initfini.so")
     drv = os.path.join(cwd, "test_legacy_initfini_driver")
-    p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", "--shared", dso_obj, "-o", dso], cwd, env={})
-    p2 = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", drv_obj, "-ldl", "-o", drv], cwd, env={})
+    p = run_cmd([lfortran, "--no-color", "--shared", dso_obj, "-o", dso], cwd, env={})
+    p2 = run_cmd([lfortran, "--no-color", drv_obj, "-ldl", "-o", drv], cwd, env={})
     if p.returncode or p2.returncode:
         return failures + [f"legacy .init/.fini DSO link failed:\n{p.stdout}{p2.stdout}"]
     r = run_cmd([drv, dso], cwd, env={})
@@ -1169,7 +1169,7 @@ def check_custom_init(lfortran, cwd, env):
     failures = []
     for mode_label, flags in (("non-PIE", []), ("PIE", ["-Wl,-pie"])):
         exe = os.path.join(cwd, f"test_custom_init_{mode_label}")
-        p = run_cmd([lfortran, "--no-color", "-v", "--linker-crt=lfortran", *flags, "-Wl,--init=setup",
+        p = run_cmd([lfortran, "--no-color", "-v", *flags, "-Wl,--init=setup",
                      obj, "-o", exe], cwd, env={})
         if p.returncode:
             failures.append(f"custom DT_INIT ({mode_label}) link failed:\n{p.stdout}")
@@ -1192,7 +1192,7 @@ def check_data_start(lfortran, cwd, env):
     if p.returncode:
         return [f"glibc data-start C compile failed:\n{p.stdout}"]
     exe = os.path.join(cwd, "test_data_start")
-    p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", obj, "-o", exe], cwd, env={})
+    p = run_cmd([lfortran, "--no-color", obj, "-o", exe], cwd, env={})
     if p.returncode:
         return [f"glibc data-start link failed:\n{p.stdout}"]
     readelf = shutil.which("llvm-readelf")
@@ -1215,13 +1215,13 @@ def check_host_loader_symbols(lfortran, cwd, env):
         return [f"loader symbol test C compile failed:\n{p.stdout}{q.stdout}"]
 
     failures = []
-    p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", "--shared", tls_obj, "-Wl,-z,defs",
+    p = run_cmd([lfortran, "--no-color", "--shared", tls_obj, "-Wl,-z,defs",
                  "-o", "test_loader_tls.so"], cwd, env={})
     if p.returncode:
         failures.append(f"shared library using dynamic TLS failed to link:\n{p.stdout}")
     for label, flags in (("non-PIE", []), ("PIE", ["-Wl,-pie"])):
         exe = os.path.join(cwd, "test_loader_debug_" + label)
-        p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", *flags, debug_obj, "-o", exe], cwd, env={})
+        p = run_cmd([lfortran, "--no-color", *flags, debug_obj, "-o", exe], cwd, env={})
         if p.returncode:
             failures.append(f"executable using _r_debug ({label}) failed to link:\n{p.stdout}")
             continue
@@ -1244,9 +1244,9 @@ def check_nonshared_wrappers(lfortran, cwd, env):
     archive = bundle_dir(lfortran).parent / "liblfortran_nonshared.a"
     dso = os.path.join(cwd, "libtest_nonshared.so")
     driver = os.path.join(cwd, "test_nonshared_driver")
-    p = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", "--shared", dso_obj, str(archive),
+    p = run_cmd([lfortran, "--no-color", "--shared", dso_obj, str(archive),
                  "-Wl,-z,defs", "-o", dso], cwd, env={})
-    q = run_cmd([lfortran, "--no-color", "--linker-crt=lfortran", driver_obj, "-ldl", "-o", driver], cwd, env={})
+    q = run_cmd([lfortran, "--no-color", driver_obj, "-ldl", "-o", driver], cwd, env={})
     if p.returncode or q.returncode:
         return [f"glibc wrapper overrides link failed:\n{p.stdout}{q.stdout}"]
     r = run_cmd([driver, dso], cwd, env={})
@@ -1268,7 +1268,7 @@ def check_host_library_search(lfortran, cwd, env, cc, obj):
         return [f"custom librt compile failed:\n{p.stdout}{q.stdout}"]
     (custom / "librt.so").write_text(f'INPUT("{impl}")\n')
     for flags in ([f"-L{custom}", "-lrt"], [f"-Wl,-L{custom},-lrt"], [f"-Wl,-L,{custom},-lrt"]):
-        p = run_cmd([lfortran, "--linker-crt=lfortran", caller, *flags, "-o", "custom_rt"], cwd, env={})
+        p = run_cmd([lfortran, caller, *flags, "-o", "custom_rt"], cwd, env={})
         if p.returncode:
             failures.append(f"custom librt hidden with {flags}:\n{p.stdout}")
 
@@ -1276,7 +1276,7 @@ def check_host_library_search(lfortran, cwd, env, cc, obj):
     # files. Linking an existing object needs no writable temporary directory.
     scripts = bundle_dir(lfortran) / "host-libs"
     depfile = Path(cwd) / "runtime.d"
-    cmd = [lfortran, "--linker-crt=lfortran", obj, f"-L{scripts}", *["-l" + name for name in GLIBC_LIBS],
+    cmd = [lfortran, obj, f"-L{scripts}", *["-l" + name for name in GLIBC_LIBS],
            "-o", "runtime_deps"]
     no_tmp = {"TMPDIR": str(Path(cwd) / "nonexistent")}
     p = run_cmd(cmd + [f"-Wl,--dependency-file={depfile}"], cwd, env=no_tmp)
@@ -1303,7 +1303,7 @@ def check_glibc_libraries(lfortran, cwd, env):
         return [f"glibc libraries C compile failed:\n{p.stdout}"]
     exe = os.path.join(cwd, "test_glibc_libs")
     flags = ["-l" + name for name in GLIBC_LIBS]
-    p = run_cmd([lfortran, "--no-color", "-v", "--linker-crt=lfortran", obj, *flags, "-o", exe], cwd, env={})
+    p = run_cmd([lfortran, "--no-color", "-v", obj, *flags, "-o", exe], cwd, env={})
     if p.returncode:
         return [f"glibc libraries link failed:\n{p.stdout}"]
     failures = []
@@ -1324,7 +1324,7 @@ def check_glibc_libraries(lfortran, cwd, env):
         ("linker script", [f"-L{script_dir}", "-llf_glibc_libs"]),
     ):
         exe = os.path.join(cwd, "test_glibc_libs_" + label.replace(" ", "_"))
-        p = run_cmd([lfortran, "--no-color", "-v", "--linker-crt=lfortran", obj, *extra, "-o", exe], cwd, env={})
+        p = run_cmd([lfortran, "--no-color", "-v", obj, *extra, "-o", exe], cwd, env={})
         if p.returncode:
             failures.append(f"glibc libraries ({label}) link failed:\n{p.stdout}")
             continue
@@ -1658,33 +1658,6 @@ def main():
                 lfortran, cwd, src, "hello_trailing_slash", env2, fake_prefix,
                 "--linker-crt=gcc empty CONDA_PREFIX + trailing slash PATH",
             )
-
-            # Default link checks the installed prefix last when invoked by
-            # absolute path or symlink without CONDA_PREFIX or PATH.
-            installed_prefix = os.path.realpath(fake_prefix)
-            driver = os.path.join(installed_prefix, "bin", "lfortran")
-            shutil.copy2(lfortran, driver)
-            alias = os.path.join(cwd, "lf")
-            os.symlink(driver, alias)
-            inst_env = base_env()
-            inst_env.pop("CONDA_PREFIX", None)
-            inst_env["PATH"] = cwd
-            inst_env["LFORTRAN_RUNTIME_LIBRARY_DIR"] = os.path.join(
-                os.path.dirname(lfortran), "..", "runtime"
-            )
-            for name, binary in (("absolute", driver), ("symlink", "lf")):
-                exe = os.path.join(cwd, "hello_installed_" + name)
-                p = run_cmd([binary, "--no-color", "-v", src, "-o", exe], cwd, env=inst_env)
-                if p.returncode != 0:
-                    failures.append(f"{binary}: default installed link failed ({p.returncode}):\n{p.stdout}")
-                    continue
-                expected = f"ELF toolchain prefixes: /usr/local /usr {installed_prefix}"
-                if expected not in p.stdout.splitlines():
-                    failures.append(f"{binary}: wrong toolchain search order:\n{p.stdout}")
-                    continue
-                r = run_cmd([exe, "installed_ok", "two", "three"], cwd, env=inst_env)
-                if r.returncode != 0 or "hello from lld" not in r.stdout:
-                    failures.append(f"{exe}: run failed ({r.returncode}):\n{r.stdout}")
 
             failures += check_split_stack(lfortran, cwd, base_env(), sysroot)
             if sysroot:

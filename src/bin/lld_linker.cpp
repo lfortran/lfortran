@@ -970,7 +970,7 @@ ElfToolchain resolve_elf_toolchain(
         bool verbose,
         std::string &error) {
     ElfToolchain tc;
-    std::string crt_mode = linker_crt_arg.empty() ? "gcc" : linker_crt_arg;
+    std::string crt_mode = linker_crt_arg.empty() ? "lfortran" : linker_crt_arg;
     if (crt_mode != "lfortran" && crt_mode != "gcc" && crt_mode != "compiler-rt") {
         error = "unknown --linker-crt value '" + crt_mode
             + "' (expected 'lfortran', 'gcc', or 'compiler-rt')";
