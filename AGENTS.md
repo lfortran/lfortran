@@ -158,6 +158,7 @@ Available skills:
 | `fix-issue` | Fix one issue or a filtered batch in isolated worktrees and subagents, publish dependency-aware draft PRs from a fork early, review locally while CI runs, and iterate on review and CI |
 | `mergebot` | Babysit `auto-merge`-labeled PRs: keep them rebased, wait for CI, and merge or squash-merge them; remove the label when anyone else pushes or the PR fails |
 | `approvebot` | Label ready PRs by Push Access members with write access `bot-approved` (in scope, a listed narrow kind, test proven to fail on main) or `needs-review`, with a signed reason; learn from the maintainer's reactions through calibration PRs; never applies `auto-merge` |
+| `verify-release` | Verify a published release, read-only: its tarball is the one CI uploaded and equals the tag plus reproducible generated files, every commit reached `main` through a merged PR, and the new code does nothing a compiler should not; run on request, separately from `make-release` |
 | `make-release` | Release the green tip of `main`, or a named commit once that commit is green: tag with generated notes, verify the tarball, update the conda-forge feedstock (patches upstreamed afterwards) and lfortran-conda-testing, and turn regressions into issues and fix PRs |
 
 `classify-issue` distinguishes invalid-code diagnostics from valid-code bugs,
