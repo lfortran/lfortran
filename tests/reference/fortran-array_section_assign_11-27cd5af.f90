@@ -50,9 +50,9 @@ program array_section_assign_11
 use array_section_assign_11_mod, only: shift
 use array_section_assign_11_mod, only: upd
 implicit none
-logical(4), dimension(:), allocatable :: __libasr_created__intrinsic_array_function_Any
+logical(4), dimension(4) :: __libasr_created__intrinsic_array_function_Any
 logical(4) :: __libasr_created__intrinsic_array_function_Any1
-logical(4), dimension(:), allocatable :: __libasr_created__intrinsic_array_function_Any2
+logical(4), dimension(4) :: __libasr_created__intrinsic_array_function_Any2
 logical(4) :: __libasr_created__intrinsic_array_function_Any3
 logical(4) :: __libasr_created__intrinsic_array_function_Any4
 real(4), dimension(:), pointer :: __libasr_created_real_compare_left_
@@ -67,8 +67,6 @@ a = 1.00000000e+00
 x = [1.00000000e+00, 2.00000000e+00, 3.00000000e+00, 4.00000000e+00]
 call upd(a, x, 1, 3)
 __libasr_created_real_compare_left_ => a(1, lbound(a, 2):ubound(a, 2))
-deallocate(__libasr_created__intrinsic_array_function_Any)
-allocate(__libasr_created__intrinsic_array_function_Any(size(__libasr_created_real_compare_left_, 1)))
 __libasr_created__intrinsic_array_function_Any = __libasr_created_real_compare_left_ /= __libasr_created_real_compare_ri&
         ght_
 __libasr_created__intrinsic_array_function_Any3 = Any(__libasr_created__intrinsic_array_function_Any)
@@ -81,8 +79,6 @@ if (__libasr_created__intrinsic_array_function_Any1) then
 end if
 call shift(a, x, 1, 4)
 __libasr_created_real_compare_left_1 => a(1, lbound(a, 2):ubound(a, 2))
-deallocate(__libasr_created__intrinsic_array_function_Any2)
-allocate(__libasr_created__intrinsic_array_function_Any2(size(__libasr_created_real_compare_left_1, 1)))
 __libasr_created__intrinsic_array_function_Any2 = __libasr_created_real_compare_left_1 /= __libasr_created_real_compare_&
         right_1
 __libasr_created__intrinsic_array_function_Any4 = Any(__libasr_created__intrinsic_array_function_Any2)
