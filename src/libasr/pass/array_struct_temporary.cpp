@@ -3037,6 +3037,16 @@ class ContainsFunctionReference:
         found = true;
     }
 
+    void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t& x) {
+        if (x.m_value == nullptr &&
+                ASRUtils::IntrinsicImpureFunctionRegistry::has_side_effects(
+                    x.m_impure_intrinsic_id)) {
+            found = true;
+            return;
+        }
+        ASR::BaseWalkVisitor<ContainsFunctionReference>::visit_IntrinsicImpureFunction(x);
+    }
+
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 };
 
