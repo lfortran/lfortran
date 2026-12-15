@@ -1866,6 +1866,79 @@ end module
     }
 }
 
+TEST_CASE("LLVM noalias and TBAA under --fast --openmp") {
+    std::string source = R"(module omp_alias_ir_m
+implicit none
+contains
+subroutine pure_update(a, b, idx)
+    real(8), allocatable, intent(inout) :: a(:)
+    real(8), allocatable, intent(in) :: b(:)
+    integer, intent(in) :: idx
+    a(idx) = a(idx) + b(idx)
+end subroutine
+subroutine omp_driver(a, b, n)
+    real(8), allocatable, intent(inout) :: a(:)
+    real(8), allocatable, intent(in) :: b(:)
+    integer, intent(in) :: n
+    integer :: i
+    !$omp parallel do default(shared) private(i)
+    do i = 1, n
+        call pure_update(a, b, i)
+    end do
+    !$omp end parallel do
+end subroutine
+subroutine omp_sync(x)
+    integer, intent(inout) :: x
+    !$omp critical
+    x = x + 1
+    !$omp end critical
+end subroutine
+end module
+)";
+    const std::vector<std::pair<std::string, std::string>> procedures = {
+        {"pure_update", "pure_update"},
+        {"omp_driver", "omp_driver"},
+        {"omp_sync", "omp_sync"},
+    };
+    bool saw_pure = false, saw_driver = false, saw_sync = false;
+    inspect_definitions(source, true, procedures,
+        [&](const std::string &name, llvm::Function &fn) {
+            bool any_noalias = false;
+            bool any_tbaa = false;
+            for (llvm::Argument &arg : fn.args()) {
+                if (arg.hasNoAliasAttr()) any_noalias = true;
+            }
+            for (llvm::BasicBlock &bb : fn) {
+                for (llvm::Instruction &inst : bb) {
+                    if (inst.getMetadata(llvm::LLVMContext::MD_tbaa) != nullptr) {
+                        any_tbaa = true;
+                    }
+                }
+            }
+            if (name == "pure_update") {
+                saw_pure = true;
+                CHECK(any_noalias);
+                CHECK(any_tbaa);
+            } else if (name == "omp_driver") {
+                saw_driver = true;
+                CHECK(!any_noalias);
+                CHECK(!any_tbaa);
+            } else if (name == "omp_sync") {
+                saw_sync = true;
+                CHECK(!any_noalias);
+                CHECK(!any_tbaa);
+            }
+        }, false, false, false,
+        [](CompilerOptions &co) {
+            co.openmp = true;
+            co.po.openmp = true;
+            co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        });
+    CHECK(saw_pure);
+    CHECK(saw_driver);
+    CHECK(saw_sync);
+}
+
 TEST_CASE("LLVM --fast does not mark optional dummy arguments nonnull") {
     std::string source = R"(module nonnull_optional_ir_m
 implicit none
