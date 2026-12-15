@@ -2484,6 +2484,11 @@ bool is_directly_addressable_expr(ASR::expr_t* value) {
         case ASR::exprType::Var: {
             return true;
         }
+        case ASR::exprType::Cast: {
+            auto *cast = ASR::down_cast<ASR::Cast_t>(value);
+            return cast->m_kind == ASR::cast_kindType::ClassToStruct &&
+                is_directly_addressable_expr(cast->m_arg);
+        }
         case ASR::exprType::ArrayItem: {
             return !ASRUtils::is_array(ASRUtils::expr_type(value)) &&
                    !ASRUtils::is_allocatable(ASRUtils::expr_type(value)) &&
@@ -5337,8 +5342,13 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                             *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
                        !ASR::is_a<ASR::ArrayItem_t>(
                             *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
+                       // A view of the dynamic value of an addressable
+                       // expression, such as a TYPE IS selector, is passed as
+                       // it is.
                        !(is_call && !is_caller_copied_value_dummy(dummy) &&
-                         is_class_to_struct_view_of_variable(x_m_args[i].m_value)) &&
+                         ASR::is_a<ASR::Cast_t>(
+                              *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
+                         is_directly_addressable_expr(x_m_args[i].m_value)) &&
                        // A component is passed as it is to a procedure,
                        // which may define the dummy, e.g. `h%item` with an
                        // allocatable `item` bound to a dummy without intent.
