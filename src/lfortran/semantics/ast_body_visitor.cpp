@@ -4861,8 +4861,10 @@ public:
                 a_values_vec.push_back(al, string_format);
             }
             tmp = ASR::make_FileWrite_t(al, loc, m_label, a_unit,
-                a_iomsg, a_iostat, a_id, a_values_vec.p,
-                a_values_vec.size(), a_separator, a_end, overloaded_stmt, formatted, a_nml, a_rec, a_pos, a_asynchronous, a_decimal, a_delim);
+                a_iomsg, a_iostat, a_id,
+                overloaded_stmt != nullptr ? nullptr : a_values_vec.p,
+                overloaded_stmt != nullptr ? 0 : a_values_vec.size(),
+                a_separator, a_end, overloaded_stmt, formatted, a_nml, a_rec, a_pos, a_asynchronous, a_decimal, a_delim);
         } else if( _type == AST::decl_stmtType::Read ) {
             if (formatted && a_fmt_constant) {
                 // For READ, do not wrap values in StringFormat (which is for
@@ -4872,7 +4874,10 @@ public:
                 a_fmt = a_fmt_constant;
             }
             tmp = ASR::make_FileRead_t(al, loc, m_label, a_unit, a_fmt, a_iomsg,
-               a_iostat, a_advance, a_size, a_id, a_pos, a_values_vec.p, a_values_vec.size(), overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal);
+               a_iostat, a_advance, a_size, a_id, a_pos,
+               overloaded_stmt != nullptr ? nullptr : a_values_vec.p,
+               overloaded_stmt != nullptr ? 0 : a_values_vec.size(),
+               overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal);
         }
 
         if (separate_leading_blank) {

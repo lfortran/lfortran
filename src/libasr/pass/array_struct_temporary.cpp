@@ -6730,10 +6730,19 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                         targetType::GeneratedTargetPointerForArraySection;
             }
         }
+        std::vector<ASR::expr_t*> original_args;
+        original_args.reserve(x.n_args);
+        for (size_t i = 0; i < x.n_args; i++) {
+            original_args.push_back(x.m_args[i].m_value);
+        }
         traverse_call_args(x_m_args, x.m_args, x.n_args, orig_args,
             name_hint + ASRUtils::symbol_name(x.m_name), true,
             is_elemental_array_call, into_section_target);
         T& xx = const_cast<T&>(x);
+        for (size_t i = 0; i < x_m_args.size(); i++) {
+            xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
+                x_m_args[i].m_value);
+        }
         xx.m_args = x_m_args.p;
         xx.n_args = x_m_args.size();
         // A temporary can have another physical type than the actual it
@@ -8928,7 +8937,27 @@ class ReplaceExprWithTemporaryVisitor:
             }
         }
         replacer.in_array_context = elemental_array_call;
-        ASR::CallReplacerOnExpressionsVisitor<ReplaceExprWithTemporaryVisitor>::visit_SubroutineCall(x);
+        ASR::SubroutineCall_t& xx = const_cast<ASR::SubroutineCall_t&>(x);
+        std::vector<ASR::expr_t*> original_args;
+        original_args.reserve(xx.n_args);
+        for (size_t i = 0; i < xx.n_args; i++) {
+            original_args.push_back(xx.m_args[i].m_value);
+            this->visit_call_arg(xx.m_args[i]);
+        }
+        ASR::expr_t* dt = xx.m_dt;
+        for (size_t i = 0; i < xx.n_args; i++) {
+            xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
+                xx.m_args[i].m_value);
+        }
+        if (xx.m_dt && xx.m_dt == dt) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &(xx.m_dt);
+            this->call_replacer();
+            current_expr = current_expr_copy;
+            if (xx.m_dt && visit_expr_after_replacement) {
+                this->visit_expr(*xx.m_dt);
+            }
+        }
         replacer.in_array_context = false;
     }
 

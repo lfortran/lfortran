@@ -5522,6 +5522,8 @@ public:
         // unformatted output.
         require(!x.m_is_formatted || x.m_overloaded == nullptr,
             "FileWrite::m_overloaded must be nil for formatted output");
+        require(x.m_overloaded == nullptr || x.n_values == 0,
+            "FileWrite::m_values must be empty when m_overloaded is set");
         // Unformatted output has no record terminator. On an unformatted
         // FileWrite, `end` can only be the empty string: the statement writes
         // a part of a record that a later FileWrite to the same unit
@@ -5543,6 +5545,8 @@ public:
     }
 
     void visit_FileRead(const FileRead_t& x) {
+        require(x.m_overloaded == nullptr || x.n_values == 0,
+            "FileRead::m_values must be empty when m_overloaded is set");
         if (check_string_format_array_args && !x.m_overloaded && !x.m_nml) {
             verify_transfer_arrays(x.m_unit, x.m_values, x.n_values, true);
         }
