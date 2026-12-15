@@ -165,6 +165,16 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
         // their whole-array arguments must not be replaced with element accesses.
     }
 
+    void replace_BitCast(ASR::BitCast_t* x) {
+        if( !ASRUtils::is_array(x->m_type) ) {
+            // A scalar-result BitCast (transfer with a scalar mold) reads its
+            // source as a whole to produce a single scalar; do not replace an
+            // array source with element accesses.
+            return ;
+        }
+        ASR::BaseExprReplacer<ArrayVarAddressReplacer>::replace_BitCast(x);
+    }
+
 };
 
 class ArrayVarAddressCollector: public ASR::CallReplacerOnExpressionsVisitor<ArrayVarAddressCollector> {
@@ -785,7 +795,8 @@ public:
         }
 };
 
-// Replaces BitCast (transfer) nodes that return arrays with temporary variables
+// Replaces BitCast (transfer) nodes that return arrays, or read array sources
+// into scalar results, with temporary variables
 class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
     public:
 
@@ -799,7 +810,9 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
     }
 
     void replace_BitCast(ASR::BitCast_t* x) {
-        if( !ASRUtils::is_array(x->m_type) ) {
+        ASR::BaseExprReplacer<BitCastArrayReplacer>::replace_BitCast(x);
+        if( !ASRUtils::is_array(x->m_type) &&
+            !ASRUtils::is_array(ASRUtils::expr_type(x->m_source)) ) {
             return ;
         }
         // Create a temporary variable with the BitCast's result type
@@ -3864,14 +3877,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             return ;
         }
 
-        // Pre-evaluate any BitCast (transfer) nodes with array results
-        // that are nested inside the value expression. BitCast is a
-        // whole-array operation and must not be expanded element-wise.
-        // We materialize them into temporaries before the loop so that
-        // the loop can index into the temporary instead.
-        // Skip when the value IS a BitCast directly — that case is
-        // handled specially below.
-        if (!ASR::is_a<ASR::BitCast_t>(*xx.m_value)) {
+        // Pre-evaluate any BitCast (transfer) nodes with array results, or
+        // with array sources producing scalar results, that are nested inside
+        // the value expression (or are a scalar-result BitCast broadcast to
+        // an array target). BitCast is a whole-array operation and must not
+        // be expanded element-wise; hoisting array-to-scalar BitCast out of
+        // the loop also avoids target/source aliasing (e.g. v = v + transfer(v, 1.0)).
+        // Skip when the value IS an array-result BitCast directly — that case
+        // is handled specially below.
+        if (!ASR::is_a<ASR::BitCast_t>(*xx.m_value) ||
+            !ASRUtils::is_array(ASRUtils::expr_type(xx.m_value))) {
             BitCastArrayVisitor bc_visitor(al);
             bc_visitor.set_scope(current_scope);
             bc_visitor.init_bc_stmts();
