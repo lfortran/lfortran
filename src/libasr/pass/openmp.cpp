@@ -635,6 +635,107 @@ static ASR::expr_t* make_shared_descriptor_member_expr(Allocator &al,
         ASRUtils::symbol_type(member_sym), nullptr));
 }
 
+template <typename T>
+static void import_call_target(Allocator &al, OpenMPOutlineState &copies,
+        SymbolTable* current_scope, SymbolTable* outermost_scope, const T &x) {
+    if (copies.failed) return;
+    T* x_copy = const_cast<T*>(&x);
+    ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
+    if (ASR::is_a<ASR::Variable_t>(*target)) {
+        // A call through a procedure variable, which is either declared in
+        // the visited scopes or is a module-scope procedure pointer.
+        ASR::symbol_t* var_sym = resolve_symbol_within(current_scope, outermost_scope,
+            ASRUtils::symbol_name(x.m_name));
+        if (var_sym == nullptr) {
+            var_sym = import_module_variable(al, current_scope, x.m_name);
+        }
+        LCOMPILERS_ASSERT(var_sym != nullptr);
+        x_copy->m_name = var_sym;
+        if (x_copy->m_original_name) {
+            ASR::symbol_t* original = import_procedure_declaration(al, copies,
+                current_scope, x_copy->m_original_name);
+            if (copies.failed) return;
+            x_copy->m_original_name = original ? original : var_sym;
+        }
+        return;
+    }
+    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*target)) {
+        // A type-bound procedure call: keep the StructMethodDeclaration
+        // target (preserving method metadata and dynamic dispatch) and
+        // import its ExternalSymbol into the outlined scope if needed.
+        ASR::symbol_t* method_sym = resolve_symbol_within(current_scope, outermost_scope,
+            ASRUtils::symbol_name(x.m_name));
+        if (method_sym == nullptr
+                || ASRUtils::symbol_get_past_external(method_sym) != target) {
+            if (ASR::is_a<ASR::ExternalSymbol_t>(*x.m_name)) {
+                ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(x.m_name);
+                std::string sym_name = ASRUtils::symbol_name(x.m_name);
+                if (current_scope->get_symbol(sym_name) != nullptr) {
+                    sym_name = current_scope->get_unique_name(sym_name, false);
+                }
+                method_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+                    al, x.base.base.loc, current_scope, s2c(al, sym_name),
+                    ext->m_external, ext->m_module_name,
+                    ext->m_scope_names, ext->n_scope_names,
+                    ext->m_original_name, ext->m_access));
+                current_scope->add_symbol(sym_name, method_sym);
+            } else {
+                method_sym = x.m_name;
+            }
+        }
+        x_copy->m_name = method_sym;
+        if (x_copy->m_original_name != nullptr) {
+            x_copy->m_original_name = method_sym;
+        }
+        return;
+    }
+    ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(target);
+    ASR::asr_t* asr_owner = ASRUtils::symbol_parent_symtab(x.m_name)->asr_owner;
+    if (asr_owner == nullptr) {
+        // The symbol was imported into the scope of a region nested in
+        // this one, which is still being moved out; import what it
+        // refers to here as well.
+        ASR::symbol_t* func_sym = import_procedure_implementation(al, copies,
+            current_scope, x.m_name);
+        if (copies.failed) return;
+        LCOMPILERS_ASSERT(func_sym != nullptr);
+        x_copy->m_name = func_sym;
+        x_copy->m_original_name = func_sym;
+        return;
+    }
+    if (!ASR::is_a<ASR::symbol_t>(*asr_owner)) {
+        // A procedure of the translation unit is visible everywhere.
+        return;
+    }
+    // The outline is parented at the translation unit, so it does not
+    // contain a callee declared in the caller. Import one that is not
+    // already there. A local interface has no body to import; duplicate
+    // the declaration. Any other procedure is imported from its module,
+    // or copied into one when a program or procedure contains it. Do not
+    // resolve the name outside the outline: a module sibling is not in
+    // that parent chain.
+    ASR::symbol_t* func_sym = resolve_symbol_within(current_scope, outermost_scope,
+        ASRUtils::symbol_name(x.m_name));
+    if (func_sym == nullptr) {
+        ASR::deftypeType deftype = ASRUtils::get_FunctionType(fn)->m_deftype;
+        ASR::symbol_t* proc_owner = ASRUtils::get_asr_owner(&fn->base);
+        bool in_module = proc_owner != nullptr
+            && ASR::is_a<ASR::Module_t>(*proc_owner);
+        if (!in_module && (deftype == ASR::deftypeType::Interface
+                || deftype == ASR::deftypeType::ImplicitInterface)) {
+            func_sym = import_procedure_declaration(al, copies, current_scope,
+                &fn->base);
+        } else {
+            func_sym = import_procedure_implementation(al, copies,
+                current_scope, x.m_name);
+        }
+    }
+    if (copies.failed) return;
+    LCOMPILERS_ASSERT(func_sym != nullptr);
+    x_copy->m_name = func_sym;
+    x_copy->m_original_name = func_sym;
+}
+
 class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
     private:
         Allocator& al;
@@ -706,6 +807,12 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
         }
 
         void replace_FunctionCall(ASR::FunctionCall_t* x) {
+            if (copies.failed) return;
+            // Import/rewrite the callee before replacing and rematching call
+            // arguments: otherwise rematch_call_args would compare rewritten
+            // argument types (e.g. copied host-frame Struct_t) against the
+            // original uncopied callee's dummy parameters.
+            import_call_target(al, copies, current_scope, outermost_scope, *x);
             if (copies.failed) return;
             bool changed_before = array_physical_changed;
             array_physical_changed = false;
@@ -932,102 +1039,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
 
     template <typename T>
     void visit_Call(const T &x) {
-        if (copies.failed) return;
-        T* x_copy = const_cast<T*>(&x);
-        ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
-        if (ASR::is_a<ASR::Variable_t>(*target)) {
-            // A call through a procedure variable, which is either declared in
-            // the visited scopes or is a module-scope procedure pointer.
-            ASR::symbol_t* var_sym = resolve_symbol_within(current_scope, outermost_scope,
-                ASRUtils::symbol_name(x.m_name));
-            if (var_sym == nullptr) {
-                var_sym = import_module_variable(al, current_scope, x.m_name);
-            }
-            LCOMPILERS_ASSERT(var_sym != nullptr);
-            x_copy->m_name = var_sym;
-            if (x_copy->m_original_name) {
-                ASR::symbol_t* original = import_procedure_declaration(al, copies,
-                    current_scope, x_copy->m_original_name);
-                if (copies.failed) return;
-                x_copy->m_original_name = original ? original : var_sym;
-            }
-            return;
-        }
-        if (ASR::is_a<ASR::StructMethodDeclaration_t>(*target)) {
-            // A type-bound procedure call: keep the StructMethodDeclaration
-            // target (preserving method metadata and dynamic dispatch) and
-            // import its ExternalSymbol into the outlined scope if needed.
-            ASR::symbol_t* method_sym = resolve_symbol_within(current_scope, outermost_scope,
-                ASRUtils::symbol_name(x.m_name));
-            if (method_sym == nullptr
-                    || ASRUtils::symbol_get_past_external(method_sym) != target) {
-                if (ASR::is_a<ASR::ExternalSymbol_t>(*x.m_name)) {
-                    ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(x.m_name);
-                    std::string sym_name = ASRUtils::symbol_name(x.m_name);
-                    if (current_scope->get_symbol(sym_name) != nullptr) {
-                        sym_name = current_scope->get_unique_name(sym_name, false);
-                    }
-                    method_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
-                        al, x.base.base.loc, current_scope, s2c(al, sym_name),
-                        ext->m_external, ext->m_module_name,
-                        ext->m_scope_names, ext->n_scope_names,
-                        ext->m_original_name, ext->m_access));
-                    current_scope->add_symbol(sym_name, method_sym);
-                } else {
-                    method_sym = x.m_name;
-                }
-            }
-            x_copy->m_name = method_sym;
-            if (x_copy->m_original_name != nullptr) {
-                x_copy->m_original_name = method_sym;
-            }
-            return;
-        }
-        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(target);
-        ASR::asr_t* asr_owner = ASRUtils::symbol_parent_symtab(x.m_name)->asr_owner;
-        if (asr_owner == nullptr) {
-            // The symbol was imported into the scope of a region nested in
-            // this one, which is still being moved out; import what it
-            // refers to here as well.
-            ASR::symbol_t* func_sym = import_procedure_implementation(al, copies,
-                current_scope, x.m_name);
-            if (copies.failed) return;
-            LCOMPILERS_ASSERT(func_sym != nullptr);
-            x_copy->m_name = func_sym;
-            x_copy->m_original_name = func_sym;
-            return;
-        }
-        if (!ASR::is_a<ASR::symbol_t>(*asr_owner)) {
-            // A procedure of the translation unit is visible everywhere.
-            return;
-        }
-        // The outline is parented at the translation unit, so it does not
-        // contain a callee declared in the caller. Import one that is not
-        // already there. A local interface has no body to import; duplicate
-        // the declaration. Any other procedure is imported from its module,
-        // or copied into one when a program or procedure contains it. Do not
-        // resolve the name outside the outline: a module sibling is not in
-        // that parent chain.
-        ASR::symbol_t* func_sym = resolve_symbol_within(current_scope, outermost_scope,
-            ASRUtils::symbol_name(x.m_name));
-        if (func_sym == nullptr) {
-            ASR::deftypeType deftype = ASRUtils::get_FunctionType(fn)->m_deftype;
-            ASR::symbol_t* proc_owner = ASRUtils::get_asr_owner(&fn->base);
-            bool in_module = proc_owner != nullptr
-                && ASR::is_a<ASR::Module_t>(*proc_owner);
-            if (!in_module && (deftype == ASR::deftypeType::Interface
-                    || deftype == ASR::deftypeType::ImplicitInterface)) {
-                func_sym = import_procedure_declaration(al, copies, current_scope,
-                    &fn->base);
-            } else {
-                func_sym = import_procedure_implementation(al, copies,
-                    current_scope, x.m_name);
-            }
-        }
-        if (copies.failed) return;
-        LCOMPILERS_ASSERT(func_sym != nullptr);
-        x_copy->m_name = func_sym;
-        x_copy->m_original_name = func_sym;
+        import_call_target(al, copies, current_scope, outermost_scope, x);
     }
 
     void visit_FunctionCall(const ASR::FunctionCall_t &x) {
