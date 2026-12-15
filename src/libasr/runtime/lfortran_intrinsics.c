@@ -10068,6 +10068,7 @@ struct UNIT_FILE {
     // Pending bytes for sequential unformatted records (shared by all types).
     int32_t seq_unf_pending;
     int32_t seq_unf_record_len;
+    bool seq_unf_in_record;
     // Set by ENDFILE or a READ that hit end of file: the unit is after the end-of-file record.
     bool after_endfile;
     // Set by a formatted non-advancing WRITE: its record is still open. The
@@ -10193,6 +10194,7 @@ static inline void seq_unf_state_reset(struct UNIT_FILE *uf) {
     if (!uf) return;
     uf->seq_unf_pending = 0;
     uf->seq_unf_record_len = 0;
+    uf->seq_unf_in_record = false;
     uf->after_endfile = false;
 }
 
@@ -10201,7 +10203,7 @@ static inline void seq_unf_state_reset(struct UNIT_FILE *uf) {
 static inline int seq_unf_begin_record(int32_t unit_num, FILE* filep) {
     struct UNIT_FILE *uf = find_unit(unit_num);
     if (!uf) return 1;
-    if (uf->seq_unf_pending == 0) {
+    if (!uf->seq_unf_in_record) {
         int32_t marker = 0;
         if (unf_fread(&marker, sizeof(int32_t), 1, filep, unit_num) != 1) {
             if (!input_eof(filep)) return 1;
@@ -10211,16 +10213,20 @@ static inline int seq_unf_begin_record(int32_t unit_num, FILE* filep) {
         if (marker < 0) return 1;
         uf->seq_unf_pending = marker;
         uf->seq_unf_record_len = marker;
+        uf->seq_unf_in_record = true;
     }
     return 0;
 }
 
 // Finish reading a sequential unformatted record if all bytes consumed.
+// In child I/O mode (DTIO), defer finishing the record until the parent
+// READ statement completes so subsequent child READs stay in the same record.
 // Returns 0 on success, 1 on error.
 static inline int seq_unf_finish_record(int32_t unit_num, FILE* filep) {
     struct UNIT_FILE *uf = find_unit(unit_num);
     if (!uf) return 1;
-    if (uf->seq_unf_pending == 0 && uf->seq_unf_record_len > 0) {
+    if (uf->lf_child_io_mode > 0) return 0;
+    if (uf->seq_unf_in_record && uf->seq_unf_pending == 0 && uf->seq_unf_record_len > 0) {
         int32_t end_marker = 0;
         if (unf_fread(&end_marker, sizeof(int32_t), 1, filep, unit_num) != 1) {
             return 1;
@@ -10352,7 +10358,12 @@ static void _lfortran_init_standard_units(void) {
 LFORTRAN_API void _lfortran_set_child_io(int32_t unit_num, int32_t is_child) {
     _lfortran_init_standard_units();
     struct UNIT_FILE *uf = find_unit(unit_num);
-    if (uf) uf->lf_child_io_mode = is_child;
+    if (!uf) return;
+    if (is_child) {
+        uf->lf_child_io_mode++;
+    } else if (uf->lf_child_io_mode > 0) {
+        uf->lf_child_io_mode--;
+    }
 }
 
 LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
@@ -10448,6 +10459,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
             unit_to_file[i].swap_bytes = false;
             unit_to_file[i].pending_record = false;
             unit_to_file[i].may_have_trailing_data = true;
+            unit_to_file[i].lf_child_io_mode = 0;
             unf_write_pending_free(&unit_to_file[i]);
             seq_unf_state_reset(&unit_to_file[i]);
             list_dir_state_reset(&unit_to_file[i]);
@@ -10483,6 +10495,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
     unit_to_file[last_index_used].unf_write_pending = NULL;
     unit_to_file[last_index_used].unf_write_pending_len = 0;
     unit_to_file[last_index_used].unf_write_pending_cap = 0;
+    unit_to_file[last_index_used].lf_child_io_mode = 0;
     seq_unf_state_reset(&unit_to_file[last_index_used]);
     list_dir_state_reset(&unit_to_file[last_index_used]);
     pos_nl_reset(&unit_to_file[last_index_used]);
@@ -19063,6 +19076,13 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             if (iostat) *iostat = -1;
         }
     } else if (access_id == 0) {
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        if (uf && uf->lf_child_io_mode > 0) {
+            // Child READ inside a defined READ(unformatted) procedure reads
+            // sequentially from the parent's current record and must not
+            // advance to the next record.
+            return;
+        }
         if (no_values) {
             // No values were read in this READ statement. We need to begin
             // and skip the entire record (handles `read(10)` with empty iolist).
@@ -19073,11 +19093,13 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
                 error_exit();
             }
         }
-        if (find_unit(unit_num)->seq_unf_pending > 0) {
-            if (fseek(fp, (long)find_unit(unit_num)->seq_unf_pending, SEEK_CUR) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error skipping remaining record data in file.\n");
-                error_exit();
+        if (uf && uf->seq_unf_in_record) {
+            if (uf->seq_unf_pending > 0) {
+                if (fseek(fp, (long)uf->seq_unf_pending, SEEK_CUR) != 0) {
+                    if (iostat) { *iostat = 1; return; }
+                    fprintf(stderr, "Error skipping remaining record data in file.\n");
+                    error_exit();
+                }
             }
             int32_t end_marker = 0;
             if (unf_fread(&end_marker, sizeof(int32_t), 1, fp, unit_num) != 1) {
@@ -19085,26 +19107,12 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
                 fprintf(stderr, "Error reading trailing record marker from file.\n");
                 error_exit();
             }
-            if (end_marker != find_unit(unit_num)->seq_unf_record_len) {
+            if (end_marker != uf->seq_unf_record_len) {
                 if (iostat) { *iostat = 1; return; }
                 fprintf(stderr, "Error: Mismatched record markers while finalizing read.\n");
                 error_exit();
             }
-            seq_unf_state_reset(find_unit(unit_num));
-        } else if (no_values && find_unit(unit_num)->seq_unf_record_len == 0) {
-            // Empty record (marker was 0): read trailing marker
-            int32_t end_marker = 0;
-            if (unf_fread(&end_marker, sizeof(int32_t), 1, fp, unit_num) != 1) {
-                if (iostat) { *iostat = input_eof(fp) ? -1 : 1; return; }
-                fprintf(stderr, "Error reading trailing record marker from file.\n");
-                error_exit();
-            }
-            if (end_marker != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Mismatched record markers while finalizing read.\n");
-                error_exit();
-            }
-            seq_unf_state_reset(find_unit(unit_num));
+            seq_unf_state_reset(uf);
         }
     }
 }

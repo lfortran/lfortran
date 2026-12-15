@@ -27629,6 +27629,73 @@ public:
 
     void visit_FileRead(const ASR::FileRead_t &x) {
         if( x.m_overloaded ) {
+            if (!x.m_is_formatted && x.m_unit != nullptr) {
+                this->visit_expr_wrapper(x.m_unit, true);
+                llvm::Value *unit_val = llvm_utils->convert_kind(
+                    tmp, llvm::Type::getInt32Ty(context));
+
+                llvm::Function *set_child_fn = LLVM::get_or_declare_function(
+                    *module, "_lfortran_set_child_io",
+                    llvm_utils->void_type, {llvm_utils->i32, llvm_utils->i32});
+                llvm::Value *one = llvm::ConstantInt::get(
+                    llvm::Type::getInt32Ty(context), llvm::APInt(32, 1, true));
+                llvm::Value *zero = llvm::ConstantInt::get(
+                    llvm::Type::getInt32Ty(context), llvm::APInt(32, 0, true));
+                builder->CreateCall(set_child_fn, {unit_val, one});
+
+                this->visit_stmt(*x.m_overloaded);
+
+                builder->CreateCall(set_child_fn, {unit_val, zero});
+
+                llvm::Function *empty_read_fn = LLVM::get_or_declare_function(
+                    *module, "_lfortran_empty_read",
+                    llvm_utils->void_type, {
+                        llvm_utils->i32,
+                        llvm_utils->i32->getPointerTo(),
+                        llvm_utils->i32
+                    });
+                ASR::expr_t *dtio_iostat_expr = nullptr;
+                if (ASR::is_a<ASR::SubroutineCall_t>(*x.m_overloaded)) {
+                    auto *sc = ASR::down_cast<ASR::SubroutineCall_t>(x.m_overloaded);
+                    if (sc->n_args >= 3 && sc->m_args[2].m_value) {
+                        dtio_iostat_expr = sc->m_args[2].m_value;
+                    }
+                }
+                if (dtio_iostat_expr) {
+                    int64_t ptr_copy = ptr_loads;
+                    ptr_loads = 0;
+                    this->visit_expr_wrapper(dtio_iostat_expr, false);
+                    ptr_loads = ptr_copy;
+                    llvm::Value *iostat_ptr = tmp;
+                    int iostat_kind = ASRUtils::extract_kind_from_ttype_t(
+                        ASRUtils::type_get_past_pointer(expr_type(dtio_iostat_expr)));
+                    llvm::Value *iostat_val = builder->CreateLoad(
+                        llvm_utils->getIntType(iostat_kind), iostat_ptr);
+                    llvm::Value *iostat_is_zero = builder->CreateICmpEQ(
+                        iostat_val,
+                        llvm::ConstantInt::get(llvm_utils->getIntType(iostat_kind), 0));
+                    llvm_utils->create_if_else(iostat_is_zero, [&]() {
+                        llvm::Value *i32_iostat = iostat_ptr;
+                        if (iostat_kind != 4) {
+                            i32_iostat = llvm_utils->CreateAlloca(
+                                llvm::Type::getInt32Ty(context));
+                        }
+                        builder->CreateCall(empty_read_fn, {unit_val, i32_iostat, zero});
+                        if (iostat_kind != 4) {
+                            llvm::Value *res = builder->CreateLoad(
+                                llvm::Type::getInt32Ty(context), i32_iostat);
+                            llvm::Value *ext = builder->CreateIntCast(
+                                res, llvm_utils->getIntType(iostat_kind), true);
+                            builder->CreateStore(ext, iostat_ptr);
+                        }
+                    }, [](){});
+                } else {
+                    llvm::Value *null_iostat = llvm::ConstantPointerNull::get(
+                        llvm::Type::getInt32PtrTy(context));
+                    builder->CreateCall(empty_read_fn, {unit_val, null_iostat, zero});
+                }
+                return;
+            }
             this->visit_stmt(*x.m_overloaded);
             return ;
         }
