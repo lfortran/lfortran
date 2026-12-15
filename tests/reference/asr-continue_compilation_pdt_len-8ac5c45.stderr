@@ -1,0 +1,1371 @@
+semantic error: LEN parameters in parameterized derived types are not supported yet
+  --> tests/errors/continue_compilation_pdt_len.f90:39:9
+   |
+39 |         integer, len :: n, m
+   |         ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+  --> tests/errors/continue_compilation_pdt_len.f90:42:5
+   |
+42 |     type(t(3)) :: x
+   |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+  --> tests/errors/continue_compilation_pdt_len.f90:51:9
+   |
+51 |         integer, len :: n
+   |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+  --> tests/errors/continue_compilation_pdt_len.f90:61:9
+   |
+61 |         integer, len :: n
+   |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+  --> tests/errors/continue_compilation_pdt_len.f90:65:5
+   |
+65 |     type(t(3)) :: x
+   |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+  --> tests/errors/continue_compilation_pdt_len.f90:74:9
+   |
+74 |         integer, kind, len :: n
+   |         ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+  --> tests/errors/continue_compilation_pdt_len.f90:77:5
+   |
+77 |     type(t(3)) :: x
+   |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+  --> tests/errors/continue_compilation_pdt_len.f90:86:9
+   |
+86 |         real, len :: n
+   |         ^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+  --> tests/errors/continue_compilation_pdt_len.f90:89:5
+   |
+89 |     type(t(3)) :: x
+   |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+  --> tests/errors/continue_compilation_pdt_len.f90:98:9
+   |
+98 |         integer, len :: n(2)
+   |         ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:101:5
+    |
+101 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:109:9
+    |
+109 |         integer, len, allocatable :: n
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:112:5
+    |
+112 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:121:9
+    |
+121 |         integer, len, private :: n
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:130:5
+    |
+130 |     integer, len :: n
+    |     ^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:139:9
+    |
+139 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:142:5
+    |
+142 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:168:9
+    |
+168 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:171:5
+    |
+171 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:180:9
+    |
+180 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:183:5
+    |
+183 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:192:9
+    |
+192 |         integer, len :: m
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:196:9
+    |
+196 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `outer` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:199:5
+    |
+199 |     type(outer(3)) :: x
+    |     ^^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:213:9
+    |
+213 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:216:5
+    |
+216 |     type(t(3, 4)) :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:225:9
+    |
+225 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:228:5
+    |
+228 |     type(t) :: x
+    |     ^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:237:9
+    |
+237 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:240:5
+    |
+240 |     type(t(n=3, m=3)) :: x
+    |     ^^^^^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:249:9
+    |
+249 |         integer, len :: n, m
+    |         ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:252:5
+    |
+252 |     type(t(n=3, 4)) :: x
+    |     ^^^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:261:9
+    |
+261 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:265:5
+    |
+265 |     type(t(3, n=4)) :: x
+    |     ^^^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:285:9
+    |
+285 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:288:5
+    |
+288 |     type(t(2.5)) :: x
+    |     ^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:298:9
+    |
+298 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:302:5
+    |
+302 |     type(t(m, 3)) :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:312:9
+    |
+312 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:317:9
+    |
+317 |         type(t(*, *)), intent(in) :: x
+    |         ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:316:5 - 319:18
+    |
+316 |        subroutine s(x)
+    |        ^^^^^^^^^^^^^^^...
+...
+    |
+319 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:328:9
+    |
+328 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:331:5
+    |
+331 |     type(t(:, :)), allocatable :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:343:9
+    |
+343 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:346:5
+    |
+346 |     type(t(:)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:355:9
+    |
+355 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:360:9
+    |
+360 |         type(t(:)), intent(in) :: x
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:359:5 - 362:18
+    |
+359 |        subroutine s(x)
+    |        ^^^^^^^^^^^^^^^...
+...
+    |
+362 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:370:9
+    |
+370 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:373:5
+    |
+373 |     type(t(:)), allocatable :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:382:9
+    |
+382 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:385:5
+    |
+385 |     type(t(*)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:394:9
+    |
+394 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:397:5
+    |
+397 |     type(t(*)), parameter :: c = t(3)([1, 2, 3])
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:411:9
+    |
+411 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:415:5
+    |
+415 |     type(t(m)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:423:9
+    |
+423 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:427:5
+    |
+427 |     type(t(m)), save :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:436:9
+    |
+436 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:440:5
+    |
+440 |     type(t(m)) :: x = t(3)([1, 2, 3])
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:449:9
+    |
+449 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:453:5
+    |
+453 |     type(t(m)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:462:9
+    |
+462 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:466:5
+    |
+466 |     type(t(m)), parameter :: c = t(3)([1, 2, 3])
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:476:9
+    |
+476 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:482:9
+    |
+482 |         type(t(m)) :: r
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Return type not specified
+   --> tests/errors/continue_compilation_pdt_len.f90:480:5 - 484:16
+    |
+480 |        elemental function f(m) result(r)
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+    |
+484 |        end function
+    | ...^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:497:9
+    |
+497 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:500:5
+    |
+500 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:510:9
+    |
+510 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:513:5
+    |
+513 |     type(t(4, 2)) :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:514:5
+    |
+514 |     type(t(8, 2)) :: y
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:529:9
+    |
+529 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:532:5
+    |
+532 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:541:9
+    |
+541 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:544:5
+    |
+544 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:553:9
+    |
+553 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:556:5
+    |
+556 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:565:9
+    |
+565 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: base is not defined.
+   --> tests/errors/continue_compilation_pdt_len.f90:568:5 - 571:13
+    |
+568 |        type, extends(base) :: ext(m)
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+    |
+571 |        end type
+    | ...^^^^^^^^^^^^^ 
+
+semantic error: Expected initialization expression for kind
+   --> tests/errors/continue_compilation_pdt_len.f90:574:20
+    |
+574 |         class(base(*)), intent(in) :: x
+    |                    ^ 
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:573:5 - 576:18
+    |
+573 |        subroutine s(x)
+    |        ^^^^^^^^^^^^^^^...
+...
+    |
+576 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:584:9
+    |
+584 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:590:9
+    |
+590 |         type(t(m)) :: r
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Return type not specified
+   --> tests/errors/continue_compilation_pdt_len.f90:588:5 - 592:16
+    |
+588 |        function f(m) result(r)
+    |        ^^^^^^^^^^^^^^^^^^^^^^^...
+...
+    |
+592 |        end function
+    | ...^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:605:9
+    |
+605 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:608:5
+    |
+608 |     type(t(4, 3)) :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:619:9
+    |
+619 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:622:5
+    |
+622 |     type(t(4, 3)) :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:632:9
+    |
+632 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:635:5
+    |
+635 |     type(t(3)) :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:649:9
+    |
+649 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:654:9
+    |
+654 |         type(t(*)), allocatable, intent(inout) :: x
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:653:5 - 656:18
+    |
+653 |        subroutine s(x)
+    |        ^^^^^^^^^^^^^^^...
+...
+    |
+656 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:664:9
+    |
+664 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:667:5
+    |
+667 |     type(t(:)), allocatable :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:677:9
+    |
+677 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:680:5
+    |
+680 |     type(t(4, :)), allocatable :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:689:9
+    |
+689 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:692:5
+    |
+692 |     type(t(3)) :: y
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:693:5
+    |
+693 |     type(t(:)), allocatable :: x
+    |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:710:9
+    |
+710 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:713:5
+    |
+713 |     type(t(4, 3)) :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:714:5
+    |
+714 |     type(t(8, 3)) :: y
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:725:9
+    |
+725 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:728:5
+    |
+728 |     type(t(8, 3)), target :: x
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:729:5
+    |
+729 |     type(t(4, :)), pointer :: p
+    |     ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:742:9
+    |
+742 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:747:9
+    |
+747 |         type(t(:)), allocatable, intent(inout) :: x
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:746:5 - 749:18
+    |
+746 |        subroutine s(x)
+    |        ^^^^^^^^^^^^^^^...
+...
+    |
+749 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:751:9
+    |
+751 |         type(t(3)), allocatable :: y
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:777:9
+    |
+777 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:785:9
+    |
+785 |         type(t(3)), intent(in) :: x
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:784:5 - 787:18
+    |
+784 |        subroutine show3(x)
+    |        ^^^^^^^^^^^^^^^^^^^...
+...
+    |
+787 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:789:9
+    |
+789 |         type(t(4)), intent(in) :: x
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:788:5 - 791:18
+    |
+788 |        subroutine show4(x)
+    |        ^^^^^^^^^^^^^^^^^^^...
+...
+    |
+791 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:803:9
+    |
+803 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type 't' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:810:9
+    |
+810 |         class(t(3)), intent(in) :: self
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Dummy argument 'self' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:809:5 - 812:18
+    |
+809 |        subroutine show(self)
+    |        ^^^^^^^^^^^^^^^^^^^^^...
+...
+    |
+812 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:820:9
+    |
+820 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type 't' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:827:9
+    |
+827 |         class(t(:)), allocatable, intent(in) :: self
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Dummy argument 'self' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:826:5 - 829:18
+    |
+826 |        subroutine show(self)
+    |        ^^^^^^^^^^^^^^^^^^^^^...
+...
+    |
+829 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:837:9
+    |
+837 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Expected initialization expression for kind
+   --> tests/errors/continue_compilation_pdt_len.f90:844:17
+    |
+844 |         class(t(*)), pointer, intent(in) :: self
+    |                 ^ 
+
+semantic error: Dummy argument 'self' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:843:5 - 846:18
+    |
+843 |        subroutine show(self)
+    |        ^^^^^^^^^^^^^^^^^^^^^...
+...
+    |
+846 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:854:9
+    |
+854 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:861:9
+    |
+861 |         type(t(3)), intent(inout) :: x
+    |         ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:860:5 - 863:18
+    |
+860 |        subroutine fin(x)
+    |        ^^^^^^^^^^^^^^^^^...
+...
+    |
+863 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:873:9
+    |
+873 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:880:9
+    |
+880 |         type(t(4, *)), intent(inout) :: x
+    |         ^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:879:5 - 882:18
+    |
+879 |        subroutine fin_a(x)
+    |        ^^^^^^^^^^^^^^^^^^^...
+...
+    |
+882 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:884:9
+    |
+884 |         type(t(k=4, n=*)), intent(inout) :: x
+    |         ^^^^^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:883:5 - 886:18
+    |
+883 |        subroutine fin_b(x)
+    |        ^^^^^^^^^^^^^^^^^^^...
+...
+    |
+886 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:894:9
+    |
+894 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type 't' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:902:9
+    |
+902 |         class(t(3)), intent(in) :: dtv
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Dummy argument 'dtv' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:901:5 - 909:18
+    |
+901 |        subroutine wr(dtv, unit, iotype, v_list, iostat, iomsg)
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+    |
+909 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:922:9
+    |
+922 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: base is not defined.
+   --> tests/errors/continue_compilation_pdt_len.f90:925:5 - 928:13
+    |
+925 |        type, extends(base) :: ext(n)
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+    |
+928 |        end type
+    | ...^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:940:9
+    |
+940 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Expected initialization expression for kind
+   --> tests/errors/continue_compilation_pdt_len.f90:945:17
+    |
+945 |         class(t(*)), intent(in) :: x
+    |                 ^ 
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:944:5 - 950:18
+    |
+944 |        subroutine s(x)
+    |        ^^^^^^^^^^^^^^^...
+...
+    |
+950 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:959:9
+    |
+959 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:977:9
+    |
+977 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:981:9
+    |
+981 |         integer, len :: n
+    |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Expected initialization expression for kind
+   --> tests/errors/continue_compilation_pdt_len.f90:986:17
+    |
+986 |         class(t(*)), intent(in) :: x
+    |                 ^ 
+
+semantic error: Dummy argument 'x' not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:985:5 - 991:18
+    |
+985 |        subroutine s(x)
+    |        ^^^^^^^^^^^^^^^...
+...
+    |
+991 |        end subroutine
+    | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+    --> tests/errors/continue_compilation_pdt_len.f90:1001:9
+     |
+1001 |         integer, len :: n
+     |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: LEN parameters in parameterized derived types are not supported yet
+    --> tests/errors/continue_compilation_pdt_len.f90:1026:9
+     |
+1026 |         integer, len :: n
+     |         ^^^^^^^^^^^^^^^^^ 
+
+semantic error: Derived type `t` is not defined
+    --> tests/errors/continue_compilation_pdt_len.f90:1030:5
+     |
+1030 |     type(t(m)) :: x
+     |     ^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Variable 'x' not declared
+  --> tests/errors/continue_compilation_pdt_len.f90:43:5
+   |
+43 |     x%a = 1
+   |     ^^^ 
+
+semantic error: Variable 'x' not declared
+  --> tests/errors/continue_compilation_pdt_len.f90:66:5
+   |
+66 |     x%a = 1
+   |     ^^^ 
+
+semantic error: Variable 'x' not declared
+  --> tests/errors/continue_compilation_pdt_len.f90:78:5
+   |
+78 |     x%a = 1
+   |     ^^^ 
+
+semantic error: Variable 'x' not declared
+  --> tests/errors/continue_compilation_pdt_len.f90:90:5
+   |
+90 |     x%a = 1
+   |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:102:5
+    |
+102 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:113:5
+    |
+113 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'n' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:131:5
+    |
+131 |     n = 3
+    |     ^ 'n' is undeclared
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:143:5
+    |
+143 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:172:14
+    |
+172 |     print *, x%a
+    |              ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:184:14
+    |
+184 |     print *, x%s
+    |              ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:200:14
+    |
+200 |     print *, x%n
+    |              ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:217:5
+    |
+217 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:229:5
+    |
+229 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:241:5
+    |
+241 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:253:5
+    |
+253 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:266:5
+    |
+266 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:289:5
+    |
+289 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:303:5
+    |
+303 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:318:18
+    |
+318 |         print *, x%a
+    |                  ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:347:19
+    |
+347 |     print *, size(x%a)
+    |                   ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:361:18
+    |
+361 |         print *, x%a
+    |                  ^^^ 
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:374:5
+    |
+374 |     x = t(:)([1.0, 2.0])
+    |     ^ 'x' is undeclared
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:386:14
+    |
+386 |     print *, x%n
+    |              ^^^ 
+
+semantic error: Variable 'c' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:398:14
+    |
+398 |     print *, c%a
+    |              ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:428:5
+    |
+428 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:441:14
+    |
+441 |     print *, x%a
+    |              ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:454:5
+    |
+454 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'c' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:467:14
+    |
+467 |     print *, c%a
+    |              ^^^ 
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:501:5
+    |
+501 |     x = t([1.0, 2.0, 3.0])
+    |     ^ 'x' is undeclared
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:515:5
+    |
+515 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'y' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:516:5
+    |
+516 |     y%a = 2
+    |     ^^^ 
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:517:20
+    |
+517 |     print *, size([x, y])
+    |                    ^ 'x' is undeclared
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:533:5
+    |
+533 |     x%n = 4
+    |     ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:545:13
+    |
+545 |     read *, x%n
+    |             ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:557:14
+    |
+557 |     print *, x%m
+    |              ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:575:18
+    |
+575 |         print *, x%m
+    |                  ^^^ 
+
+semantic error: Variable 'f' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:594:18
+    |
+594 |         print *, f(3)%n
+    |                  ^^^^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:609:14
+    |
+609 |     print *, x%k%kind
+    |              ^^^^^^^^ 
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:623:19
+    |
+623 |     print *, kind(x)
+    |                   ^ 'x' is undeclared
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:636:18
+    |
+636 |     print *, len(x)
+    |                  ^ 'x' is undeclared
+
+semantic error: The type-spec: `t` is not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:655:18
+    |
+655 |         allocate(t(3) :: x)
+    |                  ^^^^ 
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:668:14
+    |
+668 |     allocate(x)
+    |              ^ 'x' is undeclared
+
+semantic error: The type-spec: `t` is not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:681:14
+    |
+681 |     allocate(t(8, 3) :: x)
+    |              ^^^^^^^ 
+
+semantic error: Variable 'y' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:694:5
+    |
+694 |     y%a = 1
+    |     ^^^ 
+
+semantic error: The type-spec: `t` is not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:695:14
+    |
+695 |     allocate(t(3) :: x, source=y)
+    |              ^^^^ 
+
+semantic error: Variable 'y' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:715:5
+    |
+715 |     y%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:716:5
+    |
+716 |     x = y
+    |     ^ 'x' is undeclared
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:730:5
+    |
+730 |     x%a = 1
+    |     ^^^ 
+
+semantic error: Variable 'p' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:731:5
+    |
+731 |     p => x
+    |     ^ 'p' is undeclared
+
+semantic error: The type-spec: `t` is not supported yet
+   --> tests/errors/continue_compilation_pdt_len.f90:748:18
+    |
+748 |         allocate(t(3) :: x)
+    |                  ^^^^ 
+
+semantic error: Variable 'y' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:752:16
+    |
+752 |         call s(y)
+    |                ^ 'y' is undeclared
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:786:27
+    |
+786 |         print *, 'three', x%a
+    |                           ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:790:26
+    |
+790 |         print *, 'four', x%a
+    |                          ^^^ 
+
+semantic error: Variable 'self' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:811:18
+    |
+811 |         print *, self%a
+    |                  ^^^^^^ 
+
+semantic error: Variable 'self' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:828:18
+    |
+828 |         print *, self%a
+    |                  ^^^^^^ 
+
+semantic error: Variable 'self' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:845:18
+    |
+845 |         print *, self%a
+    |                  ^^^^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:862:32
+    |
+862 |         print *, 'finalizing', x%n
+    |                                ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:881:27
+    |
+881 |         print *, 'fin_a', x%n
+    |                           ^^^ 
+
+semantic error: Variable 'x' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:885:27
+    |
+885 |         print *, 'fin_b', x%n
+    |                           ^^^ 
+
+semantic error: Variable 'dtv' not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:908:63
+    |
+908 |         write(unit, '(*(i0,1x))', iostat=iostat, iomsg=iomsg) dtv%a
+    |                                                               ^^^^^ 
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:946:22
+    |
+946 |         select type (x)
+    |                      ^ 'x' is undeclared
+
+semantic error: Derived type `t` is not defined
+   --> tests/errors/continue_compilation_pdt_len.f90:966:9 - 967:25
+    |
+966 |            type is (t(*, *))
+    |            ^^^^^^^^^^^^^^^^^...
+...
+    |
+967 |                print *, x%n
+    | ...^^^^^^^^^^^^^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Variable 'x' is not declared
+   --> tests/errors/continue_compilation_pdt_len.f90:987:22
+    |
+987 |         select type (x)
+    |                      ^ 'x' is undeclared
+
+semantic error: Derived type `t` is not defined
+    --> tests/errors/continue_compilation_pdt_len.f90:1008:9 - 1009:29
+     |
+1008 |            type is (t(4, *))
+     |            ^^^^^^^^^^^^^^^^^...
+...
+     |
+1009 |                print *, 'first'
+     | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Type used here is not defined in any scope
+
+semantic error: Variable 'x' not declared
+    --> tests/errors/continue_compilation_pdt_len.f90:1032:14
+     |
+1032 |     print *, x%n
+     |              ^^^ 
