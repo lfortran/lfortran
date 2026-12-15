@@ -65,12 +65,35 @@ public:
         mark_symbol(&x);
     }
 
+    void record_external_module(const ASR::ExternalSymbol_t &ext) {
+        if (ext.m_external) {
+            SymbolTable *st = symbol_parent_symtab(ext.m_external);
+            while (st) {
+                if (st->asr_owner && ASR::is_a<ASR::symbol_t>(*st->asr_owner)
+                        && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(st->asr_owner))) {
+                    ASR::Module_t *owner_mod = ASR::down_cast<ASR::Module_t>(
+                        ASR::down_cast<ASR::symbol_t>(st->asr_owner));
+                    if (owner_mod->m_intrinsic && ext.m_module_name && ext.m_module_name[0] != '\0') {
+                        mod_deps.insert(ext.m_module_name);
+                    } else if (owner_mod->m_name && owner_mod->m_name[0] != '\0') {
+                        mod_deps.insert(owner_mod->m_name);
+                    }
+                    return;
+                }
+                st = st->parent;
+            }
+            return;
+        }
+        if (ext.m_module_name && ext.m_module_name[0] != '\0') {
+            if (!collecting_module || !target_symtab || !target_symtab->get_symbol(ext.m_module_name)) {
+                mod_deps.insert(ext.m_module_name);
+            }
+        }
+    }
+
     void record_external(const ASR::symbol_t *s) {
         if (ASR::is_a<ASR::ExternalSymbol_t>(*s)) {
-            const ASR::ExternalSymbol_t *ext = ASR::down_cast<ASR::ExternalSymbol_t>(s);
-            if (ext->m_module_name && ext->m_module_name[0] != '\0') {
-                mod_deps.insert(ext->m_module_name);
-            }
+            record_external_module(*ASR::down_cast<ASR::ExternalSymbol_t>(s));
         }
     }
 
@@ -141,28 +164,7 @@ public:
             ASR::symbol_t *local = target_symtab->get_symbol(x.m_module_name);
             if (local) mark_symbol(local);
         }
-        if (x.m_external) {
-            SymbolTable *st = symbol_parent_symtab(x.m_external);
-            while (st) {
-                if (st->asr_owner && ASR::is_a<ASR::symbol_t>(*st->asr_owner)
-                        && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(st->asr_owner))) {
-                    ASR::Module_t *owner_mod = ASR::down_cast<ASR::Module_t>(
-                        ASR::down_cast<ASR::symbol_t>(st->asr_owner));
-                    if (owner_mod->m_intrinsic && x.m_module_name && x.m_module_name[0] != '\0') {
-                        mod_deps.insert(x.m_module_name);
-                    } else if (owner_mod->m_name && owner_mod->m_name[0] != '\0') {
-                        mod_deps.insert(owner_mod->m_name);
-                    }
-                    return;
-                }
-                st = st->parent;
-            }
-        }
-        if (x.m_module_name && x.m_module_name[0] != '\0') {
-            if (!collecting_module || !target_symtab || !target_symtab->get_symbol(x.m_module_name)) {
-                mod_deps.insert(x.m_module_name);
-            }
-        }
+        record_external_module(x);
     }
 
     void collect_function_interface(const ASR::Function_t &x) {
@@ -458,21 +460,16 @@ public:
                 deps.push_back(std::move(d));
             }
         }
-        const std::string intrinsic_prefix = "lfortran_intrinsic_";
-        auto is_intrinsic_mod = [&](const std::string &d) -> bool {
-            return (d.size() > intrinsic_prefix.size()
-                    && d.compare(0, intrinsic_prefix.size(), intrinsic_prefix) == 0)
-                || d == "iso_fortran_env" || d == "iso_c_binding"
-                || d == "ieee_arithmetic" || d == "ieee_exceptions"
-                || d == "ieee_features" || d == "omp_lib";
-        };
+        // Also include any transitive module dependencies referenced by
+        // surviving ExternalSymbols (e.g. a type re-exported through a direct
+        // USE whose own module was pruned from m_dependencies).
         for (const std::string &d_raw : mic.mod_deps) {
-            if (d_raw == x.m_name || !is_intrinsic_mod(d_raw)) continue;
+            if (d_raw == x.m_name) continue;
             std::string d = d_raw;
             if (d.size() > 22 && d.compare(0, 22, "lfortran_intrinsic_iso") == 0) {
                 d = d.substr(19);
             }
-            if (deps_seen.count(d)) continue;
+            if (deps_seen.count(d) || deps_seen.count("lfortran_intrinsic_" + d)) continue;
             deps_seen.insert(d);
             deps.push_back(std::move(d));
         }
