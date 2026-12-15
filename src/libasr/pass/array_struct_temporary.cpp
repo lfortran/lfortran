@@ -4682,6 +4682,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     ASR::expr_t* lhs_var;
     bool realloc_lhs;
     bool inside_where;
+    bool in_readonly_reduction = false;
     FunctionCallPreparation& call_preparation;
     // Section operands of reductions that array_op lowers into a loop, read
     // in place (see get_sections_read_in_place)
@@ -6082,7 +6083,21 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             matmul_target_operand = duplicator.duplicate_expr(matmul_target);
             return matmul_target_operand;
         }
+        bool readonly_member_in_place = false;
+        if (in_readonly_reduction && reads_elementwise_operands_in_place(allowed_expr)) {
+            ASR::expr_t* unwrapped = ASRUtils::get_past_array_physical_cast(expr);
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*unwrapped)) {
+                auto* sm = ASR::down_cast<ASR::StructInstanceMember_t>(unwrapped);
+                ASR::ttype_t* et = ASRUtils::expr_type(expr);
+                if (!ASRUtils::is_array(ASRUtils::expr_type(sm->m_v)) &&
+                        !ASRUtils::is_character(*et) &&
+                        !ASRUtils::is_struct(*et)) {
+                    readonly_member_in_place = true;
+                }
+            }
+        }
         if (ASRUtils::is_array(ASRUtils::expr_type(expr)) &&
+            !readonly_member_in_place &&
             !(reads_elementwise_operands_in_place(allowed_expr) &&
                 (ASR::is_a<ASR::ArrayBroadcast_t>(*expr) ||
                  is_vectorise_able(expr))) &&
@@ -6437,7 +6452,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                         ASRUtils::ElementwiseReduction::is_elementwise_operation(x.m_args[i])) {
                     // A nested reduction is a scalar operand, evaluated once
                     hoist_reductions_lowered_to_loop(&xx.m_args[i]);
+                    bool prev_readonly = in_readonly_reduction;
+                    in_readonly_reduction = true;
                     visit_expr(*x.m_args[i]);
+                    in_readonly_reduction = prev_readonly;
                     x_m_args.push_back(al, x.m_args[i]);
                 } else {
                     traverse_args(x_m_args, x.m_args + i, 1, name_hint);
