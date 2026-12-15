@@ -136,6 +136,16 @@ if (HAVE_LFORTRAN_LLD AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN
     target_compile_options(lfortran_nonshared PRIVATE -fno-lto)
     install(TARGETS lfortran_nonshared ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 
+    # Keep each division helper independently extractable so a user object
+    # can supply one without having to supply all of them.
+    add_library(lfortran_runtime_div STATIC ../crt/divsc3.c ../crt/divdc3.c
+        ../crt/divxc3.c ../crt/divtc3.c)
+    set_target_properties(lfortran_runtime_div PROPERTIES
+        POSITION_INDEPENDENT_CODE ON ARCHIVE_OUTPUT_DIRECTORY ..
+        UNITY_BUILD OFF INTERPROCEDURAL_OPTIMIZATION OFF C_VISIBILITY_PRESET hidden)
+    target_compile_options(lfortran_runtime_div PRIVATE -fno-lto -fno-fast-math -ffp-contract=off)
+    install(TARGETS lfortran_runtime_div ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+
     # On runtime-only hosts, provide -l names even when a development package
     # is absent. The scripts resolve the host sonames at link time.
     function(add_lfortran_host_library_alias name soname)
