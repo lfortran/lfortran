@@ -8085,6 +8085,7 @@ RUN(NAME coarrays_65 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_70 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_75 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_76 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_78 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_80 EXTRA_ARGS --coarray=true)
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
