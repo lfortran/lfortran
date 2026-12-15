@@ -5021,17 +5021,16 @@ bool select_type_bound_proc(ASR::symbol_t* method, const Vec<ASR::call_arg_t>& a
         args_no_dt.from_pointer_n(args.p + 1, args.n - 1);
         return select_func_subrout(proc, args_no_dt, loc, err, pending_dummy);
     }
-    size_t pass_idx = get_pass_arg_index(method);
+    size_t pass_idx = ASR::is_a<ASR::Function_t>(*proc) ? get_pass_arg_index(method) : 0;
     if (pass_idx == 0) {
         return select_func_subrout(proc, args, loc, err, pending_dummy);
     }
-    // Omitting an optional dummy that precedes the passed-object dummy is
-    // not supported by the call construction (`insert_self_arg`), so such a
-    // specific does not match.
-    if (args.n - 1 < pass_idx) {
-        return false;
-    }
+    // The dummies that precede the passed-object dummy and have no actual
+    // are absent: they match only if they are optional.
     std::vector<ASR::call_arg_t> reordered(args.p + 1, args.p + args.n);
+    ASR::call_arg_t absent = args[0];
+    absent.m_value = nullptr;
+    if (reordered.size() < pass_idx) reordered.resize(pass_idx, absent);
     reordered.insert(reordered.begin() + pass_idx, args[0]);
     Vec<ASR::call_arg_t> args_reordered;
     args_reordered.from_pointer_n(reordered.data(), reordered.size());
@@ -12006,12 +12005,13 @@ ASR::ttype_t* duplicate_type(Allocator& al, const ASR::ttype_t* t,
 
 void set_absent_optional_arguments_to_null(
     Vec<ASR::call_arg_t>& args, ASR::Function_t* func, Allocator& al,
-    ASR::expr_t* dt, bool nopass) {
+    ASR::expr_t* dt, bool nopass, size_t pass_index) {
     int offset = (dt != nullptr) && (!nopass);
     for( size_t i = args.size(); i + offset < func->n_args; i++ ) {
+        const size_t formal_index = i + (offset && i >= pass_index ? 1 : 0);
         if( ASR::is_a<ASR::Variable_t>(
-                *ASR::down_cast<ASR::Var_t>(func->m_args[i + offset])->m_v) ) {
-            LCOMPILERS_ASSERT(ASRUtils::EXPR2VAR(func->m_args[i + offset])->m_presence ==
+                *ASR::down_cast<ASR::Var_t>(func->m_args[formal_index])->m_v) ) {
+            LCOMPILERS_ASSERT(ASRUtils::EXPR2VAR(func->m_args[formal_index])->m_presence ==
                                 ASR::presenceType::Optional);
             ASR::call_arg_t empty_arg;
             Location loc;
@@ -15457,8 +15457,9 @@ void insert_self_arg(
     if (nopass) return;
 
     size_t pass_idx = get_pass_arg_index(a_name);
+    size_t total_args = std::max(n_args + 1, pass_idx + 1);
     Vec<ASR::call_arg_t> new_args;
-    new_args.reserve(al, n_args + 1);
+    new_args.reserve(al, total_args);
     ASR::call_arg_t self_arg;
     self_arg.loc = a_dt->base.loc;
     if (ASR::is_a<ASR::Variable_t>(*symbol_get_past_external(a_name)) &&
@@ -15468,12 +15469,17 @@ void insert_self_arg(
         self_arg.m_value = a_dt;
     }
     size_t explicit_i = 0;
-    for (size_t i = 0; i < n_args + 1; i++) {
+    for (size_t i = 0; i < total_args; i++) {
         if (i == pass_idx) {
             new_args.push_back(al, self_arg);
-        } else {
+        } else if (explicit_i < n_args) {
             new_args.push_back(al, a_args[explicit_i]);
             explicit_i++;
+        } else {
+            ASR::call_arg_t absent;
+            absent.loc = a_dt->base.loc;
+            absent.m_value = nullptr;
+            new_args.push_back(al, absent);
         }
     }
     a_args = new_args.p;
