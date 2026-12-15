@@ -318,6 +318,13 @@ namespace LCompilers {
             int64_t desc_size = data_layout.getTypeAllocSize(array_desc_type);
             llvm::Value* desc_mem = lfortran_malloc(context, *llvm_utils->module, *builder,
                 llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, desc_size)));
+            // Zero-initialize the descriptor so base_addr is null and offset,
+            // folded_offset, and dimension metadata start at 0 rather than
+            // uninitialized heap garbage.
+            builder->CreateMemSet(desc_mem,
+                llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                llvm::ConstantInt::get(llvm_utils->getIntType(8), llvm::APInt(64, desc_size)),
+                llvm::MaybeAlign());
             llvm::Value* desc_ptr = builder->CreateBitCast(desc_mem, array_desc_type->getPointerTo());
 
             llvm::StructType* struct_type = llvm::dyn_cast<llvm::StructType>(array_desc_type);
@@ -326,16 +333,6 @@ namespace LCompilers {
             uint64_t n_dims = dims_type->getNumElements();
             set_rank(array_desc_type, desc_ptr,
                 llvm::ConstantInt::get(context, llvm::APInt(32, n_dims)));
-
-            // Initialize data pointer to null so that a subsequent realloc
-            // does not try to free an uninitialized (garbage) pointer.
-            llvm::Value* data_ptr = llvm_utils->create_gep2(
-                array_desc_type, desc_ptr, FIELD_BASE_ADDR);
-            llvm::Type* data_field_type = struct_type->getElementType(FIELD_BASE_ADDR);
-            builder->CreateStore(
-                llvm::ConstantPointerNull::get(
-                    llvm::cast<llvm::PointerType>(data_field_type)),
-                data_ptr);
 
             return desc_ptr;
         }

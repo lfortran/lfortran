@@ -6,6 +6,7 @@
 #include <libasr/asr_builder.h>
 #include <libasr/pass/nested_vars.h>
 #include <libasr/pass/pass_utils.h>
+#include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/update_array_dim_intrinsic_calls.h>
 #include <deque>
 #include <functional>
@@ -365,6 +366,14 @@ static bool reached_through_view(ASR::symbol_t *sym) {
     if (ASR::is_a<ASR::FunctionType_t>(*t)) {
         return true;
     }
+    if (v->m_presence == ASR::presenceType::Optional) {
+        // An optional non-allocatable, non-pointer dummy (scalar, array, or
+        // string) is reached through a nullable pointer view so that absence
+        // is preserved when lowered before transform_optional_argument_functions
+        // (e.g. under --openmp).
+        return !ASRUtils::is_assumed_rank_array(t) &&
+            !ASRUtils::is_assumed_size_string_array(t);
+    }
     if (ASRUtils::is_array(t)) {
         return !ASRUtils::is_assumed_rank_array(t) &&
             !ASRUtils::is_assumed_size_string_array(t);
@@ -418,10 +427,15 @@ static ASR::ttype_t *view_type(Allocator &al, ASR::symbol_t *sym) {
         }
         return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, view));
     }
-    ASR::String_t *str = ASRUtils::get_string_type(t);
+    if (ASRUtils::is_character(*t)) {
+        ASR::String_t *str = ASRUtils::get_string_type(t);
+        return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
+            ASRUtils::TYPE(ASR::make_String_t(al, str->base.base.loc, str->m_kind,
+                nullptr, ASR::DeferredLength, ASR::DescriptorString))));
+    }
+    ASRUtils::ExprStmtDuplicator duplicator(al);
     return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
-        ASRUtils::TYPE(ASR::make_String_t(al, str->base.base.loc, str->m_kind,
-            nullptr, ASR::DeferredLength, ASR::DescriptorString))));
+        duplicator.duplicate_ttype(t)));
 }
 
 // The frame of a host
@@ -1523,8 +1537,27 @@ public:
             if (view != views.end()) {
                 ASR::expr_t *pointer = ASRUtils::EXPR(ASR::make_Var_t(al, sloc,
                     view->second));
-                prologue.push_back(al, ASRUtils::STMT(ASRUtils::make_Associate_t_util(
-                    al, sloc, pointer, variable)));
+                if (ASR::is_a<ASR::Variable_t>(*sym) &&
+                        ASR::down_cast<ASR::Variable_t>(sym)->m_presence == ASR::presenceType::Optional &&
+                        ASRUtils::is_pointer(ASRUtils::symbol_type(view->second))) {
+                    ASRUtils::ASRBuilder b(al, sloc);
+                    Vec<ASR::expr_t*> present_args;
+                    present_args.reserve(al, 1);
+                    present_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, sloc, sym)));
+                    ASR::expr_t *is_present = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
+                        al, sloc,
+                        static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Present),
+                        present_args.p, present_args.n, 0,
+                        ASRUtils::TYPE(ASR::make_Logical_t(al, sloc, 4)), nullptr));
+                    ASR::expr_t *null_ptr = ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                        al, sloc, ASRUtils::symbol_type(view->second), pointer));
+                    prologue.push_back(al, b.If(is_present,
+                        {ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, sloc, pointer, variable))},
+                        {ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, sloc, pointer, null_ptr))}));
+                } else {
+                    prologue.push_back(al, ASRUtils::STMT(ASRUtils::make_Associate_t_util(
+                        al, sloc, pointer, variable)));
+                }
                 variable = pointer;
             }
             prologue.push_back(al, ASRUtils::STMT(ASR::make_BindReference_t(al, sloc,
@@ -1840,6 +1873,91 @@ public:
         }
         const Location &loc = host_sym->base.loc;
 
+        // When nested_vars runs before transform_optional_argument_functions
+        // (e.g. from openmp), hoist present(host_optional_dummy) calls in
+        // internal procedures to host-scope logical flags so they are lowered
+        // in the host and captured in the frame.
+        std::vector<ASR::stmt_t*> present_prologue;
+        if (ASR::is_a<ASR::Function_t>(*host_sym)) {
+            ASR::Function_t *host_fn = ASR::down_cast<ASR::Function_t>(host_sym);
+            std::set<ASR::symbol_t*> host_optionals;
+            for (size_t i = 0; i < host_fn->n_args; i++) {
+                if (ASR::is_a<ASR::Var_t>(*host_fn->m_args[i])) {
+                    ASR::symbol_t *arg_sym = ASR::down_cast<ASR::Var_t>(host_fn->m_args[i])->m_v;
+                    if (ASR::is_a<ASR::Variable_t>(*arg_sym) &&
+                            ASR::down_cast<ASR::Variable_t>(arg_sym)->m_presence == ASR::presenceType::Optional) {
+                        host_optionals.insert(arg_sym);
+                    }
+                }
+            }
+            if (!host_optionals.empty()) {
+                struct NestedPresentHoister : public ASR::BaseExprReplacer<NestedPresentHoister> {
+                    Allocator &al;
+                    SymbolTable *host_scope;
+                    const std::set<ASR::symbol_t*> &host_optionals;
+                    std::vector<ASR::stmt_t*> &prologue_stmts;
+                    std::map<ASR::symbol_t*, ASR::symbol_t*> hoisted;
+
+                    NestedPresentHoister(Allocator &al_, SymbolTable *host_scope_,
+                            const std::set<ASR::symbol_t*> &host_optionals_,
+                            std::vector<ASR::stmt_t*> &prologue_stmts_)
+                        : al(al_), host_scope(host_scope_),
+                          host_optionals(host_optionals_),
+                          prologue_stmts(prologue_stmts_) {}
+
+                    void replace_IntrinsicElementalFunction(ASR::IntrinsicElementalFunction_t *x) {
+                        ASR::BaseExprReplacer<NestedPresentHoister>::
+                            replace_IntrinsicElementalFunction(x);
+                        if (x->m_intrinsic_id != static_cast<int64_t>(
+                                ASRUtils::IntrinsicElementalFunctions::Present)
+                                || x->n_args != 1 || !ASR::is_a<ASR::Var_t>(*x->m_args[0])) {
+                            return;
+                        }
+                        ASR::symbol_t *dummy = ASR::down_cast<ASR::Var_t>(x->m_args[0])->m_v;
+                        if (!host_optionals.count(dummy)) {
+                            return;
+                        }
+                        auto it = hoisted.find(dummy);
+                        if (it == hoisted.end()) {
+                            const Location &ploc = x->base.base.loc;
+                            ASRUtils::ASRBuilder b(al, ploc);
+                            std::string flag_name = host_scope->get_unique_name(
+                                std::string("__lcompilers_nested_present_") + ASRUtils::symbol_name(dummy));
+                            ASR::expr_t *flag_expr = b.Variable(host_scope, flag_name,
+                                ASRUtils::duplicate_type(al, x->m_type),
+                                ASR::intentType::Local);
+                            ASR::symbol_t *flag = ASR::down_cast<ASR::Var_t>(flag_expr)->m_v;
+                            ASRUtils::ExprStmtDuplicator dup(al);
+                            prologue_stmts.push_back(ASRUtils::STMT(
+                                ASR::make_Assignment_t(al, ploc,
+                                    ASRUtils::EXPR(ASR::make_Var_t(al, ploc, flag)),
+                                    dup.duplicate_expr(ASRUtils::EXPR((ASR::asr_t*)x)),
+                                    nullptr, false, false, false, false)));
+                            it = hoisted.emplace(dummy, flag).first;
+                        }
+                        *current_expr = ASRUtils::EXPR(ASR::make_Var_t(al,
+                            x->base.base.loc, it->second));
+                    }
+                };
+                struct NestedPresentHoisterVisitor
+                    : public ASR::CallReplacerOnExpressionsVisitor<NestedPresentHoisterVisitor> {
+                    NestedPresentHoister replacer;
+                    NestedPresentHoisterVisitor(Allocator &al_, SymbolTable *host_scope_,
+                            const std::set<ASR::symbol_t*> &host_optionals_,
+                            std::vector<ASR::stmt_t*> &prologue_stmts_)
+                        : replacer(al_, host_scope_, host_optionals_, prologue_stmts_) {}
+                    void call_replacer() {
+                        replacer.current_expr = current_expr;
+                        replacer.replace_expr(*current_expr);
+                    }
+                };
+                NestedPresentHoisterVisitor hoister(al, host, host_optionals, present_prologue);
+                for (ASR::Function_t *proc: procs) {
+                    hoister.visit_Function(*proc);
+                }
+            }
+        }
+
         // Every procedure value of an internal procedure names its thunk,
         // except that of a frame entry, which takes its frame as an argument
         std::set<ASR::symbol_t*> proc_set, entries;
@@ -2007,7 +2125,10 @@ public:
 
         Frame frame;
         Vec<ASR::stmt_t*> prologue;
-        prologue.reserve(al, 2*captured.size() + 1);
+        prologue.reserve(al, present_prologue.size() + 2*captured.size() + 1);
+        for (ASR::stmt_t *stmt: present_prologue) {
+            prologue.push_back(al, stmt);
+        }
         if (!captured.empty()) {
             frame = make_frame(host_sym, captured, prologue);
         }

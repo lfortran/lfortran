@@ -10064,7 +10064,7 @@ public:
     }
 
     void validate_and_adjust_character_parameter_length(
-        ASR::expr_t* init_expr, ASR::expr_t*& value, ASR::ttype_t*& type,
+        ASR::expr_t*& init_expr, ASR::expr_t*& value, ASR::ttype_t*& type,
         const Location& loc, Allocator& al, diag::Diagnostics& diag) {
 
         bool is_array_reshape = false;
@@ -10105,11 +10105,12 @@ public:
                 // Notice that we only trim when variable is parameter, to have compile-time-correct string.
                 if(is_array_reshape){
                     ASR::ArrayReshape_t* array_reshape_t = ASR::down_cast<ASR::ArrayReshape_t>(init_expr);
-                    (void)ASRUtils::adjust_array_character_length(
+                    array_reshape_t->m_array = ASRUtils::adjust_array_character_length(
                                 array_reshape_t->m_array, lhs_len, rhs_len, al);
                     if (array_reshape_t->m_value) {
-                        (void)ASRUtils::adjust_array_character_length(
+                        array_reshape_t->m_value = ASRUtils::adjust_array_character_length(
                                     array_reshape_t->m_value, lhs_len, rhs_len, al);
+                        value = array_reshape_t->m_value;
                     }
                     {
                         LCOMPILERS_ASSERT(ASRUtils::is_value_constant(
@@ -10122,8 +10123,12 @@ public:
                             });
                     }
                 } else if (value && ASR::is_a<ASR::ArrayConstant_t>(*value)) {
+                    bool same_init = (init_expr == value);
                     value = ASRUtils::adjust_array_character_length(value, lhs_len,
                         rhs_len, al);
+                    if (same_init) {
+                        init_expr = value;
+                    }
                 } else if (value) {
                     value = ASRUtils::adjust_character_length(value, lhs_len,
                         rhs_len, init_expr->base.loc, al);

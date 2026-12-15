@@ -680,11 +680,10 @@ ifcont11:                                         ; preds = %merge_allocated8
 then12:                                           ; preds = %ifcont11
   %31 = call i8* @_lfortran_get_default_allocator()
   %32 = call i8* @_lfortran_malloc_alloc(i8* %31, i64 112)
+  call void @llvm.memset.p0i8.i64(i8* %32, i8 0, i64 112, i1 false)
   %33 = bitcast i8* %32 to %array.3*
   %34 = getelementptr %array.3, %array.3* %33, i32 0, i32 3
   store i8 3, i8* %34, align 1
-  %35 = getelementptr %array.3, %array.3* %33, i32 0, i32 0
-  store i32* null, i32** %35, align 8
   store %array.3* %33, %array.3** %c, align 8
   br label %ifcont14
 
@@ -692,46 +691,46 @@ else13:                                           ; preds = %ifcont11
   br label %ifcont14
 
 ifcont14:                                         ; preds = %else13, %then12
-  %36 = load %array.3*, %array.3** %c, align 8
-  %37 = getelementptr %array.3, %array.3* %36, i32 0, i32 7
-  store i64 0, i64* %37, align 8
-  %38 = getelementptr %array.3, %array.3* %36, i32 0, i32 3
-  store i8 3, i8* %38, align 1
-  %39 = getelementptr %array.3, %array.3* %36, i32 0, i32 9
-  %40 = getelementptr [3 x %dimension_descriptor], [3 x %dimension_descriptor]* %39, i32 0, i32 0
-  %41 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %40, i32 0
-  %42 = getelementptr %dimension_descriptor, %dimension_descriptor* %41, i32 0, i32 2
-  %43 = getelementptr %dimension_descriptor, %dimension_descriptor* %41, i32 0, i32 0
-  %44 = getelementptr %dimension_descriptor, %dimension_descriptor* %41, i32 0, i32 1
+  %35 = load %array.3*, %array.3** %c, align 8
+  %36 = getelementptr %array.3, %array.3* %35, i32 0, i32 7
+  store i64 0, i64* %36, align 8
+  %37 = getelementptr %array.3, %array.3* %35, i32 0, i32 3
+  store i8 3, i8* %37, align 1
+  %38 = getelementptr %array.3, %array.3* %35, i32 0, i32 9
+  %39 = getelementptr [3 x %dimension_descriptor], [3 x %dimension_descriptor]* %38, i32 0, i32 0
+  %40 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %39, i32 0
+  %41 = getelementptr %dimension_descriptor, %dimension_descriptor* %40, i32 0, i32 2
+  %42 = getelementptr %dimension_descriptor, %dimension_descriptor* %40, i32 0, i32 0
+  %43 = getelementptr %dimension_descriptor, %dimension_descriptor* %40, i32 0, i32 1
+  store i64 1, i64* %41, align 8
   store i64 1, i64* %42, align 8
-  store i64 1, i64* %43, align 8
-  store i64 3, i64* %44, align 8
-  %45 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %40, i32 1
-  %46 = getelementptr %dimension_descriptor, %dimension_descriptor* %45, i32 0, i32 2
-  %47 = getelementptr %dimension_descriptor, %dimension_descriptor* %45, i32 0, i32 0
-  %48 = getelementptr %dimension_descriptor, %dimension_descriptor* %45, i32 0, i32 1
-  store i64 3, i64* %46, align 8
-  store i64 1, i64* %47, align 8
-  store i64 3, i64* %48, align 8
-  %49 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %40, i32 2
-  %50 = getelementptr %dimension_descriptor, %dimension_descriptor* %49, i32 0, i32 2
-  %51 = getelementptr %dimension_descriptor, %dimension_descriptor* %49, i32 0, i32 0
-  %52 = getelementptr %dimension_descriptor, %dimension_descriptor* %49, i32 0, i32 1
-  store i64 9, i64* %50, align 8
-  store i64 1, i64* %51, align 8
-  store i64 3, i64* %52, align 8
-  %53 = getelementptr %array.3, %array.3* %36, i32 0, i32 8
-  store i64 -13, i64* %53, align 8
-  %54 = getelementptr %array.3, %array.3* %36, i32 0, i32 0
-  %55 = call i8* @_lfortran_get_default_allocator()
-  %56 = call i8* @_lfortran_malloc_alloc(i8* %55, i64 108)
+  store i64 3, i64* %43, align 8
+  %44 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %39, i32 1
+  %45 = getelementptr %dimension_descriptor, %dimension_descriptor* %44, i32 0, i32 2
+  %46 = getelementptr %dimension_descriptor, %dimension_descriptor* %44, i32 0, i32 0
+  %47 = getelementptr %dimension_descriptor, %dimension_descriptor* %44, i32 0, i32 1
+  store i64 3, i64* %45, align 8
+  store i64 1, i64* %46, align 8
+  store i64 3, i64* %47, align 8
+  %48 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %39, i32 2
+  %49 = getelementptr %dimension_descriptor, %dimension_descriptor* %48, i32 0, i32 2
+  %50 = getelementptr %dimension_descriptor, %dimension_descriptor* %48, i32 0, i32 0
+  %51 = getelementptr %dimension_descriptor, %dimension_descriptor* %48, i32 0, i32 1
+  store i64 9, i64* %49, align 8
+  store i64 1, i64* %50, align 8
+  store i64 3, i64* %51, align 8
+  %52 = getelementptr %array.3, %array.3* %35, i32 0, i32 8
+  store i64 -13, i64* %52, align 8
+  %53 = getelementptr %array.3, %array.3* %35, i32 0, i32 0
+  %54 = call i8* @_lfortran_get_default_allocator()
+  %55 = call i8* @_lfortran_malloc_alloc(i8* %54, i64 108)
   store i64 108, i64* %allocate_failure_size, align 8
-  %57 = icmp eq i8* %56, null
-  br i1 %57, label %allocate.failed, label %allocate.ok, !prof !0
+  %56 = icmp eq i8* %55, null
+  br i1 %56, label %allocate.failed, label %allocate.ok, !prof !0
 
 allocate.ok:                                      ; preds = %ifcont14
-  %58 = bitcast i8* %56 to i32*
-  store i32* %58, i32** %54, align 8
+  %57 = bitcast i8* %55 to i32*
+  store i32* %57, i32** %53, align 8
   br label %allocate.end
 
 then15:                                           ; preds = %allocate.failed
@@ -742,101 +741,101 @@ ifcont16:                                         ; preds = %allocate.failed
   br label %allocate.end
 
 allocate.end:                                     ; preds = %ifcont16, %allocate.ok
-  %59 = load %array.3*, %array.3** %c, align 8
-  %60 = ptrtoint %array.3* %59 to i64
-  %61 = icmp eq i64 %60, 0
-  br i1 %61, label %merge_allocated18, label %check_data17
+  %58 = load %array.3*, %array.3** %c, align 8
+  %59 = ptrtoint %array.3* %58 to i64
+  %60 = icmp eq i64 %59, 0
+  br i1 %60, label %merge_allocated18, label %check_data17
 
 check_data17:                                     ; preds = %allocate.end
-  %62 = getelementptr %array.3, %array.3* %59, i32 0, i32 0
-  %63 = load i32*, i32** %62, align 8
-  %64 = ptrtoint i32* %63 to i64
-  %65 = icmp ne i64 %64, 0
+  %61 = getelementptr %array.3, %array.3* %58, i32 0, i32 0
+  %62 = load i32*, i32** %61, align 8
+  %63 = ptrtoint i32* %62 to i64
+  %64 = icmp ne i64 %63, 0
   br label %merge_allocated18
 
 merge_allocated18:                                ; preds = %check_data17, %allocate.end
-  %is_allocated19 = phi i1 [ false, %allocate.end ], [ %65, %check_data17 ]
-  %66 = xor i1 %is_allocated19, true
-  br i1 %66, label %then20, label %ifcont21
+  %is_allocated19 = phi i1 [ false, %allocate.end ], [ %64, %check_data17 ]
+  %65 = xor i1 %is_allocated19, true
+  br i1 %65, label %then20, label %ifcont21
 
 then20:                                           ; preds = %merge_allocated18
   call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @16 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0))
   unreachable
 
 ifcont21:                                         ; preds = %merge_allocated18
-  %67 = getelementptr %array.3, %array.3* %59, i32 0, i32 9
-  %68 = getelementptr [3 x %dimension_descriptor], [3 x %dimension_descriptor]* %67, i32 0, i32 0
-  %69 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %68, i32 0
-  %70 = getelementptr %dimension_descriptor, %dimension_descriptor* %69, i32 0, i32 0
-  %71 = load i64, i64* %70, align 8
-  %72 = getelementptr %dimension_descriptor, %dimension_descriptor* %69, i32 0, i32 1
-  %73 = load i64, i64* %72, align 8
-  %74 = sub i64 1, %71
-  %75 = add i64 %71, %73
-  %76 = sub i64 %75, 1
-  %77 = icmp slt i64 1, %71
-  %78 = icmp sgt i64 1, %76
-  %79 = or i1 %77, %78
-  br i1 %79, label %then22, label %ifcont23
+  %66 = getelementptr %array.3, %array.3* %58, i32 0, i32 9
+  %67 = getelementptr [3 x %dimension_descriptor], [3 x %dimension_descriptor]* %66, i32 0, i32 0
+  %68 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %67, i32 0
+  %69 = getelementptr %dimension_descriptor, %dimension_descriptor* %68, i32 0, i32 0
+  %70 = load i64, i64* %69, align 8
+  %71 = getelementptr %dimension_descriptor, %dimension_descriptor* %68, i32 0, i32 1
+  %72 = load i64, i64* %71, align 8
+  %73 = sub i64 1, %70
+  %74 = add i64 %70, %72
+  %75 = sub i64 %74, 1
+  %76 = icmp slt i64 1, %70
+  %77 = icmp sgt i64 1, %75
+  %78 = or i1 %76, %77
+  br i1 %78, label %then22, label %ifcont23
 
 then22:                                           ; preds = %ifcont21
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @20 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 1, i32 1, i64 %71, i64 %76)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @20 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 1, i32 1, i64 %70, i64 %75)
   unreachable
 
 ifcont23:                                         ; preds = %ifcont21
-  %80 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %68, i32 1
-  %81 = getelementptr %dimension_descriptor, %dimension_descriptor* %80, i32 0, i32 0
-  %82 = load i64, i64* %81, align 8
-  %83 = getelementptr %dimension_descriptor, %dimension_descriptor* %80, i32 0, i32 1
-  %84 = load i64, i64* %83, align 8
-  %85 = sub i64 1, %82
-  %86 = add i64 %82, %84
-  %87 = sub i64 %86, 1
-  %88 = icmp slt i64 1, %82
-  %89 = icmp sgt i64 1, %87
-  %90 = or i1 %88, %89
-  br i1 %90, label %then24, label %ifcont25
+  %79 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %67, i32 1
+  %80 = getelementptr %dimension_descriptor, %dimension_descriptor* %79, i32 0, i32 0
+  %81 = load i64, i64* %80, align 8
+  %82 = getelementptr %dimension_descriptor, %dimension_descriptor* %79, i32 0, i32 1
+  %83 = load i64, i64* %82, align 8
+  %84 = sub i64 1, %81
+  %85 = add i64 %81, %83
+  %86 = sub i64 %85, 1
+  %87 = icmp slt i64 1, %81
+  %88 = icmp sgt i64 1, %86
+  %89 = or i1 %87, %88
+  br i1 %89, label %then24, label %ifcont25
 
 then24:                                           ; preds = %ifcont23
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @20 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 1, i32 2, i64 %82, i64 %87)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @20 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 1, i32 2, i64 %81, i64 %86)
   unreachable
 
 ifcont25:                                         ; preds = %ifcont23
-  %91 = getelementptr %dimension_descriptor, %dimension_descriptor* %80, i32 0, i32 2
-  %92 = load i64, i64* %91, align 8
-  %93 = mul i64 %92, %85
-  %94 = add i64 0, %93
-  %95 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %68, i32 2
-  %96 = getelementptr %dimension_descriptor, %dimension_descriptor* %95, i32 0, i32 0
-  %97 = load i64, i64* %96, align 8
-  %98 = getelementptr %dimension_descriptor, %dimension_descriptor* %95, i32 0, i32 1
-  %99 = load i64, i64* %98, align 8
-  %100 = sub i64 1, %97
-  %101 = add i64 %97, %99
-  %102 = sub i64 %101, 1
-  %103 = icmp slt i64 1, %97
-  %104 = icmp sgt i64 1, %102
-  %105 = or i1 %103, %104
-  br i1 %105, label %then26, label %ifcont27
+  %90 = getelementptr %dimension_descriptor, %dimension_descriptor* %79, i32 0, i32 2
+  %91 = load i64, i64* %90, align 8
+  %92 = mul i64 %91, %84
+  %93 = add i64 0, %92
+  %94 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %67, i32 2
+  %95 = getelementptr %dimension_descriptor, %dimension_descriptor* %94, i32 0, i32 0
+  %96 = load i64, i64* %95, align 8
+  %97 = getelementptr %dimension_descriptor, %dimension_descriptor* %94, i32 0, i32 1
+  %98 = load i64, i64* %97, align 8
+  %99 = sub i64 1, %96
+  %100 = add i64 %96, %98
+  %101 = sub i64 %100, 1
+  %102 = icmp slt i64 1, %96
+  %103 = icmp sgt i64 1, %101
+  %104 = or i1 %102, %103
+  br i1 %104, label %then26, label %ifcont27
 
 then26:                                           ; preds = %ifcont25
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @20 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 1, i32 3, i64 %97, i64 %102)
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @20 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0), i64 1, i32 3, i64 %96, i64 %101)
   unreachable
 
 ifcont27:                                         ; preds = %ifcont25
-  %106 = getelementptr %dimension_descriptor, %dimension_descriptor* %95, i32 0, i32 2
-  %107 = load i64, i64* %106, align 8
-  %108 = mul i64 %107, %100
-  %109 = add i64 %94, %108
-  %110 = getelementptr %array.3, %array.3* %59, i32 0, i32 7
-  %111 = load i64, i64* %110, align 8
-  %112 = sub i64 %111, %71
-  %113 = add i64 %112, %109
-  %114 = getelementptr %array.3, %array.3* %59, i32 0, i32 0
-  %115 = load i32*, i32** %114, align 8
-  %116 = getelementptr i32, i32* %115, i64 %113
-  %117 = getelementptr i32, i32* %116, i64 1
-  store i32 99, i32* %117, align 4
+  %105 = getelementptr %dimension_descriptor, %dimension_descriptor* %94, i32 0, i32 2
+  %106 = load i64, i64* %105, align 8
+  %107 = mul i64 %106, %99
+  %108 = add i64 %93, %107
+  %109 = getelementptr %array.3, %array.3* %58, i32 0, i32 7
+  %110 = load i64, i64* %109, align 8
+  %111 = sub i64 %110, %70
+  %112 = add i64 %111, %108
+  %113 = getelementptr %array.3, %array.3* %58, i32 0, i32 0
+  %114 = load i32*, i32** %113, align 8
+  %115 = getelementptr i32, i32* %114, i64 %112
+  %116 = getelementptr i32, i32* %115, i64 1
+  store i32 99, i32* %116, align 4
   br label %return
 
 return:                                           ; preds = %ifcont27
@@ -1835,6 +1834,9 @@ declare void @_lcompilers_runtime_error_exit(i8*, ...) #0
 
 declare i8* @_lfortran_malloc_alloc(i8*, i64)
 
+; Function Attrs: argmemonly nounwind willreturn writeonly
+declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #1
+
 declare i8* @_lcompilers_string_format_fortran(i8*, i8*, i64, i8*, i64*, i32, i32, i32, i32, i32, i32, i32, i32, i8**, ...)
 
 declare void @_lfortran_printf(i8*, i8*, i32, i32, i8*, i32)
@@ -1885,5 +1887,6 @@ ifcont:                                           ; preds = %else, %then
 }
 
 attributes #0 = { cold noreturn nounwind }
+attributes #1 = { argmemonly nounwind willreturn writeonly }
 
 !0 = !{!"branch_weights", i32 1, i32 1048576}

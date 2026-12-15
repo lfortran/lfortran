@@ -261,3 +261,51 @@ semantic error: The argument of `num_images` must be a scalar of type team_type 
     |
 106 |     print *, num_images(team=tn_team_arr)
     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `stop` code must be a scalar integer or default character expression, found real(4)
+   --> tests/errors/continue_compilation_coarrays.f90:110:10
+    |
+110 |     stop 1.5
+    |          ^^^ 
+
+semantic error: `stop` code must be a scalar integer or default character expression, found logical(4)
+   --> tests/errors/continue_compilation_coarrays.f90:111:10
+    |
+111 |     stop .true.
+    |          ^^^^^^ 
+
+semantic error: `stop` code must be a scalar integer or default character expression, found integer(4) array
+   --> tests/errors/continue_compilation_coarrays.f90:112:10
+    |
+112 |     stop [1, 2]
+    |          ^^^^^^ 
+
+semantic error: `stop` code must be a scalar integer or default character expression, found complex(4)
+   --> tests/errors/continue_compilation_coarrays.f90:113:10
+    |
+113 |     stop (1.0, 2.0)
+    |          ^^^^^^^^^^ 
+
+semantic error: `error stop` code must be a scalar integer or default character expression, found real(4)
+   --> tests/errors/continue_compilation_coarrays.f90:114:16
+    |
+114 |     error stop 1.5
+    |                ^^^ 
+
+semantic error: `error stop` code must be a scalar integer or default character expression, found logical(4)
+   --> tests/errors/continue_compilation_coarrays.f90:115:16
+    |
+115 |     error stop .true.
+    |                ^^^^^^ 
+
+semantic error: `error stop` code must be a scalar integer or default character expression, found string array
+   --> tests/errors/continue_compilation_coarrays.f90:116:16
+    |
+116 |     error stop ["a", "b"]
+    |                ^^^^^^^^^^ 
+
+semantic error: `error stop` code must be a scalar integer or default character expression, found complex(4)
+   --> tests/errors/continue_compilation_coarrays.f90:117:16
+    |
+117 |     error stop (1.0, 2.0)
+    |                ^^^^^^^^^^ 
