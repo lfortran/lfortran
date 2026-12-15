@@ -3021,6 +3021,18 @@ class VerifyReleaseTests(unittest.TestCase):
                       findings("if (admin\u202e) {".encode())[0])
         self.assertIn("invisible character U+200B", findings("a\u200bb".encode())[0])
         self.assertEqual(findings("\ufeffstarts with a BOM".encode()), [])
+        # By Unicode category, so that no list of characters has to be kept.
+        for char, expected in (("\ufe0f", "variation selector U+FE0F"),
+                               ("\U000e0101", "variation selector U+E0101"),
+                               ("\U000e0041", "Unicode tag character U+E0041"),
+                               ("\ue000", "private-use character U+E000"),
+                               ("\u2028", "line separator U+2028"),
+                               ("\u00a0", "non-ASCII space U+00A0"),
+                               ("\u00ad", "invisible character U+00AD"),
+                               ("\x1b", "control character U+001B"),
+                               ("\ufeff", "invisible character U+FEFF")):
+            with self.subTest(expected):
+                self.assertIn(expected, findings(f"a{char}b".encode())[0])
         self.assertIn("encoded-looking", findings(("x = '" + "QUJD" * 60 + "'").encode())[0])
         self.assertIn("a line of 4000 characters", findings(b"a " * 2000)[0])
 
@@ -3071,6 +3083,87 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertEqual(self.verify.release_window(chain, "c", "q")[1],
                          ["no update of main starts at the previous release's commit"])
 
+    def test_non_ascii_in_added_lines(self):
+        diff = b"\n".join([
+            b"diff --git a/src/a.cpp b/src/a.cpp", b"--- a/src/a.cpp", b"+++ b/src/a.cpp",
+            b"@@ -1,2 +1,3 @@", b"-old", b"--- a/not/a/header", b"+int x;",
+            # Added text that looks like the header of another file.
+            b"+++ b/not/a/file", "+int \u0430 = 1; // \u2014".encode(),
+            b"@@ -9 +10,0 @@", b"-removed", b"\\ No newline at end of file",
+            b"diff --git a/gone b/gone", b"--- a/gone", b"+++ /dev/null",
+            b"@@ -1 +0,0 @@", b"-x",
+            b"diff --git a/new b/new", b"--- /dev/null", b"+++ b/new",
+            b"@@ -0,0 +1 @@", b"+plain", b""])
+        added = self.verify.added_lines(diff)
+        self.assertEqual(added, {
+            "src/a.cpp": [b"int x;", b"++ b/not/a/file", "int \u0430 = 1; // \u2014".encode()],
+            "new": [b"plain"]})
+        self.assertIsNone(self.verify.non_ascii_findings(added["new"]))
+        self.assertEqual(
+            self.verify.non_ascii_findings(added["src/a.cpp"]),
+            "1 added line(s) with 2 different non-ASCII character(s): "
+            "U+0430 CYRILLIC SMALL LETTER A, U+2014 EM DASH")
+
+    def test_generated_files_need_a_changed_input(self):
+        explained, unexplained = self.verify.explain_generated(
+            ["version", "src/libasr/asr.h", "src/libasr/asr_json_visitor.h",
+             "src/lfortran/parser/parser.tab.cc", "src/server/lsp_transformer.cpp",
+             "src/libasr/new_generated.h"],
+            {"src/libasr/ASR.asdl", "src/server/generator/a/b.py", "src/libasr/pass/x.cpp"})
+        self.assertEqual(explained, [
+            "src/libasr/asr.h: src/libasr/ASR.asdl changed",
+            "src/libasr/asr_json_visitor.h: src/libasr/ASR.asdl changed",
+            "src/server/lsp_transformer.cpp: src/server/generator/a/b.py changed"])
+        self.assertEqual(unexplained, [
+            "src/lfortran/parser/parser.tab.cc: none of its inputs changed "
+            "(src/lfortran/parser/parser.yy)",
+            "src/libasr/new_generated.h: not a known generated file"])
+        self.assertEqual(self.verify.package_changes(
+            [["re2c", "3.1", "h1"], ["bison", "3.8.2", "h2"], ["gone", "1", "a"]],
+            [["re2c", "3.1", "h1"], ["bison", "3.8.2", "h3"], ["new", "2", "b"]]),
+            ["bison: 3.8.2 h2 -> 3.8.2 h3", "gone: 1 a -> absent", "new: absent -> 2 b"])
+
+    @unittest.skipUnless(sys.platform == "linux", "the sandbox is for Linux")
+    def test_sandbox_confines_a_child_process(self):
+        if not self.verify.can_confine():
+            self.skipTest("this kernel has no Landlock, or an old one")
+        probe = (
+            "import os, socket, sys\n"
+            "def attempt(name, action):\n"
+            "    try:\n"
+            "        action()\n"
+            "        print(name, 'allowed')\n"
+            "    except OSError:\n"
+            "        print(name, 'denied')\n"
+            "inside, outside, parent = sys.argv[1:]\n"
+            "attempt('write-inside', lambda: open(inside + '/new', 'w').close())\n"
+            "attempt('write-outside', lambda: open(outside + '/new', 'w').close())\n"
+            "attempt('read-outside', lambda: open(outside + '/secret').read())\n"
+            "attempt('read-system', lambda: os.listdir('/usr'))\n"
+            "attempt('socket', lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM))\n"
+            "attempt('unix-socket', lambda: socket.socket(socket.AF_UNIX))\n"
+            "attempt('signal', lambda: os.kill(int(parent), 0))\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            inside, outside = Path(temporary, "inside"), Path(temporary, "outside")
+            inside.mkdir()
+            outside.mkdir()
+            (outside / "secret").write_text("token")
+            results = {}
+            for network in (False, True):
+                completed = subprocess.run(
+                    [sys.executable, "-I", "-c", probe, str(inside), str(outside),
+                     str(os.getpid())], stdout=subprocess.PIPE, text=True, check=True,
+                    preexec_fn=self.verify.confine(
+                        str(inside), self.verify.READABLE + [sys.base_prefix], network))
+                results[network] = dict(line.split() for line in completed.stdout.splitlines())
+            self.assertFalse((outside / "new").exists())
+        expected = {"write-inside": "allowed", "write-outside": "denied",
+                    "read-outside": "denied", "read-system": "allowed",
+                    "socket": "denied", "unix-socket": "denied", "signal": "denied"}
+        self.assertEqual(results[False], expected)
+        self.assertEqual(results[True], {**expected, "socket": "allowed",
+                                         "unix-socket": "allowed"})
+
     def test_areas_and_previous_tag(self):
         area = self.verify.area
         for path, expected in {
@@ -3078,7 +3171,15 @@ class VerifyReleaseTests(unittest.TestCase):
                 "src/libasr/runtime/lfortran_intrinsics.c": "compiler",
                 "integration_tests/arrays_01.f90": "test",
                 "tests/reference/asr-x.json": "test",
+                "integration_tests/helper.c": "test",
                 "doc/src/design.md": "doc",
+                "doc/src/asr/examples/coarray_stmt.asr": "doc",
+                # In the test directories only known kinds of input are tests.
+                "tests/tests.toml": "control",
+                "tests/run_extra": "control",
+                "integration_tests/Makefile": "control",
+                "integration_tests/tool.ps1": "control",
+                "integration_tests/data.yml": "control",
                 # Everything that runs in CI, a build or an agent, and every
                 # kind of file this list does not know.
                 "integration_tests/CMakeLists.txt": "control",
@@ -3096,6 +3197,7 @@ class VerifyReleaseTests(unittest.TestCase):
                 "new_directory/tool.bin": "control"}.items():
             with self.subTest(path):
                 self.assertEqual(area(path), expected)
+        self.assertEqual(area("integration_tests/arrays_01.f90", executable=True), "control")
         tags = ["v0.9.0", "v0.10.0", "v0.10.1", "v0.11.0", "latest", "v0.10.0-rc1"]
         self.assertEqual(self.verify.previous_tag("v0.11.0", tags), "v0.10.1")
         self.assertEqual(self.verify.previous_tag("v0.10.0", tags), "v0.9.0")
