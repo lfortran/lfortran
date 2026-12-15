@@ -2221,6 +2221,54 @@ static size_t runtime_unroll_disabled_latches(llvm::Function &fn,
     return rolled;
 }
 
+TEST_CASE("LLVM interleaves segmented gather reductions but not direct sums") {
+    if (llvm::Triple(LCompilers::resolve_llvm_target_config(
+            CompilerOptions{}).triple).getArch() != llvm::Triple::x86_64) return;
+    for (const std::string index: {"col(k)", "j", "k"}) {
+        const std::string source = R"(
+subroutine rows(n, row, col, a, b, y)
+    integer, intent(in) :: n, row(n+1), col(n)
+    real(8), intent(in) :: a(n), b(n)
+    real(8), intent(out) :: y(n)
+    integer :: i, j, k
+    real(8) :: s
+    do concurrent (i=1:n) local(j,k,s)
+        s = 0
+        do k = row(i), row(i+1)-1
+            j = col(k)
+            s = s + a(k)*b()" + index + R"()
+        end do
+        y(i) = s
+    end do
+end subroutine
+)";
+        inspect_definitions(source, true, {{"worker", "lcompilers_parallel_func"}},
+            [&](const std::string &, llvm::Function &fn) {
+                unsigned hints = 0;
+                for (llvm::BasicBlock &block: fn) {
+                    auto *loop = block.getTerminator()->getMetadata(llvm::LLVMContext::MD_loop);
+                    if (!loop) continue;
+                    for (const auto &op: loop->operands()) {
+                        auto *md = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
+                        if (!md || md->getNumOperands() != 2) continue;
+                        auto *name = llvm::dyn_cast<llvm::MDString>(md->getOperand(0));
+                        if (name && name->getString() == "llvm.loop.interleave.count") {
+                            hints++;
+                            CHECK(llvm::mdconst::extract<llvm::ConstantInt>(
+                                md->getOperand(1))->getZExtValue() == 4);
+                        }
+                    }
+                }
+                CAPTURE(index);
+                const bool interleave = LLVM_VERSION_MAJOR >= 19 && index != "k";
+                CHECK(hints == (interleave ? 1u : 0u));
+            }, false, false, false, [](CompilerOptions &co) {
+                co.openmp = co.po.openmp = true;
+                co.po.verify_all_passes = true;
+            });
+    }
+}
+
 TEST_CASE("LLVM loops storing through an index array runtime unroll under --fast") {
     std::string source = R"(module scatter_unroll_m
 implicit none
