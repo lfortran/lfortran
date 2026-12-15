@@ -4533,8 +4533,18 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         non_coarray_args.reserve(replacer.al, x->n_args);
                         size_t n_done = 0;
                         bool needs_sync = false;
+                        // The assignments that follow the ALLOCATE for a scalar SOURCE=
+                        // (one per scalar object, in order) that were moved into the
+                        // allocation of their object; and whether the next one can still
+                        // be matched by position.
+                        size_t k = 0;
+                        bool can_move_init = true;
                         for (size_t j = 0; j < x->n_args; j++) {
                             ASR::expr_t *a = x->m_args[j].m_a;
+                            ASR::ttype_t *arg_type = ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(a));
+                            bool scalar_init = x->m_source && !ASRUtils::is_array(arg_type) &&
+                                !ASR::is_a<ASR::StructType_t>(*arg_type);
                             bool is_co = false;
                             if (a->type == ASR::exprType::Var) {
                                 ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(a)->m_v;
@@ -4572,6 +4582,28 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                     replacer.prif.append_unless_error(x->base.base.loc,
                                         x->m_stat, true, copy_body, alloc_body);
                                 }
+                                // A scalar SOURCE= is copied by an assignment that follows the
+                                // ALLOCATE. Move it next to the allocation of its object, so that
+                                // the object is initialized as soon as it is allocated.
+                                if (scalar_init && can_move_init) {
+                                    ASR::symbol_t *asym = ASR::down_cast<ASR::Var_t>(a)->m_v;
+                                    ASR::Assignment_t *asn = nullptr;
+                                    if (i + 1 + k < n_body &&
+                                            m_body[i + 1 + k]->type == ASR::stmtType::Assignment) {
+                                        asn = ASR::down_cast<ASR::Assignment_t>(m_body[i + 1 + k]);
+                                    }
+                                    if (asn && asn->m_target->type == ASR::exprType::Var &&
+                                            ASR::down_cast<ASR::Var_t>(asn->m_target)->m_v == asym) {
+                                        Vec<ASR::stmt_t*> copy_body; copy_body.reserve(replacer.al, 1);
+                                        copy_body.push_back(replacer.al, m_body[i + 1 + k]);
+                                        needs_sync = true;
+                                        replacer.prif.append_unless_error(x->base.base.loc,
+                                            x->m_stat, true, copy_body, alloc_body);
+                                        k++;
+                                    } else {
+                                        can_move_init = false;
+                                    }
+                                }
                                 Vec<ASR::stmt_t*> obj_body; obj_body.reserve(replacer.al, 2);
                                 replacer.prif.make_checked_allocate_stmts(
                                     x->base.base.loc, a, alloc_body, x->m_stat, x->m_errmsg, obj_body);
@@ -4580,6 +4612,8 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 n_done++;
                             } else {
                                 non_coarray_args.push_back(replacer.al, x->m_args[j]);
+                                // Its assignment comes before the ones of the later objects.
+                                if (scalar_init) can_move_init = false;
                             }
                         }
                         if (non_coarray_args.size() > 0) {
@@ -4590,49 +4624,31 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                             replacer.prif.append_unless_error(x->base.base.loc, x->m_stat, true, rest, body);
                         }
 
-                        // The semantic stage copies SOURCE= into a scalar with separate
-                        // assignments that follow the ALLOCATE, one per scalar object.
-                        // Move the ones of the coarrays here: they run only if the
-                        // allocation worked, and are followed by a prif_sync_all, so that
-                        // no image reads the new coarray of another image before it is
-                        // initialized.
-                        if (x->m_source) {
-                            Vec<ASR::stmt_t*> init_body; init_body.reserve(replacer.al, 2);
-                            size_t k = 0;
-                            for (size_t j = 0; j < x->n_args; j++) {
-                                ASR::expr_t *a = x->m_args[j].m_a;
-                                ASR::ttype_t *at = ASRUtils::type_get_past_allocatable_pointer(
-                                    ASRUtils::expr_type(a));
-                                if (ASRUtils::is_array(at) || ASR::is_a<ASR::StructType_t>(*at)) {
-                                    continue; // no assignment follows for these
-                                }
-                                ASR::symbol_t *asym = nullptr;
-                                if (a->type == ASR::exprType::Var) {
-                                    asym = ASR::down_cast<ASR::Var_t>(a)->m_v;
-                                }
-                                if (!asym || !ASR::is_a<ASR::Variable_t>(*asym) ||
-                                        ASR::down_cast<ASR::Variable_t>(asym)->n_codims == 0) {
-                                    break; // its assignment is not moved
-                                }
-                                if (i + 1 + k >= n_body ||
-                                        m_body[i + 1 + k]->type != ASR::stmtType::Assignment) {
-                                    break;
-                                }
-                                ASR::Assignment_t *asn = ASR::down_cast<ASR::Assignment_t>(m_body[i + 1 + k]);
-                                if (asn->m_target->type != ASR::exprType::Var ||
-                                        ASR::down_cast<ASR::Var_t>(asn->m_target)->m_v != asym) {
-                                    break;
-                                }
-                                init_body.push_back(replacer.al, m_body[i + 1 + k]);
-                                k++;
+                        // The assignments moved above are skipped here.
+                        i += k;
+                        // The images are synchronized once, after all the initializations.
+                        // It does not depend on stat: some objects may have been initialized
+                        // even if a later one failed. After an error (stat /= 0) the sync
+                        // gets no stat and errmsg, so that it keeps the first error.
+                        if (needs_sync) {
+                            Vec<ASR::stmt_t*> sync_ok; sync_ok.reserve(replacer.al, 1);
+                            sync_ok.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
+                                x->base.base.loc, x->m_stat, x->m_errmsg));
+                            Vec<ASR::stmt_t*> sync_stmts; sync_stmts.reserve(replacer.al, 1);
+                            replacer.prif.append_unless_error(x->base.base.loc, x->m_stat,
+                                true, sync_ok, sync_stmts);
+                            if (x->m_stat) {
+                                LCOMPILERS_ASSERT(sync_stmts.size() == 1 &&
+                                    sync_stmts[0]->type == ASR::stmtType::If);
+                                Vec<ASR::stmt_t*> sync_failed; sync_failed.reserve(replacer.al, 1);
+                                sync_failed.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
+                                    x->base.base.loc, nullptr, nullptr));
+                                ASR::If_t *if_sync = ASR::down_cast<ASR::If_t>(sync_stmts[0]);
+                                if_sync->m_orelse = sync_failed.p;
+                                if_sync->n_orelse = sync_failed.size();
                             }
-                            if (k > 0 || needs_sync) {
-                                init_body.push_back(replacer.al,
-                                    replacer.prif.make_prif_sync_all_call(x->base.base.loc,
-                                        x->m_stat, x->m_errmsg));
-                                replacer.prif.append_unless_error(x->base.base.loc, x->m_stat,
-                                    true, init_body, body);
-                                i += k;
+                            for (size_t q = 0; q < sync_stmts.size(); q++) {
+                                body.push_back(replacer.al, sync_stmts[q]);
                             }
                         }
                     } else {

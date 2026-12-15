@@ -112,6 +112,8 @@ else
 end if
 if (stat == 0) then
     call __module_prif_prif_sync_all(stat, errmsg)
+else
+    call __module_prif_prif_sync_all()
 end if
 if (associated(d)) then
     call __module_prif_prif_error_stop(.false.,&
@@ -152,10 +154,14 @@ else
     if (stat == 0) then
         call c_f_pointer(__cac_e__coarray_data, e)
     end if
+    if (stat == 0) then
+        e = 3
+    end if
 end if
 if (stat == 0) then
-    e = 3
     call __module_prif_prif_sync_all(stat, errmsg)
+else
+    call __module_prif_prif_sync_all()
 end if
 if (associated(g)) then
     call __module_prif_prif_error_stop(.false.,&
@@ -164,8 +170,8 @@ else
     call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), __cac_g__coarray_handle,&
          __cac_g__coarray_data)
     call c_f_pointer(__cac_g__coarray_data, g)
+    g = 4
 end if
-g = 4
 call __module_prif_prif_sync_all()
 if (associated(e)) then
     call __module_prif_prif_deallocate_coarray(__cac_e__coarray_handle, stat, errmsg)
@@ -195,6 +201,9 @@ else
     if (s == 0) then
         call c_f_pointer(__cac_n__coarray_data, n)
     end if
+    if (s == 0) then
+        n = 42
+    end if
 end if
 if (s == 0) then
     if (associated(p)) then
@@ -219,6 +228,9 @@ if (s == 0) then
         if (s == 0) then
             call c_f_pointer(__cac_o__coarray_data, o)
         end if
+        if (s == 0) then
+            o = 42
+        end if
     end if
 end if
 if (s == 0) then
@@ -236,9 +248,9 @@ if (s == 0) then
     end if
 end if
 if (s == 0) then
-    n = 42
-    o = 42
     call __module_prif_prif_sync_all(s)
+else
+    call __module_prif_prif_sync_all()
 end if
 if (associated(n)) then
     call __module_prif_prif_deallocate_coarray(__cac_n__coarray_handle, s)
