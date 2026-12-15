@@ -32164,6 +32164,19 @@ public:
         // No-op: coarray sync all is not yet supported at runtime
     }
 
+    void visit_AtomicAdd(const ASR::AtomicAdd_t &x) {
+        visit_expr_load_wrapper(x.m_target, 0);
+        llvm::Value *address = tmp;
+        visit_expr_load_wrapper(x.m_increment, 1, true);
+        auto op = ASR::is_a<ASR::Real_t>(*ASRUtils::expr_type(x.m_target))
+            ? llvm::AtomicRMWInst::FAdd : llvm::AtomicRMWInst::Add;
+        builder->CreateAtomicRMW(op, address, tmp,
+#if LLVM_VERSION_MAJOR >= 13
+            llvm::MaybeAlign(),
+#endif
+            llvm::AtomicOrdering::Monotonic);
+    }
+
     void visit_SyncMemory(const ASR::SyncMemory_t & /* x */) {
         builder->CreateFence(llvm::AtomicOrdering::SequentiallyConsistent);
     }

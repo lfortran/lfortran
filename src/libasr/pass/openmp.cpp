@@ -4506,11 +4506,32 @@ class ParallelRegionVisitor :
             }
         }
 
-        void handle_reduction_vars(Vec<ASR::OMPReduction_t*> reduction_clauses, const LCompilers::Location &loc) {
+        bool can_use_atomic_sums(const Vec<ASR::OMPReduction_t*> &clauses) {
+            if (!pass_options.fast || pass_options.c_pointer_kind != 8) return false;
+            for (size_t j = 0; j < clauses.size(); ++j) {
+                auto *clause = clauses[j];
+                if (clause->m_operator != ASR::reduction_opType::ReduceAdd) return false;
+                for (size_t i = 0; i < clause->n_vars; ++i) {
+                    auto *type = ASRUtils::expr_type(clause->m_vars[i]);
+                    if (!ASR::is_a<ASR::Real_t>(*type) && !ASR::is_a<ASR::Integer_t>(*type)) return false;
+                    int kind = ASRUtils::extract_kind_from_ttype_t(type);
+                    if (kind != 4 && kind != 8) return false;
+                }
+            }
+            return true;
+        }
+
+        void handle_reduction_vars(Vec<ASR::OMPReduction_t*> reduction_clauses, const LCompilers::Location &loc,
+                bool parallel = false) {
             nested_lowered_body={};
             if (reduction_clauses.size() > 0) {
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                    current_scope->get_symbol("gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
+                // Workers only publish their partial sums here. The parallel
+                // join makes all of them visible before the caller uses them.
+                bool atomic = parallel && can_use_atomic_sums(reduction_clauses);
+                if (!atomic) {
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                        current_scope->get_symbol("gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
+                }
                 auto collector_it = involved_symbols_collector_map.find(current_scope);
                 for(size_t j=0; j<reduction_clauses.size(); j++) {
                     for (size_t i = 0; i < reduction_clauses[j]->n_vars; i++) {
@@ -4525,11 +4546,17 @@ class ParallelRegionVisitor :
                             ASR::symbol_t* red_sym = current_scope->get_symbol(std::string(ASRUtils::symbol_name(thread_data_sym_copy)) + "_" + red_var_name);
                             lhs = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr_copy, red_sym, ASRUtils::symbol_type(red_sym), nullptr));
                         }
-                        nested_lowered_body.push_back(reduction_combine(reduction_clauses[j]->m_operator, lhs, red, loc));
+                        if (atomic) {
+                            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_AtomicAdd_t(al, loc, lhs, red)));
+                        } else {
+                            nested_lowered_body.push_back(reduction_combine(reduction_clauses[j]->m_operator, lhs, red, loc));
+                        }
                     }
                 }
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                    current_scope->get_symbol("gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
+                if (!atomic) {
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                        current_scope->get_symbol("gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
+                }
             }
         }
 
@@ -4680,7 +4707,7 @@ class ParallelRegionVisitor :
             }
             if (failed()) return nullptr;
             
-            handle_reduction_vars(reduction_clauses, x.base.base.loc);
+            handle_reduction_vars(reduction_clauses, x.base.base.loc, true);
             for (size_t i=0; i<nested_lowered_body.size(); i++) {
                 fn_body.push_back(al,nested_lowered_body[i]);
             }

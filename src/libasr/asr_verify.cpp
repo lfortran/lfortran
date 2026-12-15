@@ -6513,6 +6513,30 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_SyncImages(x);
     }
 
+    void visit_AtomicAdd(const AtomicAdd_t &x) {
+        BaseWalkVisitor<VerifyVisitor>::visit_AtomicAdd(x);
+        auto *type = ASRUtils::expr_type(x.m_target);
+        auto *increment = ASRUtils::expr_type(x.m_increment);
+        if (ASR::is_a<Var_t>(*x.m_target)) {
+            auto *sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<Var_t>(x.m_target)->m_v);
+            require(ASR::is_a<Variable_t>(*sym)
+                && ASR::down_cast<Variable_t>(sym)->m_intent != ASR::intentType::In
+                && ASR::down_cast<Variable_t>(sym)->m_storage != ASR::storage_typeType::Parameter,
+                "AtomicAdd target must be writable");
+        } else {
+            require(ASR::is_a<StructInstanceMember_t>(*x.m_target),
+                "AtomicAdd target must be a variable or a structure member");
+        }
+        require(ASR::is_a<Integer_t>(*type) || ASR::is_a<Real_t>(*type),
+            "AtomicAdd target must be a scalar integer or real");
+        int kind = ASRUtils::extract_kind_from_ttype_t(type);
+        require(kind == 4 || kind == 8, "AtomicAdd target must have kind 4 or 8");
+        require(type->type == increment->type &&
+            ASRUtils::check_equal_type(type, increment, nullptr, nullptr),
+            "AtomicAdd increment must match the target type");
+    }
+
     void visit_SyncMemory(const SyncMemory_t &x) {
         verify_sync_stat_list("SyncMemory", x.base.base.loc, x.m_stat, x.m_errmsg);
         BaseWalkVisitor<VerifyVisitor>::visit_SyncMemory(x);

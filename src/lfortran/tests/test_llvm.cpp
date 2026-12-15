@@ -1457,6 +1457,60 @@ end subroutine
         });
 }
 
+TEST_CASE("OpenMP combines parallel scalar sums without a global lock under --fast") {
+    const std::string source = R"(
+subroutine totals(n, a, count, total)
+    implicit none
+    integer, intent(in) :: n
+    real(8), intent(in) :: a(n)
+    integer, intent(inout) :: count
+    real(8), intent(inout) :: total
+    integer :: i
+    do concurrent (i=1:n) reduce(+:count,total)
+        count = count + 1
+        total = total + a(i)
+    end do
+end subroutine
+)";
+    auto check = [](const std::string &program, bool fast, bool atomic) {
+        inspect_definitions(program, fast, {{"worker", "lcompilers_parallel_func"}},
+            [&](const std::string &, llvm::Function &fn) {
+                int locks = 0, int_adds = 0, real_adds = 0;
+                for (auto &block : fn) {
+                    for (auto &inst : block) {
+                        if (auto *rmw = llvm::dyn_cast<llvm::AtomicRMWInst>(&inst)) {
+                            int_adds += rmw->getOperation() == llvm::AtomicRMWInst::Add;
+                            real_adds += rmw->getOperation() == llvm::AtomicRMWInst::FAdd;
+                        }
+                        auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                        if (call && call->getCalledFunction() &&
+                                call->getCalledFunction()->getName() == "GOMP_atomic_start") ++locks;
+                    }
+                }
+                CHECK(locks == !atomic);
+                CHECK(int_adds == atomic);
+                CHECK(real_adds == atomic);
+            }, false, false, false, [](CompilerOptions &co) {
+                co.openmp = co.po.openmp = true;
+                co.po.verify_all_passes = true;
+            });
+    };
+    check(source, false, false);
+    check(source, true, LCompilers::get_c_pointer_kind("") == 8);
+    check(R"(
+subroutine extrema(n, count, largest)
+    implicit none
+    integer, intent(in) :: n
+    integer, intent(inout) :: count, largest
+    integer :: i
+    do concurrent (i=1:n) reduce(+:count) reduce(max:largest)
+        count = count + 1
+        largest = max(largest, i)
+    end do
+end subroutine
+)", true, false);
+}
+
 TEST_CASE("LLVM internal procedures have internal linkage") {
     // With --fast, `integrate` is copied into `host` as the internal procedure
     // `integrate__f`, which calls `f` directly. Only `host` can name either,
