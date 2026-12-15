@@ -339,6 +339,12 @@ public:
     }
 
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        // Under --openmp, simple scalar atomic regions are intentionally kept
+        // by the OpenMP pass for lock-free backend lowering.
+        if (pass_options.openmp &&
+                x.m_region == ASR::omp_region_typeType::Atomic) {
+            return;
+        }
         // A region that asserts its iterations are independent of one
         // another computes the same result whatever runs them, one thread
         // included, so unwrapping it is a lowering of the construct rather

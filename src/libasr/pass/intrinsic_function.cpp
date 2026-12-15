@@ -255,6 +255,15 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
             // Intrinsic implementations require concrete specialization types.
         }
 
+        void visit_OMPRegion(const ASR::OMPRegion_t& x) {
+            if (x.m_region == ASR::omp_region_typeType::Atomic) {
+                // Lock-free atomic regions lower supported intrinsic updates
+                // (max/min/iand/ior/ieor) directly in the backend.
+                return;
+            }
+            ASR::CallReplacerOnExpressionsVisitor<ReplaceIntrinsicFunctionsVisitor>::visit_OMPRegion(x);
+        }
+
         void visit_Function(const ASR::Function_t& x) {
             if (skip_bodies_defined_elsewhere
                     && ASRUtils::is_defined_elsewhere(x)) {

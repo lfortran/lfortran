@@ -15,8 +15,12 @@ containing `!$omp do` is an **OMPRegion** whose body holds another
 maxdepth: 1
 ---
 map_type
+omp_atomic_kind
 omp_clauses
+omp_memory_order
 omp_region_type
+OMPAtomicKind
+OMPAtomicMemoryOrder
 OMPCollapse
 OMPCriticalName
 OMPDevice
