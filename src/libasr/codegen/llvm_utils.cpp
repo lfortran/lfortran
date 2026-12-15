@@ -11630,6 +11630,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         return true;
     }
 
+    static bool is_false_i1(llvm::Value* flag) {
+        auto* constant = llvm::dyn_cast<llvm::ConstantInt>(flag);
+        return constant && constant->isZero();
+    }
+
     void LLVMStruct::struct_deepcopy(ASR::expr_t* src_expr, llvm::Value* src, ASR::ttype_t* src_ty,
                                     ASR::ttype_t* dest_ty, llvm::Value* dest, llvm::Module* module,
                                     bool use_defined_assignment, llvm::Value* finalize_dest)
@@ -11920,6 +11925,24 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 copy_dimension_descriptors(llvm_array_type, src, dest, module);
             }
         } else {
+            // F2023 7.5.6.3 finalizes the variable after expr is evaluated, so the
+            // value is first copied into storage that the variable's final
+            // subroutines cannot reach. Like other compiler copies, the snapshot is
+            // defined without defined assignment and released without finalization.
+            llvm::Value* value_snapshot = nullptr;
+            ASR::Struct_t* snapshot_struct = struct_sym;
+            if (!is_false_i1(finalize_dest) && !is_src_class && src->getType()->isPointerTy() &&
+                    !ASRUtils::is_unlimited_polymorphic_type(struct_sym) &&
+                    ASRUtils::struct_needs_finalization(&struct_sym->base)) {
+                llvm::Type* value_type = llvm_utils->getStructType(struct_sym, module);
+                value_snapshot = llvm_utils->CreateAlloca(value_type);
+                builder->CreateStore(llvm::Constant::getNullValue(value_type), value_snapshot);
+                allocate_struct_members(struct_sym, value_snapshot, struct_sym->m_struct_signature);
+                struct_deepcopy(src_expr, src, src_ty, src_ty,
+                    builder->CreateBitCast(value_snapshot, src->getType()), module, false,
+                    llvm::ConstantInt::getFalse(context));
+                src = builder->CreateBitCast(value_snapshot, src->getType());
+            }
             call_struct_finalize_fn_if(finalize_dest, dest, dest_ty,
                 ASR::down_cast<ASR::Struct_t>(
                     ASRUtils::symbol_get_past_external(
@@ -12367,6 +12390,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 } else {
                     struct_sym = nullptr;
                 }
+            }
+            if (value_snapshot) {
+                builder->CreateCall(finalizer_instnace.get_UPoly_finalize_fn(
+                    snapshot_struct->m_struct_signature, snapshot_struct, false),
+                    {builder->CreateBitCast(value_snapshot, llvm_utils->i8_ptr)});
             }
         }
 

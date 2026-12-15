@@ -5766,6 +5766,10 @@ RUN(NAME finalization_64 LABELS gfortran llvm)
 RUN(NAME finalization_65 LABELS gfortran llvm)
 RUN(NAME finalization_66 LABELS gfortran llvm)
 RUN(NAME finalization_67 LABELS gfortran llvm)
+# F2023 7.5.6.3 RHS snapshot before LHS finalization (gfortran 15.3 does not
+# snapshot aliased/mutated RHS values before LHS FINAL and ICEs on recursive
+# allocatable finalizable components)
+RUN(NAME finalization_68 LABELS llvm)
 
 RUN(NAME read_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME read_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc COPY_TO_BIN read_02_data.txt)
