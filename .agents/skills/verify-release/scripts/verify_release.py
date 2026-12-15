@@ -47,7 +47,9 @@ UPLOAD_COMMAND = "ci/upload_tarball_to_release.sh"
 PIXI_ENVIRONMENT = "llvm11"
 UPLOADER = "github-actions[bot]"
 RUNNER_GROUP, RUNNER_LABELS = "GitHub Actions", ["ubuntu-latest"]
-# Who may update `main`. An update by anyone else is a REVIEW, and so is every
+# Who usually merges into `main`. This is on purpose narrower than the people
+# with push access: a merge by an account that does not normally merge is how
+# a compromised account or computer shows up, so it is a REVIEW. So is every
 # pull request written by anyone else. Change this list only in a reviewed PR.
 MERGERS = {"certik", "bonachea", "assem2002"}
 # Primary keys that GitHub signs web commits (merges, squashes) with.
@@ -1015,8 +1017,8 @@ def cmd_history(args):
     unknown = sorted(set(actors) - MERGERS)
     if unknown:
         report.review("mergers", f"updated main but are not in the pinned list "
-                      f"{sorted(MERGERS)}; ask the maintainer whether each has write "
-                      "access on purpose", unknown)
+                      f"{sorted(MERGERS)} of people who usually merge; ask the "
+                      "maintainer whether each of these merges was expected", unknown)
     else:
         report.add("PASS", "mergers", f"all in the pinned list {sorted(MERGERS)}")
 

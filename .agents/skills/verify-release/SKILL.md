@@ -203,12 +203,16 @@ commit GitHub made on `main` carries a valid signature by one of GitHub's
 pinned web-flow keys. Commits that were rebase-merged are unsigned; they are
 accepted because the pull-request merge that brought them in is in the chain.
 
-The script holds the list of people who merge into `main`. `REVIEW mergers`
-names anyone else who updated `main`: ask the maintainer whether that person
-has write access on purpose, and until then read their pull requests and what
-they merged as outside work. If the signature check fails because GitHub
-rotated its key, or a new maintainer joined, do not change the pinned list
-yourself. Report it; the pins change through a reviewed PR.
+The script holds the list of people who usually merge into `main`. It is on
+purpose shorter than the list of people with push access, so that a merge
+from an account that does not normally merge stands out: that is how a
+compromised account or computer shows up. `REVIEW mergers` names anyone else
+who updated `main`: ask the maintainer whether each of those merges was
+expected, and until then read that person's pull requests and what they
+merged as outside work. Having push access does not answer the question. If
+the signature check fails because GitHub rotated its key, or someone new
+starts merging, do not change the pinned list yourself. Report it; the pins
+change through a reviewed PR.
 
 `REVIEW non-ASCII added` lists files, outside documentation and reference
 outputs, in which added lines contain non-ASCII characters, letters first. A
