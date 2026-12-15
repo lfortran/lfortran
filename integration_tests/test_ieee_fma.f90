@@ -123,6 +123,15 @@ contains
         r = ieee_fma(a, b, c)
         if (r /= 2.0_real128**(-114)) error stop "real128 single-rounding failed"
 
+        ! Half-ULP tie-to-even rounding on cancellation:
+        ! (2 - 2^-112)^2 - 4 = -(2^-110 - 2^-224), exact midpoint between
+        ! -(2^-110 - 2^-223) (odd) and -2^-110 (even).
+        a = 2.0_real128 - 2.0_real128**(-112)
+        b = a
+        c = -4.0_real128
+        r = ieee_fma(a, b, c)
+        if (r /= -2.0_real128**(-110)) error stop "real128 half-ulp tie-to-even failed"
+
         ! Intermediate product overflow avoided by FMA:
         ! 2^8192 * 2^8192 = 2^16384 overflows binary128, but 2^16384 - 2^16383 = 2^16383 is finite.
         a = 2.0_real128**8192

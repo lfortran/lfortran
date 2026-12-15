@@ -4332,7 +4332,15 @@ lf_float128 _lfortran_f128_fma(lf_float128 a, lf_float128 b, lf_float128 c) {
     int round_bit, sticky;
     if (drop <= 0) {
         q = u128_shl(r_lo, -drop);
-        round_bit = 0;
+        /* drop == 0 with r_sticky == 1 only occurs when subtract == 1 and
+         * diff == 1 (the sole shifted-out bit was bit 0 of p, i.e. 1/2), so
+         * the fractional remainder 1 - 1/2 is an exact half-ULP tie. */
+        if (drop == 0 && r_sticky) {
+            round_bit = 1;
+            r_sticky = 0;
+        } else {
+            round_bit = 0;
+        }
         rest_hi = u128_zero();
         rest_lo = u128_zero();
     } else if (drop > 256) {
