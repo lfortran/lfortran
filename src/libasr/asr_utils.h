@@ -702,18 +702,21 @@ int extract_kind_from_ttype_t(const ASR::ttype_t* type);
 // supports for an intrinsic numeric or logical type, in increasing order:
 // integer 1, 2, 4, 8 and 16; logical 1, 2, 4 and 8; real and complex 4, 8 and 16.
 // Kind 10 (C_LONG_DOUBLE / x87 extended precision) is target-dependent and
-// handled separately via get_supported_real_kinds(). Other types have none.
+// handled separately via get_supported_real_kinds(). For character, kind 1.
+// Other types have none.
 static inline const std::vector<int64_t> &supported_kinds(ASR::ttypeType type) {
     static const std::vector<int64_t> integer_kinds = {1, 2, 4, 8, 16};
     static const std::vector<int64_t> logical_kinds = {1, 2, 4, 8};
     static const std::vector<int64_t> real_kinds = {4, 8, 16};
     static const std::vector<int64_t> complex_kinds = {4, 8, 16};
+    static const std::vector<int64_t> character_kinds = {1};
     static const std::vector<int64_t> none;
     switch (type) {
         case ASR::ttypeType::Integer: return integer_kinds;
         case ASR::ttypeType::Logical: return logical_kinds;
         case ASR::ttypeType::Real: return real_kinds;
         case ASR::ttypeType::Complex: return complex_kinds;
+        case ASR::ttypeType::String: return character_kinds;
         default: return none;
     }
 }

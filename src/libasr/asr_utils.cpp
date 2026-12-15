@@ -9253,17 +9253,18 @@ std::pair<char**, size_t> symbol_dependencies(const ASR::symbol_t *f)
                 if (deps[i]) unique_deps.insert(deps[i]);
             }
 
-            // if there exists a parent, add parent and it's dependencies
+            // if there exists a parent, add parent and its dependencies
             if (sym->m_parent) {
-                ASR::Struct_t* parent = ASR::down_cast<ASR::Struct_t>(sym->m_parent);
-                unique_deps.insert(std::string(parent->m_name));
+                unique_deps.insert(std::string(symbol_name(sym->m_parent)));
+                ASR::symbol_t *parent_sym = symbol_get_past_external(sym->m_parent);
+                if (ASR::is_a<ASR::Struct_t>(*parent_sym)) {
+                    auto parent_deps = symbol_dependencies(parent_sym);
+                    char** parent_dep_array = parent_deps.first;
+                    size_t parent_dep_count = parent_deps.second;
 
-                auto parent_deps = symbol_dependencies(sym->m_parent);
-                char** parent_dep_array = parent_deps.first;
-                size_t parent_dep_count = parent_deps.second;
-
-                for (size_t i = 0; i < parent_dep_count; ++i) {
-                    unique_deps.insert(parent_dep_array[i]);
+                    for (size_t i = 0; i < parent_dep_count; ++i) {
+                        unique_deps.insert(parent_dep_array[i]);
+                    }
                 }
             }
 
