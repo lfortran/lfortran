@@ -14679,19 +14679,16 @@ ASR::expr_t* adjust_array_character_length(ASR::expr_t* value, int64_t lhs_len, 
         body.push_back(al, item);
     }
 
-    {
-        ASR::String_t* str_t = ASRUtils::get_string_type(array_constant->m_type);
-        LCOMPILERS_ASSERT(ASRUtils::is_value_constant(str_t->m_len))
-        ASR::expr_t* len = ASRUtils::make_IntegerConstant_util(al,
-            str_t->m_len->base.loc, lhs_len, ASRUtils::expr_type(str_t->m_len));
-        array_constant->m_type = ASRUtils::with_changed<ASR::String_t>(al,
-            array_constant->m_type, [&](ASR::String_t &s) { s.m_len = len; });
-    }
-    array_constant->m_data = ASRUtils::set_ArrayConstant_data(
-            body.p, body.size(), ASRUtils::extract_type(array_constant->m_type));
-    array_constant->m_n_data = ASRUtils::get_ArrayConstant_data_size(array_constant->m_type);
-
-    return value;
+    ASR::String_t* str_t = ASRUtils::get_string_type(array_constant->m_type);
+    LCOMPILERS_ASSERT(ASRUtils::is_value_constant(str_t->m_len))
+    ASR::expr_t* len = ASRUtils::make_IntegerConstant_util(al,
+        str_t->m_len->base.loc, lhs_len, ASRUtils::expr_type(str_t->m_len));
+    ASR::ttype_t* new_type = ASRUtils::with_changed<ASR::String_t>(al,
+        array_constant->m_type, [&](ASR::String_t &s) { s.m_len = len; });
+    void* new_data = ASRUtils::set_ArrayConstant_data(
+        body.p, body.size(), ASRUtils::extract_type(new_type));
+    return ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(
+        al, value->base.loc, new_data, new_type, array_constant->m_storage_format));
 }
 
 ASR::expr_t* conform_character_constant_length(ASR::expr_t* value,
@@ -14714,8 +14711,8 @@ ASR::expr_t* conform_character_constant_length(ASR::expr_t* value,
             || !ASR::is_a<ASR::Array_t>(*array->m_type)) {
         return nullptr;
     }
-    // `adjust_array_character_length` rewrites the constant in place, and
-    // `value` may be a named constant's value, so adjust a copy.
+    // Materialize a constant `m_len` before `adjust_array_character_length`
+    // fetches elements from `array`.
     ASR::expr_t* adjusted_len = ASRUtils::EXPR(
         ASR::make_IntegerConstant_t(al, loc, value_len,
             ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
