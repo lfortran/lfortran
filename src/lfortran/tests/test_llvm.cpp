@@ -1480,8 +1480,14 @@ end subroutine
                     for (auto &inst : block) {
                         if (auto *rmw = llvm::dyn_cast<llvm::AtomicRMWInst>(&inst)) {
                             int_adds += rmw->getOperation() == llvm::AtomicRMWInst::Add;
+#if LLVM_VERSION_MAJOR >= 9
                             real_adds += rmw->getOperation() == llvm::AtomicRMWInst::FAdd;
+#endif
                         }
+#if LLVM_VERSION_MAJOR < 9
+                        // Before LLVM 9, real atomic adds are compare-exchange loops.
+                        real_adds += llvm::isa<llvm::AtomicCmpXchgInst>(&inst);
+#endif
                         auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
                         if (call && call->getCalledFunction() &&
                                 call->getCalledFunction()->getName() == "GOMP_atomic_start") ++locks;

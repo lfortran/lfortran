@@ -32168,8 +32168,44 @@ public:
         visit_expr_load_wrapper(x.m_target, 0);
         llvm::Value *address = tmp;
         visit_expr_load_wrapper(x.m_increment, 1, true);
-        auto op = ASR::is_a<ASR::Real_t>(*ASRUtils::expr_type(x.m_target))
-            ? llvm::AtomicRMWInst::FAdd : llvm::AtomicRMWInst::Add;
+        bool is_real = ASR::is_a<ASR::Real_t>(*ASRUtils::expr_type(x.m_target));
+#if LLVM_VERSION_MAJOR < 9
+        // atomicrmw fadd was added in LLVM 9; use a compare-exchange loop.
+        if (is_real) {
+            llvm::Type *fp_ty = tmp->getType();
+            unsigned bits = fp_ty->getPrimitiveSizeInBits();
+            llvm::Type *int_ty = llvm::IntegerType::get(context, bits);
+            llvm::Value *int_ptr = builder->CreateBitCast(address,
+                int_ty->getPointerTo());
+            llvm::BasicBlock *entry_bb = builder->GetInsertBlock();
+            llvm::LoadInst *init_load = builder->CreateLoad(int_ty, int_ptr);
+            init_load->setAtomic(llvm::AtomicOrdering::Monotonic);
+            init_load->setAlignment(bits / 8);
+            llvm::Function *fn = entry_bb->getParent();
+            llvm::BasicBlock *cas_loop = llvm::BasicBlock::Create(context,
+                "atomic.add.loop", fn);
+            llvm::BasicBlock *cas_done = llvm::BasicBlock::Create(context,
+                "atomic.add.done", fn);
+            builder->CreateBr(cas_loop);
+            builder->SetInsertPoint(cas_loop);
+            llvm::PHINode *old_int = builder->CreatePHI(int_ty, 2);
+            old_int->addIncoming(init_load, entry_bb);
+            llvm::Value *new_int = builder->CreateBitCast(builder->CreateFAdd(
+                builder->CreateBitCast(old_int, fp_ty), tmp), int_ty);
+            llvm::AtomicCmpXchgInst *cmpxchg = builder->CreateAtomicCmpXchg(
+                int_ptr, old_int, new_int, llvm::AtomicOrdering::Monotonic,
+                llvm::AtomicOrdering::Monotonic);
+            cmpxchg->setWeak(true);
+            old_int->addIncoming(builder->CreateExtractValue(cmpxchg, 0), cas_loop);
+            builder->CreateCondBr(builder->CreateExtractValue(cmpxchg, 1),
+                cas_done, cas_loop);
+            builder->SetInsertPoint(cas_done);
+            return;
+        }
+        auto op = llvm::AtomicRMWInst::Add;
+#else
+        auto op = is_real ? llvm::AtomicRMWInst::FAdd : llvm::AtomicRMWInst::Add;
+#endif
         builder->CreateAtomicRMW(op, address, tmp,
 #if LLVM_VERSION_MAJOR >= 13
             llvm::MaybeAlign(),
