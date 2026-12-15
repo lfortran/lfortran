@@ -6274,6 +6274,15 @@ namespace MinVal {
 
 namespace MatMul {
 
+    static inline bool& fast_blocked_matmul_flag() {
+        static thread_local bool enabled = false;
+        return enabled;
+    }
+
+    static inline void set_fast_blocked_matmul(bool enabled) {
+        fast_blocked_matmul_flag() = enabled;
+    }
+
     static inline void verify_args(const ASR::IntrinsicArrayFunction_t &x,
             diag::Diagnostics& diagnostics) {
         require_impl(x.n_args == 2, "`matmul` intrinsic accepts exactly "
@@ -6841,9 +6850,15 @@ namespace MatMul {
         extract_dimensions_from_ttype(arg_types[1], matrix_b_dims);
         ASR::expr_t *res_ref, *a_ref, *b_ref, *a_lbound, *b_lbound;
         ASR::expr_t *dim_mismatch_check, *a_ubound, *b_ubound;
-        dim_mismatch_check = b.Eq(b.GetUBound(args[0], 2), b.GetUBound(args[1], 1));
-        a_lbound = b.GetLBound(args[0], 1); a_ubound = b.GetUBound(args[0], 1);
-        b_lbound = b.GetLBound(args[1], 2); b_ubound = b.GetUBound(args[1], 2);
+        bool trans_a = (overload_id == 5 || overload_id == 6);
+        bool trans_b = (overload_id == 4 || overload_id == 6);
+        int64_t a_m_dim = trans_a ? 2 : 1;
+        int64_t a_k_dim = trans_a ? 1 : 2;
+        int64_t b_k_dim = trans_b ? 2 : 1;
+        int64_t b_n_dim = trans_b ? 1 : 2;
+        dim_mismatch_check = b.Eq(b.GetUBound(args[0], a_k_dim), b.GetUBound(args[1], b_k_dim));
+        a_lbound = b.GetLBound(args[0], a_m_dim); a_ubound = b.GetUBound(args[0], a_m_dim);
+        b_lbound = b.GetLBound(args[1], b_n_dim); b_ubound = b.GetUBound(args[1], b_n_dim);
         std::string assert_msg = "'MatMul' intrinsic dimension mismatch: "
             "please make sure the dimensions are ";
         Vec<ASR::dimension_t> alloc_dims; alloc_dims.reserve(al, 1);
@@ -6865,12 +6880,12 @@ namespace MatMul {
             alloc_dims.push_back(al, b.set_dim(b.GetLBound(args[0], 1), b.GetUBound(args[0], 1)));
             assert_msg += "`matrix_a(i, k)` and `matrix_b(k)`";
         } else {
-            // r(i, j) = r(i, j) + a(i, k) * b(k, j)
+            // r(i, j) = r(i, j) + a_op(i, k) * b_op(k, j)
             res_ref = b.ArrayItem_01(result,  {i, j});
-            a_ref   = b.ArrayItem_01(args[0], {i, k});
-            b_ref   = b.ArrayItem_01(args[1], {k, j});
-            alloc_dims.push_back(al, b.set_dim(b.GetLBound(args[0], 1), b.GetUBound(args[0], 1)));
-            alloc_dims.push_back(al, b.set_dim(b.GetLBound(args[1], 2), b.GetUBound(args[1], 2)));
+            a_ref   = trans_a ? b.ArrayItem_01(args[0], {k, i}) : b.ArrayItem_01(args[0], {i, k});
+            b_ref   = trans_b ? b.ArrayItem_01(args[1], {j, k}) : b.ArrayItem_01(args[1], {k, j});
+            alloc_dims.push_back(al, b.set_dim(b.GetLBound(args[0], a_m_dim), b.GetUBound(args[0], a_m_dim)));
+            alloc_dims.push_back(al, b.set_dim(b.GetLBound(args[1], b_n_dim), b.GetUBound(args[1], b_n_dim)));
             assert_msg += "`matrix_a(i, k)` and `matrix_b(k, j)`";
         }
         // Note: allocation/reallocation for allocatable results is handled by
@@ -6925,6 +6940,275 @@ namespace MatMul {
                     b.Assignment(res_ref, acc),
                 })
             }));
+        } else if ( fast_blocked_matmul_flag() && (overload_id == 3 || overload_id == 4) && !is_logical(*elem_res_type) ) {
+            // 4x4 register-blocked 2D x 2D matmul (A*B and fused A*B^T):
+            // processes 4 columns of `result` and 4 k-steps per inner `i` sweep,
+            // reusing loaded columns of `matrix_a` 4x and cutting `result`
+            // load/store traffic by 4x while preserving exact k-summation order.
+            ASR::expr_t *m_lb = declare("m_lb", int32, Local);
+            ASR::expr_t *m_ub = declare("m_ub", int32, Local);
+            ASR::expr_t *n_lb = declare("n_lb", int32, Local);
+            ASR::expr_t *n_ub = declare("n_ub", int32, Local);
+            ASR::expr_t *k_lb = declare("k_lb", int32, Local);
+            ASR::expr_t *k_ub = declare("k_ub", int32, Local);
+            ASR::expr_t *n_ub4 = declare("n_ub4", int32, Local);
+            ASR::expr_t *k_ub4 = declare("k_ub4", int32, Local);
+            ASR::expr_t *j_rem = declare("j_rem", int32, Local);
+            ASR::expr_t *k_rem = declare("k_rem", int32, Local);
+            ASR::expr_t *c1 = b.i32(1), *c2 = b.i32(2), *c3 = b.i32(3), *c4 = b.i32(4);
+
+            body.push_back(al, b.Assignment(m_lb, b.GetLBound(args[0], 1)));
+            body.push_back(al, b.Assignment(m_ub, b.GetUBound(args[0], 1)));
+            body.push_back(al, b.Assignment(n_lb, b.GetLBound(args[1], b_n_dim)));
+            body.push_back(al, b.Assignment(n_ub, b.GetUBound(args[1], b_n_dim)));
+            body.push_back(al, b.Assignment(k_lb, b.GetLBound(args[1], b_k_dim)));
+            body.push_back(al, b.Assignment(k_ub, b.GetUBound(args[1], b_k_dim)));
+            body.push_back(al, b.Assignment(n_ub4, b.Sub(n_ub, c3)));
+            body.push_back(al, b.Assignment(k_ub4, b.Sub(k_ub, c3)));
+            body.push_back(al, b.Assignment(j_rem, n_lb));
+
+            auto inb_item = [&](ASR::expr_t *arr, ASR::expr_t *idx1, ASR::expr_t *idx2) {
+                ASR::expr_t *it = b.ArrayItem_01(arr, {idx1, idx2});
+                ASR::down_cast<ASR::ArrayItem_t>(it)->m_in_bounds = true;
+                return it;
+            };
+            auto load_cast = [&](ASR::expr_t *arr, ASR::expr_t *idx1, ASR::expr_t *idx2) {
+                return ArrIntrinsic::cast_element_to_type(
+                    al, loc, inb_item(arr, idx1, idx2), elem_res_type);
+            };
+            auto load_b = [&](ASR::expr_t *ki, ASR::expr_t *ji) {
+                return trans_b ? load_cast(args[1], ji, ki) : load_cast(args[1], ki, ji);
+            };
+
+            ASR::expr_t *a_s[4];
+            for (int r = 0; r < 4; r++) {
+                a_s[r] = declare("a_s" + std::to_string(r),
+                    ASRUtils::duplicate_type(al, elem_res_type), Local);
+            }
+            ASR::expr_t *b_s[4][4];
+            for (int kr = 0; kr < 4; kr++) {
+                for (int jr = 0; jr < 4; jr++) {
+                    b_s[kr][jr] = declare("b_s" + std::to_string(kr) + std::to_string(jr),
+                        ASRUtils::duplicate_type(al, elem_res_type), Local);
+                }
+            }
+
+            ASR::expr_t *j_idx[4] = {j, b.Add(j, c1), b.Add(j, c2), b.Add(j, c3)};
+            ASR::expr_t *k_idx[4] = {k, b.Add(k, c1), b.Add(k, c2), b.Add(k, c3)};
+
+            // 1) Main j-blocked loop (4 columns of result at a time)
+            std::vector<ASR::stmt_t*> j4_init;
+            for (int jr = 0; jr < 4; jr++) {
+                j4_init.push_back(b.Assign_Constant(inb_item(result, i, j_idx[jr]), 0));
+            }
+            std::vector<ASR::stmt_t*> k4_j4_body;
+            for (int kr = 0; kr < 4; kr++) {
+                for (int jr = 0; jr < 4; jr++) {
+                    k4_j4_body.push_back(b.Assignment(b_s[kr][jr],
+                        load_b(k_idx[kr], j_idx[jr])));
+                }
+            }
+            std::vector<ASR::stmt_t*> i_k4_j4;
+            for (int kr = 0; kr < 4; kr++) {
+                i_k4_j4.push_back(b.Assignment(a_s[kr], load_cast(args[0], i, k_idx[kr])));
+            }
+            for (int jr = 0; jr < 4; jr++) {
+                ASR::expr_t *acc = inb_item(result, i, j_idx[jr]);
+                for (int kr = 0; kr < 4; kr++) {
+                    acc = b.Add(acc, b.Mul(a_s[kr], b_s[kr][jr]));
+                }
+                i_k4_j4.push_back(b.Assignment(inb_item(result, i, j_idx[jr]), acc));
+            }
+            k4_j4_body.push_back(b.DoLoop(i, m_lb, m_ub, i_k4_j4));
+            k4_j4_body.push_back(b.Assignment(k_rem, b.Add(k, c4)));
+
+            std::vector<ASR::stmt_t*> k1_j4_body;
+            for (int jr = 0; jr < 4; jr++) {
+                k1_j4_body.push_back(b.Assignment(b_s[0][jr], load_b(k, j_idx[jr])));
+            }
+            std::vector<ASR::stmt_t*> i_k1_j4;
+            i_k1_j4.push_back(b.Assignment(a_s[0], load_cast(args[0], i, k)));
+            for (int jr = 0; jr < 4; jr++) {
+                i_k1_j4.push_back(b.Assignment(inb_item(result, i, j_idx[jr]),
+                    b.Add(inb_item(result, i, j_idx[jr]), b.Mul(a_s[0], b_s[0][jr]))));
+            }
+            k1_j4_body.push_back(b.DoLoop(i, m_lb, m_ub, i_k1_j4));
+
+            body.push_back(al, b.DoLoop(j, n_lb, n_ub4, {
+                b.DoLoop(i, m_lb, m_ub, j4_init),
+                b.Assignment(k_rem, k_lb),
+                b.DoLoop(k, k_lb, k_ub4, k4_j4_body, c4),
+                b.DoLoop(k, k_rem, k_ub, k1_j4_body),
+                b.Assignment(j_rem, b.Add(j, c4))
+            }, c4));
+
+            // 2) Tail j loop (remaining 0..3 columns)
+            std::vector<ASR::stmt_t*> k4_j1_body;
+            for (int kr = 0; kr < 4; kr++) {
+                k4_j1_body.push_back(b.Assignment(b_s[kr][0], load_b(k_idx[kr], j)));
+            }
+            ASR::expr_t *acc1 = inb_item(result, i, j);
+            for (int kr = 0; kr < 4; kr++) {
+                acc1 = b.Add(acc1, b.Mul(load_cast(args[0], i, k_idx[kr]), b_s[kr][0]));
+            }
+            k4_j1_body.push_back(b.DoLoop(i, m_lb, m_ub, {
+                b.Assignment(inb_item(result, i, j), acc1)
+            }));
+            k4_j1_body.push_back(b.Assignment(k_rem, b.Add(k, c4)));
+
+            body.push_back(al, b.DoLoop(j, j_rem, n_ub, {
+                b.DoLoop(i, m_lb, m_ub, {
+                    b.Assign_Constant(inb_item(result, i, j), 0)
+                }),
+                b.Assignment(k_rem, k_lb),
+                b.DoLoop(k, k_lb, k_ub4, k4_j1_body, c4),
+                b.DoLoop(k, k_rem, k_ub, {
+                    b.Assignment(b_s[0][0], load_b(k, j)),
+                    b.DoLoop(i, m_lb, m_ub, {
+                        b.Assignment(inb_item(result, i, j),
+                            b.Add(inb_item(result, i, j),
+                                b.Mul(load_cast(args[0], i, k), b_s[0][0])))
+                    })
+                })
+            }));
+        } else if ( fast_blocked_matmul_flag() && (overload_id == 5 || overload_id == 6) && !is_logical(*elem_res_type) ) {
+            // Fused A^T * B (overload 5) and A^T * B^T (overload 6):
+            // A(:, i) is contiguous along k, and for overload 4 B(:, j) is also
+            // contiguous along k. Compute a 4x4 register-blocked dot-product tile
+            // (16 scalar accumulators) so each column of A and B is reused 4x and
+            // result(i..i+3, j..j+3) is stored once per tile.
+            ASR::expr_t *m_lb = declare("m_lb", int32, Local);
+            ASR::expr_t *m_ub = declare("m_ub", int32, Local);
+            ASR::expr_t *n_lb = declare("n_lb", int32, Local);
+            ASR::expr_t *n_ub = declare("n_ub", int32, Local);
+            ASR::expr_t *k_lb = declare("k_lb", int32, Local);
+            ASR::expr_t *k_ub = declare("k_ub", int32, Local);
+            ASR::expr_t *m_ub4 = declare("m_ub4", int32, Local);
+            ASR::expr_t *n_ub4 = declare("n_ub4", int32, Local);
+            ASR::expr_t *i_rem = declare("i_rem", int32, Local);
+            ASR::expr_t *j_rem = declare("j_rem", int32, Local);
+            ASR::expr_t *c1 = b.i32(1), *c2 = b.i32(2), *c3 = b.i32(3), *c4 = b.i32(4);
+
+            body.push_back(al, b.Assignment(m_lb, b.GetLBound(args[0], 2)));
+            body.push_back(al, b.Assignment(m_ub, b.GetUBound(args[0], 2)));
+            body.push_back(al, b.Assignment(n_lb, b.GetLBound(args[1], b_n_dim)));
+            body.push_back(al, b.Assignment(n_ub, b.GetUBound(args[1], b_n_dim)));
+            body.push_back(al, b.Assignment(k_lb, b.GetLBound(args[1], b_k_dim)));
+            body.push_back(al, b.Assignment(k_ub, b.GetUBound(args[1], b_k_dim)));
+            body.push_back(al, b.Assignment(m_ub4, b.Sub(m_ub, c3)));
+            body.push_back(al, b.Assignment(n_ub4, b.Sub(n_ub, c3)));
+            body.push_back(al, b.Assignment(j_rem, n_lb));
+
+            auto inb_item = [&](ASR::expr_t *arr, ASR::expr_t *idx1, ASR::expr_t *idx2) {
+                ASR::expr_t *it = b.ArrayItem_01(arr, {idx1, idx2});
+                ASR::down_cast<ASR::ArrayItem_t>(it)->m_in_bounds = true;
+                return it;
+            };
+            auto load_cast = [&](ASR::expr_t *arr, ASR::expr_t *idx1, ASR::expr_t *idx2) {
+                return ArrIntrinsic::cast_element_to_type(
+                    al, loc, inb_item(arr, idx1, idx2), elem_res_type);
+            };
+            auto load_b = [&](ASR::expr_t *ki, ASR::expr_t *ji) {
+                return trans_b ? load_cast(args[1], ji, ki) : load_cast(args[1], ki, ji);
+            };
+
+            ASR::expr_t *a_s[4], *b_s[4], *c_s[4][4];
+            for (int r = 0; r < 4; r++) {
+                a_s[r] = declare("at_s" + std::to_string(r),
+                    ASRUtils::duplicate_type(al, elem_res_type), Local);
+                b_s[r] = declare("bt_s" + std::to_string(r),
+                    ASRUtils::duplicate_type(al, elem_res_type), Local);
+                for (int jr = 0; jr < 4; jr++) {
+                    c_s[r][jr] = declare("ct_s" + std::to_string(r) + std::to_string(jr),
+                        ASRUtils::duplicate_type(al, elem_res_type), Local);
+                }
+            }
+
+            ASR::expr_t *i_idx[4] = {i, b.Add(i, c1), b.Add(i, c2), b.Add(i, c3)};
+            ASR::expr_t *j_idx[4] = {j, b.Add(j, c1), b.Add(j, c2), b.Add(j, c3)};
+
+            // Main 4x4 (i, j) tile
+            std::vector<ASR::stmt_t*> ij44_body;
+            for (int ir = 0; ir < 4; ir++) {
+                for (int jr = 0; jr < 4; jr++) {
+                    ij44_body.push_back(b.Assign_Constant(c_s[ir][jr], 0));
+                }
+            }
+            std::vector<ASR::stmt_t*> k44_body;
+            for (int ir = 0; ir < 4; ir++) {
+                k44_body.push_back(b.Assignment(a_s[ir], load_cast(args[0], k, i_idx[ir])));
+            }
+            for (int jr = 0; jr < 4; jr++) {
+                k44_body.push_back(b.Assignment(b_s[jr], load_b(k, j_idx[jr])));
+            }
+            for (int jr = 0; jr < 4; jr++) {
+                for (int ir = 0; ir < 4; ir++) {
+                    k44_body.push_back(b.Assignment(c_s[ir][jr],
+                        b.Add(c_s[ir][jr], b.Mul(a_s[ir], b_s[jr]))));
+                }
+            }
+            ij44_body.push_back(b.DoLoop(k, k_lb, k_ub, k44_body));
+            for (int jr = 0; jr < 4; jr++) {
+                for (int ir = 0; ir < 4; ir++) {
+                    ij44_body.push_back(b.Assignment(inb_item(result, i_idx[ir], j_idx[jr]), c_s[ir][jr]));
+                }
+            }
+            ij44_body.push_back(b.Assignment(i_rem, b.Add(i, c4)));
+
+            // Tail i (1 x 4) for j-blocked columns
+            std::vector<ASR::stmt_t*> ij14_body;
+            for (int jr = 0; jr < 4; jr++) {
+                ij14_body.push_back(b.Assign_Constant(c_s[0][jr], 0));
+            }
+            std::vector<ASR::stmt_t*> k14_body;
+            k14_body.push_back(b.Assignment(a_s[0], load_cast(args[0], k, i)));
+            for (int jr = 0; jr < 4; jr++) {
+                k14_body.push_back(b.Assignment(c_s[0][jr],
+                    b.Add(c_s[0][jr], b.Mul(a_s[0], load_b(k, j_idx[jr])))));
+            }
+            ij14_body.push_back(b.DoLoop(k, k_lb, k_ub, k14_body));
+            for (int jr = 0; jr < 4; jr++) {
+                ij14_body.push_back(b.Assignment(inb_item(result, i, j_idx[jr]), c_s[0][jr]));
+            }
+
+            body.push_back(al, b.DoLoop(j, n_lb, n_ub4, {
+                b.Assignment(i_rem, m_lb),
+                b.DoLoop(i, m_lb, m_ub4, ij44_body, c4),
+                b.DoLoop(i, i_rem, m_ub, ij14_body),
+                b.Assignment(j_rem, b.Add(j, c4))
+            }, c4));
+
+            // Tail j (0..3 remaining columns)
+            body.push_back(al, b.DoLoop(j, j_rem, n_ub, {
+                b.DoLoop(i, m_lb, m_ub, {
+                    b.Assign_Constant(c_s[0][0], 0),
+                    b.DoLoop(k, k_lb, k_ub, {
+                        b.Assignment(c_s[0][0],
+                            b.Add(c_s[0][0],
+                                b.Mul(load_cast(args[0], k, i), load_b(k, j))))
+                    }),
+                    b.Assignment(inb_item(result, i, j), c_s[0][0])
+                })
+            }));
+        } else if ( (overload_id == 5 || overload_id == 6) && !is_logical(*elem_res_type) ) {
+            // Compact fused A^T * B / A^T * B^T (non-fast mode):
+            // each element is a dot product over k, accumulated in a scalar.
+            ASR::expr_t *acc = declare("acc",
+                ASRUtils::duplicate_type(al, expr_type(res_ref)), Local);
+            ASR::expr_t *a_el = ArrIntrinsic::cast_element_to_type(
+                al, loc, b.ArrayItem_01(args[0], {k, i}), elem_res_type);
+            ASR::expr_t *b_el = ArrIntrinsic::cast_element_to_type(
+                al, loc, trans_b ? b.ArrayItem_01(args[1], {j, k})
+                                 : b.ArrayItem_01(args[1], {k, j}), elem_res_type);
+            body.push_back(al, b.DoLoop(j, b_lbound, b_ubound, {
+                b.DoLoop(i, a_lbound, a_ubound, {
+                    b.Assign_Constant(acc, 0),
+                    b.DoLoop(k, b.GetLBound(args[1], b_k_dim), b.GetUBound(args[1], b_k_dim), {
+                        b.Assignment(acc, b.Add(acc, b.Mul(a_el, b_el)))
+                    }),
+                    b.Assignment(res_ref, acc)
+                })
+            }));
         } else {
             // Column j of the result is accumulated in place, one column of
             // `matrix_a` at a time (for a vector `matrix_b` the j loop has one
@@ -6952,7 +7236,7 @@ namespace MatMul {
                 b.DoLoop(i, a_lbound, a_ubound, {
                     init_stmt
                 }),
-                b.DoLoop(k, b.GetLBound(args[1], 1), b.GetUBound(args[1], 1), {
+                b.DoLoop(k, b.GetLBound(args[1], b_k_dim), b.GetUBound(args[1], b_k_dim), {
                     load_b_elem,
                     b.DoLoop(i, b.GetLBound(args[0], 1), b.GetUBound(args[0], 1), {
                         update_stmt
