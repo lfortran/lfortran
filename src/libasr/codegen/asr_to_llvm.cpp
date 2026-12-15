@@ -12132,8 +12132,11 @@ public:
                             ASR::array_physical_typeType::FixedSizeArray) {
                         const llvm::DataLayout& data_layout = module->getDataLayout();
                         type_size = data_layout.getTypeAllocSize(type);
-                        // BLOCKs always use heap (can be in loops), others use threshold
-                        if (in_block_context || type_size > LLVMArrUtils::MAX_STACK_ARRAY_SIZE) {
+                        // Fixed-size allocas in BLOCK/ASSOCIATE constructs are hoisted
+                        // to the function entry by hoist_allocas(), so small ones are
+                        // loop-safe on the stack; only arrays above the threshold use
+                        // heap/arena allocation.
+                        if (type_size > LLVMArrUtils::MAX_STACK_ARRAY_SIZE) {
                             use_heap_allocation = true;
                         }
                     }
@@ -15785,9 +15788,14 @@ public:
                     ptr_loads = 2;
                     this->visit_expr_wrapper(x.m_lower_bounds, true);
                     ptr_loads = ptr_loads_copy;
+                    ASR::ttype_t* lb_asr_type = ASRUtils::expr_type(x.m_lower_bounds);
                     llvm::Type* lower_bound_type = llvm_utils->get_type_from_ttype_t_util(
-                        nullptr, ASRUtils::extract_type(ASRUtils::expr_type(x.m_lower_bounds)),
+                        nullptr, ASRUtils::extract_type(lb_asr_type),
                         module.get());
+                    if (ASRUtils::extract_physical_type(lb_asr_type) ==
+                            ASR::array_physical_typeType::FixedSizeArray) {
+                        tmp = builder->CreateBitCast(tmp, lower_bound_type->getPointerTo());
+                    }
                     tmp = llvm_utils->create_ptr_gep2(lower_bound_type, tmp, i);
                     new_lb = builder->CreateSExtOrTrunc(
                         llvm_utils->CreateLoad2(lower_bound_type, tmp), idx_type);

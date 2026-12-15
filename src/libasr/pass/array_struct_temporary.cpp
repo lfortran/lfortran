@@ -587,6 +587,11 @@ ASR::expr_t* create_temporary_variable_for_array(Allocator& al,
         }
         var_type = is_size_only_dependent_on_arguments && !is_allocatable
             && !is_pointer_func ? clamp_extents(al, value_type) : value_type;
+        if( !is_allocatable && !is_pointer_func &&
+            ASRUtils::can_be_fixed_size_local_array(var_type) ) {
+            var_type = ASRUtils::duplicate_type(al, var_type, nullptr,
+                ASR::array_physical_typeType::FixedSizeArray, true);
+        }
     } else {
         var_type = ASRUtils::create_array_type_with_empty_dims(al, value_n_dims, value_type);
         if( is_pointer_required &&

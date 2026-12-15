@@ -894,6 +894,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 // Keep fixed-size type as is; allocation will handle string length.
             }
         }
+        if( !is_allocatable && ASRUtils::can_be_fixed_size_local_array(result_type_) ) {
+            result_type_ = ASRUtils::duplicate_type(al, result_type_, nullptr,
+                ASR::array_physical_typeType::FixedSizeArray, true);
+        }
         ASR::expr_t* struct_var = nullptr;
         if (x->m_struct_var) {
             struct_var = x->m_struct_var;
@@ -1056,6 +1060,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 result_type_ = ASRUtils::duplicate_type(al,
                     ASRUtils::type_get_past_allocatable(x->m_type), &dims);
             }
+        }
+        if( !is_allocatable && ASRUtils::can_be_fixed_size_local_array(result_type_) ) {
+            result_type_ = ASRUtils::duplicate_type(al, result_type_, nullptr,
+                ASR::array_physical_typeType::FixedSizeArray, true);
         }
         // A temporary of a derived type is declared by the type's symbol, so
         // an expression naming that type is passed along.

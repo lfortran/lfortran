@@ -13674,3 +13674,59 @@ end subroutine
     CHECK(ir.find("align 4") != std::string::npos);
 #endif
 }
+
+TEST_CASE("LLVM small fixed-size array constructors and temporaries avoid arena allocation") {
+    const std::string source = R"(module small_fixed_ctor_ir_m
+implicit none
+contains
+subroutine assign_ctors(pos, lower, upper)
+    real(8), intent(in) :: pos(3, 4)
+    real(8), intent(out) :: lower(2), upper(2)
+    lower = [minval(pos(1, :)), minval(pos(2, :))]
+    upper = [maxval(pos(1, :)), maxval(pos(2, :))]
+end subroutine
+
+subroutine helper(a, y)
+    real(8), intent(in) :: a(2)
+    real(8), intent(out) :: y(2)
+    y = a
+end subroutine
+
+subroutine pass_dummy_expr(x, y)
+    real(8), intent(in) :: x(2)
+    real(8), intent(out) :: y(2)
+    call helper(x + 1.0d0, y)
+end subroutine
+
+subroutine associate_in_loop(mat, out_sum)
+    integer, intent(in) :: mat(4, 10)
+    integer, intent(out) :: out_sum(3)
+    integer :: i, rgb(3)
+    out_sum = 0
+    do i = 1, 10
+        associate(samples => mat(:, i))
+            rgb = [sum(samples), sum(samples * 2), sum(samples * 3)]
+            out_sum = out_sum + (rgb + 1)
+        end associate
+    end do
+end subroutine
+end module)";
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast,
+            {{"assign_ctors", "assign_ctors"},
+             {"pass_dummy_expr", "pass_dummy_expr"},
+             {"associate_in_loop", "associate_in_loop"}},
+            [&](const std::string &, llvm::Function &fn) {
+                for (llvm::BasicBlock &bb: fn) {
+                    for (llvm::Instruction &inst: bb) {
+                        auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                        if (!call || !call->getCalledFunction()) continue;
+                        llvm::StringRef name = call->getCalledFunction()->getName();
+                        CHECK(name != "_lfortran_arena_save");
+                        CHECK(name != "_lfortran_arena_alloc");
+                        CHECK(name != "_lfortran_arena_restore");
+                    }
+                }
+            });
+    }
+}
