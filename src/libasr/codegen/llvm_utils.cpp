@@ -11001,7 +11001,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                                             llvm::GlobalValue::LinkOnceODRLinkage,
                                                             type_info_init,
                                                             type_info_name);
-        type_info_var->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+        // Metadata addresses are nominal identities used by SELECT TYPE.
         type_info_var->setAlignment(llvm::MaybeAlign(8));
 
         intrinsic_type_info.insert(
@@ -11063,6 +11063,25 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         create_type_info_for_struct(struct_sym, module);
 
+        std::string gv_name = "_VTable_" + qualified_struct_name(struct_sym);
+        if (llvm::GlobalVariable *existing = module->getNamedGlobal(gv_name)) {
+            newclass2vtab[struct_sym] = existing;
+            newclass2vtabtype[struct_sym] = llvm::cast<llvm::StructType>(existing->getValueType());
+            for (const auto &entry : newclass2vtab) {
+                if (entry.first != struct_sym && entry.second == existing) {
+                    if (newclass2copyfn.count(entry.first)) {
+                        newclass2copyfn[struct_sym] = newclass2copyfn[entry.first];
+                    }
+                    if (struct_vtab_function_offset.count(entry.first)) {
+                        struct_vtab_function_offset[struct_sym] =
+                            struct_vtab_function_offset[entry.first];
+                    }
+                    break;
+                }
+            }
+            return;
+        }
+
         llvm::Type *i8Ty = llvm::Type::getInt8Ty(context);
         llvm::PointerType *i8PtrTy = llvm::PointerType::get(i8Ty, 0);
 
@@ -11090,7 +11109,6 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         llvm::ArrayType *arrTy = llvm::ArrayType::get(i8PtrTy, slots.size());
         llvm::Constant *arrInit = llvm::ConstantArray::get(arrTy, slots);
-        std::string gv_name = "_VTable_" + qualified_struct_name(struct_sym);
         llvm::StructType *outerStructTy = llvm::StructType::get(context, { arrTy }, false);
         llvm::Constant *structInit = llvm::ConstantStruct::get(outerStructTy, arrInit);
 
@@ -11143,6 +11161,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(struct_sym));
         const std::string type_info_name = "_Type_Info_" + qualified_struct_name(struct_sym);
+        if (llvm::GlobalVariable *existing = module->getNamedGlobal(type_info_name)) {
+            newclass2typeinfo.insert(
+                std::pair(ASRUtils::symbol_get_past_external(struct_sym), existing));
+            return;
+        }
 
         std::vector<llvm::Type*> type_info_member_types = {
             llvm_utils->i8_ptr,
@@ -11193,7 +11216,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                                             llvm::GlobalValue::LinkOnceODRLinkage,
                                                             type_info_init,
                                                             type_info_name);
-        type_info_var->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+        // Metadata addresses are nominal identities used by SELECT TYPE.
         type_info_var->setAlignment(llvm::MaybeAlign(8));
 
         newclass2typeinfo.insert(
