@@ -6,12 +6,18 @@
 
 #include <cstdlib>
 #include <iostream>
-#include <map>
 #include <sstream>
 
 #include <algorithm>
+#ifndef __APPLE__
+#include <cmath>
+#include <cstdio>
+#include <dlfcn.h>
+#include <limits>
+#endif
 
 #include <llvm/ADT/ArrayRef.h>
+#include <llvm/ADT/SmallString.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/Support/FileSystem.h>
@@ -57,7 +63,8 @@ std::string arch_of(const std::string &triple) {
     if (triple.find("riscv64") != std::string::npos) {
         return "riscv64";
     }
-    if (triple.find("ppc64le") != std::string::npos) {
+    if (triple.find("ppc64le") != std::string::npos
+            || triple.find("powerpc64le") != std::string::npos) {
         return "ppc64le";
     }
     return "";
@@ -112,20 +119,15 @@ void push_path_prefixes(std::vector<std::string> &prefixes) {
     }
 }
 
-std::string debian_multiarch(const std::string &arch) {
-    if (arch == "x86_64") {
-        return "x86_64-linux-gnu";
-    }
-    if (arch == "aarch64") {
-        return "aarch64-linux-gnu";
-    }
-    if (arch == "riscv64") {
-        return "riscv64-linux-gnu";
-    }
-    if (arch == "ppc64le") {
-        return "powerpc64le-linux-gnu";
-    }
-    return "";
+bool is_musl(llvm::StringRef target) {
+    return target.rsplit('-').second == "musl";
+}
+
+std::string linux_multiarch(const std::string &target) {
+    std::string arch = arch_of(target);
+    if (arch.empty()) return "";
+    if (arch == "ppc64le") arch = "powerpc64le";
+    return arch + (is_musl(target) ? "-linux-musl" : "-linux-gnu");
 }
 
 std::vector<std::string> dynamic_linker_candidates(const std::string &arch) {
@@ -154,6 +156,9 @@ std::vector<int> version_parts(const std::string &text) {
     bool any = false;
     for (char c : text) {
         if (c >= '0' && c <= '9') {
+            if (current > (std::numeric_limits<int>::max() - (c - '0')) / 10) {
+                return {};
+            }
             current = current * 10 + (c - '0');
             any = true;
         } else if (c == '.' && any) {
@@ -182,23 +187,48 @@ bool version_less(const std::vector<int> &left, const std::vector<int> &right) {
     return false;
 }
 
-std::string find_gcc_lib(const std::string &prefix, const std::string &arch) {
+bool has_gcc_crt(const std::string &dir) {
+    return file_exists(dir + "/crtbeginS.o") || file_exists(dir + "/crtbegin.o");
+}
+
+// The usable GCC library directories under <prefix>/lib/gcc for `target`,
+// newest version first. A directory is usable when it has GCC's startup
+// objects or its support library, so empty directories left behind by an
+// incomplete installation are skipped. Library searches use all of them:
+// a library missing from a partial newer installation is then still found
+// in an older complete one.
+std::vector<std::string> gcc_lib_dirs(const std::string &prefix, const std::string &target,
+        llvm::StringRef required_triple = {}) {
+    const std::string arch = arch_of(target);
+    const bool musl = is_musl(target);
     std::string base = prefix + "/lib/gcc";
     std::error_code ec;
     if (!is_dir(base)) {
-        return "";
+        return {};
     }
-    std::string best;
-    std::vector<int> best_version;
-    bool best_matches_arch = false;
+    std::vector<std::pair<std::vector<int>, std::string>> found;
     for (llvm::sys::fs::directory_iterator triple_it(base, ec), end;
             !ec && triple_it != end; triple_it.increment(ec)) {
         if (!is_dir(triple_it->path())) {
             continue;
         }
-        std::string triple = llvm::StringRef(triple_it->path()).str();
-        triple = llvm::sys::path::filename(triple).str();
-        bool matches_arch = !arch.empty() && triple.find(arch) != std::string::npos;
+        auto triple = llvm::sys::path::filename(triple_it->path());
+        if (!required_triple.empty() && triple != required_triple) {
+            continue;
+        }
+        // Match the target libc as well as the architecture. In particular,
+        // an x32 GCC uses the x86_64 name but supplies ELF32 objects.
+        auto os_abi = triple.rsplit('-');
+        bool linux_abi = os_abi.first.rsplit('-').second == "linux";
+        bool gnu = os_abi.second == "linux" || (linux_abi && os_abi.second == "gnu");
+        if (musl ? !(linux_abi && os_abi.second == "musl") : !gnu) {
+            continue;
+        }
+        auto triple_arch = triple.split('-').first;
+        if (!arch.empty() && triple_arch != arch
+                && !(arch == "ppc64le" && triple_arch == "powerpc64le")) {
+            continue;
+        }
         std::error_code version_ec;
         for (llvm::sys::fs::directory_iterator version_it(triple_it->path(), version_ec),
                 version_end;
@@ -208,49 +238,60 @@ std::string find_gcc_lib(const std::string &prefix, const std::string &arch) {
                 continue;
             }
             std::string dir = llvm::StringRef(version_it->path()).str();
-            std::string version_name = llvm::sys::path::filename(dir).str();
-            std::vector<int> version = version_parts(version_name);
+            std::vector<int> version = version_parts(llvm::sys::path::filename(dir).str());
             if (version.empty()) {
                 continue;
             }
-            if (!file_exists(dir + "/crtbeginS.o") && !file_exists(dir + "/crtbegin.o")) {
+            if (!has_gcc_crt(dir) && !file_exists(dir + "/libgcc.a")
+                    && !file_exists(dir + "/libgcc_s.so")) {
                 continue;
             }
-            bool better = best.empty()
-                || (matches_arch && !best_matches_arch)
-                || (matches_arch == best_matches_arch && version_less(best_version, version));
-            if (better) {
-                best = dir;
-                best_version = version;
-                best_matches_arch = matches_arch;
-            }
+            found.emplace_back(version, dir);
         }
     }
-    return best;
+    std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
+        return version_less(b.first, a.first);
+    });
+    std::vector<std::string> dirs;
+    for (const auto &entry : found) {
+        dirs.push_back(entry.second);
+    }
+    return dirs;
 }
 
-std::string find_crt_dir(const std::string &prefix, const std::string &gcc_triple,
-        const std::string &arch) {
-    std::vector<std::string> candidates;
-    if (!gcc_triple.empty()) {
-        std::string sysroot = prefix + "/" + gcc_triple + "/sysroot";
-        candidates.push_back(sysroot + "/usr/lib64");
-        candidates.push_back(sysroot + "/usr/lib");
-        candidates.push_back(sysroot + "/lib64");
-        candidates.push_back(sysroot + "/lib");
+// The newest usable GCC library directory, with startup objects when
+// `require_crt` is set. Startup objects always come from one directory.
+std::string find_gcc_lib(const std::string &prefix, const std::string &target,
+        bool require_crt = true, llvm::StringRef required_triple = {}) {
+    for (const std::string &dir : gcc_lib_dirs(prefix, target, required_triple)) {
+        if (!require_crt || has_gcc_crt(dir)) {
+            return dir;
+        }
     }
-    std::string multiarch = debian_multiarch(arch);
+    return "";
+}
+
+std::vector<std::string> sysroot_lib_dirs(const std::string &sysroot,
+        const std::string &target) {
+    if (sysroot.empty()) {
+        return {};
+    }
+    std::string root = sysroot == "/" ? "" : sysroot;
+    std::vector<std::string> dirs;
+    std::string multiarch = linux_multiarch(target);
     if (!multiarch.empty()) {
-        candidates.push_back(prefix + "/" + multiarch + "/sysroot/usr/lib");
-        candidates.push_back(prefix + "/lib/" + multiarch);
-        candidates.push_back("/usr/lib/" + multiarch);
-        candidates.push_back("/lib/" + multiarch);
+        dirs.push_back(root + "/usr/lib/" + multiarch);
+        dirs.push_back(root + "/lib/" + multiarch);
     }
-    candidates.push_back(prefix + "/sysroot/usr/lib64");
-    candidates.push_back(prefix + "/sysroot/usr/lib");
-    candidates.push_back("/usr/lib64");
-    candidates.push_back("/usr/lib");
-    for (const std::string &dir : candidates) {
+    dirs.push_back(root + "/usr/lib64");
+    dirs.push_back(root + "/usr/lib");
+    dirs.push_back(root + "/lib64");
+    dirs.push_back(root + "/lib");
+    return dirs;
+}
+
+std::string find_c_startup_dir(const std::vector<std::string> &dirs) {
+    for (const std::string &dir : dirs) {
         if (file_exists(dir + "/crti.o")
                 && (file_exists(dir + "/Scrt1.o") || file_exists(dir + "/crt1.o"))) {
             return dir;
@@ -259,34 +300,50 @@ std::string find_crt_dir(const std::string &prefix, const std::string &gcc_tripl
     return "";
 }
 
-std::string find_dynamic_linker(const std::string &crt_dir, const std::string &arch) {
-    for (const std::string &path : dynamic_linker_candidates(arch)) {
+std::string find_sysroot_crt_dir(const std::string &sysroot, const std::string &target) {
+    return find_c_startup_dir(sysroot_lib_dirs(sysroot, target));
+}
+
+std::string find_prefix_crt_dir(const std::string &prefix, const std::string &gcc_triple,
+        const std::string &target) {
+    std::vector<std::string> roots;
+    if (!gcc_triple.empty()) {
+        push_unique(roots, prefix + "/" + gcc_triple + "/sysroot");
+    }
+    std::string arch = arch_of(target);
+    if (!arch.empty() && !is_musl(target)) {
+        if (arch == "ppc64le") arch = "powerpc64le";
+        push_unique(roots, prefix + "/" + arch + "-conda-linux-gnu/sysroot");
+    }
+    std::string multiarch = linux_multiarch(target);
+    if (!multiarch.empty()) {
+        push_unique(roots, prefix + "/" + multiarch + "/sysroot");
+    }
+    push_unique(roots, prefix + "/sysroot");
+    for (const std::string &root : roots) {
+        std::string dir = find_sysroot_crt_dir(root, target);
+        if (!dir.empty()) {
+            return dir;
+        }
+    }
+
+    return multiarch.empty() ? "" : find_c_startup_dir({prefix + "/lib/" + multiarch});
+}
+
+std::string find_dynamic_linker(const std::string &sysroot, const std::string &target,
+        const std::string &crt_dir = "") {
+    auto candidates = dynamic_linker_candidates(arch_of(target));
+    // Prefer the default load path so the binary runs outside a Conda prefix.
+    for (const std::string &path : candidates) {
         if (file_exists(path)) {
             return path;
         }
     }
-    // A Conda sysroot ships the loader next to its CRT objects. The host path
-    // above is preferred so the binary runs outside that prefix.
-    std::vector<std::string> names;
-    if (arch == "x86_64") {
-        names.push_back("ld-linux-x86-64.so.2");
-    } else if (arch == "aarch64") {
-        names.push_back("ld-linux-aarch64.so.1");
-    } else if (arch == "riscv64") {
-        names.push_back("ld-linux-riscv64-lp64d.so.1");
-    } else if (arch == "ppc64le") {
-        names.push_back("ld64.so.2");
-    }
-    std::vector<std::string> dirs = {crt_dir};
-    if (!crt_dir.empty()) {
-        dirs.push_back(crt_dir + "/../lib");
-        dirs.push_back(crt_dir + "/../lib64");
-        dirs.push_back(crt_dir + "/../../lib");
-        dirs.push_back(crt_dir + "/../../lib64");
-    }
+    auto dirs = sysroot_lib_dirs(sysroot, target);
+    push_unique(dirs, crt_dir);
     for (const std::string &dir : dirs) {
-        for (const std::string &name : names) {
-            std::string path = dir + "/" + name;
+        for (const std::string &candidate : candidates) {
+            std::string path = dir + "/" + llvm::sys::path::filename(candidate).str();
             if (file_exists(path)) {
                 return path;
             }
@@ -313,19 +370,133 @@ bool has_static_library(const std::vector<std::string> &dirs, const std::string 
     return false;
 }
 
-struct ElfToolchain {
-    std::string prefix;
-    std::string gcc_lib;
-    std::string crt_dir;
-    std::string sysroot;
-    std::string dynamic_linker;
-    std::vector<std::string> library_dirs;
+std::string find_runtime_shared_lib(const std::string &soname,
+        const std::string &arch, const void *probe_symbol) {
+    if (probe_symbol != nullptr) {
+        Dl_info info;
+        if (dladdr(probe_symbol, &info) != 0 && info.dli_fname != nullptr) {
+            std::string path(info.dli_fname);
+            if (path.find(soname) != std::string::npos && file_exists(path)) {
+                return path;
+            }
+        }
+    }
+    std::vector<std::string> dirs;
+    std::string multiarch = linux_multiarch(arch);
+    if (!multiarch.empty()) {
+        dirs.push_back("/lib/" + multiarch);
+        dirs.push_back("/usr/lib/" + multiarch);
+    }
+    dirs.push_back("/lib64");
+    dirs.push_back("/usr/lib64");
+    dirs.push_back("/lib");
+    dirs.push_back("/usr/lib");
+    for (const std::string &dir : dirs) {
+        std::string candidate = dir + "/" + soname;
+        if (file_exists(candidate)) {
+            return candidate;
+        }
+    }
+    return "";
+}
+
+struct CompilerRtFiles {
+    std::string crtbegin;
+    std::string crtend;
+    std::string builtins;
+    std::string lib_dir;
 };
 
-ElfToolchain discover_elf_toolchain(const std::string &triple, bool verbose,
-        std::string &error) {
-    ElfToolchain toolchain;
-    std::string arch = arch_of(triple);
+// Never combine objects from different targets, LLVM versions or prefixes.
+CompilerRtFiles compiler_rt_in_dir(const std::string &dir, const std::string &arch) {
+    if (!is_dir(dir)) {
+        return {};
+    }
+    std::vector<std::string> suffixes = {"-" + arch};
+    if (arch == "ppc64le") {
+        suffixes.push_back("-powerpc64le");
+    }
+    suffixes.push_back("");
+    for (const std::string &suffix : suffixes) {
+        CompilerRtFiles rt = {
+            dir + "/clang_rt.crtbegin" + suffix + ".o",
+            dir + "/clang_rt.crtend" + suffix + ".o",
+            dir + "/libclang_rt.builtins" + suffix + ".a", dir
+        };
+        if (llvm::sys::fs::is_regular_file(rt.crtbegin)
+                && llvm::sys::fs::is_regular_file(rt.crtend)
+                && llvm::sys::fs::is_regular_file(rt.builtins)) {
+            return rt;
+        }
+    }
+    return {};
+}
+
+CompilerRtFiles find_compiler_rt(const std::string &runtime_library_dir,
+        const std::vector<std::string> &prefixes, const std::string &arch) {
+    // CMake stages the same relative layout in the build and install trees.
+    auto bundled = compiler_rt_in_dir(runtime_library_dir + "/crt", arch);
+    if (!bundled.builtins.empty()) {
+        return bundled;
+    }
+
+    std::string exe = llvm::sys::fs::getMainExecutable("", nullptr);
+    std::vector<std::string> roots;
+    if (!exe.empty()) {
+        push_unique(roots, llvm::sys::path::parent_path(
+            llvm::sys::path::parent_path(exe)).str());
+    }
+    for (const auto &prefix : prefixes) {
+        push_unique(roots, prefix);
+    }
+    const std::string target = arch == "ppc64le" ? "powerpc64le" : arch;
+    const std::vector<std::string> layouts = {
+        target + "-unknown-linux-gnu", target + "-pc-linux-gnu",
+        target + "-conda-linux-gnu", linux_multiarch(arch), "linux"
+    };
+    for (const auto &prefix : roots) {
+        auto packaged = compiler_rt_in_dir(prefix + "/lib/lfortran/crt", arch);
+        if (!packaged.builtins.empty()) {
+            return packaged;
+        }
+
+        std::vector<std::string> bases = {prefix + "/lib/clang", prefix + "/lib64/clang"};
+        // Debian also installs Clang under /usr/lib/llvm-<version>.
+        std::error_code ec;
+        for (llvm::sys::fs::directory_iterator it(prefix + "/lib", ec), end;
+                !ec && it != end; it.increment(ec)) {
+            if (llvm::sys::path::filename(it->path()).take_front(5) == "llvm-") {
+                bases.push_back(it->path() + "/lib/clang");
+            }
+        }
+        CompilerRtFiles best;
+        std::vector<int> best_version;
+        for (const auto &base : bases) {
+            std::error_code ver_ec;
+            for (llvm::sys::fs::directory_iterator it(base, ver_ec), end;
+                    !ver_ec && it != end; it.increment(ver_ec)) {
+                auto ver = version_parts(llvm::sys::path::filename(it->path()).str());
+                if (ver.empty() || (!best.builtins.empty() && !version_less(best_version, ver))) {
+                    continue;
+                }
+                for (const auto &layout : layouts) {
+                    auto rt = compiler_rt_in_dir(it->path() + "/lib/" + layout, arch);
+                    if (!rt.builtins.empty()) {
+                        best = std::move(rt);
+                        best_version = ver;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!best.builtins.empty()) {
+            return best;
+        }
+    }
+    return {};
+}
+
+std::vector<std::string> collect_search_prefixes(bool verbose = false) {
     std::vector<std::string> prefixes;
     if (const char *conda = std::getenv("CONDA_PREFIX")) {
         if (conda[0] != '\0') {
@@ -351,75 +522,268 @@ ElfToolchain discover_elf_toolchain(const std::string &triple, bool verbose,
         }
         std::cout << std::endl;
     }
+    return prefixes;
+}
 
-    for (const std::string &prefix : prefixes) {
-        std::string gcc_lib = find_gcc_lib(prefix, arch);
-        if (gcc_lib.empty()) {
-            continue;
-        }
-        std::string gcc_triple = llvm::sys::path::filename(
-            llvm::sys::path::parent_path(gcc_lib)).str();
-        std::string crt_dir = find_crt_dir(prefix, gcc_triple, arch);
-        if (crt_dir.empty()) {
-            continue;
-        }
-        toolchain.prefix = prefix;
-        toolchain.gcc_lib = gcc_lib;
-        toolchain.crt_dir = crt_dir;
-        break;
+void append_prefix_lib_dirs(std::vector<std::string> &dirs, const std::string &prefix) {
+    if (!prefix.empty() && prefix != "/usr" && prefix != "/usr/local") {
+        push_unique(dirs, prefix + "/lib");
+        push_unique(dirs, prefix + "/lib64");
     }
-    if (toolchain.gcc_lib.empty() || toolchain.crt_dir.empty()) {
-        error = "could not find the C runtime (crtbegin and Scrt1.o/crt1.o). "
-            "Looked in CONDA_PREFIX, PREFIX, PATH prefixes, /usr/local, /usr "
-            "and the installation prefix (if applicable) for a GCC library directory and "
-            "the matching startup objects";
-        return toolchain;
-    }
+}
 
-    // Conda's libc.so is a linker script whose absolute paths (/lib64/libc.so.6)
-    // are meaningful only under the compiler sysroot. LLD applies the sysroot
-    // to those paths when the script itself lives inside it.
-    const std::string sysroot_mark = "/sysroot/";
-    std::string::size_type sysroot_at = toolchain.crt_dir.find(sysroot_mark);
-    if (sysroot_at != std::string::npos) {
-        toolchain.sysroot = toolchain.crt_dir.substr(0, sysroot_at + sysroot_mark.size() - 1);
-    }
-    toolchain.dynamic_linker = find_dynamic_linker(toolchain.crt_dir, arch);
-    push_unique(toolchain.library_dirs, toolchain.gcc_lib);
-    push_unique(toolchain.library_dirs, toolchain.crt_dir);
-    // glibc keeps libc.so.6 and libm.so.6 one directory above the CRT objects
-    // on some sysroots (usr/lib64 vs lib64) and next to them on others.
-    push_unique(toolchain.library_dirs, toolchain.crt_dir + "/../lib");
-    push_unique(toolchain.library_dirs, toolchain.crt_dir + "/../lib64");
-    push_unique(toolchain.library_dirs, toolchain.crt_dir + "/../../lib");
-    push_unique(toolchain.library_dirs, toolchain.crt_dir + "/../../lib64");
-    if (!toolchain.prefix.empty() && toolchain.prefix != "/usr"
-            && toolchain.prefix != "/usr/local") {
-        push_unique(toolchain.library_dirs, toolchain.prefix + "/lib");
-        push_unique(toolchain.library_dirs, toolchain.prefix + "/lib64");
-    }
+void append_standard_lib_dirs(std::vector<std::string> &dirs, const std::string &target) {
     if (const char *conda = std::getenv("CONDA_PREFIX")) {
         if (conda[0] != '\0') {
-            push_unique(toolchain.library_dirs,
-                strip_trailing_slashes(conda) + "/lib");
+            push_unique(dirs, strip_trailing_slashes(conda) + "/lib");
         }
     }
-    std::string multiarch = debian_multiarch(arch);
+    std::string multiarch = linux_multiarch(target);
     if (!multiarch.empty()) {
-        push_unique(toolchain.library_dirs, "/usr/lib/" + multiarch);
-        push_unique(toolchain.library_dirs, "/lib/" + multiarch);
+        push_unique(dirs, "/usr/lib/" + multiarch);
+        push_unique(dirs, "/lib/" + multiarch);
     }
-    push_unique(toolchain.library_dirs, "/usr/lib64");
-    push_unique(toolchain.library_dirs, "/lib64");
-    push_unique(toolchain.library_dirs, "/usr/lib");
+    push_unique(dirs, "/usr/lib64");
+    push_unique(dirs, "/lib64");
+    push_unique(dirs, "/usr/lib");
+    push_unique(dirs, "/lib");
+}
 
+void filter_existing_dirs(std::vector<std::string> &dirs) {
     std::vector<std::string> existing;
-    for (const std::string &dir : toolchain.library_dirs) {
+    for (const std::string &dir : dirs) {
         if (is_dir(dir)) {
             push_unique(existing, dir);
         }
     }
-    toolchain.library_dirs.swap(existing);
+    dirs.swap(existing);
+}
+
+std::string infer_sysroot_from_path(const std::string &path) {
+    if (path == "sysroot" || path.compare(0, 8, "sysroot/") == 0) {
+        return "sysroot";
+    }
+    const std::string mark = "/sysroot/";
+    std::string::size_type at = path.find(mark);
+    if (at != std::string::npos) {
+        return path.substr(0, at + mark.size() - 1);
+    }
+    const std::string tail = "/sysroot";
+    if (path.size() >= tail.size()
+            && path.compare(path.size() - tail.size(), tail.size(), tail) == 0) {
+        return path;
+    }
+    return "";
+}
+
+// Prefixes that can hold the GCC installation matching a sysroot: one inside
+// the sysroot (<sysroot>/usr/lib/gcc or <sysroot>/lib/gcc), then one beside
+// it, as Conda installs <prefix>/<triple>/sysroot next to <prefix>/lib/gcc.
+std::string find_adjacent_gcc_lib(const std::string &sysroot, const std::string &target,
+        bool require_crt = true) {
+    if (sysroot.empty()) {
+        return "";
+    }
+    std::string root = sysroot == "/" ? "" : sysroot;
+    std::vector<std::string> prefixes = {root + "/usr"};
+    if (!root.empty()) {
+        prefixes.push_back(root);
+    }
+    auto parent = llvm::sys::path::parent_path(sysroot);
+    bool named_sysroot = llvm::sys::path::filename(sysroot) == "sysroot";
+    if (named_sysroot && parent != "/") {
+        prefixes.push_back(parent.empty() ? "." : parent.str());
+    }
+    for (const std::string &prefix : prefixes) {
+        std::string gcc_lib = find_gcc_lib(prefix, target, require_crt);
+        if (!gcc_lib.empty()) {
+            return gcc_lib;
+        }
+    }
+    auto triple = llvm::sys::path::filename(parent);
+    auto grandparent = llvm::sys::path::parent_path(parent);
+    if (named_sysroot && triple.contains("-linux-") && grandparent != "/") {
+        return find_gcc_lib(grandparent.empty() ? "." : grandparent.str(), target,
+            require_crt, triple);
+    }
+    return "";
+}
+
+bool path_within(const std::string &path, const std::string &root) {
+    if (root.empty() || root == "/") {
+        return !root.empty();
+    }
+    return path.size() > root.size() && path.compare(0, root.size(), root) == 0
+        && path[root.size()] == '/';
+}
+
+// <prefix>/lib/gcc/<triple>/<version> -> <prefix>
+std::string gcc_prefix_of(const std::string &gcc_lib) {
+    llvm::StringRef prefix = gcc_lib;
+    for (int i = 0; i < 4; i++) {
+        prefix = llvm::sys::path::parent_path(prefix);
+    }
+    return prefix.str();
+}
+
+// The GCC directory chosen for the startup objects first, then the other
+// usable versions of the same installation for library searches.
+void push_gcc_lib_dirs(std::vector<std::string> &dirs, const std::string &gcc_lib) {
+    if (gcc_lib.empty()) {
+        return;
+    }
+    push_unique(dirs, gcc_lib);
+    auto triple = llvm::sys::path::filename(llvm::sys::path::parent_path(gcc_lib));
+    for (const std::string &dir : gcc_lib_dirs(gcc_prefix_of(gcc_lib), triple.str(), triple)) {
+        push_unique(dirs, dir);
+    }
+}
+
+std::string find_runtime_file_in_dirs(const std::string &name,
+        const std::vector<std::string> &dirs) {
+    for (const std::string &dir : dirs) {
+        std::string candidate = dir + "/" + name;
+        if (llvm::sys::fs::is_regular_file(candidate)) {
+            return candidate;
+        }
+    }
+    return "";
+}
+
+// Only use an archive from the selected host libc. Some distributions
+// install libc.so.6 in /lib and the development archive in /usr/lib.
+std::string find_libc_nonshared(const std::string &libc, const std::string &arch) {
+    const std::string dir = llvm::sys::path::parent_path(libc).str();
+    if (!dir.empty() && file_exists(dir + "/libc_nonshared.a")) {
+        return dir + "/libc_nonshared.a";
+    }
+    for (const auto &lib : sysroot_lib_dirs("/", arch)) {
+        if (lib.compare(0, 4, "/lib") != 0) {
+            continue;
+        }
+        const std::string usr_lib = "/usr" + lib;
+        const std::string archive = usr_lib + "/libc_nonshared.a";
+        if (!file_exists(archive)) {
+            continue;
+        }
+        const std::string usr_libc = usr_lib + "/libc.so.6";
+        const std::string host_libc = file_exists(usr_libc) ? usr_libc : lib + "/libc.so.6";
+        if (llvm::sys::fs::equivalent(libc, host_libc)) {
+            return archive;
+        }
+    }
+    return "";
+}
+
+struct ElfToolchain {
+    std::string prefix;
+    std::string gcc_lib;
+    std::string crt_dir;
+    std::string crt1;
+    std::string crti;
+    std::string crtbegin;
+    std::string crtend;
+    std::string crtn;
+    std::string sysroot;
+    std::string dynamic_linker;
+    std::vector<std::string> library_dirs;
+    std::string builtins_lib;
+    std::string gcc_fallback;
+    std::string nonshared_lib;
+    std::string host_nonshared_lib;
+    bool use_gcc_libs = false;
+    bool use_runtime_so_libc = false;
+    bool explicit_sysroot_mode = false;
+    std::string runtime_libc;
+    std::string runtime_libm;
+    std::string runtime_libmvec;
+    std::string runtime_libpthread;
+    std::string runtime_libdl;
+    std::string runtime_libgcc_s;
+};
+
+ElfToolchain discover_gcc_elf_toolchain(const std::string &triple,
+        const std::string &effective_sysroot, bool strict_sysroot, bool verbose,
+        std::string &error) {
+    ElfToolchain toolchain;
+    toolchain.explicit_sysroot_mode = strict_sysroot;
+    std::vector<std::string> prefixes = collect_search_prefixes(verbose);
+
+    if (!effective_sysroot.empty()) {
+        std::string crt_dir = find_sysroot_crt_dir(effective_sysroot, triple);
+        if (crt_dir.empty()) {
+            error = "could not find C startup files (crt1.o/Scrt1.o, crti.o) under sysroot '"
+                + effective_sysroot + "'";
+            return toolchain;
+        }
+        std::string gcc_lib = find_adjacent_gcc_lib(effective_sysroot, triple);
+        std::string gcc_prefix;
+        if (!gcc_lib.empty()) {
+            // A GCC inside the sysroot is part of the target, not a prefix
+            // whose libraries the program should load at run time.
+            if (!path_within(gcc_lib, effective_sysroot)) {
+                gcc_prefix = gcc_prefix_of(gcc_lib);
+            }
+        } else if (!strict_sysroot) {
+            for (const std::string &prefix : prefixes) {
+                gcc_lib = find_gcc_lib(prefix, triple);
+                if (!gcc_lib.empty()) {
+                    gcc_prefix = prefix;
+                    break;
+                }
+            }
+        }
+        if (gcc_lib.empty()) {
+            error = "could not find a GCC library directory (crtbegin*.o)";
+            if (strict_sysroot) {
+                error += " in or beside sysroot '" + effective_sysroot + "'";
+            }
+            return toolchain;
+        }
+        toolchain.prefix = gcc_prefix;
+        toolchain.gcc_lib = gcc_lib;
+        toolchain.crt_dir = crt_dir;
+        toolchain.sysroot = effective_sysroot;
+    } else {
+        for (const std::string &prefix : prefixes) {
+            std::string gcc_lib = find_gcc_lib(prefix, triple);
+            if (gcc_lib.empty()) {
+                continue;
+            }
+            std::string gcc_triple = llvm::sys::path::filename(
+                llvm::sys::path::parent_path(gcc_lib)).str();
+            std::string crt_dir = find_prefix_crt_dir(prefix, gcc_triple, triple);
+            if (crt_dir.empty()) {
+                crt_dir = find_sysroot_crt_dir("/", triple);
+                if (crt_dir.empty()) {
+                    continue;
+                }
+            }
+            toolchain.prefix = prefix;
+            toolchain.gcc_lib = gcc_lib;
+            toolchain.crt_dir = crt_dir;
+            break;
+        }
+        if (toolchain.gcc_lib.empty() || toolchain.crt_dir.empty()) {
+            error = "could not find the GCC C runtime (crtbegin and Scrt1.o/crt1.o). "
+                "Looked in CONDA_PREFIX, PATH prefixes, and /usr for a GCC library "
+                "directory and the matching startup objects";
+            return toolchain;
+        }
+        toolchain.sysroot = infer_sysroot_from_path(toolchain.crt_dir);
+    }
+
+    toolchain.dynamic_linker = find_dynamic_linker(toolchain.sysroot, triple, toolchain.crt_dir);
+    push_gcc_lib_dirs(toolchain.library_dirs, toolchain.gcc_lib);
+    push_unique(toolchain.library_dirs, toolchain.crt_dir);
+    for (const std::string &dir : sysroot_lib_dirs(toolchain.sysroot, triple)) {
+        push_unique(toolchain.library_dirs, dir);
+    }
+    if (!strict_sysroot) {
+        append_prefix_lib_dirs(toolchain.library_dirs, toolchain.prefix);
+        append_standard_lib_dirs(toolchain.library_dirs, triple);
+    }
+    filter_existing_dirs(toolchain.library_dirs);
     return toolchain;
 }
 
@@ -456,7 +820,8 @@ struct ArgList {
 // `-W` stores the text after `-W`. `-Wl,-rpath,/dir` is therefore `l,-rpath,/dir`.
 // Other `-W` values are compiler warnings (`-Wno-unused`). Clang accepts them
 // on a link line and ignores them. LLD would try to open them as input files.
-void add_forwarded_linker_flags(ArgList &args, const std::vector<std::string> &flags) {
+std::vector<std::string> forwarded_linker_args(const std::vector<std::string> &flags) {
+    std::vector<std::string> args;
     for (const std::string &flag : flags) {
         if (flag.rfind("l,", 0) != 0) {
             continue;
@@ -465,21 +830,107 @@ void add_forwarded_linker_flags(ArgList &args, const std::vector<std::string> &f
         std::string part;
         while (std::getline(stream, part, ',')) {
             if (!part.empty()) {
-                args.add(part);
+                args.push_back(part);
             }
         }
     }
+    return args;
 }
 
 #ifndef __APPLE__
 
+struct ElfLinkerOptions {
+    std::vector<std::string> args;
+    std::vector<std::string> library_dirs;
+    std::string sysroot;
+    bool pie = false;
+};
+
+ElfLinkerOptions resolve_elf_linker_options(const std::vector<std::string> &flags,
+        const std::vector<std::string> &lib_dirs, const std::string &sysroot,
+        bool allow_pie, std::string &error) {
+    ElfLinkerOptions options;
+    options.library_dirs = lib_dirs;
+    options.sysroot = strip_trailing_slashes(sysroot);
+    const auto forwarded = forwarded_linker_args(flags);
+    for (size_t i = 0; i < forwarded.size(); i++) {
+        const std::string &flag = forwarded[i];
+        if (flag == "--") {
+            options.args.insert(options.args.end(), forwarded.begin() + i, forwarded.end());
+            break;
+        }
+        // Skip the operands of common split linker options. For example,
+        // -rpath can take a string beginning with -L or --sysroot=.
+        if (flag == "-rpath" || flag == "--rpath" || flag == "-rpath-link"
+                || flag == "--rpath-link" || flag == "-R" || flag == "-T"
+                || flag == "--script" || flag == "-l" || flag == "--library"
+                || flag == "-z" || flag == "-u" || flag == "--undefined"
+                || flag == "-soname" || flag == "--soname" || flag == "-h"
+                || flag == "-m" || flag == "-e" || flag == "--entry"
+                || flag == "-o" || flag == "--output" || flag == "--dynamic-linker"
+                || flag == "-dynamic-linker" || flag == "--version-script"
+                || flag == "--defsym" || flag == "--wrap") {
+            options.args.push_back(flag);
+            if (i + 1 < forwarded.size()) {
+                options.args.push_back(forwarded[++i]);
+            }
+            continue;
+        }
+        // Use the same PIE choice for the startup objects and the linker.
+        llvm::StringRef option = flag;
+        if (option.consume_front("-")) {
+            option.consume_front("-");
+            if (option == "pie" || option == "pic-executable") {
+                options.pie = allow_pie;
+                continue;
+            }
+            if (option == "no-pie" || option == "no-pic-executable") {
+                options.pie = false;
+                continue;
+            }
+        }
+        llvm::StringRef value = flag;
+        const bool library_path = flag == "--library-path" || flag == "-library-path"
+            || value.consume_front("--library-path=") || value.consume_front("-library-path=")
+            || value.consume_front("-L");
+        const bool sysroot_path = !library_path && (flag == "--sysroot" || flag == "-sysroot"
+            || value.consume_front("--sysroot=") || value.consume_front("-sysroot="));
+        if (!library_path && !sysroot_path) {
+            options.args.push_back(flag);
+            continue;
+        }
+        if (flag == "-L" || value == flag) {
+            value = i + 1 < forwarded.size() ? llvm::StringRef(forwarded[++i]) : llvm::StringRef();
+        }
+        if (value.empty()) {
+            error = "missing path for forwarded linker option '" + flag + "'";
+            return options;
+        }
+        if (library_path) {
+            options.library_dirs.push_back(value.str());
+            options.args.push_back("-L" + options.library_dirs.back());
+        } else {
+            std::string root = strip_trailing_slashes(value.str());
+            if (options.sysroot.empty()) {
+                options.sysroot = std::move(root);
+            } else if (options.sysroot != root && !llvm::sys::fs::equivalent(options.sysroot, root)) {
+                error = "conflicting sysroot directories '" + options.sysroot + "' and '" + root + "'";
+                return options;
+            }
+        }
+    }
+    return options;
+}
+
 void add_lib_if_present(ArgList &args, const std::vector<std::string> &dirs,
-        const std::string &name, bool static_link) {
+        const std::string &name, bool static_link, const std::string &fallback = "") {
     bool present = static_link
         ? has_static_library(dirs, name)
         : (has_shared_library(dirs, name) || has_static_library(dirs, name));
     if (present) {
         args.add("-l" + name);
+    } else if (!fallback.empty()) {
+        args.add(fallback);
     }
 }
 
@@ -507,6 +958,286 @@ int invoke_elf_link(const std::vector<const char *> &arguments) {
 #endif
 }
 
+ElfToolchain resolve_elf_toolchain(
+        const std::string &triple,
+        const std::string &runtime_library_dir,
+        bool static_executable,
+        bool shared_executable,
+        bool pie,
+        const std::vector<std::string> &lib_dirs,
+        const std::string &linker_crt_arg,
+        const std::string &explicit_sysroot_arg,
+        bool verbose,
+        std::string &error) {
+    ElfToolchain tc;
+    std::string crt_mode = linker_crt_arg.empty() ? "gcc" : linker_crt_arg;
+    if (crt_mode != "lfortran" && crt_mode != "gcc" && crt_mode != "compiler-rt") {
+        error = "unknown --linker-crt value '" + crt_mode
+            + "' (expected 'lfortran', 'gcc', or 'compiler-rt')";
+        return tc;
+    }
+
+    std::string arch = arch_of(triple);
+    std::string explicit_sysroot = strip_trailing_slashes(explicit_sysroot_arg);
+    if (!explicit_sysroot.empty() && !is_dir(explicit_sysroot)) {
+        error = "sysroot directory does not exist: '" + explicit_sysroot + "'";
+        return tc;
+    }
+
+    // Resolve sysroot upfront before choosing CRT, DSOs, or library dirs so
+    // we never mix host runtime DSOs with a target sysroot.
+    std::string inferred_sysroot;
+    if (explicit_sysroot.empty()) {
+        for (const std::string &dir : lib_dirs) {
+            std::string root = infer_sysroot_from_path(strip_trailing_slashes(dir));
+            std::string crt_dir = find_sysroot_crt_dir(root, triple);
+            if (!crt_dir.empty() && file_exists(crt_dir + "/crtn.o")
+                    && (shared_executable || file_exists(crt_dir + (pie ? "/Scrt1.o" : "/crt1.o")))) {
+                inferred_sysroot = root;
+                break;
+            }
+        }
+    }
+    const std::string effective_sysroot = !explicit_sysroot.empty()
+        ? explicit_sysroot : inferred_sysroot;
+    const bool strict_sysroot = !explicit_sysroot.empty();
+    tc.explicit_sysroot_mode = strict_sysroot;
+
+    const auto prefixes = collect_search_prefixes();
+    CompilerRtFiles rt;
+    if (crt_mode != "gcc") {
+        rt = find_compiler_rt(runtime_library_dir, prefixes, arch);
+    }
+
+    if (crt_mode == "compiler-rt" && rt.builtins.empty()) {
+        error = "could not find LLVM compiler-rt (clang_rt.crtbegin, clang_rt.crtend "
+            "and libclang_rt.builtins) in the LFortran runtime or Clang resource directories";
+        return tc;
+    }
+
+    // Check the companion files before selecting compiler-rt. A runtime
+    // directory from an older installation can still work with GCC.
+    if (!rt.builtins.empty()) {
+        const std::string division = runtime_library_dir + "/liblfortran_runtime_div.a";
+#if LLVM_VERSION_MAJOR < 16
+        // Older LLD can misrelocate compiler-rt's .eh_frame reference. Use
+        // the local crtbegin instead, without rebinding user frame symbols.
+        if (!static_executable || crt_mode == "compiler-rt") {
+            rt.crtbegin = runtime_library_dir + "/lfortran_crtbegin.o";
+        }
+#endif
+        const bool have_crtbegin = llvm::sys::fs::is_regular_file(rt.crtbegin);
+        if (!have_crtbegin || !llvm::sys::fs::is_regular_file(division)) {
+            if (crt_mode == "compiler-rt") {
+                error = "missing compiler-rt link input: " + (have_crtbegin ? division : rt.crtbegin);
+                return tc;
+            }
+            rt = {};
+        }
+    }
+    tc.crtbegin = rt.crtbegin;
+    tc.crtend = rt.crtend;
+    tc.builtins_lib = rt.builtins;
+
+    if (crt_mode == "compiler-rt" || (crt_mode == "lfortran" && !static_executable
+            && !rt.builtins.empty() && !effective_sysroot.empty())) {
+        tc.sysroot = effective_sysroot;
+        if (!tc.sysroot.empty()) {
+            tc.crt_dir = find_sysroot_crt_dir(tc.sysroot, triple);
+        } else {
+            for (const std::string &prefix : prefixes) {
+                tc.crt_dir = find_prefix_crt_dir(prefix, "", triple);
+                if (!tc.crt_dir.empty()) {
+                    break;
+                }
+            }
+            if (tc.crt_dir.empty()) {
+                tc.crt_dir = find_sysroot_crt_dir("/", triple);
+            }
+            tc.sysroot = infer_sysroot_from_path(tc.crt_dir);
+        }
+        if (tc.crt_dir.empty()) {
+            error = "could not find C startup files (crt1.o/Scrt1.o, crti.o)";
+            error += tc.sysroot.empty() ? " for --linker-crt=compiler-rt"
+                : " under sysroot '" + tc.sysroot + "'";
+            return tc;
+        }
+
+        if (!shared_executable) {
+            tc.crt1 = tc.crt_dir + (pie ? "/Scrt1.o" : "/crt1.o");
+            if (!file_exists(tc.crt1)) {
+                error = "requested " + std::string(pie ? "PIE" : "non-PIE")
+                    + " link requires " + tc.crt1;
+                return tc;
+            }
+        }
+        tc.crti = tc.crt_dir + "/crti.o";
+        tc.crtn = tc.crt_dir + "/crtn.o";
+        if (!file_exists(tc.crti) || !file_exists(tc.crtn)) {
+            error = "missing crti.o or crtn.o under " + tc.crt_dir;
+            return tc;
+        }
+
+        tc.dynamic_linker = find_dynamic_linker(tc.sysroot, triple, tc.crt_dir);
+        // The CRT inputs are already passed by path. A resource directory
+        // outside an explicit sysroot must not supply unrelated libraries.
+        if (crt_mode == "compiler-rt" && !strict_sysroot) {
+            push_unique(tc.library_dirs, rt.lib_dir);
+        }
+        push_unique(tc.library_dirs, tc.crt_dir);
+        for (const std::string &dir : sysroot_lib_dirs(tc.sysroot, triple)) {
+            push_unique(tc.library_dirs, dir);
+        }
+        if (tc.sysroot.empty()) {
+            append_standard_lib_dirs(tc.library_dirs, triple);
+            for (const std::string &prefix : prefixes) {
+                for (const std::string &dir : gcc_lib_dirs(prefix, triple)) {
+                    push_unique(tc.library_dirs, dir);
+                }
+            }
+        } else {
+            tc.gcc_lib = find_adjacent_gcc_lib(tc.sysroot, triple, false);
+            std::vector<std::string> gcc_dirs;
+            push_gcc_lib_dirs(gcc_dirs, tc.gcc_lib);
+            for (const auto &dir : gcc_dirs) {
+                push_unique(tc.library_dirs, dir);
+            }
+            if (crt_mode == "lfortran") {
+                tc.gcc_fallback = find_runtime_file_in_dirs("libgcc.a", gcc_dirs);
+            }
+            if (!tc.gcc_lib.empty() && !path_within(tc.gcc_lib, tc.sysroot)) {
+                tc.prefix = gcc_prefix_of(tc.gcc_lib);
+                // A matching GCC private directory can supply libstdc++.
+                // An explicit sysroot must not expose every sibling library.
+                if (!strict_sysroot) {
+                    append_prefix_lib_dirs(tc.library_dirs, tc.prefix);
+                }
+            }
+        }
+        filter_existing_dirs(tc.library_dirs);
+        if (!static_executable) {
+            tc.runtime_libgcc_s = find_runtime_file_in_dirs("libgcc_s.so.1", tc.library_dirs);
+        }
+        return tc;
+    }
+
+    if (crt_mode == "lfortran" && !static_executable && !rt.builtins.empty()) {
+        tc.nonshared_lib = runtime_library_dir + "/liblfortran_nonshared.a";
+        if (!shared_executable) {
+            tc.crt1 = runtime_library_dir + "/lfortran_crt1.o";
+        }
+        // Executables and shared libraries both need the .init and .fini
+        // prologues and epilogues, and _init and _fini for DT_INIT and DT_FINI.
+        tc.crti = runtime_library_dir + "/lfortran_crti.o";
+        tc.crtn = runtime_library_dir + "/lfortran_crtn.o";
+        if (llvm::sys::fs::is_regular_file(tc.nonshared_lib)
+                && llvm::sys::fs::is_regular_file(tc.crti)
+                && llvm::sys::fs::is_regular_file(tc.crtn)
+                && (shared_executable || llvm::sys::fs::is_regular_file(tc.crt1))) {
+            tc.runtime_libc = find_runtime_shared_lib(
+                "libc.so.6", arch, reinterpret_cast<const void *>(&std::puts));
+            const auto libc_dir = llvm::sys::path::parent_path(tc.runtime_libc).str();
+            tc.dynamic_linker = find_dynamic_linker("", triple, libc_dir);
+        }
+    }
+    // If the host has no usable interpreter, try the complete GCC toolchain
+    // below rather than mixing its sysroot loader with the host's libc.
+    if (!tc.runtime_libc.empty() && (shared_executable || !tc.dynamic_linker.empty())) {
+        double (*sin_fn)(double) = &std::sin;
+        tc.runtime_libm = find_runtime_shared_lib(
+            "libm.so.6", arch, reinterpret_cast<const void *>(sin_fn));
+        const std::string libc_dir = llvm::sys::path::parent_path(tc.runtime_libc).str();
+        const std::string libm_dir = llvm::sys::path::parent_path(tc.runtime_libm).str();
+        tc.host_nonshared_lib = find_libc_nonshared(tc.runtime_libc, arch);
+        if (!tc.runtime_libm.empty() && file_exists(libm_dir + "/libmvec.so.1")) {
+            tc.runtime_libmvec = libm_dir + "/libmvec.so.1";
+        }
+        if (file_exists(libc_dir + "/libpthread.so.0")) {
+            tc.runtime_libpthread = libc_dir + "/libpthread.so.0";
+        }
+        if (file_exists(libc_dir + "/libdl.so.2")) {
+            tc.runtime_libdl = libc_dir + "/libdl.so.2";
+        }
+        tc.use_runtime_so_libc = true;
+        // Pixi launchers can expose the environment through PATH alone. Keep
+        // the first matching GCC prefix for project libraries and RUNPATH,
+        // even though compiler-rt supplies the startup objects.
+        std::vector<std::string> gcc_dirs;
+        for (const std::string &prefix : prefixes) {
+            for (const std::string &dir : gcc_lib_dirs(prefix, triple)) {
+                if (tc.prefix.empty() && has_gcc_crt(dir)) {
+                    tc.prefix = prefix;
+                }
+                gcc_dirs.push_back(dir);
+            }
+        }
+        append_prefix_lib_dirs(tc.library_dirs, tc.prefix);
+        append_standard_lib_dirs(tc.library_dirs, triple);
+        for (const std::string &dir : gcc_dirs) {
+            push_unique(tc.library_dirs, dir);
+        }
+        // The fallback scripts search by soname. Also expose host glibc
+        // libraries found by dladdr outside the usual library directories.
+        push_unique(tc.library_dirs, libc_dir);
+        push_unique(tc.library_dirs, libm_dir);
+        filter_existing_dirs(tc.library_dirs);
+
+        // Runtime DSO libgcc_s.so.1 (always present on Linux / conda libgcc,
+        // no gcc/libgcc-devel needed) supplies _Unwind_Resume for C++ inputs
+        // under --as-needed without adding DT_NEEDED to pure Fortran binaries.
+        tc.runtime_libgcc_s = find_runtime_file_in_dirs("libgcc_s.so.1", tc.library_dirs);
+        tc.gcc_fallback = find_runtime_file_in_dirs("libgcc.a", gcc_dirs);
+        return tc;
+    }
+
+    // Static links need glibc startup and an unwinder. GCC also supplies a
+    // fallback when the host runtime or compiler-rt is incomplete.
+    tc = discover_gcc_elf_toolchain(triple, effective_sysroot, strict_sysroot, verbose, error);
+    if (!error.empty()) {
+        if (crt_mode == "lfortran" && !static_executable) {
+            error = "could not find a usable host runtime with compiler-rt or a complete GCC toolchain: " + error;
+        }
+        return tc;
+    }
+    tc.use_gcc_libs = true;
+    tc.crti = tc.crt_dir + "/crti.o";
+    tc.crtn = tc.crt_dir + "/crtn.o";
+    if (shared_executable) {
+        tc.crtbegin = file_exists(tc.gcc_lib + "/crtbeginS.o")
+            ? tc.gcc_lib + "/crtbeginS.o" : tc.gcc_lib + "/crtbegin.o";
+        tc.crtend = file_exists(tc.gcc_lib + "/crtendS.o")
+            ? tc.gcc_lib + "/crtendS.o" : tc.gcc_lib + "/crtend.o";
+    } else if (static_executable) {
+        tc.crt1 = tc.crt_dir + "/crt1.o";
+        tc.crtbegin = file_exists(tc.gcc_lib + "/crtbeginT.o")
+            ? tc.gcc_lib + "/crtbeginT.o" : tc.gcc_lib + "/crtbegin.o";
+        tc.crtend = tc.gcc_lib + "/crtend.o";
+    } else if (pie) {
+        tc.crt1 = tc.crt_dir + "/Scrt1.o";
+        tc.crtbegin = tc.gcc_lib + "/crtbeginS.o";
+        tc.crtend = tc.gcc_lib + "/crtendS.o";
+        if (!file_exists(tc.crt1) || !file_exists(tc.crtbegin) || !file_exists(tc.crtend)) {
+            error = "requested PIE link requires Scrt1.o, crtbeginS.o, and crtendS.o under "
+                + tc.crt_dir + " and " + tc.gcc_lib;
+            return tc;
+        }
+    } else {
+        tc.crt1 = tc.crt_dir + "/crt1.o";
+        tc.crtbegin = tc.gcc_lib + "/crtbegin.o";
+        tc.crtend = tc.gcc_lib + "/crtend.o";
+    }
+    if (!file_exists(tc.crti) || !file_exists(tc.crtn) || !file_exists(tc.crtbegin)
+            || !file_exists(tc.crtend) || (!shared_executable && !file_exists(tc.crt1))) {
+        error = "could not find every C startup file under "
+            + tc.crt_dir + " and " + tc.gcc_lib;
+        return tc;
+    }
+    if (static_executable) {
+        tc.builtins_lib = rt.builtins;
+    }
+    return tc;
+}
+
 int link_elf(
         const std::vector<std::string> &object_files,
         const std::vector<std::string> &extra_objects,
@@ -519,65 +1250,31 @@ int link_elf(
         const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
-        const std::string &triple) {
-    std::string error;
-    ElfToolchain toolchain = discover_elf_toolchain(triple, verbose, error);
-    if (!error.empty()) {
-        std::cerr << error << std::endl;
-        return 10;
-    }
-    if (!static_executable && !shared_executable && toolchain.dynamic_linker.empty()) {
-        std::cerr << "could not find the dynamic linker for " << triple << std::endl;
-        return 10;
-    }
-
+        const std::string &triple,
+        const std::string &linker_crt_arg,
+        const std::string &explicit_sysroot) {
     // Clang, the previous default driver, links a normal executable as
     // non-PIE. A PIE link rejects objects compiled without -fPIC, which is
     // how C files beside the Fortran are usually built. -Wl,-pie still
     // selects a position-independent executable.
-    bool pie = false;
-    if (!static_executable && !shared_executable) {
-        for (const std::string &flag : linker_flags) {
-            if (flag.rfind("l,", 0) != 0) {
-                continue;
-            }
-            std::stringstream stream(flag.substr(2));
-            std::string part;
-            while (std::getline(stream, part, ',')) {
-                if (part == "-pie") {
-                    pie = true;
-                } else if (part == "-no-pie") {
-                    pie = false;
-                }
-            }
-        }
-        if (pie && !(file_exists(toolchain.crt_dir + "/Scrt1.o")
-                && file_exists(toolchain.gcc_lib + "/crtbeginS.o")
-                && file_exists(toolchain.gcc_lib + "/crtendS.o"))) {
-            pie = false;
-        }
+    std::string error;
+    const ElfLinkerOptions link_opts = resolve_elf_linker_options(linker_flags,
+        lib_dirs, explicit_sysroot, !static_executable && !shared_executable, error);
+    if (!error.empty()) {
+        std::cerr << error << std::endl;
+        return 10;
+    }
+    const bool pie = link_opts.pie;
+    ElfToolchain tc = resolve_elf_toolchain(
+        triple, runtime_library_dir, static_executable, shared_executable,
+        pie, link_opts.library_dirs, linker_crt_arg, link_opts.sysroot, verbose, error);
+    if (!error.empty()) {
+        std::cerr << error << std::endl;
+        return 10;
     }
 
-    std::string crt1 = toolchain.crt_dir + (pie ? "/Scrt1.o" : "/crt1.o");
-    std::string crti = toolchain.crt_dir + "/crti.o";
-    std::string crtn = toolchain.crt_dir + "/crtn.o";
-    std::string crtbegin = toolchain.gcc_lib + (pie ? "/crtbeginS.o" : "/crtbegin.o");
-    std::string crtend = toolchain.gcc_lib + (pie ? "/crtendS.o" : "/crtend.o");
-    if (static_executable && file_exists(toolchain.gcc_lib + "/crtbeginT.o")) {
-        crtbegin = toolchain.gcc_lib + "/crtbeginT.o";
-    }
-    if (shared_executable) {
-        crtbegin = file_exists(toolchain.gcc_lib + "/crtbeginS.o")
-            ? toolchain.gcc_lib + "/crtbeginS.o"
-            : toolchain.gcc_lib + "/crtbegin.o";
-        crtend = file_exists(toolchain.gcc_lib + "/crtendS.o")
-            ? toolchain.gcc_lib + "/crtendS.o"
-            : toolchain.gcc_lib + "/crtend.o";
-    }
-    if (!file_exists(crti) || !file_exists(crtn) || !file_exists(crtbegin)
-            || !file_exists(crtend) || (!shared_executable && !file_exists(crt1))) {
-        std::cerr << "could not find every C startup file under "
-            << toolchain.crt_dir << " and " << toolchain.gcc_lib << std::endl;
+    if (!static_executable && !shared_executable && tc.dynamic_linker.empty()) {
+        std::cerr << "could not find the dynamic linker for " << triple << std::endl;
         return 10;
     }
 
@@ -590,10 +1287,10 @@ int link_elf(
     } else if (pie) {
         args.add("-pie");
         args.add("-dynamic-linker");
-        args.add(toolchain.dynamic_linker);
+        args.add(tc.dynamic_linker);
     } else {
         args.add("-dynamic-linker");
-        args.add(toolchain.dynamic_linker);
+        args.add(tc.dynamic_linker);
         args.add("-no-pie");
     }
     args.add("--eh-frame-hdr");
@@ -605,17 +1302,21 @@ int link_elf(
     // for executables unless asked not to, which rejects libraries the system
     // driver accepts.
     args.add("--allow-shlib-undefined");
-    if (!toolchain.sysroot.empty()) {
-        args.add("--sysroot=" + toolchain.sysroot);
+    if (!tc.sysroot.empty()) {
+        args.add("--sysroot=" + tc.sysroot);
     }
     args.add("-o");
     args.add(outfile);
 
-    if (!shared_executable) {
-        args.add(crt1);
+    if (!shared_executable && !tc.crt1.empty()) {
+        args.add(tc.crt1);
     }
-    args.add(crti);
-    args.add(crtbegin);
+    if (!tc.crti.empty()) {
+        args.add(tc.crti);
+    }
+    if (!tc.crtbegin.empty()) {
+        args.add(tc.crtbegin);
+    }
     for (const std::string &object : object_files) {
         args.add(object);
     }
@@ -626,36 +1327,30 @@ int link_elf(
     for (const std::string &dir : lib_dirs) {
         args.add("-L" + dir);
     }
-    if (openmp && !openmp_lib_dir.empty()) {
-        args.add("-L" + openmp_lib_dir);
-    }
-    for (const std::string &dir : toolchain.library_dirs) {
-        args.add("-L" + dir);
-    }
-    args.add("-L" + runtime_library_dir);
+
     for (const std::string &library : libraries) {
         args.add("-l" + library);
     }
     if (!static_executable) {
         args.add("-rpath");
         args.add(runtime_library_dir);
-        // The GCC driver in a Conda prefix records that prefix so libgcc_s
-        // and libstdc++ resolve without LD_LIBRARY_PATH.
         std::vector<std::string> rpath_libs;
-        if (!toolchain.prefix.empty() && toolchain.prefix != "/usr"
-                && toolchain.prefix != "/usr/local") {
+        if (!tc.explicit_sysroot_mode && !tc.prefix.empty() && tc.prefix != "/usr"
+                && tc.prefix != "/usr/local") {
             for (const char *subdir : {"/lib", "/lib64"}) {
-                std::string prefix_lib = toolchain.prefix + subdir;
+                std::string prefix_lib = tc.prefix + subdir;
                 if (is_dir(prefix_lib)) {
                     push_unique(rpath_libs, prefix_lib);
                 }
             }
         }
-        if (const char *conda = std::getenv("CONDA_PREFIX")) {
-            if (conda[0] != '\0') {
-                std::string conda_lib = strip_trailing_slashes(conda) + "/lib";
-                if (is_dir(conda_lib)) {
-                    push_unique(rpath_libs, conda_lib);
+        if (!tc.explicit_sysroot_mode) {
+            if (const char *conda = std::getenv("CONDA_PREFIX")) {
+                if (conda[0] != '\0') {
+                    std::string conda_lib = strip_trailing_slashes(conda) + "/lib";
+                    if (is_dir(conda_lib)) {
+                        push_unique(rpath_libs, conda_lib);
+                    }
                 }
             }
         }
@@ -666,46 +1361,162 @@ int link_elf(
             args.add(dir);
         }
     }
-    add_forwarded_linker_flags(args, linker_flags);
-    args.add("-l" + runtime_lib);
+    for (const std::string &flag : link_opts.args) {
+        args.add(flag);
+    }
+    // Mirror LLD's -L=/dir expansion for both archive and DSO probes.
+    std::vector<std::string> dirs = link_opts.library_dirs;
+    for (std::string &dir : dirs) {
+        llvm::StringRef path = dir;
+        if (path.consume_front("=")) {
+            llvm::SmallString<128> resolved(tc.sysroot);
+            llvm::sys::path::append(resolved, path);
+            dir = resolved.str().str();
+        }
+    }
+    if (openmp && !openmp_lib_dir.empty() && !tc.explicit_sysroot_mode) {
+        args.add("-L" + openmp_lib_dir);
+    }
+    // LLD collects -L options before resolving libraries. Give forwarded
+    // search paths priority over the compiler's automatic directories.
+    for (const std::string &dir : tc.library_dirs) {
+        args.add("-L" + dir);
+    }
+    if (tc.explicit_sysroot_mode) {
+        // An installed runtime can share its directory with host libraries.
+        // Link only the LFortran runtime from that directory.
+        args.add(runtime_library_dir + "/lib" + runtime_lib
+            + (static_executable ? ".a" : ".so"));
+    } else {
+        args.add("-L" + runtime_library_dir);
+        if (tc.use_runtime_so_libc) {
+            // Search the packaged soname aliases after user and system libraries.
+            args.add("-L" + runtime_library_dir + "/crt/host-libs");
+        }
+        args.add("-l" + runtime_lib);
+    }
 
     if (openmp) {
-        if (!openmp_lib_dir.empty() && !static_executable) {
+        const auto user_omp = std::find_if(dirs.begin(), dirs.end(), [&](const std::string &dir) {
+            return (!static_executable && file_exists(dir + "/libomp.so"))
+                || file_exists(dir + "/libomp.a");
+        });
+        if (!openmp_lib_dir.empty() && !static_executable
+                && (user_omp == dirs.end() || llvm::sys::fs::equivalent(
+                    *user_omp + "/libomp.so", openmp_lib_dir + "/libomp.so"))) {
             args.add("-rpath");
             args.add(openmp_lib_dir);
         }
-        args.add("-lomp");
+        // A discovered OpenMP directory can also contain a host libc.
+        // Keep it out of the general search path for explicit sysroots.
+        if (!tc.explicit_sysroot_mode || user_omp != dirs.end() || openmp_lib_dir.empty()) {
+            args.add("-lomp");
+        } else if (!static_executable && file_exists(openmp_lib_dir + "/libomp.so")) {
+            args.add(openmp_lib_dir + "/libomp.so");
+        } else if (file_exists(openmp_lib_dir + "/libomp.a")) {
+            args.add(openmp_lib_dir + "/libomp.a");
+        } else {
+            args.add("-lomp");
+        }
     }
     for (const std::string &library : extra_libs) {
         args.add(library);
     }
 
-    const std::vector<std::string> &dirs = toolchain.library_dirs;
+    if (!tc.builtins_lib.empty()) {
+        args.add(runtime_library_dir + "/liblfortran_runtime_div.a");
+    }
+    auto add_dynamic_builtins = [&]() {
+        args.add(tc.builtins_lib);
+        // Mixed GCC objects can need static-only helpers such as __morestack.
+        // Search the matching archive only after compiler-rt, if installed.
+        if (linker_crt_arg != "compiler-rt" && has_static_library(dirs, "gcc")) {
+            args.add("-l:libgcc.a");
+        } else if (!tc.gcc_fallback.empty()) {
+            args.add(tc.gcc_fallback);
+        }
+    };
     if (static_executable) {
+        // Only LLD can tell whether an explicit archive or script already
+        // supplies libc or the unwinder, so let it diagnose missing symbols.
+        dirs.insert(dirs.end(), tc.library_dirs.begin(), tc.library_dirs.end());
         args.add("--start-group");
         add_lib_if_present(args, dirs, "m", true);
         add_lib_if_present(args, dirs, "pthread", true);
         add_lib_if_present(args, dirs, "dl", true);
-        add_lib_if_present(args, dirs, "gcc", true);
-        add_lib_if_present(args, dirs, "gcc_eh", true);
+        if (!tc.builtins_lib.empty()) {
+            args.add(tc.builtins_lib);
+        }
+        if (tc.use_gcc_libs) {
+            add_lib_if_present(args, dirs, "gcc", true);
+            add_lib_if_present(args, dirs,
+                has_static_library(dirs, "gcc_eh") ? "gcc_eh" : "unwind", true);
+        } else {
+            add_lib_if_present(args, dirs, "unwind", true);
+            add_lib_if_present(args, dirs, "gcc_eh", true);
+        }
         add_lib_if_present(args, dirs, "c", true);
         args.add("--end-group");
+    } else if (tc.use_runtime_so_libc) {
+        add_dynamic_builtins();
+        // Keep implicit -l requests overridable by user libraries and
+        // linker scripts without requiring development files on the host.
+        add_lib_if_present(args, dirs, "m", false, tc.runtime_libm);
+        args.add("--as-needed");
+        add_lib_if_present(args, dirs, "mvec", false, tc.runtime_libmvec);
+        add_lib_if_present(args, dirs, "pthread", false, tc.runtime_libpthread);
+        add_lib_if_present(args, dirs, "dl", false, tc.runtime_libdl);
+        add_lib_if_present(args, dirs, "gcc_s", false, tc.runtime_libgcc_s);
+        args.add("--no-as-needed");
+        args.add("--start-group");
+        add_lib_if_present(args, dirs, "c", false, tc.runtime_libc);
+        if (!tc.host_nonshared_lib.empty()) {
+            args.add(tc.host_nonshared_lib);
+        }
+        // Resolve native symbols first, including the stat family on glibc 2.33+.
+        args.add(tc.nonshared_lib);
+        if (!tc.dynamic_linker.empty()) {
+            // glibc's libc.so script exposes loader symbols such as __tls_get_addr
+            // on demand. Use the same loader as the executable's interpreter.
+            args.add("--push-state");
+            args.add("--as-needed");
+            args.add(tc.dynamic_linker);
+            args.add("--pop-state");
+        }
+        args.add("--end-group");
     } else {
-        add_lib_if_present(args, dirs, "m", false);
-        add_lib_if_present(args, dirs, "pthread", false);
-        add_lib_if_present(args, dirs, "dl", false);
-        args.add("-lgcc");
-        args.add("--as-needed");
-        args.add("-lgcc_s");
-        args.add("--no-as-needed");
-        args.add("-lc");
-        args.add("-lgcc");
-        args.add("--as-needed");
-        args.add("-lgcc_s");
-        args.add("--no-as-needed");
+        auto library_dirs = dirs;
+        library_dirs.insert(library_dirs.end(), tc.library_dirs.begin(), tc.library_dirs.end());
+        add_lib_if_present(args, library_dirs, "m", false);
+        add_lib_if_present(args, library_dirs, "pthread", false);
+        add_lib_if_present(args, library_dirs, "dl", false);
+        if (!tc.builtins_lib.empty()) {
+            add_dynamic_builtins();
+            // A toolchain libgcc_s.so script can pull in -lgcc. Prefer the
+            // runtime DSO over such scripts, but not over a user library.
+            args.add("--as-needed");
+            add_lib_if_present(args, dirs, "gcc_s", false, tc.runtime_libgcc_s);
+            args.add("--no-as-needed");
+            args.add("-lc");
+            args.add(tc.builtins_lib);
+        } else {
+            args.add("-lgcc");
+            args.add("--as-needed");
+            args.add("-lgcc_s");
+            args.add("--no-as-needed");
+            args.add("-lc");
+            args.add("-lgcc");
+            args.add("--as-needed");
+            args.add("-lgcc_s");
+            args.add("--no-as-needed");
+        }
     }
-    args.add(crtend);
-    args.add(crtn);
+    if (!tc.crtend.empty()) {
+        args.add(tc.crtend);
+    }
+    if (!tc.crtn.empty()) {
+        args.add(tc.crtn);
+    }
 
     if (verbose) {
         std::cout << args.command() << std::endl;
@@ -873,7 +1684,9 @@ int link_macho(
     }
     args.add("-rpath");
     args.add(runtime_library_dir);
-    add_forwarded_linker_flags(args, linker_flags);
+    for (const std::string &flag : forwarded_linker_args(linker_flags)) {
+        args.add(flag);
+    }
     args.add("-l" + runtime_lib);
     args.add("-lm");
     if (openmp) {
@@ -938,9 +1751,23 @@ int link_with_lld(
         const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
-        const std::string &triple) {
+        const std::string &triple,
+        const std::string &linker_crt,
+        const std::string &sysroot) {
 #ifdef __APPLE__
     (void)static_executable;
+    if (!linker_crt.empty()) {
+        std::cerr << "error: --linker-crt=" << linker_crt
+            << " is only supported with the built-in Linux ELF LLD linker"
+            << std::endl;
+        return 10;
+    }
+    if (!sysroot.empty()) {
+        std::cerr << "error: --sysroot=" << sysroot
+            << " is only supported with the built-in Linux ELF LLD linker"
+            << std::endl;
+        return 10;
+    }
     return link_macho(object_files, extra_objects, outfile,
         runtime_library_dir, runtime_lib, shared_executable, verbose,
         lib_dirs, libraries, linker_flags, extra_libs, openmp_lib_dir,
@@ -949,7 +1776,7 @@ int link_with_lld(
     return link_elf(object_files, extra_objects, outfile,
         runtime_library_dir, runtime_lib, static_executable,
         shared_executable, verbose, lib_dirs, libraries, linker_flags,
-        extra_libs, openmp_lib_dir, openmp, triple);
+        extra_libs, openmp_lib_dir, openmp, triple, linker_crt, sysroot);
 #endif
 }
 

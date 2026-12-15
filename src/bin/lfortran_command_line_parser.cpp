@@ -403,6 +403,8 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--shared", opts.shared_link, "Create a shared executable")->group(group_backend_codegen_options);
         app.add_flag("--linker", opts.linker, "Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. clang and gcc select an external compiler driver")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--linker-path", opts.linker_path, "Use the linker from this path")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_option("--linker-crt", opts.linker_crt, "C runtime startup and builtins for the built-in Linux LLD linker: gcc (default), lfortran (bundled or installed compiler-rt with GCC fallback), or compiler-rt")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_option("--sysroot", opts.sysroot, "Use a third-party sysroot directory for C runtime startup files and libraries when linking with the built-in LLD linker")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--target", compiler_options.target, "Generate code for the given target")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--march", compiler_options.march, "Generate code for the selected instruction-set architecture (`native` for the host)")->group(group_backend_codegen_options);
         app.add_option("--mcpu", compiler_options.mcpu, "Generate and tune code for the selected CPU (`native` for the host)")->group(group_backend_codegen_options);

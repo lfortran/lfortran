@@ -1157,14 +1157,7 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
             LCompilers::diag::Diagnostics diagnostics;
             LCOMPILERS_ASSERT(LCompilers::asr_verify(*tu, true, diagnostics));
 
-            bool omit_function_bodies = compiler_options.po.separate_compilation
-                && !compiler_options.po.gpu_offload_metal
-                && !compiler_options.po.gpu_offload_cuda
-                && !compiler_options.po.gpu_offload_hip
-                && !m->m_intrinsic
-                && !m->m_has_submodules
-                && !m->m_parent_module;
-            std::string modfile_binary = LCompilers::save_modfile(*tu, lm, omit_function_bodies);
+            std::string modfile_binary = LCompilers::save_modfile(*tu, lm);
 
             m->m_symtab->parent = orig_symtab;
 
@@ -2137,6 +2130,18 @@ int compile_to_binary_fortran(const std::string &infile,
     return 0;
 }
 
+static bool check_external_linker_options(const std::string &linker_crt,
+        const std::string &sysroot)
+{
+    if (linker_crt.empty() && sysroot.empty()) {
+        return true;
+    }
+    std::cerr << "error: " << (linker_crt.empty() ? "--sysroot=" + sysroot
+                                                  : "--linker-crt=" + linker_crt)
+              << " is only supported with the built-in Linux ELF LLD linker\n";
+    return false;
+}
+
 // infile is an object file
 // outfile will become the executable
 int link_executable(const std::vector<std::string> &infiles,
@@ -2149,7 +2154,9 @@ int link_executable(const std::vector<std::string> &infiles,
     const std::vector<std::string> &libraries,
     const std::vector<std::string> &linker_flags,
     const std::vector<std::string> &emscripten_settings,
-    CompilerOptions &compiler_options)
+    CompilerOptions &compiler_options,
+    const std::string &linker_crt,
+    const std::string &sysroot)
 {
     /*
     The `gcc` line for dynamic linking that is constructed below:
@@ -2665,6 +2672,9 @@ int link_executable(const std::vector<std::string> &infiles,
             && !device_driver_links
             && compiler_options.gpu_backend != "metal"
             && lld_selected(t, host_triple, requested_linker);
+        if (!use_lld && !check_external_linker_options(linker_crt, sysroot)) {
+            return 10;
+        }
         int err = 0;
         if (use_lld) {
 #ifdef HAVE_LFORTRAN_LLD
@@ -2672,7 +2682,7 @@ int link_executable(const std::vector<std::string> &infiles,
                 runtime_library_dir, lld_runtime_lib, static_executable,
                 shared_executable, verbose, lib_dirs, libraries, linker_flags,
                 lld_extra_libs, resolved_openmp_lib_dir,
-                compiler_options.openmp, t);
+                compiler_options.openmp, t, linker_crt, sysroot);
 #else
             err = 1;
 #endif
@@ -3411,6 +3421,11 @@ int main_app(int argc, char *argv[]) {
     if (opts.show_lean) {
         return emit_lean(opts.arg_file, compiler_options);
     }
+    // Some backends finish the executable without entering link_executable.
+    if (backend != Backend::llvm && backend != Backend::mlir && !opts.arg_c && !opts.arg_S
+            && !check_external_linker_options(opts.linker_crt, opts.sysroot)) {
+        return 10;
+    }
     if (backend == Backend::lean) {
         if (opts.arg_files.size() > 1) {
             std::cerr << "error: --backend=lean accepts a single input file\n";
@@ -3600,7 +3615,7 @@ int main_app(int argc, char *argv[]) {
         int status_code = err_ + link_executable(object_files, outfile, compiler_options.time_report, runtime_library_dir,
                 backend, opts.static_link, opts.shared_link, opts.linker, opts.linker_path, true,
                 opts.arg_v, opts.arg_L, opts.arg_l, opts.linker_flags,
-                opts.emscripten_settings, compiler_options);
+                opts.emscripten_settings, compiler_options, opts.linker_crt, opts.sysroot);
         auto end_time = std::chrono::high_resolution_clock::now();
         if (compiler_options.time_report) {
             int64_t total_time = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time).count();

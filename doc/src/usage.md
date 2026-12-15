@@ -471,12 +471,60 @@ for module-only source files, retaining `cc` as the default when neither
 variable is set. This does not change the C++ compiler used for generated C++.
 
 The LLVM backend links Linux and macOS executables itself, with LLD built
-into the `lfortran` binary. On Linux it locates the C runtime (startup
-objects, dynamic linker, libc and libgcc). For GCC and startup objects it
-checks `CONDA_PREFIX`, `PREFIX`, parents of absolute `bin` directories on
-`PATH`, `/usr/local`, then `/usr`. As a last resort it checks the prefix
-of the installed `bin/lfortran` executable, following symlinks. The
-development files must already be present. On macOS it links against
+into the `lfortran` binary. On Linux, the default link (`--linker-crt=gcc`)
+locates a GCC toolchain and C runtime startup objects. To opt into
+self-sufficient dynamic linking without GCC or development sysroots, pass
+`--linker-crt=lfortran`, which uses LFortran's startup code, LLVM compiler-rt
+and the host `libc.so.6` and `libm.so.6`. Pixi supplies compiler-rt at build
+time. Its builtins are linked statically, so running the resulting program
+does not require a compiler-rt installation. For single and double complex
+division, LFortran uses a wider division when the target provides enough
+exponent range. Extended and binary128 complex division track the exponents
+of intermediate products separately to avoid overflow.
+For mixed-language programs that need GCC-specific helpers such as
+`__morestack`, the default linker also searches a matching `libgcc.a` after
+compiler-rt if one is installed.
+
+For default dynamic links, LLD searches user library directories, including
+those passed with `-Wl,-L`, before the system directories. If a development
+file such as `librt.so` or `librt.a` is missing, the linker scripts in
+`crt/host-libs/` beside the LFortran runtime resolve `-lrt` to the installed
+`librt.so.1`. This also works for library requests in linker scripts and
+forwarded linker flags. The scripts have stable paths so linker dependency
+files remain valid for incremental builds.
+
+Legacy `.init` and `.fini` code runs as with the system C startup files on
+x86_64, AArch64 and ppc64le; RISC-V glibc does not use legacy
+`DT_INIT`/`DT_FINI` by default. An executable's explicit
+`-Wl,--init=setup` selects `setup` instead of `_init`, including for PIE
+links. LFortran's `crt1.o` also supplies glibc's
+`__data_start` and weak `data_start` symbols. The bundled CRT objects and
+nonshared fallback archive remain native objects even when the compiler itself
+is built with IPO/LTO.
+For dynamic and static links using compiler-rt with LLD 10 through 15,
+LFortran supplies a compatible `crtbegin` object that lets the unwinder
+use the ELF frame header. This avoids a frame relocation bug in those LLD versions.
+
+Packagers can set `-DLFORTRAN_COMPILER_RT_DIR=<directory>` at CMake
+configuration time to bundle `clang_rt.crtbegin.o`, `clang_rt.crtend.o`
+and `libclang_rt.builtins.a` with LFortran. Architecture suffixes such as
+`-x86_64` are accepted. The linker first checks `crt/` beside the LFortran
+runtime libraries. It also searches `lib/lfortran/crt` and Clang resource
+directories under the executable's prefix, `CONDA_PREFIX`, `PREFIX`, prefixes
+on `PATH`, `/usr/local` and `/usr`. It uses a complete set from one directory
+or falls back to the GCC toolchain. Default static links require GCC startup
+files, static libc and an unwinder.
+
+Use `--linker-crt=gcc` or `--linker-crt=compiler-rt` to select that runtime
+explicitly with system C startup files. When searching prefixes for GCC or
+Clang resource directories, the driver checks `CONDA_PREFIX`, `PREFIX`,
+parents of absolute `bin` directories on `PATH`, `/usr/local`, `/usr`, and
+finally the prefix of the installed `bin/lfortran` executable (following
+symlinks). `--sysroot=<dir>` selects a target C runtime. The GCC libraries
+are taken from the sysroot's own `usr/lib/gcc` or `lib/gcc`, or else from a
+GCC installation beside it. These options require the built-in Linux ELF linker.
+
+On macOS it links against
 `libSystem` from the SDK in `SDKROOT` or the one `xcrun` selects, for the
 release in `MACOSX_DEPLOYMENT_TARGET`. When that variable is unset, the
 minimum is the macOS version implied by the target triple, which is the
