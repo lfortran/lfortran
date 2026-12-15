@@ -5729,11 +5729,32 @@ class ParallelRegionVisitor :
                 {}));
             
 
-            // Step 7: Create flattened 0-based loop (start to end - 1)
-            ASR::expr_t* I = b.Variable(current_scope, current_scope->get_unique_name("I"), i64_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
-            ASR::symbol_t* I_sym = ASR::down_cast<ASR::Var_t>(I)->m_v;
+            // For a positive, unit-stride i32 range the zero-based trip count
+            // fits in i32, including the final increment and empty partitions.
+            // Narrow the partition once instead of truncating every subscript.
+            const auto &head = heads.front();
+            int64_t first, step;
+            const bool narrow = pass_options.fast && heads.size() == 1
+                && ASRUtils::is_integer(*ASRUtils::expr_type(head.m_v))
+                && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(head.m_v)) == 4
+                && ASRUtils::is_integer(*ASRUtils::expr_type(head.m_end))
+                && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(head.m_end)) == 4
+                && ASRUtils::extract_value(head.m_start, first) && first > 0
+                && first <= std::numeric_limits<int32_t>::max()
+                && (!head.m_increment || (ASRUtils::extract_value(head.m_increment, step) && step == 1));
+            ASR::ttype_t *index_type = narrow ? i32_type : i64_type;
+            ASR::expr_t* I = b.Variable(current_scope, current_scope->get_unique_name("I"), index_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
             std::vector<ASR::stmt_t*> loop_body;
-            emit_unflatten_loop_indices(heads, loop_info, I_sym, loop_body, loc);
+            ASR::expr_t *last = b.Sub(end, b.i64(1));
+            if (narrow) {
+                start = cast_to_integer_type(b, start, i32_type);
+                last = cast_to_integer_type(b, last, i32_type);
+                ASR::symbol_t *index = current_scope->resolve_symbol(
+                    ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(head.m_v)->m_v));
+                loop_body.push_back(b.Assignment(b.Var(index), b.Add(b.i32(first), I)));
+            } else {
+                emit_unflatten_loop_indices(heads, loop_info, ASR::down_cast<ASR::Var_t>(I)->m_v, loop_body, loc);
+            }
 
             // Add the innermost loop's body
             for (size_t i = 0; i < innermost_loop->n_body; i++) {
@@ -5751,7 +5772,7 @@ class ParallelRegionVisitor :
             }
 
             // Create the DoLoop statement (start to end - 1)
-            ASR::stmt_t* do_loop_stmt = b.DoLoop(I, start, b.Sub(end, b.i64(1)),
+            ASR::stmt_t* do_loop_stmt = b.DoLoop(I, start, last,
                 loop_body, nullptr, innermost_loop->m_name);
             nested_lowered_body.push_back(do_loop_stmt);
         }
