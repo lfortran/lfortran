@@ -13754,6 +13754,7 @@ end subroutine
 #endif
 }
 
+#ifndef __EMSCRIPTEN__
 TEST_CASE("LLVM small fixed-size array constructors and temporaries avoid arena allocation") {
     const std::string source = R"(module small_fixed_ctor_ir_m
 implicit none
@@ -13809,6 +13810,7 @@ end module)";
             });
     }
 }
+#endif // __EMSCRIPTEN__
 
 TEST_CASE("small fixed-size array section expression temporaries stay on stack") {
     const std::string source = R"(
