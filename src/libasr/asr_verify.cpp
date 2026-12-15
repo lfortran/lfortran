@@ -4053,6 +4053,13 @@ public:
         _inside_call = _inside_call_copy;
     }
 
+    void visit_BitCast(const ASR::BitCast_t& x) {
+        BaseWalkVisitor<VerifyVisitor>::visit_BitCast(x);
+        require(!ASR::is_a<ASR::Pointer_t>(*x.m_type) &&
+                !ASR::is_a<ASR::Allocatable_t>(*x.m_type),
+            "BitCast result type must not be Pointer or Allocatable");
+    }
+
     void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t& x) {
         BaseWalkVisitor<VerifyVisitor>::visit_ArrayPhysicalCast(x);
         if( x.m_old != ASR::array_physical_typeType::DescriptorArray ) {
