@@ -2750,6 +2750,41 @@ static inline bool is_fixed_size_array(ASR::ttype_t* type) {
     return ASRUtils::is_fixed_size_array(m_dims, n_dims);
 }
 
+// True when a local (non-allocatable, non-pointer) array temporary of type `t`
+// can safely use FixedSizeArray physical representation (compile-time constant
+// lower bounds and positive extents, non-character, non-class, non-SIMD).
+static inline bool can_be_fixed_size_local_array(ASR::ttype_t* t) {
+    if (!t || !ASR::is_a<ASR::Array_t>(*t)) {
+        return false;
+    }
+    ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(t);
+    if (arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
+        arr->m_physical_type == ASR::array_physical_typeType::SIMDArray ||
+        arr->m_physical_type == ASR::array_physical_typeType::AssumedRankArray ||
+        arr->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray) {
+        return false;
+    }
+    if (ASRUtils::is_character(*arr->m_type) || ASRUtils::is_class_type(arr->m_type)) {
+        return false;
+    }
+    if (arr->n_dims == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < arr->n_dims; i++) {
+        int64_t val = 0;
+        if (!arr->m_dims[i].m_start ||
+            !ASRUtils::extract_value(ASRUtils::expr_value(arr->m_dims[i].m_start), val)) {
+            return false;
+        }
+        if (!arr->m_dims[i].m_length ||
+            !ASRUtils::extract_value(ASRUtils::expr_value(arr->m_dims[i].m_length), val) ||
+            val <= 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int64_t get_fixed_size_of_array(ASR::dimension_t* m_dims, size_t n_dims);
 
 int64_t get_fixed_size_of_ArraySection(ASR::ArraySection_t* x);
