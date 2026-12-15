@@ -1667,6 +1667,7 @@ RUN(NAME reduce_03 LABELS  llvm llvm_wasm llvm_wasm_emcc )
 RUN(NAME reserved_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran)
 RUN(NAME reserved_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME reserved_03 LABELS gfortran llvm fortran c cpp)
+RUN(NAME reserved_04 LABELS gfortran llvm)
 
 RUN(NAME namelist_01 LABELS gfortran llvm fortran)
 RUN(NAME namelist_02 LABELS gfortran llvm fortran)
@@ -3618,6 +3619,7 @@ RUN(NAME pdt_30 LABELS llvm) # specialization made in the module of the type, us
 RUN(NAME pdt_31 LABELS gfortran llvm)
 # GFortran 16.2 fails to restore defaulted extension components on CLASS INTENT(OUT).
 RUN(NAME pdt_32 LABELS llvm)
+RUN(NAME pdt_33 LABELS llvm)
 
 RUN(NAME derived_types_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME derived_types_02 LABELS gfortran llvm)
@@ -5065,6 +5067,7 @@ RUN(NAME intent_out_finalize_04 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-ar
 RUN(NAME intent_out_finalize_05 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_06 LABELS gfortran llvm)
 RUN(NAME intent_out_dynamic_type_01 LABELS gfortran llvm EXTRAFILES intent_out_dynamic_type_01_base.f90 intent_out_dynamic_type_01_ext.f90 EXTRA_ARGS --separate-compilation)
+RUN(NAME intent_out_dynamic_type_02 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
 RUN(NAME empty_array_01 LABELS gfortran llvm)
 RUN(NAME empty_array_02 LABELS lean gfortran llvm)
 
@@ -5410,6 +5413,8 @@ RUN(NAME template_class_procedure_nopass_01 LABELS llvm llvm_wasm llvm_wasm_emcc
 RUN(NAME template_class_procedure_deferred_01 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME template_class_procedure_instance_01 LABELS llvm)
 RUN(NAME template_do_concurrent_01 LABELS llvm)
+RUN(NAME declaration_copy_01 LABELS gfortran llvm)
+RUN(NAME template_copy_order_01 LABELS llvm NO_STD_F23)
 
 RUN(NAME statement1 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
@@ -5647,6 +5652,9 @@ RUN(NAME array_section_42 LABELS gfortran llvm)
 RUN(NAME array_section_43 LABELS gfortran llvm EXTRA_ARGS --descriptor-index-64) # omitted section bounds beyond huge(0) (#15067)
 RUN(NAME array_section_44 LABELS gfortran llvm) # section bounds that differ in an uncompared operand (#16723)
 RUN(NAME array_section_45 LABELS gfortran llvm cpp)
+RUN(NAME array_section_46 LABELS gfortran llvm)
+RUN(NAME array_section_46_legacy FILE array_section_46 LABELS llvm ISOLATE_MODULES
+    EXTRA_ARGS --legacy-array-sections)
 
 RUN(NAME nested_vars_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray)
 RUN(NAME nested_vars_02 LABELS gfortran llvm)
@@ -5752,6 +5760,7 @@ RUN(NAME finalization_36 LABELS gfortran llvm)
 RUN(NAME finalization_37 LABELS gfortran llvm)
 RUN(NAME finalization_38 LABELS gfortran llvm)
 RUN(NAME finalization_39 LABELS gfortran llvm)
+RUN(NAME finalization_40 LABELS gfortran llvm)
 RUN(NAME finalization_41 LABELS gfortran llvm)
 RUN(NAME finalization_42 LABELS gfortran llvm)
 RUN(NAME finalization_43 LABELS gfortran llvm)
@@ -7003,6 +7012,9 @@ RUN(NAME legacy_array_sections_36 LABELS gfortran llvm EXTRA_ARGS --legacy-array
 RUN(NAME legacy_array_sections_37 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
 RUN(NAME legacy_array_sections_38 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
+RUN(NAME legacy_array_sections_39 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
+RUN(NAME legacy_array_sections_40 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
+RUN(NAME legacy_array_sections_41 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
 
 RUN(NAME cmake_minimal_test_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME char_array_initialization_declaration LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -7580,6 +7592,7 @@ RUN(NAME structure_constructor_args_32 LABELS gfortran llvm NO_STD_F23)
 RUN(NAME structure_constructor_args_33 LABELS gfortran llvm) # allocatable component given a value in an array element constructor (#13383)
 RUN(NAME structure_constructor_args_34 LABELS gfortran llvm NO_STD_F23) # omitted derived-type component whose own type has allocatable components (#13304)
 RUN(NAME structure_constructor_args_35 LABELS gfortran llvm)
+RUN(NAME structure_constructor_args_36 LABELS gfortran llvm)
 
 RUN(NAME func_call_in_decl_01 LABELS gfortran llvm)
 RUN(NAME func_call_in_decl_02 LABELS gfortran llvm)
@@ -7933,6 +7946,7 @@ RUN(NAME infer_walrus_struct_01 LABELS llvm_infer NO_STD_F23)
 RUN(NAME infer_walrus_struct_02 LABELS llvm_infer NO_STD_F23)
 RUN(NAME infer_walrus_struct_03 LABELS llvm_infer NO_STD_F23)
 RUN(NAME infer_walrus_struct_04 LABELS llvm llvm_infer NO_STD_F23)
+RUN(NAME infer_walrus_struct_04_oracle LABELS gfortran llvm)
 
 # Type inference scope shadowing
 RUN(NAME infer_walrus_shadow_01 LABELS llvm_infer NO_STD_F23)
@@ -9421,8 +9435,10 @@ RUN(NAME allocate_source_poly_to_mono_01 LABELS gfortran llvm)
 RUN(NAME pointer_remap_struct_comp_01 LABELS gfortran llvm)
 
 RUN(NAME bindc_char_array_01 LABELS gfortran llvm)
+RUN(NAME bindc_source_value_01 LABELS gfortran llvm c fortran)
 
 RUN(NAME derived_types_array_const_item_01 LABELS gfortran llvm)
+RUN(NAME derived_type_borrow_01 LABELS gfortran llvm fortran)
 
 RUN(NAME pointer_intent_in_comp_01 LABELS gfortran llvm)
 

@@ -4177,6 +4177,10 @@ filename = "errors/continue_compilation_external_procedure.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_private_component.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_block_interface.f90"
 semantics_only_cc = true
 
@@ -7937,6 +7941,18 @@ options = "--backend=cpp"
 run = true
 
 [[test]]
+filename = "errors/continue_compilation_no_main_1.f90"
+options = "--continue-compilation"
+obj = true
+run = true
+
+[[test]]
+filename = "continue_compilation_no_main_2.f90"
+options = "--continue-compilation"
+obj = true
+run = true
+
+[[test]]
 filename = "errors/read_eof_01.f90"
 run = true
 
@@ -9043,4 +9059,9 @@ semantics_only_cc = true
 # PASS and NOPASS are allowed only on derived-type procedure pointer components.
 [[test]]
 filename = "errors/misplaced_pass_nopass_01.f90"
+semantics_only_cc = true
+
+# An array passed to a scalar dummy argument.
+[[test]]
+filename = "errors/array_to_scalar_dummy_01.f90"
 semantics_only_cc = true
