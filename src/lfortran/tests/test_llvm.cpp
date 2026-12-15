@@ -13730,3 +13730,88 @@ end module)";
             });
     }
 }
+
+TEST_CASE("small fixed-size array section expression temporaries stay on stack") {
+    const std::string source = R"(
+module m_stack_fixed_temp
+    implicit none
+    integer, parameter :: dp = kind(1.0d0)
+
+    type :: projected_quad
+        real(dp) :: u(3), v(3), uv(3)
+    end type projected_quad
+
+contains
+
+    pure real(dp) function cross2(a, b) result(res)
+        real(dp), intent(in) :: a(2), b(2)
+        res = a(1) * b(2) - a(2) * b(1)
+    end function cross2
+
+    pure logical function owns_edge(edge, jac) result(res)
+        real(dp), intent(in) :: edge(2), jac
+        real(dp) :: ex, ey
+        ex = edge(1) * jac
+        ey = edge(2) * jac
+        res = (ey > 0.0_dp) .or. (ey == 0.0_dp .and. ex > 0.0_dp)
+    end function owns_edge
+
+    pure subroutine quad_point(map, xy, uv, depth, hit, half_open)
+        type(projected_quad), intent(in) :: map
+        real(dp), intent(in) :: xy(2)
+        real(dp), intent(out) :: uv(2), depth
+        logical, intent(out) :: hit
+        logical, intent(in) :: half_open
+        real(dp) :: u, v, jac, h(2)
+        real(dp), parameter :: tol = 1.0e-12_dp
+        integer :: k
+
+        hit = .false.
+        uv = 0.0_dp
+        depth = 0.0_dp
+        u = xy(1)
+        v = xy(2)
+        h = map%v(:2) + u * map%uv(:2)
+
+        do k = 1, 2
+            if (half_open .and. min(u, v, 1.0_dp - u, 1.0_dp - v) <= tol) then
+                jac = cross2(map%u(:2) + v * map%uv(:2), h)
+                if (u <= tol .and. .not. owns_edge(-h, jac)) cycle
+                if (u >= 1.0_dp - tol .and. .not. owns_edge(h, jac)) cycle
+                if (v <= tol .and. .not. owns_edge(map%u(:2), jac)) cycle
+                if (v >= 1.0_dp - tol .and. .not. owns_edge(-map%u(:2) - map%uv(:2), jac)) cycle
+            end if
+            hit = .true.
+            uv(1) = u
+            uv(2) = v
+            depth = u + v
+            exit
+        end do
+    end subroutine quad_point
+end module m_stack_fixed_temp
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    cu.po.fast = true;
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "stack_fixed_temp.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+    size_t fn_pos = ir.find("@__module_m_stack_fixed_temp_quad_point(");
+    REQUIRE(fn_pos != std::string::npos);
+    size_t fn_end = ir.find("\n}\n", fn_pos);
+    REQUIRE(fn_end != std::string::npos);
+    std::string fn_ir = ir.substr(fn_pos, fn_end - fn_pos);
+    CHECK(fn_ir.find("_lfortran_malloc_alloc") == std::string::npos);
+    CHECK(fn_ir.find("_lfortran_free_alloc") == std::string::npos);
+    CHECK(fn_ir.find("_lfortran_get_default_allocator") == std::string::npos);
+    CHECK(fn_ir.find("_lfortran_arena_alloc") == std::string::npos);
+}
