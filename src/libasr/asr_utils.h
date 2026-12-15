@@ -6119,6 +6119,11 @@ std::string get_format_type_code(ASR::ttype_t* type);
 // and more specific CLASS IS extensions precede their ancestors (F2018 11.1.11.3).
 void order_select_type_guards(ASR::type_stmt_t **guards, size_t n);
 
+// Returns true if a module procedure's body is small, scalar-only, and
+// call-free enough to be emitted with `available_externally` linkage for
+// cross-module inlining under `--fast`.
+bool is_eligible_for_available_externally_body(const ASR::Function_t &x);
+
 } // namespace ASRUtils
 
 } // namespace LCompilers
