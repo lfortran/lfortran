@@ -14,6 +14,8 @@ namespace LCompilers {
 
     void fix_external_symbols(ASR::TranslationUnit_t &unit,
             SymbolTable &external_symtab);
+    void fix_external_symbols(const std::vector<ASR::Module_t*> &modules,
+            SymbolTable &external_symtab);
 } // namespace LCompilers
 
 #endif // LIBASR_SERIALIZATION_H
