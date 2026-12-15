@@ -4342,6 +4342,20 @@ bool is_scalar_free_of_pointer_target(ASR::expr_t* e) {
             return is_scalar_free_of_pointer_target(
                 ASR::down_cast<ASR::Cast_t>(e)->m_arg);
         }
+        case ASR::exprType::IntrinsicArrayFunction: {
+            ASR::IntrinsicArrayFunction_t* f =
+                ASR::down_cast<ASR::IntrinsicArrayFunction_t>(e);
+            if (f->n_args == 1 &&
+                    (f->m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Product) ||
+                     f->m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Sum) ||
+                     f->m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::MaxVal) ||
+                     f->m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::MinVal) ||
+                     f->m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Count))) {
+                ASR::expr_t* arg = ASRUtils::get_past_array_physical_cast(f->m_args[0]);
+                return is_unaliased_designator(arg);
+            }
+            return false;
+        }
         case ASR::exprType::ArrayBound: {
             ASR::ArrayBound_t* bound = ASR::down_cast<ASR::ArrayBound_t>(e);
             return get_reevaluable_base_root(bound->m_v) != nullptr &&
@@ -4388,7 +4402,7 @@ ASR::Variable_t* get_reevaluable_pointer_root(ASR::expr_t* x) {
     }
     if( ASR::is_a<ASR::Var_t>(*x) ) {
         ASR::Variable_t* var = get_reevaluable_base_root(x);
-        if( var == nullptr || !ASRUtils::is_pointer(var->m_type) ) {
+        if( var == nullptr || (!ASRUtils::is_pointer(var->m_type) && !var->m_target_attr) ) {
             return nullptr;
         }
         return var;

@@ -9347,6 +9347,7 @@ RUN(NAME allocatable_module_const_desc_01 LABELS gfortran llvm EXTRAFILES alloca
 RUN(NAME mod_argmemonly_01 LABELS gfortran llvm EXTRAFILES mod_argmemonly_01_mod.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME arrays_target_inplace_01 LABELS gfortran llvm)
 RUN(NAME arrays_struct_member_reduction_01 LABELS gfortran llvm)
+RUN(NAME arrays_target_inplace_03 LABELS gfortran llvm)
 RUN(NAME optional_21 LABELS gfortran llvm)
 RUN(NAME optional_22 LABELS gfortran llvm)
 RUN(NAME optional_23 LABELS gfortran llvm)
