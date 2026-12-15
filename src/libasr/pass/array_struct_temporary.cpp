@@ -2531,14 +2531,17 @@ void get_elementwise_sections_read_in_place(ASR::expr_t* value,
                 // expression does; only a reduction operand may, since the
                 // loop writes none of its elements.
                 is_read_in_place = index.m_right != nullptr ?
-                    PassUtils::is_reevaluable_integer_expr(index.m_right) :
+                    PassUtils::is_reevaluable_integer_expr(index.m_right,
+                        whole_dimension, whole_dimension) :
                     whole_dimension;
                 continue;
             }
             // array_op converts a triplet to the loop index kind, which is
             // integer(4) by default, as for a section target
             for (ASR::expr_t* subscript: {index.m_left, index.m_right, index.m_step}) {
-                if (subscript == nullptr || !PassUtils::is_reevaluable_integer_expr(subscript) ||
+                if (subscript == nullptr ||
+                        !PassUtils::is_reevaluable_integer_expr(subscript,
+                            whole_dimension, whole_dimension) ||
                         ASRUtils::extract_kind_from_ttype_t(
                             ASRUtils::expr_type(subscript)) > 4) {
                     is_read_in_place = false;
@@ -2725,6 +2728,8 @@ class ReductionOperandReplacer:
             case ASR::exprType::LogicalBinOp:
             case ASR::exprType::IntegerCompare:
             case ASR::exprType::RealCompare:
+            case ASR::exprType::ComplexCompare:
+            case ASR::exprType::LogicalCompare:
             case ASR::exprType::IntegerUnaryMinus:
             case ASR::exprType::RealUnaryMinus:
             case ASR::exprType::ComplexUnaryMinus:
