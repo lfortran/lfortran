@@ -2805,6 +2805,10 @@ public:
     // be erased when another USE statement renames the same entity to a
     // different local name.
     std::map<SymbolTable*, std::set<std::string>> use_explicit_local_symbols;
+    // Per (scope, module name), whether the USE statements of `scope` access
+    // that module name as an intrinsic module (true) or a nonintrinsic module
+    // (false) (F2018 14.2.2; see check_used_module).
+    std::map<std::pair<SymbolTable*, std::string>, bool> used_module_natures;
     // Current procedure arguments. Only non-empty for SymbolTableVisitor,
     // empty for BodyVisitor.
     std::vector<std::string> current_procedure_args;
@@ -26404,7 +26408,7 @@ public:
         SymbolTable *tu_scope = ASRUtils::get_tu_symtab(current_scope);
         std::set<std::string> empty_set;
         ASR::Module_t *m = ASRUtils::load_module(al, tu_scope,
-                "iso_fortran_env", loc, false, empty_set,
+                intrinsic_module_tu_name("iso_fortran_env"), loc, true, empty_set,
                 compiler_options.po, !diag.has_error(),
                 [&](const std::string &msg, const Location &l) {
                     diag.add(diag::Diagnostic(msg, diag::Level::Error,
@@ -35980,13 +35984,130 @@ public:
         }
     }
 
+    static bool is_standard_intrinsic_module(const std::string &name) {
+        return name == "iso_c_binding"
+            || name == "iso_fortran_env"
+            || name == "ieee_arithmetic"
+            || name == "ieee_exceptions";
+    }
+
+    // F2018 14.2.2: a nonintrinsic module is accessible to a USE statement at
+    // `loc` if this translation unit defines it before the statement, or
+    // another unit does and its modfile is found.
+    bool nonintrinsic_module_accessible(const std::string &name, const Location &loc) {
+        SymbolTable *tu_scope = current_scope->get_tu_scope();
+        ASR::symbol_t *symbol = tu_scope->resolve_symbol(name);
+        if (symbol && ASR::is_a<ASR::Module_t>(*symbol)) {
+            auto *module = ASR::down_cast<ASR::Module_t>(symbol);
+            if (!module->m_intrinsic &&
+                    (module->m_loaded_from_mod || tu_scope->get_symbol(name) != symbol ||
+                     module->base.base.loc.first < loc.first)) {
+                return true;
+            }
+        }
+        return ASRUtils::modfile_exists(name, compiler_options.po);
+    }
+
+    // The module that the USE statement `x` accesses, by its name in the
+    // translation unit, and whether it is loaded as an intrinsic module
+    // (F2018 14.2.2):
+    // - INTRINSIC always accesses the intrinsic module of that name.
+    // - NON_INTRINSIC always accesses a nonintrinsic module of that name.
+    // - Without a module nature, a nonintrinsic module is accessed if one is
+    //   accessible, and otherwise the intrinsic module (if one exists).
+    struct UsedModule {
+        std::string name;
+        bool intrinsic;
+    };
+
+    std::string intrinsic_module_tu_name(const std::string &name) {
+        std::string runtime = "lfortran_intrinsic_" + name;
+        if (name == "ieee_arithmetic" || name == "ieee_exceptions") {
+            return runtime;
+        }
+        // Keep iso_c_binding and iso_fortran_env under their short names in
+        // the TU scope when there is no conflicting nonintrinsic module or
+        // symbol of that name.
+        SymbolTable *tu_scope = current_scope->get_tu_scope();
+        ASR::symbol_t *sym = tu_scope->resolve_symbol(name);
+        if (sym && !(ASR::is_a<ASR::Module_t>(*sym) &&
+                ASR::down_cast<ASR::Module_t>(sym)->m_intrinsic)) {
+            return runtime;
+        }
+        if (ASRUtils::modfile_exists(name, compiler_options.po)) {
+            return runtime;
+        }
+        return name;
+    }
+
+    UsedModule used_module(const AST::Use_t &x) {
+        std::string name = to_lower(x.m_module);
+        for (size_t i = 0; i < x.n_nature; i++) {
+            if (!AST::is_a<AST::SimpleAttribute_t>(*x.m_nature[i])) continue;
+            switch (AST::down_cast<AST::SimpleAttribute_t>(x.m_nature[i])->m_attr) {
+                case AST::simple_attributeType::AttrIntrinsic:
+                    if (is_standard_intrinsic_module(name)) {
+                        return {intrinsic_module_tu_name(name), true};
+                    }
+                    return {name, true};
+                case AST::simple_attributeType::AttrNon_Intrinsic:
+                    return {name, false};
+                default: break;
+            }
+        }
+        if (is_standard_intrinsic_module(name) &&
+                !nonintrinsic_module_accessible(name, x.base.base.loc)) {
+            return {intrinsic_module_tu_name(name), true};
+        }
+        return {name, false};
+    }
+
+    // Checks the module that the USE statement `x` accesses, before anything
+    // is imported from it. `t` is the symbol of `used.name` in scope, or
+    // nullptr if the module is still to be loaded. A scoping unit cannot
+    // access both the intrinsic and a nonintrinsic module of one name (F2018
+    // 14.2.2). An intrinsic module must be a standard intrinsic module provided
+    // by the runtime. Diagnostics name the module as the USE statement does.
+    void check_used_module(const AST::Use_t &x, const UsedModule &used, ASR::symbol_t *t) {
+        std::string written = to_lower(x.m_module);
+        auto access = used_module_natures.insert({{current_scope, written}, used.intrinsic});
+        std::string error;
+        if (!access.second && access.first->second != used.intrinsic) {
+            error = "a scoping unit cannot access both the intrinsic and a "
+                "nonintrinsic module '" + written + "'";
+        } else if (used.intrinsic) {
+            if (!is_standard_intrinsic_module(written)) {
+                error = "intrinsic module '" + written + "' was not found";
+            } else if (t && !(ASR::is_a<ASR::Module_t>(*t) &&
+                    ASR::down_cast<ASR::Module_t>(t)->m_intrinsic)) {
+                error = "intrinsic module '" + written + "' conflicts with '" + used.name +
+                    "' of the program: LFortran provides the intrinsic module under that name";
+            } else if (!t && !ASRUtils::modfile_exists(
+                    "lfortran_intrinsic_" + written, compiler_options.po)) {
+                error = "intrinsic module '" + written + "' was not found";
+            } else {
+                return;
+            }
+        } else {
+            // A nonintrinsic USE must not resolve to an already-loaded
+            // standard intrinsic module stored under its short name.
+            if (is_standard_intrinsic_module(written) && t &&
+                    ASR::is_a<ASR::Module_t>(*t) &&
+                    ASR::down_cast<ASR::Module_t>(t)->m_intrinsic) {
+                error = "Module '" + written + "' modfile was not found";
+            } else {
+                return;
+            }
+        }
+        diag.add(diag::Diagnostic(error, diag::Level::Error, diag::Stage::Semantic, {
+            diag::Label("", {x.base.base.loc})}));
+        throw SemanticAbort();
+    }
+
     void import_use_symbols(ASR::Module_t *m, const AST::Use_t &x) {
         // Diagnostics name the module as written in the USE statement.
         std::string written = to_lower(x.m_module);
-        std::string msym = written;
-        if (msym == "ieee_arithmetic" || msym == "ieee_exceptions") {
-            msym = "lfortran_intrinsic_" + msym;
-        }
+        std::string msym = used_module(x).name;
         auto scope_mod_key = std::make_pair(current_scope, msym);
         if (x.n_symbols == 0 && !x.m_only_present) {
             std::string unsupported_sym_name = import_all(

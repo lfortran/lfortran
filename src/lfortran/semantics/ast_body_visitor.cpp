@@ -848,23 +848,25 @@ public:
                 || ASR::is_a<ASR::Namelist_t>(*sym);
         }
 
-        void add_blanket_use_names(const char *module_name,
-                const Location &loc, std::set<std::string> &locals) {
-            if (!module_name || !scope || !visitor) {
+        void add_blanket_use_names(const AST::Use_t &x,
+                std::set<std::string> &locals) {
+            if (!x.m_module || !scope || !visitor) {
                 return;
             }
-            std::string msym = to_lower(module_name);
-            if (msym == "ieee_arithmetic" || msym == "ieee_exceptions") {
-                msym = "lfortran_intrinsic_" + msym;
-            }
+            auto used = visitor->used_module(x);
+            std::string msym = used.name;
             SymbolTable *tu = scope->get_tu_scope();
             ASR::symbol_t *sym = tu->get_symbol(msym);
             if (!sym) {
+                if (used.intrinsic &&
+                        !visitor->is_standard_intrinsic_module(to_lower(x.m_module))) {
+                    return;
+                }
                 // A use inside BLOCK is not loaded by the symbol-table pass.
                 // An empty import would record the host dummy.
                 std::set<std::string> loaded_submodules;
                 sym = (ASR::symbol_t*)ASRUtils::load_module(visitor->al, tu,
-                    msym, loc, false, loaded_submodules,
+                    msym, x.base.base.loc, used.intrinsic, loaded_submodules,
                     visitor->compiler_options.po, !visitor->diag.has_error(),
                     [&](const std::string &msg, const Location &err_loc) {
                         visitor->diag.add(diag::Diagnostic(
@@ -910,7 +912,7 @@ public:
             }
             std::set<std::string> imported = local_names;
             if (!x.m_only_present) {
-                add_blanket_use_names(x.m_module, x.base.base.loc, imported);
+                add_blanket_use_names(x, imported);
                 for (const std::string &name : renamed_away) {
                     if (local_names.count(name) == 0) {
                         imported.erase(name);
@@ -8859,20 +8861,19 @@ public:
     }
 
     void visit_Use(const AST::Use_t &x) {
-        std::string msym = to_lower(x.m_module);
-        if (msym == "ieee_arithmetic" || msym == "ieee_exceptions") {
-            msym = "lfortran_intrinsic_" + msym;
-        }
+        UsedModule used = used_module(x);
+        std::string msym = used.name;
+        ASR::symbol_t *t = current_scope->resolve_symbol(msym);
+        check_used_module(x, used, t);
         Str msym_c; msym_c.from_str_view(msym);
         char *msym_cc = msym_c.c_str(al);
         current_module_dependencies.push_back(al, msym_cc);
 
-        ASR::symbol_t *t = current_scope->resolve_symbol(msym);
         if (!t) {
             SymbolTable *tu_symtab = current_scope->get_tu_scope();
             std::set<std::string> loaded_submodules;
             t = (ASR::symbol_t*)(ASRUtils::load_module(al, tu_symtab,
-                msym, x.base.base.loc, false, loaded_submodules, compiler_options.po, !diag.has_error(),
+                msym, x.base.base.loc, used.intrinsic, loaded_submodules, compiler_options.po, !diag.has_error(),
                 [&](const std::string &msg, const Location &loc) {
                     diag.add(diag::Diagnostic(
                         msg, diag::Level::Error, diag::Stage::Semantic, {

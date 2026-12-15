@@ -959,7 +959,9 @@ public:
         }
         std::string module_name = x.m_module_name;
         std::string original_name = x.m_original_name;
-        if (startswith(module_name, "lfortran_intrinsic_iso")) {
+        if (startswith(module_name, "lfortran_intrinsic_iso") &&
+                global_symtab->get_symbol(module_name) == nullptr &&
+                external_symtab->get_symbol(module_name) == nullptr) {
             module_name = module_name.substr(19);
         }
 

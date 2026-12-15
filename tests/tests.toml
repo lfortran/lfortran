@@ -9014,3 +9014,8 @@ semantics_only_cc = true
 [[test]]
 filename = "errors/recursive_derived_type_01.f90"
 semantics_only_cc = true
+
+# F2018 14.2.2: USE, INTRINSIC / USE, NON_INTRINSIC lookup and conflicts.
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_01.f90"
+semantics_only_cc = true
