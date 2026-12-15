@@ -183,6 +183,7 @@ opencoarrays_unsupported+=" coarrays_58"  # same reason as coarrays_54 (THIS_IMA
 opencoarrays_unsupported+=" coarrays_59"  # gfortran 13.3 rejects it (GET_TEAM() mis-typed: gcc PR 97210)
 opencoarrays_unsupported+=" coarrays_61"  # same reason as coarrays_55 (INITIAL_TEAM and TEAM_NUMBER(GET_TEAM()), gcc PR 97210)
 opencoarrays_unsupported+=" coarrays_62"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1); gfortran 13.4 compiles FORM TEAM, CHANGE TEAM and END TEAM with -fcoarray=single to exit(0), so the program stops with status 0 before any check runs
+opencoarrays_unsupported+=" coarrays_64"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1), here with a coarray association list
 opencoarrays_unsupported+=" coarrays_65" # Invalid implementation of FORM TEAM(NEW_INDEX=)
 
 gasnet_libs=(-lgasnet-smp-seq)
