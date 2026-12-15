@@ -485,8 +485,9 @@ public:
     bool fixed_external_syms;
 
 
-    FixExternalSymbolsVisitor(SymbolTable &symtab) : external_symtab{&symtab},
-    attempt{0}, fixed_external_syms{true} {}
+    FixExternalSymbolsVisitor(SymbolTable &symtab)
+        : global_symtab{&symtab}, current_scope{&symtab}, external_symtab{&symtab},
+          attempt{0}, fixed_external_syms{true} {}
 
     void visit_TranslationUnit(const TranslationUnit_t &x) {
         global_symtab = x.m_symtab;
@@ -678,6 +679,22 @@ void fix_external_symbols(ASR::TranslationUnit_t &unit,
     if( !e.fixed_external_syms ) {
         e.attempt = 2;
         e.visit_TranslationUnit(unit);
+    }
+}
+
+void fix_external_symbols(const std::vector<ASR::Module_t*> &modules,
+        SymbolTable &external_symtab) {
+    ASR::FixExternalSymbolsVisitor e(external_symtab);
+    e.fixed_external_syms = true;
+    e.attempt = 1;
+    for (ASR::Module_t *m : modules) {
+        e.visit_Module(*m);
+    }
+    if( !e.fixed_external_syms ) {
+        e.attempt = 2;
+        for (ASR::Module_t *m : modules) {
+            e.visit_Module(*m);
+        }
     }
 }
 

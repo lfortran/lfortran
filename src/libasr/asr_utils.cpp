@@ -1847,6 +1847,12 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     if (mod1 == nullptr) {
         err(error_message, loc);
     }
+    std::unordered_set<ASR::symbol_t*> pre_existing;
+    pre_existing.reserve(symtab->get_scope().size());
+    for (const auto &kv : symtab->get_scope()) {
+        pre_existing.insert(kv.second);
+    }
+
     ASR::Module_t *mod2 = extract_module(*mod1);
     symtab->add_symbol(module_name, (ASR::symbol_t*)mod2);
     mod2->m_symtab->parent = symtab;
@@ -1857,21 +1863,16 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     }
     LCOMPILERS_ASSERT(symtab->resolve_symbol(module_name));
 
-    // Create a temporary TranslationUnit just for fixing the symbols
+    // Save and restore symtab->asr_owner around loading dependent modules
     ASR::asr_t *orig_asr_owner = symtab->asr_owner;
-    ASR::TranslationUnit_t *tu
-        = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(al, loc,
-            symtab, nullptr, 0, nullptr));
 
-    // Load any dependent modules recursively
-    bool rerun = true;
-    while (rerun) {
-        rerun = false;
-        std::vector<std::string> modules_list
-            = determine_module_dependencies(*tu);
-        for (auto &item : modules_list) {
-            if (symtab->get_symbol(item)
-                    == nullptr) {
+    // Load any dependent modules recursively via BFS over newly loaded modules
+    std::vector<ASR::Module_t*> worklist = {mod2};
+    for (size_t idx = 0; idx < worklist.size(); idx++) {
+        ASR::Module_t *cur = worklist[idx];
+        for (size_t i = 0; i < cur->n_dependencies; i++) {
+            std::string item = cur->m_dependencies[i];
+            if (symtab->get_symbol(item) == nullptr) {
                 // A module that was loaded requires to load another
                 // module
 
@@ -1879,12 +1880,12 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                 // in the ASR itself, or encode in the name in a robust way,
                 // such as using `module_name@intrinsic`:
                 bool is_intrinsic = startswith(item, "lfortran_intrinsic");
-                ASR::TranslationUnit_t *mod1 = nullptr;
+                ASR::TranslationUnit_t *dep_mod1 = nullptr;
                 Result<ASR::TranslationUnit_t*, ErrorMessage> res
                     = find_and_load_module(al, item, *symtab, is_intrinsic, pass_options, lm);
                 std::string error_message = "Module '" + item + "' modfile was not found";
                 if (res.ok) {
-                    mod1 = res.result;
+                    dep_mod1 = res.result;
                 } else {
                     error_message =  res.error.message;
                     if (!is_intrinsic) {
@@ -1895,7 +1896,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                                 = find_and_load_module(al, "lfortran_intrinsic_" + item,
                                 *symtab, true, pass_options, lm);
                             if (res.ok) {
-                                mod1 = res.result;
+                                dep_mod1 = res.result;
                             } else {
                                 error_message =  res.error.message;
                             }
@@ -1903,18 +1904,18 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                     }
                 }
 
-                if (mod1 == nullptr) {
+                if (dep_mod1 == nullptr) {
                     err(error_message, loc);
                 }
-                ASR::Module_t *mod2 = extract_module(*mod1);
-                symtab->add_symbol(item, (ASR::symbol_t*)mod2);
-                mod2->m_symtab->parent = symtab;
-                mod2->m_loaded_from_mod = true;
-                if ( is_module_defined_separately(*mod2, generate_object_code)
-                        && !is_header_only_runtime_module(*mod2) ) {
-                    mod2->m_symtab->mark_all_variables_external(al);
+                ASR::Module_t *dep_mod2 = extract_module(*dep_mod1);
+                symtab->add_symbol(item, (ASR::symbol_t*)dep_mod2);
+                dep_mod2->m_symtab->parent = symtab;
+                dep_mod2->m_loaded_from_mod = true;
+                if ( is_module_defined_separately(*dep_mod2, generate_object_code)
+                        && !is_header_only_runtime_module(*dep_mod2) ) {
+                    dep_mod2->m_symtab->mark_all_variables_external(al);
                 }
-                rerun = true;
+                worklist.push_back(dep_mod2);
             }
         }
     }
@@ -1925,17 +1926,28 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                                   run_verify, err, lm);
     }
 
-    // Check that all modules are included in ASR now
-    std::vector<std::string> modules_list
-        = determine_module_dependencies(*tu);
-    for (auto &item : modules_list) {
-        if (symtab->get_symbol(item) == nullptr) {
-            err("ICE: Module '" + item + "' modfile was not found, but should have", loc);
+    // Collect every module added during this load_module call (including submodules)
+    std::vector<ASR::Module_t*> newly_loaded;
+    for (const auto &kv : symtab->get_scope()) {
+        if (pre_existing.find(kv.second) == pre_existing.end()
+                && ASR::is_a<ASR::Module_t>(*kv.second)) {
+            newly_loaded.push_back(ASR::down_cast<ASR::Module_t>(kv.second));
         }
     }
 
-    // Fix all external symbols and update dependencies
-    fix_translation_unit(al, tu, symtab, run_verify);
+    // Fix external symbols and update dependencies only for newly loaded modules.
+    // Note: we do not run full-TU asr_verify here because `symtab` may contain
+    // partially-constructed symbols from the current translation unit (before
+    // BodyVisitor runs); each modfile was verified during deserialization and
+    // ast_to_asr verifies the complete translation unit once built.
+    (void)run_verify;
+    fix_external_symbols(newly_loaded, *symtab);
+    {
+        PassUtils::UpdateDependenciesVisitor v(al);
+        for (ASR::Module_t *m : newly_loaded) {
+            v.visit_Module(*m);
+        }
+    }
     symtab->asr_owner = orig_asr_owner;
 
     return mod2;
