@@ -12314,39 +12314,6 @@ public:
                     ASRUtils::insert_module_dependency(original_sym, al, current_module_dependencies);
                 }
 
-                // If GenericProcedure resolves to a parent struct symbol, resolve the procedure names again with the original struct symbol
-                if (v_expr &&
-                    x.n_member >= 1 &&
-                    ASR::is_a<ASR::StructType_t>(*ASRUtils::expr_type(v_expr)) && !ASRUtils::is_class_type(ASRUtils::expr_type(v_expr)) &&
-                    (ASRUtils::symbol_get_past_external(ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(v_expr)))) !=
-                        ASRUtils::get_asr_owner(ASRUtils::symbol_get_past_external(original_sym))) {
-                    for (size_t i = 0; i < p->n_procs; i++) {
-                        final_sym = resolve_deriv_type_proc(x.base.base.loc,
-                                        ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(p->m_procs[i])),
-                                        to_lower(x.m_member[x.n_member - 1].m_name), v_expr,
-                                        ASRUtils::type_get_past_pointer(ASRUtils::expr_type(v_expr)), scope);
-                        final_sym = generic_specific_binding(p->m_procs[i], final_sym);
-                        final_sym = ASRUtils::import_class_procedure(al, x.base.base.loc,
-                            final_sym, current_scope);
-                        ASR::StructMethodDeclaration_t* cp = ASR::down_cast<ASR::StructMethodDeclaration_t>(ASRUtils::symbol_get_past_external(final_sym));
-                        nopass = cp->m_is_nopass;
-                        Location l = x.base.base.loc;
-                        // TODO: Add error message here
-                        if (ASRUtils::select_type_bound_proc(&cp->base, args_with_mdt, l,
-                            [&](const std::string &msg, const Location &loc) {
-                                diag.add(Diagnostic(
-                                    msg,
-                                    Level::Error, Stage::Semantic, {
-                                        Label("",{loc})
-                                    }));
-                                throw SemanticAbort();
-                                }, &pending_implicit_dummy_procedure)) {
-                                    break;
-                                }
-                    }
-                    break;
-                }
-
                 int idx;
                 if( x.n_member >= 1 ) {
                     idx = ASRUtils::select_generic_procedure(args_with_mdt, *p, x.base.base.loc,
@@ -12392,7 +12359,9 @@ public:
                 }
                 ASR::symbol_t* func_sym = p->m_procs[idx];
 
-                // Case: GenericProcedure is present in abstract class and called from derived class object
+                // A generic binding names its specific binding, which the
+                // type of the passed object may override, including when
+                // the generic is inherited from a parent type.
                 if (x.n_member >= 1) {
                     func_sym = generic_specific_binding(func_sym,
                         resolve_deriv_type_proc(x.base.base.loc,

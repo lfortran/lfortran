@@ -3611,7 +3611,7 @@ class FuncParamToArgReplacer : public ASR::BaseExprReplacer<FuncParamToArgReplac
 };
 void set_absent_optional_arguments_to_null(
     Vec<ASR::call_arg_t>& args, ASR::Function_t* func, Allocator& al,
-    ASR::expr_t* dt=nullptr, bool nopass = false);
+    ASR::expr_t* dt=nullptr, bool nopass = false, size_t pass_index = 0);
 
 // Check if the passed ttype node is character type node of
 // physical type `DescriptorString`.
