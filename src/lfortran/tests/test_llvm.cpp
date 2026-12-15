@@ -1899,8 +1899,9 @@ end module
         {"pure_update", "pure_update"},
         {"omp_driver", "omp_driver"},
         {"omp_sync", "omp_sync"},
+        {"omp_outlined", "lcompilers_parallel_body"},
     };
-    bool saw_pure = false, saw_driver = false, saw_sync = false;
+    bool saw_pure = false, saw_driver = false, saw_sync = false, saw_outlined = false;
     inspect_definitions(source, true, procedures,
         [&](const std::string &name, llvm::Function &fn) {
             bool any_noalias = false;
@@ -1922,11 +1923,15 @@ end module
             } else if (name == "omp_driver") {
                 saw_driver = true;
                 CHECK(!any_noalias);
-                CHECK(!any_tbaa);
+                CHECK(any_tbaa);
             } else if (name == "omp_sync") {
                 saw_sync = true;
                 CHECK(!any_noalias);
                 CHECK(!any_tbaa);
+            } else if (name == "omp_outlined") {
+                saw_outlined = true;
+                CHECK(!any_noalias);
+                CHECK(any_tbaa);
             }
         }, false, false, false,
         [](CompilerOptions &co) {
@@ -1937,6 +1942,7 @@ end module
     CHECK(saw_pure);
     CHECK(saw_driver);
     CHECK(saw_sync);
+    CHECK(saw_outlined);
 }
 
 TEST_CASE("LLVM --fast does not mark optional dummy arguments nonnull") {

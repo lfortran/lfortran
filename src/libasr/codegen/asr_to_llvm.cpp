@@ -7579,6 +7579,10 @@ public:
                     v->m_type, v->m_type_declaration, module.get()), tmp);
             }
             llvm_symtab[get_hash((ASR::asr_t*)v)] = tmp;
+            if (alias_info_enabled() && tmp != nullptr &&
+                    is_descriptor_pointer_slot_type(v->m_type)) {
+                descriptor_pointer_slots.insert(tmp->stripPointerCasts());
+            }
             if (compiler_options.emit_debug_info) {
                 builder->SetCurrentDebugLocation(nullptr);
                 uint32_t line, column;
@@ -12652,7 +12656,8 @@ public:
     // tasks (calling GOMP_* / __kmpc_* / omp_lib, or containing OMPRegion /
     // SyncMemory) and outlined OpenMP region bodies (which import omp_lib
     // into their own scope) share dummy storage through the runtime and
-    // must not receive noalias, nocapture, or TBAA metadata.
+    // must not receive noalias or nocapture on dummy arguments (they still
+    // receive TBAA metadata via function_may_use_tbaa).
     bool function_uses_openmp(const ASR::Function_t &x) {
         if (!compiler_options.openmp) {
             return false;
@@ -12712,6 +12717,27 @@ public:
             !function_uses_openmp(x);
     }
 
+    // Whether the loads and stores of `x` may receive TBAA metadata
+    // ("descriptor" vs "data", and inline vs allocated class components).
+    // Unlike noalias on dummy arguments, TBAA does not assume dummy
+    // arguments are unaliased with each other or with other threads: an
+    // array descriptor or pointer slot never overlaps array element data,
+    // and an allocatable component's heap storage never overlaps inline
+    // struct fields, including inside OpenMP-spawning and OpenMP-outlined
+    // procedures (which may have Source or BindC ABI).
+    bool function_may_use_tbaa(const ASR::Function_t &x) {
+        if (!alias_info_enabled()) {
+            return false;
+        }
+        ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(x);
+        return (ft->m_abi == ASR::abiType::Source ||
+                (ft->m_abi == ASR::abiType::BindC &&
+                 function_uses_openmp(x))) &&
+            ft->m_deftype == ASR::deftypeType::Implementation &&
+            ft->m_exec_space == ASR::exec_spaceType::Host &&
+            x.m_gpu == nullptr;
+    }
+
     // Whether the parameter of dummy argument `arg` can be noalias (see
     // dummies_may_be_noalias). Excluded are dummy arguments that can share
     // storage that is modified with another name: POINTER and TARGET (F2018
@@ -12734,7 +12760,7 @@ public:
     }
 
     // Under --fast the loads and stores of the procedures for which
-    // dummies_may_be_noalias holds get TBAA metadata with two main classes of
+    // function_may_use_tbaa holds get TBAA metadata with two main classes of
     // memory, so that LLVM knows that a store to an array element does not
     // change array descriptors or the pointers that lead to them:
     // - "descriptor": the fields of array descriptors and the pointers
@@ -12762,6 +12788,7 @@ public:
     // local_array_storage), such as explicit-shape dummy arguments, memcpy
     // and memset and everything inside calls stay untagged, so they may
     // alias anything.
+    std::set<llvm::Function*> noalias_functions;
     std::set<llvm::Function*> tbaa_functions;
 
     // The storage of the local automatic and fixed-size arrays of numeric or
@@ -13005,7 +13032,7 @@ public:
         for (const VariableElementAddress &a: all_addresses) {
             llvm::Value *address = a.address;
             if (address == nullptr ||
-                    tbaa_functions.find(a.function) == tbaa_functions.end() ||
+                    noalias_functions.find(a.function) == noalias_functions.end() ||
                     moved_variables[a.function].count(a.variable)) {
                 continue;
             }
@@ -14733,6 +14760,9 @@ public:
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
         declare_args(x, *F);
         if (dummies_may_be_noalias(x)) {
+            noalias_functions.insert(F);
+        }
+        if (function_may_use_tbaa(x)) {
             tbaa_functions.insert(F);
         }
 
