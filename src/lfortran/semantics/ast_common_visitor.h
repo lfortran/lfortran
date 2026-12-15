@@ -35910,7 +35910,7 @@ public:
             msym = "lfortran_intrinsic_" + msym;
         }
         auto scope_mod_key = std::make_pair(current_scope, msym);
-        if (x.n_symbols == 0) {
+        if (x.n_symbols == 0 && !x.m_only_present) {
             std::string unsupported_sym_name = import_all(
                 m, false, use_renamed_symbols[scope_mod_key], {},
                 &use_wildcard_imported_symbols[scope_mod_key]);

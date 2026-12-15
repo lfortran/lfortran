@@ -9373,6 +9373,7 @@ RUN(NAME select_type_class_star_char_02 LABELS gfortran llvm)
 
 RUN(NAME modules_98 LABELS gfortran llvm)
 RUN(NAME modules_trailing_private_01 LABELS gfortran llvm)
+RUN(NAME use_empty_only_01 LABELS gfortran llvm)
 
 RUN(NAME derived_types_array_default_init_01 LABELS gfortran llvm)
 RUN(NAME derived_types_array_broadcast_01 LABELS gfortran llvm)
