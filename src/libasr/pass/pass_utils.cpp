@@ -1511,7 +1511,8 @@ namespace LCompilers {
         // is_reevaluable_integer_expr), as in `net%layers(k)%w`. With
         // `non_pointer`, no variable or component on the way is a pointer.
         static bool is_reevaluable_designator(ASR::expr_t* x,
-                bool through_components, bool non_pointer) {
+                bool through_components, bool non_pointer,
+                bool through_array_elements = false) {
             if (through_components) {
                 x = ASRUtils::get_past_array_physical_cast(x);
             }
@@ -1532,7 +1533,8 @@ namespace LCompilers {
                         return false;
                     }
                     return !ASRUtils::is_array(ASRUtils::expr_type(base)) &&
-                        is_reevaluable_designator(base, through_components, non_pointer);
+                        is_reevaluable_designator(base, through_components, non_pointer,
+                            through_array_elements);
                 }
                 case ASR::exprType::ArrayItem: {
                     ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(x);
@@ -1542,11 +1544,13 @@ namespace LCompilers {
                     for (size_t i = 0; i < item->n_args; i++) {
                         if (item->m_args[i].m_left || item->m_args[i].m_step ||
                                 !item->m_args[i].m_right ||
-                                !is_reevaluable_integer_expr(item->m_args[i].m_right, true)) {
+                                !is_reevaluable_integer_expr(item->m_args[i].m_right, true,
+                                    through_array_elements)) {
                             return false;
                         }
                     }
-                    return is_reevaluable_designator(item->m_v, true, non_pointer);
+                    return is_reevaluable_designator(item->m_v, true, non_pointer,
+                        through_array_elements);
                 }
                 default: {
                     return false;
@@ -1561,8 +1565,11 @@ namespace LCompilers {
         // `through_components`, it may also reference integer components
         // and elements of scalars, reached through no pointer, as in
         // `self%start_index` or `s%t(k)%n`, and bounds of components of
-        // such elements, as in `ubound(net%layers(k)%w, 1)`.
-        bool is_reevaluable_integer_expr(ASR::expr_t* expr, bool through_components) {
+        // such elements, as in `ubound(net%layers(k)%w, 1)`. With
+        // `through_array_elements`, it may also reference scalar integer
+        // elements of arrays reached through no pointer, as in `first(1)`.
+        bool is_reevaluable_integer_expr(ASR::expr_t* expr, bool through_components,
+                bool through_array_elements) {
             if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::expr_type(expr))) {
                 return false;
             }
@@ -1576,33 +1583,45 @@ namespace LCompilers {
                 }
                 case ASR::exprType::StructInstanceMember: {
                     return through_components &&
-                        is_reevaluable_designator(expr, true, true);
+                        is_reevaluable_designator(expr, true, true, through_array_elements);
+                }
+                case ASR::exprType::ArrayItem: {
+                    return through_array_elements &&
+                        is_reevaluable_designator(expr, true, true, true);
                 }
                 case ASR::exprType::IntegerBinOp: {
                     ASR::IntegerBinOp_t* binop = ASR::down_cast<ASR::IntegerBinOp_t>(expr);
-                    return is_reevaluable_integer_expr(binop->m_left, through_components) &&
-                        is_reevaluable_integer_expr(binop->m_right, through_components);
+                    return is_reevaluable_integer_expr(binop->m_left, through_components,
+                            through_array_elements) &&
+                        is_reevaluable_integer_expr(binop->m_right, through_components,
+                            through_array_elements);
                 }
                 case ASR::exprType::IntegerUnaryMinus: {
                     return is_reevaluable_integer_expr(
-                        ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr)->m_arg, through_components);
+                        ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr)->m_arg,
+                        through_components, through_array_elements);
                 }
                 case ASR::exprType::Cast: {
                     ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(expr);
                     return cast->m_kind == ASR::cast_kindType::IntegerToInteger &&
-                        is_reevaluable_integer_expr(cast->m_arg, through_components);
+                        is_reevaluable_integer_expr(cast->m_arg, through_components,
+                            through_array_elements);
                 }
                 case ASR::exprType::ArrayBound: {
                     ASR::ArrayBound_t* bound = ASR::down_cast<ASR::ArrayBound_t>(expr);
-                    return is_reevaluable_designator(bound->m_v, through_components, false) &&
+                    return is_reevaluable_designator(bound->m_v, through_components, false,
+                            through_array_elements) &&
                         (bound->m_dim == nullptr ||
-                         is_reevaluable_integer_expr(bound->m_dim, through_components));
+                         is_reevaluable_integer_expr(bound->m_dim, through_components,
+                             through_array_elements));
                 }
                 case ASR::exprType::ArraySize: {
                     ASR::ArraySize_t* size = ASR::down_cast<ASR::ArraySize_t>(expr);
-                    return is_reevaluable_designator(size->m_v, through_components, false) &&
+                    return is_reevaluable_designator(size->m_v, through_components, false,
+                            through_array_elements) &&
                         (size->m_dim == nullptr ||
-                         is_reevaluable_integer_expr(size->m_dim, through_components));
+                         is_reevaluable_integer_expr(size->m_dim, through_components,
+                             through_array_elements));
                 }
                 default: {
                     return false;

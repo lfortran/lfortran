@@ -9175,7 +9175,11 @@ namespace ElementwiseReduction {
     // Whether `x` is a scalar, which is the same for every element, or an
     // array that the loop reads element by element.
     static inline bool is_elementwise_operand(ASR::expr_t* x) {
-        if (x == nullptr || !ASRUtils::is_array(ASRUtils::expr_type(x))) {
+        if (x == nullptr) {
+            return true;
+        }
+        x = ASRUtils::get_past_array_broadcast(x);
+        if (!ASRUtils::is_array(ASRUtils::expr_type(x))) {
             return true;
         }
         return has_elementwise_element_type(x) &&

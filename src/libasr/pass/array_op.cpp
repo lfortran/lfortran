@@ -1191,7 +1191,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
     static bool can_reevaluate_subscript(ASR::expr_t* subscript) {
         return ASRUtils::is_value_constant(ASRUtils::expr_value(subscript)) ||
             ASR::is_a<ASR::Var_t>(*subscript) ||
-            PassUtils::is_reevaluable_integer_expr(subscript);
+            PassUtils::is_reevaluable_integer_expr(subscript, true, true);
     }
 
     // The reference to the element of the base array of `section` that
@@ -1926,7 +1926,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                        const std::vector<ASR::expr_t*>* scalar_targets = nullptr,
                        const std::set<ASR::expr_t*>* conforming_operands = nullptr,
                        bool check_section_ends = false,
-                       ASR::stmt_t* next_stmt = nullptr) {
+                       ASR::stmt_t* next_stmt = nullptr,
+                       char* outer_loop_name = nullptr) {
         Vec<size_t> var_ranks;
         Vec<ASR::expr_t*> vars_expr;
         var_ranks.reserve(al, vars.size()); vars_expr.reserve(al, vars.size());
@@ -2064,13 +2065,15 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         }
         increment_index_variables(var2indices, var_with_maxrank, 0,
                                   do_loop_body, loc, &index2step);
-        ASR::stmt_t* do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, loc, nullptr,
+        size_t max_rank = var_ranks[var_with_maxrank];
+        ASR::stmt_t* do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, loc,
+            max_rank == 1 ? outer_loop_name : nullptr,
             do_loop_head, do_loop_body.p, do_loop_body.size(), nullptr, 0));
         parent_do_loop_body.push_back(al, do_loop);
         do_loop_body.from_pointer_n_copy(al, parent_do_loop_body.p, parent_do_loop_body.size());
         parent_do_loop_body.reserve(al, 1);
 
-        for( int64_t i = 1; i < static_cast<int64_t>(var_ranks[var_with_maxrank]); i++ ) {
+        for( int64_t i = 1; i < static_cast<int64_t>(max_rank); i++ ) {
             set_index_variables(var2indices, vars_expr, var_with_maxrank,
                                 i, parent_do_loop_body, loc);
             increment_index_variables(var2indices, var_with_maxrank, i,
@@ -2080,7 +2083,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             do_loop_head.m_v = var2indices[var_with_maxrank].p[i];
             get_loop_bounds(vars_expr[var_with_maxrank], i, do_loop_head.m_start,
                 do_loop_head.m_end, do_loop_head.m_increment);
-            ASR::stmt_t* do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, loc, nullptr,
+            ASR::stmt_t* do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, loc,
+                i == static_cast<int64_t>(max_rank) - 1 ? outer_loop_name : nullptr,
                 do_loop_head, do_loop_body.p, do_loop_body.size(), nullptr, 0));
             parent_do_loop_body.push_back(al, do_loop);
             do_loop_body.from_pointer_n_copy(al, parent_do_loop_body.p, parent_do_loop_body.size());
@@ -3521,68 +3525,104 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             nullptr, false, false)));
 
         ASRUtils::ExprStmtDuplicator duplicator(al);
-        ASR::Assignment_t* element_stmt = nullptr;
-        ASR::expr_t* element = array;
-        if (array && ASRUtils::ElementwiseReduction::accumulate_uses_element_twice(reduction)) {
-            std::string element_name = current_scope->get_unique_name("__libasr_reduction_element");
-            ASR::symbol_t* element_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
-                al, loc, current_scope, s2c(al, element_name), nullptr, 0, ASR::intentType::Local,
-                nullptr, nullptr, ASR::storage_typeType::Default,
-                ASRUtils::duplicate_type(al, reduction->m_type), nullptr,
-                ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
-            current_scope->add_symbol(element_name, element_sym);
-            element = ASRUtils::EXPR(ASR::make_Var_t(al, loc, element_sym));
-            element_stmt = ASR::down_cast2<ASR::Assignment_t>(ASRUtils::make_Assignment_t_util(
-                al, loc, element, duplicator.duplicate_expr(array), nullptr, false, false));
-        }
-
-        // The operation may use the element more than once (e.g. MaxVal), so
-        // it is built on a placeholder that each use then replaces with a
-        // copy of the element. The elements of both vectors of DotProduct
-        // have the type of the accumulator.
-        ASR::expr_t* placeholder = array ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)) : nullptr;
-        ASR::expr_t* placeholder_b = vector_b ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)) : nullptr;
-        ASR::expr_t* update = ASRUtils::ElementwiseReduction::accumulate(al, loc,
-            reduction, ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)), placeholder,
-            placeholder_b);
-        for (auto& [operand_placeholder, operand]: {std::make_pair(placeholder, element),
-                std::make_pair(placeholder_b, vector_b)}) {
-            if (operand) {
-                ReplacePlaceholder replace_placeholder(al, operand_placeholder, operand);
-                replace_placeholder.current_expr = &update;
-                replace_placeholder.replace_expr(update);
-            }
-        }
-        update = duplicator.duplicate_expr(update);
-        ASR::Assignment_t* update_stmt = ASR::down_cast2<ASR::Assignment_t>(
-            ASRUtils::make_Assignment_t_util(al, loc, acc, update, nullptr, false, false));
-        // The statement that reads the elements of the operands
-        ASR::Assignment_t* read_stmt = element_stmt ? element_stmt : update_stmt;
+        bool is_all = reduction->m_arr_intrinsic_id ==
+            static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::All);
+        bool is_any = reduction->m_arr_intrinsic_id ==
+            static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Any);
 
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);
         Vec<ASR::expr_t**> fix_type_args;
         fix_type_args.reserve(al, 2);
-        // array_struct_temporary leaves a section operand in place only
-        // when the loop can index it through its base array
-        ArrayVarAddressCollector update_collector(al, vars, true);
-        update_collector.current_expr = &read_stmt->m_value;
-        update_collector.call_replacer();
-        fix_type_args.push_back(al, &read_stmt->m_value);
+
+        ASR::Assignment_t* element_stmt = nullptr;
+        ASR::Assignment_t* update_stmt = nullptr;
+        ASR::Assignment_t* read_stmt = nullptr;
         ASR::If_t* mask_stmt = nullptr;
-        if (mask) {
+        ASR::If_t* short_circuit_stmt = nullptr;
+        char* outer_loop_name = nullptr;
+
+        if (is_all || is_any) {
+            std::string loop_name_str = current_scope->get_unique_name("__libasr_reduction_loop");
+            outer_loop_name = s2c(al, loop_name_str);
+            ASR::expr_t* test_expr = duplicator.duplicate_expr(array);
+            if (is_all) {
+                test_expr = ASRUtils::EXPR(ASR::make_LogicalNot_t(al, loc,
+                    test_expr, ASRUtils::duplicate_type(al, ASRUtils::expr_type(test_expr)),
+                    nullptr));
+            }
+            int kind = ASRUtils::extract_kind_from_ttype_t(reduction->m_type);
+            ASR::expr_t* stop_val = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
+                al, loc, !is_all, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, kind))));
             Vec<ASR::stmt_t*> body;
             body.reserve(al, 2);
-            if (element_stmt) {
-                body.push_back(al, &element_stmt->base);
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                al, loc, acc, stop_val, nullptr, false, false)));
+            body.push_back(al, ASRUtils::STMT(ASR::make_Exit_t(al, loc, outer_loop_name)));
+            short_circuit_stmt = ASR::down_cast2<ASR::If_t>(ASR::make_If_t(al, loc,
+                nullptr, test_expr, body.p, body.size(), nullptr, 0));
+            ArrayVarAddressCollector test_collector(al, vars, true);
+            test_collector.current_expr = &short_circuit_stmt->m_test;
+            test_collector.call_replacer();
+            fix_type_args.push_back(al, &short_circuit_stmt->m_test);
+        } else {
+            ASR::expr_t* element = array;
+            if (array && ASRUtils::ElementwiseReduction::accumulate_uses_element_twice(reduction)) {
+                std::string element_name = current_scope->get_unique_name("__libasr_reduction_element");
+                ASR::symbol_t* element_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+                    al, loc, current_scope, s2c(al, element_name), nullptr, 0, ASR::intentType::Local,
+                    nullptr, nullptr, ASR::storage_typeType::Default,
+                    ASRUtils::duplicate_type(al, reduction->m_type), nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
+                current_scope->add_symbol(element_name, element_sym);
+                element = ASRUtils::EXPR(ASR::make_Var_t(al, loc, element_sym));
+                element_stmt = ASR::down_cast2<ASR::Assignment_t>(ASRUtils::make_Assignment_t_util(
+                    al, loc, element, duplicator.duplicate_expr(array), nullptr, false, false));
             }
-            body.push_back(al, &update_stmt->base);
-            mask_stmt = ASR::down_cast2<ASR::If_t>(ASR::make_If_t(al, loc, nullptr,
-                duplicator.duplicate_expr(mask), body.p, body.size(), nullptr, 0));
-            ArrayVarAddressCollector mask_collector(al, vars, true);
-            mask_collector.current_expr = &mask_stmt->m_test;
-            mask_collector.call_replacer();
-            fix_type_args.push_back(al, &mask_stmt->m_test);
+
+            // The operation may use the element more than once (e.g. MaxVal), so
+            // it is built on a placeholder that each use then replaces with a
+            // copy of the element. The elements of both vectors of DotProduct
+            // have the type of the accumulator.
+            ASR::expr_t* placeholder = array ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)) : nullptr;
+            ASR::expr_t* placeholder_b = vector_b ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)) : nullptr;
+            ASR::expr_t* update = ASRUtils::ElementwiseReduction::accumulate(al, loc,
+                reduction, ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)), placeholder,
+                placeholder_b);
+            for (auto& [operand_placeholder, operand]: {std::make_pair(placeholder, element),
+                    std::make_pair(placeholder_b, vector_b)}) {
+                if (operand) {
+                    ReplacePlaceholder replace_placeholder(al, operand_placeholder, operand);
+                    replace_placeholder.current_expr = &update;
+                    replace_placeholder.replace_expr(update);
+                }
+            }
+            update = duplicator.duplicate_expr(update);
+            update_stmt = ASR::down_cast2<ASR::Assignment_t>(
+                ASRUtils::make_Assignment_t_util(al, loc, acc, update, nullptr, false, false));
+            // The statement that reads the elements of the operands
+            read_stmt = element_stmt ? element_stmt : update_stmt;
+
+            // array_struct_temporary leaves a section operand in place only
+            // when the loop can index it through its base array
+            ArrayVarAddressCollector update_collector(al, vars, true);
+            update_collector.current_expr = &read_stmt->m_value;
+            update_collector.call_replacer();
+            fix_type_args.push_back(al, &read_stmt->m_value);
+            if (mask) {
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 2);
+                if (element_stmt) {
+                    body.push_back(al, &element_stmt->base);
+                }
+                body.push_back(al, &update_stmt->base);
+                mask_stmt = ASR::down_cast2<ASR::If_t>(ASR::make_If_t(al, loc, nullptr,
+                    duplicator.duplicate_expr(mask), body.p, body.size(), nullptr, 0));
+                ArrayVarAddressCollector mask_collector(al, vars, true);
+                mask_collector.current_expr = &mask_stmt->m_test;
+                mask_collector.call_replacer();
+                fix_type_args.push_back(al, &mask_stmt->m_test);
+            }
         }
         LCOMPILERS_ASSERT(vars.size() > 0);
 
@@ -3593,9 +3633,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             Vec<ASR::expr_t*> components;
             components.reserve(al, 2);
             CollectComponentsFromElementalExpr collect_components(al, components);
-            collect_components.visit_expr(*read_stmt->m_value);
-            if (mask_stmt) {
-                collect_components.visit_expr(*mask_stmt->m_test);
+            if (short_circuit_stmt) {
+                collect_components.visit_expr(*short_circuit_stmt->m_test);
+            } else {
+                collect_components.visit_expr(*read_stmt->m_value);
+                if (mask_stmt) {
+                    collect_components.visit_expr(*mask_stmt->m_test);
+                }
             }
             for (size_t i = 0; i < vars.size(); i++) {
                 if (ASR::is_a<ASR::ArraySection_t>(**vars[i])) {
@@ -3618,7 +3662,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
         }
 
-        if (mask_stmt) {
+        if (short_circuit_stmt) {
+            generate_loop(*short_circuit_stmt, vars, fix_type_args, loc, nullptr,
+                &conforming_operands, true, nullptr, outer_loop_name);
+        } else if (mask_stmt) {
             generate_loop(*mask_stmt, vars, fix_type_args, loc, nullptr,
                 &conforming_operands, true);
         } else if (element_stmt) {

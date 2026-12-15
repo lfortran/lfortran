@@ -143,10 +143,13 @@ subroutine array_op_reduction_loop(a, b, i, j, s, n)
         __libasr_section_last_element_3 = b(j)
     end if
     __libasr_index_0_3 = i
-    do __libasr_index_0_2 = i, j
-        __libasr_reduction_acc1 = __libasr_reduction_acc1 .or. a(__libasr_index_0_2) > b(__libasr_index_0_3)
+    __libasr_reduction_loop : do __libasr_index_0_2 = i, j
+        if (a(__libasr_index_0_2) > b(__libasr_index_0_3)) then
+            __libasr_reduction_acc1 = .true.
+            exit __libasr_reduction_loop
+        end if
         __libasr_index_0_3 = __libasr_index_0_3 + 1
-    end do
+    end do __libasr_reduction_loop
     __libasr_created__intrinsic_array_function_Any = __libasr_reduction_acc1
     if (__libasr_created__intrinsic_array_function_Any) then
         __libasr_reduction_acc2 = 0
