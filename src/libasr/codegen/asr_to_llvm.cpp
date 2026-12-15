@@ -326,6 +326,76 @@ public:
     }
 };
 
+// Whether a procedure contains OpenMP synchronization or calls to OpenMP
+// runtime routines (GOMP_* / __kmpc_* / omp_lib). OMPRegion nodes are already
+// lowered before LLVM codegen.
+class FunctionUsesOpenMP
+        : public ASRUtils::BlockBodyWalkVisitor<FunctionUsesOpenMP> {
+public:
+    bool found = false;
+
+    static bool is_openmp_callee(ASR::symbol_t *sym) {
+        if (sym == nullptr) {
+            return false;
+        }
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
+            ASR::ExternalSymbol_t *ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
+            if (ext->m_module_name != nullptr &&
+                    std::string(ext->m_module_name) == "omp_lib") {
+                return true;
+            }
+        }
+        ASR::symbol_t *orig = ASRUtils::symbol_get_past_external(sym);
+        if (orig == nullptr || !ASR::is_a<ASR::Function_t>(*orig)) {
+            return false;
+        }
+        ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(orig);
+        if (fn->m_symtab != nullptr && fn->m_symtab->parent != nullptr &&
+                fn->m_symtab->parent->asr_owner != nullptr &&
+                ASR::is_a<ASR::symbol_t>(*fn->m_symtab->parent->asr_owner) &&
+                ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(
+                    fn->m_symtab->parent->asr_owner))) {
+            ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
+                ASR::down_cast<ASR::symbol_t>(fn->m_symtab->parent->asr_owner));
+            if (mod->m_name != nullptr && std::string(mod->m_name) == "omp_lib") {
+                return true;
+            }
+        }
+        ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(*fn);
+        if (ft->m_bindc_name != nullptr) {
+            std::string bindc_name(ft->m_bindc_name);
+            if (bindc_name.rfind("GOMP_", 0) == 0 ||
+                    bindc_name.rfind("__kmpc_", 0) == 0 ||
+                    bindc_name.rfind("omp_", 0) == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void visit_SyncMemory(const ASR::SyncMemory_t &) {
+        found = true;
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        if (found) return;
+        if (is_openmp_callee(x.m_name) || is_openmp_callee(x.m_original_name)) {
+            found = true;
+            return;
+        }
+        ASRUtils::BlockBodyWalkVisitor<FunctionUsesOpenMP>::visit_SubroutineCall(x);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        if (found) return;
+        if (is_openmp_callee(x.m_name) || is_openmp_callee(x.m_original_name)) {
+            found = true;
+            return;
+        }
+        ASRUtils::BlockBodyWalkVisitor<FunctionUsesOpenMP>::visit_FunctionCall(x);
+    }
+};
+
 // As ReferencedVariables, except a shape inquiry is not a read of the
 // array. A section colon is an ArrayBound of that array, not a value
 // this READ statement transfers.
@@ -7509,6 +7579,10 @@ public:
                     v->m_type, v->m_type_declaration, module.get()), tmp);
             }
             llvm_symtab[get_hash((ASR::asr_t*)v)] = tmp;
+            if (alias_info_enabled() && tmp != nullptr &&
+                    is_descriptor_pointer_slot_type(v->m_type)) {
+                descriptor_pointer_slots.insert(tmp->stripPointerCasts());
+            }
             if (compiler_options.emit_debug_info) {
                 builder->SetCurrentDebugLocation(nullptr);
                 uint32_t line, column;
@@ -12567,14 +12641,57 @@ public:
 
     // Whether the LLVM backend gives LLVM alias information (noalias
     // parameters and return values, TBAA): under --fast, and not for
-    // --fast-safe, OpenMP, coarray or GPU code (see dummies_may_be_noalias).
+    // --fast-safe, coarray or GPU code. Under --openmp, alias info stays
+    // enabled for ordinary Fortran procedures while OpenMP-using and
+    // outlined procedures are excluded per-function (see
+    // dummies_may_be_noalias and function_uses_openmp).
     // --fast-safe does not attach noalias or TBAA.
     bool alias_info_enabled() const {
         return compiler_options.po.assume_no_runtime_errors()
-            && !compiler_options.openmp &&
-            !compiler_options.po.coarray &&
+            && !compiler_options.po.coarray &&
             !compiler_options.po.gpu_offload_metal &&
             !compiler_options.po.gpu_offload_cuda;
+    }
+
+    std::unordered_map<const ASR::Function_t*, bool> openmp_function_cache;
+
+    // Under --openmp, procedures that spawn/synchronize OpenMP threads or
+    // tasks (calling GOMP_* / __kmpc_* / omp_lib, or containing OMPRegion /
+    // SyncMemory) and outlined OpenMP region bodies (which import omp_lib
+    // into their own scope) share dummy storage through the runtime and
+    // must not receive noalias or nocapture on dummy arguments (they still
+    // receive TBAA metadata via function_may_use_tbaa).
+    bool function_uses_openmp(const ASR::Function_t &x) {
+        if (!compiler_options.openmp) {
+            return false;
+        }
+        auto it = openmp_function_cache.find(&x);
+        if (it != openmp_function_cache.end()) {
+            return it->second;
+        }
+        bool uses_omp = false;
+        if (x.m_symtab != nullptr) {
+            for (const auto &entry : x.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::ExternalSymbol_t>(*entry.second)) {
+                    ASR::ExternalSymbol_t *ext =
+                        ASR::down_cast<ASR::ExternalSymbol_t>(entry.second);
+                    if (ext->m_module_name != nullptr &&
+                            std::string(ext->m_module_name) == "omp_lib") {
+                        uses_omp = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!uses_omp) {
+            FunctionUsesOpenMP finder;
+            for (size_t i = 0; i < x.n_body && !finder.found; i++) {
+                finder.visit_stmt(*x.m_body[i]);
+            }
+            uses_omp = finder.found;
+        }
+        openmp_function_cache[&x] = uses_omp;
+        return uses_omp;
     }
 
     // Under --fast the pointer parameters of the dummy arguments of a
@@ -12587,15 +12704,38 @@ public:
     // dummy arguments may still share storage that neither modifies.
     //
     // Only procedures with the Fortran ABI whose callers all follow these
-    // rules qualify: not bind(c) procedures, which C can call, and not
-    // OpenMP, coarray or GPU code, where other threads, images or the
-    // device access the storage of a dummy argument through the runtime.
+    // rules qualify: not bind(c) procedures, which C can call, not
+    // OpenMP-using or outlined OpenMP procedures, and not coarray or GPU
+    // code, where other threads, images or the device access the storage of
+    // a dummy argument through the runtime.
     bool dummies_may_be_noalias(const ASR::Function_t &x) {
         if (!alias_info_enabled()) {
             return false;
         }
         ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(x);
         return ft->m_abi == ASR::abiType::Source &&
+            ft->m_deftype == ASR::deftypeType::Implementation &&
+            ft->m_exec_space == ASR::exec_spaceType::Host &&
+            x.m_gpu == nullptr &&
+            !function_uses_openmp(x);
+    }
+
+    // Whether the loads and stores of `x` may receive TBAA metadata
+    // ("descriptor" vs "data", and inline vs allocated class components).
+    // Unlike noalias on dummy arguments, TBAA does not assume dummy
+    // arguments are unaliased with each other or with other threads: an
+    // array descriptor or pointer slot never overlaps array element data,
+    // and an allocatable component's heap storage never overlaps inline
+    // struct fields, including inside OpenMP-spawning and OpenMP-outlined
+    // procedures (which may have Source or BindC ABI).
+    bool function_may_use_tbaa(const ASR::Function_t &x) {
+        if (!alias_info_enabled()) {
+            return false;
+        }
+        ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(x);
+        return (ft->m_abi == ASR::abiType::Source ||
+                (ft->m_abi == ASR::abiType::BindC &&
+                 function_uses_openmp(x))) &&
             ft->m_deftype == ASR::deftypeType::Implementation &&
             ft->m_exec_space == ASR::exec_spaceType::Host &&
             x.m_gpu == nullptr;
@@ -12623,7 +12763,7 @@ public:
     }
 
     // Under --fast the loads and stores of the procedures for which
-    // dummies_may_be_noalias holds get TBAA metadata with two main classes of
+    // function_may_use_tbaa holds get TBAA metadata with two main classes of
     // memory, so that LLVM knows that a store to an array element does not
     // change array descriptors or the pointers that lead to them:
     // - "descriptor": the fields of array descriptors and the pointers
@@ -12651,6 +12791,7 @@ public:
     // local_array_storage), such as explicit-shape dummy arguments, memcpy
     // and memset and everything inside calls stay untagged, so they may
     // alias anything.
+    std::set<llvm::Function*> noalias_functions;
     std::set<llvm::Function*> tbaa_functions;
 
     // The storage of the local automatic and fixed-size arrays of numeric or
@@ -12894,7 +13035,7 @@ public:
         for (const VariableElementAddress &a: all_addresses) {
             llvm::Value *address = a.address;
             if (address == nullptr ||
-                    tbaa_functions.find(a.function) == tbaa_functions.end() ||
+                    noalias_functions.find(a.function) == noalias_functions.end() ||
                     moved_variables[a.function].count(a.variable)) {
                 continue;
             }
@@ -13919,6 +14060,10 @@ public:
                                 ASR::is_a<ASR::FunctionType_t>(*arg->m_type)) {
                             continue;
                         }
+                        bool allow_nocapture = !compiler_options.openmp ||
+                            (ftype->m_abi == ASR::abiType::Source &&
+                             ftype->m_deftype == ASR::deftypeType::Implementation &&
+                             !function_uses_openmp(x));
                         if (arg->m_storage != ASR::storage_typeType::ResultArgument &&
                                 !arg->m_target_attr &&
                                 !arg->m_is_volatile &&
@@ -13926,12 +14071,14 @@ public:
                                 arg->n_codims == 0 &&
                                 !ASRUtils::is_pointer(arg->m_type) &&
                                 !ASR::is_a<ASR::CPtr_t>(*arg->m_type)) {
+                            if (allow_nocapture) {
 #if LLVM_VERSION_MAJOR >= 21
-                            llvm_arg->addAttr(llvm::Attribute::getWithCaptureInfo(
-                                context, llvm::CaptureInfo::none()));
+                                llvm_arg->addAttr(llvm::Attribute::getWithCaptureInfo(
+                                    context, llvm::CaptureInfo::none()));
 #else
-                            llvm_arg->addAttr(llvm::Attribute::NoCapture);
+                                llvm_arg->addAttr(llvm::Attribute::NoCapture);
 #endif
+                            }
                             if (arg->m_intent == ASRUtils::intent_in &&
                                     !arg->m_value_attr &&
                                     !ASRUtils::is_allocatable(arg->m_type)) {
@@ -14616,6 +14763,9 @@ public:
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
         declare_args(x, *F);
         if (dummies_may_be_noalias(x)) {
+            noalias_functions.insert(F);
+        }
+        if (function_may_use_tbaa(x)) {
             tbaa_functions.insert(F);
         }
 
