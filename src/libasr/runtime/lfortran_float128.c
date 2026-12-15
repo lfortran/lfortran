@@ -4157,6 +4157,9 @@ lf_float128 _lfortran_f128_sub(lf_float128 a, lf_float128 b) { return lf_f128_fr
 lf_float128 _lfortran_f128_mul(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) * lf_f128_to_quad(b)); }
 lf_float128 _lfortran_f128_div(lf_float128 a, lf_float128 b) { return lf_f128_from_quad(lf_f128_to_quad(a) / lf_f128_to_quad(b)); }
 lf_float128 _lfortran_f128_neg(lf_float128 a) { return lf_f128_from_quad(-lf_f128_to_quad(a)); }
+lf_float128 _lfortran_f128_fma(lf_float128 a, lf_float128 b, lf_float128 c) {
+    return lf_f128_from_quad(fmaq(lf_f128_to_quad(a), lf_f128_to_quad(b), lf_f128_to_quad(c)));
+}
 int _lfortran_f128_isnan   (lf_float128 v) { return isnanq(lf_f128_to_quad(v)); }
 int _lfortran_f128_isinf   (lf_float128 v) { return isinfq(lf_f128_to_quad(v)); }
 int _lfortran_f128_signbit (lf_float128 v) {
@@ -4186,6 +4189,182 @@ lf_float128 _lfortran_f128_sub(lf_float128 a, lf_float128 b) { return __subtf3_l
 lf_float128 _lfortran_f128_mul(lf_float128 a, lf_float128 b) { return __multf3_lf_impl(a, b); }
 lf_float128 _lfortran_f128_div(lf_float128 a, lf_float128 b) { return __divtf3_lf_impl(a, b); }
 lf_float128 _lfortran_f128_neg(lf_float128 a) { return __negtf2_lf_impl(a); }
+
+static void f128_u256_shr(u128 hi, u128 lo, int shift, u128 *out_hi, u128 *out_lo, int *sticky) {
+    if (shift <= 0) {
+        *out_hi = hi;
+        *out_lo = lo;
+        *sticky = 0;
+        return;
+    }
+    if (shift >= 256) {
+        *sticky = !u128_is_zero(hi) || !u128_is_zero(lo);
+        *out_hi = u128_zero();
+        *out_lo = u128_zero();
+        return;
+    }
+    if (shift >= 128) {
+        int m = shift - 128;
+        u128 lost_hi = m > 0 ? u128_and(hi, u128_sub(u128_shl(u128_one(), m), u128_one()))
+                             : u128_zero();
+        *sticky = !u128_is_zero(lo) || !u128_is_zero(lost_hi);
+        *out_hi = u128_zero();
+        *out_lo = u128_shr(hi, m);
+        return;
+    }
+    u128 lost_lo = u128_and(lo, u128_sub(u128_shl(u128_one(), shift), u128_one()));
+    *sticky = !u128_is_zero(lost_lo);
+    *out_lo = u128_or(u128_shl(hi, 128 - shift), u128_shr(lo, shift));
+    *out_hi = u128_shr(hi, shift);
+}
+
+lf_float128 _lfortran_f128_fma(lf_float128 a, lf_float128 b, lf_float128 c) {
+    f128_parts pa = f128_unpack(a), pb = f128_unpack(b), pc = f128_unpack(c);
+    int psign = pa.sign ^ pb.sign;
+
+    if (pa.is_nan) return a;
+    if (pb.is_nan) return b;
+    if (pc.is_nan) return c;
+
+    if (pa.is_inf || pb.is_inf) {
+        if (pa.is_zero || pb.is_zero) return f128_make_nan();
+        if (pc.is_inf && pc.sign != psign) return f128_make_nan();
+        return f128_make_inf(psign);
+    }
+    if (pc.is_inf) return c;
+
+    if (pa.is_zero || pb.is_zero) {
+        if (pc.is_zero) return f128_make_zero(psign & pc.sign);
+        return c;
+    }
+    if (pc.is_zero) return __multf3_lf_impl(a, b);
+
+    /* Normalize all three operands so bit 112 is the leading 1. */
+    if (!u128_bit(pa.mant, 112)) {
+        int lsh = u128_clz(pa.mant) - 15;
+        pa.mant = u128_shl(pa.mant, lsh);
+        pa.exp -= lsh;
+    }
+    if (!u128_bit(pb.mant, 112)) {
+        int lsh = u128_clz(pb.mant) - 15;
+        pb.mant = u128_shl(pb.mant, lsh);
+        pb.exp -= lsh;
+    }
+    if (!u128_bit(pc.mant, 112)) {
+        int lsh = u128_clz(pc.mant) - 15;
+        pc.mant = u128_shl(pc.mant, lsh);
+        pc.exp -= lsh;
+    }
+
+    /* Exact 226-bit product normalized to leading 1 at bit 225. */
+    u128 p_hi, p_lo;
+    u128_mul128(pa.mant, pb.mant, &p_hi, &p_lo);
+    int32_t p_exp = pa.exp + pb.exp;
+    if (u128_bit(p_hi, 97)) {
+        p_exp++;
+    } else {
+        p_hi = u128_or(u128_shl(p_hi, 1), u128_shr(p_lo, 127));
+        p_lo = u128_shl(p_lo, 1);
+    }
+
+    /* Place c with leading 1 at bit 225 (shift left by 113). */
+    u128 c_hi = u128_shr(pc.mant, 15);
+    u128 c_lo = u128_shl(pc.mant, 113);
+    int32_t c_exp = pc.exp;
+
+    /* Order so (big_hi, big_lo, big_exp) >= (sm_hi, sm_lo, sm_exp). */
+    int p_lt_c = 0;
+    if (p_exp < c_exp) {
+        p_lt_c = 1;
+    } else if (p_exp == c_exp) {
+        if (u128_lt(p_hi, c_hi) || (u128_eq(p_hi, c_hi) && u128_lt(p_lo, c_lo))) {
+            p_lt_c = 1;
+        }
+    }
+
+    u128 big_hi, big_lo, sm_hi, sm_lo;
+    int32_t big_exp, sm_exp;
+    int rsign;
+    if (p_lt_c) {
+        big_hi = c_hi; big_lo = c_lo; big_exp = c_exp; rsign = pc.sign;
+        sm_hi  = p_hi; sm_lo  = p_lo; sm_exp  = p_exp;
+    } else {
+        big_hi = p_hi; big_lo = p_lo; big_exp = p_exp; rsign = psign;
+        sm_hi  = c_hi; sm_lo  = c_lo; sm_exp  = c_exp;
+    }
+
+    int subtract = (psign != pc.sign);
+    int32_t diff = big_exp - sm_exp;
+    if (subtract && diff == 0 && u128_eq(big_hi, sm_hi) && u128_eq(big_lo, sm_lo)) {
+        return f128_make_zero(0);
+    }
+
+    u128 al_hi, al_lo;
+    int al_sticky = 0;
+    f128_u256_shr(sm_hi, sm_lo, diff, &al_hi, &al_lo, &al_sticky);
+
+    u128 r_hi, r_lo;
+    int r_sticky = al_sticky;
+    if (!subtract) {
+        r_lo = u128_add(big_lo, al_lo);
+        u128 carry = u128_lt(r_lo, big_lo) ? u128_one() : u128_zero();
+        r_hi = u128_add(u128_add(big_hi, al_hi), carry);
+    } else {
+        uint64_t borrow = (uint64_t)al_sticky;
+        u128 t_lo = u128_sub(big_lo, al_lo);
+        uint64_t b1 = u128_lt(big_lo, al_lo) ? 1u : 0u;
+        r_lo = u128_sub(t_lo, u128_from_u64(borrow));
+        uint64_t b2 = (borrow && u128_is_zero(t_lo)) ? 1u : 0u;
+        r_hi = u128_sub(u128_sub(big_hi, al_hi), u128_from_u64(b1 + b2));
+    }
+
+    if (u128_is_zero(r_hi) && u128_is_zero(r_lo)) {
+        return f128_make_zero(0);
+    }
+
+    int lead = u128_is_zero(r_hi) ? 127 - u128_clz(r_lo)
+                                  : 255 - u128_clz(r_hi);
+    int32_t final_exp = big_exp + (lead - 225);
+    int32_t drop = lead - 112;
+    if (final_exp < -16382) drop += -16382 - final_exp;
+
+    u128 q, rest_hi, rest_lo;
+    int round_bit, sticky;
+    if (drop <= 0) {
+        q = u128_shl(r_lo, -drop);
+        round_bit = 0;
+        rest_hi = u128_zero();
+        rest_lo = u128_zero();
+    } else if (drop > 256) {
+        return f128_make_zero(rsign);
+    } else if (drop == 256) {
+        q = u128_zero();
+        round_bit = u128_bit(r_hi, 127);
+        rest_hi = u128_and(r_hi, u128_sub(u128_shl(u128_one(), 127), u128_one()));
+        rest_lo = r_lo;
+    } else if (drop >= 128) {
+        int m = drop - 128;
+        q = u128_shr(r_hi, m);
+        round_bit = m > 0 ? u128_bit(r_hi, m - 1) : u128_bit(r_lo, 127);
+        rest_hi = m > 1 ? u128_and(r_hi, u128_sub(u128_shl(u128_one(), m - 1), u128_one()))
+                        : u128_zero();
+        rest_lo = m > 0 ? r_lo
+                        : u128_and(r_lo, u128_sub(u128_shl(u128_one(), 127), u128_one()));
+    } else {
+        q = u128_or(u128_shl(r_hi, 128 - drop), u128_shr(r_lo, drop));
+        round_bit = u128_bit(r_lo, drop - 1);
+        rest_hi = u128_zero();
+        rest_lo = u128_and(r_lo, u128_sub(u128_shl(u128_one(), drop - 1), u128_one()));
+    }
+    sticky = r_sticky || !u128_is_zero(rest_hi) || !u128_is_zero(rest_lo);
+    if (round_bit && (sticky || (u128_lo(q) & 1))) q = u128_inc(q);
+
+    if (final_exp < -16382) {
+        return f128_const(rsign, (int32_t)(u128_hi(q) >> 48),
+                          u128_hi(q), u128_lo(q));
+    }
+    return f128_pack_parts(rsign, final_exp, q);
+}
 int _lfortran_f128_isnan   (lf_float128 v) { return f128_is_nan(v); }
 int _lfortran_f128_isinf   (lf_float128 v) { return f128_is_inf(v); }
 int _lfortran_f128_signbit (lf_float128 v) { return f128_sign(v); }

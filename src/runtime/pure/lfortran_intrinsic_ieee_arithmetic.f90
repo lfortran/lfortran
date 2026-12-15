@@ -97,6 +97,10 @@ module lfortran_intrinsic_ieee_arithmetic
         module procedure spieee_rem, dpieee_rem
     end interface
 
+    interface ieee_fma
+        module procedure spieee_fma, dpieee_fma, qpieee_fma, xpieee_fma
+    end interface
+
     interface ieee_support_inf
         module procedure spieee_support_inf, dpieee_support_inf, qpieee_support_inf, xpieee_support_inf
     end interface
@@ -495,6 +499,32 @@ module lfortran_intrinsic_ieee_arithmetic
             end function
         end interface
         r = c_remainder(x, y)
+    end function
+
+    elemental function spieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real32
+        real(real32), intent(in) :: a, b, c
+        real(real32) :: r
+        interface
+            pure real(real32) function c_fmaf(a, b, c) bind(c, name="fmaf")
+                import :: real32
+                real(real32), intent(in), value :: a, b, c
+            end function
+        end interface
+        r = c_fmaf(a, b, c)
+    end function
+
+    elemental function dpieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real64
+        real(real64), intent(in) :: a, b, c
+        real(real64) :: r
+        interface
+            pure real(real64) function c_fma(a, b, c) bind(c, name="fma")
+                import :: real64
+                real(real64), intent(in), value :: a, b, c
+            end function
+        end interface
+        r = c_fma(a, b, c)
     end function
 
     elemental function spieee_support_inf(x) result(r)
@@ -1115,6 +1145,18 @@ module lfortran_intrinsic_ieee_arithmetic
         r = abs(x) * sign(1.0_10, y)
     end function
 
+    elemental function xpieee_fma(a, b, c) result(r)
+        real(10), intent(in) :: a, b, c
+        real(10) :: r
+        interface
+            pure subroutine c_ieee_fma10(a, b, c, r) bind(c, name="_lfortran_ieee_fma10")
+                real(10), intent(in) :: a, b, c
+                real(10), intent(out) :: r
+            end subroutine
+        end interface
+        call c_ieee_fma10(a, b, c, r)
+    end function
+
     elemental function xpieee_support_datatype(x) result(r)
         real(10), intent(in) :: x
         logical :: r
@@ -1245,6 +1287,20 @@ module lfortran_intrinsic_ieee_arithmetic
         real(real128), intent(in) :: x, y
         real(real128) :: r
         r = abs(x) * sign(1.0_real128, y)
+    end function
+
+    elemental function qpieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: a, b, c
+        real(real128) :: r
+        interface
+            pure subroutine c_ieee_fmaq(a, b, c, r) bind(c, name="_lfortran_ieee_fmaq")
+                import :: real128
+                real(real128), intent(in) :: a, b, c
+                real(real128), intent(out) :: r
+            end subroutine
+        end interface
+        call c_ieee_fmaq(a, b, c, r)
     end function
 
     elemental function qpieee_support_datatype(x) result(r)

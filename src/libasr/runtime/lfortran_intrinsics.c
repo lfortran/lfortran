@@ -23970,3 +23970,36 @@ LFORTRAN_API void _lfortran_reset_after_interrupt(void)
     (void)0;
 #endif
 }
+
+LFORTRAN_API void _lfortran_ieee_fmaq(const void *a, const void *b,
+                                      const void *c, void *r)
+{
+    lf_float128 qa, qb, qc, qr;
+    memcpy(&qa, a, 16);
+    memcpy(&qb, b, 16);
+    memcpy(&qc, c, 16);
+    qr = _lfortran_f128_fma(qa, qb, qc);
+    memcpy(r, &qr, 16);
+}
+
+LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
+                                       const void *c, void *r)
+{
+#if defined(__APPLE__) && defined(__aarch64__)
+    _lfortran_ieee_fmaq(a, b, c, r);
+#elif defined(__APPLE__)
+    double da, db, dc, dr;
+    memcpy(&da, a, sizeof(da));
+    memcpy(&db, b, sizeof(db));
+    memcpy(&dc, c, sizeof(dc));
+    dr = fma(da, db, dc);
+    memcpy(r, &dr, sizeof(dr));
+#else
+    long double la, lb, lc, lr;
+    memcpy(&la, a, sizeof(la));
+    memcpy(&lb, b, sizeof(lb));
+    memcpy(&lc, c, sizeof(lc));
+    lr = fmal(la, lb, lc);
+    memcpy(r, &lr, sizeof(lr));
+#endif
+}
