@@ -265,6 +265,9 @@ re2c = "==3.1"
 sccache = "==0.19.0"
 
 [feature.build.target.linux.dependencies]
+# Target libraries for Linux ELF links. The versioned archive package can
+# coexist with the older Clang versions used by the LLVM test matrix.
+compiler-rt22_linux-64 = "==22.1.8"
 c-compiler = "==2.0.0"
 cxx-compiler = "==2.0.0"
 gcc = "==15.3.0"
@@ -283,6 +286,7 @@ llvm-openmp = "==23.1.4"
 LFORTRAN_BUILD_DIR = "$PIXI_PROJECT_ROOT/build/$PIXI_ENVIRONMENT_NAME"
 
 [feature.build.target.linux.activation.env]
+LFORTRAN_COMPILER_RT_DIR = "$CONDA_PREFIX/lib/clang/22/lib/linux"
 PATH = "$PIXI_PROJECT_ROOT/build/$PIXI_ENVIRONMENT_NAME/src/bin:$PATH"
 
 [feature.build.target.osx.activation.env]

@@ -97,6 +97,97 @@ install(TARGETS lfortran_runtime
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
+if (HAVE_LFORTRAN_LLD AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN
+        AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|aarch64|arm64|riscv64|ppc64le|powerpc64le)$")
+    set(LFORTRAN_CRT_DIR "${CMAKE_CURRENT_BINARY_DIR}/..")
+    function(add_lfortran_crt_object name)
+        add_library(${name}_obj OBJECT ../crt/${name}.c)
+        set_target_properties(${name}_obj PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+        target_compile_options(${name}_obj PRIVATE
+            -fPIC -g0 -fno-lto -fno-stack-protector
+            -fno-asynchronous-unwind-tables -fno-unwind-tables)
+        set(output "${LFORTRAN_CRT_DIR}/${name}.o")
+        add_custom_command(
+            OUTPUT "${output}"
+            COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_OBJECTS:${name}_obj> "${output}"
+            DEPENDS ${name}_obj $<TARGET_OBJECTS:${name}_obj>
+            VERBATIM
+        )
+        add_custom_target(${name} ALL DEPENDS "${output}")
+        install(FILES "${output}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    endfunction()
+    add_lfortran_crt_object(lfortran_crt1)
+    add_lfortran_crt_object(lfortran_crti)
+    add_lfortran_crt_object(lfortran_crtn)
+    if (LLVM_VERSION_MAJOR LESS 16)
+        add_lfortran_crt_object(lfortran_crtbegin)
+    endif()
+
+    # Fallback wrappers for direct libc.so.6 links on runtime-only hosts.
+    # Keep each hidden symbol in a separate archive member so extracting one
+    # wrapper cannot change the visibility of a symbol from a user object.
+    add_library(lfortran_nonshared STATIC ../crt/atexit.c ../crt/at_quick_exit.c
+        ../crt/pthread_atfork.c ../crt/stat.c ../crt/fstat.c ../crt/lstat.c
+        ../crt/fstatat.c ../crt/stat64.c ../crt/fstat64.c ../crt/lstat64.c
+        ../crt/fstatat64.c ../crt/mknod.c ../crt/mknodat.c)
+    set_target_properties(lfortran_nonshared PROPERTIES
+        POSITION_INDEPENDENT_CODE ON ARCHIVE_OUTPUT_DIRECTORY ..
+        UNITY_BUILD OFF INTERPROCEDURAL_OPTIMIZATION OFF)
+    target_compile_options(lfortran_nonshared PRIVATE -fno-lto)
+    install(TARGETS lfortran_nonshared ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+
+    # On runtime-only hosts, provide -l names even when a development package
+    # is absent. The scripts resolve the host sonames at link time.
+    function(add_lfortran_host_library_alias name soname)
+        set(output "${LFORTRAN_CRT_DIR}/crt/host-libs/lib${name}.so")
+        file(GENERATE OUTPUT "${output}" CONTENT "INPUT(-l:${soname})\n")
+        install(FILES "${output}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/crt/host-libs")
+    endfunction()
+    add_lfortran_host_library_alias(c libc.so.6)
+    add_lfortran_host_library_alias(m libm.so.6)
+    add_lfortran_host_library_alias(mvec libmvec.so.1)
+    add_lfortran_host_library_alias(pthread libpthread.so.0)
+    add_lfortran_host_library_alias(dl libdl.so.2)
+    add_lfortran_host_library_alias(rt librt.so.1)
+    add_lfortran_host_library_alias(util libutil.so.1)
+    add_lfortran_host_library_alias(resolv libresolv.so.2)
+    add_lfortran_host_library_alias(anl libanl.so.1)
+    add_lfortran_host_library_alias(gcc_s libgcc_s.so.1)
+    add_lfortran_host_library_alias(stdc++ libstdc++.so.6)
+
+    # Pixi and packagers can supply a target resource directory. Stage only
+    # the three link inputs, never the sanitizers or a build-prefix path.
+    set(LFORTRAN_COMPILER_RT_DIR "$ENV{LFORTRAN_COMPILER_RT_DIR}" CACHE PATH
+        "Directory containing the target compiler-rt files to bundle")
+    if (LFORTRAN_COMPILER_RT_DIR)
+        string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" rt_arch)
+        if (rt_arch STREQUAL "amd64")
+            set(rt_arch x86_64)
+        elseif (rt_arch STREQUAL "arm64")
+            set(rt_arch aarch64)
+        endif()
+        set(rt_suffix "")
+        if (EXISTS "${LFORTRAN_COMPILER_RT_DIR}/clang_rt.crtbegin-${rt_arch}.o")
+            set(rt_suffix "-${rt_arch}")
+        elseif (rt_arch STREQUAL "ppc64le" AND
+                EXISTS "${LFORTRAN_COMPILER_RT_DIR}/clang_rt.crtbegin-powerpc64le.o")
+            set(rt_suffix "-powerpc64le")
+        endif()
+
+        function(stage_compiler_rt stem ext)
+            set(input "${LFORTRAN_COMPILER_RT_DIR}/${stem}${rt_suffix}.${ext}")
+            set(output "${LFORTRAN_CRT_DIR}/crt/${stem}.${ext}")
+            configure_file("${input}" "${output}" COPYONLY)
+            install(FILES "${output}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/crt")
+        endfunction()
+        stage_compiler_rt(clang_rt.crtbegin o)
+        stage_compiler_rt(clang_rt.crtend o)
+        stage_compiler_rt(libclang_rt.builtins a)
+        # From llvm-project/compiler-rt/LICENSE.TXT (llvmorg-22.1.8).
+        install(FILES ../crt/compiler-rt-LICENSE.TXT DESTINATION "${CMAKE_INSTALL_LIBDIR}/crt")
+    endif()
+endif()
+
 # Install the header
 install(
     FILES ../../../src/libasr/runtime/lfortran_intrinsics.h
