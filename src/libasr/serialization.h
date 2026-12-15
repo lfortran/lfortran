@@ -5,8 +5,8 @@
 
 namespace LCompilers {
 
-    std::string serialize(const ASR::asr_t &asr);
-    std::string serialize(const ASR::TranslationUnit_t &unit);
+    std::string serialize(const ASR::asr_t &asr, bool omit_function_bodies = false);
+    std::string serialize(const ASR::TranslationUnit_t &unit, bool omit_function_bodies = false);
     ASR::asr_t* deserialize_asr(Allocator &al, const std::string &s,
             bool load_symtab_id, SymbolTable &symtab, uint32_t offset);
     ASR::asr_t* deserialize_asr(Allocator &al, const std::string &s,
