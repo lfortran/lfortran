@@ -5874,13 +5874,39 @@ class ParallelRegionVisitor :
                 }
             }
 
-            void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            template <typename CallT>
+            void check_and_mark_call(const CallT &x) {
+                ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
+                if (target == nullptr) {
+                    unsupported = true;
+                    return;
+                }
+                if (ASR::is_a<ASR::Variable_t>(*target)) {
+                    unsupported = true;
+                    return;
+                }
+                if (ASR::is_a<ASR::Function_t>(*target)) {
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
+                    if (owner != nullptr && (ASR::is_a<ASR::Function_t>(*owner)
+                            || ASR::is_a<ASR::Program_t>(*owner))) {
+                        unsupported = true;
+                        return;
+                    }
+                    if (is_dummy_procedure(target)) {
+                        unsupported = true;
+                        return;
+                    }
+                }
                 mark_call_modified_args(x);
+            }
+
+            void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+                check_and_mark_call(x);
                 ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_SubroutineCall(x);
             }
 
             void visit_FunctionCall(const ASR::FunctionCall_t &x) {
-                mark_call_modified_args(x);
+                check_and_mark_call(x);
                 ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_FunctionCall(x);
             }
 
@@ -5974,6 +6000,17 @@ class ParallelRegionVisitor :
                         || ASRUtils::is_class_type(ASRUtils::extract_type(var->m_type))
                         || ASRUtils::is_character(*var->m_type)) {
                     return nullptr;
+                }
+                if (var->m_type_declaration != nullptr) {
+                    ASR::symbol_t* td_target = ASRUtils::symbol_get_past_external(
+                        var->m_type_declaration);
+                    ASR::symbol_t* td_owner = ASRUtils::get_asr_owner(td_target);
+                    if (td_owner != nullptr && !ASR::is_a<ASR::Module_t>(*td_owner)) {
+                        // A procedure-local derived type (including nested-vars
+                        // frames) would be copied to a distinct Struct_t symbol
+                        // at TU scope and fail call argument type equality.
+                        return nullptr;
+                    }
                 }
                 if (var->m_storage == ASR::storage_typeType::Parameter) {
                     if (var->m_value == nullptr || ASRUtils::is_array(var->m_type)
