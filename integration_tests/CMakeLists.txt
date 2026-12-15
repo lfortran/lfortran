@@ -3956,6 +3956,8 @@ RUN(NAME defined_assignment_12 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_02 LABELS gfortran llvm)
 RUN(NAME defined_assignment_override_01 LABELS gfortran llvm)
+RUN(NAME defined_assignment_override_02 LABELS gfortran llvm)
+RUN(NAME defined_assignment_override_03 LABELS llvm) # GFortran 15/16 omits inherited/allocatable component defined assignment in enclosing intrinsic assignment
 RUN(NAME defined_assignment_extended_type_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_extended_type_02 LABELS gfortran llvm)
 RUN(NAME defined_assignment_extended_type_03 LABELS gfortran llvm)
