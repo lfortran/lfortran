@@ -8,6 +8,8 @@ program coarray_allocate_01
     integer :: ref(10)
     integer, allocatable :: c(:)[:], d(:)[:]
     integer, allocatable :: e[:], g[:]
+    integer :: s
+    integer, allocatable :: n[:], o[:], p(:)[:], q(:)[:]
     allocate(a[*], b(10)[*], x[2, *], stat=stat, errmsg=errmsg)
     a = this_image()
     x = this_image()
@@ -21,4 +23,7 @@ program coarray_allocate_01
     allocate(e[*], source=3, stat=stat, errmsg=errmsg)
     allocate(g[*], source=4)
     deallocate(e, g, stat=stat, errmsg=errmsg)
+    ! several scalar and array coarrays with SOURCE= and STAT= in one ALLOCATE
+    allocate(n[*], p(10)[*], o[*], q(10)[*], source=42, stat=s)
+    deallocate(n, p, o, q, stat=s)
 end program

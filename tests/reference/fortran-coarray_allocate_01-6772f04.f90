@@ -18,7 +18,12 @@ integer(4), dimension(:), pointer :: d
 integer(4), pointer :: e
 character(len=100, kind=1) :: errmsg
 integer(4), pointer :: g
+integer(4), pointer :: n
+integer(4), pointer :: o
+integer(4), dimension(:), pointer :: p
+integer(4), dimension(:), pointer :: q
 integer(4), dimension(10) :: ref
+integer(4) :: s
 integer(4) :: stat
 integer(4) :: stat1
 integer(4), pointer :: x
@@ -103,8 +108,10 @@ else
     end if
     if (stat == 0) then
         c = ref
-        call __module_prif_prif_sync_all()
     end if
+end if
+if (stat == 0) then
+    call __module_prif_prif_sync_all(stat, errmsg)
 end if
 if (associated(d)) then
     call __module_prif_prif_error_stop(.false.,&
@@ -114,8 +121,8 @@ else
          __cac_d__coarray_handle, __cac_d__coarray_data)
     call c_f_pointer(__cac_d__coarray_data, d, [size(ref, 1)], [1])
     d = ref
-    call __module_prif_prif_sync_all()
 end if
+call __module_prif_prif_sync_all()
 if (associated(c)) then
     call __module_prif_prif_deallocate_coarray(__cac_c__coarray_handle, stat, errmsg)
     if (stat == 0) then
@@ -148,7 +155,7 @@ else
 end if
 if (stat == 0) then
     e = 3
-    call __module_prif_prif_sync_all()
+    call __module_prif_prif_sync_all(stat, errmsg)
 end if
 if (associated(g)) then
     call __module_prif_prif_error_stop(.false.,&
@@ -178,6 +185,97 @@ if (stat == 0) then
     else
         stat = 1
         errmsg = "Attempt to deallocate an unallocated allocatable variable"
+    end if
+end if
+if (associated(n)) then
+    s = 1
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(), __cac_n__coarray_handle,&
+         __cac_n__coarray_data, s)
+    if (s == 0) then
+        call c_f_pointer(__cac_n__coarray_data, n)
+    end if
+end if
+if (s == 0) then
+    if (associated(p)) then
+        s = 1
+    else
+        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
+         __cac_p__coarray_handle, __cac_p__coarray_data, s)
+        if (s == 0) then
+            call c_f_pointer(__cac_p__coarray_data, p, [10], [1])
+        end if
+        if (s == 0) then
+            p = 42
+        end if
+    end if
+end if
+if (s == 0) then
+    if (associated(o)) then
+        s = 1
+    else
+        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8, null(),&
+         __cac_o__coarray_handle, __cac_o__coarray_data, s)
+        if (s == 0) then
+            call c_f_pointer(__cac_o__coarray_data, o)
+        end if
+    end if
+end if
+if (s == 0) then
+    if (associated(q)) then
+        s = 1
+    else
+        call __module_prif_prif_allocate_coarray([int(1, kind=8)], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
+         __cac_q__coarray_handle, __cac_q__coarray_data, s)
+        if (s == 0) then
+            call c_f_pointer(__cac_q__coarray_data, q, [10], [1])
+        end if
+        if (s == 0) then
+            q = 42
+        end if
+    end if
+end if
+if (s == 0) then
+    n = 42
+    o = 42
+    call __module_prif_prif_sync_all(s)
+end if
+if (associated(n)) then
+    call __module_prif_prif_deallocate_coarray(__cac_n__coarray_handle, s)
+    if (s == 0) then
+        nullify (n)
+    end if
+else
+    s = 1
+end if
+if (s == 0) then
+    if (associated(p)) then
+        call __module_prif_prif_deallocate_coarray(__cac_p__coarray_handle, s)
+        if (s == 0) then
+            nullify (p)
+        end if
+    else
+        s = 1
+    end if
+end if
+if (s == 0) then
+    if (associated(o)) then
+        call __module_prif_prif_deallocate_coarray(__cac_o__coarray_handle, s)
+        if (s == 0) then
+            nullify (o)
+        end if
+    else
+        s = 1
+    end if
+end if
+if (s == 0) then
+    if (associated(q)) then
+        call __module_prif_prif_deallocate_coarray(__cac_q__coarray_handle, s)
+        if (s == 0) then
+            nullify (q)
+        end if
+    else
+        s = 1
     end if
 end if
 call __module_prif_prif_stop(.false.)

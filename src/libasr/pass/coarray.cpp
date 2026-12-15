@@ -4520,6 +4520,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         Vec<ASR::alloc_arg_t> non_coarray_args;
                         non_coarray_args.reserve(replacer.al, x->n_args);
                         size_t n_done = 0;
+                        bool needs_sync = false;
                         for (size_t j = 0; j < x->n_args; j++) {
                             ASR::expr_t *a = x->m_args[j].m_a;
                             bool is_co = false;
@@ -4553,11 +4554,9 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                         ASRUtils::make_Assignment_t_util(replacer.al,
                                             x->base.base.loc, a, source_copy, nullptr,
                                             false, false, true)));
-                                    // prif_allocate_coarray synchronizes the images, but the copy above
-                                    // runs after it returns: synchronize again, so that no image reads
-                                    // the new coarray of another image before the copy is done.
-                                    copy_body.push_back(replacer.al,
-                                        replacer.prif.make_prif_sync_all_call(x->base.base.loc));
+                                    // The images are synchronized once, after all the initializations of
+                                    // the statement (see below), and not once per object.
+                                    needs_sync = true;
                                     replacer.prif.append_unless_error(x->base.base.loc,
                                         x->m_stat, true, copy_body, alloc_body);
                                 }
@@ -4615,9 +4614,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 init_body.push_back(replacer.al, m_body[i + 1 + k]);
                                 k++;
                             }
-                            if (k > 0) {
+                            if (k > 0 || needs_sync) {
                                 init_body.push_back(replacer.al,
-                                    replacer.prif.make_prif_sync_all_call(x->base.base.loc));
+                                    replacer.prif.make_prif_sync_all_call(x->base.base.loc,
+                                        x->m_stat, x->m_errmsg));
                                 replacer.prif.append_unless_error(x->base.base.loc, x->m_stat,
                                     true, init_body, body);
                                 i += k;

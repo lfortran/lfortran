@@ -2,11 +2,11 @@
     "basename": "fortran-coarray_allocate_01-6772f04",
     "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
     "infile": "tests/coarray_allocate_01.f90",
-    "infile_hash": "9e3f27276cf8b01b7696386170c8de54da019ca934669cfb02b44a48",
+    "infile_hash": "7e02c6b591bbba2e32108bdd039bde15aa2778efa530015b32023e48",
     "outfile": null,
     "outfile_hash": null,
     "stdout": "fortran-coarray_allocate_01-6772f04.f90",
-    "stdout_hash": "3b9256cb0dade00b5d6438b50aeefe50b8edb54cc0388962d27aab6a",
+    "stdout_hash": "06981441b8e2fda51be7b40c55366e9a422578c259f2a56211519548",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0
