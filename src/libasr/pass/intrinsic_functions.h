@@ -9401,16 +9401,17 @@ namespace Repeat {
     }
 
     static inline ASR::expr_t* instantiate_Repeat(Allocator &al, const Location &loc,
-            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
+            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t * /*return_type*/,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
-        auto func_name = "_lcompilers_optimization_repeat_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value)
-             + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
-        declare_basic_variables(func_name);
-        if (scope->get_symbol(func_name)) {
-            ASR::symbol_t *s = scope->get_symbol(func_name);
-            return b.Call(s, new_args, return_type, nullptr);
-        }
         int char_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
+        auto func_name = "_lcompilers_optimization_repeat_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value)
+             + "_" + std::to_string(char_kind) + "_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
+        if (ASR::symbol_t *s = scope->get_symbol(func_name)) {
+            ASRBuilder b(al, loc);
+            ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(s);
+            return b.Call(s, new_args, ASRUtils::duplicate_type(al, ASRUtils::expr_type(f->m_return_var)), nullptr);
+        }
+        declare_basic_variables(func_name);
         fill_func_arg("x", b.String(nullptr, ASR::string_length_kindType::AssumedLength,
             ASR::string_physical_typeType::DescriptorString, char_kind));
         fill_func_arg("y", arg_types[1]);
