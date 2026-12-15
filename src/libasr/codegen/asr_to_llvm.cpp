@@ -26026,8 +26026,12 @@ public:
         bool skip_string_to_int8_load = is_string_to_int8 && ASRUtils::is_array(x.m_type);
         bool is_fixed_size_array_result = ASRUtils::is_array(x.m_type) &&
             ASRUtils::extract_physical_type(x.m_type) == ASR::array_physical_typeType::FixedSizeArray;
-        if ( !ASRUtils::types_equal(ASRUtils::extract_type(ASRUtils::expr_type(x.m_source)), ASRUtils::extract_type(x.m_type),
-             x.m_source, const_cast<ASR::expr_t*>(&x.base), false) && !ASRUtils::is_string_only(expr_type(x.m_mold)) &&
+        // When source is an array and the BitCast result is a scalar,
+        // `tmp` still holds the array pointer/descriptor even when the
+        // element type matches `x.m_type`; load the scalar from `source_ptr`.
+        bool is_array_to_scalar = is_array && !ASRUtils::is_array(x.m_type);
+        if ( (is_array_to_scalar || !ASRUtils::types_equal(ASRUtils::extract_type(ASRUtils::expr_type(x.m_source)), ASRUtils::extract_type(x.m_type),
+             x.m_source, const_cast<ASR::expr_t*>(&x.base), false)) && !ASRUtils::is_string_only(expr_type(x.m_mold)) &&
                 !skip_string_to_int8_load ) {
             bool need_pointer_for_memcpy = false;
             if (is_fixed_size_array_result) {

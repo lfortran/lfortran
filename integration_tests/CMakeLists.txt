@@ -7119,6 +7119,7 @@ RUN(NAME transfer_49 LABELS gfortran llvm) # transfer of a source that is not co
 RUN(NAME transfer_50 LABELS gfortran llvm) # transfer of runtime-length character scalars and runtime-sized sources to an array mold (#17587)
 RUN(NAME transfer_51 LABELS gfortran llvm) # transfer of a scalar derived type or multi-element scalar to an array mold (#17786)
 RUN(NAME transfer_52 LABELS gfortran llvm) # scalar transfer assigned into a character array element (#19526)
+RUN(NAME transfer_53 LABELS gfortran llvm) # transfer of an array source to a same-element-type scalar mold (#16259)
 RUN(NAME intrinsics_transfer_partial_01 LABELS gfortran llvm) # transfer of a character source whose length is not a multiple of the mold element size
 RUN(NAME transfer_bitcast_source_01 LABELS gfortran llvm) # transfer of a descriptor/allocatable array or scalar source to a derived-type or character mold (#16247, #19081)
 RUN(NAME transfer_assumed_shape_01 LABELS gfortran llvm)
