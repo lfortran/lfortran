@@ -19486,15 +19486,13 @@ public:
         // Handle BitCast (transfer intrinsic) to character arrays
         if (ASR::is_a<ASR::BitCast_t>(*x.m_value)) {
             ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
-            // Only handle array-related targets
+            // Only handle array targets; scalar ArrayItem targets fall through
+            // to standard scalar string assignment (which copies from byte 0
+            // of the BitCast result and handles length/padding).
             bool is_array_target = (x.m_target->type == ASR::exprType::ArraySection) ||
-                                   (x.m_target->type == ASR::exprType::ArrayItem) ||
                                    (x.m_target->type == ASR::exprType::Var && ASRUtils::is_array(target_type));
             if (is_array_target) {
-                ASR::ttype_t* elem_type = target_type;
-                if(ASRUtils::is_array(target_type)){
-                    elem_type = ASRUtils::extract_type(target_type);
-                }
+                ASR::ttype_t* elem_type = ASRUtils::extract_type(target_type);
                 if (ASRUtils::is_character(*elem_type)){
                     handle_bitcast_assignment_char(x);
                     return;
@@ -31434,13 +31432,9 @@ public:
     void handle_bitcast_assignment_char(const ASR::Assignment_t &x) {
         // Handler for BitCast (transfer intrinsic) to character arrays
         ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
-        ASR::ttype_t* elem_type = target_type;
-        bool is_array_target = false;
-        if (ASRUtils::is_array(target_type)) {
-            elem_type = ASRUtils::extract_type(target_type);
-            is_array_target = (x.m_target->type == ASR::exprType::Var || x.m_target->type == ASR::exprType::ArraySection);
-        }
-        
+        LCOMPILERS_ASSERT(ASRUtils::is_array(target_type));
+        ASR::ttype_t* elem_type = ASRUtils::extract_type(target_type);
+
         auto with_value_semantics = [&](auto func) {
             int64_t saved = ptr_loads;
             ptr_loads = 0;
@@ -31472,30 +31466,8 @@ public:
         int64_t dest_len_i64 = 0;
         if (dest_str_type->m_len && ASRUtils::extract_int64_from_constant(dest_str_type->m_len, dest_len_i64)) {
             element_length_val = llvm::ConstantInt::get(i32, dest_len_i64);
-        } else if (x.m_target->type == ASR::exprType::ArrayItem) {
-            element_length_val = builder->CreateSExtOrTrunc(
-                llvm_utils->get_string_length(dest_str_type, target_ptr), i32);
         } else {
             element_length_val = llvm::ConstantInt::get(i32, 1);
-        }
-
-        llvm::Value* zero_based_idx = llvm::ConstantInt::get(i32, 0);
-        if (x.m_target->type == ASR::exprType::ArrayItem) {
-            ASR::ArrayItem_t* array_item = ASR::down_cast<ASR::ArrayItem_t>(x.m_target);
-            visit_expr_wrapper(array_item->m_args[0].m_right, true);
-            llvm::Value* array_index = builder->CreateSExtOrTrunc(tmp, i32);
-            zero_based_idx = builder->CreateSub(array_index, llvm::ConstantInt::get(i32, 1));
-            ASR::expr_t* bc_source = ASR::down_cast<ASR::BitCast_t>(x.m_value)->m_source;
-            int64_t bc_source_bytes = ASRUtils::get_type_byte_size(ASRUtils::expr_type(bc_source));
-            if (!ASRUtils::is_array(ASRUtils::expr_type(bc_source)) && bc_source_bytes > 0) {
-                // A source of the size of one element is that element, at offset 0
-                llvm::Value* element_bytes = builder->CreateMul(element_length_val,
-                    llvm::ConstantInt::get(i32, dest_str_type->m_kind));
-                llvm::Value* source_is_one_element = builder->CreateICmpEQ(element_bytes,
-                    llvm::ConstantInt::get(i32, bc_source_bytes));
-                zero_based_idx = builder->CreateSelect(source_is_one_element,
-                    llvm::ConstantInt::get(i32, 0), zero_based_idx);
-            }
         }
 
         llvm::Value* bitcast_descriptor;
@@ -31508,36 +31480,18 @@ public:
             src_data_ptr = llvm_utils->get_string_data(src_str_type, bitcast_descriptor);
         }
 
-        llvm::Value* byte_offset = builder->CreateMul(zero_based_idx, element_length_val);
-        int dest_kind = checked_integer_cast<int>(dest_str_type->m_kind);
-        if (dest_kind > 1) {
-            llvm::Value* kind_val = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), dest_kind);
-            byte_offset = builder->CreateMul(byte_offset, kind_val);
-        }
-        llvm::Value* byte_ptr = builder->CreateGEP(llvm::Type::getInt8Ty(context),
-            src_data_ptr, byte_offset);
-
-        llvm::Value* dest_data_ptr;
-        if (is_array_target) {
-            dest_data_ptr = llvm_utils->get_stringArray_data(target_type, target_ptr);
+        llvm::Value* dest_data_ptr = llvm_utils->get_stringArray_data(target_type, target_ptr);
+        llvm::Type* arr_type_llvm = llvm_utils->get_type_from_ttype_t_util(x.m_target, ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(target_type)), module.get());
+        llvm::Value* num_elems = nullptr;
+        if (ASRUtils::is_fixed_size_array(target_type)) {
+            num_elems = llvm::ConstantInt::get(i32, ASRUtils::get_fixed_size_of_array(target_type));
         } else {
-            dest_data_ptr = llvm_utils->get_string_data(dest_str_type, target_ptr);
+            num_elems = arr_descr->get_array_size(arr_type_llvm, target_ptr, nullptr, 4);
         }
-        llvm::Value* copy_length = element_length_val;
-        if (is_array_target) {
-            llvm::Type* arr_type_llvm = llvm_utils->get_type_from_ttype_t_util(x.m_target, ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(target_type)), module.get());
-            llvm::Value* num_elems = nullptr;
-            if (ASRUtils::is_fixed_size_array(target_type)) {
-                num_elems = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), ASRUtils::get_fixed_size_of_array(target_type));
-            } else {
-                num_elems = arr_descr->get_array_size(arr_type_llvm, target_ptr, nullptr, 4);
-            }
-            copy_length = builder->CreateMul(copy_length, num_elems);
-        }
-        
+        llvm::Value* copy_length = builder->CreateMul(element_length_val, num_elems);
         copy_length = builder->CreateSExtOrTrunc(copy_length, llvm::Type::getInt64Ty(context));
-        
-        builder->CreateMemCpy(dest_data_ptr, llvm::MaybeAlign(), byte_ptr, llvm::MaybeAlign(), copy_length);
+
+        builder->CreateMemCpy(dest_data_ptr, llvm::MaybeAlign(), src_data_ptr, llvm::MaybeAlign(), copy_length);
         tmp = nullptr;
         return;
     }
