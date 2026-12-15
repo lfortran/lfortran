@@ -7055,6 +7055,7 @@ RUN(NAME do_concurrent_23 LABELS gfortran llvm fortran)
 RUN(NAME do_concurrent_24 LABELS gfortran llvm fortran)
 RUN(NAME do_concurrent_25 LABELS llvm llvm_omp) # `reduce` locality is not accepted by every supported gfortran
 RUN(NAME do_concurrent_26 LABELS gfortran llvm c cpp wasm mlir)
+RUN(NAME do_concurrent_27 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 
 RUN(NAME transfer_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

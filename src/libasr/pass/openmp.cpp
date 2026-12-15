@@ -4859,8 +4859,12 @@ class ParallelRegionVisitor :
             reduction_variables.clear();
         }
 
-        std::set<std::string> hoist_present_calls(const ASR::OMPRegion_t &x) {
-            OMPPresentHoisterVisitor hoister(al, current_scope, nested_lowered_body);
+        std::set<std::string> hoist_present_calls(const ASR::OMPRegion_t &x,
+                std::vector<ASR::stmt_t*> *target = nullptr,
+                SymbolTable *host_scope_override = nullptr) {
+            OMPPresentHoisterVisitor hoister(al,
+                host_scope_override != nullptr ? host_scope_override : current_scope,
+                target != nullptr ? *target : nested_lowered_body);
             for (size_t i = 0; i < x.n_body; i++) {
                 hoister.visit_stmt(*x.m_body[i]);
             }
@@ -4879,8 +4883,11 @@ class ParallelRegionVisitor :
             }
         }
 
-        void visit_OMPParallel(const ASR::OMPRegion_t &x) {
-            std::set<std::string> hoisted_present_flags = hoist_present_calls(x);
+        void visit_OMPParallel(const ASR::OMPRegion_t &x,
+                std::vector<ASR::stmt_t*> *hoisted_present_target = nullptr,
+                SymbolTable *hoist_scope_override = nullptr) {
+            std::set<std::string> hoisted_present_flags = hoist_present_calls(
+                x, hoisted_present_target, hoist_scope_override);
             std::map<std::string, std::pair<ASR::ttype_t*, ASR::expr_t*>> involved_symbols;
             InvolvedSymbolsCollector c(al, involved_symbols);
             c.visit_OMPRegion(x);
@@ -5749,8 +5756,180 @@ class ParallelRegionVisitor :
             nested_lowered_body.push_back(do_loop_stmt);
         }
 
+        static constexpr int64_t DO_CONCURRENT_PARALLEL_THRESHOLD = 1024;
+
+        bool is_do_concurrent_host_fastpath_candidate(const ASR::OMPRegion_t &x,
+                int &collapse_levels) const {
+            if (outline_depth > 0) return false;
+            if (x.m_region != ASR::omp_region_typeType::ParallelDo) return false;
+            bool has_independent = false;
+            collapse_levels = 1;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                switch (x.m_clauses[i]->type) {
+                    case ASR::omp_clauseType::OMPIndependent:
+                        has_independent = true;
+                        break;
+                    case ASR::omp_clauseType::OMPCollapse: {
+                        int64_t cl = 1;
+                        if (ASRUtils::extract_int64_from_constant(
+                                ASR::down_cast<ASR::OMPCollapse_t>(x.m_clauses[i])->m_count, cl)
+                                && cl >= 1) {
+                            collapse_levels = static_cast<int>(cl);
+                        }
+                        break;
+                    }
+                    case ASR::omp_clauseType::OMPShared:
+                    case ASR::omp_clauseType::OMPPrivate:
+                    case ASR::omp_clauseType::OMPReduction:
+                        break;
+                    default:
+                        return false;
+                }
+            }
+            if (!has_independent) return false;
+            if (x.n_body != 1 || !ASR::is_a<ASR::DoLoop_t>(*x.m_body[0])) {
+                return false;
+            }
+            return true;
+        }
+
         void visit_OMPParallelDo(const ASR::OMPRegion_t &x) {
-            visit_OMPParallel(x);
+            int collapse_levels = 1;
+            if (!is_do_concurrent_host_fastpath_candidate(x, collapse_levels)) {
+                visit_OMPParallel(x);
+                return;
+            }
+
+            // Duplicate the serial loop nest before visit_OMPParallel mutates
+            // x.m_body in place for the outlined parallel function.
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::stmt_t* serial_loop = dup.duplicate_stmt(x.m_body[0]);
+            std::vector<ASR::DoLoop_t*> loops = collapsed_loop_nest(
+                serial_loop, collapse_levels);
+            std::vector<ASR::do_loop_head_t> check_heads;
+            check_heads.reserve(loops.size());
+            bool valid_heads = !loops.empty();
+            bool bounds_have_call = false;
+            auto expr_has_call = [](ASR::expr_t* e) {
+                if (e == nullptr) return false;
+                PassUtils::FunctionCallFinder finder;
+                finder.visit_expr(*e);
+                return finder.found;
+            };
+            for (ASR::DoLoop_t* lp : loops) {
+                if (lp->m_head.m_start == nullptr || lp->m_head.m_end == nullptr
+                        || lp->n_orelse > 0) {
+                    valid_heads = false;
+                    break;
+                }
+                ASR::ttype_t* start_t = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(lp->m_head.m_start));
+                ASR::ttype_t* end_t = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(lp->m_head.m_end));
+                if (!ASRUtils::is_integer(*start_t) || !ASRUtils::is_integer(*end_t)) {
+                    valid_heads = false;
+                    break;
+                }
+                if (lp->m_head.m_increment != nullptr) {
+                    ASR::ttype_t* inc_t = ASRUtils::type_get_past_allocatable_pointer(
+                        ASRUtils::expr_type(lp->m_head.m_increment));
+                    if (!ASRUtils::is_integer(*inc_t)) {
+                        valid_heads = false;
+                        break;
+                    }
+                }
+                if (expr_has_call(lp->m_head.m_start)
+                        || expr_has_call(lp->m_head.m_end)
+                        || expr_has_call(lp->m_head.m_increment)) {
+                    bounds_have_call = true;
+                }
+                ASR::do_loop_head_t h = lp->m_head;
+                h.m_start = dup.duplicate_expr(lp->m_head.m_start);
+                h.m_end = dup.duplicate_expr(lp->m_head.m_end);
+                if (lp->m_head.m_increment != nullptr) {
+                    h.m_increment = dup.duplicate_expr(lp->m_head.m_increment);
+                }
+                check_heads.push_back(h);
+            }
+            if (!valid_heads) {
+                visit_OMPParallel(x);
+                return;
+            }
+
+            const Location &loc = x.base.base.loc;
+            SymbolTable* outer_scope = current_scope;
+
+            // Scope the parallel launch (thread_data struct and its array
+            // descriptors) in a Block inside the parallel branch so the
+            // serial fast path pays zero allocation/deallocation overhead.
+            SymbolTable* parallel_scope = al.make_new<SymbolTable>(outer_scope);
+            std::string block_name = outer_scope->get_unique_name(
+                "__lcompilers_omp_parallel_block");
+            ASR::asr_t* block_asr = ASR::make_Block_t(al, loc, parallel_scope,
+                s2c(al, block_name), nullptr, 0);
+            parallel_scope->asr_owner = block_asr;
+            ASR::symbol_t* parallel_block_sym = ASR::down_cast<ASR::symbol_t>(block_asr);
+            ASR::Block_t* parallel_block = ASR::down_cast<ASR::Block_t>(parallel_block_sym);
+            outer_scope->add_symbol(block_name, parallel_block_sym);
+
+            std::vector<ASR::stmt_t*> hoisted_present_stmts;
+            std::vector<ASR::stmt_t*> saved_body = std::move(nested_lowered_body);
+            nested_lowered_body.clear();
+            current_scope = parallel_scope;
+            visit_OMPParallel(x, &hoisted_present_stmts, outer_scope);
+            current_scope = outer_scope;
+            if (failed()) return;
+
+            Vec<ASR::stmt_t*> block_body;
+            block_body.reserve(al, nested_lowered_body.size());
+            for (ASR::stmt_t* stmt : nested_lowered_body) {
+                block_body.push_back(al, stmt);
+            }
+            parallel_block->m_body = block_body.p;
+            parallel_block->n_body = block_body.size();
+            prepend_frame_bindings(parallel_scope, parallel_block->m_body,
+                parallel_block->n_body);
+            ASR::stmt_t* parallel_block_call = ASRUtils::STMT(
+                ASR::make_BlockCall_t(al, loc, -1, parallel_block_sym));
+
+            ASRUtils::ASRBuilder b(al, loc);
+            import_omp_lib(loc);
+            ASR::symbol_t* omp_in_parallel_sym = current_scope->get_symbol("omp_in_parallel");
+            LCOMPILERS_ASSERT(omp_in_parallel_sym != nullptr);
+
+            ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+            ASR::expr_t* run_parallel = b.Variable(current_scope,
+                current_scope->get_unique_name("__lcompilers_omp_run_parallel"),
+                logical_type, ASR::intentType::Local);
+
+            std::vector<ASR::stmt_t*> outer_stmts = std::move(saved_body);
+            for (ASR::stmt_t* stmt : hoisted_present_stmts) {
+                outer_stmts.push_back(stmt);
+            }
+            ASR::expr_t* in_parallel_call = ASRUtils::EXPR(ASR::make_FunctionCall_t(
+                al, loc, omp_in_parallel_sym, omp_in_parallel_sym,
+                nullptr, 0, logical_type, nullptr, nullptr));
+            if (bounds_have_call) {
+                // Avoid re-evaluating loop bounds that contain function calls
+                // (e.g. finalizable function results or non-trivial calls).
+                outer_stmts.push_back(b.Assignment(run_parallel, b.Not(in_parallel_call)));
+            } else {
+                outer_stmts.push_back(b.Assignment(run_parallel, b.logical_false()));
+
+                nested_lowered_body.clear();
+                CollapsedLoopInfo loop_info = compute_collapsed_loop_info(check_heads, loc);
+                nested_lowered_body.push_back(b.Assignment(
+                    run_parallel,
+                    b.GtE(b.Var(loop_info.total_iterations_sym),
+                          b.i64(DO_CONCURRENT_PARALLEL_THRESHOLD))));
+                std::vector<ASR::stmt_t*> check_body = std::move(nested_lowered_body);
+
+                outer_stmts.push_back(b.If(b.Not(in_parallel_call), check_body, {}));
+            }
+            outer_stmts.push_back(b.If(run_parallel, {parallel_block_call}, {serial_loop}));
+
+            nested_lowered_body = std::move(outer_stmts);
+            remove_original_statement = true;
         }
 
         void visit_OMPTask(const ASR::OMPRegion_t &x) {
