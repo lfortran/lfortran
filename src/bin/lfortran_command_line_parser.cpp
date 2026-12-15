@@ -326,7 +326,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--logical-casting", compiler_options.logical_casting, "Allow logical casting")->group(group_language_options);
         app.add_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit evaluation of logical .and./.or. (permitted, not required, by the standard)")->group(group_language_options);
         app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
-        app.add_flag("--coarray", compiler_options.po.coarray, "Enable coarray")->group(group_language_options);
+        app.add_flag("--coarray", compiler_options.po.coarray, "Enable multi-image coarray support (requires linking a PRIF runtime such as Caffeine)")->group(group_language_options);
 
         // Preprocessing-related flags
         app.add_flag("--cpp", opts.cpp, "Enable C preprocessing")->group(group_preprocessing_options);
