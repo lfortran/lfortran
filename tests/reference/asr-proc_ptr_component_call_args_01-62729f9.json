@@ -1,0 +1,13 @@
+{
+    "basename": "asr-proc_ptr_component_call_args_01-62729f9",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/proc_ptr_component_call_args_01.f90",
+    "infile_hash": "50e2c6d83b3e3488eadd4c9cbfcae38c43729099aaf88ce79c28cc56",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-proc_ptr_component_call_args_01-62729f9.stderr",
+    "stderr_hash": "d7a0fa86593713bb69c681c47902759db94270dbf719afdc2e45fa4c",
+    "returncode": 1
+}

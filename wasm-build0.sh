@@ -44,6 +44,7 @@ pushd "$MODDIR" > /dev/null
 $LFORTRAN --backend=cpp -c -J "$MODDIR" "$RTDIR/pure/lfortran_intrinsic_iso_fortran_env.f90"
 $LFORTRAN --backend=cpp -c -J "$MODDIR" "$RTDIR/pure/lfortran_intrinsic_iso_c_binding.f90"
 $LFORTRAN --backend=cpp -c -J "$MODDIR" -I "$MODDIR" "$RTDIR/custom/lfortran_intrinsic_custom.f90"
+$LFORTRAN --backend=cpp -c -J "$MODDIR" -I "$MODDIR" "$RTDIR/pure/lfortran_intrinsic_ieee_exceptions.f90"
 $LFORTRAN --backend=cpp -c -J "$MODDIR" -I "$MODDIR" "$RTDIR/pure/lfortran_intrinsic_ieee_arithmetic.f90"
 $LFORTRAN --backend=cpp -c -J "$MODDIR" -I "$MODDIR" "$RTDIR/openmp/omp_lib.f90"
 $LFORTRAN --backend=cpp -c -J "$MODDIR" -I "$MODDIR" "$RTDIR/impure/lfortran_display.f90"

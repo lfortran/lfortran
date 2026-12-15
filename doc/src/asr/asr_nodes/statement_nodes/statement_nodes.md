@@ -13,6 +13,7 @@ Assign
 Assignment
 Associate
 AssociateBlockCall
+AtomicAdd
 BindReference
 BlockCall
 ChangeTeam

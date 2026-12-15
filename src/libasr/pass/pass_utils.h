@@ -152,6 +152,22 @@ namespace LCompilers {
                     same_expression(x->m_v, y->m_v) &&
                     same_expression(x->m_dim, y->m_dim);
             }
+            case ASR::exprType::IntrinsicArrayFunction: {
+                ASR::IntrinsicArrayFunction_t* x =
+                    ASR::down_cast<ASR::IntrinsicArrayFunction_t>(a);
+                ASR::IntrinsicArrayFunction_t* y =
+                    ASR::down_cast<ASR::IntrinsicArrayFunction_t>(b);
+                if (x->m_arr_intrinsic_id != y->m_arr_intrinsic_id ||
+                        x->n_args != y->n_args) {
+                    return false;
+                }
+                for (size_t i = 0; i < x->n_args; i++) {
+                    if (!same_expression(x->m_args[i], y->m_args[i])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
             case ASR::exprType::StructInstanceMember: {
                 ASR::StructInstanceMember_t* x =
                     ASR::down_cast<ASR::StructInstanceMember_t>(a);
@@ -436,7 +452,8 @@ namespace LCompilers {
         bool is_nameable_array_constant(ASR::ArrayConstant_t* x);
 
         bool is_reevaluable_integer_expr(ASR::expr_t* expr,
-            bool through_components=false);
+            bool through_components=false,
+            bool through_array_elements=false);
 
         ASR::expr_t* create_named_array_constant(Allocator& al,
             ASR::ArrayConstant_t* x, SymbolTable* current_scope);

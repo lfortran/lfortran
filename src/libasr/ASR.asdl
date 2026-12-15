@@ -209,6 +209,9 @@ stmt
     -- (to pass a reference on to the frame of a nested host). Only the
     -- address is stored: nothing is copied.
     | BindReference(expr reference, expr variable)
+    -- Relaxed atomic addition to an aligned host scalar. The caller supplies
+    -- synchronization for other memory (e.g. the join of an OpenMP region).
+    | AtomicAdd(expr target, expr increment)
 
 expr
     = IfExp(expr test, expr body, expr orelse, ttype type, expr? value)

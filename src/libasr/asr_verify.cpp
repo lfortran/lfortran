@@ -4053,6 +4053,13 @@ public:
         _inside_call = _inside_call_copy;
     }
 
+    void visit_BitCast(const ASR::BitCast_t& x) {
+        BaseWalkVisitor<VerifyVisitor>::visit_BitCast(x);
+        require(!ASR::is_a<ASR::Pointer_t>(*x.m_type) &&
+                !ASR::is_a<ASR::Allocatable_t>(*x.m_type),
+            "BitCast result type must not be Pointer or Allocatable");
+    }
+
     void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t& x) {
         BaseWalkVisitor<VerifyVisitor>::visit_ArrayPhysicalCast(x);
         if( x.m_old != ASR::array_physical_typeType::DescriptorArray ) {
@@ -5522,6 +5529,8 @@ public:
         // unformatted output.
         require(!x.m_is_formatted || x.m_overloaded == nullptr,
             "FileWrite::m_overloaded must be nil for formatted output");
+        require(x.m_overloaded == nullptr || x.n_values == 0,
+            "FileWrite::m_values must be empty when m_overloaded is set");
         // Unformatted output has no record terminator. On an unformatted
         // FileWrite, `end` can only be the empty string: the statement writes
         // a part of a record that a later FileWrite to the same unit
@@ -5543,6 +5552,8 @@ public:
     }
 
     void visit_FileRead(const FileRead_t& x) {
+        require(x.m_overloaded == nullptr || x.n_values == 0,
+            "FileRead::m_values must be empty when m_overloaded is set");
         if (check_string_format_array_args && !x.m_overloaded && !x.m_nml) {
             verify_transfer_arrays(x.m_unit, x.m_values, x.n_values, true);
         }
@@ -6511,6 +6522,30 @@ public:
         }
         verify_sync_stat_list("SyncImages", x.base.base.loc, x.m_stat, x.m_errmsg);
         BaseWalkVisitor<VerifyVisitor>::visit_SyncImages(x);
+    }
+
+    void visit_AtomicAdd(const AtomicAdd_t &x) {
+        BaseWalkVisitor<VerifyVisitor>::visit_AtomicAdd(x);
+        auto *type = ASRUtils::expr_type(x.m_target);
+        auto *increment = ASRUtils::expr_type(x.m_increment);
+        if (ASR::is_a<Var_t>(*x.m_target)) {
+            auto *sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<Var_t>(x.m_target)->m_v);
+            require(ASR::is_a<Variable_t>(*sym)
+                && ASR::down_cast<Variable_t>(sym)->m_intent != ASR::intentType::In
+                && ASR::down_cast<Variable_t>(sym)->m_storage != ASR::storage_typeType::Parameter,
+                "AtomicAdd target must be writable");
+        } else {
+            require(ASR::is_a<StructInstanceMember_t>(*x.m_target),
+                "AtomicAdd target must be a variable or a structure member");
+        }
+        require(ASR::is_a<Integer_t>(*type) || ASR::is_a<Real_t>(*type),
+            "AtomicAdd target must be a scalar integer or real");
+        int kind = ASRUtils::extract_kind_from_ttype_t(type);
+        require(kind == 4 || kind == 8, "AtomicAdd target must have kind 4 or 8");
+        require(type->type == increment->type &&
+            ASRUtils::check_equal_type(type, increment, nullptr, nullptr),
+            "AtomicAdd increment must match the target type");
     }
 
     void visit_SyncMemory(const SyncMemory_t &x) {

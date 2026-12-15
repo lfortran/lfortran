@@ -105,4 +105,15 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     print *, num_images(tn_team_arr)
     print *, num_images(team=tn_team_arr)
 
+    ! STOP / ERROR STOP code must be a scalar integer or default character
+    ! expression -> ERROR
+    stop 1.5
+    stop .true.
+    stop [1, 2]
+    stop (1.0, 2.0)
+    error stop 1.5
+    error stop .true.
+    error stop ["a", "b"]
+    error stop (1.0, 2.0)
+
 end program continue_compilation_coarrays

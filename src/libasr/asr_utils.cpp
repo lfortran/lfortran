@@ -1847,6 +1847,12 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     if (mod1 == nullptr) {
         err(error_message, loc);
     }
+    std::unordered_set<ASR::symbol_t*> pre_existing;
+    pre_existing.reserve(symtab->get_scope().size());
+    for (const auto &kv : symtab->get_scope()) {
+        pre_existing.insert(kv.second);
+    }
+
     ASR::Module_t *mod2 = extract_module(*mod1);
     symtab->add_symbol(module_name, (ASR::symbol_t*)mod2);
     mod2->m_symtab->parent = symtab;
@@ -1857,21 +1863,16 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     }
     LCOMPILERS_ASSERT(symtab->resolve_symbol(module_name));
 
-    // Create a temporary TranslationUnit just for fixing the symbols
+    // Save and restore symtab->asr_owner around loading dependent modules
     ASR::asr_t *orig_asr_owner = symtab->asr_owner;
-    ASR::TranslationUnit_t *tu
-        = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(al, loc,
-            symtab, nullptr, 0, nullptr));
 
-    // Load any dependent modules recursively
-    bool rerun = true;
-    while (rerun) {
-        rerun = false;
-        std::vector<std::string> modules_list
-            = determine_module_dependencies(*tu);
-        for (auto &item : modules_list) {
-            if (symtab->get_symbol(item)
-                    == nullptr) {
+    // Load any dependent modules recursively via BFS over newly loaded modules
+    std::vector<ASR::Module_t*> worklist = {mod2};
+    for (size_t idx = 0; idx < worklist.size(); idx++) {
+        ASR::Module_t *cur = worklist[idx];
+        for (size_t i = 0; i < cur->n_dependencies; i++) {
+            std::string item = cur->m_dependencies[i];
+            if (symtab->get_symbol(item) == nullptr) {
                 // A module that was loaded requires to load another
                 // module
 
@@ -1879,12 +1880,12 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                 // in the ASR itself, or encode in the name in a robust way,
                 // such as using `module_name@intrinsic`:
                 bool is_intrinsic = startswith(item, "lfortran_intrinsic");
-                ASR::TranslationUnit_t *mod1 = nullptr;
+                ASR::TranslationUnit_t *dep_mod1 = nullptr;
                 Result<ASR::TranslationUnit_t*, ErrorMessage> res
                     = find_and_load_module(al, item, *symtab, is_intrinsic, pass_options, lm);
                 std::string error_message = "Module '" + item + "' modfile was not found";
                 if (res.ok) {
-                    mod1 = res.result;
+                    dep_mod1 = res.result;
                 } else {
                     error_message =  res.error.message;
                     if (!is_intrinsic) {
@@ -1895,7 +1896,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                                 = find_and_load_module(al, "lfortran_intrinsic_" + item,
                                 *symtab, true, pass_options, lm);
                             if (res.ok) {
-                                mod1 = res.result;
+                                dep_mod1 = res.result;
                             } else {
                                 error_message =  res.error.message;
                             }
@@ -1903,18 +1904,18 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                     }
                 }
 
-                if (mod1 == nullptr) {
+                if (dep_mod1 == nullptr) {
                     err(error_message, loc);
                 }
-                ASR::Module_t *mod2 = extract_module(*mod1);
-                symtab->add_symbol(item, (ASR::symbol_t*)mod2);
-                mod2->m_symtab->parent = symtab;
-                mod2->m_loaded_from_mod = true;
-                if ( is_module_defined_separately(*mod2, generate_object_code)
-                        && !is_header_only_runtime_module(*mod2) ) {
-                    mod2->m_symtab->mark_all_variables_external(al);
+                ASR::Module_t *dep_mod2 = extract_module(*dep_mod1);
+                symtab->add_symbol(item, (ASR::symbol_t*)dep_mod2);
+                dep_mod2->m_symtab->parent = symtab;
+                dep_mod2->m_loaded_from_mod = true;
+                if ( is_module_defined_separately(*dep_mod2, generate_object_code)
+                        && !is_header_only_runtime_module(*dep_mod2) ) {
+                    dep_mod2->m_symtab->mark_all_variables_external(al);
                 }
-                rerun = true;
+                worklist.push_back(dep_mod2);
             }
         }
     }
@@ -1925,17 +1926,28 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                                   run_verify, err, lm);
     }
 
-    // Check that all modules are included in ASR now
-    std::vector<std::string> modules_list
-        = determine_module_dependencies(*tu);
-    for (auto &item : modules_list) {
-        if (symtab->get_symbol(item) == nullptr) {
-            err("ICE: Module '" + item + "' modfile was not found, but should have", loc);
+    // Collect every module added during this load_module call (including submodules)
+    std::vector<ASR::Module_t*> newly_loaded;
+    for (const auto &kv : symtab->get_scope()) {
+        if (pre_existing.find(kv.second) == pre_existing.end()
+                && ASR::is_a<ASR::Module_t>(*kv.second)) {
+            newly_loaded.push_back(ASR::down_cast<ASR::Module_t>(kv.second));
         }
     }
 
-    // Fix all external symbols and update dependencies
-    fix_translation_unit(al, tu, symtab, run_verify);
+    // Fix external symbols and update dependencies only for newly loaded modules.
+    // Note: we do not run full-TU asr_verify here because `symtab` may contain
+    // partially-constructed symbols from the current translation unit (before
+    // BodyVisitor runs); each modfile was verified during deserialization and
+    // ast_to_asr verifies the complete translation unit once built.
+    (void)run_verify;
+    fix_external_symbols(newly_loaded, *symtab);
+    {
+        PassUtils::UpdateDependenciesVisitor v(al);
+        for (ASR::Module_t *m : newly_loaded) {
+            v.visit_Module(*m);
+        }
+    }
     symtab->asr_owner = orig_asr_owner;
 
     return mod2;
@@ -5021,17 +5033,16 @@ bool select_type_bound_proc(ASR::symbol_t* method, const Vec<ASR::call_arg_t>& a
         args_no_dt.from_pointer_n(args.p + 1, args.n - 1);
         return select_func_subrout(proc, args_no_dt, loc, err, pending_dummy);
     }
-    size_t pass_idx = get_pass_arg_index(method);
+    size_t pass_idx = ASR::is_a<ASR::Function_t>(*proc) ? get_pass_arg_index(method) : 0;
     if (pass_idx == 0) {
         return select_func_subrout(proc, args, loc, err, pending_dummy);
     }
-    // Omitting an optional dummy that precedes the passed-object dummy is
-    // not supported by the call construction (`insert_self_arg`), so such a
-    // specific does not match.
-    if (args.n - 1 < pass_idx) {
-        return false;
-    }
+    // The dummies that precede the passed-object dummy and have no actual
+    // are absent: they match only if they are optional.
     std::vector<ASR::call_arg_t> reordered(args.p + 1, args.p + args.n);
+    ASR::call_arg_t absent = args[0];
+    absent.m_value = nullptr;
+    if (reordered.size() < pass_idx) reordered.resize(pass_idx, absent);
     reordered.insert(reordered.begin() + pass_idx, args[0]);
     Vec<ASR::call_arg_t> args_reordered;
     args_reordered.from_pointer_n(reordered.data(), reordered.size());
@@ -9242,17 +9253,18 @@ std::pair<char**, size_t> symbol_dependencies(const ASR::symbol_t *f)
                 if (deps[i]) unique_deps.insert(deps[i]);
             }
 
-            // if there exists a parent, add parent and it's dependencies
+            // if there exists a parent, add parent and its dependencies
             if (sym->m_parent) {
-                ASR::Struct_t* parent = ASR::down_cast<ASR::Struct_t>(sym->m_parent);
-                unique_deps.insert(std::string(parent->m_name));
+                unique_deps.insert(std::string(symbol_name(sym->m_parent)));
+                ASR::symbol_t *parent_sym = symbol_get_past_external(sym->m_parent);
+                if (ASR::is_a<ASR::Struct_t>(*parent_sym)) {
+                    auto parent_deps = symbol_dependencies(parent_sym);
+                    char** parent_dep_array = parent_deps.first;
+                    size_t parent_dep_count = parent_deps.second;
 
-                auto parent_deps = symbol_dependencies(sym->m_parent);
-                char** parent_dep_array = parent_deps.first;
-                size_t parent_dep_count = parent_deps.second;
-
-                for (size_t i = 0; i < parent_dep_count; ++i) {
-                    unique_deps.insert(parent_dep_array[i]);
+                    for (size_t i = 0; i < parent_dep_count; ++i) {
+                        unique_deps.insert(parent_dep_array[i]);
+                    }
                 }
             }
 
@@ -12006,12 +12018,13 @@ ASR::ttype_t* duplicate_type(Allocator& al, const ASR::ttype_t* t,
 
 void set_absent_optional_arguments_to_null(
     Vec<ASR::call_arg_t>& args, ASR::Function_t* func, Allocator& al,
-    ASR::expr_t* dt, bool nopass) {
+    ASR::expr_t* dt, bool nopass, size_t pass_index) {
     int offset = (dt != nullptr) && (!nopass);
     for( size_t i = args.size(); i + offset < func->n_args; i++ ) {
+        const size_t formal_index = i + (offset && i >= pass_index ? 1 : 0);
         if( ASR::is_a<ASR::Variable_t>(
-                *ASR::down_cast<ASR::Var_t>(func->m_args[i + offset])->m_v) ) {
-            LCOMPILERS_ASSERT(ASRUtils::EXPR2VAR(func->m_args[i + offset])->m_presence ==
+                *ASR::down_cast<ASR::Var_t>(func->m_args[formal_index])->m_v) ) {
+            LCOMPILERS_ASSERT(ASRUtils::EXPR2VAR(func->m_args[formal_index])->m_presence ==
                                 ASR::presenceType::Optional);
             ASR::call_arg_t empty_arg;
             Location loc;
@@ -14679,19 +14692,16 @@ ASR::expr_t* adjust_array_character_length(ASR::expr_t* value, int64_t lhs_len, 
         body.push_back(al, item);
     }
 
-    {
-        ASR::String_t* str_t = ASRUtils::get_string_type(array_constant->m_type);
-        LCOMPILERS_ASSERT(ASRUtils::is_value_constant(str_t->m_len))
-        ASR::expr_t* len = ASRUtils::make_IntegerConstant_util(al,
-            str_t->m_len->base.loc, lhs_len, ASRUtils::expr_type(str_t->m_len));
-        array_constant->m_type = ASRUtils::with_changed<ASR::String_t>(al,
-            array_constant->m_type, [&](ASR::String_t &s) { s.m_len = len; });
-    }
-    array_constant->m_data = ASRUtils::set_ArrayConstant_data(
-            body.p, body.size(), ASRUtils::extract_type(array_constant->m_type));
-    array_constant->m_n_data = ASRUtils::get_ArrayConstant_data_size(array_constant->m_type);
-
-    return value;
+    ASR::String_t* str_t = ASRUtils::get_string_type(array_constant->m_type);
+    LCOMPILERS_ASSERT(ASRUtils::is_value_constant(str_t->m_len))
+    ASR::expr_t* len = ASRUtils::make_IntegerConstant_util(al,
+        str_t->m_len->base.loc, lhs_len, ASRUtils::expr_type(str_t->m_len));
+    ASR::ttype_t* new_type = ASRUtils::with_changed<ASR::String_t>(al,
+        array_constant->m_type, [&](ASR::String_t &s) { s.m_len = len; });
+    void* new_data = ASRUtils::set_ArrayConstant_data(
+        body.p, body.size(), ASRUtils::extract_type(new_type));
+    return ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(
+        al, value->base.loc, new_data, new_type, array_constant->m_storage_format));
 }
 
 ASR::expr_t* conform_character_constant_length(ASR::expr_t* value,
@@ -14714,8 +14724,8 @@ ASR::expr_t* conform_character_constant_length(ASR::expr_t* value,
             || !ASR::is_a<ASR::Array_t>(*array->m_type)) {
         return nullptr;
     }
-    // `adjust_array_character_length` rewrites the constant in place, and
-    // `value` may be a named constant's value, so adjust a copy.
+    // Materialize a constant `m_len` before `adjust_array_character_length`
+    // fetches elements from `array`.
     ASR::expr_t* adjusted_len = ASRUtils::EXPR(
         ASR::make_IntegerConstant_t(al, loc, value_len,
             ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
@@ -15460,8 +15470,9 @@ void insert_self_arg(
     if (nopass) return;
 
     size_t pass_idx = get_pass_arg_index(a_name);
+    size_t total_args = std::max(n_args + 1, pass_idx + 1);
     Vec<ASR::call_arg_t> new_args;
-    new_args.reserve(al, n_args + 1);
+    new_args.reserve(al, total_args);
     ASR::call_arg_t self_arg;
     self_arg.loc = a_dt->base.loc;
     if (ASR::is_a<ASR::Variable_t>(*symbol_get_past_external(a_name)) &&
@@ -15471,12 +15482,17 @@ void insert_self_arg(
         self_arg.m_value = a_dt;
     }
     size_t explicit_i = 0;
-    for (size_t i = 0; i < n_args + 1; i++) {
+    for (size_t i = 0; i < total_args; i++) {
         if (i == pass_idx) {
             new_args.push_back(al, self_arg);
-        } else {
+        } else if (explicit_i < n_args) {
             new_args.push_back(al, a_args[explicit_i]);
             explicit_i++;
+        } else {
+            ASR::call_arg_t absent;
+            absent.loc = a_dt->base.loc;
+            absent.m_value = nullptr;
+            new_args.push_back(al, absent);
         }
     }
     a_args = new_args.p;

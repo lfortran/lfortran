@@ -1890,6 +1890,30 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
             <ReplaceFunctionCallWithSubroutineCallVisitor>::visit_Associate(x);
         }
 
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            ASR::SubroutineCall_t& xx = const_cast<ASR::SubroutineCall_t&>(x);
+            std::vector<ASR::expr_t*> original_args;
+            original_args.reserve(xx.n_args);
+            for (size_t i = 0; i < xx.n_args; i++) {
+                original_args.push_back(xx.m_args[i].m_value);
+                this->visit_call_arg(xx.m_args[i]);
+            }
+            ASR::expr_t* dt = xx.m_dt;
+            for (size_t i = 0; i < xx.n_args; i++) {
+                xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
+                    xx.m_args[i].m_value);
+            }
+            if (xx.m_dt && xx.m_dt == dt) {
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &(xx.m_dt);
+                this->call_replacer();
+                current_expr = current_expr_copy;
+                if (xx.m_dt && visit_expr_after_replacement) {
+                    this->visit_expr(*xx.m_dt);
+                }
+            }
+        }
+
     /**
      * In case `x.test` expression needs temporaries
      *

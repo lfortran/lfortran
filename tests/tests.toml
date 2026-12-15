@@ -8112,6 +8112,12 @@ pass = "coarray"
 options = "--coarray=true"
 
 [[test]]
+filename = "coarray_stop_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
 filename = "coarray_team_number_01.f90"
 fortran = true
 pass = "coarray"
@@ -8979,3 +8985,14 @@ llvm = true
 filename = "errors/coarray_module_allocate_01.f90"
 options = "--coarray=true --continue-compilation"
 asr = true
+
+# An empty ONLY list (`use m, only:`) must not import any symbols from `m`.
+[[test]]
+filename = "errors/use_empty_only_01.f90"
+asr = true
+
+# Argument count and type validation for derived-type procedure pointer
+# component function calls (nopass and pass).
+[[test]]
+filename = "errors/proc_ptr_component_call_args_01.f90"
+semantics_only_cc = true

@@ -702,18 +702,21 @@ int extract_kind_from_ttype_t(const ASR::ttype_t* type);
 // supports for an intrinsic numeric or logical type, in increasing order:
 // integer 1, 2, 4, 8 and 16; logical 1, 2, 4 and 8; real and complex 4, 8 and 16.
 // Kind 10 (C_LONG_DOUBLE / x87 extended precision) is target-dependent and
-// handled separately via get_supported_real_kinds(). Other types have none.
+// handled separately via get_supported_real_kinds(). For character, kind 1.
+// Other types have none.
 static inline const std::vector<int64_t> &supported_kinds(ASR::ttypeType type) {
     static const std::vector<int64_t> integer_kinds = {1, 2, 4, 8, 16};
     static const std::vector<int64_t> logical_kinds = {1, 2, 4, 8};
     static const std::vector<int64_t> real_kinds = {4, 8, 16};
     static const std::vector<int64_t> complex_kinds = {4, 8, 16};
+    static const std::vector<int64_t> character_kinds = {1};
     static const std::vector<int64_t> none;
     switch (type) {
         case ASR::ttypeType::Integer: return integer_kinds;
         case ASR::ttypeType::Logical: return logical_kinds;
         case ASR::ttypeType::Real: return real_kinds;
         case ASR::ttypeType::Complex: return complex_kinds;
+        case ASR::ttypeType::String: return character_kinds;
         default: return none;
     }
 }
@@ -2750,6 +2753,41 @@ static inline bool is_fixed_size_array(ASR::ttype_t* type) {
     return ASRUtils::is_fixed_size_array(m_dims, n_dims);
 }
 
+// True when a local (non-allocatable, non-pointer) array temporary of type `t`
+// can safely use FixedSizeArray physical representation (compile-time constant
+// lower bounds and positive extents, non-character, non-class, non-SIMD).
+static inline bool can_be_fixed_size_local_array(ASR::ttype_t* t) {
+    if (!t || !ASR::is_a<ASR::Array_t>(*t)) {
+        return false;
+    }
+    ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(t);
+    if (arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
+        arr->m_physical_type == ASR::array_physical_typeType::SIMDArray ||
+        arr->m_physical_type == ASR::array_physical_typeType::AssumedRankArray ||
+        arr->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray) {
+        return false;
+    }
+    if (ASRUtils::is_character(*arr->m_type) || ASRUtils::is_class_type(arr->m_type)) {
+        return false;
+    }
+    if (arr->n_dims == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < arr->n_dims; i++) {
+        int64_t val = 0;
+        if (!arr->m_dims[i].m_start ||
+            !ASRUtils::extract_value(ASRUtils::expr_value(arr->m_dims[i].m_start), val)) {
+            return false;
+        }
+        if (!arr->m_dims[i].m_length ||
+            !ASRUtils::extract_value(ASRUtils::expr_value(arr->m_dims[i].m_length), val) ||
+            val <= 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int64_t get_fixed_size_of_array(ASR::dimension_t* m_dims, size_t n_dims);
 
 int64_t get_fixed_size_of_ArraySection(ASR::ArraySection_t* x);
@@ -3576,7 +3614,7 @@ class FuncParamToArgReplacer : public ASR::BaseExprReplacer<FuncParamToArgReplac
 };
 void set_absent_optional_arguments_to_null(
     Vec<ASR::call_arg_t>& args, ASR::Function_t* func, Allocator& al,
-    ASR::expr_t* dt=nullptr, bool nopass = false);
+    ASR::expr_t* dt=nullptr, bool nopass = false, size_t pass_index = 0);
 
 // Check if the passed ttype node is character type node of
 // physical type `DescriptorString`.

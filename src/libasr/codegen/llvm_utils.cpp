@@ -11001,7 +11001,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                                             llvm::GlobalValue::LinkOnceODRLinkage,
                                                             type_info_init,
                                                             type_info_name);
-        type_info_var->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+        // Metadata addresses are nominal identities used by SELECT TYPE.
         type_info_var->setAlignment(llvm::MaybeAlign(8));
 
         intrinsic_type_info.insert(
@@ -11063,6 +11063,25 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         create_type_info_for_struct(struct_sym, module);
 
+        std::string gv_name = "_VTable_" + qualified_struct_name(struct_sym);
+        if (llvm::GlobalVariable *existing = module->getNamedGlobal(gv_name)) {
+            newclass2vtab[struct_sym] = existing;
+            newclass2vtabtype[struct_sym] = llvm::cast<llvm::StructType>(existing->getValueType());
+            for (const auto &entry : newclass2vtab) {
+                if (entry.first != struct_sym && entry.second == existing) {
+                    if (newclass2copyfn.count(entry.first)) {
+                        newclass2copyfn[struct_sym] = newclass2copyfn[entry.first];
+                    }
+                    if (struct_vtab_function_offset.count(entry.first)) {
+                        struct_vtab_function_offset[struct_sym] =
+                            struct_vtab_function_offset[entry.first];
+                    }
+                    break;
+                }
+            }
+            return;
+        }
+
         llvm::Type *i8Ty = llvm::Type::getInt8Ty(context);
         llvm::PointerType *i8PtrTy = llvm::PointerType::get(i8Ty, 0);
 
@@ -11090,7 +11109,6 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         llvm::ArrayType *arrTy = llvm::ArrayType::get(i8PtrTy, slots.size());
         llvm::Constant *arrInit = llvm::ConstantArray::get(arrTy, slots);
-        std::string gv_name = "_VTable_" + qualified_struct_name(struct_sym);
         llvm::StructType *outerStructTy = llvm::StructType::get(context, { arrTy }, false);
         llvm::Constant *structInit = llvm::ConstantStruct::get(outerStructTy, arrInit);
 
@@ -11143,6 +11161,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(struct_sym));
         const std::string type_info_name = "_Type_Info_" + qualified_struct_name(struct_sym);
+        if (llvm::GlobalVariable *existing = module->getNamedGlobal(type_info_name)) {
+            newclass2typeinfo.insert(
+                std::pair(ASRUtils::symbol_get_past_external(struct_sym), existing));
+            return;
+        }
 
         std::vector<llvm::Type*> type_info_member_types = {
             llvm_utils->i8_ptr,
@@ -11193,7 +11216,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                                             llvm::GlobalValue::LinkOnceODRLinkage,
                                                             type_info_init,
                                                             type_info_name);
-        type_info_var->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+        // Metadata addresses are nominal identities used by SELECT TYPE.
         type_info_var->setAlignment(llvm::MaybeAlign(8));
 
         newclass2typeinfo.insert(
@@ -11607,6 +11630,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         return true;
     }
 
+    static bool is_false_i1(llvm::Value* flag) {
+        auto* constant = llvm::dyn_cast<llvm::ConstantInt>(flag);
+        return constant && constant->isZero();
+    }
+
     void LLVMStruct::struct_deepcopy(ASR::expr_t* src_expr, llvm::Value* src, ASR::ttype_t* src_ty,
                                     ASR::ttype_t* dest_ty, llvm::Value* dest, llvm::Module* module,
                                     bool use_defined_assignment, llvm::Value* finalize_dest)
@@ -11897,6 +11925,24 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 copy_dimension_descriptors(llvm_array_type, src, dest, module);
             }
         } else {
+            // F2023 7.5.6.3 finalizes the variable after expr is evaluated, so the
+            // value is first copied into storage that the variable's final
+            // subroutines cannot reach. Like other compiler copies, the snapshot is
+            // defined without defined assignment and released without finalization.
+            llvm::Value* value_snapshot = nullptr;
+            ASR::Struct_t* snapshot_struct = struct_sym;
+            if (!is_false_i1(finalize_dest) && !is_src_class && src->getType()->isPointerTy() &&
+                    !ASRUtils::is_unlimited_polymorphic_type(struct_sym) &&
+                    ASRUtils::struct_needs_finalization(&struct_sym->base)) {
+                llvm::Type* value_type = llvm_utils->getStructType(struct_sym, module);
+                value_snapshot = llvm_utils->CreateAlloca(value_type);
+                builder->CreateStore(llvm::Constant::getNullValue(value_type), value_snapshot);
+                allocate_struct_members(struct_sym, value_snapshot, struct_sym->m_struct_signature);
+                struct_deepcopy(src_expr, src, src_ty, src_ty,
+                    builder->CreateBitCast(value_snapshot, src->getType()), module, false,
+                    llvm::ConstantInt::getFalse(context));
+                src = builder->CreateBitCast(value_snapshot, src->getType());
+            }
             call_struct_finalize_fn_if(finalize_dest, dest, dest_ty,
                 ASR::down_cast<ASR::Struct_t>(
                     ASRUtils::symbol_get_past_external(
@@ -12344,6 +12390,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 } else {
                     struct_sym = nullptr;
                 }
+            }
+            if (value_snapshot) {
+                builder->CreateCall(finalizer_instnace.get_UPoly_finalize_fn(
+                    snapshot_struct->m_struct_signature, snapshot_struct, false),
+                    {builder->CreateBitCast(value_snapshot, llvm_utils->i8_ptr)});
             }
         }
 
