@@ -5758,6 +5758,343 @@ class ParallelRegionVisitor :
 
         static constexpr int64_t DO_CONCURRENT_PARALLEL_THRESHOLD = 1024;
 
+        class SerialFastPathCollector :
+            public ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>
+        {
+        public:
+            SymbolTable* outer_scope;
+            std::set<SymbolTable*> block_scopes;
+            std::vector<ASR::symbol_t*> vars;
+            std::unordered_set<ASR::symbol_t*> seen_vars;
+            std::unordered_set<ASR::symbol_t*> modified;
+            bool unsupported = false;
+
+            explicit SerialFastPathCollector(SymbolTable* outer_scope_)
+                : outer_scope(outer_scope_) {}
+
+            ASR::symbol_t* root_var_symbol(ASR::expr_t* e) const {
+                while (e != nullptr) {
+                    if (ASR::is_a<ASR::Var_t>(*e)) {
+                        return ASR::down_cast<ASR::Var_t>(e)->m_v;
+                    } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+                        e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+                    } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
+                        e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+                    } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+                        e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+                    } else if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
+                        e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+                    } else if (ASR::is_a<ASR::StringSection_t>(*e)) {
+                        e = ASR::down_cast<ASR::StringSection_t>(e)->m_arg;
+                    } else if (ASR::is_a<ASR::StringItem_t>(*e)) {
+                        e = ASR::down_cast<ASR::StringItem_t>(e)->m_arg;
+                    } else {
+                        return nullptr;
+                    }
+                }
+                return nullptr;
+            }
+
+            void mark_modified_expr(ASR::expr_t* e) {
+                if (ASR::symbol_t* sym = root_var_symbol(e)) {
+                    modified.insert(sym);
+                }
+            }
+
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(x.m_m);
+                block_scopes.insert(block->m_symtab);
+                ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_BlockCall(x);
+                block_scopes.erase(block->m_symtab);
+            }
+
+            void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &/*x*/) {
+                unsupported = true;
+            }
+
+            void visit_OMPRegion(const ASR::OMPRegion_t &/*x*/) {
+                unsupported = true;
+            }
+
+            void visit_BindReference(const ASR::BindReference_t &/*x*/) {
+                unsupported = true;
+            }
+
+            void visit_Assignment(const ASR::Assignment_t &x) {
+                mark_modified_expr(x.m_target);
+                ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_Assignment(x);
+            }
+
+            void visit_DoLoop(const ASR::DoLoop_t &x) {
+                mark_modified_expr(x.m_head.m_v);
+                ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_DoLoop(x);
+            }
+
+            void visit_Allocate(const ASR::Allocate_t &x) {
+                for (size_t i = 0; i < x.n_args; i++) {
+                    mark_modified_expr(x.m_args[i].m_a);
+                }
+                ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_Allocate(x);
+            }
+
+            void visit_ExplicitDeallocate(const ASR::ExplicitDeallocate_t &x) {
+                for (size_t i = 0; i < x.n_vars; i++) {
+                    mark_modified_expr(x.m_vars[i]);
+                }
+                ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_ExplicitDeallocate(x);
+            }
+
+            void visit_ImplicitDeallocate(const ASR::ImplicitDeallocate_t &x) {
+                for (size_t i = 0; i < x.n_vars; i++) {
+                    mark_modified_expr(x.m_vars[i]);
+                }
+                ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_ImplicitDeallocate(x);
+            }
+
+            template <typename CallT>
+            void mark_call_modified_args(const CallT &x) {
+                ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
+                ASR::Function_t* fn = ASR::is_a<ASR::Function_t>(*target)
+                    ? ASR::down_cast<ASR::Function_t>(target) : nullptr;
+                for (size_t i = 0; i < x.n_args; i++) {
+                    if (x.m_args[i].m_value == nullptr) continue;
+                    bool is_read_only = false;
+                    if (fn != nullptr && i < fn->n_args
+                            && ASR::is_a<ASR::Var_t>(*fn->m_args[i])) {
+                        ASR::symbol_t* dsym = ASR::down_cast<ASR::Var_t>(fn->m_args[i])->m_v;
+                        if (ASR::is_a<ASR::Variable_t>(*dsym)
+                                && ASR::down_cast<ASR::Variable_t>(dsym)->m_intent
+                                    == ASR::intentType::In) {
+                            is_read_only = true;
+                        }
+                    }
+                    if (!is_read_only) {
+                        mark_modified_expr(x.m_args[i].m_value);
+                    }
+                }
+            }
+
+            void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+                mark_call_modified_args(x);
+                ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_SubroutineCall(x);
+            }
+
+            void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+                mark_call_modified_args(x);
+                ASRUtils::BlockBodyWalkVisitor<SerialFastPathCollector>::visit_FunctionCall(x);
+            }
+
+            void visit_Var(const ASR::Var_t &x) {
+                ASR::symbol_t* v = x.m_v;
+                if (v == nullptr) return;
+                SymbolTable* sym_parent = ASRUtils::symbol_parent_symtab(v);
+                if (block_scopes.count(sym_parent)) return;
+                ASR::symbol_t* target = ASRUtils::symbol_get_past_external(v);
+                if (!ASR::is_a<ASR::Variable_t>(*target)) return;
+                ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
+                if (owner != nullptr && ASR::is_a<ASR::Module_t>(*owner)) return;
+                if (sym_parent != outer_scope) {
+                    unsupported = true;
+                    return;
+                }
+                if (seen_vars.insert(v).second) {
+                    vars.push_back(v);
+                }
+            }
+        };
+
+        // Outlines the serial fast-path DoLoop of a host do concurrent region
+        // into an internal Source-ABI helper subroutine with no OpenMP calls,
+        // so LLVM can apply Fortran noalias/readonly optimizations to the
+        // serial loop even though the enclosing procedure calls GOMP_parallel.
+        // Returns nullptr when any referenced variable cannot be cleanly passed
+        // as a Fortran dummy argument (falling back to the inline serial loop).
+        ASR::stmt_t* try_outline_do_concurrent_serial_helper(
+                const Location &loc, const ASR::OMPRegion_t &x,
+                ASR::stmt_t* serial_loop,
+                const std::vector<ASR::DoLoop_t*> &loops,
+                SymbolTable* outer_scope) {
+            if (is_block_scope(outer_scope) || outer_scope->parent == nullptr) {
+                return nullptr;
+            }
+
+            SerialFastPathCollector collector(outer_scope);
+            collector.visit_stmt(*serial_loop);
+            if (collector.unsupported) return nullptr;
+
+            // Transitively collect outer_scope variables referenced in the
+            // declared types (e.g. symbolic array bounds) of captured variables.
+            for (size_t i = 0; i < collector.vars.size(); i++) {
+                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(collector.vars[i]);
+                collector.visit_ttype(*v->m_type);
+                if (collector.unsupported) return nullptr;
+            }
+            if (collector.vars.empty()) return nullptr;
+
+            std::unordered_set<std::string> private_names;
+            for (ASR::DoLoop_t* lp : loops) {
+                if (lp->m_head.m_v != nullptr && ASR::is_a<ASR::Var_t>(*lp->m_head.m_v)) {
+                    private_names.insert(ASRUtils::symbol_name(
+                        ASR::down_cast<ASR::Var_t>(lp->m_head.m_v)->m_v));
+                }
+            }
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPPrivate) {
+                    ASR::OMPPrivate_t* pc = ASR::down_cast<ASR::OMPPrivate_t>(x.m_clauses[i]);
+                    for (size_t j = 0; j < pc->n_vars; j++) {
+                        if (ASR::is_a<ASR::Var_t>(*pc->m_vars[j])) {
+                            private_names.insert(ASRUtils::symbol_name(
+                                ASR::down_cast<ASR::Var_t>(pc->m_vars[j])->m_v));
+                        }
+                    }
+                }
+            }
+
+            // Variables referenced in any captured variable's type must be
+            // passed as dummies (not privatized as locals).
+            SerialFastPathCollector type_ref_collector(outer_scope);
+            for (ASR::symbol_t* sym : collector.vars) {
+                type_ref_collector.visit_ttype(*ASR::down_cast<ASR::Variable_t>(sym)->m_type);
+            }
+
+            std::vector<ASR::symbol_t*> param_syms;
+            std::vector<ASR::symbol_t*> local_syms;
+            std::vector<ASR::symbol_t*> dummy_syms;
+            for (ASR::symbol_t* sym : collector.vars) {
+                ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+                if (var->m_presence == ASR::presenceType::Optional
+                        || var->m_target_attr || var->m_is_volatile
+                        || var->m_is_asynchronous || var->m_common_block != nullptr
+                        || ASRUtils::is_host_associated(*var)
+                        || var->m_storage == ASR::storage_typeType::Save
+                        || ASRUtils::is_pointer(var->m_type)
+                        || ASRUtils::is_allocatable(var->m_type)
+                        || ASRUtils::is_assumed_size_array(var->m_type)
+                        || ASR::is_a<ASR::FunctionType_t>(*var->m_type)
+                        || ASRUtils::is_class_type(ASRUtils::extract_type(var->m_type))
+                        || ASRUtils::is_character(*var->m_type)) {
+                    return nullptr;
+                }
+                if (var->m_storage == ASR::storage_typeType::Parameter) {
+                    if (var->m_value == nullptr || ASRUtils::is_array(var->m_type)
+                            || ASRUtils::is_struct(*ASRUtils::extract_type(var->m_type))) {
+                        return nullptr;
+                    }
+                    param_syms.push_back(sym);
+                    continue;
+                }
+                std::string name = ASRUtils::symbol_name(sym);
+                if (private_names.count(name) && !type_ref_collector.seen_vars.count(sym)
+                        && !ASRUtils::is_array(var->m_type)) {
+                    local_syms.push_back(sym);
+                } else {
+                    dummy_syms.push_back(sym);
+                }
+            }
+            if (dummy_syms.empty()) return nullptr;
+
+            SymbolTable* tu_scope = outer_scope;
+            while (tu_scope->parent != nullptr) {
+                tu_scope = tu_scope->parent;
+            }
+            SymbolTable* helper_scope = al.make_new<SymbolTable>(tu_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+
+            for (ASR::symbol_t* orig_sym : param_syms) {
+                ASR::Variable_t* orig_var = ASR::down_cast<ASR::Variable_t>(orig_sym);
+                ASR::ttype_t* dup_type = dup.duplicate_ttype(orig_var->m_type);
+                ASR::expr_t* sym_val = dup.duplicate_expr(orig_var->m_value);
+                ASR::expr_t* val = dup.duplicate_expr(orig_var->m_value);
+                ASR::symbol_t* param = ASR::down_cast<ASR::symbol_t>(
+                    ASRUtils::make_Variable_t_util(al, loc, helper_scope,
+                        orig_var->m_name, nullptr, 0, ASR::intentType::Local,
+                        sym_val, val, ASR::storage_typeType::Parameter,
+                        dup_type, nullptr, ASR::abiType::Source,
+                        ASR::accessType::Public, ASR::presenceType::Required,
+                        false, false, false, nullptr, false, false, false,
+                        ASR::pass_attrType::NotMethod, nullptr));
+                helper_scope->add_symbol(orig_var->m_name, param);
+            }
+
+            auto declare_in_helper = [&](ASR::symbol_t* orig_sym, ASR::intentType intent) -> ASR::expr_t* {
+                ASR::Variable_t* orig_var = ASR::down_cast<ASR::Variable_t>(orig_sym);
+                ASR::ttype_t* dup_type = dup.duplicate_ttype(orig_var->m_type);
+                ASR::symbol_t* decl = nullptr;
+                if (orig_var->m_type_declaration != nullptr) {
+                    decl = outline_type_declaration(orig_var->m_type_declaration, helper_scope);
+                    if (failed()) return nullptr;
+                }
+                ASR::expr_t* var_expr = b.Variable(helper_scope,
+                    std::string(orig_var->m_name), dup_type, intent, decl,
+                    ASR::abiType::Source);
+                ASR::Variable_t* new_var = ASR::down_cast<ASR::Variable_t>(
+                    ASR::down_cast<ASR::Var_t>(var_expr)->m_v);
+                new_var->m_contiguous_attr = orig_var->m_contiguous_attr;
+                return var_expr;
+            };
+
+            for (ASR::symbol_t* orig_sym : local_syms) {
+                if (declare_in_helper(orig_sym, ASR::intentType::Local) == nullptr) {
+                    return nullptr;
+                }
+            }
+
+            Vec<ASR::expr_t*> fn_args;
+            fn_args.reserve(al, dummy_syms.size());
+            std::vector<ASR::Variable_t*> helper_dummies;
+            helper_dummies.reserve(dummy_syms.size());
+            for (ASR::symbol_t* orig_sym : dummy_syms) {
+                ASR::Variable_t* orig_var = ASR::down_cast<ASR::Variable_t>(orig_sym);
+                ASR::intentType intent = (orig_var->m_intent == ASR::intentType::In
+                        || !collector.modified.count(orig_sym))
+                    ? ASR::intentType::In : ASR::intentType::InOut;
+                ASR::expr_t* arg_expr = declare_in_helper(orig_sym, intent);
+                if (arg_expr == nullptr) return nullptr;
+                fn_args.push_back(al, arg_expr);
+                helper_dummies.push_back(ASR::down_cast<ASR::Variable_t>(
+                    ASR::down_cast<ASR::Var_t>(arg_expr)->m_v));
+            }
+
+            ASR::stmt_t* helper_loop = dup.duplicate_stmt(serial_loop);
+            DoConcurrentStatementVisitor stmt_visitor(al, helper_scope, program_procedure_copies);
+            stmt_visitor.current_expr = nullptr;
+            for (ASR::Variable_t* d : helper_dummies) {
+                stmt_visitor.visit_ttype(*d->m_type);
+                if (failed()) return nullptr;
+            }
+            stmt_visitor.visit_stmt(*helper_loop);
+            if (failed()) return nullptr;
+
+            Vec<ASR::stmt_t*> fn_body;
+            fn_body.reserve(al, 1);
+            fn_body.push_back(al, helper_loop);
+
+            std::string fn_name = tu_scope->get_unique_name("lcompilers_dc_serial");
+            ASR::symbol_t* helper_fn = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Function_t_util(al, loc, helper_scope,
+                    s2c(al, fn_name), nullptr, 0, fn_args.p, fn_args.n,
+                    fn_body.p, fn_body.n, nullptr, ASR::abiType::Source,
+                    ASR::accessType::Private, ASR::deftypeType::Implementation,
+                    nullptr, false, false, false, false, false, nullptr, 0,
+                    false, false, false, nullptr));
+            tu_scope->add_symbol(fn_name, helper_fn);
+
+            Vec<ASR::call_arg_t> call_args;
+            call_args.reserve(al, dummy_syms.size());
+            for (ASR::symbol_t* orig_sym : dummy_syms) {
+                ASR::call_arg_t ca;
+                ca.loc = loc;
+                ca.m_value = b.Var(orig_sym);
+                call_args.push_back(al, ca);
+            }
+            ASR::stmt_t* call_stmt = ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                al, loc, helper_fn, helper_fn, call_args.p, call_args.n,
+                nullptr, false));
+            ASRUtils::rematch_call_args(al, *ASR::down_cast<ASR::SubroutineCall_t>(call_stmt));
+            return call_stmt;
+        }
+
         bool is_do_concurrent_host_fastpath_candidate(const ASR::OMPRegion_t &x,
                 int &collapse_levels) const {
             if (outline_depth > 0) return false;
@@ -5859,6 +6196,17 @@ class ParallelRegionVisitor :
             const Location &loc = x.base.base.loc;
             SymbolTable* outer_scope = current_scope;
 
+            // Outline the serial fast-path loop into a Source-ABI helper with
+            // no OpenMP calls before visit_OMPParallel mutates x.m_body, so
+            // LLVM can preserve Fortran noalias/readonly optimizations on the
+            // serial path. Falls back to inline serial_loop when not eligible.
+            ASR::stmt_t* serial_stmt = try_outline_do_concurrent_serial_helper(
+                loc, x, serial_loop, loops, outer_scope);
+            if (failed()) return;
+            if (serial_stmt == nullptr) {
+                serial_stmt = serial_loop;
+            }
+
             // Scope the parallel launch (thread_data struct and its array
             // descriptors) in a Block inside the parallel branch so the
             // serial fast path pays zero allocation/deallocation overhead.
@@ -5926,7 +6274,7 @@ class ParallelRegionVisitor :
 
                 outer_stmts.push_back(b.If(b.Not(in_parallel_call), check_body, {}));
             }
-            outer_stmts.push_back(b.If(run_parallel, {parallel_block_call}, {serial_loop}));
+            outer_stmts.push_back(b.If(run_parallel, {parallel_block_call}, {serial_stmt}));
 
             nested_lowered_body = std::move(outer_stmts);
             remove_original_statement = true;
