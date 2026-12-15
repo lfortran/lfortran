@@ -2831,6 +2831,11 @@ asr = true
 filename = "errors/complex_01.f90"
 asr = true
 
+# Ordered comparisons (<, <=, >, >=) are not defined for intrinsic complex operands.
+[[test]]
+filename = "errors/complex_ordered_comparison_01.f90"
+semantics_only_cc = true
+
 [[test]]
 filename = "errors/incorrect_array_type_where_01.f90"
 asr = true

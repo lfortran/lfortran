@@ -923,9 +923,6 @@ inline static void visit_Compare(Allocator &al, const AST::Compare_t &x,
 
     // Reject comparisons for unsupported types early
     if (overloaded == nullptr) {
-        ASR::ttype_t *left_type2 = ASRUtils::type_get_past_array(left_type);
-        ASR::ttype_t *right_type2 = ASRUtils::type_get_past_array(right_type);
-        
         auto is_cmp_sup = [](ASR::ttypeType t) -> bool {
             return (t == ASR::ttypeType::Integer ||
                     t == ASR::ttypeType::UnsignedInteger ||
@@ -974,6 +971,12 @@ inline static void visit_Compare(Allocator &al, const AST::Compare_t &x,
                     Level::Error, Stage::Semantic, {
                     diag::Label("", {x.base.base.loc})}));
             }
+            throw SemanticAbort();
+        }
+        if ((ASRUtils::is_complex(*left_type2) || ASRUtils::is_complex(*right_type2)) &&
+                asr_op != ASR::cmpopType::Eq && asr_op != ASR::cmpopType::NotEq) {
+            diag.semantic_error_label("ordered comparison is not defined for complex operands",
+                {x.base.base.loc}, "");
             throw SemanticAbort();
         }
     }
