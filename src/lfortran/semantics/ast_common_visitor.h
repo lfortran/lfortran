@@ -15407,6 +15407,14 @@ public:
             struct_->n_members = data_member_names.size();
             struct_->m_member_functions = final_proc_names.p;
             struct_->n_member_functions = final_proc_names.size();
+            try {
+                check_derived_type_layout(struct_, x.base.base.loc);
+            } catch (const SemanticAbort&) {
+                current_scope = parent_scope_pdt;
+                is_derived_type = false;
+                parent_scope_pdt->erase_symbol(dt_name);
+                throw;
+            }
             ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(al, x.base.base.loc, derived_type_sym, true);
             struct_->m_struct_signature = struct_signature;
             make_pdt_signature_scope_free(struct_);
@@ -15415,27 +15423,57 @@ public:
             return;
         }
         SymbolTable *parent_scope = current_scope;
+        std::string sym_name = to_lower(x.m_name);
+        ASR::symbol_t *previous = parent_scope->get_symbol(sym_name);
         current_scope = al.make_new<SymbolTable>(parent_scope);
+        // Reserve the nominal identity before resolving component types, as
+        // for PDTs above, so self-referential components bind to this type
+        // rather than a shadowed outer type or an undefined-type error.
+        // If a conflicting declaration already exists in parent_scope, defer
+        // that error until after visiting items so component errors are still
+        // diagnosed and previous is not overwritten.
+        auto *struct_ = ASR::down_cast2<ASR::Struct_t>(ASR::make_Struct_t(
+            al, x.base.base.loc, current_scope, s2c(al, sym_name), nullptr,
+            nullptr, 0, nullptr, 0, nullptr, 0,
+            is_bindc ? ASR::abiType::BindC : ASR::abiType::Source,
+            struct_access, false, is_abstract, false, nullptr, 0, nullptr,
+            parent_sym, nullptr, 0, nullptr));
+        ASR::symbol_t *derived_type_sym = &struct_->base;
+        bool pre_registered = (previous == nullptr || compiler_options.implicit_typing);
+        if (pre_registered) {
+            if (compiler_options.implicit_typing) {
+                parent_scope->add_or_overwrite_symbol(sym_name, derived_type_sym);
+            } else {
+                parent_scope->add_symbol(sym_name, derived_type_sym);
+            }
+        }
+        struct RestoreDeclaration {
+            SymbolTable *&scope;
+            bool &is_type;
+            SymbolTable *parent;
+            std::string name;
+            ASR::symbol_t *previous;
+            bool registered;
+            bool complete = false;
+            ~RestoreDeclaration() {
+                scope = parent;
+                is_type = false;
+                if (complete || !registered) return;
+                parent->erase_symbol(name);
+                if (previous) parent->add_symbol(name, previous);
+            }
+        } restore_declaration{current_scope, is_derived_type, parent_scope,
+            sym_name, previous, pre_registered};
         data_member_names.reserve(al, 0);
         final_proc_names.reserve(al, 0);
         is_derived_type = true;
         for (size_t i=0; i<x.n_items; i++) {
-            try {
-                this->visit_decl_stmt(*x.m_items[i]);
-            } catch (const SemanticAbort&) {
-                current_scope = parent_scope;
-                is_derived_type = false;
-                throw;
-            }
+            this->visit_decl_stmt(*x.m_items[i]);
         }
         for (size_t i=0; i<x.n_contains; i++) {
             this->visit_procedure_decl(*x.m_contains[i]);
         }
-        std::string sym_name = to_lower(x.m_name);
-        ASR::symbol_t *previous = parent_scope->get_symbol(sym_name);
         if (!compiler_options.implicit_typing && previous != nullptr) {
-            current_scope = parent_scope;
-            is_derived_type = false;
             diag.add(diag::Diagnostic(
                 "derived type '" + sym_name + "' conflicts with an existing declaration",
                 diag::Level::Error, diag::Stage::Semantic, {
@@ -15485,18 +15523,15 @@ public:
                 }
             }
         }
-        tmp = ASR::make_Struct_t(al, x.base.base.loc, current_scope,
-            s2c(al, to_lower(x.m_name)), nullptr, struct_dependencies.p, struct_dependencies.size(),
-            data_member_names.p, data_member_names.size(),
-            final_proc_names.p, final_proc_names.size(),
-            is_bindc ? ASR::abiType::BindC : ASR::abiType::Source, struct_access, false, is_abstract,
-            is_sequence,
-            nullptr, 0, nullptr, parent_sym,
-            nullptr, 0, nullptr);
-
-        ASR::symbol_t* derived_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
+        struct_->m_dependencies = struct_dependencies.p;
+        struct_->n_dependencies = struct_dependencies.size();
+        struct_->m_members = data_member_names.p;
+        struct_->n_members = data_member_names.size();
+        struct_->m_member_functions = final_proc_names.p;
+        struct_->n_member_functions = final_proc_names.size();
+        struct_->m_is_sequence = is_sequence;
+        check_derived_type_layout(struct_, x.base.base.loc);
         ASR::ttype_t* struct_signature = ASRUtils::make_StructType_t_util(al, x.base.base.loc, derived_type_sym, true);
-        ASR::Struct_t* struct_ = ASR::down_cast<ASR::Struct_t>(derived_type_sym);
         struct_->m_struct_signature = struct_signature;
 
         // Fortran requires CHARACTER components of BIND(C) types to have
@@ -15533,12 +15568,6 @@ public:
         }
 
         tmp = (ASR::asr_t*) derived_type_sym;
-        derived_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
-        if (compiler_options.implicit_typing) {
-            parent_scope->add_or_overwrite_symbol(sym_name, derived_type_sym);
-        } else {
-            parent_scope->add_symbol(sym_name, derived_type_sym);
-        }
 
         // Resolve type-declaration for self-pointing variable declarations inside structs and
         // variables declared with deferred struct declarations. For an example, see
@@ -15607,6 +15636,46 @@ public:
 
         current_scope = parent_scope;
         is_derived_type = false;
+        restore_declaration.complete = true;
+    }
+
+    // Reject recursive inline (non-pointer/non-allocatable) derived-type
+    // component cycles (F2018 C744).
+    void check_derived_type_layout(ASR::Struct_t *root, const Location &loc) {
+        std::set<ASR::Struct_t*> active, checked;
+        std::function<void(ASR::Struct_t*)> check_layout = [&](ASR::Struct_t *type) {
+            if (checked.count(type)) return;
+            if (!active.insert(type).second) {
+                diag.semantic_error_label(
+                    "recursive type components require pointer or allocatable storage",
+                    {loc},
+                    "recursive inline derived-type component cycle"
+                );
+                throw SemanticAbort();
+            }
+            if (type->m_parent) {
+                auto *parent = ASRUtils::symbol_get_past_external(type->m_parent);
+                if (parent && ASR::is_a<ASR::Struct_t>(*parent)) {
+                    check_layout(ASR::down_cast<ASR::Struct_t>(parent));
+                }
+            }
+            for (size_t i = 0; i < type->n_members; i++) {
+                auto *mem_sym = type->m_symtab->get_symbol(type->m_members[i]);
+                if (!mem_sym || !ASR::is_a<ASR::Variable_t>(*mem_sym)) continue;
+                auto *member = ASR::down_cast<ASR::Variable_t>(mem_sym);
+                auto *storage = ASRUtils::type_get_past_array(member->m_type);
+                if (ASR::is_a<ASR::Pointer_t>(*storage) ||
+                        ASR::is_a<ASR::Allocatable_t>(*storage)) continue;
+                auto *declaration = member->m_type_declaration
+                    ? ASRUtils::symbol_get_past_external(member->m_type_declaration) : nullptr;
+                if (declaration && ASR::is_a<ASR::Struct_t>(*declaration)) {
+                    check_layout(ASR::down_cast<ASR::Struct_t>(declaration));
+                }
+            }
+            active.erase(type);
+            checked.insert(type);
+        };
+        check_layout(root);
     }
 
     // A `deferred procedure (iface) :: p` statement (F2028 R1622) declares a

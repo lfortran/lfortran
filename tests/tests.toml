@@ -9008,3 +9008,9 @@ asr = true
 [[test]]
 filename = "errors/proc_ptr_component_call_args_01.f90"
 semantics_only_cc = true
+
+# Recursive inline (non-pointer/non-allocatable) derived-type component cycles
+# must be rejected (F2018 C744).
+[[test]]
+filename = "errors/recursive_derived_type_01.f90"
+semantics_only_cc = true
