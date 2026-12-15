@@ -20,6 +20,14 @@ enum Platform {
 
 std::string pf2s(Platform);
 Platform get_platform();
+
+inline bool complex4_is_hfa(Platform platform) {
+#if defined(__aarch64__)
+    return platform == Platform::macOS_ARM || platform == Platform::Linux;
+#else
+    return platform == Platform::macOS_ARM;
+#endif
+}
 // The kind of the real type that is C `long double` on the target given by
 // its triple, or on the host when the triple is empty or not recognized
 int get_c_long_double_kind(const std::string &target_triple);

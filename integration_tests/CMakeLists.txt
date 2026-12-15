@@ -3537,6 +3537,7 @@ RUN(NAME complex_real_binop_01 LABELS gfortran llvm)
 RUN(NAME complex_48 LABELS gfortran llvm)
 RUN(NAME complex_49 LABELS gfortran llvm) # complex array minus scalar inside sum(dim) with a spec-function result extent (#3780)
 RUN(NAME complex_50 LABELS gfortran llvm) # complex(8) compared with default real constants (#3417)
+RUN(NAME complex_51 LABELS gfortran llvm) # complex(4) intrinsics keep the imaginary part on Linux AArch64
 RUN(NAME complex_allocatable_scalar_01 LABELS gfortran llvm)
 RUN(NAME complex_array_member_access LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME complex_implicit_cast LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

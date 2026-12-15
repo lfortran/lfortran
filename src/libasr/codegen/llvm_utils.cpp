@@ -1220,7 +1220,7 @@ namespace LCompilers {
                                 // type_fx2 is i64
                                 llvm::Type* type_fx2 = llvm::Type::getInt64Ty(context);
                                 type = type_fx2;
-                            } else if (compiler_options.platform == Platform::macOS_ARM) {
+                            } else if (complex4_is_hfa(compiler_options.platform)) {
                                 // type_fx2 is [2 x float]
                                 llvm::Type* type_fx2 = llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
                                 type = type_fx2;
@@ -1891,7 +1891,7 @@ namespace LCompilers {
             if (compiler_options.platform == Platform::Windows) {
                 // i64
                 return llvm::Type::getInt64Ty(context);
-            } else if (compiler_options.platform == Platform::macOS_ARM) {
+            } else if (complex4_is_hfa(compiler_options.platform)) {
                 // {float, float}
                 return getComplexType(a_kind);
             }
@@ -2099,7 +2099,7 @@ namespace LCompilers {
             tmp = builder->CreateBitCast(p_fx2, complex_type_4->getPointerTo());
             // Convert {float,float}* to {float,float}
             tmp = CreateLoad2(complex_type_4, tmp);
-        } else if (compiler_options.platform == Platform::macOS_ARM) {
+        } else if (complex4_is_hfa(compiler_options.platform)) {
             // pass - already {float, float}
         } else {
             // tmp is <2 x float>, convert to {float, float}

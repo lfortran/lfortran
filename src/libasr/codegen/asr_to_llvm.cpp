@@ -15781,7 +15781,7 @@ public:
                             tmp = builder->CreateBitCast(tmp, type_fx2p);
                             // Then convert i64* -> i64
                             tmp = llvm_utils->CreateLoad2(llvm::Type::getInt64Ty(context), tmp);
-                        } else if (compiler_options.platform == Platform::macOS_ARM) {
+                        } else if (complex4_is_hfa(compiler_options.platform)) {
                             // Pass by value
 
                             tmp = llvm_utils->CreateLoad2(complex_val_type, tmp);
@@ -32478,7 +32478,7 @@ public:
             if (compiler_options.platform == Platform::Windows) {
                 // ptr is {float, float}*, type_fx2 is i64
                 type_fx2 = llvm::Type::getInt64Ty(context);
-            } else if (compiler_options.platform == Platform::macOS_ARM) {
+            } else if (complex4_is_hfa(compiler_options.platform)) {
                 // ptr is {float, float}*, type_fx2 is [2 x float]
                 type_fx2 = llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
             } else {
