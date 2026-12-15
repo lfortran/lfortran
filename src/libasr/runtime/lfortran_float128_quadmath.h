@@ -98,6 +98,7 @@ lf_float128 _lfortran_f128_sub(lf_float128 a, lf_float128 b);
 lf_float128 _lfortran_f128_mul(lf_float128 a, lf_float128 b);
 lf_float128 _lfortran_f128_div(lf_float128 a, lf_float128 b);
 lf_float128 _lfortran_f128_neg(lf_float128 a);
+lf_float128 _lfortran_f128_fma(lf_float128 a, lf_float128 b, lf_float128 c);
 
 /* ── Predicates ──────────────────────────────────────────────────────────── */
 int _lfortran_f128_isnan  (lf_float128 v);

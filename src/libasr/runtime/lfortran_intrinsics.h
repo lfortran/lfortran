@@ -678,6 +678,11 @@ LFORTRAN_API int32_t _lfortran_same_type_as(const void* vptr_a,
 LFORTRAN_API int32_t _lfortran_extends_type_of(const void* vptr_a,
                                                const void* vptr_mold);
 
+LFORTRAN_API void _lfortran_ieee_fmaq(const void *a, const void *b,
+                                      const void *c, void *r);
+LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
+                                       const void *c, void *r);
+
 
 #ifdef __cplusplus
 }
