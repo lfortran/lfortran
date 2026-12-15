@@ -1929,23 +1929,30 @@ namespace LCompilers {
             ASRUtils::ASRBuilder builder(al, loc);
             for( size_t k = 0; k < x->n_args; k++ ) {
                 ASR::expr_t* curr_init = x->m_args[k];
+                bool elem_perform_cast = perform_cast;
+                ASR::cast_kindType elem_cast_kind = cast_kind;
+                ASR::ttype_t* elem_casted_type = casted_type;
                 if( ASR::is_a<ASR::Cast_t>(*curr_init) ) {
-                    perform_cast = true;
-                    cast_kind = ASR::down_cast<ASR::Cast_t>(curr_init)->m_kind;
-                    casted_type = ASR::down_cast<ASR::Cast_t>(curr_init)->m_type;
-                    curr_init = ASR::down_cast<ASR::Cast_t>(curr_init)->m_arg;
+                    ASR::Cast_t* cast_expr = ASR::down_cast<ASR::Cast_t>(curr_init);
+                    if( !elem_perform_cast &&
+                            ASRUtils::is_array(ASRUtils::expr_type(cast_expr->m_arg)) ) {
+                        elem_perform_cast = true;
+                        elem_cast_kind = cast_expr->m_kind;
+                        elem_casted_type = cast_expr->m_type;
+                        curr_init = cast_expr->m_arg;
+                    }
                 }
                 if( ASR::is_a<ASR::ImpliedDoLoop_t>(*curr_init) ) {
                     ASR::ImpliedDoLoop_t* idoloop = ASR::down_cast<ASR::ImpliedDoLoop_t>(curr_init);
-                    create_do_loop(al, idoloop, arr_var, result_vec, current_scope, idx_var, perform_cast, cast_kind, casted_type);
+                    create_do_loop(al, idoloop, arr_var, result_vec, current_scope, idx_var, elem_perform_cast, elem_cast_kind, elem_casted_type);
                 } else if( ASR::is_a<ASR::ArrayConstant_t>(*curr_init) ) {
                     ASR::ArrayConstant_t* array_constant_t = ASR::down_cast<ASR::ArrayConstant_t>(curr_init);
                     visit_ArrayConstant(array_constant_t, al, arr_var, result_vec,
-                                        idx_var, current_scope, perform_cast, cast_kind, casted_type);
+                                        idx_var, current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                 } else if( ASR::is_a<ASR::ArrayConstructor_t>(*curr_init) ) {
                     ASR::ArrayConstructor_t* array_constructor_t = ASR::down_cast<ASR::ArrayConstructor_t>(curr_init);
                     visit_ArrayConstructor(array_constructor_t, al, arr_var, result_vec,
-                                        idx_var, current_scope, perform_cast, cast_kind, casted_type);
+                                        idx_var, current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                 } else if( ASR::is_a<ASR::Var_t>(*curr_init) ) {
                     ASR::ttype_t* element_type = ASRUtils::expr_type(curr_init);
                     if( ASRUtils::is_array(element_type) ) {
@@ -1953,9 +1960,9 @@ namespace LCompilers {
                         Vec<ASR::stmt_t*> doloop_body;
                         int n_dims = ASRUtils::extract_n_dims_from_ttype(element_type);
                         create_do_loop(al, loc, n_dims, curr_init, idx_vars, doloop_body,
-                            [=, &idx_vars, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
+                            [=, &idx_vars, &doloop_body, &builder, &al, &elem_perform_cast, &elem_cast_kind, &elem_casted_type] () {
                             ASR::expr_t* ref = PassUtils::create_array_ref(curr_init, idx_vars, al,
-                                current_scope, perform_cast, cast_kind, casted_type);
+                                current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                             ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
                             ASR::stmt_t* assign = builder.Assignment(res, ref);
                             doloop_body.push_back(al, assign);
@@ -1963,9 +1970,11 @@ namespace LCompilers {
                         }, current_scope, result_vec);
                     } else {
                         ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
-                        if( perform_cast && !ASRUtils::types_equal(ASRUtils::expr_type(curr_init), casted_type, nullptr, nullptr) ) {
+                        if( elem_perform_cast && (
+                                ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(curr_init)) ||
+                                !ASRUtils::types_equal(ASRUtils::expr_type(curr_init), elem_casted_type, nullptr, nullptr)) ) {
                             curr_init = ASRUtils::EXPR(ASR::make_Cast_t(
-                                al, curr_init->base.loc, curr_init, cast_kind, casted_type, nullptr, nullptr));
+                                al, curr_init->base.loc, curr_init, elem_cast_kind, elem_casted_type, nullptr, nullptr));
                         }
                         ASR::stmt_t* assign = builder.Assignment(res, curr_init);
                         result_vec->push_back(al, assign);
@@ -1979,7 +1988,7 @@ namespace LCompilers {
                     create_do_loop(al, loc, array_section, idx_vars, temp_idx_vars, doloop_body,
                         [=, &temp_idx_vars, &doloop_body, &builder, &al] () {
                         ASR::expr_t* ref = PassUtils::create_array_ref(array_section->m_v, temp_idx_vars,
-                            al, current_scope, perform_cast, cast_kind, casted_type);
+                            al, current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                         ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
                         ASR::stmt_t* assign = builder.Assignment(res, ref);
                         doloop_body.push_back(al, assign);
@@ -1999,9 +2008,9 @@ namespace LCompilers {
                         Vec<ASR::expr_t*> temp_idx_vars;
                         Vec<ASR::stmt_t*> doloop_body;
                         create_do_loop(al, loc, array_item, idx_vars, temp_idx_vars, doloop_body,
-                            [=, &temp_idx_vars, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
+                            [=, &temp_idx_vars, &doloop_body, &builder, &al, &elem_perform_cast, &elem_cast_kind, &elem_casted_type] () {
                             ASR::expr_t* ref = PassUtils::create_array_ref(array_item->m_v, temp_idx_vars, al,
-                                current_scope, perform_cast, cast_kind, casted_type);
+                                current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                             ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
                             ASR::stmt_t* assign = builder.Assignment(res, ref);
                             doloop_body.push_back(al, assign);
@@ -2010,9 +2019,9 @@ namespace LCompilers {
                     } else {
                         ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var,
                             al, current_scope);
-                        if( perform_cast ) {
+                        if( elem_perform_cast ) {
                             curr_init = ASRUtils::EXPR(ASR::make_Cast_t(
-                                al, curr_init->base.loc, curr_init, cast_kind, casted_type, nullptr, nullptr));
+                                al, curr_init->base.loc, curr_init, elem_cast_kind, elem_casted_type, nullptr, nullptr));
                         }
                         ASR::stmt_t* assign = builder.Assignment(res, curr_init);
                         result_vec->push_back(al, assign);
@@ -2030,9 +2039,9 @@ namespace LCompilers {
                             // `pts%x` counts from 1, but the body indexes `pts`: loop over the bounds of `pts`.
                             ASR::expr_t* loop_array = ASRUtils::get_struct_member_chain_array_part(curr_init);
                             create_do_loop(al, loc, n_dims, loop_array, idx_vars_local, doloop_body,
-                                [=, &idx_vars_local, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
+                                [=, &idx_vars_local, &doloop_body, &builder, &al, &elem_perform_cast, &elem_cast_kind, &elem_casted_type] () {
                                 ASR::expr_t* ref = PassUtils::create_array_ref(curr_init, idx_vars_local, al,
-                                    current_scope, perform_cast, cast_kind, casted_type);
+                                    current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                                 ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
                                 ASR::stmt_t* assign = builder.Assignment(res, ref);
                                 doloop_body.push_back(al, assign);
@@ -2099,9 +2108,11 @@ namespace LCompilers {
                     } else {
                         ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var,
                             al, current_scope);
-                        if( perform_cast ) {
+                        if( elem_perform_cast && (
+                                ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(curr_init)) ||
+                                !ASRUtils::types_equal(ASRUtils::expr_type(curr_init), elem_casted_type, nullptr, nullptr)) ) {
                             curr_init = ASRUtils::EXPR(ASR::make_Cast_t(
-                                al, curr_init->base.loc, curr_init, cast_kind, casted_type, nullptr, nullptr));
+                                al, curr_init->base.loc, curr_init, elem_cast_kind, elem_casted_type, nullptr, nullptr));
                         }
                         ASR::stmt_t* assign = builder.Assignment(res, curr_init);
                         result_vec->push_back(al, assign);
