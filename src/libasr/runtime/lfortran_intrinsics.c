@@ -1657,6 +1657,38 @@ static char* fmt_exact_digits(fmt_real x, bool extended, int* sci_exp) {
 // Zero gives `sig` zeros and the exponent 0.
 static char* fmt_significant_digits(fmt_real x, bool extended, int sig,
                                     char rounding_mode, int* sci_exp) {
+    if (!extended && rounding_mode == 'n' && sig >= 1) {
+        double a = fabs((double)x);
+        if (a == 0.0) {
+            char* digits = (char*)internal_malloc((size_t)sig + 1);
+            memset(digits, '0', (size_t)sig);
+            digits[sig] = '\0';
+            *sci_exp = 0;
+            return digits;
+        }
+        char stack_buf[128];
+        char* buf = stack_buf;
+        int needed = lf_c_snprintf(stack_buf, sizeof(stack_buf), "%.*e", sig - 1, a);
+        if (needed < 0) needed = 0;
+        if ((size_t)needed >= sizeof(stack_buf)) {
+            buf = (char*)internal_malloc((size_t)needed + 1);
+            lf_c_snprintf(buf, (size_t)needed + 1, "%.*e", sig - 1, a);
+        }
+        char* e_pos = strchr(buf, 'e');
+        if (e_pos != NULL) {
+            *sci_exp = atoi(e_pos + 1);
+            char* digits = (char*)internal_malloc((size_t)sig + 1);
+            int n = 0;
+            for (const char* p = buf; p < e_pos && n < sig; p++) {
+                if (*p >= '0' && *p <= '9') digits[n++] = *p;
+            }
+            while (n < sig) digits[n++] = '0';
+            digits[sig] = '\0';
+            if (buf != stack_buf) internal_free(buf);
+            return digits;
+        }
+        if (buf != stack_buf) internal_free(buf);
+    }
     int exponent;
     char* exact = fmt_exact_digits(x, extended, &exponent);
     int n = (int)strlen(exact);
@@ -1685,6 +1717,20 @@ static char* fmt_significant_digits(fmt_real x, bool extended, int sig,
 // caller frees.
 static char* fmt_fixed_digits(fmt_real x, bool extended, int scale,
                               int decimals, char rounding_mode) {
+    if (!extended && scale == 0 && rounding_mode == 'n' && decimals >= 0) {
+        double a = fabs((double)x);
+        char stack_buf[128];
+        int needed = lf_c_snprintf(stack_buf, sizeof(stack_buf), "%#.*f", decimals, a);
+        if (needed >= 0) {
+            char* out = (char*)internal_malloc((size_t)needed + 1);
+            if ((size_t)needed < sizeof(stack_buf)) {
+                memcpy(out, stack_buf, (size_t)needed + 1);
+            } else {
+                lf_c_snprintf(out, (size_t)needed + 1, "%#.*f", decimals, a);
+            }
+            return out;
+        }
+    }
     int exponent;
     char* exact = fmt_exact_digits(x, extended, &exponent);
     int n = (int)strlen(exact);
@@ -10058,6 +10104,7 @@ struct UNIT_FILE {
     bool pos_nl_valid;
     int64_t pos_nl_offset;
     int64_t pos_nl_count;
+    bool may_have_trailing_data;
 };
 
 static int32_t last_index_used = -1;
@@ -10122,6 +10169,7 @@ static void terminate_pending_record(struct UNIT_FILE *uf, FILE *filep) {
     long pos = ftell(filep);
     if (pos >= 0) {
         (void)!ftruncate(lfortran_fileno(filep), pos);
+        uf->may_have_trailing_data = false;
     }
     pos_nl_reset(uf);
 }
@@ -10399,6 +10447,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
             unit_to_file[i].rereadable = file_is_rereadable(filep);
             unit_to_file[i].swap_bytes = false;
             unit_to_file[i].pending_record = false;
+            unit_to_file[i].may_have_trailing_data = true;
             unf_write_pending_free(&unit_to_file[i]);
             seq_unf_state_reset(&unit_to_file[i]);
             list_dir_state_reset(&unit_to_file[i]);
@@ -10428,6 +10477,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
     unit_to_file[last_index_used].round_mode = round_mode;
     unit_to_file[last_index_used].pad_mode = pad_mode;
     unit_to_file[last_index_used].rereadable = file_is_rereadable(filep);
+    unit_to_file[last_index_used].may_have_trailing_data = true;
     unit_to_file[last_index_used].swap_bytes = false;
     unit_to_file[last_index_used].pending_record = false;
     unit_to_file[last_index_used].unf_write_pending = NULL;
@@ -12784,9 +12834,11 @@ LFORTRAN_API void _lfortran_rewind(int32_t unit_num, int32_t* iostat, char* ioms
         }
     }
     rewind(filep);
-    seq_unf_state_reset(find_unit(unit_num));
-    list_dir_state_reset(find_unit(unit_num));
-    pos_nl_reset(find_unit(unit_num));
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf) uf->may_have_trailing_data = true;
+    seq_unf_state_reset(uf);
+    list_dir_state_reset(uf);
+    pos_nl_reset(uf);
 }
 
 LFORTRAN_API void _lfortran_endfile(int32_t unit_num, int32_t *iostat, char *iomsg, int64_t iomsg_len)
@@ -12822,14 +12874,15 @@ LFORTRAN_API void _lfortran_endfile(int32_t unit_num, int32_t *iostat, char *iom
         strcpy(fname, fort_filename);
         store_unit_file(unit_num, fname, filep, false, 0, true, true, 0, false, 0, 0, 0, 0, 0, 1);
     }
-    terminate_pending_record(find_unit(unit_num), filep);
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    terminate_pending_record(uf, filep);
     unf_write_pending_discard(unit_num);
     fflush(filep);
     long pos = ftell(filep);
     if (pos >= 0) {
         (void)!ftruncate(lfortran_fileno(filep), pos);
+        if (uf) uf->may_have_trailing_data = false;
     }
-    struct UNIT_FILE *uf = find_unit(unit_num);
     if (uf) uf->after_endfile = true;
     pos_nl_reset(uf);
 }
@@ -12863,6 +12916,7 @@ LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *i
 
     if (unit_file_bin && access_id == 0) {
         bool after_endfile = uf->after_endfile;
+        uf->may_have_trailing_data = true;
         seq_unf_state_reset(uf);
         // Only step back over the end-of-file record
         if (after_endfile) {
@@ -12890,6 +12944,7 @@ LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *i
     list_dir_state_reset(uf);
     terminate_pending_record(uf, fd);
     unf_write_pending_discard(unit_num);
+    if (uf) uf->may_have_trailing_data = true;
     if (uf && uf->after_endfile) {
         uf->after_endfile = false;
         clearerr(fd);
@@ -19533,10 +19588,8 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
                         (int)end_len, end
                     );
                 } else {
-                    fprintf(filep, "%.*s%.*s",
-                        (int)str_len, str,
-                        (int)end_len, end
-                    );
+                    if (str_len > 0) fwrite(str, 1, (size_t)str_len, filep);
+                    if (end_len > 0) fwrite(end, 1, (size_t)end_len, filep);
                 }
             } else {
                 if(open_delim != '\0') {
@@ -19544,7 +19597,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
                         open_delim, (int)str_len, str, close_delim
                     );
                 } else {
-                    fprintf(filep, "%.*s", (int)str_len, str);
+                    if (str_len > 0) fwrite(str, 1, (size_t)str_len, filep);
                 }
             }
         }
@@ -19562,7 +19615,15 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
     // This removes stale data when overwriting a file with less content
     // Do not truncate direct access or stream access files
     if (filep != stdout && filep != stderr && access_id == 0) {
-        (void)!ftruncate(lfortran_fileno(filep), ftell(filep));
+        struct UNIT_FILE *uf_trunc = find_unit(unit_num);
+        if (!uf_trunc || uf_trunc->may_have_trailing_data) {
+            fflush(filep);
+            long pos = ftell(filep);
+            if (pos >= 0) {
+                (void)!ftruncate(lfortran_fileno(filep), pos);
+            }
+            if (uf_trunc) uf_trunc->may_have_trailing_data = false;
+        }
     }
 }
 
