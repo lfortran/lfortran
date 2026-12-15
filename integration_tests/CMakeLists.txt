@@ -5257,6 +5257,12 @@ RUN(NAME template_array_06 LABELS llvm)
 RUN(NAME template_array_07 LABELS llvm)
 RUN(NAME template_array_08 LABELS llvm)
 RUN(NAME template_unused_01 LABELS llvm)
+RUN(NAME template_cast_01 LABELS llvm)
+RUN(NAME template_block_01 LABELS llvm)
+RUN(NAME template_pointer_null_01 LABELS llvm)
+RUN(NAME template_move_alloc_01 LABELS llvm)
+RUN(NAME template_module_helper_01 LABELS llvm)
+RUN(NAME template_dtio_01 LABELS llvm)
 # DISABLED: #8115 - ASR verify: FunctionType contains types tied to scope after template instantiation
 # RUN(NAME template_matrix_01 LABELS llvm llvm_wasm llvm_wasm_emcc)
 # DISABLED: #8115 - ASR verify: FunctionType contains types tied to scope after template instantiation
