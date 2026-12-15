@@ -3815,13 +3815,20 @@ int64_t     __fixtfdi(lf_f128_abi a)                { return __fixtfdi_lf_impl(l
 uint32_t    __fixunstfsi(lf_f128_abi a)             { return __fixunstfsi_lf_impl(lf_f128_from_abi(a)); }
 uint64_t    __fixunstfdi(lf_f128_abi a)             { return __fixunstfdi_lf_impl(lf_f128_from_abi(a)); }
 
-int __eqtf2   (lf_f128_abi a, lf_f128_abi b) { return __eqtf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
-int __netf2   (lf_f128_abi a, lf_f128_abi b) { return __netf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
-int __lttf2   (lf_f128_abi a, lf_f128_abi b) { return __lttf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
-int __letf2   (lf_f128_abi a, lf_f128_abi b) { return __letf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
-int __gttf2   (lf_f128_abi a, lf_f128_abi b) { return __gttf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
-int __getf2   (lf_f128_abi a, lf_f128_abi b) { return __getf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
-int __unordtf2(lf_f128_abi a, lf_f128_abi b) { return __unordtf2_lf_impl(lf_f128_from_abi(a), lf_f128_from_abi(b)); }
+/* GCC on Linux x86-64 tests the whole RAX register for the sign of a
+ * comparison. Returning int zero-extends -1; LLVM reads only the low bits. */
+#if defined(__x86_64__) && defined(__linux__)
+typedef int64_t lf_cmp_abi;
+#else
+typedef int lf_cmp_abi;
+#endif
+lf_cmp_abi __eqtf2   (lf_f128_abi a, lf_f128_abi b) { return __eqtf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
+lf_cmp_abi __netf2   (lf_f128_abi a, lf_f128_abi b) { return __netf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
+lf_cmp_abi __lttf2   (lf_f128_abi a, lf_f128_abi b) { return __lttf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
+lf_cmp_abi __letf2   (lf_f128_abi a, lf_f128_abi b) { return __letf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
+lf_cmp_abi __gttf2   (lf_f128_abi a, lf_f128_abi b) { return __gttf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
+lf_cmp_abi __getf2   (lf_f128_abi a, lf_f128_abi b) { return __getf2_lf_impl   (lf_f128_from_abi(a), lf_f128_from_abi(b)); }
+lf_cmp_abi __unordtf2(lf_f128_abi a, lf_f128_abi b) { return __unordtf2_lf_impl(lf_f128_from_abi(a), lf_f128_from_abi(b)); }
 #endif
 
 /* SIMD-ABI public entry points for the math functions called by
