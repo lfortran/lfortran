@@ -25,6 +25,195 @@ using LCompilers::ASRUtils::symbol_name;
 namespace LCompilers {
 
 
+namespace {
+
+// Provably-complete dry-run collector built on ASR::SerializationBaseVisitor:
+// every `symbol_t*` that ASRSerializationVisitor would serialize passes
+// through `write_symbol`, so no referenced symbol can ever be missed when
+// pruning procedure locals or unreferenced private module symbols.
+class InterfaceRefCollector :
+        public ASR::SerializationBaseVisitor<InterfaceRefCollector> {
+public:
+    SymbolTable *target_symtab;
+    SymbolTable *fn_parent_symtab = nullptr;
+    bool collecting_module = false;
+    std::unordered_set<const ASR::symbol_t*> kept;
+    std::unordered_set<const ASR::ttype_t*> visited_ttypes;
+    std::unordered_set<std::string> mod_deps;
+    std::unordered_set<std::string> fn_deps;
+
+    InterfaceRefCollector(SymbolTable *target, bool is_module, SymbolTable *fn_parent = nullptr)
+        : target_symtab(target), fn_parent_symtab(fn_parent), collecting_module(is_module) {}
+
+    // No-op write hooks required by SerializationBaseVisitor
+    void write_int8(uint8_t) {}
+    void write_int64(uint64_t) {}
+    void write_bool(bool) {}
+    void write_string(const std::string &) {}
+    void write_location(const Location &) {}
+    void write_real(double, ASR::ttype_t *) {}
+    void write_complex_part(double, ASR::ttype_t *) {}
+    void write_integer_constant(int64_t, ASR::ttype_t *) {}
+    void write_array_constant_data(void *, int64_t, ASR::ttype_t *) {}
+
+    void visit_ttype(const ASR::ttype_t &x) {
+        if (!visited_ttypes.insert(&x).second) return;
+        ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_ttype(x);
+    }
+
+    void write_symbol(const ASR::symbol_t &x) {
+        mark_symbol(&x);
+    }
+
+    void record_external(const ASR::symbol_t *s) {
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*s)) {
+            const ASR::ExternalSymbol_t *ext = ASR::down_cast<ASR::ExternalSymbol_t>(s);
+            if (ext->m_module_name && ext->m_module_name[0] != '\0') {
+                mod_deps.insert(ext->m_module_name);
+            }
+        }
+    }
+
+    void mark_symbol(const ASR::symbol_t *s) {
+        if (!s) return;
+        record_external(s);
+        SymbolTable *parent = symbol_parent_symtab(const_cast<ASR::symbol_t*>(s));
+        if (fn_parent_symtab && parent == fn_parent_symtab && ASR::is_a<ASR::Function_t>(*s)) {
+            fn_deps.insert(ASR::down_cast<ASR::Function_t>(s)->m_name);
+        }
+        if (parent != target_symtab) return;
+        if (!kept.insert(s).second) return;
+        this->visit_symbol(*s);
+    }
+
+    static bool is_preserved_fn_local(const ASR::symbol_t *s) {
+        return ASR::is_a<ASR::CommonBlock_t>(*s)
+            || (ASR::is_a<ASR::Variable_t>(*s)
+                && ASR::down_cast<ASR::Variable_t>(s)->m_common_block != nullptr);
+    }
+
+    void visit_Function(const ASR::Function_t &x) {
+        if (collecting_module) {
+            if (ASRUtils::is_eligible_for_available_externally_body(x)) {
+                // Keep tiny inlinable bodies intact for `--fast` cross-module
+                // available_externally inlining, so also mark symbols they use.
+                ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_Function(x);
+                return;
+            }
+            // Walk ONLY the procedure's interface (never m_body or dead locals).
+            InterfaceRefCollector fic(x.m_symtab, false, target_symtab);
+            fic.collect_function_interface(x);
+            for (const auto &d : fic.mod_deps) mod_deps.insert(d);
+            // Visit the kept interface symbols and signature in this collector
+            // so any module-scope symbols they reference are marked kept.
+            for (const auto &kv : x.m_symtab->get_scope()) {
+                if (fic.kept.count(kv.second) || is_preserved_fn_local(kv.second)) {
+                    this->visit_symbol(*kv.second);
+                }
+            }
+            visit_ttype(*x.m_function_signature);
+            for (size_t i = 0; i < x.n_args; i++) visit_expr(*x.m_args[i]);
+            if (x.m_return_var) visit_expr(*x.m_return_var);
+            if (x.m_gpu) visit_gpu_kernel_layout(*x.m_gpu);
+            if (x.m_interface_body) visit_interface_body(*x.m_interface_body);
+            return;
+        }
+        // Nested function inside a procedure interface: only walk its interface.
+        visit_ttype(*x.m_function_signature);
+        for (size_t i = 0; i < x.n_args; i++) visit_expr(*x.m_args[i]);
+        if (x.m_return_var) visit_expr(*x.m_return_var);
+        if (x.m_gpu) visit_gpu_kernel_layout(*x.m_gpu);
+        if (x.m_interface_body) visit_interface_body(*x.m_interface_body);
+    }
+
+    void visit_Struct(const ASR::Struct_t &x) {
+        if (collecting_module) {
+            for (size_t i = 0; i < x.n_member_functions; i++) {
+                ASR::symbol_t *mf = target_symtab->get_symbol(x.m_member_functions[i]);
+                if (mf) mark_symbol(mf);
+            }
+        }
+        ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_Struct(x);
+    }
+
+    void visit_ExternalSymbol(const ASR::ExternalSymbol_t &x) {
+        if (x.m_module_name && x.m_module_name[0] != '\0' && collecting_module && target_symtab) {
+            ASR::symbol_t *local = target_symtab->get_symbol(x.m_module_name);
+            if (local) mark_symbol(local);
+        }
+        if (x.m_external) {
+            SymbolTable *st = symbol_parent_symtab(x.m_external);
+            while (st) {
+                if (st->asr_owner && ASR::is_a<ASR::symbol_t>(*st->asr_owner)
+                        && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(st->asr_owner))) {
+                    ASR::Module_t *owner_mod = ASR::down_cast<ASR::Module_t>(
+                        ASR::down_cast<ASR::symbol_t>(st->asr_owner));
+                    if (owner_mod->m_intrinsic && x.m_module_name && x.m_module_name[0] != '\0') {
+                        mod_deps.insert(x.m_module_name);
+                    } else if (owner_mod->m_name && owner_mod->m_name[0] != '\0') {
+                        mod_deps.insert(owner_mod->m_name);
+                    }
+                    return;
+                }
+                st = st->parent;
+            }
+        }
+        if (x.m_module_name && x.m_module_name[0] != '\0') {
+            if (!collecting_module || !target_symtab || !target_symtab->get_symbol(x.m_module_name)) {
+                mod_deps.insert(x.m_module_name);
+            }
+        }
+    }
+
+    void collect_function_interface(const ASR::Function_t &x) {
+        for (const auto &kv : x.m_symtab->get_scope()) {
+            if (is_preserved_fn_local(kv.second)) {
+                mark_symbol(kv.second);
+            }
+        }
+        for (size_t i = 0; i < x.n_args; i++) visit_expr(*x.m_args[i]);
+        if (x.m_return_var) visit_expr(*x.m_return_var);
+        visit_ttype(*x.m_function_signature);
+        if (x.m_gpu) visit_gpu_kernel_layout(*x.m_gpu);
+        if (x.m_interface_body) visit_interface_body(*x.m_interface_body);
+    }
+};
+
+bool is_module_interface_root(const ASR::symbol_t *s, const ASR::Module_t &m) {
+    if (m.m_global_init && std::string(symbol_name(const_cast<ASR::symbol_t*>(s))) == m.m_global_init) {
+        return true;
+    }
+    switch (s->type) {
+        case ASR::symbolType::Variable: {
+            const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
+            return v->m_access != ASR::accessType::Private
+                || v->m_common_block != nullptr
+                || v->m_abi == ASR::abiType::BindC;
+        }
+        case ASR::symbolType::Function: {
+            const ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(s);
+            return fn->m_access != ASR::accessType::Private
+                || ASRUtils::get_FunctionType(fn)->m_abi == ASR::abiType::BindC;
+        }
+        case ASR::symbolType::GenericProcedure:
+            return ASR::down_cast<ASR::GenericProcedure_t>(s)->m_access != ASR::accessType::Private;
+        case ASR::symbolType::CustomOperator:
+            return ASR::down_cast<ASR::CustomOperator_t>(s)->m_access != ASR::accessType::Private;
+        case ASR::symbolType::ExternalSymbol:
+            return ASR::down_cast<ASR::ExternalSymbol_t>(s)->m_access != ASR::accessType::Private;
+        case ASR::symbolType::Struct:
+            return ASR::down_cast<ASR::Struct_t>(s)->m_access != ASR::accessType::Private;
+        case ASR::symbolType::Enum:
+            return ASR::down_cast<ASR::Enum_t>(s)->m_access != ASR::accessType::Private;
+        case ASR::symbolType::Union:
+            return ASR::down_cast<ASR::Union_t>(s)->m_access != ASR::accessType::Private;
+        default:
+            return true;
+    }
+}
+
+} // namespace
+
 class ASRSerializationVisitor :
 #ifdef WITH_LFORTRAN_BINARY_MODFILES
         public BinaryWriter,
@@ -42,6 +231,9 @@ public:
     // first written; a later occurrence is written as its number.
     std::unordered_map<std::string, uint64_t> string_id;
     std::unordered_map<const ASR::symbol_t*, uint64_t> symbol_id;
+    // When true, serialize separate-compilation module interfaces without
+    // procedure bodies, dead locals, or unreferenced private symbols.
+    bool omit_function_bodies = false;
 
     // A string is written as 2*n+1 if it is the string numbered n, and as
     // 2*length followed by its characters otherwise.
@@ -220,17 +412,211 @@ public:
 
         visit_ttype(*x.m_type);
     }
+
+    void visit_Module(const ASR::Module_t &x) {
+        bool has_template = false;
+        if (omit_function_bodies) {
+            for (const auto &kv : x.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Template_t>(*kv.second)) {
+                    has_template = true;
+                    break;
+                }
+            }
+        }
+        if (!omit_function_bodies || x.m_intrinsic || x.m_has_submodules
+                || x.m_parent_module != nullptr || has_template) {
+            bool prev_omit = omit_function_bodies;
+            omit_function_bodies = false;
+            ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_Module(x);
+            omit_function_bodies = prev_omit;
+            return;
+        }
+        InterfaceRefCollector mic(x.m_symtab, true);
+        for (const auto &kv : x.m_symtab->get_scope()) {
+            if (is_module_interface_root(kv.second, x)) {
+                mic.mark_symbol(kv.second);
+            }
+        }
+        // Build filtered dependency list preserving original order.
+        // Intrinsic module ExternalSymbols may carry the Fortran name (e.g.
+        // "iso_fortran_env") while m_dependencies holds the prefixed module
+        // name ("lfortran_intrinsic_iso_fortran_env").
+        auto is_mod_dep_used = [&](const std::string &d) -> bool {
+            if (mic.mod_deps.count(d)) return true;
+            const std::string prefix = "lfortran_intrinsic_";
+            if (d.size() > prefix.size() && d.compare(0, prefix.size(), prefix) == 0) {
+                if (mic.mod_deps.count(d.substr(prefix.size()))) return true;
+            }
+            if (mic.mod_deps.count(prefix + d)) return true;
+            return false;
+        };
+        std::vector<std::string> deps;
+        std::unordered_set<std::string> deps_seen;
+        for (size_t i = 0; i < x.n_dependencies; i++) {
+            std::string d(x.m_dependencies[i]);
+            if (is_mod_dep_used(d) && deps_seen.insert(d).second) {
+                deps.push_back(std::move(d));
+            }
+        }
+        const std::string intrinsic_prefix = "lfortran_intrinsic_";
+        auto is_intrinsic_mod = [&](const std::string &d) -> bool {
+            return (d.size() > intrinsic_prefix.size()
+                    && d.compare(0, intrinsic_prefix.size(), intrinsic_prefix) == 0)
+                || d == "iso_fortran_env" || d == "iso_c_binding"
+                || d == "ieee_arithmetic" || d == "ieee_exceptions"
+                || d == "ieee_features" || d == "omp_lib";
+        };
+        for (const std::string &d_raw : mic.mod_deps) {
+            if (d_raw == x.m_name || !is_intrinsic_mod(d_raw)) continue;
+            std::string d = d_raw;
+            if (d.size() > 22 && d.compare(0, 22, "lfortran_intrinsic_iso") == 0) {
+                d = d.substr(19);
+            }
+            if (deps_seen.count(d)) continue;
+            deps_seen.insert(d);
+            deps.push_back(std::move(d));
+        }
+
+        write_int8(x.base.type);
+        write_location(x.base.base.loc);
+        write_int64(x.m_symtab->counter);
+        write_int64(mic.kept.size());
+        for (const auto &a : x.m_symtab->get_scope()) {
+            if (!mic.kept.count(a.second) || ASR::is_a<ASR::Function_t>(*a.second)) {
+                continue;
+            }
+            write_string(a.first);
+            this->visit_symbol(*a.second);
+        }
+        for (const auto &a : x.m_symtab->get_scope()) {
+            if (!mic.kept.count(a.second) || !ASR::is_a<ASR::Function_t>(*a.second)) {
+                continue;
+            }
+            write_string(a.first);
+            this->visit_symbol(*a.second);
+        }
+        write_string(x.m_name);
+        write_bool(false); // m_parent_module is nullptr here
+        write_int64(deps.size());
+        for (const std::string &d : deps) {
+            write_string(d);
+        }
+        write_bool(x.m_loaded_from_mod);
+        write_bool(x.m_intrinsic);
+        write_bool(x.m_has_submodules);
+        write_bool(x.m_host_only_object);
+        if (x.m_global_init) {
+            write_bool(true);
+            write_string(x.m_global_init);
+        } else {
+            write_bool(false);
+        }
+        write_int64(0);
+        write_int64(0);
+        write_int64(0);
+        write_int64(0);
+    }
+
+    void visit_Function(const ASR::Function_t &x) {
+        if (!omit_function_bodies
+                || ASRUtils::is_eligible_for_available_externally_body(x)) {
+            ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_Function(x);
+            return;
+        }
+        InterfaceRefCollector fic(x.m_symtab, false, x.m_symtab->parent);
+        fic.collect_function_interface(x);
+
+        std::vector<std::pair<std::string, ASR::symbol_t*>> kept_non_fn;
+        std::vector<std::pair<std::string, ASR::symbol_t*>> kept_fn;
+        for (const auto &a : x.m_symtab->get_scope()) {
+            const ASR::symbol_t *s = a.second;
+            if (!fic.kept.count(s) && !InterfaceRefCollector::is_preserved_fn_local(s)) {
+                continue;
+            }
+            if (ASR::is_a<ASR::Function_t>(*s)) {
+                kept_fn.emplace_back(a.first, a.second);
+            } else {
+                kept_non_fn.emplace_back(a.first, a.second);
+            }
+        }
+
+        std::vector<std::string> deps;
+        std::unordered_set<std::string> deps_seen;
+        for (size_t i = 0; i < x.n_dependencies; i++) {
+            std::string d(x.m_dependencies[i]);
+            if (fic.fn_deps.count(d) && deps_seen.insert(d).second) {
+                deps.push_back(std::move(d));
+            }
+        }
+
+        write_int8(x.base.type);
+        write_location(x.base.base.loc);
+        write_int64(x.m_symtab->counter);
+        write_int64(kept_non_fn.size() + kept_fn.size());
+        for (const auto &a : kept_non_fn) {
+            write_string(a.first);
+            this->visit_symbol(*a.second);
+        }
+        for (const auto &a : kept_fn) {
+            write_string(a.first);
+            this->visit_symbol(*a.second);
+        }
+        write_string(x.m_name);
+        visit_ttype(*x.m_function_signature);
+        write_int64(deps.size());
+        for (const std::string &d : deps) {
+            write_string(d);
+        }
+        write_int64(x.n_args);
+        for (size_t i = 0; i < x.n_args; i++) {
+            this->visit_expr(*x.m_args[i]);
+        }
+        // Omit body for separately-compiled module procedures.
+        write_int64(0);
+        if (x.m_return_var) {
+            write_bool(true);
+            this->visit_expr(*x.m_return_var);
+        } else {
+            write_bool(false);
+        }
+        visit_accessType(x.m_access);
+        write_bool(x.m_deterministic);
+        write_bool(x.m_side_effect_free);
+        if (x.m_module_file) {
+            write_bool(true);
+            write_string(x.m_module_file);
+        } else {
+            write_bool(false);
+        }
+        if (x.m_gpu) {
+            write_bool(true);
+            this->visit_gpu_kernel_layout(*x.m_gpu);
+        } else {
+            write_bool(false);
+        }
+        if (x.m_interface_body) {
+            write_bool(true);
+            this->visit_interface_body(*x.m_interface_body);
+        } else {
+            write_bool(false);
+        }
+        write_int64(0);
+        write_int64(0);
+        write_int64(0);
+        write_int64(0);
+    }
 };
 
-std::string serialize(const ASR::asr_t &asr) {
+std::string serialize(const ASR::asr_t &asr, bool omit_function_bodies) {
     ASRSerializationVisitor v;
+    v.omit_function_bodies = omit_function_bodies;
     v.write_int8(asr.type);
     v.visit_asr(asr);
     return v.get_str();
 }
 
-std::string serialize(const ASR::TranslationUnit_t &unit) {
-    return serialize((ASR::asr_t&)(unit));
+std::string serialize(const ASR::TranslationUnit_t &unit, bool omit_function_bodies) {
+    return serialize((ASR::asr_t&)(unit), omit_function_bodies);
 }
 
 class ASRDeserializationVisitor :

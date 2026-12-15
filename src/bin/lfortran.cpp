@@ -1157,7 +1157,14 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
             LCompilers::diag::Diagnostics diagnostics;
             LCOMPILERS_ASSERT(LCompilers::asr_verify(*tu, true, diagnostics));
 
-            std::string modfile_binary = LCompilers::save_modfile(*tu, lm);
+            bool omit_function_bodies = compiler_options.po.separate_compilation
+                && !compiler_options.po.gpu_offload_metal
+                && !compiler_options.po.gpu_offload_cuda
+                && !compiler_options.po.gpu_offload_hip
+                && !m->m_intrinsic
+                && !m->m_has_submodules
+                && !m->m_parent_module;
+            std::string modfile_binary = LCompilers::save_modfile(*tu, lm, omit_function_bodies);
 
             m->m_symtab->parent = orig_symtab;
 
