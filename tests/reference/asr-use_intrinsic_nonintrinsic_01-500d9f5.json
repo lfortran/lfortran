@@ -1,0 +1,13 @@
+{
+    "basename": "asr-use_intrinsic_nonintrinsic_01-500d9f5",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/use_intrinsic_nonintrinsic_01.f90",
+    "infile_hash": "2a7f59d96929607eddafd2d0cc07e73bf8f01008429c97b7210334d4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-use_intrinsic_nonintrinsic_01-500d9f5.stderr",
+    "stderr_hash": "cb463cd81a0cb8398d38fdb64a65bce2a7cab38f9e73711d954300e0",
+    "returncode": 1
+}

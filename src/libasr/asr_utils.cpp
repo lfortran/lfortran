@@ -915,12 +915,16 @@ ASR::Module_t* get_loaded_iso_c_binding_module(SymbolTable* scope)
     if (tu_scope == nullptr) {
         return nullptr;
     }
-    ASR::symbol_t *mod = tu_scope->resolve_symbol("iso_c_binding");
-    if (mod == nullptr || !ASR::is_a<ASR::Module_t>(*mod)) {
-        return nullptr;
+    for (const char *name : {"iso_c_binding", "lfortran_intrinsic_iso_c_binding"}) {
+        ASR::symbol_t *mod = tu_scope->resolve_symbol(name);
+        if (mod != nullptr && ASR::is_a<ASR::Module_t>(*mod)) {
+            ASR::Module_t *iso_c_binding = ASR::down_cast<ASR::Module_t>(mod);
+            if (iso_c_binding->m_intrinsic) {
+                return iso_c_binding;
+            }
+        }
     }
-    ASR::Module_t *iso_c_binding = ASR::down_cast<ASR::Module_t>(mod);
-    return iso_c_binding->m_intrinsic ? iso_c_binding : nullptr;
+    return nullptr;
 }
 
 ASR::symbol_t* get_iso_c_binding_symbol(SymbolTable* scope,
@@ -983,14 +987,19 @@ bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
     }
     SymbolTable *tu_scope = ASRUtils::get_tu_symtab(scope);
     LCOMPILERS_ASSERT(tu_scope != nullptr);
-    ASR::symbol_t *mod = tu_scope->resolve_symbol("iso_fortran_env");
-    if (mod == nullptr) {
-        // iso_fortran_env is not loaded, so team_type cannot be in use
-        return false;
+    ASR::Module_t *iso_fortran_env = nullptr;
+    for (const char *name : {"iso_fortran_env", "lfortran_intrinsic_iso_fortran_env"}) {
+        ASR::symbol_t *mod = tu_scope->resolve_symbol(name);
+        if (mod != nullptr && ASR::is_a<ASR::Module_t>(*mod)) {
+            ASR::Module_t *cand = ASR::down_cast<ASR::Module_t>(mod);
+            if (cand->m_intrinsic) {
+                iso_fortran_env = cand;
+                break;
+            }
+        }
     }
-    LCOMPILERS_ASSERT(ASR::is_a<ASR::Module_t>(*mod));
-    ASR::Module_t *iso_fortran_env = ASR::down_cast<ASR::Module_t>(mod);
-    if (!iso_fortran_env->m_intrinsic) {
+    if (iso_fortran_env == nullptr) {
+        // iso_fortran_env is not loaded, so team_type cannot be in use
         return false;
     }
     ASR::symbol_t *expected = iso_fortran_env->m_symtab->resolve_symbol("team_type");
@@ -1820,28 +1829,25 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     LCOMPILERS_ASSERT(symtab->parent == nullptr ||
         ASRUtils::is_tu_scope(symtab->parent));
     ASR::TranslationUnit_t* mod1 = nullptr;
-    Result<ASR::TranslationUnit_t*, ErrorMessage> res
-        = find_and_load_module(al, module_name, *symtab, intrinsic, pass_options, lm, prefer_runtime_dir);
     std::string error_message = "Module '" + module_name + "' not declared in the current source and the modfile was not found";
-    if (res.ok) {
-        mod1 = res.result;
+    if (intrinsic) {
+        std::string runtime_name = startswith(module_name, "lfortran_intrinsic_")
+            ? module_name
+            : "lfortran_intrinsic_" + module_name;
+        Result<ASR::TranslationUnit_t*, ErrorMessage> res
+            = find_and_load_module(al, runtime_name, *symtab, true, pass_options, lm, true);
+        if (res.ok) {
+            mod1 = res.result;
+        } else {
+            error_message = res.error.message;
+        }
     } else {
-        error_message = res.error.message;
-        if (!intrinsic) {
-            // Module not found as a regular module. Try intrinsic module
-            if (module_name == "iso_c_binding"
-                ||module_name == "iso_fortran_env"
-                ||module_name == "ieee_arithmetic"
-                ||module_name == "ieee_exceptions") {
-                Result<ASR::TranslationUnit_t*, ErrorMessage> res
-                    = find_and_load_module(al, "lfortran_intrinsic_" + module_name,
-                        *symtab, true, pass_options, lm);
-                if (res.ok) {
-                    mod1 = res.result;
-                } else {
-                    error_message = res.error.message;
-                }
-            }
+        Result<ASR::TranslationUnit_t*, ErrorMessage> res
+            = find_and_load_module(al, module_name, *symtab, false, pass_options, lm, prefer_runtime_dir);
+        if (res.ok) {
+            mod1 = res.result;
+        } else {
+            error_message = res.error.message;
         }
     }
     if (mod1 == nullptr) {
@@ -2474,6 +2480,14 @@ std::vector<std::filesystem::path> get_mod_files_dirs(
         dirs.push_back(std::move(path));
     }
     return dirs;
+}
+
+bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options) {
+    std::filesystem::path filename {msym + ".mod"};
+    for (const auto &path : get_mod_files_dirs(pass_options)) {
+        if (std::filesystem::is_regular_file(path / filename)) return true;
+    }
+    return false;
 }
 
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
