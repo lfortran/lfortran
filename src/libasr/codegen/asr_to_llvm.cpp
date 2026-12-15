@@ -1232,8 +1232,18 @@ public:
     Vec<llvm::Value*> heap_fixed_size_arrays;  // Heap-allocated large fixed-size arrays for cleanup
     bool in_block_context = false;  // Flag to track if we're inside a BLOCK construct
     llvm::AllocaInst* current_arena_mark = nullptr;
+    llvm::AllocaInst* current_arena_stack_buf = nullptr;
+    llvm::AllocaInst* current_arena_stack_off = nullptr;
+    llvm::AllocaInst* current_arena_saved_flag = nullptr;
     bool arena_used_in_function = false;
     size_t current_arena_alloc_count = 0;
+
+    static constexpr uint64_t SMALL_ARENA_STACK_CAP = 2048;
+
+    bool small_arena_stack_fastpath_enabled() const {
+        return compiler_options.po.fast && !compiler_options.detect_leaks &&
+            !compiler_options.po.stack_arrays && !in_block_context;
+    }
 
     bool use_arena_for_local_arrays() const {
         return !compiler_options.po.stack_arrays && !LLVM::use_memory_debug();
@@ -1253,6 +1263,34 @@ public:
         llvm::IRBuilder<> alloca_builder(&entry, entry.getFirstInsertionPt());
         llvm::StructType *mark_ty = get_arena_mark_type();
         current_arena_mark = alloca_builder.CreateAlloca(mark_ty, nullptr, "arena_mark");
+        if (small_arena_stack_fastpath_enabled()) {
+            llvm::Type *i8_ty = llvm::Type::getInt8Ty(context);
+            llvm::Type *i64_ty = llvm::Type::getInt64Ty(context);
+            llvm::Type *i1_ty = llvm::Type::getInt1Ty(context);
+            current_arena_stack_buf = alloca_builder.CreateAlloca(
+                llvm::ArrayType::get(i8_ty, SMALL_ARENA_STACK_CAP), nullptr,
+                "arena_stack_buf");
+#if LLVM_VERSION_MAJOR >= 10
+            current_arena_stack_buf->setAlignment(llvm::Align(16));
+#else
+            current_arena_stack_buf->setAlignment(16);
+#endif
+            current_arena_stack_off = alloca_builder.CreateAlloca(
+                i64_ty, nullptr, "arena_stack_off");
+            current_arena_saved_flag = alloca_builder.CreateAlloca(
+                i1_ty, nullptr, "arena_saved");
+            auto it = entry.getFirstInsertionPt();
+            while (it != entry.end() && llvm::isa<llvm::AllocaInst>(&*it)) {
+                ++it;
+            }
+            llvm::IRBuilder<> init_builder(&entry, it);
+            init_builder.CreateStore(llvm::ConstantInt::get(i64_ty, 0),
+                current_arena_stack_off);
+            init_builder.CreateStore(llvm::ConstantInt::get(i1_ty, 0),
+                current_arena_saved_flag);
+            arena_used_in_function = true;
+            return;
+        }
         auto it = entry.getFirstInsertionPt();
         while (it != entry.end() && llvm::isa<llvm::AllocaInst>(&*it)) {
             ++it;
@@ -1272,6 +1310,65 @@ public:
             ensure_function_arena_mark();
         }
         current_arena_alloc_count++;
+        if (small_arena_stack_fastpath_enabled() &&
+                current_arena_stack_buf != nullptr &&
+                current_arena_stack_off != nullptr &&
+                current_arena_saved_flag != nullptr) {
+            llvm::Type *i8_ty = llvm::Type::getInt8Ty(context);
+            llvm::Type *i8_ptr = i8_ty->getPointerTo();
+            llvm::Type *i64_ty = llvm::Type::getInt64Ty(context);
+            llvm::Type *i1_ty = llvm::Type::getInt1Ty(context);
+            llvm::Value *sz64 = (size_val->getType() == i64_ty)
+                ? size_val : builder->CreateSExt(size_val, i64_ty);
+            llvm::Value *aligned = builder->CreateAnd(
+                builder->CreateAdd(sz64, llvm::ConstantInt::get(i64_ty, 15)),
+                llvm::ConstantInt::get(i64_ty, ~uint64_t(15)));
+            llvm::Value *off = llvm_utils->CreateLoad2(i64_ty, current_arena_stack_off);
+            llvm::Value *next = builder->CreateAdd(off, aligned);
+            llvm::Value *sz_ok = builder->CreateICmpULE(
+                sz64, llvm::ConstantInt::get(i64_ty, SMALL_ARENA_STACK_CAP));
+            llvm::Value *fits = builder->CreateAnd(
+                sz_ok,
+                builder->CreateICmpULE(
+                    next, llvm::ConstantInt::get(i64_ty, SMALL_ARENA_STACK_CAP)));
+            llvm::Function *fn = builder->GetInsertBlock()->getParent();
+            llvm::BasicBlock *fast_bb = llvm::BasicBlock::Create(context, "arena_stack_fast", fn);
+            llvm::BasicBlock *slow_bb = llvm::BasicBlock::Create(context, "arena_stack_slow", fn);
+            llvm::BasicBlock *save_bb = llvm::BasicBlock::Create(context, "arena_stack_save", fn);
+            llvm::BasicBlock *alloc_bb = llvm::BasicBlock::Create(context, "arena_stack_alloc", fn);
+            llvm::BasicBlock *merge_bb = llvm::BasicBlock::Create(context, "arena_stack_merge", fn);
+            builder->CreateCondBr(fits, fast_bb, slow_bb);
+
+            builder->SetInsertPoint(fast_bb);
+            builder->CreateStore(next, current_arena_stack_off);
+            llvm::Value *buf_base = builder->CreateBitCast(current_arena_stack_buf, i8_ptr);
+            llvm::Value *fast_ptr = llvm_utils->create_ptr_gep2(i8_ty, buf_base, off);
+            builder->CreateBr(merge_bb);
+
+            builder->SetInsertPoint(slow_bb);
+            llvm::Value *was_saved = llvm_utils->CreateLoad2(i1_ty, current_arena_saved_flag);
+            builder->CreateCondBr(was_saved, alloc_bb, save_bb);
+
+            builder->SetInsertPoint(save_bb);
+            llvm::Value *mark_i8 = builder->CreateBitCast(current_arena_mark, i8_ptr);
+            llvm::Function *save_fn = LLVM::get_or_declare_function(
+                *module, "_lfortran_arena_save", llvm_utils->void_type, {i8_ptr});
+            save_fn->setDoesNotThrow();
+            builder->CreateCall(save_fn, {mark_i8});
+            builder->CreateStore(llvm::ConstantInt::get(i1_ty, 1), current_arena_saved_flag);
+            builder->CreateBr(alloc_bb);
+
+            builder->SetInsertPoint(alloc_bb);
+            llvm::Value *slow_ptr = LLVMArrUtils::lfortran_arena_alloc(
+                context, *module, *builder, sz64);
+            builder->CreateBr(merge_bb);
+
+            builder->SetInsertPoint(merge_bb);
+            llvm::PHINode *phi = builder->CreatePHI(i8_ptr, 2, "arena_ptr");
+            phi->addIncoming(fast_ptr, fast_bb);
+            phi->addIncoming(slow_ptr, alloc_bb);
+            return phi;
+        }
         return LLVMArrUtils::lfortran_arena_alloc(context, *module, *builder, size_val);
     }
 
@@ -1286,7 +1383,20 @@ public:
 
     void restore_function_arena() {
         if (arena_used_in_function && current_arena_mark != nullptr) {
-            emit_arena_restore(current_arena_mark);
+            if (current_arena_saved_flag != nullptr) {
+                llvm::Type *i1_ty = llvm::Type::getInt1Ty(context);
+                llvm::Value *was_saved = llvm_utils->CreateLoad2(i1_ty, current_arena_saved_flag);
+                llvm::Function *fn = builder->GetInsertBlock()->getParent();
+                llvm::BasicBlock *do_restore = llvm::BasicBlock::Create(context, "arena_do_restore", fn);
+                llvm::BasicBlock *skip_restore = llvm::BasicBlock::Create(context, "arena_skip_restore", fn);
+                builder->CreateCondBr(was_saved, do_restore, skip_restore);
+                builder->SetInsertPoint(do_restore);
+                emit_arena_restore(current_arena_mark);
+                builder->CreateBr(skip_restore);
+                builder->SetInsertPoint(skip_restore);
+            } else {
+                emit_arena_restore(current_arena_mark);
+            }
         }
     }
     // Tracks allocatable/pointer array args in bind(C) functions that need
@@ -10307,9 +10417,15 @@ public:
         strings_to_be_deallocated.reserve(al, 1);
         heap_fixed_size_arrays.reserve(al, 1);
         llvm::AllocaInst* saved_arena_mark = current_arena_mark;
+        llvm::AllocaInst* saved_arena_stack_buf = current_arena_stack_buf;
+        llvm::AllocaInst* saved_arena_stack_off = current_arena_stack_off;
+        llvm::AllocaInst* saved_arena_saved_flag = current_arena_saved_flag;
         bool saved_arena_used = arena_used_in_function;
         size_t saved_arena_alloc_count = current_arena_alloc_count;
         current_arena_mark = nullptr;
+        current_arena_stack_buf = nullptr;
+        current_arena_stack_off = nullptr;
+        current_arena_saved_flag = nullptr;
         arena_used_in_function = false;
         current_arena_alloc_count = 0;
         SymbolTable* current_scope_copy = current_scope;
@@ -10546,6 +10662,9 @@ public:
         enclosing_constructs.clear();
         strings_to_be_deallocated.reserve(al, 1);
         current_arena_mark = saved_arena_mark;
+        current_arena_stack_buf = saved_arena_stack_buf;
+        current_arena_stack_off = saved_arena_stack_off;
+        current_arena_saved_flag = saved_arena_saved_flag;
         arena_used_in_function = saved_arena_used;
         current_arena_alloc_count = saved_arena_alloc_count;
 
@@ -13279,6 +13398,10 @@ public:
         if (llvm::BitCastInst *cast = llvm::dyn_cast<llvm::BitCastInst>(ptr)) {
             ptr = cast->getOperand(0);
         }
+        if (llvm::isa<llvm::PHINode>(ptr) &&
+                ptr->getName().str().rfind("arena_ptr", 0) == 0) {
+            return true;
+        }
         // With opaque pointers the allocator result needs no bitcast.
         llvm::CallInst *allocation = llvm::dyn_cast<llvm::CallInst>(ptr);
         return allocation != nullptr &&
@@ -13825,9 +13948,15 @@ public:
         strings_to_be_deallocated.reserve(al, 1);
         heap_fixed_size_arrays.reserve(al, 1);
         llvm::AllocaInst* saved_arena_mark = current_arena_mark;
+        llvm::AllocaInst* saved_arena_stack_buf = current_arena_stack_buf;
+        llvm::AllocaInst* saved_arena_stack_off = current_arena_stack_off;
+        llvm::AllocaInst* saved_arena_saved_flag = current_arena_saved_flag;
         bool saved_arena_used = arena_used_in_function;
         size_t saved_arena_alloc_count = current_arena_alloc_count;
         current_arena_mark = nullptr;
+        current_arena_stack_buf = nullptr;
+        current_arena_stack_off = nullptr;
+        current_arena_saved_flag = nullptr;
         arena_used_in_function = false;
         current_arena_alloc_count = 0;
         SymbolTable* current_scope_copy = current_scope;
@@ -13853,6 +13982,9 @@ public:
             set_api_sc->set_is_set_present(is_set_present_copy_sc);
             current_scope = current_scope_copy;
             current_arena_mark = saved_arena_mark;
+            current_arena_stack_buf = saved_arena_stack_buf;
+            current_arena_stack_off = saved_arena_stack_off;
+            current_arena_saved_flag = saved_arena_saved_flag;
             arena_used_in_function = saved_arena_used;
             current_arena_alloc_count = saved_arena_alloc_count;
             return;
@@ -13880,6 +14012,9 @@ public:
         strings_to_be_deallocated.reserve(al, 1);
         heap_fixed_size_arrays.reserve(al, 1);
         current_arena_mark = saved_arena_mark;
+        current_arena_stack_buf = saved_arena_stack_buf;
+        current_arena_stack_off = saved_arena_stack_off;
+        current_arena_saved_flag = saved_arena_saved_flag;
         arena_used_in_function = saved_arena_used;
         current_arena_alloc_count = saved_arena_alloc_count;
     }
