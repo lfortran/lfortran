@@ -5588,7 +5588,6 @@ public:
 #endif
     }
 
-#if LLVM_VERSION_MAJOR < 19
     void generate_unary_libm_call(ASR::expr_t* m_arg,
             const char *f32_name, const char *f64_name) {
         llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
@@ -5603,7 +5602,6 @@ public:
 #endif
         tmp = builder->CreateCall(fn, {item});
     }
-#endif
 
     void generate_Expm1(ASR::expr_t* m_arg) {
         llvm::Value *item = get_math_intrinsic_arg_value(m_arg);
@@ -5928,6 +5926,32 @@ public:
                     }
                     default: {
                         throw CodeGenError("log10() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Erf: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_libm_call(x.m_args[0], "erff", "erf");
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("erf() only accepts one argument",
+                                            x.base.base.loc);
+                    }
+                }
+                break ;
+            }
+            case ASRUtils::IntrinsicElementalFunctions::Erfc: {
+                switch (x.m_overload_id) {
+                    case 0: {
+                        generate_unary_libm_call(x.m_args[0], "erfcf", "erfc");
+                        break ;
+                    }
+                    default: {
+                        throw CodeGenError("erfc() only accepts one argument",
                                             x.base.base.loc);
                     }
                 }

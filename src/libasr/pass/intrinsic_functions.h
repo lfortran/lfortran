@@ -685,7 +685,7 @@ create_unary_function(Trunc, trunc, trunc, true)
 create_unary_function(Gamma, tgamma, gamma, false)
 create_unary_function(LogGamma, lgamma, log_gamma, false)
 create_unary_function(Log10, log10, log10, true)
-create_unary_function(Erf, erf, erf, false)
+create_unary_function(Erf, erf, erf, true)
 
 namespace Erfc {
     static inline ASR::expr_t *eval_Erfc(Allocator &al, const Location &loc,
@@ -731,9 +731,9 @@ namespace Erfc {
             Vec<ASR::ttype_t*> &arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t> &new_args, int64_t overload_id,
             int index_kind) {
-        return UnaryIntrinsicFunction::instantiate_functions(al, loc, scope,
-            "erfc", arg_types[0], return_type, new_args, overload_id,
-            index_kind);
+        return UnaryIntrinsicFunction::instantiate_llvm_real_intrinsic_or_runtime(
+            al, loc, scope, IntrinsicElementalFunctions::Erfc, "erfc",
+            arg_types[0], return_type, new_args, overload_id, index_kind);
     }
 }
 
