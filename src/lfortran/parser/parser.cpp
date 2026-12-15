@@ -27,7 +27,7 @@ bool is_program_needed(AST::TranslationUnit_t &ast) {
     return false;
 }
 
-bool is_program_end(AST::Name_t* name) {
+bool is_program_end(const AST::Name_t *name) {
     // "end program" should not be a name. Ideally, it should be a special entity.
     // It is used as a Name_t here, so that `end`, `endprogram` and `end program`
     // can all be handled together and this simplifies the code logic.
