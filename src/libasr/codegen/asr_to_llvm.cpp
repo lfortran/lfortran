@@ -31977,29 +31977,35 @@ public:
         if (dest_str_type->m_len && ASRUtils::extract_int64_from_constant(dest_str_type->m_len, dest_len_i64)) {
             element_length_val = llvm::ConstantInt::get(i32, dest_len_i64);
         } else {
-            element_length_val = llvm::ConstantInt::get(i32, 1);
+            element_length_val = builder->CreateSExtOrTrunc(
+                llvm_utils->get_stringArray_length(target_type, target_ptr), i32);
         }
 
         llvm::Value* bitcast_descriptor;
         with_value_semantics([&]() { visit_expr_wrapper(x.m_value, true); bitcast_descriptor = tmp; });
 
         llvm::Value* src_data_ptr;
-        if (ASRUtils::is_array(ASRUtils::expr_type(x.m_value))) {
+        if (ASR::down_cast<ASR::BitCast_t>(x.m_value)->m_value &&
+                ASRUtils::is_array(ASRUtils::expr_type(x.m_value))) {
             src_data_ptr = llvm_utils->get_stringArray_data(ASRUtils::expr_type(x.m_value), bitcast_descriptor);
         } else {
             src_data_ptr = llvm_utils->get_string_data(src_str_type, bitcast_descriptor);
         }
 
         llvm::Value* dest_data_ptr = llvm_utils->get_stringArray_data(target_type, target_ptr);
-        llvm::Type* arr_type_llvm = llvm_utils->get_type_from_ttype_t_util(x.m_target, ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(target_type)), module.get());
-        llvm::Value* num_elems = nullptr;
-        if (ASRUtils::is_fixed_size_array(target_type)) {
-            num_elems = llvm::ConstantInt::get(i32, ASRUtils::get_fixed_size_of_array(target_type));
-        } else {
-            num_elems = arr_descr->get_array_size(arr_type_llvm, target_ptr, nullptr, 4);
+        llvm::Value* copy_length = builder->CreateSExtOrTrunc(
+            element_length_val, llvm::Type::getInt64Ty(context));
+        ASR::ttype_t* arr_type_asr = ASRUtils::type_get_past_allocatable_pointer(target_type);
+        llvm::Type* arr_type_llvm = llvm_utils->get_type_from_ttype_t_util(
+            x.m_target, arr_type_asr, module.get());
+        llvm::Value* num_elems = llvm_utils->get_array_size(
+            target_ptr, arr_type_llvm, arr_type_asr, this);
+        copy_length = builder->CreateMul(copy_length, num_elems);
+        int dest_kind = checked_integer_cast<int>(dest_str_type->m_kind);
+        if (dest_kind > 1) {
+            copy_length = builder->CreateMul(copy_length,
+                llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), dest_kind));
         }
-        llvm::Value* copy_length = builder->CreateMul(element_length_val, num_elems);
-        copy_length = builder->CreateSExtOrTrunc(copy_length, llvm::Type::getInt64Ty(context));
 
         builder->CreateMemCpy(dest_data_ptr, llvm::MaybeAlign(), src_data_ptr, llvm::MaybeAlign(), copy_length);
         tmp = nullptr;
