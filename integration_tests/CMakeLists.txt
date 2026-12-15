@@ -6000,6 +6000,7 @@ RUN(NAME do_loop_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c cpp wasm mli
 RUN(NAME dtio_read_01 LABELS gfortran llvm) # defined input from an internal file, list-directed and DT with a v_list
 RUN(NAME dtio_read_02 LABELS gfortran llvm) # list-directed defined input skips leading blanks and blank records
 RUN(NAME dtio_read_03 LABELS gfortran llvm) # DTIO read/write with non-default integer kind iostat=
+RUN(NAME dtio_read_04 LABELS gfortran llvm) # defined read(unformatted) with multiple child READs on sequential/stream records
 
 RUN(NAME iso_c_binding_01 LABELS lean gfortran llvm fortran)
 RUN(NAME iso_c_binding_02 LABELS gfortran llvm)
