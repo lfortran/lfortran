@@ -8979,3 +8979,8 @@ options = "--separate-compilation --mangle-underscore"
 [[test]]
 filename = "../integration_tests/test_ieee_real8_only_01.f90"
 llvm = true
+
+# An empty ONLY list (`use m, only:`) must not import any symbols from `m`.
+[[test]]
+filename = "errors/use_empty_only_01.f90"
+asr = true
