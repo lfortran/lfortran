@@ -176,7 +176,8 @@ namespace LCompilers {
                     std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims, llvm::Value* string_len,
                     ASR::symbol_t* variable_declaration, llvm::Module* module, 
                     ASR::symbol_t* allocated_subclass=nullptr, bool realloc=false,
-                    ASR::ttype_t* alloc_type=nullptr) = 0;
+                    ASR::ttype_t* alloc_type=nullptr,
+                    std::function<llvm::Value*(llvm::Value*)> custom_alloc=nullptr) = 0;
 
                 virtual
                 void fill_dimension_descriptor(llvm::Type* type,llvm::Value* arr, int n_dims) = 0;
@@ -573,7 +574,8 @@ namespace LCompilers {
                     std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims, llvm::Value* string_len,
                     ASR::symbol_t* variable_declaration, llvm::Module* module, 
                     ASR::symbol_t* allocated_subclass=nullptr, bool realloc=false,
-                    ASR::ttype_t* alloc_type=nullptr);
+                    ASR::ttype_t* alloc_type=nullptr,
+                    std::function<llvm::Value*(llvm::Value*)> custom_alloc=nullptr);
 
                 virtual
                 void fill_dimension_descriptor(llvm::Type* type, llvm::Value* arr, int n_dims);

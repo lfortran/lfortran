@@ -1237,8 +1237,302 @@ public:
     llvm::AllocaInst* current_arena_saved_flag = nullptr;
     bool arena_used_in_function = false;
     size_t current_arena_alloc_count = 0;
+    std::set<const ASR::Variable_t*> arena_local_allocatables;
 
-    static constexpr uint64_t SMALL_ARENA_STACK_CAP = 2048;
+    static constexpr uint64_t SMALL_ARENA_STACK_CAP = 4096;
+
+    bool is_arena_local_allocatable(ASR::expr_t* expr) const {
+        if (!expr || arena_local_allocatables.empty() || !ASR::is_a<ASR::Var_t>(*expr)) {
+            return false;
+        }
+        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(expr)->m_v);
+        if (!sym || !ASR::is_a<ASR::Variable_t>(*sym)) {
+            return false;
+        }
+        return arena_local_allocatables.count(ASR::down_cast<ASR::Variable_t>(sym)) > 0;
+    }
+
+    struct LocalArenaAllocatableAnalyzer
+        : public ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer> {
+        SymbolTable* fn_symtab;
+        const std::set<const ASR::Variable_t*>& candidates;
+        std::set<const ASR::Variable_t*> disqualified;
+        std::map<const ASR::Variable_t*, int> alloc_count;
+        std::map<const ASR::Variable_t*, const ASR::Variable_t*> local_aliases;
+        int loop_depth = 0;
+        bool in_disqualifying_scope = false;
+
+        LocalArenaAllocatableAnalyzer(
+            SymbolTable* symtab,
+            const std::set<const ASR::Variable_t*>& cands)
+            : fn_symtab(symtab), candidates(cands) {}
+
+        const ASR::Variable_t* as_candidate(ASR::expr_t* e, bool peel_section) const {
+            while (e) {
+                if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
+                    e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+                } else if (peel_section && ASR::is_a<ASR::ArraySection_t>(*e)) {
+                    e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+                } else {
+                    break;
+                }
+            }
+            if (!e || !ASR::is_a<ASR::Var_t>(*e)) {
+                return nullptr;
+            }
+            ASR::symbol_t* s = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(e)->m_v);
+            if (!s || !ASR::is_a<ASR::Variable_t>(*s)) {
+                return nullptr;
+            }
+            const ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(s);
+            if (candidates.count(v)) return v;
+            if (peel_section) {
+                auto it = local_aliases.find(v);
+                if (it != local_aliases.end()) return it->second;
+            }
+            return nullptr;
+        }
+
+        void disqualify_if_candidate(ASR::expr_t* e) {
+            if (const ASR::Variable_t* v = as_candidate(e, true)) {
+                disqualified.insert(v);
+            }
+        }
+
+        void visit_Var(const ASR::Var_t& x) {
+            if (in_disqualifying_scope) {
+                ASR::symbol_t* s = ASRUtils::symbol_get_past_external(x.m_v);
+                if (s && ASR::is_a<ASR::Variable_t>(*s)) {
+                    const ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(s);
+                    if (candidates.count(v)) {
+                        disqualified.insert(v);
+                    }
+                }
+            }
+        }
+
+        void visit_GoTo(const ASR::GoTo_t&) {
+            disqualified.insert(candidates.begin(), candidates.end());
+        }
+
+        void visit_DoLoop(const ASR::DoLoop_t& x) {
+            loop_depth++;
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_DoLoop(x);
+            loop_depth--;
+        }
+
+        void visit_WhileLoop(const ASR::WhileLoop_t& x) {
+            loop_depth++;
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_WhileLoop(x);
+            loop_depth--;
+        }
+
+        void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t& x) {
+            loop_depth++;
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_DoConcurrentLoop(x);
+            loop_depth--;
+        }
+
+        void visit_BlockCall(const ASR::BlockCall_t& x) {
+            loop_depth++;
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_BlockCall(x);
+            loop_depth--;
+        }
+
+        void visit_stmt(const ASR::stmt_t& x) {
+            if (ASR::is_a<ASR::OMPRegion_t>(x)) {
+                bool prev = in_disqualifying_scope;
+                in_disqualifying_scope = true;
+                loop_depth++;
+                ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_stmt(x);
+                loop_depth--;
+                in_disqualifying_scope = prev;
+                return;
+            }
+            if (ASR::is_a<ASR::IntrinsicImpureSubroutine_t>(x)) {
+                const auto* imp = ASR::down_cast<ASR::IntrinsicImpureSubroutine_t>(&x);
+                for (size_t i = 0; i < imp->n_args; i++) {
+                    disqualify_if_candidate(imp->m_args[i]);
+                }
+            }
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_stmt(x);
+        }
+
+        void visit_Allocate(const ASR::Allocate_t& x) {
+            bool bad_stmt = (x.m_stat != nullptr || x.m_errmsg != nullptr ||
+                             x.m_source != nullptr || loop_depth > 0 ||
+                             in_disqualifying_scope);
+            for (size_t i = 0; i < x.n_args; i++) {
+                const ASR::alloc_arg_t& arg = x.m_args[i];
+                if (const ASR::Variable_t* v = as_candidate(arg.m_a, false)) {
+                    if (bad_stmt || arg.m_type != nullptr ||
+                            arg.m_sym_subclass != nullptr || arg.m_len_expr != nullptr) {
+                        disqualified.insert(v);
+                    } else {
+                        alloc_count[v]++;
+                        if (alloc_count[v] > 1) {
+                            disqualified.insert(v);
+                        }
+                    }
+                }
+                for (size_t d = 0; d < arg.n_dims; d++) {
+                    if (arg.m_dims[d].m_start) visit_expr(*arg.m_dims[d].m_start);
+                    if (arg.m_dims[d].m_length) visit_expr(*arg.m_dims[d].m_length);
+                }
+            }
+            if (x.m_stat) visit_expr(*x.m_stat);
+            if (x.m_errmsg) visit_expr(*x.m_errmsg);
+            if (x.m_source) visit_expr(*x.m_source);
+        }
+
+        void visit_ReAlloc(const ASR::ReAlloc_t& x) {
+            for (size_t i = 0; i < x.n_args; i++) {
+                disqualify_if_candidate(x.m_args[i].m_a);
+            }
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_ReAlloc(x);
+        }
+
+        void visit_ExplicitDeallocate(const ASR::ExplicitDeallocate_t& x) {
+            if (x.m_stat != nullptr || x.m_errmsg != nullptr) {
+                for (size_t i = 0; i < x.n_vars; i++) {
+                    disqualify_if_candidate(x.m_vars[i]);
+                }
+            }
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_ExplicitDeallocate(x);
+        }
+
+        void visit_Assignment(const ASR::Assignment_t& x) {
+            if (x.m_realloc_lhs || x.m_move_allocation || x.m_new_allocation) {
+                disqualify_if_candidate(x.m_target);
+            }
+            if (x.m_move_allocation) {
+                disqualify_if_candidate(x.m_value);
+            }
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_Assignment(x);
+        }
+
+        void visit_Associate(const ASR::Associate_t& x) {
+            disqualify_if_candidate(x.m_target);
+            const ASR::Variable_t* val_cand = as_candidate(x.m_value, true);
+            if (val_cand) {
+                bool tracked_local = false;
+                if (x.m_target && ASR::is_a<ASR::Var_t>(*x.m_target)) {
+                    ASR::symbol_t* ts = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(x.m_target)->m_v);
+                    if (ts && ASR::is_a<ASR::Variable_t>(*ts)) {
+                        const ASR::Variable_t* tv = ASR::down_cast<ASR::Variable_t>(ts);
+                        if (tv->m_parent_symtab == fn_symtab &&
+                                tv->m_intent == ASR::intentType::Local &&
+                                tv->m_storage == ASR::storage_typeType::Default &&
+                                !tv->m_target_attr) {
+                            local_aliases[tv] = val_cand;
+                            tracked_local = true;
+                        }
+                    }
+                }
+                if (!tracked_local) {
+                    disqualified.insert(val_cand);
+                }
+            }
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_Associate(x);
+        }
+
+        void visit_GetPointer(const ASR::GetPointer_t& x) {
+            disqualify_if_candidate(x.m_arg);
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_GetPointer(x);
+        }
+
+        void visit_PointerToCPtr(const ASR::PointerToCPtr_t& x) {
+            disqualify_if_candidate(x.m_arg);
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_PointerToCPtr(x);
+        }
+
+        void check_call_args(ASR::symbol_t* callee_sym, ASR::call_arg_t* args, size_t n_args) {
+            ASR::symbol_t* s = callee_sym ? ASRUtils::symbol_get_past_external(callee_sym) : nullptr;
+            ASR::Function_t* callee = (s && ASR::is_a<ASR::Function_t>(*s))
+                ? ASR::down_cast<ASR::Function_t>(s) : nullptr;
+            for (size_t i = 0; i < n_args; i++) {
+                if (!args[i].m_value) continue;
+                const ASR::Variable_t* v = as_candidate(args[i].m_value, true);
+                if (!v) continue;
+                if (!callee || i >= callee->n_args || !ASR::is_a<ASR::Var_t>(*callee->m_args[i])) {
+                    disqualified.insert(v);
+                    continue;
+                }
+                ASR::Variable_t* dummy = EXPR2VAR(callee->m_args[i]);
+                if (ASRUtils::is_allocatable(dummy->m_type) ||
+                        ASRUtils::is_pointer(dummy->m_type) ||
+                        dummy->m_target_attr) {
+                    disqualified.insert(v);
+                }
+            }
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
+            check_call_args(x.m_name, x.m_args, x.n_args);
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_SubroutineCall(x);
+        }
+
+        void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+            check_call_args(x.m_name, x.m_args, x.n_args);
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_FunctionCall(x);
+        }
+    };
+
+    void collect_arena_local_allocatables(const ASR::Function_t& fn) {
+        arena_local_allocatables.clear();
+        if (!small_arena_stack_fastpath_enabled() || !use_arena_for_local_arrays() ||
+                !fn.m_symtab) {
+            return;
+        }
+        const ASR::Variable_t* ret_var = nullptr;
+        if (fn.m_return_var && ASR::is_a<ASR::Var_t>(*fn.m_return_var)) {
+            ASR::symbol_t* rs = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(fn.m_return_var)->m_v);
+            if (rs && ASR::is_a<ASR::Variable_t>(*rs)) {
+                ret_var = ASR::down_cast<ASR::Variable_t>(rs);
+            }
+        }
+        std::set<const ASR::Variable_t*> candidates;
+        for (const auto& kv : fn.m_symtab->get_scope()) {
+            if (ASR::is_a<ASR::Function_t>(*kv.second) ||
+                    ASR::is_a<ASR::Block_t>(*kv.second)) {
+                return;
+            }
+        }
+        for (const auto& kv : fn.m_symtab->get_scope()) {
+            if (!ASR::is_a<ASR::Variable_t>(*kv.second)) continue;
+            const ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(kv.second);
+            if (v == ret_var) continue;
+            if (v->m_intent != ASR::intentType::Local) continue;
+            if (v->m_storage != ASR::storage_typeType::Default) continue;
+            if (v->m_target_attr || v->m_symbolic_value != nullptr) continue;
+            if (!ASRUtils::is_allocatable(v->m_type) || ASRUtils::is_pointer(v->m_type)) continue;
+            if (!ASRUtils::is_array(v->m_type)) continue;
+            ASR::ttype_t* elem_ty = ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_allocatable(v->m_type));
+            if (!(ASR::is_a<ASR::Integer_t>(*elem_ty) ||
+                  ASR::is_a<ASR::Real_t>(*elem_ty) ||
+                  ASR::is_a<ASR::Complex_t>(*elem_ty) ||
+                  ASR::is_a<ASR::Logical_t>(*elem_ty))) {
+                continue;
+            }
+            candidates.insert(v);
+        }
+        if (candidates.empty()) return;
+
+        LocalArenaAllocatableAnalyzer analyzer(fn.m_symtab, candidates);
+        for (size_t i = 0; i < fn.n_body; i++) {
+            analyzer.visit_stmt(*fn.m_body[i]);
+        }
+        for (const ASR::Variable_t* v : candidates) {
+            if (analyzer.disqualified.count(v) == 0 && analyzer.alloc_count[v] == 1) {
+                arena_local_allocatables.insert(v);
+            }
+        }
+    }
 
     bool small_arena_stack_fastpath_enabled() const {
         return compiler_options.po.fast && !compiler_options.detect_leaks &&
@@ -2132,7 +2426,8 @@ public:
                                           ASR::expr_t* string_len_to_allocate,
                                           ASR::symbol_t* allocated_subclass=nullptr,
                                           bool realloc=false,
-                                          ASR::ttype_t* alloc_type=nullptr) {
+                                          ASR::ttype_t* alloc_type=nullptr,
+                                          bool use_arena_alloc=false) {
         std::vector<std::pair<llvm::Value*, llvm::Value*>> llvm_dims;
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 2;
@@ -2151,9 +2446,15 @@ public:
             tmp = nullptr;
         }
         ptr_loads = ptr_loads_copy;
+        std::function<llvm::Value*(llvm::Value*)> custom_alloc = nullptr;
+        if (use_arena_alloc && !realloc) {
+            custom_alloc = [this](llvm::Value* sz) {
+                return emit_arena_alloc(sz);
+            };
+        }
         arr_descr->fill_malloc_array_details(arr, arr_type, llvm_data_type,
             asr_type, n_dims, llvm_dims, string_len, variable_declaration, module.get(), 
-            allocated_subclass, realloc, alloc_type);
+            allocated_subclass, realloc, alloc_type, custom_alloc);
     }
 
 
@@ -4404,12 +4705,15 @@ public:
                         ASR::String_t* str_type = ASRUtils::get_string_type(ASRUtils::type_get_past_array(array_type));
                         string_len_to_allocate = str_type->m_len;
                     }
+                    bool use_arena_alloc = !realloc && !m_stat && !m_errmsg && !m_source &&
+                        is_arena_local_allocatable(x.m_args[i].m_a);
                     fill_malloc_array_details((x_arr && x_arr->getType() != nullptr) ? x_arr : ptr_val,
                                             type, llvm_data_type,
                                             expr_type(x.m_args[i].m_a),
                                             ASRUtils::get_struct_sym_from_struct_expr(x.m_args[i].m_a),
                                             curr_arg.m_dims, checked_integer_cast<int>(curr_arg.n_dims), string_len_to_allocate,
-                                            curr_arg.m_sym_subclass, realloc, effective_alloc_type);
+                                            curr_arg.m_sym_subclass, realloc, effective_alloc_type,
+                                            use_arena_alloc);
                     if (is_mold_unlimited_poly || is_polymorphic_array_mold) {
                         ASR::symbol_t* class_sym = ASRUtils::symbol_get_past_external(
                             ASRUtils::get_struct_sym_from_struct_expr(x.m_args[i].m_a));
@@ -5101,13 +5405,17 @@ public:
                             }
                         });
 
-                        if (ASRUtils::non_unlimited_polymorphic_class(element_type)) {
+                        if (ASRUtils::non_unlimited_polymorphic_class(element_type) ||
+                                is_arena_local_allocatable(tmp_expr)) {
                             // Non-unlimited polymorphic class arrays use a single
                             // wrapper {vptr, data*} stored as the descriptor's data
                             // pointer. finalize_before_deallocate already frees the
                             // per-element payloads, the consecutive struct block and
                             // the wrapper itself, so skip call_lfortran_free to avoid
                             // a double-free; just null the descriptor's data pointer.
+                            // Arena-backed local allocatable arrays are reclaimed by
+                            // the function arena/stack fast-path on return, so only
+                            // null the descriptor's data pointer.
                             arr_descr->reset_is_allocated_flag(typ, tmp, llvm_data_type);
                         } else {
                             call_lfortran_free(free_fn, typ,  llvm_data_type);
@@ -10422,12 +10730,14 @@ public:
         llvm::AllocaInst* saved_arena_saved_flag = current_arena_saved_flag;
         bool saved_arena_used = arena_used_in_function;
         size_t saved_arena_alloc_count = current_arena_alloc_count;
+        auto saved_arena_local_allocatables = std::move(arena_local_allocatables);
         current_arena_mark = nullptr;
         current_arena_stack_buf = nullptr;
         current_arena_stack_off = nullptr;
         current_arena_saved_flag = nullptr;
         arena_used_in_function = false;
         current_arena_alloc_count = 0;
+        arena_local_allocatables.clear();
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
         bool is_dict_present_copy_lp = dict_api_lp->is_dict_present();
@@ -10667,6 +10977,7 @@ public:
         current_arena_saved_flag = saved_arena_saved_flag;
         arena_used_in_function = saved_arena_used;
         current_arena_alloc_count = saved_arena_alloc_count;
+        arena_local_allocatables = std::move(saved_arena_local_allocatables);
 
 #ifdef HAVE_TARGET_WASM
         if (startswith(compiler_options.target, "wasm")) {
@@ -13953,12 +14264,14 @@ public:
         llvm::AllocaInst* saved_arena_saved_flag = current_arena_saved_flag;
         bool saved_arena_used = arena_used_in_function;
         size_t saved_arena_alloc_count = current_arena_alloc_count;
+        auto saved_arena_local_allocatables = std::move(arena_local_allocatables);
         current_arena_mark = nullptr;
         current_arena_stack_buf = nullptr;
         current_arena_stack_off = nullptr;
         current_arena_saved_flag = nullptr;
         arena_used_in_function = false;
         current_arena_alloc_count = 0;
+        arena_local_allocatables.clear();
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
         bool is_dict_present_copy_lp = dict_api_lp->is_dict_present();
@@ -14017,6 +14330,7 @@ public:
         current_arena_saved_flag = saved_arena_saved_flag;
         arena_used_in_function = saved_arena_used;
         current_arena_alloc_count = saved_arena_alloc_count;
+        arena_local_allocatables = std::move(saved_arena_local_allocatables);
     }
 
     // Return an existing LLVM function for `fn_name` if one was already
@@ -15415,7 +15729,7 @@ public:
         if (x.m_return_var) {
             start_new_block(proc_return);
             if (!skip_finalize_symtab) {
-                llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+                llvm_symtab_finalizer.finalize_symtab(x.m_symtab, true, &arena_local_allocatables);
             }
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
@@ -15496,7 +15810,7 @@ public:
         } else {
             start_new_block(proc_return);
             if (!skip_finalize_symtab) {
-                llvm_symtab_finalizer.finalize_symtab(x.m_symtab);
+                llvm_symtab_finalizer.finalize_symtab(x.m_symtab, true, &arena_local_allocatables);
             }
             finalize_list_call_arg_allocas();
             free_heap_fixed_size_arrays();
@@ -15753,6 +16067,10 @@ public:
                 // The generated lbound/ubound bodies are not user procedures
                 // and do not poll.
                 emit_interrupt_poll();
+                collect_arena_local_allocatables(x);
+                if (!arena_local_allocatables.empty()) {
+                    ensure_function_arena_mark();
+                }
 
                 for (size_t i=0; i<x.n_body; i++) {
                     this->visit_stmt(*x.m_body[i]);

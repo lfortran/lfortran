@@ -3870,7 +3870,7 @@ end subroutine
 
 subroutine needed(n)
     integer, intent(in) :: n
-    real, allocatable :: a(:), b(:)
+    real, allocatable, target :: a(:), b(:)
     interface
         subroutine consume(a, b, n)
             integer, intent(in) :: n
