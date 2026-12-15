@@ -1,0 +1,29 @@
+semantic error: More actual than formal arguments in procedure call
+  --> tests/errors/proc_ptr_component_call_args_01.f90:26:16
+   |
+26 |     res = h%fn(1, 2, 3)
+   |                ^^^^^^^ 
+
+semantic error: Missing actual argument for argument 'y'
+  --> tests/errors/proc_ptr_component_call_args_01.f90:27:11
+   |
+27 |     res = h%fn(1)
+   |           ^^^^^^^ 
+
+semantic error: Type mismatch in argument `y`: expected `integer(4)` but got `string`.
+  --> tests/errors/proc_ptr_component_call_args_01.f90:28:19
+   |
+28 |     res = h%fn(1, "bad")
+   |                   ^^^^^ 
+
+semantic error: More actual than formal arguments in procedure call
+  --> tests/errors/proc_ptr_component_call_args_01.f90:29:11
+   |
+29 |     res = h%pfn(1, 2, 3)
+   |           ^^^^^^^^^^^^^ 
+
+semantic error: Missing actual argument for argument 'y'
+  --> tests/errors/proc_ptr_component_call_args_01.f90:30:11
+   |
+30 |     res = h%pfn(1)
+   |           ^^^^^^^^ 
