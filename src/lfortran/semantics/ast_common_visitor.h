@@ -22476,27 +22476,21 @@ public:
             ASRUtils::set_function_result_lbounds_to_one(al, new_dims.p, new_dims.size());
             return_type = ASRUtils::duplicate_type(al, return_type, &new_dims);
         }
-        // TODO: Uncomment later
-        // ASRUtils::set_absent_optional_arguments_to_null(args, ASR::down_cast<ASR::Function_t>(v), al);
+        ASR::expr_t* dt = nullptr;
+        Vec<ASR::call_arg_t> call_args;
+        call_args.from_pointer_n_copy(al, args.p, args.size());
+        ASR::symbol_t *cast_source = nullptr;
         if( is_dt_present ) {
-            ASR::expr_t* dt = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+            dt = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
                 al, loc, args.p[0].m_value, v, proc_type, nullptr));
             check_procedure_component_of_constant(dt, "called");
-            ASR::call_arg_t* call_args = args.p + 1;
+            ASR::call_arg_t* actuals = args.p + 1;
             size_t n_call_args = args.size() - 1;
-            ASRUtils::insert_self_arg(al, v, call_args, n_call_args, dt);
-            return ASRUtils::make_FunctionCall_t_util(al, loc, v, nullptr,
-                call_args, n_call_args, return_type, nullptr, dt, current_scope, current_function_dependencies,
-                compiler_options.implicit_argument_casting);
+            ASRUtils::insert_self_arg(al, v, actuals, n_call_args, dt);
+            call_args.from_pointer_n_copy(al, actuals, n_call_args);
         } else {
-            ASR::Function_t* interface_func = ASRUtils::get_function(v);
-            if (interface_func != nullptr) {
-                validate_function_call_argument_count(loc, args, interface_func);
-            }
-            validate_create_function_arguments(args, v);
             // The call names the pointer temporary that holds the cast.
             // Record the procedure that was cast; a subroutine call already does.
-            ASR::symbol_t *cast_source = nullptr;
             auto found = implicit_call_procedures.find(v);
             if (found == implicit_call_procedures.end()) {
                 found = implicit_call_procedures.find(
@@ -22505,10 +22499,16 @@ public:
             if (found != implicit_call_procedures.end()) {
                 cast_source = found->second;
             }
-            return ASRUtils::make_FunctionCall_t_util(al, loc, v, cast_source,
-                args.p, args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
-                compiler_options.implicit_argument_casting);
         }
+        ASR::Function_t* interface_func = ASRUtils::get_function(v);
+        if (interface_func != nullptr && !ASRUtils::is_bare_implicit_interface(*interface_func)) {
+            validate_function_call_argument_count(loc, call_args, interface_func);
+            ASRUtils::set_absent_optional_arguments_to_null(call_args, interface_func, al);
+            validate_create_function_arguments(call_args, v);
+        }
+        return ASRUtils::make_FunctionCall_t_util(al, loc, v, cast_source,
+            call_args.p, call_args.size(), return_type, nullptr, dt, current_scope, current_function_dependencies,
+            compiler_options.implicit_argument_casting);
     }
 
     // `fn` is a local Function or GenericProcedure (that resolves to a
