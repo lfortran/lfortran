@@ -11,6 +11,17 @@ module lfortran_intrinsic_ieee_exceptions
     type(ieee_flag_type), parameter :: ieee_underflow = ieee_flag_type(4)
     type(ieee_flag_type), parameter :: ieee_inexact = ieee_flag_type(5)
 
+    type(ieee_flag_type), parameter :: ieee_usual(3) = &
+        [ieee_overflow, ieee_divide_by_zero, ieee_invalid]
+    type(ieee_flag_type), parameter :: ieee_all(5) = &
+        [ieee_usual, ieee_underflow, ieee_inexact]
+
+    ! IEEE status type (for saving/restoring floating-point status)
+    type ieee_status_type
+        private
+        integer :: flags(5)
+    end type
+
 contains
 
     ! Exception flags are not yet wired to the hardware status word.
@@ -34,6 +45,15 @@ contains
     elemental subroutine ieee_set_halting_mode(flag, halting)
         type(ieee_flag_type), intent(in) :: flag
         logical, intent(in) :: halting
+    end subroutine
+
+    subroutine ieee_get_status(status_value)
+        type(ieee_status_type), intent(out) :: status_value
+        status_value%flags = 0
+    end subroutine
+
+    subroutine ieee_set_status(status_value)
+        type(ieee_status_type), intent(in) :: status_value
     end subroutine
 
 end module
