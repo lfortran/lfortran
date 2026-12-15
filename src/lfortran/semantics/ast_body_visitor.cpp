@@ -7417,8 +7417,8 @@ public:
             return;
         }
         diag.add(Diagnostic(
-            what + " an allocatable coarray declared in a module and used from "
-            "another program unit is not supported yet",
+            what + " an allocatable coarray declared in a module from "
+            "a different program unit is not supported yet",
             Level::Error, Stage::Semantic, {
                 Label("", {loc})
             }));
