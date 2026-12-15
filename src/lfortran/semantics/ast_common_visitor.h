@@ -3099,6 +3099,20 @@ public:
     };
     // Maps symbols that need casting inside select type blocks to their cast info
     std::map<ASR::symbol_t*, SelectTypeCastInfo> select_type_casts_map;
+    // Returns the active ClassToIntrinsic select-type override for a standalone
+    // variable symbol, or nullptr if none applies.
+    const SelectTypeCastInfo* get_select_type_intrinsic_cast(ASR::symbol_t* v,
+            ASR::expr_t* v_expr = nullptr) const {
+        if (v_expr != nullptr || v == nullptr) {
+            return nullptr;
+        }
+        auto it = select_type_casts_map.find(v);
+        if (it != select_type_casts_map.end() &&
+                it->second.cast_kind == ASR::cast_kindType::ClassToIntrinsic) {
+            return &it->second;
+        }
+        return nullptr;
+    }
     // global save variable
     bool is_global_save_enabled = false;
     std::set<std::string> explicit_save_symbols;
@@ -19484,8 +19498,9 @@ public:
                 ASR::down_cast<ASR::Variable_t>(f2),
                 ASRUtils::symbol_name(v), loc);
         }
-        ASR::ttype_t* root_v_type = ASRUtils::type_get_past_pointer(
-            ASRUtils::symbol_type(v));
+        const SelectTypeCastInfo* st_cast = get_select_type_intrinsic_cast(v, v_expr);
+        ASR::ttype_t* v_sym_type = st_cast ? st_cast->target_type : ASRUtils::symbol_type(v);
+        ASR::ttype_t* root_v_type = ASRUtils::type_get_past_pointer(v_sym_type);
         size_t n_dims = ASRUtils::extract_n_dims_from_ttype(root_v_type);
         bool is_assumed_rank = false;
         if (ASRUtils::is_assumed_rank_array(root_v_type)) {
@@ -19528,6 +19543,10 @@ public:
                         al, v_expr->base.loc, v_expr, v_ext, struct_t_mem_type, nullptr));
         } else {
             v_Var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
+            if (st_cast) {
+                v_Var = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, v_Var,
+                    st_cast->cast_kind, st_cast->target_type, nullptr, nullptr));
+            }
             if (is_assumed_rank) {
                 ASR::expr_t* cast_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(al, loc, 
                     v_Var, ASR::array_physical_typeType::AssumedRankArray, select_rank_view_physical_type(root_v_type),
@@ -19558,7 +19577,7 @@ public:
             if (m_end == nullptr) {
                 if(ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_allocatable_pointer(root_v_type))) {
                     ASR::String_t* char_type = ASR::down_cast<ASR::String_t>(
-                        ASRUtils::extract_type(ASRUtils::symbol_type(v)));
+                        ASRUtils::extract_type(v_sym_type));
                     int64_t m_len_value; // Dummy to just use below.
                     bool is_comp_time_value =  ASRUtils::extract_value(char_type->m_len, m_len_value);
                     if( is_comp_time_value ) {
@@ -19604,7 +19623,9 @@ public:
         }
 
         ASR::ttype_t *type = nullptr;
-        type = ASRUtils::type_get_past_pointer(ASRUtils::symbol_type(f2));
+        type = st_cast
+            ? ASRUtils::type_get_past_pointer(v_sym_type)
+            : ASRUtils::type_get_past_pointer(ASRUtils::symbol_type(f2));
         ASR::expr_t *arr_ref_val = nullptr;
         bool all_args_eval = ASRUtils::all_args_evaluated(args);
         bool is_arg_array = false;
@@ -19867,7 +19888,7 @@ public:
                 return (ASR::asr_t*) array_item;
             }
         } else {
-            ASR::ttype_t *v_type = ASRUtils::symbol_type(v);
+            ASR::ttype_t *v_type = v_sym_type;
             if (ASR::is_a<ASR::Pointer_t>(*v_type)) {
                 v_type = ASR::down_cast<ASR::Pointer_t>(v_type)->m_type;
             }
@@ -30412,9 +30433,12 @@ public:
 
         // Try resolve to a function call (explicit or implicit)
         // by changing the variable symbol into function. 
-        const bool not_resolvable_to_fncall = [v, x](){
-            const bool is_array = ASR::is_a<ASR::Variable_t>(*v) && ASRUtils::is_array(ASRUtils::symbol_type(v));
-            const bool string_section_or_item = ASR::is_a<ASR::Variable_t>(*v) && ASRUtils::is_character(*ASRUtils::symbol_type(v)) 
+        const SelectTypeCastInfo* st_cast = get_select_type_intrinsic_cast(v, v_expr);
+        const bool not_resolvable_to_fncall = [v, x, st_cast](){
+            if (!ASR::is_a<ASR::Variable_t>(*v)) return false;
+            ASR::ttype_t* sym_type = st_cast ? st_cast->target_type : ASRUtils::symbol_type(v);
+            const bool is_array = ASRUtils::is_array(sym_type);
+            const bool string_section_or_item = ASRUtils::is_character(*sym_type)
                                                 && (x.n_args == 1) && x.m_args[0].m_step != nullptr; // str(:), str(i:i), .etc.
             return is_array || string_section_or_item;
         }();
@@ -30804,7 +30828,8 @@ public:
             switch (f2->type) {
             case(ASR::symbolType::Variable): {
 
-                ASR::ttype_t* t = ASRUtils::symbol_type(v);
+                const SelectTypeCastInfo* st_cast_var = get_select_type_intrinsic_cast(v, v_expr);
+                ASR::ttype_t* t = st_cast_var ? st_cast_var->target_type : ASRUtils::symbol_type(v);
                 bool is_char = ASRUtils::is_character(*t);
                 bool is_array = ASRUtils::is_array(t);
 
@@ -30822,7 +30847,7 @@ public:
                 }
 
                 bool is_v_dummy_arg_local = ASR::is_a<ASR::Variable_t>(*v) && ASRUtils::is_arg_dummy(ASR::down_cast<ASR::Variable_t>(v)->m_intent);
-                if (compiler_options.implicit_interface && is_char && !is_array && !is_v_dummy_arg_local && x.n_args == 1 && x.n_subargs == 0 &&
+                if (compiler_options.implicit_interface && !st_cast_var && is_char && !is_array && !is_v_dummy_arg_local && x.n_args == 1 && x.n_subargs == 0 &&
                     !ASRUtils::is_allocatable(t) && x.m_args[0].m_start == nullptr && x.m_args[0].m_step == nullptr) {
                     ASR::ttype_t* old_type = ASRUtils::symbol_type(v);
                     ASR::symbol_t* canonical = replace_variable_with_opaque_procedure(

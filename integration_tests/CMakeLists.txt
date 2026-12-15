@@ -9360,6 +9360,7 @@ RUN(NAME select_type_75 LABELS gfortran llvm)
 RUN(NAME select_type_ptr_func_arg_01 LABELS gfortran llvm)
 RUN(NAME select_type_upoly_ptr_01 LABELS gfortran llvm)
 RUN(NAME select_type_class_star_char_01 LABELS gfortran llvm)
+RUN(NAME select_type_class_star_char_02 LABELS gfortran llvm)
 
 RUN(NAME modules_98 LABELS gfortran llvm)
 RUN(NAME modules_trailing_private_01 LABELS gfortran llvm)
