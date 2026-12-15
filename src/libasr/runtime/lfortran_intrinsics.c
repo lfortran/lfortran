@@ -10380,10 +10380,34 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
     FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin,
         &access_id, &read_access, &write_access, &delim, NULL, NULL, NULL,
         NULL, NULL, NULL, NULL);
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf && uf->lf_child_io_mode > 0) {
+        // Still inside an enclosing parent DTIO statement.
+        return;
+    }
+    if (unit_file_bin) {
+        if (filep && access_id == 0 && uf) {
+            fseek(filep, 0, SEEK_CUR);
+            bool swap = unit_swaps_bytes(unit_num);
+            size_t pending_len = uf->unf_write_pending_len;
+            int32_t record_marker = (int32_t)pending_len;
+            if (swap) {
+                swap_element_bytes(&record_marker, sizeof(record_marker), 1);
+            }
+            fwrite(&record_marker, sizeof(record_marker), 1, filep);
+            if (pending_len > 0) {
+                fwrite(uf->unf_write_pending, 1, pending_len, filep);
+            }
+            unf_write_pending_free(uf);
+            fwrite(&record_marker, sizeof(record_marker), 1, filep);
+        } else if (uf) {
+            unf_write_pending_free(uf);
+        }
+        return;
+    }
     if (!filep) {
         filep = stdout;
     }
-    struct UNIT_FILE *uf = find_unit(unit_num);
     if (uf) uf->pending_record = false;
     fprintf(filep, "\n");
 }
@@ -19096,6 +19120,7 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
         if (uf && uf->seq_unf_in_record) {
             if (uf->seq_unf_pending > 0) {
                 if (fseek(fp, (long)uf->seq_unf_pending, SEEK_CUR) != 0) {
+                    seq_unf_state_reset(uf);
                     if (iostat) { *iostat = 1; return; }
                     fprintf(stderr, "Error skipping remaining record data in file.\n");
                     error_exit();
@@ -19103,17 +19128,35 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             }
             int32_t end_marker = 0;
             if (unf_fread(&end_marker, sizeof(int32_t), 1, fp, unit_num) != 1) {
+                seq_unf_state_reset(uf);
                 if (iostat) { *iostat = input_eof(fp) ? -1 : 1; return; }
                 fprintf(stderr, "Error reading trailing record marker from file.\n");
                 error_exit();
             }
             if (end_marker != uf->seq_unf_record_len) {
+                seq_unf_state_reset(uf);
                 if (iostat) { *iostat = 1; return; }
                 fprintf(stderr, "Error: Mismatched record markers while finalizing read.\n");
                 error_exit();
             }
             seq_unf_state_reset(uf);
         }
+    }
+}
+
+LFORTRAN_API void _lfortran_dtio_unformatted_read_begin(int32_t* unit) {
+    _lfortran_set_child_io(*unit, 1);
+}
+
+LFORTRAN_API void _lfortran_dtio_unformatted_read_end(
+        int32_t* unit, int32_t* iostat, int32_t* has_iostat) {
+    int32_t unit_num = *unit;
+    _lfortran_set_child_io(unit_num, 0);
+    if (*iostat == 0) {
+        _lfortran_empty_read(unit_num, (*has_iostat != 0) ? iostat : NULL, 0);
+    } else {
+        int32_t discard_iostat = 0;
+        _lfortran_empty_read(unit_num, &discard_iostat, 0);
     }
 }
 
@@ -19421,7 +19464,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
 
         bool swap = unit_swaps_bytes(unit_num);
         struct UNIT_FILE *uf = find_unit(unit_num);
-        if (continues_record) {
+        if (continues_record || (access_id == 0 && uf && uf->lf_child_io_mode > 0)) {
             // Keep the items until the call that completes the record.
             size_t needed = uf->unf_write_pending_len + total_size;
             if (needed > uf->unf_write_pending_cap) {
