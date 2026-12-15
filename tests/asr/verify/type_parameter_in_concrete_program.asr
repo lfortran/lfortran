@@ -1,0 +1,49 @@
+(TranslationUnit
+  (SymbolTable
+    0
+    {
+      "p" (Program
+        (SymbolTable
+          1
+          {
+            "x" (Variable
+              1
+              "x"
+              []
+              :Local
+              nil
+              nil
+              :Default
+              (TypeParameter
+                "T"
+                :NonExtensible
+                false
+              )
+              nil
+              :Source
+              :Public
+              :Required
+              false
+              false
+              false
+              nil
+              false
+              false
+              false
+              :NotMethod
+              nil
+              []
+              nil
+            )
+          }
+        )
+        "p"
+        []
+        []
+        nil
+      )
+    }
+  )
+  []
+  nil
+)
