@@ -46,6 +46,8 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Chdir,
     Etime,
     Tokenize,
+    AtomicDefine,
+    AtomicRef,
     // ...
 };
 
@@ -2457,6 +2459,119 @@ namespace CoSum {
     }
 
 } // namespace CoSum
+
+namespace AtomicAccess {
+
+    // atomic_define(atom, value [, stat]) and atomic_ref(value, atom [, stat]).
+    // For now only a scalar coarray of type integer(atomic_int_kind), accessed
+    // with a coindex (a[1]), is supported.
+    static inline ASR::asr_t* create(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag, bool is_define) {
+        const std::string name = is_define ? "atomic_define" : "atomic_ref";
+        auto report = [&](const std::string &msg, const Location &l) -> ASR::asr_t* {
+            diag.add(diag::Diagnostic(msg, diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {l})}));
+            return nullptr;
+        };
+        if (args.size() < 2 || args.size() > 3 || args[0] == nullptr || args[1] == nullptr) {
+            return report("`" + name + "` takes 2 or 3 arguments", loc);
+        }
+        ASR::expr_t *atom = args[is_define ? 0 : 1];
+        ASR::expr_t *value = args[is_define ? 1 : 0];
+        ASR::expr_t *stat = args.size() == 3 ? args[2] : nullptr;
+        ASR::ttype_t *atom_type = ASRUtils::expr_type(atom);
+        if (ASRUtils::is_logical(*atom_type)) {
+            return report("`atom` argument of `" + name
+                + "` of logical type is not supported yet", atom->base.loc);
+        }
+        if (!ASRUtils::is_integer(*atom_type) || ASRUtils::is_array(atom_type)
+                || ASRUtils::extract_kind_from_ttype_t(atom_type) != 8) {
+            return report("`atom` argument of `" + name
+                + "` must be a scalar of type `integer(atomic_int_kind)`", atom->base.loc);
+        }
+        if (!ASR::is_a<ASR::CoarrayRef_t>(*atom)) {
+            return report("`atom` argument of `" + name + "` must have a coindex, such as `a[1]`;"
+                " an atom without a coindex is not supported yet", atom->base.loc);
+        }
+        ASR::CoarrayRef_t *cref = ASR::down_cast<ASR::CoarrayRef_t>(atom);
+        if (!ASR::is_a<ASR::Var_t>(*cref->m_var)) {
+            return report("`atom` argument of `" + name + "` must be a scalar coarray;"
+                " array elements and components are not supported yet", atom->base.loc);
+        }
+        ASR::ttype_t *value_type = ASRUtils::expr_type(value);
+        if (!ASRUtils::is_integer(*value_type) || ASRUtils::is_array(value_type)) {
+            return report("`value` argument of `" + name + "` must be a scalar integer",
+                value->base.loc);
+        }
+        if (!is_define && ASRUtils::extract_kind_from_ttype_t(value_type) != 8) {
+            return report("`value` argument of `atomic_ref` must be of kind `atomic_int_kind`;"
+                " other kinds are not supported yet", value->base.loc);
+        }
+        if (stat) {
+            ASR::ttype_t *stat_type = ASRUtils::expr_type(stat);
+            if (!ASRUtils::is_integer(*stat_type) || ASRUtils::is_array(stat_type)
+                    || ASRUtils::extract_kind_from_ttype_t(stat_type) != 4) {
+                return report("`stat` argument of `" + name + "` must be a scalar default integer",
+                    stat->base.loc);
+            }
+        }
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 3);
+        m_args.push_back(al, args[0]);
+        m_args.push_back(al, args[1]);
+        if (stat) {
+            m_args.push_back(al, stat);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(is_define ? IntrinsicImpureSubroutines::AtomicDefine
+                                           : IntrinsicImpureSubroutines::AtomicRef),
+            m_args.p, m_args.n, 0);
+    }
+
+} // namespace AtomicAccess
+
+namespace AtomicDefine {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 2 && x.n_args <= 3,
+            "Unexpected number of args, atomic_define takes 2 or 3 arguments, found "
+            + std::to_string(x.n_args), x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::asr_t* create_AtomicDefine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        return AtomicAccess::create(al, loc, args, diag, true);
+    }
+
+    static inline ASR::stmt_t* instantiate_AtomicDefine(Allocator &, const Location &,
+            SymbolTable *, Vec<ASR::ttype_t*>&,
+            Vec<ASR::call_arg_t>&, int64_t) {
+        throw LCompilersException("`atomic_define` is only supported with --coarray=true");
+    }
+
+} // namespace AtomicDefine
+
+namespace AtomicRef {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 2 && x.n_args <= 3,
+            "Unexpected number of args, atomic_ref takes 2 or 3 arguments, found "
+            + std::to_string(x.n_args), x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::asr_t* create_AtomicRef(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        return AtomicAccess::create(al, loc, args, diag, false);
+    }
+
+    static inline ASR::stmt_t* instantiate_AtomicRef(Allocator &, const Location &,
+            SymbolTable *, Vec<ASR::ttype_t*>&,
+            Vec<ASR::call_arg_t>&, int64_t) {
+        throw LCompilersException("`atomic_ref` is only supported with --coarray=true");
+    }
+
+} // namespace AtomicRef
 namespace CoMax {
     static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
              diag::Diagnostics& diagnostics) {
