@@ -8160,6 +8160,8 @@ RUN(NAME openmp_154 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offl
 # (lfortran/lfortran#20657).
 RUN(NAME openmp_148 LABELS gfortran llvm_omp cuda NO_FAST EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_149 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+# No llvm label, for the reason given above openmp_154.
+RUN(NAME openmp_150 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_optional_end_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_clause_split_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_comma_clauses LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)

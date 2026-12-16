@@ -18,15 +18,19 @@ namespace LCompilers {
  * Decides where each variable of a parallel loop lives.
  *
  * A canonical parallel region (parallel_canonicalize.cpp) says which of
- * its variables are private only where the source said so. Every other
+ * its variables are private only where the source said so, or OpenMP
+ * predetermines it for a construct the source wrote. Every other
  * variable has unspecified locality, and what the loop may then do with it
  * is what Fortran 2018, 11.1.7.5 says for DO CONCURRENT: a variable that
  * more than one iteration defines is, in every iteration that references
  * it, defined before the reference, and it is undefined once the loop has
  * run; a variable only one iteration defines keeps the value that
  * iteration gave it. A region that came from a directive says the same of
- * its iterations (`OMPIndependent`: no iteration depends on another), so
- * it is read the same way, and no consumer asks which one a region was.
+ * its iterations (`OMPIndependent`: no iteration depends on another). What
+ * OpenMP predetermines beyond that, that the index of a loop in the body
+ * of a `parallel`, `teams` or `target` construct is private in it, is an
+ * `OMPPrivate` clause of the region. So it is read the same way, and no
+ * consumer asks which one a region was.
  *
  * This pass is the one place that turns that rule into a decision. After
  * it, every variable the body of a canonical region may define is in one
