@@ -8151,6 +8151,9 @@ RUN(NAME openmp_lastprivate_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fope
 RUN(NAME openmp_fixed_private LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_parallel_sums LABELS gfortran llvm llvm_omp EXTRA_ARGS --fast GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_153 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+# openmp_154 and openmp_148 have no llvm label: they need --openmp in
+# EXTRA_ARGS for the cuda run, and the llvm backend would compile with it
+# but link without the OpenMP runtime. llvm_omp is their host run.
 RUN(NAME openmp_154 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
 # With --fast the kernel inlines the function, and binds its argument to a
 # copy of `k` instead of to `k` itself, so the definition is lost
