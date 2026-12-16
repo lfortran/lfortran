@@ -349,7 +349,13 @@ public:
 
 // Collects all variable names referenced in a set of statements, except
 // in the parallel loop `skip`. Used to determine which variables are live
-// after that loop.
+// after that loop. Besides the statements themselves, a statement reads
+// what is not written in it: a BLOCK or ASSOCIATE construct evaluates the
+// declarations of its entities on entry (array bounds, character lengths,
+// initial values), and a namelist input/output statement accesses every
+// variable of the group. Visiting a procedure visits its declarations as
+// well (the walk of its symbol table); the construct symbols there are
+// left to the statements that enter them.
 class PostLoopVarCollector :
         public ASRUtils::BlockBodyWalkVisitor<PostLoopVarCollector> {
 public:
@@ -365,6 +371,46 @@ public:
         if (&x == skip) return;
         ASR::BaseWalkVisitor<PostLoopVarCollector>::visit_OMPRegion(x);
     }
+    void visit_BlockCall(const ASR::BlockCall_t &x) {
+        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_m);
+        if (s != nullptr && ASR::is_a<ASR::Block_t>(*s)) {
+            declarations(ASR::down_cast<ASR::Block_t>(s)->m_symtab);
+        }
+        ASRUtils::BlockBodyWalkVisitor<PostLoopVarCollector>
+            ::visit_BlockCall(x);
+    }
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_m);
+        if (s != nullptr && ASR::is_a<ASR::AssociateBlock_t>(*s)) {
+            declarations(ASR::down_cast<ASR::AssociateBlock_t>(s)->m_symtab);
+        }
+        ASRUtils::BlockBodyWalkVisitor<PostLoopVarCollector>
+            ::visit_AssociateBlockCall(x);
+    }
+    void visit_Block(const ASR::Block_t &) {}
+    void visit_AssociateBlock(const ASR::AssociateBlock_t &) {}
+    void visit_FileRead(const ASR::FileRead_t &x) {
+        namelist(x.m_nml);
+        ASR::BaseWalkVisitor<PostLoopVarCollector>::visit_FileRead(x);
+    }
+    void visit_FileWrite(const ASR::FileWrite_t &x) {
+        namelist(x.m_nml);
+        ASR::BaseWalkVisitor<PostLoopVarCollector>::visit_FileWrite(x);
+    }
+
+private:
+    void declarations(SymbolTable *scope) {
+        for (auto &item : scope->get_scope()) visit_symbol(*item.second);
+    }
+    void namelist(ASR::symbol_t *nml) {
+        if (nml == nullptr) return;
+        ASR::symbol_t *group = ASRUtils::symbol_get_past_external(nml);
+        if (!ASR::is_a<ASR::Namelist_t>(*group)) return;
+        ASR::Namelist_t *g = ASR::down_cast<ASR::Namelist_t>(group);
+        for (size_t i = 0; i < g->n_var_list; i++) {
+            referenced_vars.insert(ASRUtils::symbol_name(g->m_var_list[i]));
+        }
+    }
 };
 
 // The names of the variables that may be referenced once the parallel
@@ -372,8 +418,11 @@ public:
 // that holds it -- the statements after it, in the statement list that
 // holds it and in each construct around it, and every other statement of
 // a loop around it, which can run again -- or by a procedure it contains,
-// which a later statement may call. When the procedure has a GO TO, which
-// can run any statement again, `everything` is set instead.
+// which a later statement may call. What such a statement or procedure
+// evaluates without naming it counts too (PostLoopVarCollector), and so
+// does what an associate name of an ASSOCIATE construct around the loop
+// stands for, when the name is referenced. When the procedure has a GO TO,
+// which can run any statement again, `everything` is set instead.
 std::set<std::string> parallel_names_referenced_after_loop(
     const ASR::OMPRegion_t &loop, SymbolTable *scope, bool &everything);
 

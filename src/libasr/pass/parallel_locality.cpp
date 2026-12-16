@@ -831,14 +831,53 @@ public:
 };
 
 // Adds to `names` what the procedures contained in `scope` reference,
-// any of which a statement after a loop may call.
+// any of which a statement after a loop may call: in their statements and
+// in their declarations (the bounds of a local array, the length of a
+// dummy, the result's), and in those of the procedures and constructs
+// they contain in turn. An interface body has no access to its host.
 void parallel_collect_contained(SymbolTable *scope, std::set<std::string> &names) {
     for (auto &item : scope->get_scope()) {
         if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
         ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(item.second);
+        if (ASRUtils::get_FunctionType(f)->m_deftype
+                == ASR::deftypeType::Interface) {
+            continue;
+        }
         PostLoopVarCollector c(names);
-        for (size_t i = 0; i < f->n_body; i++) c.visit_stmt(*f->m_body[i]);
-        parallel_collect_contained(f->m_symtab, names);
+        c.visit_symbol(*item.second);
+    }
+}
+
+// Adds to `names` what the associate names that the ASSOCIATE constructs
+// around the statements of `scope` give, out to `proc_scope`, stand for,
+// when `names` holds the name: the loop may define the variable, and a
+// statement after it read it through that name. A name an inner
+// construct gives may stand for one an outer construct gives, hence from
+// the innermost out. A name given to the value of an expression holds a
+// copy made on entry, and reading it reads nothing the loop defines.
+void parallel_collect_associated(SymbolTable *scope, SymbolTable *proc_scope,
+        std::set<std::string> &names) {
+    for (SymbolTable *t = scope; t && t != proc_scope; t = t->parent) {
+        if (t->asr_owner == nullptr
+                || t->asr_owner->type != ASR::asrType::symbol) {
+            return;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(t->asr_owner);
+        if (!ASR::is_a<ASR::AssociateBlock_t>(*owner)) continue;
+        ASR::AssociateBlock_t *ab = ASR::down_cast<ASR::AssociateBlock_t>(
+            owner);
+        for (size_t i = 0; i < ab->n_body; i++) {
+            if (!ASR::is_a<ASR::Associate_t>(*ab->m_body[i])) continue;
+            ASR::Associate_t *a = ASR::down_cast<ASR::Associate_t>(
+                ab->m_body[i]);
+            if (!ASR::is_a<ASR::Var_t>(*a->m_target) || names.count(
+                    ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(
+                        a->m_target)->m_v)) == 0) {
+                continue;
+            }
+            PostLoopVarCollector c(names);
+            c.visit_expr(*a->m_value);
+        }
     }
 }
 
@@ -871,6 +910,7 @@ std::set<std::string> parallel_names_referenced_after_loop(
     }
     parallel_collect_after_loop(body, n_body, loop, names);
     parallel_collect_contained(ASRUtils::symbol_symtab(proc), names);
+    parallel_collect_associated(scope, ASRUtils::symbol_symtab(proc), names);
     return names;
 }
 
@@ -880,6 +920,14 @@ bool parallel_visible_outside_procedure(ASR::symbol_t *sym, SymbolTable *scope) 
     if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
     ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
     if (v->m_intent != ASR::intentType::Local) return true;
+    // A pointer associated with a target reads it under another name, in
+    // this procedure or in any other, and defining a pointer defines its
+    // target, which may be any variable. A volatile or asynchronous
+    // variable may be read by means the program does not show.
+    if (v->m_target_attr || ASRUtils::is_pointer(v->m_type)
+            || v->m_is_volatile || v->m_is_asynchronous) {
+        return true;
+    }
     // Every procedure that declares the common block reads its storage.
     if (v->m_common_block != nullptr) return true;
     ASR::symbol_t *proc = parallel_procedure_of(scope);
