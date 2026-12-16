@@ -9820,7 +9820,10 @@ RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --fast --gpu-cache-b
 # and belongs here; ordinary LLVM is excluded for its pre-existing LOCAL
 # preservation gap (#14622).
 RUN(NAME gpu_local_preservation_01 LABELS metal cuda)
-RUN(NAME gpu_locality_in_openmp_01 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp) # the cuda label does not link the OpenMP runtime; the kernel under --openmp is a gpu_cuda_kernel reference in tests.toml
+# The device runs its threads one after another here, so a variable they
+# share shows only in the kernel, which a gpu_cuda_kernel reference pins.
+RUN(NAME gpu_locality_in_openmp_01 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_locality_in_openmp_01_openmp FILE gpu_locality_in_openmp_01 LABELS cuda EXTRA_ARGS --openmp)
 RUN(NAME gpu_locality_in_openmp_03 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
 RUN(NAME gpu_locality_in_openmp_03_openmp FILE gpu_locality_in_openmp_03 LABELS cuda EXTRA_ARGS --openmp)
 RUN(NAME gpu_liveout_undefinable_01 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp) # not llvm: it does not link the OpenMP runtime
