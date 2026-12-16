@@ -168,9 +168,20 @@ struct ParallelDefinitionSite {
 // not for what the statements nested in it (the body of an IF or a loop,
 // of a BLOCK) define, which are statements of their own. Every kind of
 // statement in ASR.asdl is either listed in the function or counts as
-// defining, in an untracked way, every variable it names.
+// defining, in an untracked way, every variable it names. A designator the
+// program cannot define at all -- a part of an intent(in) dummy argument,
+// of a named constant, or of a protected module variable used outside its
+// module -- is never noted: a procedure it is handed to as the actual
+// argument of a dummy argument with no intent leaves it alone.
 void parallel_stmt_definitions(const ASR::stmt_t &s,
     const std::function<void(const ParallelDefinitionSite&)> &note);
+
+// The indices of the DO and DO CONCURRENT loops around the parallel loop
+// `region` in the procedure (or main program) that holds `scope`. The
+// program cannot define one while its loop runs, so a procedure the loop
+// hands one to leaves it alone (ParallelDefinedCollector::undefinable).
+std::set<ASR::symbol_t*> parallel_enclosing_loop_indices(
+    const ASR::OMPRegion_t &region, SymbolTable *scope);
 
 // Whether a scalar that held `before` holds a different value `after`:
 // `after /= before`, except that a NaN that stays a NaN is not a change.
@@ -259,6 +270,10 @@ public:
     // read as the consumer that resolves them sees it: a definition of
     // such a name is one of what it stands for.
     const std::map<ASR::symbol_t*, ASR::expr_t*> *associates = nullptr;
+    // Variables the body cannot define although a statement of it may
+    // seem to: the indices of the loops around the loop
+    // (parallel_enclosing_loop_indices), handed to a procedure.
+    std::set<ASR::symbol_t*> undefinable;
 
     ParallelDefinedCollector(std::set<std::string> &av,
         std::set<std::string> &ci,
@@ -322,10 +337,16 @@ public:
                     }
                     break;
                 case ParallelDefinition::Defined:
-                case ParallelDefinition::MayDefine:
-                    note(parallel_defined_variable(d.designator, associates),
-                        may_define);
+                case ParallelDefinition::MayDefine: {
+                    ASR::symbol_t *v = parallel_defined_variable(
+                        d.designator, associates);
+                    if (v && undefinable.count(
+                            ASRUtils::symbol_get_past_external(v))) {
+                        break;
+                    }
+                    note(v, may_define);
                     break;
+                }
                 case ParallelDefinition::Untracked: {
                     auto it = associates ? associates->find(d.variable)
                         : std::map<ASR::symbol_t*, ASR::expr_t*>
