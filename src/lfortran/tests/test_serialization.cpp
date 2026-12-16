@@ -20,6 +20,8 @@
 #include <libasr/asr_utils.h>
 #include <libasr/asr_walk_visitor.h>
 #include <libasr/asr_verify.h>
+#include <libasr/asr_text.h>
+#include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/utils.h>
 
 using LCompilers::TRY;
@@ -1240,5 +1242,339 @@ end module
         CHECK(std::string(valid->m_dependencies[0]) == "needs_real");
         LCompilers::diag::Diagnostics verified;
         CHECK(LCompilers::asr_verify(*result.result, true, verified));
+    }
+}
+
+TEST_CASE("Association queries preserve unresolved imports") {
+    using namespace LCompilers;
+    Allocator al(4096);
+    Location loc{1, 1};
+    auto *scope = al.make_new<SymbolTable>(nullptr);
+    auto *external = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+        al, loc, scope, s2c(al, "shared"), nullptr, s2c(al, "provider"),
+        nullptr, 0, s2c(al, "shared"), ASR::accessType::Public));
+    scope->add_symbol("shared", external);
+    auto *variable = ASRUtils::EXPR(ASR::make_Var_t(al, loc, external));
+    CHECK(ASRUtils::association_variable(variable) == nullptr);
+    CHECK_FALSE(ASRUtils::association_is_definable(variable));
+    CHECK_FALSE(ASRUtils::association_has_target(variable));
+}
+
+TEST_CASE("storage_typeType::Association verification and serialization") {
+    using namespace LCompilers;
+    Allocator al(1024 * 1024);
+    Location loc{1, 1};
+
+    auto *tu_symtab = al.make_new<SymbolTable>(nullptr);
+    auto *prog_symtab = al.make_new<SymbolTable>(tu_symtab);
+
+    // Base and Child derived types
+    auto *int4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+    auto *base_symtab = al.make_new<SymbolTable>(prog_symtab);
+    auto *base_x = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+        al, loc, base_symtab, s2c(al, "x"), nullptr, 0, ASR::intentType::Local,
+        nullptr, nullptr, ASR::storage_typeType::Default, int4, nullptr,
+        ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
+    base_symtab->add_symbol("x", base_x);
+    Vec<ASR::ttype_t*> base_member_types; base_member_types.reserve(al, 1);
+    base_member_types.push_back(al, int4);
+    Vec<char*> base_members; base_members.reserve(al, 1);
+    base_members.push_back(al, s2c(al, "x"));
+    auto *base_struct_type = ASRUtils::TYPE(ASR::make_StructType_t(
+        al, loc, base_member_types.p, base_member_types.size(), nullptr, 0, true, false));
+    auto *base_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(
+        al, loc, base_symtab, s2c(al, "base"), base_struct_type,
+        nullptr, 0, base_members.p, base_members.size(), nullptr, 0,
+        ASR::abiType::Source, ASR::accessType::Public, false, false, false,
+        nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
+    prog_symtab->add_symbol("base", base_sym);
+
+    auto *child_symtab = al.make_new<SymbolTable>(prog_symtab);
+    auto *child_y = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+        al, loc, child_symtab, s2c(al, "y"), nullptr, 0, ASR::intentType::Local,
+        nullptr, nullptr, ASR::storage_typeType::Default, int4, nullptr,
+        ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
+    child_symtab->add_symbol("y", child_y);
+    Vec<ASR::ttype_t*> child_member_types; child_member_types.reserve(al, 1);
+    child_member_types.push_back(al, int4);
+    Vec<char*> child_members; child_members.reserve(al, 1);
+    child_members.push_back(al, s2c(al, "y"));
+    auto *child_struct_type = ASRUtils::TYPE(ASR::make_StructType_t(
+        al, loc, child_member_types.p, child_member_types.size(), nullptr, 0, true, false));
+    auto *child_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(
+        al, loc, child_symtab, s2c(al, "child"), child_struct_type,
+        nullptr, 0, child_members.p, child_members.size(), nullptr, 0,
+        ASR::abiType::Source, ASR::accessType::Public, false, false, false,
+        nullptr, 0, nullptr, base_sym, nullptr, 0, nullptr));
+    prog_symtab->add_symbol("child", child_sym);
+
+    auto *other_symtab = al.make_new<SymbolTable>(prog_symtab);
+    auto *other_struct_type = ASRUtils::TYPE(ASR::make_StructType_t(
+        al, loc, nullptr, 0, nullptr, 0, true, false));
+    auto *other_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(
+        al, loc, other_symtab, s2c(al, "other"), other_struct_type,
+        nullptr, 0, nullptr, 0, nullptr, 0,
+        ASR::abiType::Source, ASR::accessType::Public, false, false, false,
+        nullptr, 0, nullptr, base_sym, nullptr, 0, nullptr));
+    prog_symtab->add_symbol("other", other_sym);
+
+    // Helper subroutines for call verification tests
+    auto make_helper = [&](const char *name, ASR::ttype_t *param_type,
+            ASR::intentType intent) -> ASR::symbol_t* {
+        auto *fs = al.make_new<SymbolTable>(prog_symtab);
+        auto *param = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+            al, loc, fs, s2c(al, "a"), nullptr, 0, intent, nullptr, nullptr,
+            ASR::storage_typeType::Default, param_type,
+            ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(param_type)) ? child_sym : nullptr,
+            ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
+        fs->add_symbol("a", param);
+        Vec<ASR::expr_t*> args; args.reserve(al, 1);
+        args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, param)));
+        Vec<ASR::ttype_t*> arg_types; arg_types.reserve(al, 1);
+        arg_types.push_back(al, param_type);
+        auto *ftype = ASRUtils::TYPE(ASR::make_FunctionType_t(
+            al, loc, arg_types.p, arg_types.size(), nullptr,
+            ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr,
+            false, false, false, false, false, nullptr, 0, false,
+            ASR::exec_spaceType::Host));
+        auto *fn = ASR::down_cast<ASR::symbol_t>(ASR::make_Function_t(
+            al, loc, fs, s2c(al, name), ftype, nullptr, 0, args.p, args.size(),
+            nullptr, 0, nullptr, ASR::accessType::Public, true, true, nullptr, nullptr, nullptr));
+        prog_symtab->add_symbol(name, fn);
+        return fn;
+    };
+    auto *sub_out_int = make_helper("sub_out_int", int4, ASR::intentType::Out);
+    auto *sub_alloc_child = make_helper("sub_alloc_child",
+        ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc, child_struct_type)),
+        ASR::intentType::InOut);
+
+    // Build a subroutine `check(b_mut, b_ro)` with an AssociateBlock holding
+    // a SelectType whose TypeStmtName guard binds an Association variable.
+    auto *sub_symtab = al.make_new<SymbolTable>(prog_symtab);
+    auto *class_base = ASRUtils::TYPE(ASR::make_StructType_t(
+        al, loc, base_member_types.p, base_member_types.size(), nullptr, 0, false, false));
+    auto *b_mut_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+        al, loc, sub_symtab, s2c(al, "b_mut"), nullptr, 0, ASR::intentType::InOut,
+        nullptr, nullptr, ASR::storage_typeType::Default, class_base, base_sym,
+        ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required,
+        false, true, false));
+    sub_symtab->add_symbol("b_mut", b_mut_sym);
+    auto *b_ro_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+        al, loc, sub_symtab, s2c(al, "b_ro"), nullptr, 0, ASR::intentType::In,
+        nullptr, nullptr, ASR::storage_typeType::Default, class_base, base_sym,
+        ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required,
+        false, false, false));
+    sub_symtab->add_symbol("b_ro", b_ro_sym);
+
+    auto make_select_scope = [&](const char *scope_name, const char *guard_name,
+            const char *alias_name, ASR::symbol_t *selector_sym,
+            ASR::intentType alias_intent, bool alias_target,
+            ASR::Variable_t **out_alias, ASR::Block_t **out_guard,
+            ASR::TypeStmtName_t **out_type_stmt) -> ASR::stmt_t* {
+        auto *outer_symtab = al.make_new<SymbolTable>(sub_symtab);
+        auto *guard_symtab = al.make_new<SymbolTable>(outer_symtab);
+        auto *alias_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+            al, loc, guard_symtab, s2c(al, alias_name), nullptr, 0, alias_intent,
+            nullptr, nullptr, ASR::storage_typeType::Association, child_struct_type,
+            child_sym, ASR::abiType::Source, ASR::accessType::Private,
+            ASR::presenceType::Required, false, alias_target, false));
+        guard_symtab->add_symbol(alias_name, alias_sym);
+        auto *alias_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, alias_sym));
+        auto *selector_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, selector_sym));
+        auto *cast_expr = ASRUtils::EXPR(ASR::make_Cast_t(
+            al, loc, selector_var, ASR::cast_kindType::ClassToStruct,
+            child_struct_type, nullptr, alias_var));
+        auto *assoc_stmt = ASRUtils::STMT(ASR::make_Associate_t(
+            al, loc, alias_var, cast_expr, ASR::pointer_bounds_formType::NoPointerBounds));
+        Vec<ASR::stmt_t*> guard_body; guard_body.reserve(al, 1);
+        guard_body.push_back(al, assoc_stmt);
+        auto *guard_block = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(
+            al, loc, guard_symtab, s2c(al, guard_name), guard_body.p, guard_body.size()));
+        outer_symtab->add_symbol(guard_name, guard_block);
+        Vec<ASR::stmt_t*> type_body; type_body.reserve(al, 1);
+        type_body.push_back(al, ASRUtils::STMT(ASR::make_BlockCall_t(
+            al, loc, -1, guard_block)));
+        auto *type_stmt = ASR::down_cast<ASR::type_stmt_t>(ASR::make_TypeStmtName_t(
+            al, loc, child_sym, type_body.p, type_body.size()));
+        Vec<ASR::type_stmt_t*> guards; guards.reserve(al, 1);
+        guards.push_back(al, type_stmt);
+        auto *select_stmt = ASRUtils::STMT(ASR::make_SelectType_t(
+            al, loc, selector_var, nullptr, guards.p, guards.size(), nullptr, 0));
+        Vec<ASR::stmt_t*> outer_body; outer_body.reserve(al, 1);
+        outer_body.push_back(al, select_stmt);
+        auto *outer_block = ASR::down_cast<ASR::symbol_t>(ASR::make_AssociateBlock_t(
+            al, loc, outer_symtab, s2c(al, scope_name), outer_body.p, outer_body.size()));
+        sub_symtab->add_symbol(scope_name, outer_block);
+        *out_alias = ASR::down_cast<ASR::Variable_t>(alias_sym);
+        *out_guard = ASR::down_cast<ASR::Block_t>(guard_block);
+        *out_type_stmt = ASR::down_cast<ASR::TypeStmtName_t>(type_stmt);
+        return ASRUtils::STMT(ASR::make_AssociateBlockCall_t(al, loc, outer_block));
+    };
+
+    ASR::Variable_t *mut_alias = nullptr, *ro_alias = nullptr;
+    ASR::Block_t *mut_guard = nullptr, *ro_guard = nullptr;
+    ASR::TypeStmtName_t *mut_type_stmt = nullptr, *ro_type_stmt = nullptr;
+
+    Vec<ASR::stmt_t*> sub_body; sub_body.reserve(al, 2);
+    sub_body.push_back(al, make_select_scope("scope_mut", "guard_mut", "c_mut",
+        b_mut_sym, ASR::intentType::Local, true, &mut_alias, &mut_guard, &mut_type_stmt));
+    sub_body.push_back(al, make_select_scope("scope_ro", "guard_ro", "c_ro",
+        b_ro_sym, ASR::intentType::In, false, &ro_alias, &ro_guard, &ro_type_stmt));
+
+    Vec<ASR::expr_t*> sub_args; sub_args.reserve(al, 2);
+    sub_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, b_mut_sym)));
+    sub_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, b_ro_sym)));
+    Vec<ASR::ttype_t*> sub_arg_types; sub_arg_types.reserve(al, 2);
+    sub_arg_types.push_back(al, class_base);
+    sub_arg_types.push_back(al, class_base);
+    auto *sub_ftype = ASRUtils::TYPE(ASR::make_FunctionType_t(
+        al, loc, sub_arg_types.p, sub_arg_types.size(), nullptr,
+        ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr,
+        false, false, false, false, false, nullptr, 0, false,
+        ASR::exec_spaceType::Host));
+    auto *sub_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Function_t(
+        al, loc, sub_symtab, s2c(al, "check"), sub_ftype, nullptr, 0,
+        sub_args.p, sub_args.size(), sub_body.p, sub_body.size(),
+        nullptr, ASR::accessType::Public, true, true, nullptr, nullptr, nullptr));
+    prog_symtab->add_symbol("check", sub_sym);
+
+    auto *prog_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Program_t(
+        al, loc, prog_symtab, s2c(al, "assoc_test"), nullptr, 0, nullptr, 0, nullptr));
+    tu_symtab->add_symbol("assoc_test", prog_sym);
+    auto *tu = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(
+        al, loc, tu_symtab, nullptr, 0, nullptr));
+
+    LCompilers::diag::Diagnostics valid_diag;
+    CHECK(LCompilers::asr_verify(*tu, true, valid_diag));
+    INFO(valid_diag.render2());
+
+    // Binary and both text serialization forms preserve Association storage
+    {
+        SymbolTable imports(nullptr);
+        auto binary = LCompilers::serialize(*tu);
+        auto *loaded = ASR::down_cast2<ASR::TranslationUnit_t>(
+            LCompilers::deserialize_asr(al, binary, true, imports, 0));
+        LCompilers::diag::Diagnostics d;
+        CHECK(LCompilers::asr_verify(*loaded, true, d));
+        for (auto form : {ASRTextForm::Named, ASRTextForm::Positional}) {
+            ASRTextOptions opts;
+            opts.form = form;
+            std::string text = asr_to_text(*tu, opts);
+            LCompilers::LocationManager lm;
+            LCompilers::diag::Diagnostics parse_d;
+            auto parsed = asr_from_text(al, text, "assoc_test.asr", lm, parse_d);
+            INFO(parse_d.render2());
+            REQUIRE(parsed.ok);
+            LCompilers::diag::Diagnostics verify_d;
+            CHECK(LCompilers::asr_verify(*parsed.result, true, verify_d));
+        }
+    }
+
+    // Allocated rejects an Association variable with a specific diagnostic
+    {
+        Vec<ASR::expr_t*> alloc_args; alloc_args.reserve(al, 1);
+        alloc_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, &mut_alias->base)));
+        LCompilers::diag::Diagnostics alloc_diag;
+        CHECK(ASRUtils::Allocated::create_Allocated(al, loc, alloc_args, alloc_diag) == nullptr);
+        REQUIRE(!alloc_diag.diagnostics.empty());
+        CHECK(alloc_diag.diagnostics.back().message ==
+            "allocated requires an allocatable variable, not a construct association");
+    }
+
+    auto rejects = [&](const std::string &code) {
+        LCompilers::diag::Diagnostics invalid;
+        CHECK_FALSE(LCompilers::asr_verify(*tu, true, invalid));
+        INFO(invalid.render2());
+        REQUIRE(!invalid.diagnostics.empty());
+        CHECK(invalid.diagnostics.back().code == code);
+    };
+
+    SUBCASE("rejects pointer-typed Association storage") {
+        mut_alias->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, child_struct_type));
+        rejects("asr.verify.association.storage");
+    }
+    SUBCASE("rejects mutable Association of intent(in) selector") {
+        ro_alias->m_intent = ASR::intentType::Local;
+        rejects("asr.verify.association.definable");
+    }
+    SUBCASE("rejects TARGET on Association from non-target selector") {
+        ro_alias->m_target_attr = true;
+        rejects("asr.verify.association.target");
+    }
+    SUBCASE("rejects mismatched SELECT TYPE guard") {
+        mut_type_stmt->m_sym = other_sym;
+        rejects("asr.verify.association.guarded_type");
+    }
+    SUBCASE("rejects assignment to read-only Association subobject") {
+        auto *ro_y = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+            al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, &ro_alias->base)),
+            child_y, int4, nullptr));
+        auto *one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int4));
+        Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+        body.push_back(al, ro_guard->m_body[0]);
+        body.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(
+            al, loc, ro_y, one, nullptr, false, false, false, false)));
+        ro_guard->m_body = body.p; ro_guard->n_body = body.size();
+        rejects("asr.verify.association.definable");
+    }
+    SUBCASE("rejects read-only Association as intent(out) call actual") {
+        auto *ro_y = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+            al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, &ro_alias->base)),
+            child_y, int4, nullptr));
+        Vec<ASR::call_arg_t> cargs; cargs.reserve(al, 1);
+        ASR::call_arg_t carg; carg.loc = loc; carg.m_value = ro_y;
+        cargs.push_back(al, carg);
+        Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+        body.push_back(al, ro_guard->m_body[0]);
+        body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            al, loc, sub_out_int, nullptr, cargs.p, cargs.size(), nullptr, false)));
+        ro_guard->m_body = body.p; ro_guard->n_body = body.size();
+        rejects("asr.verify.association.definable");
+    }
+    SUBCASE("rejects Association passed to allocatable dummy") {
+        Vec<ASR::call_arg_t> cargs; cargs.reserve(al, 1);
+        ASR::call_arg_t carg; carg.loc = loc;
+        carg.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, &mut_alias->base));
+        cargs.push_back(al, carg);
+        Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+        body.push_back(al, mut_guard->m_body[0]);
+        body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            al, loc, sub_alloc_child, nullptr, cargs.p, cargs.size(), nullptr, false)));
+        mut_guard->m_body = body.p; mut_guard->n_body = body.size();
+        rejects("asr.verify.association.actual_attributes");
+    }
+    SUBCASE("rejects ExplicitDeallocate of Association") {
+        Vec<ASR::expr_t*> vars; vars.reserve(al, 1);
+        vars.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, &mut_alias->base)));
+        Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+        body.push_back(al, mut_guard->m_body[0]);
+        body.push_back(al, ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
+            al, loc, vars.p, vars.size(), nullptr, nullptr)));
+        mut_guard->m_body = body.p; mut_guard->n_body = body.size();
+        rejects("asr.verify.association.deallocate");
+    }
+    SUBCASE("rejects Nullify of Association") {
+        Vec<ASR::expr_t*> vars; vars.reserve(al, 1);
+        vars.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, &mut_alias->base)));
+        Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+        body.push_back(al, mut_guard->m_body[0]);
+        body.push_back(al, ASRUtils::STMT(ASR::make_Nullify_t(
+            al, loc, vars.p, vars.size())));
+        mut_guard->m_body = body.p; mut_guard->n_body = body.size();
+        rejects("asr.verify.association.pointer_attribute");
+    }
+    SUBCASE("rejects read-only Association in FileRead iostat") {
+        auto *ro_y = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+            al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, &ro_alias->base)),
+            child_y, int4, nullptr));
+        auto *unit = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 10, int4));
+        Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+        body.push_back(al, ro_guard->m_body[0]);
+        body.push_back(al, ASRUtils::STMT(ASR::make_FileRead_t(
+            al, loc, 0, unit, nullptr, nullptr, ro_y, nullptr, nullptr,
+            nullptr, nullptr, nullptr, 0, nullptr, false, nullptr,
+            nullptr, nullptr, nullptr)));
+        ro_guard->m_body = body.p; ro_guard->n_body = body.size();
+        rejects("asr.verify.association.definable");
     }
 }

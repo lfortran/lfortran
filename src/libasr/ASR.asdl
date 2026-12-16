@@ -385,6 +385,8 @@ cast_kind = RealToInteger | IntegerToReal | LogicalToReal | RealToReal | Integer
 -- `NonExtensible` is a plain `deferred type ::` with no attribute.
 deferred_type_attr = NonExtensible | Extensible | Abstract
 cptr_kind = CPointer | CFunPointer | CPtrUnspecified
+-- Association is a construct-local data alias bound once by Associate.
+-- It owns no storage and confers neither POINTER nor ALLOCATABLE.
 -- Caller-provided storage for a function result lowered to a dummy argument.
 -- A Variable of HostAssociated storage has no storage of its own: it denotes
 -- the variable designated by its symbolic_value, a StructInstanceMember of a
@@ -398,7 +400,7 @@ cptr_kind = CPointer | CFunPointer | CPtrUnspecified
 -- Its storage lasts as long as its scope like Default storage, and its owned
 -- memory is freed on deallocation and at scope exit, without invoking user
 -- FINAL subroutines (F2018 7.5.6.3).
-storage_type = Default | Save | Parameter | Threadprivate | ResultArgument | HostAssociated | TemporaryValue
+storage_type = Default | Save | Parameter | Threadprivate | Association | ResultArgument | HostAssociated | TemporaryValue
 -- How a CommonBlock view provides the block's storage: a Tentative view
 -- gives no initial value, an Initialized one gives initial values (even all
 -- zero ones) through its variables, and an External one (in a module read

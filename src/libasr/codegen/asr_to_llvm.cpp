@@ -13111,6 +13111,8 @@ public:
             if (is_a<ASR::Variable_t>(*var_sym) &&
                     ASRUtils::has_own_storage(*ASR::down_cast<ASR::Variable_t>(var_sym)) &&
                     locals_declared_on_entry.find(var_sym) == locals_declared_on_entry.end()) {
+                if (ASR::down_cast<ASR::Variable_t>(var_sym)->m_storage ==
+                        ASR::storage_typeType::Association) continue;
                 process_Variable(var_sym, x, debug_arg_count);
             }
         }
@@ -17772,6 +17774,14 @@ public:
 
     void visit_Associate(const ASR::Associate_t& x) {
         note_pointer_association(x);
+        if (ASR::is_a<ASR::Var_t>(*x.m_target) &&
+                ASRUtils::EXPR2VAR(x.m_target)->m_storage ==
+                    ASR::storage_typeType::Association) {
+            visit_expr_load_wrapper(x.m_value, 0);
+            uint64_t hash = get_hash((ASR::asr_t*)ASRUtils::EXPR2VAR(x.m_target));
+            llvm_symtab[hash] = tmp;
+            return;
+        }
         if (x.m_form != ASR::pointer_bounds_formType::NoPointerBounds) {
             handle_pointer_section_target(x);
         } else if( ASR::is_a<ASR::ArraySection_t>(*x.m_value) ) {
