@@ -12,8 +12,9 @@ contains
         real, intent(in) :: a(n)
         real, intent(out) :: b(n)
         integer :: i
+        real, target :: tt
         real, pointer :: t
-        allocate(t)
+        t => tt
         do concurrent (i = 1:n)
             t = a(i) * 2.0
             b(i) = t + 1.0
@@ -25,8 +26,9 @@ contains
         real, intent(in) :: a(n)
         real, intent(out) :: b(n)
         integer :: i
+        type(pt), target :: tt
         type(pt), pointer :: t
-        allocate(t)
+        t => tt
         do concurrent (i = 1:n)
             t%x = a(i) * 2.0
             t%y = 1.0
@@ -41,11 +43,12 @@ implicit none
 integer, parameter :: n = 4096
 integer :: i
 real :: a(n), b(n)
+real, target :: pp
 real, pointer :: p
 do i = 1, n
     a(i) = i
 end do
-allocate(p)
+p => pp
 do concurrent (i = 1:n)
     p = a(i) * 3.0
     b(i) = p + 1.0
