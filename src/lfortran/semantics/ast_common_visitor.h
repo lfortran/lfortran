@@ -12763,6 +12763,7 @@ public:
                 Location dims_attr_loc;
                 bool is_nopass_attr = false;
                 char* pass_arg_name = nullptr;
+                AST::decl_attribute_t *pass_attribute = nullptr;
                 // The ALLOCATABLE or POINTER attribute may also come from a
                 // statement, so these conflicts are also checked for a
                 // declaration without attributes.
@@ -12912,6 +12913,7 @@ public:
                             } else if(sa->m_attr == AST::simple_attributeType
                                 ::AttrNoPass) {
                                 is_nopass_attr = true;
+                                pass_attribute = a;
                             } else if (sa->m_attr == AST::simple_attributeType::AttrVolatile) {
                                 is_volatile = true;
                             } else if (sa->m_attr == AST::simple_attributeType::AttrProtected) {
@@ -12975,6 +12977,7 @@ public:
                             extract_bind(attr_bd, s_abi, bindc_name, diag, *this);
                         } else if (AST::is_a<AST::AttrPass_t>(*a)) {
                             AST::AttrPass_t *ap = AST::down_cast<AST::AttrPass_t>(a);
+                            pass_attribute = a;
                             if (ap->m_name) {
                                 pass_arg_name = s2c(al, to_lower(std::string(ap->m_name)));
                             }
@@ -13437,6 +13440,21 @@ public:
                     throw SemanticAbort();
                 }
                 ASR::Variable_t* variable_added_to_symtab = nullptr;
+                // In Fortran, PASS and NOPASS are attributes of a procedure
+                // pointer component only. Anywhere else they would mean nothing.
+                if (pass_attribute &&
+                        !(is_derived_type && ASR::is_a<ASR::FunctionType_t>(
+                            *ASRUtils::type_get_past_pointer(type)))) {
+                    diag.add(Diagnostic(
+                        AST::is_a<AST::SimpleAttribute_t>(*pass_attribute)
+                        ? "the nopass attribute is allowed only on a procedure "
+                          "pointer component"
+                        : "the pass attribute is allowed only on a procedure "
+                          "pointer component",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {pass_attribute->base.loc})
+                        }));
+                }
                 if( std::find(excluded_from_symtab.begin(), excluded_from_symtab.end(), sym) == excluded_from_symtab.end() ) {
                     if ( !is_implicitly_declared && !is_external) {
                         SetChar variable_dependencies_vec;
