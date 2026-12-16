@@ -394,6 +394,10 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
             add_executable(${name} ${file_name}.f90 ${extra_files})
             target_compile_options(${name} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:--gpu=${LFORTRAN_BACKEND} ${extra_args}>)
             target_link_options(${name} PUBLIC --gpu=${LFORTRAN_BACKEND})
+            # The loops the device does not run can run on the host threads.
+            if ("--openmp" IN_LIST extra_args)
+                target_link_options(${name} PUBLIC --openmp --openmp-lib-dir=$ENV{CONDA_PREFIX}/lib)
+            endif()
             if (static_library_files)
                 set(library_device_args --gpu=${LFORTRAN_BACKEND})
                 if (host_static_library)
@@ -9224,6 +9228,13 @@ RUN(NAME gpu_liveout_16 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_17 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_18 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_19 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME gpu_liveout_20 LABELS gfortran llvm cuda)
+# No llvm_omp: without --gpu its loops run on the host threads, which keep a
+# derived-type scalar and an associate name that every iteration defines
+# shared.
+RUN(NAME gpu_liveout_20_openmp FILE gpu_liveout_20 LABELS cuda EXTRA_ARGS --openmp)
+RUN(NAME gpu_liveout_21 LABELS gfortran llvm llvm_omp cuda EXTRA_ARGS --gpu-allow-cpu-fallback GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_liveout_21_openmp FILE gpu_liveout_21 LABELS cuda EXTRA_ARGS --openmp --gpu-allow-cpu-fallback)
 RUN(NAME gpu_derived_component_12 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_derived_component_13 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_derived_component_14 LABELS gfortran llvm metal cuda)

@@ -212,6 +212,11 @@ public:
     }
 };
 
+void parallel_unwrap_serial_loops(Allocator &al,
+        ASR::TranslationUnit_t &unit) {
+    SerialParallelLoopUnwrapper(al).visit_TranslationUnit(unit);
+}
+
 void pass_parallel_dispatch(Allocator &al, ASR::TranslationUnit_t &unit,
                             const PassOptions &pass_options) {
     ParallelDispatchVisitor v(al, unit, pass_options);
