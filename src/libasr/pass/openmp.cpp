@@ -911,11 +911,13 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
         replacer.skip_shared_descriptors = skip;
     }
 
-    // Inside a nested OpenMP region, resolve symbols in this scope (so the
-    // enclosing construct's private and reduction copies apply to it), but
-    // keep shared descriptor arrays as plain variables: the nested region
-    // packs them into its own thread data when it is outlined, and
-    // referring to this scope's thread data there would be invalid.
+    // Inside any nested OpenMP construct (parallel, critical, atomic, task,
+    // ...), resolve symbols in this scope (so the enclosing construct's
+    // private and reduction copies apply to it), but keep shared descriptor
+    // arrays as plain variables. A nested parallel region packs them into
+    // its own thread data when it is outlined, where referring to this
+    // scope's thread data would be invalid; the remaining plain references
+    // are rewritten later by SharedDescriptorArrayVisitor.
     bool keep_descriptors_in_nested_regions = false;
 
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
