@@ -471,10 +471,8 @@ for module-only source files, retaining `cc` as the default when neither
 variable is set. This does not change the C++ compiler used for generated C++.
 
 The LLVM backend links Linux and macOS executables itself, with LLD built
-into the `lfortran` binary. On Linux, the default link (`--linker-crt=gcc`)
-locates a GCC toolchain and C runtime startup objects. To opt into
-self-sufficient dynamic linking without GCC or development sysroots, pass
-`--linker-crt=lfortran`, which uses LFortran's startup code, LLVM compiler-rt
+into the `lfortran` binary. On Linux, the default dynamic link
+(`--linker-crt=lfortran`) uses LFortran's startup code, LLVM compiler-rt
 and the host `libc.so.6` and `libm.so.6`. Pixi supplies compiler-rt at build
 time. Its builtins are linked statically, so running the resulting program
 does not require a compiler-rt installation. For single and double complex
