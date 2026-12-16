@@ -166,6 +166,10 @@ struct State {
     // caller waits again for a launch it has already waited for.
     std::vector<Path> produced_written;
     std::vector<Path> produced_read;
+    // A launch this procedure made, or one a twin it called left pending,
+    // may be pending. `any` also holds for what a twin assumes pending on
+    // entry.
+    bool produced_any = false;
     // The pending launches that may have recorded a stop, in launch order.
     std::vector<ASR::GpuKernelLaunch_t*> stops;
 
@@ -182,6 +186,7 @@ struct State {
         read.clear();
         produced_written.clear();
         produced_read.clear();
+        produced_any = false;
         stops.clear();
     }
 
@@ -234,6 +239,7 @@ struct State {
             return;
         }
         any = any || o.any;
+        produced_any = produced_any || o.produced_any;
         saw_sync = saw_sync && o.saw_sync;
         for (const Path &p : o.written) add_written(p);
         for (const Path &p : o.read) add_read(p);
@@ -248,6 +254,7 @@ struct State {
             && written == o.written && read == o.read
             && produced_written == o.produced_written
             && produced_read == o.produced_read
+            && produced_any == o.produced_any
             && stops == o.stops;
     }
 };
@@ -271,6 +278,8 @@ struct Deferral {
         // Set once an exit has been placed, then AND-ed across exits.
         bool exit_seen = false;
         bool synced_on_every_path = false;
+        // Whether an exit leaves pending a launch the twin made.
+        bool leaves_pending = false;
         std::vector<std::pair<size_t, Path>> written;
         std::vector<std::pair<size_t, Path>> read;
         // Module or file variables a pending launch reads.
@@ -1265,6 +1274,7 @@ private:
     void note_exit(const State &s, bool emit) {
         if (!emit || !twin || self == nullptr) return;
         Deferral::Pending &pending = deferral.pending[self];
+        if (s.produced_any) pending.leaves_pending = true;
         if (!pending.exit_seen) {
             pending.synced_on_every_path = s.saw_sync;
             pending.exit_seen = true;
@@ -1532,7 +1542,14 @@ private:
             s.add_produced_read(p);
             added = true;
         }
-        if (added || !synced) s.any = true;
+        // A twin whose syncs are placed here and that leaves none of its
+        // launches pending at any exit adds nothing to wait for, also when
+        // an exit that launched nothing ran no GpuSync.
+        if (added || (!synced
+                && (!pending.known || pending.leaves_pending))) {
+            s.any = true;
+            s.produced_any = true;
+        }
         if (wait_written) {
             sync(s, emit, out, loc);
         } else if (wait_read) {
@@ -2197,6 +2214,7 @@ private:
         }
         if (emit) out->push_back(al, &x.base);
         s.any = true;
+        s.produced_any = true;
         for (const Path &p : writes) s.add_produced_written(p);
         for (const Path &p : reads) s.add_produced_read(p);
         if (x.m_stop_status != nullptr) s.add_stop(&x);

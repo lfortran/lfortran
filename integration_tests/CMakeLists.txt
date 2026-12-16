@@ -9061,6 +9061,8 @@ RUN(NAME gpu_locality_in_openmp_01 LABELS gfortran llvm llvm_omp cuda GFORTRAN_A
 RUN(NAME gpu_locality_in_openmp_01_openmp FILE gpu_locality_in_openmp_01 LABELS cuda EXTRA_ARGS --openmp)
 RUN(NAME gpu_locality_in_openmp_02 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
 RUN(NAME gpu_locality_in_openmp_02_openmp FILE gpu_locality_in_openmp_02 LABELS cuda EXTRA_ARGS --openmp)
+RUN(NAME gpu_locality_in_openmp_03 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_locality_in_openmp_03_openmp FILE gpu_locality_in_openmp_03 LABELS cuda EXTRA_ARGS --openmp)
 RUN(NAME gpu_liveout_undefinable_01 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp) # not llvm: it does not link the OpenMP runtime
 RUN(NAME gpu_liveout_target_01 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME gpu_pointer_temporary_01 LABELS gfortran llvm cuda) # not llvm_omp: the host threads share the target every iteration defines, a race on main as well
