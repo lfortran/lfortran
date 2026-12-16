@@ -151,6 +151,13 @@ if (LFORTRAN_STATIC_BIN)
             target_link_options(lfortran PRIVATE -static)
         endif()
     endif()
+elseif (LFORTRAN_STATIC_LIBSTDCXX)
+    if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
+                CMAKE_CXX_COMPILER_ID MATCHES Clang)
+            target_link_options(lfortran PRIVATE -static-libstdc++ -static-libgcc)
+        endif()
+    endif()
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux"

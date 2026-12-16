@@ -21,6 +21,12 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_compile_definitions(lfortran_runtime PRIVATE
             LFORTRAN_READAHEAD_THREADS)
     endif()
+    if (LFORTRAN_STATIC_LIBSTDCXX)
+        if (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR
+                CMAKE_C_COMPILER_ID MATCHES Clang)
+            target_link_options(lfortran_runtime PRIVATE -static-libgcc)
+        endif()
+    endif()
 endif()
 if (HAVE_INTERNAL_ALLOC_CHECK)
     target_compile_definitions(lfortran_runtime PRIVATE LFORTRAN_INTERNAL_ALLOC_CHECK)

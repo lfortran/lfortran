@@ -116,6 +116,7 @@ set(WITH_LFORTRAN_ASSERT ${WITH_LFORTRAN_ASSERT_DEFAULT}
 
 # LFORTRAN_STATIC_BIN
 set(LFORTRAN_STATIC_BIN no CACHE BOOL "Build LFortran as a static binary")
+set(LFORTRAN_STATIC_LIBSTDCXX no CACHE BOOL "Link libstdc++ and libgcc statically on Linux")
 
 # LFORTRAN_THIN_ARCHIVES
 # A thin archive lists its object files instead of copying them. Only C++
@@ -706,6 +707,7 @@ message("C++ compiler flags    : ${CMAKE_CXX_FLAGS_${BTYPE}}")
 message("Installation prefix: ${CMAKE_INSTALL_PREFIX}")
 message("WITH_LFORTRAN_ASSERT: ${WITH_LFORTRAN_ASSERT}")
 message("LFORTRAN_STATIC_BIN: ${LFORTRAN_STATIC_BIN}")
+message("LFORTRAN_STATIC_LIBSTDCXX: ${LFORTRAN_STATIC_LIBSTDCXX}")
 message("LFORTRAN_THIN_ARCHIVES: ${LFORTRAN_THIN_ARCHIVES}")
 message("LFORTRAN_BUILD_TO_WASM: ${LFORTRAN_BUILD_TO_WASM}")
 message("WITH_STACKTRACE: ${WITH_STACKTRACE}")
