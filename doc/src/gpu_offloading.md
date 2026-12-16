@@ -45,6 +45,7 @@ entry states why it is there. Current proposal:
 | `real(8)` | Metal | the Metal Shading Language has no 64-bit float | emulate later |
 | `real(10)`, `real(16)` | all | no device has these widths | emulate, or never |
 | input/output statements, including internal-file I/O | all | no Fortran units or formats on a device | never, or a host-side buffer later |
+| a procedure that calls itself through another procedure, such as two procedures that call each other | all | the device code declares each device function once, after the ones it calls, and such a cycle has no such order (a procedure that calls itself directly is offloaded) | declare the device functions first |
 
 `error stop` and `stop` are not on the list: every device runs them, through
 a status buffer the host reads after the launch (see
