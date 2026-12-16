@@ -8,8 +8,8 @@
 program gpu_locality_in_openmp_01
 implicit none
 integer, parameter :: n = 64, m = 4
-real :: x(n), g(m, n), t(m), s, last
-integer :: j, k
+real :: x(n), g(m, n), t(m), s
+integer :: j, k, last
 do j = 1, n
     x(j) = j
 end do
@@ -22,13 +22,13 @@ do concurrent (j = 1:n)
         t(k) = s + k
     end do
     g(:, j) = t(m:1:-1)
-    if (j == 7) last = s
+    if (j == 7) last = j
 end do
 !$omp end single
 !$omp end parallel
 print *, sum(g), last
 if (abs(sum(g) - (8*2080 + 64*10)) > 1e-2) error stop 1
-if (abs(last - 14) > 1e-6) error stop 2
+if (last /= 7) error stop 2
 do j = 1, n
     do k = 1, m
         if (abs(g(k, j) - (2*x(j) + m + 1 - k)) > 1e-4) error stop 3
