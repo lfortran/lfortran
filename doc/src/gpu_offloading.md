@@ -181,22 +181,30 @@ its loop, which is the code to debug against: an iteration runs on one
 thread, the iterations of a nest are numbered in one flat range, every
 thread of a reduction has a slot of its own, nothing is read as a vector,
 and no pass fuses, skews, splits or unrolls a loop (the passes in the table
-below). `--fast` adds the optimizations. Both modes offload the same
-loops and compute the same results, except that a parallel reduction of
-reals or complex numbers combines its partial results in an unspecified
-order in both, and that fast math changes floating-point results as it
-does on the host.
+below). `--fast` adds the optimizations. Both modes compute the same
+results, except that a parallel reduction of reals or complex numbers
+combines its partial results in an unspecified order in both, and that fast
+math changes floating-point results as it does on the host. They offload
+the same loops, with the one exception described next.
 
-Where each loop runs is decided on the same code in both modes. With a GPU
-backend the compiler first removes code that never runs, in every mode, as
-`--fast` does without one: statements under a condition that is false at
-compile time, such as a `print` under a false named constant, and calls of
-subroutines whose body is empty. Such code keeps no loop off the device,
-wherever it is: in the loop, in a `block` or `associate` construct in it, in
-a procedure the loop calls, or around the loop itself. Under
-`--separate-compilation` a separate module procedure implemented in a
-submodule compiled to its own file is checked as that file has it, with its
-dead code, in both modes.
+With a GPU backend the compiler first removes, in every mode, the
+statements a constant keeps from running: those under a condition that is
+false at compile time, such as a `print` under a false named constant, and,
+when the selector of a `select case` is a constant that one of its cases
+matches, the other cases. Such a statement keeps no loop off the device in
+either mode, wherever it is: in the loop, in a `block` or `associate`
+construct in it, in a procedure the loop calls, or around the loop itself.
+Without `--fast` nothing else is removed, so the removal does not change
+what the program does. `--fast` also removes a call of a subroutine whose
+body is empty, and an `if` construct whose bodies are empty, when their
+actual arguments or condition reference no impure procedure. So a loop
+whose only construct the device cannot run is in such an argument or
+condition, such as an internal `write` in a pure function referenced in the
+actual argument of a call of an empty subroutine, goes to the device only
+with `--fast`; without it, the loop is treated as any other loop with a
+construct the device cannot run. Under `--separate-compilation` a separate
+module procedure implemented in a submodule compiled to its own file is
+checked as that file has it, with its dead code, in both modes.
 
 Some unrolling is part of the plain lowering, in both modes:
 

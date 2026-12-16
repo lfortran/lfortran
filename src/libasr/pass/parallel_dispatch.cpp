@@ -180,13 +180,17 @@ public:
             if (!device_caps.device_selected()) {
                 xx.m_exec_target = host_exec_target(pass_options);
             } else {
-                // The dead code removal runs before this pass in every mode
-                // when a device is selected, so a statement that never runs
-                // keeps no loop off the device, and the check sees the same
-                // code with and without --fast. A procedure compiled
-                // elsewhere comes from its module file, written before any
-                // pass, and its own compilation removes the same code before
-                // deciding its loops, so both decide alike. A separate
+                // The statements a constant keeps from running are removed
+                // before this pass in every mode when a device is selected
+                // (dead_branch_removal), so they keep no loop off the
+                // device. With --fast, dead_code_removal also removes calls
+                // of empty subroutines and IF constructs with empty bodies
+                // that reference no impure procedure, so a loop whose only
+                // unsupported construct is in one of those goes to the
+                // device only with --fast. A procedure compiled elsewhere
+                // comes from its module file, written before any pass, and
+                // its own compilation in the same mode removes the same code
+                // before deciding its loops, so both decide alike. A separate
                 // module procedure read from a submodule file is checked as
                 // that file has it, in both modes.
                 GpuUnsupportedConstruct construct =

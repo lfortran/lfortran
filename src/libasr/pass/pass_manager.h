@@ -121,9 +121,6 @@ namespace LCompilers {
         RunOpenMP = 1 << 2,
         // Only when coarrays (--coarray) are enabled.
         RunCoarray = 1 << 3,
-        // With --fast, or when GPU offloading is enabled: an optimization
-        // whose result the GPU passes must see in every mode.
-        RunFastOrGpu = 1 << 4,
     };
 
     struct PipelinePass {
@@ -159,6 +156,7 @@ namespace LCompilers {
             {"sign_from_value", &pass_replace_sign_from_value},
             {"inline_function_calls", &pass_inline_function_calls},
             {"dead_code_removal", &pass_dead_code_removal},
+            {"dead_branch_removal", &pass_dead_branch_removal},
             {"forall", &pass_replace_for_all},
             {"select_case", &pass_replace_select_case},
             {"array_dim_intrinsics_update", &pass_update_array_dim_intrinsic_calls},
@@ -334,13 +332,10 @@ namespace LCompilers {
         // Whether a pass of the default pipeline runs with these options.
         static bool pipeline_pass_runs(const PipelinePass &pass,
                 const PassOptions &pass_options) {
-            bool gpu = pass_options.gpu_offload_metal ||
-                pass_options.gpu_offload_cuda;
             if ((pass.when & RunFast) && !pass_options.fast) return false;
-            if ((pass.when & RunGpu) && !gpu) return false;
-            if ((pass.when & RunFastOrGpu) && !pass_options.fast && !gpu) {
-                return false;
-            }
+            if ((pass.when & RunGpu) &&
+                    !pass_options.gpu_offload_metal &&
+                    !pass_options.gpu_offload_cuda) return false;
             if ((pass.when & RunOpenMP) && !pass_options.openmp) return false;
             if ((pass.when & RunCoarray) && !pass_options.coarray) return false;
             return true;
@@ -396,13 +391,20 @@ namespace LCompilers {
                 // With --fast, drop dead compile-time branches and side-effect-free
                 // calls to empty subroutines before lowering passes materialize
                 // temporaries, return slots, or split call-site arguments.
-                // With a GPU backend it runs in every mode: parallel_dispatch
-                // checks each parallel loop, and the procedures it calls, for
-                // constructs the device cannot run, and a statement that
-                // never runs must not keep a loop off the device. Nothing
-                // else before that check depends on the mode, so it sees the
-                // same code with and without --fast.
-                {"dead_code_removal", RunFastOrGpu},
+                {"dead_code_removal", RunFast},
+                // With a GPU backend, in every mode, drop the statements
+                // under a condition, and the cases of a SELECT CASE, that a
+                // constant never takes: parallel_dispatch checks each
+                // parallel loop, and the procedures it calls, for constructs
+                // the device cannot run, and a statement that never runs must
+                // not keep a loop off the device. It removes nothing whose
+                // removal depends on judging an expression free of side
+                // effects, so it does not change what a program does. With
+                // --fast, dead_code_removal has already removed all of it,
+                // and more: a loop whose only unsupported construct is in
+                // what only dead_code_removal removes goes to the device only
+                // with --fast.
+                {"dead_branch_removal", RunGpu},
                 // Each defined output procedure that a formatted output
                 // statement uses gets a callback with the fixed interface
                 // the runtime formatter calls, lowered by the passes below
@@ -417,8 +419,8 @@ namespace LCompilers {
                 // The GPU passes marked RunGpu | RunFast below are
                 // optimizations: without --fast a kernel is the plain
                 // lowering of its loop. They do not decide which loops go to
-                // the device: parallel_dispatch decides that before them, on
-                // the same code in both modes (see dead_code_removal above).
+                // the device: parallel_dispatch decides that before them
+                // (see dead_branch_removal above).
                 // The GPU passes marked RunGpu alone are needed for some
                 // valid program to compile at all.
                 //

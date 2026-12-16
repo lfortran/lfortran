@@ -5737,6 +5737,11 @@ RUN(NAME dead_array_store_03 LABELS gfortran llvm
         EXTRAFILES dead_array_store_03_pending.f90)
 RUN(NAME dead_array_store_04 LABELS gfortran llvm)
 RUN(NAME dead_code_removal_01 LABELS gfortran llvm)
+# NO_FAST: the value of the function reference these tests evaluate is not
+# needed, so a processor may skip it, and with --fast dead_code_removal does
+# (#20870). With a GPU backend and without --fast it must not.
+RUN(NAME gpu_dead_branch_removal_01 LABELS gfortran llvm cuda NO_FAST)
+RUN(NAME gpu_dead_branch_removal_02 LABELS gfortran llvm cuda NO_FAST)
 
 RUN(NAME finalization_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME finalization_02 LABELS gfortran llvm EXTRA_ARGS -g GFORTRAN_ARGS -g)
