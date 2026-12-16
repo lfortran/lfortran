@@ -6,9 +6,6 @@
 #include <libasr/pass/dead_code_removal.h>
 #include <libasr/pass/pass_utils.h>
 
-#include <algorithm>
-#include <map>
-#include <vector>
 
 namespace LCompilers {
 
@@ -17,170 +14,9 @@ using ASR::is_a;
 
 namespace {
 
-// The procedure a reference runs, when its body is known here: not when it
-// is an interface (of a procedure another language implements, a dummy
-// procedure, a deferred binding), a procedure pointer, or a binding of an
-// object whose dynamic type may override it.
-ASR::Function_t* referenced_function(ASR::symbol_t* name, ASR::expr_t* dt) {
-    if (dt != nullptr && ASRUtils::is_class_type(ASRUtils::expr_type(dt))) {
-        return nullptr;
-    }
-    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(name);
-    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*sym)) {
-        sym = ASRUtils::symbol_get_past_external(
-            ASR::down_cast<ASR::StructMethodDeclaration_t>(sym)->m_proc);
-    }
-    if (sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) return nullptr;
-    ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(sym);
-    ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(fn);
-    if (ft->m_deftype != ASR::deftypeType::Implementation ||
-        (ft->m_abi != ASR::abiType::Source &&
-         ft->m_abi != ASR::abiType::Intrinsic)) {
-        return nullptr;
-    }
-    return fn;
-}
-
-// Whether referencing a procedure can stop the program. A pure procedure
-// changes nothing its caller can observe, but it may execute `error stop`
-// (Fortran 2018, C1599 allows it there), and an error in an input/output
-// statement of it without `iostat=` initiates error termination as well.
-// A reference that can stop the program is not removable. A procedure can
-// stop it when its body or its declarations can, or a procedure they
-// reference can; one whose body is not known here (referenced_function)
-// is taken to. Each procedure is analysed once: the procedures that
-// reference each other (a strongly connected component of the references,
-// found as Tarjan's algorithm does) share one answer.
-class StopAnalysis {
-public:
-    bool reference_can_stop(ASR::symbol_t* name, ASR::expr_t* dt) {
-        ASR::Function_t* fn = referenced_function(name, dt);
-        if (fn == nullptr) return true;
-        if (known.find(fn) == known.end()) search(fn);
-        return known[fn];
-    }
-
-private:
-    friend class StopFinder;
-
-    struct Search {
-        size_t index;
-        size_t low;
-        bool stops;
-    };
-    std::map<ASR::Function_t*, bool> known;
-    // The procedures whose component is still being searched.
-    std::map<ASR::Function_t*, Search> open;
-    std::vector<ASR::Function_t*> stack;
-    size_t next_index = 0;
-
-    void search(ASR::Function_t* fn);
-
-    // A reference, by the procedure `caller` being searched.
-    void reference(Search& caller, ASR::symbol_t* name, ASR::expr_t* dt) {
-        ASR::Function_t* fn = referenced_function(name, dt);
-        if (fn == nullptr) {
-            caller.stops = true;
-            return;
-        }
-        if (known.find(fn) == known.end() && open.find(fn) == open.end()) {
-            search(fn);
-        }
-        auto k = known.find(fn);
-        if (k != known.end()) {
-            caller.stops = caller.stops || k->second;
-            return;
-        }
-        Search& callee = open[fn];
-        caller.low = std::min(caller.low, callee.low);
-        caller.stops = caller.stops || callee.stops;
-    }
-};
-
-// What can stop the program in the body and declarations of one procedure
-// (StopAnalysis). A contained procedure runs only where it is referenced.
-class StopFinder : public ASR::BaseWalkVisitor<StopFinder> {
-public:
-    StopAnalysis& analysis;
-    ASR::Function_t* fn;
-
-    StopFinder(StopAnalysis& analysis_, ASR::Function_t* fn_) :
-        analysis(analysis_), fn(fn_) {}
-
-    StopAnalysis::Search& search() { return analysis.open[fn]; }
-
-    void run() {
-        for (auto& item : fn->m_symtab->get_scope()) {
-            if (!ASR::is_a<ASR::Function_t>(*item.second)) {
-                visit_symbol(*item.second);
-            }
-        }
-        for (size_t i = 0; i < fn->n_body; i++) {
-            visit_stmt(*fn->m_body[i]);
-        }
-    }
-
-    void visit_Function(const ASR::Function_t& /*x*/) {}
-
-    void visit_ErrorStop(const ASR::ErrorStop_t& /*x*/) {
-        search().stops = true;
-    }
-
-    void visit_Stop(const ASR::Stop_t& /*x*/) {
-        search().stops = true;
-    }
-
-    void visit_FileRead(const ASR::FileRead_t& x) {
-        if (x.m_iostat == nullptr) search().stops = true;
-        ASR::BaseWalkVisitor<StopFinder>::visit_FileRead(x);
-    }
-
-    void visit_FileWrite(const ASR::FileWrite_t& x) {
-        if (x.m_iostat == nullptr) search().stops = true;
-        ASR::BaseWalkVisitor<StopFinder>::visit_FileWrite(x);
-    }
-
-    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
-        analysis.reference(search(), x.m_name, x.m_dt);
-        ASR::BaseWalkVisitor<StopFinder>::visit_FunctionCall(x);
-    }
-
-    void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
-        analysis.reference(search(), x.m_name, x.m_dt);
-        ASR::BaseWalkVisitor<StopFinder>::visit_SubroutineCall(x);
-    }
-};
-
-void StopAnalysis::search(ASR::Function_t* fn) {
-    size_t index = next_index++;
-    open[fn] = {index, index, false};
-    stack.push_back(fn);
-    StopFinder(*this, fn).run();
-    Search& s = open[fn];
-    if (s.low != index) return;
-    // `fn` is the first procedure of its component that was searched: the
-    // ones searched after it that are still open reference it, directly or
-    // not, and it references them, so they stop the program when one of
-    // them does.
-    size_t first = stack.size();
-    bool stops = false;
-    do {
-        first--;
-        stops = stops || open[stack[first]].stops;
-    } while (stack[first] != fn);
-    for (size_t i = first; i < stack.size(); i++) {
-        known[stack[i]] = stops;
-        open.erase(stack[i]);
-    }
-    stack.resize(first);
-}
-
 class SideEffectChecker : public ASR::BaseWalkVisitor<SideEffectChecker> {
 public:
-    StopAnalysis& stops;
     bool has_side_effect = false;
-
-    explicit SideEffectChecker(StopAnalysis& stops_) : stops(stops_) {}
 
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 
@@ -232,7 +68,7 @@ public:
         }
         const ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(sym);
         const ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(fn);
-        if (!ft->m_pure || stops.reference_can_stop(x.m_name, x.m_dt)) {
+        if (!ft->m_pure) {
             has_side_effect = true;
             return;
         }
@@ -293,14 +129,14 @@ public:
     }
 };
 
-bool is_side_effect_free(ASR::expr_t* expr, StopAnalysis& stops) {
+bool is_side_effect_free(ASR::expr_t* expr) {
     if (expr == nullptr) return true;
-    SideEffectChecker checker(stops);
+    SideEffectChecker checker;
     checker.visit_expr(*expr);
     return !checker.has_side_effect;
 }
 
-bool try_eval_const_bool(ASR::expr_t* expr, bool& out, StopAnalysis& stops) {
+bool try_eval_const_bool(ASR::expr_t* expr, bool& out) {
     if (expr == nullptr) return false;
     ASR::expr_t* val = ASRUtils::expr_value(expr);
     if (ASRUtils::is_value_constant(val, out)) {
@@ -308,7 +144,7 @@ bool try_eval_const_bool(ASR::expr_t* expr, bool& out, StopAnalysis& stops) {
     }
     if (ASR::is_a<ASR::LogicalNot_t>(*expr)) {
         bool inner = false;
-        if (try_eval_const_bool(ASR::down_cast<ASR::LogicalNot_t>(expr)->m_arg, inner, stops)) {
+        if (try_eval_const_bool(ASR::down_cast<ASR::LogicalNot_t>(expr)->m_arg, inner)) {
             out = !inner;
             return true;
         }
@@ -317,18 +153,18 @@ bool try_eval_const_bool(ASR::expr_t* expr, bool& out, StopAnalysis& stops) {
     if (ASR::is_a<ASR::LogicalBinOp_t>(*expr)) {
         ASR::LogicalBinOp_t* binop = ASR::down_cast<ASR::LogicalBinOp_t>(expr);
         bool lv = false, rv = false;
-        bool lc = try_eval_const_bool(binop->m_left, lv, stops);
-        bool rc = try_eval_const_bool(binop->m_right, rv, stops);
+        bool lc = try_eval_const_bool(binop->m_left, lv);
+        bool rc = try_eval_const_bool(binop->m_right, rv);
         if (binop->m_op == ASR::logicalbinopType::And) {
             if (lc && rc) {
                 out = lv && rv;
                 return true;
             }
-            if (lc && !lv && is_side_effect_free(binop->m_right, stops)) {
+            if (lc && !lv && is_side_effect_free(binop->m_right)) {
                 out = false;
                 return true;
             }
-            if (rc && !rv && is_side_effect_free(binop->m_left, stops)) {
+            if (rc && !rv && is_side_effect_free(binop->m_left)) {
                 out = false;
                 return true;
             }
@@ -337,11 +173,11 @@ bool try_eval_const_bool(ASR::expr_t* expr, bool& out, StopAnalysis& stops) {
                 out = lv || rv;
                 return true;
             }
-            if (lc && lv && is_side_effect_free(binop->m_right, stops)) {
+            if (lc && lv && is_side_effect_free(binop->m_right)) {
                 out = true;
                 return true;
             }
-            if (rc && rv && is_side_effect_free(binop->m_left, stops)) {
+            if (rc && rv && is_side_effect_free(binop->m_left)) {
                 out = true;
                 return true;
             }
@@ -356,7 +192,7 @@ bool is_struct_or_class_type(ASR::ttype_t* type) {
     return ASR::is_a<ASR::StructType_t>(*base) || ASRUtils::is_class_type(base);
 }
 
-bool is_noop_subroutine_call(const ASR::SubroutineCall_t& x, StopAnalysis& stops) {
+bool is_noop_subroutine_call(const ASR::SubroutineCall_t& x) {
     const ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(x.m_name);
     if (!ASR::is_a<ASR::Function_t>(*sym)) {
         return false;
@@ -377,7 +213,7 @@ bool is_noop_subroutine_call(const ASR::SubroutineCall_t& x, StopAnalysis& stops
     }
     if (x.m_dt != nullptr) {
         if (ASRUtils::is_class_type(ASRUtils::expr_type(x.m_dt)) ||
-            !is_side_effect_free(x.m_dt, stops)) {
+            !is_side_effect_free(x.m_dt)) {
             return false;
         }
     }
@@ -398,14 +234,14 @@ bool is_noop_subroutine_call(const ASR::SubroutineCall_t& x, StopAnalysis& stops
                 return false;
             }
             if (v->m_symbolic_value != nullptr &&
-                !is_side_effect_free(v->m_symbolic_value, stops)) {
+                !is_side_effect_free(v->m_symbolic_value)) {
                 return false;
             }
         }
     }
     for (size_t i = 0; i < x.n_args; i++) {
         if (x.m_args[i].m_value != nullptr &&
-            !is_side_effect_free(x.m_args[i].m_value, stops)) {
+            !is_side_effect_free(x.m_args[i].m_value)) {
             return false;
         }
     }
@@ -420,9 +256,6 @@ class DeadCodeRemovalVisitor : public PassUtils::PassVisitor<DeadCodeRemovalVisi
 private:
 
     std::string rl_path;
-    // Removing code only removes stops, so an answer stays sound for the
-    // code the pass leaves.
-    StopAnalysis stops;
 
 public:
 
@@ -437,7 +270,7 @@ public:
     void visit_If(const ASR::If_t& x) {
         ASR::If_t& xx = const_cast<ASR::If_t&>(x);
         bool m_test_bool = false;
-        if( try_eval_const_bool(x.m_test, m_test_bool, stops) ) {
+        if( try_eval_const_bool(x.m_test, m_test_bool) ) {
             if( m_test_bool ) {
                 transform_stmts(xx.m_body, xx.n_body);
                 if( xx.n_body == 0 ) {
@@ -465,14 +298,14 @@ public:
         }
         transform_stmts(xx.m_body, xx.n_body);
         transform_stmts(xx.m_orelse, xx.n_orelse);
-        if( xx.n_body == 0 && xx.n_orelse == 0 && is_side_effect_free(x.m_test, stops) ) {
+        if( xx.n_body == 0 && xx.n_orelse == 0 && is_side_effect_free(x.m_test) ) {
             remove_original_stmt = true;
             dead_code_removed = true;
         }
     }
 
     void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
-        if( is_noop_subroutine_call(x, stops) ) {
+        if( is_noop_subroutine_call(x) ) {
             remove_original_stmt = true;
             dead_code_removed = true;
         }

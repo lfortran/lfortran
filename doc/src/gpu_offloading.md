@@ -188,14 +188,10 @@ order in both, and that fast math changes floating-point results as it
 does on the host.
 
 Where each loop runs is decided on the same code in both modes. With a GPU
-backend the compiler first removes code that never runs or does nothing, in
-every mode, as `--fast` does without one: statements under a condition that
-is false at compile time, such as a `print` under a false named constant,
-and calls of subroutines whose body is empty. A call whose actual arguments
-reference a function that is impure or can stop the program (a pure
-function that can reach `error stop`, or one whose body the compiler does
-not see) stays, and so does an `if` with such a condition, however empty
-its body. Removed code keeps no loop off the device,
+backend the compiler first removes code that never runs, in every mode, as
+`--fast` does without one: statements under a condition that is false at
+compile time, such as a `print` under a false named constant, and calls of
+subroutines whose body is empty. Such code keeps no loop off the device,
 wherever it is: in the loop, in a `block` or `associate` construct in it, in
 a procedure the loop calls, or around the loop itself. Under
 `--separate-compilation` a separate module procedure implemented in a
