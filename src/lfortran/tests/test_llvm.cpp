@@ -14099,3 +14099,59 @@ end module m_stack_fixed_temp
     CHECK(fn_ir.find("_lfortran_get_default_allocator") == std::string::npos);
     CHECK(fn_ir.find("_lfortran_arena_alloc") == std::string::npos);
 }
+
+TEST_CASE("Checked allocation attribute on struct allocate and copy helpers") {
+    std::string source = R"(
+program checked_alloc_test
+    implicit none
+    type :: box
+        integer, allocatable :: vals(:)
+    end type
+    class(box), allocatable :: b1, b2
+    class(*), allocatable :: u
+    allocate(box :: b1)
+    b1%vals = [1, 2, 3]
+    allocate(b2, source=b1)
+    allocate(u, source=42)
+end program
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "checked_alloc_test.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+
+    CHECK(ir.find("\"lcompilers.checked-allocation\"") != std::string::npos);
+
+    auto check_fn_uses_checked_allocator = [&](const std::string &prefix) {
+        size_t fn_pos = ir.find("define ");
+        size_t found = std::string::npos;
+        while (fn_pos != std::string::npos) {
+            size_t line_end = ir.find('\n', fn_pos);
+            std::string header = ir.substr(fn_pos, line_end - fn_pos);
+            if (header.find(prefix) != std::string::npos) {
+                found = fn_pos;
+                break;
+            }
+            fn_pos = ir.find("define ", line_end);
+        }
+        REQUIRE(found != std::string::npos);
+        size_t fn_end = ir.find("\n}\n", found);
+        REQUIRE(fn_end != std::string::npos);
+        std::string fn_ir = ir.substr(found, fn_end - found);
+        CHECK(fn_ir.find("_lcompilers_init_checked_allocator") != std::string::npos);
+    };
+
+    check_fn_uses_checked_allocator("@_allocate_struct_");
+    check_fn_uses_checked_allocator("@_copy_");
+    check_fn_uses_checked_allocator("@_allocate_integer_4");
+}

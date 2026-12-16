@@ -101,13 +101,28 @@ namespace LCompilers {
                 : "_lfortran_get_default_allocator";
         }
 
-        static llvm::Value* get_allocator(llvm::LLVMContext &context,
+        llvm::Value* get_allocator(llvm::LLVMContext &context,
                 llvm::Module &module, llvm::IRBuilder<> &builder) {
             llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
             std::string func_name = get_allocator_function_name();
             llvm::Function *fn = LLVM::get_or_declare_function(module, func_name,
                 i8_ptr_type, {});
-            return builder.CreateCall(fn, {});
+            llvm::Value *allocator = builder.CreateCall(fn, {});
+            auto *function = builder.GetInsertBlock()->getParent();
+            if (function->hasFnAttribute(checked_allocation_attribute)) {
+                auto *proxy_type = llvm::StructType::get(context,
+                    {i8_ptr_type, i8_ptr_type, i8_ptr_type, i8_ptr_type}, false);
+                llvm::IRBuilder<> entry_builder(&function->getEntryBlock(),
+                    function->getEntryBlock().getFirstInsertionPt());
+                auto *proxy = entry_builder.CreateAlloca(proxy_type, nullptr, "checked_allocator");
+                llvm::Function *initialize = LLVM::get_or_declare_function(module,
+                    "_lcompilers_init_checked_allocator",
+                    llvm::Type::getVoidTy(context), {i8_ptr_type, i8_ptr_type});
+                llvm::Value *address = builder.CreateBitCast(proxy, i8_ptr_type);
+                builder.CreateCall(initialize, {address, allocator});
+                allocator = address;
+            }
+            return allocator;
         }
 
         void set_memory_debug(bool state) {
@@ -372,15 +387,10 @@ namespace LCompilers {
             }
         }
 
-        llvm::Type* allocator_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
-
-        std::string func_name = LLVM::get_allocator_function_name();
-        llvm::Function *fn = LLVM::get_or_declare_function(*mod, func_name,
-            allocator_ptr_type, {});
         // Insert at the entry block so the value dominates all basic blocks
         llvm::BasicBlock& entry_bb = current_fn->getEntryBlock();
         llvm::IRBuilder<> entry_builder(&entry_bb, entry_bb.getFirstInsertionPt());
-        allocator_instance = entry_builder.CreateCall(fn, {});
+        allocator_instance = LLVM::get_allocator(context, *mod, entry_builder);
         return allocator_instance;
     }
 
@@ -11297,6 +11307,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             func_name,
             module
         );
+        func->addFnAttr(LLVM::checked_allocation_attribute);
         return func;
     }
 
@@ -11375,6 +11386,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             func_name,
             module
         );
+        func->addFnAttr(LLVM::checked_allocation_attribute);
         return func;
     }
 
@@ -11423,6 +11435,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             func_name,
             module
         );
+        func->addFnAttr(LLVM::checked_allocation_attribute);
         return func;
     }
 
@@ -11488,6 +11501,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             func_name,
             module
         );
+        func->addFnAttr(LLVM::checked_allocation_attribute);
         return func;
     }
 

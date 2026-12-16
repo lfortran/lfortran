@@ -12,13 +12,7 @@ namespace LCompilers {
 
         static llvm::Value* get_allocator(llvm::LLVMContext &context,
                 llvm::Module &module, llvm::IRBuilder<> &builder) {
-            llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
-            std::string func_name = LLVM::use_memory_debug()
-                ? "_lfortran_get_compiler_mem_dbg_allocator"
-                : "_lfortran_get_default_allocator";
-            llvm::Function *fn = LLVM::get_or_declare_function(module, func_name,
-                i8_ptr_type, {});
-            return builder.CreateCall(fn, {});
+            return LLVM::get_allocator(context, module, builder);
         }
 
         llvm::ConstantInt* cfi_version(llvm::LLVMContext &context) {

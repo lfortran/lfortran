@@ -231,6 +231,9 @@ class ASRToLLVMVisitor;
         llvm::Value* CreateStore(llvm::IRBuilder<> &builder, llvm::Value *x, llvm::Value *y);
         void set_memory_debug(bool state);
         bool use_memory_debug();
+        constexpr const char *checked_allocation_attribute = "lcompilers.checked-allocation";
+        llvm::Value* get_allocator(llvm::LLVMContext &context, llvm::Module &module,
+                llvm::IRBuilder<> &builder);
         llvm::Value* lfortran_malloc(llvm::LLVMContext &context, llvm::Module &module,
                 llvm::IRBuilder<> &builder, llvm::Value* arg_size);
         llvm::Value* lfortran_malloc_alloc(llvm::LLVMContext &context, llvm::Module &module,
