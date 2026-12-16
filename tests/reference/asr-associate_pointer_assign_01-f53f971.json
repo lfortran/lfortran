@@ -1,0 +1,13 @@
+{
+    "basename": "asr-associate_pointer_assign_01-f53f971",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/associate_pointer_assign_01.f90",
+    "infile_hash": "501c8b3479db3852517e62631a3b737c7a8375ec492c61662cf0560f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-associate_pointer_assign_01-f53f971.stderr",
+    "stderr_hash": "0159fc31086c4b5febbe0e7fdaaf4e0ebd817ffcd106475de8a538ad",
+    "returncode": 1
+}

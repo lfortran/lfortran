@@ -28573,6 +28573,11 @@ public:
         }
     }
 
+    // Active associate names in enclosing ASSOCIATE constructs. An associate
+    // name never has the POINTER attribute (F2018 11.1.3.3), even when LFortran
+    // represents it internally with an ASR Pointer_t.
+    std::set<ASR::symbol_t*> associate_variables;
+
     // An associate name of a constant selector is not definable
     // (see BodyVisitor::visit_AssociateBlock).
     std::set<ASR::symbol_t*> non_definable_associate_variables;
@@ -28587,11 +28592,37 @@ public:
     // module, or a nonpointer subobject of one) (F2018 11.1.3.3, 9.2).
     std::set<ASR::symbol_t*> readonly_associate_variables;
 
-    bool is_nondefinable_associate(ASR::expr_t *expression) {
+    bool is_associate_name_var(ASR::expr_t *expression) {
         if (!expression) return false;
-        // Defining a pointer component's target does not define the associate
-        // name itself (F2018 9.2, 11.1.3.3).
-        if (designator_traverses_pointer(expression, false)) return false;
+        ASR::expr_t *obj = expression;
+        if (ASR::is_a<ASR::ArraySection_t>(*obj)) {
+            obj = ASR::down_cast<ASR::ArraySection_t>(obj)->m_v;
+        }
+        if (!ASR::is_a<ASR::Var_t>(*obj)) return false;
+        ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(obj)->m_v;
+        ASR::symbol_t *resolved = ASRUtils::symbol_get_past_external(sym);
+        return associate_variables.count(sym) ||
+               (resolved && resolved != sym && associate_variables.count(resolved));
+    }
+
+    bool is_nondefinable_associate(ASR::expr_t *expression,
+            bool pointer_association = false) {
+        if (!expression) return false;
+        // In a value definition context, defining a pointer component's target
+        // does not define the associate name itself (F2018 9.2, 11.1.3.3).
+        // In a pointer association context (pointer assignment or NULLIFY),
+        // changing a pointer component's association status defines its
+        // enclosing object unless an earlier part traverses a pointer.
+        ASR::expr_t *owner = expression;
+        if (pointer_association) {
+            if (ASR::is_a<ASR::ArraySection_t>(*owner)) {
+                owner = ASR::down_cast<ASR::ArraySection_t>(owner)->m_v;
+            }
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*owner)) {
+                owner = ASR::down_cast<ASR::StructInstanceMember_t>(owner)->m_v;
+            }
+        }
+        if (designator_traverses_pointer(owner, false)) return false;
         ASR::symbol_t *base = extract_assignment_base_symbol(expression);
         if (!base) return false;
         ASR::symbol_t *resolved = ASRUtils::symbol_get_past_external(base);
@@ -28603,8 +28634,9 @@ public:
                in_set(readonly_associate_variables);
     }
 
-    void check_association_definable(ASR::expr_t *expression) {
-        if (is_nondefinable_associate(expression)) {
+    void check_association_definable(ASR::expr_t *expression,
+            bool pointer_association = false) {
+        if (is_nondefinable_associate(expression, pointer_association)) {
             diag.add(diag::Diagnostic(
                 "an associate name with a nondefinable selector "
                 "cannot appear in a variable definition context",

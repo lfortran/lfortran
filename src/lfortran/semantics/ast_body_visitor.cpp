@@ -5996,6 +5996,17 @@ public:
         ASR::expr_t* target = ASRUtils::EXPR(tmp);
         bool is_invalid = check_assignment_to_constant_variable(
             extract_assignment_base_symbol(target), x.base.base.loc);
+        if (!is_invalid) {
+            check_association_definable(target, /*pointer_association=*/true);
+            if (is_associate_name_var(target)) {
+                diag.add(Diagnostic(
+                    "an associate name does not have the pointer attribute",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {target->base.loc})
+                    }));
+                throw SemanticAbort();
+            }
+        }
         ASR::ttype_t* target_type = ASRUtils::expr_type(target);
         {
             NullContextScope null_ctx(*this, target_type, target);
@@ -6512,6 +6523,7 @@ public:
                                                  false, selector_has_target, contiguous);
             new_scope->add_symbol(name, ASR::down_cast<ASR::symbol_t>(v));
             ASR::symbol_t* associate_sym = ASR::down_cast<ASR::symbol_t>(v);
+            associate_variables.insert(associate_sym);
             if (selector_is_constant) {
                 non_definable_associate_variables.insert(associate_sym);
             }
@@ -6593,6 +6605,7 @@ public:
             body.push_back(al, copy_back_stmts[i]);
         }
         for( auto &item: new_scope->get_scope() ) {
+            associate_variables.erase(item.second);
             non_definable_associate_variables.erase(item.second);
             expression_associate_variables.erase(item.second);
             readonly_associate_variables.erase(item.second);
@@ -14872,8 +14885,19 @@ public:
         for( size_t i = 0; i < x.n_args; i++ ) {
             this->visit_expr(*(x.m_args[i]));
             ASR::expr_t* tmp_expr = ASRUtils::EXPR(tmp);
-            check_assignment_to_constant_variable(
+            bool is_invalid = check_assignment_to_constant_variable(
                 extract_assignment_base_symbol(tmp_expr), tmp_expr->base.loc);
+            if (!is_invalid) {
+                check_association_definable(tmp_expr, /*pointer_association=*/true);
+                if (is_associate_name_var(tmp_expr)) {
+                    diag.add(Diagnostic(
+                        "an associate name does not have the pointer attribute",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {tmp_expr->base.loc})
+                        }));
+                    throw SemanticAbort();
+                }
+            }
             if (ASRUtils::is_pointer(ASRUtils::expr_type(tmp_expr)) || ASR::is_a<ASR::FunctionType_t>(*ASRUtils::expr_type(tmp_expr))) {
                 if(ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr) || ASR::is_a<ASR::Var_t>(*tmp_expr)) {
                     arg_vec.push_back(al, tmp_expr);
