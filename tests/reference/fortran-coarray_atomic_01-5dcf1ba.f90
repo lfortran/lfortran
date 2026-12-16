@@ -13,13 +13,11 @@ end type prif_coarray_handle
 program coarray_atomic_01
 use, intrinsic :: iso_fortran_env, only: atomic_int_kind
 implicit none
-integer(8), pointer :: a
+integer(8), pointer, save :: a
 integer(4) :: s
 integer(4) :: stat
 integer(8) :: v
 call __module_prif_prif_init(stat)
-call __module_prif_prif_sync_all()
-a = int(0, kind=8)
 call __module_prif_prif_sync_all()
 call lcompilers_prif_atomic_define_int(__cac_a__coarray_handle, [int(1, kind=8)], int(0, kind=8), 5_8)
 call lcompilers_prif_atomic_define_int_stat(__cac_a__coarray_handle, [int(1, kind=8)], int(0, kind=8), int(6, kind=8),&
@@ -41,6 +39,7 @@ subroutine __lfortran_global_init_coarray_atomic_01()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 8_8, null(), __cac_a__coarray_handle,&
          __cac_a__coarray_data)
         call c_f_pointer(__cac_a__coarray_data, a)
+        a = 0_8
     end if
 end subroutine __lfortran_global_init_coarray_atomic_01
 

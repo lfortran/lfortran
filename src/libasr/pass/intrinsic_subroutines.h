@@ -2509,9 +2509,13 @@ namespace AtomicAccess {
         }
         if (stat) {
             ASR::ttype_t *stat_type = ASRUtils::expr_type(stat);
-            if (!ASRUtils::is_integer(*stat_type) || ASRUtils::is_array(stat_type)
-                    || ASRUtils::extract_kind_from_ttype_t(stat_type) != 4) {
-                return report("`stat` argument of `" + name + "` must be a scalar default integer",
+            if (!ASRUtils::is_integer(*stat_type) || ASRUtils::is_array(stat_type)) {
+                return report("`stat` argument of `" + name + "` must be a scalar integer",
+                    stat->base.loc);
+            }
+            if (ASRUtils::extract_kind_from_ttype_t(stat_type) != 4) {
+                return report("`stat` argument of `" + name
+                    + "` must be of default integer kind; other kinds are not supported yet",
                     stat->base.loc);
             }
         }

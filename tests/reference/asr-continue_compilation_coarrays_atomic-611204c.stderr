@@ -28,7 +28,7 @@ semantic error: `value` argument of `atomic_define` must be a scalar integer
 18 |     call atomic_define(a[1], 1.0)
    |                              ^^^ 
 
-semantic error: `stat` argument of `atomic_define` must be a scalar default integer
+semantic error: `stat` argument of `atomic_define` must be of default integer kind; other kinds are not supported yet
   --> tests/errors/continue_compilation_coarrays_atomic.f90:20:33
    |
 20 |     call atomic_define(a[1], 1, s8)
