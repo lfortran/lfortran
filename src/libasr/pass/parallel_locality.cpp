@@ -1135,6 +1135,17 @@ private:
     }
 };
 
+// Whether an ASSOCIATE construct around a loop names the variable `access`
+// asks about (parallel_named_by_associates).
+bool parallel_associates_access(ParallelArrayAccess &access,
+        ASR::symbol_t *sym,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map) {
+    for (auto &assoc : enclosing_assoc_map) {
+        if (assoc.first == sym || access.expr(assoc.second)) return true;
+    }
+    return false;
+}
+
 // Whether a procedure has a label a jump may enter a list of statements
 // at, in its middle, which the reading below, from the start of each list,
 // does not follow. Jumps out of a statement are `Leaves` (access_paths.h).
@@ -2120,10 +2131,7 @@ struct ParallelAfterRegion {
             return false;
         }
         ParallelArrayAccess access(sym, proc_scope, pointers, outside);
-        for (auto &assoc : enclosing_assoc_map) {
-            if (assoc.first == sym || access.expr(assoc.second)) return false;
-        }
-        return true;
+        return !parallel_associates_access(access, sym, enclosing_assoc_map);
     }
 };
 
@@ -2166,6 +2174,34 @@ std::set<ASR::symbol_t*> parallel_enclosing_loop_indices(
         }
     }
     return indices;
+}
+
+bool parallel_named_by_associates(ASR::symbol_t *sym, SymbolTable *scope,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map) {
+    sym = ASRUtils::symbol_get_past_external(sym);
+    if (enclosing_assoc_map.empty()) return false;
+    ASR::symbol_t *proc = parallel_procedure_of(scope);
+    if (proc == nullptr) return true;
+    // What each pointer of the procedure is associated with, which an
+    // associate name may be.
+    PointerTargets pointers;
+    {
+        PointerCollector c(pointers);
+        ASR::stmt_t **body;
+        size_t n_body;
+        if (ASR::is_a<ASR::Program_t>(*proc)) {
+            body = ASR::down_cast<ASR::Program_t>(proc)->m_body;
+            n_body = ASR::down_cast<ASR::Program_t>(proc)->n_body;
+        } else {
+            body = ASR::down_cast<ASR::Function_t>(proc)->m_body;
+            n_body = ASR::down_cast<ASR::Function_t>(proc)->n_body;
+        }
+        for (size_t i = 0; i < n_body; i++) c.visit_stmt(*body[i]);
+    }
+    std::map<ASR::Function_t*, bool> outside;
+    ParallelArrayAccess access(sym, ASRUtils::symbol_symtab(proc), pointers,
+        outside);
+    return parallel_associates_access(access, sym, enclosing_assoc_map);
 }
 
 namespace {
@@ -2488,10 +2524,8 @@ std::map<ASR::symbol_t*, ParallelClass> parallel_array_classes(
             named_outside_body = named_outside_body
                 || access.clause(region.m_clauses[i]);
         }
-        for (auto &assoc : enclosing_assoc_map) {
-            named_outside_body = named_outside_body
-                || assoc.first == sym || access.expr(assoc.second);
-        }
+        named_outside_body = named_outside_body
+            || parallel_associates_access(access, sym, enclosing_assoc_map);
         if (named_outside_body) continue;
 
         ParallelFlowReader reader(sym, access, after.host_associated);
@@ -2562,6 +2596,28 @@ std::set<std::string> parallel_scalars_read_after_region(
         if (!read_after_region(reader, after.path)) read.erase(name);
     }
     return read;
+}
+
+std::set<std::string> parallel_live_scalars(SymbolTable *scope,
+        const ASR::OMPRegion_t &region, const ParallelLoopNest &work,
+        const std::set<std::string> &names,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map) {
+    bool everything = false;
+    std::set<std::string> after = parallel_names_referenced_after_loop(
+        region, scope, everything);
+    std::set<std::string> live;
+    for (auto &name : names) {
+        if (everything || after.count(name) > 0
+                || parallel_visible_outside_procedure(
+                    scope->resolve_symbol(name), scope)) {
+            live.insert(name);
+        }
+    }
+    if (!everything && !live.empty()) {
+        live = parallel_scalars_read_after_region(scope, region, work, live,
+            enclosing_assoc_map);
+    }
+    return live;
 }
 
 // A scalar every iteration defines whole before it references it can start
@@ -2869,9 +2925,11 @@ public:
 
     explicit ParallelLocalityVisitor(Allocator &al_) : al(al_) {}
 
-    // Whether the consumer of a region (`nest`) can give each thread a copy
-    // of its own of the variable.
+    // Whether the consumer of a region (`nest`, with the ASSOCIATE
+    // constructs around it `assoc_map`) can give each thread a copy of its
+    // own of the variable.
     bool private_copy(const ASR::OMPRegion_t &x, const ParallelLoopNest &nest,
+            const std::map<ASR::symbol_t*, ASR::expr_t*> &assoc_map,
             ASR::symbol_t *sym) {
         sym = ASRUtils::symbol_get_past_external(sym);
         if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
@@ -2883,13 +2941,12 @@ public:
                 // The offload has a kernel representation for every class
                 // of a scalar, of every type (gpu_locality). An array is
                 // made local to a thread by a BLOCK around the body (and a
-                // FirstPrivate one set to the array's value first), which
-                // only works for the elements a thread can hold and when
-                // every ASSOCIATE of the body is inlined into the kernel.
+                // FirstPrivate one set to the array's value first), where
+                // the device can give it one (gpu_private_array_decline,
+                // which it also declines an array of LOCAL locality by).
                 if (!ASRUtils::is_array(v.m_type)) return true;
-                return gpu_private_element_type(
-                        ASRUtils::type_get_past_array(v.m_type))
-                    && gpu_associates_inlined(nest.body, nest.n_body, true);
+                return gpu_private_array_decline(v, nest.body, nest.n_body,
+                    current_scope, assoc_map) == GpuDeclineReason::None;
             default:
                 return false;
         }
@@ -3006,28 +3063,18 @@ private:
         std::set<std::string> &may_define = defined.may_define;
         for (auto &name : assigned) may_define.erase(name);
 
-        bool everything_live = false;
-        std::set<std::string> after = parallel_names_referenced_after_loop(
-            x, current_scope, everything_live);
-        std::set<std::string> live;
+        std::set<std::string> defined_names;
         for (auto *names : {&assigned, &may_define}) {
             for (auto &name : *names) {
                 // What an inner DO CONCURRENT gives its index is not the
                 // variable's. The index of an inner DO loop is, and is
                 // classified like any scalar the body assigns.
                 if (concurrent_indices.count(name)) continue;
-                if (everything_live || after.count(name) > 0
-                        || parallel_visible_outside_procedure(
-                            current_scope->resolve_symbol(name),
-                            current_scope)) {
-                    live.insert(name);
-                }
+                defined_names.insert(name);
             }
         }
-        if (!everything_live && !live.empty()) {
-            live = parallel_scalars_read_after_region(current_scope, x, nest,
-                live, assoc_map);
-        }
+        std::set<std::string> live = parallel_live_scalars(current_scope, x,
+            nest, defined_names, assoc_map);
         // Only what the body assigns can be defined first: a call that may
         // define a variable may also leave it alone.
         std::set<std::string> not_live;
@@ -3045,7 +3092,7 @@ private:
                 // being the variable itself.
                 if (sym == nullptr || keeps_storage(sym)
                         || defined.untracked.count(name)
-                        || !private_copy(x, nest, sym)) {
+                        || !private_copy(x, nest, assoc_map, sym)) {
                     continue;
                 }
                 if (live.count(name)) {
@@ -3073,7 +3120,7 @@ private:
             });
         for (auto &array : arrays) {
             if (keeps_storage(array.first)
-                    || !private_copy(x, nest, array.first)) {
+                    || !private_copy(x, nest, assoc_map, array.first)) {
                 continue;
             }
             (array.second == ParallelClass::Private ? priv : firstpriv)

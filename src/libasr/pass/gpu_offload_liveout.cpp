@@ -481,6 +481,10 @@ public:
 
 } // namespace
 
+bool gpu_liveout_scalar_carried(ASR::ttype_t *type) {
+    return gpu_liveout_scalar_unsupported(type).empty();
+}
+
 bool gpu_struct_privately_copyable(SymbolTable *scope, const std::string &name,
         ASR::ttype_t *type) {
     if (ASRUtils::is_array(type) || ASRUtils::is_class_type(type)

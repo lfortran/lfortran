@@ -509,6 +509,16 @@ bool parallel_assigned_whole_first(ASR::symbol_t *v, ASR::stmt_t **body,
 void parallel_enclosing_associates(SymbolTable *scope,
     std::map<ASR::symbol_t*, ASR::expr_t*> &assoc_map);
 
+// Whether an ASSOCIATE construct around the statements of `scope` names the
+// variable `sym`, so that a copy of it would not be what the construct's
+// name stands for: `sym` is an associate name, or what one stands for
+// (`enclosing_assoc_map`, from parallel_enclosing_associates) may access
+// its value. Asking about its shape (`m => size(w)`) does not. The
+// classification of the arrays of a loop (parallel_array_classes) and the
+// device (gpu_private_array_decline) both ask this.
+bool parallel_named_by_associates(ASR::symbol_t *sym, SymbolTable *scope,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
+
 // The variables of `names` whose value may be read on entry to the loop
 // `region` (`work`), by an iteration that reads it before assigning it, or
 // when the loop ends, by a statement run after it before something defines
@@ -516,6 +526,17 @@ void parallel_enclosing_associates(SymbolTable *scope,
 std::set<std::string> parallel_scalars_read_after_region(
     SymbolTable *scope, const ASR::OMPRegion_t &region,
     const ParallelLoopNest &work, const std::set<std::string> &names,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
+
+// The scalars of `names` the loop `region` (`work`) in `scope` defines
+// whose value may be read once it has run: a statement that can run after
+// it names them (parallel_names_referenced_after_loop) or they are visible
+// outside the procedure (parallel_visible_outside_procedure), unless the
+// reading of what runs after the loop shows that nothing reads the value
+// (parallel_scalars_read_after_region). These are the LiveOut ones.
+std::set<std::string> parallel_live_scalars(SymbolTable *scope,
+    const ASR::OMPRegion_t &region, const ParallelLoopNest &work,
+    const std::set<std::string> &names,
     const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
 
 // The scalars of `names` that every iteration of the loop `region`
