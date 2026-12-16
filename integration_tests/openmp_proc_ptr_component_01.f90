@@ -31,6 +31,11 @@ contains
         triple_fn = 3*x
     end function
 
+    integer function quad_fn(x)
+        integer, intent(in) :: x
+        quad_fn = 4*x
+    end function
+
     subroutine scale_sub(self, x, y)
         class(holder_t), intent(in) :: self
         integer, intent(in) :: x
@@ -108,6 +113,36 @@ program openmp_proc_ptr_component_01
     do i = 1, n
         if (e(i) /= 5*i) error stop 7
     end do
+
+    ! firstprivate holder: the private copy keeps the associations
+    a = 0
+    b = 0
+    !$omp parallel do private(y) firstprivate(h)
+    do i = 1, n
+        call h%sub(i, y)
+        a(i) = y
+        b(i) = h%fn(i)
+    end do
+    !$omp end parallel do
+    do i = 1, n
+        if (a(i) /= 2*i) error stop 8
+        if (b(i) /= 3*i) error stop 9
+    end do
+
+    ! private holder associated inside the region; with OpenMP the original
+    ! is unchanged (the check is conditionally compiled, since without OpenMP
+    ! the loop reassociates the original)
+    c = 0
+    !$omp parallel do private(h)
+    do i = 1, n
+        h%fn => quad_fn
+        c(i) = h%fn(i)
+    end do
+    !$omp end parallel do
+    do i = 1, n
+        if (c(i) /= 4*i) error stop 10
+    end do
+    !$ if (h%fn(3) /= 9) error stop 11
 
     print *, "ok"
 end program

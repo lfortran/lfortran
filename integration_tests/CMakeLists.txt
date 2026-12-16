@@ -7518,6 +7518,7 @@ RUN(NAME openmp_reduction_logical_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS
 RUN(NAME openmp_nested_proc_call_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_fast_alias_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_proc_ptr_component_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_proc_ptr_component_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME nullify_01 LABELS gfortran fortran llvm)
 RUN(NAME nullify_02 LABELS gfortran fortran llvm)
