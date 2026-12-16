@@ -6,7 +6,7 @@ program do_concurrent_36
 ! again, the value one iteration left in the scalar the time before is the
 ! one the next run reads.
 implicit none
-integer, parameter :: n = 1000
+integer, parameter :: n = 4096
 real :: s, y(n)
 integer :: j, k, z(n), t, w(n), r, it, v(2)
 

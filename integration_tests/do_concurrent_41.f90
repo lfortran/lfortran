@@ -5,7 +5,7 @@ program do_concurrent_41
 ! intrinsic subroutine, an INQUIRE specifier, the parts of a complex
 ! number, and an assignment.
 implicit none
-integer, parameter :: n = 64
+integer, parameter :: n = 4096
 integer :: i, x, ios, v, m, b(n)
 logical :: op
 complex(8) :: z
