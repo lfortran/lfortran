@@ -392,24 +392,20 @@ namespace LCompilers {
                 // calls to empty subroutines before lowering passes materialize
                 // temporaries, return slots, or split call-site arguments.
                 {"dead_code_removal", RunFast},
-                // With a GPU backend, in every mode, fold IF and SELECT CASE
-                // constructs whose condition or selector is decided at
-                // compile time and references no function, which drops the
-                // branch or the cases they do not take: parallel_dispatch
-                // checks each parallel loop, and the procedures it calls, for
-                // constructs the device cannot run, and a statement that
-                // never runs must not keep a loop off the device. It drops no
-                // function reference. With --fast, dead_code_removal has
-                // already folded the same constructs, and also removed what
-                // it judges to have no effect: a call of an empty subroutine,
-                // an IF with empty bodies, an operand of .and. or .or. that a
-                // constant operand makes irrelevant and that references
-                // functions, all pure, and the statements under a condition or
-                // selector whose value is known although it references a
-                // function. A loop whose only unsupported construct is in one
-                // of those goes to the device only with --fast; a dead
-                // statement in a form neither pass folds keeps its loop off
-                // the device in both modes.
+                // With a GPU backend, in every mode, fold the IF and SELECT
+                // CASE constructs whose condition or selector is known at
+                // compile time that dead_code_removal can fold, which drops
+                // the branch or the cases that never run:
+                // parallel_dispatch checks each parallel loop, and the
+                // procedures it calls, for constructs the device cannot run,
+                // and a statement that never runs must not keep a loop off
+                // the device. It is dead_code_removal restricted to that
+                // folding, and it drops no reference to a function the
+                // program defines. With --fast, dead_code_removal has already
+                // run and removes more, so a loop whose only unsupported
+                // construct is in what only it removes goes to the device
+                // only with --fast. A dead statement that neither removes
+                // keeps its loop off the device in both modes.
                 {"dead_branch_removal", RunGpu},
                 // Each defined output procedure that a formatted output
                 // statement uses gets a callback with the fixed interface

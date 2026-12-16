@@ -187,35 +187,28 @@ combines its partial results in an unspecified order in both, and that fast
 math changes floating-point results as it does on the host. They offload
 the same loops, except for those described next.
 
-With a GPU backend the compiler first folds, in every mode, the `if` and
-`select case` constructs whose condition or selector is decided at compile
-time and references no function, in the forms its dead code removal
-handles. That removes the branch or the cases the construct does not take,
-such as a `print` under a false named constant. A statement removed this
-way keeps no loop off the device in either mode, wherever it is: in the
-loop, in a `block` or `associate` construct in it, in a procedure the loop
-calls, or around the loop itself. The folding does not handle every form: a
-named construct whose branch or case that runs is not empty, and a
-`select case` whose selector is a logical constant or matches none of its
-cases, are examples of what it leaves as it is. A dead statement that is
-left keeps its loop off the device in both modes. The folding drops no
-function reference: an operand of `.and.` or `.or.` that a constant operand
-makes irrelevant is dropped only when it references no function, so not
-evaluating it skips at most a runtime check, such as of an array bound.
-`--fast` removes more, because its dead code removal also removes what it
-judges to have no effect: a call of a subroutine whose body is empty and an
-`if` construct whose bodies are empty, when their actual arguments or
-condition reference no impure procedure; an operand of `.and.` or `.or.`
-that a constant operand makes irrelevant and that references functions,
-all of them pure; and the statements kept from running by a condition or selector
-whose value is known at compile time although it references a function,
-such as `size(f(x)) == 3`. So a loop whose only construct the device cannot
-run is in such a place, such as an internal `write` in a pure function
-referenced in the actual argument of a call of an empty subroutine, goes to
-the device only with `--fast`; without it, the loop is treated as any other
-loop with a construct the device cannot run. Under `--separate-compilation`
-a separate module procedure implemented in a submodule compiled to its own
-file is checked as that file has it, with its dead code, in both modes.
+With a GPU backend the compiler first folds, in every mode, `if` and
+`select case` constructs whose condition or selector is known at compile
+time, in the forms its dead code removal handles. That removes the branch
+or the cases that never run, such as a `print` under a false named
+constant. A statement removed this way keeps no loop off the device in
+either mode, wherever it is: in the loop, in a `block` or `associate`
+construct in it, in a procedure the loop calls, or around the loop itself.
+Not every dead statement is removed: a `select case` on a logical constant,
+for example, is left as it is. A dead statement that is left keeps its loop
+off the device. Without `--fast` the folding drops no reference to a
+function that the program defines, other than in the branch or the cases it
+removes; it may skip a runtime check, such as of an array bound in an
+operand of `.and.` that a false constant operand makes irrelevant. With
+`--fast` the optimizer's dead code removal removes more: statements it
+judges to have no effect, such as some calls of subroutines whose body is
+empty, and some conditions with a reference to a pure function. A loop
+whose only construct the device cannot run is in something only `--fast`
+removes goes to the device only with `--fast`; without it, the loop is
+treated as any other loop with a construct the device cannot run. Under
+`--separate-compilation` a separate module procedure implemented in a
+submodule compiled to its own file is checked as that file has it, with its
+dead code, in both modes.
 
 Some unrolling is part of the plain lowering, in both modes:
 

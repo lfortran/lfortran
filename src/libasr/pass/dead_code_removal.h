@@ -9,10 +9,10 @@ namespace LCompilers {
     void pass_dead_code_removal(Allocator &al, ASR::TranslationUnit_t &unit,
                                 const PassOptions &pass_options);
 
-    // Removes only the branches of an IF and the cases of a SELECT CASE
-    // that a condition or selector decided at compile time does not take,
-    // when it references no function, and nothing whose removal drops a
-    // function reference.
+    // Folds IF and SELECT CASE constructs whose condition or selector is
+    // known at compile time, as pass_dead_code_removal does, and removes
+    // nothing else. It folds no condition or selector that references a
+    // function the program defines, and drops no such reference.
     void pass_dead_branch_removal(Allocator &al, ASR::TranslationUnit_t &unit,
                                   const PassOptions &pass_options);
 

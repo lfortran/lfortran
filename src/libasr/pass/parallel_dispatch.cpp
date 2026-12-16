@@ -181,20 +181,18 @@ public:
                 xx.m_exec_target = host_exec_target(pass_options);
             } else {
                 // When a device is selected, dead_branch_removal folds before
-                // this pass, in every mode, IF and SELECT CASE constructs
-                // whose condition or selector is decided at compile time and
-                // references no function, so the branches and cases they do
-                // not take keep no loop off the device. With --fast,
-                // dead_code_removal also removes what it judges to have no
-                // effect (pass_manager.h), so a loop whose only unsupported
-                // construct is there goes to the device only with --fast. A
-                // dead statement in a form neither pass folds keeps its loop
-                // off the device in both modes. A procedure compiled elsewhere
-                // comes from its module file, written before any pass, and
-                // its own compilation in the same mode removes the same code
-                // before deciding its loops, so both decide alike. A separate
-                // module procedure read from a submodule file is checked as
-                // that file has it, in both modes.
+                // this pass, in every mode, the IF and SELECT CASE constructs
+                // whose condition or selector is known at compile time that
+                // it can fold, so the branches and cases it removes keep no
+                // loop off the device. With --fast, dead_code_removal has removed more
+                // (pass_manager.h), so a loop whose only unsupported
+                // construct is in what only it removes goes to the device
+                // only with --fast. A dead statement that neither removes
+                // keeps its loop off the device in both modes. A procedure
+                // compiled elsewhere comes from its module file, written
+                // before any pass, with its dead code. A separate module
+                // procedure read from a submodule file is checked as that
+                // file has it, in both modes.
                 GpuUnsupportedConstruct construct =
                     gpu_find_unsupported_construct(x, device_caps,
                         implementations);

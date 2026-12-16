@@ -100,10 +100,9 @@ struct GpuDeviceCapabilities {
     // What the device can lower. These decide which loops go to the device
     // and how a kernel is lowered at all, so they are the same with and
     // without --fast. The unsupported-construct check reads them after both
-    // modes have folded the same IF and SELECT CASE constructs, those whose
-    // condition or selector is decided at compile time and references no
-    // function; --fast alone also removes what its dead code removal judges
-    // to have no effect. So a loop goes to the device in both modes or in
+    // modes have folded the IF and SELECT CASE constructs that
+    // dead_branch_removal folds; --fast alone also runs dead_code_removal,
+    // which removes more. So a loop goes to the device in both modes or in
     // neither, unless its only unsupported construct is in what only --fast
     // removes, when it goes only with --fast.
 

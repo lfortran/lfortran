@@ -17,8 +17,9 @@ namespace {
 class SideEffectChecker : public ASR::BaseWalkVisitor<SideEffectChecker> {
 public:
     bool has_side_effect = false;
-    // Whether every function reference counts as a side effect, pure or
-    // not: a pure function may still execute error stop.
+    // Whether every FunctionCall counts as a side effect, pure or not: a
+    // pure function may still execute error stop. An intrinsic function
+    // that is a node of its own is not a FunctionCall.
     bool calls_have_effects = false;
 
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
@@ -273,7 +274,7 @@ private:
     // removed, and nothing whose removal rests on judging an expression
     // free of side effects: no call of an empty subroutine, no IF with
     // empty bodies, and no IF or SELECT CASE whose condition or selector
-    // references a function.
+    // holds a FunctionCall.
     bool branches_only;
 
 public:
