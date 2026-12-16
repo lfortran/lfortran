@@ -73,7 +73,10 @@ std::string arch_of(const std::string &triple) {
 #ifndef __APPLE__
 
 bool file_exists(const std::string &path) {
-    return llvm::sys::fs::exists(path);
+    // stat(), not access(): qemu-user redirects only the former into
+    // QEMU_LD_PREFIX, so access() misses the emulated host's loader and libc.
+    llvm::sys::fs::file_status status;
+    return !llvm::sys::fs::status(path, status) && llvm::sys::fs::exists(status);
 }
 
 std::string strip_trailing_slashes(std::string path) {
