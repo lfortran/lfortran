@@ -688,6 +688,8 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
     // clauses give, and the temporaries this pass created while rewriting.
     std::set<std::string> assigned_vars, concurrent_indices;
     ParallelDefinedCollector lv_collector(assigned_vars, concurrent_indices, enclosing_block_scopes);
+    lv_collector.undefinable = parallel_enclosing_loop_indices(region,
+        current_scope);
     for (size_t i = 0; i < work.n_body; i++) {
         lv_collector.visit_stmt(*work.body[i]);
     }

@@ -234,6 +234,67 @@ ASR::symbol_t *parallel_designator_root(ASR::expr_t *e) {
     }
 }
 
+// Whether `scope` is part of a submodule, which may define the protected
+// variables of its ancestor modules.
+bool parallel_in_submodule(SymbolTable *scope) {
+    for (SymbolTable *t = scope; t; t = t->parent) {
+        if (t->asr_owner && ASR::is_a<ASR::symbol_t>(*t->asr_owner)) {
+            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
+                t->asr_owner);
+            if (ASR::is_a<ASR::Module_t>(*owner)) {
+                return ASR::down_cast<ASR::Module_t>(owner)->m_parent_module
+                    != nullptr;
+            }
+        }
+    }
+    return false;
+}
+
+// Whether the program may define the designator `d` at all. A part of an
+// intent(in) dummy argument, of a named constant or of a protected module
+// variable used outside its module (and its submodules) it may not, unless
+// a pointer on the way designates the storage of another variable.
+bool parallel_definable(ASR::expr_t *d) {
+    while (true) {
+        if (ASRUtils::is_pointer(ASRUtils::expr_type(d))) return true;
+        if (ASR::is_a<ASR::Var_t>(*d)) break;
+        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*d)) {
+            d = ASR::down_cast<ASR::ArrayPhysicalCast_t>(d)->m_arg;
+        } else if (ASR::is_a<ASR::StringPhysicalCast_t>(*d)) {
+            d = ASR::down_cast<ASR::StringPhysicalCast_t>(d)->m_arg;
+        } else if (ASR::is_a<ASR::StructInstanceMember_t>(*d)) {
+            d = ASR::down_cast<ASR::StructInstanceMember_t>(d)->m_v;
+        } else if (ASR::is_a<ASR::UnionInstanceMember_t>(*d)) {
+            d = ASR::down_cast<ASR::UnionInstanceMember_t>(d)->m_v;
+        } else if (ASR::is_a<ASR::ArrayItem_t>(*d)) {
+            d = ASR::down_cast<ASR::ArrayItem_t>(d)->m_v;
+        } else if (ASR::is_a<ASR::ArraySection_t>(*d)) {
+            d = ASR::down_cast<ASR::ArraySection_t>(d)->m_v;
+        } else if (ASR::is_a<ASR::ComplexRe_t>(*d)) {
+            d = ASR::down_cast<ASR::ComplexRe_t>(d)->m_arg;
+        } else if (ASR::is_a<ASR::ComplexIm_t>(*d)) {
+            d = ASR::down_cast<ASR::ComplexIm_t>(d)->m_arg;
+        } else if (ASR::is_a<ASR::StringItem_t>(*d)) {
+            d = ASR::down_cast<ASR::StringItem_t>(d)->m_arg;
+        } else if (ASR::is_a<ASR::StringSection_t>(*d)) {
+            d = ASR::down_cast<ASR::StringSection_t>(d)->m_arg;
+        } else {
+            return true;
+        }
+    }
+    ASR::symbol_t *named = ASR::down_cast<ASR::Var_t>(d)->m_v;
+    ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(named);
+    if (!ASR::is_a<ASR::Variable_t>(*sym)) return true;
+    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+    if (v->m_intent == ASR::intentType::In
+            || v->m_storage == ASR::storage_typeType::Parameter) {
+        return false;
+    }
+    return !(v->m_is_protected && ASR::is_a<ASR::ExternalSymbol_t>(*named)
+        && !parallel_in_submodule(ASR::down_cast<ASR::ExternalSymbol_t>(
+            named)->m_parent_symtab));
+}
+
 // The variables the expressions and statements walked name. Types are not
 // walked: an expression in a type (a bound of a function result) names the
 // dummy arguments of another procedure.
@@ -313,9 +374,12 @@ void parallel_stmt_definitions(const ASR::stmt_t &s,
         for (ASR::symbol_t *v : named.found) untracked_variable(v);
     };
     // The variable a designator defined in an untracked way is a part of;
-    // every variable it names when it is not a part of one.
+    // every variable it names when it is not a part of one. What the
+    // program cannot define (parallel_definable) no statement defines: an
+    // intent(in) dummy argument handed to a procedure whose dummy argument
+    // has no intent is left alone by it.
     auto untracked_designator = [&](ASR::expr_t *d) {
-        if (d == nullptr) return;
+        if (d == nullptr || !parallel_definable(d)) return;
         if (ASR::symbol_t *v = parallel_designator_root(d)) {
             untracked_variable(v);
         } else {
@@ -323,7 +387,7 @@ void parallel_stmt_definitions(const ASR::stmt_t &s,
         }
     };
     auto define = [&](ASR::expr_t *d, How how, bool sequence = false) {
-        if (d == nullptr) return;
+        if (d == nullptr || !parallel_definable(d)) return;
         if (how == How::Untracked) {
             untracked_designator(d);
         } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*d)) {
@@ -2062,6 +2126,45 @@ struct ParallelAfterRegion {
 
 } // namespace
 
+std::set<ASR::symbol_t*> parallel_enclosing_loop_indices(
+        const ASR::OMPRegion_t &region, SymbolTable *scope) {
+    std::set<ASR::symbol_t*> indices;
+    ASR::symbol_t *proc = parallel_procedure_of(scope);
+    if (proc == nullptr) return indices;
+    ASR::stmt_t **body;
+    size_t n_body;
+    if (ASR::is_a<ASR::Program_t>(*proc)) {
+        body = ASR::down_cast<ASR::Program_t>(proc)->m_body;
+        n_body = ASR::down_cast<ASR::Program_t>(proc)->n_body;
+    } else {
+        body = ASR::down_cast<ASR::Function_t>(proc)->m_body;
+        n_body = ASR::down_cast<ASR::Function_t>(proc)->n_body;
+    }
+    std::vector<ParallelStmtPathStep> path;
+    if (!find_stmt_path(body, n_body, false, nullptr, &region.base, path)) {
+        return indices;
+    }
+    auto add = [&](ASR::expr_t *v) {
+        if (v && ASR::is_a<ASR::Var_t>(*v)) {
+            indices.insert(ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(v)->m_v));
+        }
+    };
+    // Every step but the last, which is the region, is a statement around
+    // it.
+    for (size_t p = 0; p + 1 < path.size(); p++) {
+        ASR::stmt_t *s = path[p].body[path[p].index];
+        if (ASR::is_a<ASR::DoLoop_t>(*s)) {
+            add(ASR::down_cast<ASR::DoLoop_t>(s)->m_head.m_v);
+        } else if (ASR::is_a<ASR::DoConcurrentLoop_t>(*s)) {
+            ASR::DoConcurrentLoop_t *x =
+                ASR::down_cast<ASR::DoConcurrentLoop_t>(s);
+            for (size_t i = 0; i < x->n_head; i++) add(x->m_head[i].m_v);
+        }
+    }
+    return indices;
+}
+
 namespace {
 
 // The definitions the statements of a loop body make of arrays
@@ -2892,6 +2995,8 @@ private:
         if (x.m_exec_target == ASR::exec_targetType::ExecDevice) {
             defined.associates = &assoc_map;
         }
+        defined.undefinable = parallel_enclosing_loop_indices(x,
+            current_scope);
         for (size_t i = 0; i < nest.n_body; i++) {
             defined.visit_stmt(*nest.body[i]);
         }
