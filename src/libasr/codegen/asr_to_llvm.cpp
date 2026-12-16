@@ -13342,10 +13342,12 @@ public:
         return ASR::down_cast<ASR::Variable_t>(sym);
     }
 
-    // Whether the elements of the allocatable array variable `v` can get
-    // an alias scope (see variable_element_addresses).
+    // Whether the elements of the array variable `v` can get an alias scope
+    // (see variable_element_addresses): allocatable arrays, non-TARGET/POINTER
+    // dummy array arguments (F2018 15.5.2.13), and local non-SAVE/non-COMMON
+    // procedure-scope arrays with own storage.
     static bool is_scoped_allocatable_variable(const ASR::Variable_t *v) {
-        if (v == nullptr || !ASRUtils::is_allocatable(v->m_type) ||
+        if (v == nullptr ||
                 ASRUtils::is_pointer(v->m_type) ||
                 !ASRUtils::is_array(v->m_type) ||
                 v->m_target_attr || v->m_value_attr ||
@@ -13354,6 +13356,18 @@ public:
                 v->m_storage == ASR::storage_typeType::ResultArgument ||
                 ASRUtils::has_scoped_variable_attribute(*v,
                     v->m_parent_symtab)) {
+            return false;
+        }
+        bool is_alloc = ASRUtils::is_allocatable(v->m_type);
+        bool is_dummy = ASRUtils::is_arg_dummy(v->m_intent);
+        bool is_local_fn_array = (v->m_intent == ASR::intentType::Local &&
+            v->m_storage == ASR::storage_typeType::Default &&
+            v->m_parent_symtab != nullptr &&
+            v->m_parent_symtab->asr_owner != nullptr &&
+            ASR::is_a<ASR::symbol_t>(*v->m_parent_symtab->asr_owner) &&
+            ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(
+                v->m_parent_symtab->asr_owner)));
+        if (!is_alloc && !is_dummy && !is_local_fn_array) {
             return false;
         }
         ASR::ttype_t *element_type = ASRUtils::type_get_past_array(
@@ -16270,6 +16284,17 @@ public:
         this->visit_expr(*x.m_arg);
         ptr_loads = ptr_loads_copy;
         note_address_taken(tmp);
+        if (builder->GetInsertBlock() != nullptr) {
+            ASR::expr_t *base_e = x.m_arg;
+            if (ASR::is_a<ASR::ArrayItem_t>(*base_e)) {
+                base_e = ASR::down_cast<ASR::ArrayItem_t>(base_e)->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*base_e)) {
+                base_e = ASR::down_cast<ASR::ArraySection_t>(base_e)->m_v;
+            }
+            if (const ASR::Variable_t *v = named_variable(base_e)) {
+                moved_variables[builder->GetInsertBlock()->getParent()].insert(v);
+            }
+        }
         tmp = GetPointerCPtrUtil(tmp, x.m_arg);
     }
 
@@ -16321,6 +16346,17 @@ public:
         ptr_loads = ptr_loads_copy;
         if( !ASR::is_a<ASR::GetPointer_t>(*x.m_arg) ) {
             note_address_taken(tmp);
+            if (builder->GetInsertBlock() != nullptr) {
+                ASR::expr_t *base_e = x.m_arg;
+                if (ASR::is_a<ASR::ArrayItem_t>(*base_e)) {
+                    base_e = ASR::down_cast<ASR::ArrayItem_t>(base_e)->m_v;
+                } else if (ASR::is_a<ASR::ArraySection_t>(*base_e)) {
+                    base_e = ASR::down_cast<ASR::ArraySection_t>(base_e)->m_v;
+                }
+                if (const ASR::Variable_t *v = named_variable(base_e)) {
+                    moved_variables[builder->GetInsertBlock()->getParent()].insert(v);
+                }
+            }
             tmp = GetPointerCPtrUtil(tmp, x.m_arg);
         } else if(ASRUtils::is_character(*expr_type(x.m_arg))
                 // An inline bind(C)/SEQUENCE member already points to its bytes
