@@ -3477,7 +3477,7 @@ end module
                 CAPTURE(allocations);
                 CHECK(evaluate_calls > 0);
                 CHECK(allocations == evaluate_calls *
-                    (procedure == "derivative" ? 1 : 2));
+                    ((procedure == "derivative" || fast) ? 1 : 2));
             });
     }
 }
@@ -4015,7 +4015,7 @@ end module)";
             : "_lfortran_get_default_allocator";
         for (int mode = 0; mode < 6; mode++) {
             bool fast = mode != 0;
-            bool lazy = mode == 1;
+            bool lazy = mode == 1 || mode == 2;
             for (bool optimize: {false, true}) {
                 CAPTURE(detect_leaks);
                 CAPTURE(mode);

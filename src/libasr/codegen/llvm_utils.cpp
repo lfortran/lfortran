@@ -22,7 +22,7 @@
 namespace LCompilers {
 
     static bool lazy_allocator_enabled(const CompilerOptions &options) {
-        return options.po.fast && !options.openmp && !options.po.coarray &&
+        return options.po.fast && !options.po.coarray &&
             !options.po.gpu_offload_metal && !options.po.gpu_offload_cuda;
     }
 

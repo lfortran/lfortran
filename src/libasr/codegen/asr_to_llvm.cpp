@@ -1395,7 +1395,7 @@ public:
         }
 
         void visit_ExplicitDeallocate(const ASR::ExplicitDeallocate_t& x) {
-            if (x.m_stat != nullptr || x.m_errmsg != nullptr) {
+            if (x.m_stat != nullptr || x.m_errmsg != nullptr || in_disqualifying_scope) {
                 for (size_t i = 0; i < x.n_vars; i++) {
                     disqualify_if_candidate(x.m_vars[i]);
                 }
@@ -1437,6 +1437,12 @@ public:
                 }
             }
             ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_Associate(x);
+        }
+
+        void visit_BindReference(const ASR::BindReference_t& x) {
+            disqualify_if_candidate(x.m_reference);
+            disqualify_if_candidate(x.m_variable);
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_BindReference(x);
         }
 
         void visit_GetPointer(const ASR::GetPointer_t& x) {
@@ -1497,12 +1503,6 @@ public:
         }
         std::set<const ASR::Variable_t*> candidates;
         for (const auto& kv : fn.m_symtab->get_scope()) {
-            if (ASR::is_a<ASR::Function_t>(*kv.second) ||
-                    ASR::is_a<ASR::Block_t>(*kv.second)) {
-                return;
-            }
-        }
-        for (const auto& kv : fn.m_symtab->get_scope()) {
             if (!ASR::is_a<ASR::Variable_t>(*kv.second)) continue;
             const ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(kv.second);
             if (v == ret_var) continue;
@@ -1524,6 +1524,23 @@ public:
         if (candidates.empty()) return;
 
         LocalArenaAllocatableAnalyzer analyzer(fn.m_symtab, candidates);
+        // Any candidate referenced inside a nested Function_t or Block_t is
+        // conservatively disqualified, while unrelated candidates stay eligible.
+        analyzer.in_disqualifying_scope = true;
+        for (const auto& kv : fn.m_symtab->get_scope()) {
+            if (ASR::is_a<ASR::Function_t>(*kv.second)) {
+                const ASR::Function_t* nested = ASR::down_cast<ASR::Function_t>(kv.second);
+                for (size_t i = 0; i < nested->n_body; i++) {
+                    analyzer.visit_stmt(*nested->m_body[i]);
+                }
+            } else if (ASR::is_a<ASR::Block_t>(*kv.second)) {
+                const ASR::Block_t* blk = ASR::down_cast<ASR::Block_t>(kv.second);
+                for (size_t i = 0; i < blk->n_body; i++) {
+                    analyzer.visit_stmt(*blk->m_body[i]);
+                }
+            }
+        }
+        analyzer.in_disqualifying_scope = false;
         for (size_t i = 0; i < fn.n_body; i++) {
             analyzer.visit_stmt(*fn.m_body[i]);
         }
