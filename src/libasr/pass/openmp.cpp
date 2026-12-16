@@ -746,6 +746,7 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
         bool array_physical_changed = false;
         const std::set<std::string>* skip_shared_descriptors = nullptr;
         bool in_omp_var_clause = false;
+        bool in_nested_region = false;
 
         ReplaceExpression(Allocator& al_, OpenMPOutlineState& copies_) :
             al(al_), copies(copies_) {}
@@ -755,7 +756,7 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
             std::string name = ASRUtils::symbol_name(x->m_v);
             ASR::symbol_t* sym = resolve_symbol_within(current_scope, outermost_scope,
                 name);
-            if (sym != nullptr && !in_omp_var_clause
+            if (sym != nullptr && !in_omp_var_clause && !in_nested_region
                     && (skip_shared_descriptors == nullptr || !skip_shared_descriptors->count(name))
                     && ASRUtils::symbol_parent_symtab(sym) == outermost_scope) {
                 if (ASR::expr_t* member = make_shared_descriptor_member_expr(
@@ -910,14 +911,20 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
         replacer.skip_shared_descriptors = skip;
     }
 
-    // Leave nested OpenMP regions alone: each one is lowered in its own
-    // scope when it is reached, as `visit_region_body` does. Rewriting
-    // one beforehand would make it refer to this scope's thread data.
-    bool skip_nested_regions = false;
+    // Inside a nested OpenMP region, resolve symbols in this scope (so the
+    // enclosing construct's private and reduction copies apply to it), but
+    // keep shared descriptor arrays as plain variables: the nested region
+    // packs them into its own thread data when it is outlined, and
+    // referring to this scope's thread data there would be invalid.
+    bool keep_descriptors_in_nested_regions = false;
 
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
-        if (skip_nested_regions) return;
+        bool saved = replacer.in_nested_region;
+        if (keep_descriptors_in_nested_regions) {
+            replacer.in_nested_region = true;
+        }
         ASR::CallReplacerOnExpressionsVisitor<DoConcurrentStatementVisitor>::visit_OMPRegion(x);
+        replacer.in_nested_region = saved;
     }
 
     void visit_OMPPrivate(const ASR::OMPPrivate_t &x) {
@@ -5175,7 +5182,7 @@ class ParallelRegionVisitor :
                 }
                 DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
                 stmt_visitor.current_expr = nullptr;
-                stmt_visitor.skip_nested_regions = true;
+                stmt_visitor.keep_descriptors_in_nested_regions = true;
                 for (size_t i = 0; i < x.n_clauses; i++) {
                     if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
                     if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
