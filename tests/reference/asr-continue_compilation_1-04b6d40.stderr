@@ -7979,6 +7979,18 @@ semantic error: the second argument of 'cmplx' must be integer or real
 6504 |     print *, cmplx(1.0, z)   ! {Error} the second argument of 'cmplx' must be integer or real
      |              ^^^^^^^^^^^^^ 
 
+semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be allocated
+    --> tests/errors/continue_compilation_1.f90:6566:22
+     |
+6566 |             allocate(y(3))
+     |                      ^^^^ 
+
+semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be deallocated
+    --> tests/errors/continue_compilation_1.f90:6567:24
+     |
+6567 |             deallocate(y)
+     |                        ^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

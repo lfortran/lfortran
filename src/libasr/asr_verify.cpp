@@ -6618,6 +6618,32 @@ public:
     void visit_ChangeTeam(const ChangeTeam_t &x) {
         verify_sync_stat_list("ChangeTeam", x.base.base.loc, x.m_stat, x.m_errmsg);
         verify_sync_stat_list("ChangeTeam", x.base.base.loc, x.m_end_stat, x.m_end_errmsg, "m_end_stat", "m_end_errmsg");
+        if (x.n_coarray_associations > 0) {
+            ASR::asr_t *owner = current_symtab->asr_owner;
+            require(owner != nullptr && ASR::is_a<ASR::symbol_t>(*owner) &&
+                    ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner)),
+                "ChangeTeam with coarray associations must be in an AssociateBlock");
+        }
+        for (size_t i = 0; i < x.n_coarray_associations; i++) {
+            const ASR::coarray_association_t &assoc = x.m_coarray_associations[i];
+            require(assoc.m_associate_name != nullptr &&
+                    ASR::is_a<ASR::Var_t>(*assoc.m_associate_name),
+                "ChangeTeam::m_coarray_associations[i].m_associate_name must be a Var");
+            ASR::symbol_t *name_sym = ASR::down_cast<ASR::Var_t>(assoc.m_associate_name)->m_v;
+            require(ASR::is_a<ASR::Variable_t>(*name_sym) &&
+                    ASR::down_cast<ASR::Variable_t>(name_sym)->n_codims > 0 &&
+                    ASRUtils::symbol_parent_symtab(name_sym) == current_symtab,
+                "ChangeTeam::m_coarray_associations[i].m_associate_name must be a coarray "
+                "declared in the AssociateBlock that encloses the ChangeTeam");
+            require(assoc.m_selector != nullptr &&
+                    ASR::is_a<ASR::Var_t>(*assoc.m_selector),
+                "ChangeTeam::m_coarray_associations[i].m_selector must be a Var");
+            ASR::symbol_t *selector_sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(assoc.m_selector)->m_v);
+            require(ASR::is_a<ASR::Variable_t>(*selector_sym) &&
+                    ASR::down_cast<ASR::Variable_t>(selector_sym)->n_codims > 0,
+                "ChangeTeam::m_coarray_associations[i].m_selector must be a coarray");
+        }
         BaseWalkVisitor<VerifyVisitor>::visit_ChangeTeam(x);
     }
 

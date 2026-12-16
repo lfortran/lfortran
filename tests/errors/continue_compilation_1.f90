@@ -6555,3 +6555,16 @@ contains
         child_keep_val_f = x
     end function
 end module
+
+module cc1_associate_not_allocatable_m
+contains
+    subroutine cc1_associate_not_allocatable()
+        ! An associate name is not allocatable, even when its selector is
+        integer, allocatable :: x(:)
+        allocate(x(3))
+        associate (y => x)
+            allocate(y(3))
+            deallocate(y)
+        end associate
+    end subroutine
+end module
