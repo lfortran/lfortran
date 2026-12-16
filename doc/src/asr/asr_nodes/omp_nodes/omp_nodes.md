@@ -30,10 +30,12 @@ OMPNumTeams
 OMPNumThreads
 OMPOverwrite
 OMPPrivate
+OMPProcBind
 OMPReduction
 OMPSchedule
 OMPShared
 OMPTargetRequested
 OMPThreadLimit
+proc_bind_kind
 schedule_type
 ```

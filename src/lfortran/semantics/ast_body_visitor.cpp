@@ -15298,6 +15298,7 @@ public:
         Vec<ASR::omp_clause_t*> clauses;
         clauses.reserve(al, x.n_clauses);
         bool has_if_clause = false;
+        bool has_proc_bind_clause = false;
 
         for (size_t i = 0; i < x.n_clauses; i++) {
             std::string clause = AST::down_cast<AST::String_t>(x.m_clauses[i])->m_s;
@@ -15602,6 +15603,47 @@ public:
                 }
                 clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                     ASR::make_OMPIf_t(al, loc, cond_expr)));
+                continue;
+            } else if (clause_name == "proc_bind") {
+                std::string construct = to_lower(x.m_construct_name);
+                if (construct != "parallel" && construct != "parallel do"
+                        && construct != "parallel do simd"
+                        && construct != "parallel sections"
+                        && construct != "parallel workshare"
+                        && construct != "distribute parallel do") {
+                    diag.add(Diagnostic(
+                        "the clause proc_bind is not supported for " + construct,
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                if (has_proc_bind_clause) {
+                    diag.add(Diagnostic(
+                        "duplicate proc_bind clause in openmp directive",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                has_proc_bind_clause = true;
+                std::string kind;
+                if (lparen != std::string::npos && rparen != std::string::npos
+                        && rparen > lparen
+                        && trim_omp_ws(clause.substr(rparen + 1)).empty()) {
+                    kind = trim_omp_ws(clause.substr(lparen + 1, rparen - lparen - 1));
+                }
+                ASR::proc_bind_kindType proc_bind_kind;
+                if (kind == "primary" || kind == "master") {
+                    proc_bind_kind = ASR::proc_bind_kindType::ProcBindPrimary;
+                } else if (kind == "close") {
+                    proc_bind_kind = ASR::proc_bind_kindType::ProcBindClose;
+                } else if (kind == "spread") {
+                    proc_bind_kind = ASR::proc_bind_kindType::ProcBindSpread;
+                } else {
+                    diag.add(Diagnostic(
+                        "the proc_bind clause expects one of primary, master, close or spread",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                    ASR::make_OMPProcBind_t(al, loc, proc_bind_kind)));
                 continue;
             } else if (clause_name == "default") {
                 std::string kind;

@@ -1,0 +1,13 @@
+{
+    "basename": "asr_openmp-openmp_proc_bind_01-2164a9f",
+    "cmd": "lfortran --show-asr --no-color --openmp {infile} -o {outfile}",
+    "infile": "tests/errors/openmp_proc_bind_01.f90",
+    "infile_hash": "952aa86ef5be978344c8965be2eb7feef8815c6239a5e9ef0d286944",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr_openmp-openmp_proc_bind_01-2164a9f.stderr",
+    "stderr_hash": "54e2f10c8f2170657cec4fce6948cc237aa97b1508e2a5e0f75c0a7e",
+    "returncode": 2
+}

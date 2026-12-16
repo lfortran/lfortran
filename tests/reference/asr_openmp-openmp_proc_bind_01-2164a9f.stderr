@@ -1,0 +1,5 @@
+semantic error: the proc_bind clause expects one of primary, master, close or spread
+ --> tests/errors/openmp_proc_bind_01.f90:4:1
+  |
+4 | !$omp parallel proc_bind(nearest)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

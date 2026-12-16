@@ -5139,11 +5139,21 @@ class ParallelRegionVisitor :
 
             ASR::OMPNumThreads_t *num_threads_clause = nullptr;
             ASR::expr_t *if_cond = nullptr;
+            // The flags argument of GOMP_parallel carries the proc_bind
+            // policy of the region in its low three bits, numbered like
+            // omp_proc_bind_kind (0 when the region has no proc_bind clause).
+            int64_t gomp_flags = 0;
             for (size_t i = 0; i < x.n_clauses; i++) {
                 if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) {
                     num_threads_clause = ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]);
                 } else if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) {
                     if_cond = ASR::down_cast<ASR::OMPIf_t>(x.m_clauses[i])->m_condition;
+                } else if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPProcBind) {
+                    switch (ASR::down_cast<ASR::OMPProcBind_t>(x.m_clauses[i])->m_kind) {
+                        case ASR::proc_bind_kindType::ProcBindPrimary: gomp_flags = 2; break;
+                        case ASR::proc_bind_kindType::ProcBindClose: gomp_flags = 3; break;
+                        case ASR::proc_bind_kindType::ProcBindSpread: gomp_flags = 4; break;
+                    }
                 }
             }
 
@@ -5195,7 +5205,7 @@ class ParallelRegionVisitor :
             ASR::call_arg_t arg1; arg1.loc = x.base.base.loc; arg1.m_value = c_funloc;
             ASR::call_arg_t arg2; arg2.loc = x.base.base.loc; arg2.m_value = tdata_expr;
             ASR::call_arg_t arg3; arg3.loc = x.base.base.loc; arg3.m_value = num_threads_arg;
-            ASR::call_arg_t arg4; arg4.loc = x.base.base.loc; arg4.m_value = b.i32(0);
+            ASR::call_arg_t arg4; arg4.loc = x.base.base.loc; arg4.m_value = b.i32(gomp_flags);
 
             call_args.push_back(al, arg1); call_args.push_back(al, arg2);
             call_args.push_back(al, arg3); call_args.push_back(al, arg4);
