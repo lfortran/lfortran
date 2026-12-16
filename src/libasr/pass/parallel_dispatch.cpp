@@ -183,9 +183,12 @@ public:
                 // The dead code removal runs before this pass in every mode
                 // when a device is selected, so a statement that never runs
                 // keeps no loop off the device, and the check sees the same
-                // code with and without --fast. A separate module procedure
-                // read from a submodule file is checked as that file has it
-                // in both modes.
+                // code with and without --fast. A procedure compiled
+                // elsewhere comes from its module file, written before any
+                // pass, and its own compilation removes the same code before
+                // deciding its loops, so both decide alike. A separate
+                // module procedure read from a submodule file is checked as
+                // that file has it, in both modes.
                 GpuUnsupportedConstruct construct =
                     gpu_find_unsupported_construct(x, device_caps,
                         implementations);

@@ -1158,7 +1158,7 @@ public:
 };
 
 // What a run of statements does with the value an array (or a scalar,
-// see `scalars_read_after_region`) held when the run was entered.
+// see `parallel_scalars_read_after_region`) held when the run was entered.
 //   Untouched -- never reads it: the array is not accessed, or it is first
 //                accessed by a definition of all of it on every path
 //                that accesses it.
@@ -2559,7 +2559,7 @@ std::map<ASR::symbol_t*, ParallelClass> parallel_array_classes(
 //     ...
 //
 // The reading is the one that tells whether an array can become local to
-// each iteration (`parallel_iteration_arrays`): of the statements that
+// each iteration (`parallel_array_classes`): of the statements that
 // may run after the region, in the order they run, through the
 // constructs and loops around it. A scalar it cannot follow every access
 // to -- one a pointer, an EQUIVALENCE, another procedure or an ASSOCIATE
