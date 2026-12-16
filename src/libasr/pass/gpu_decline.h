@@ -100,12 +100,12 @@ struct GpuDeviceCapabilities {
     // What the device can lower. These decide which loops go to the device
     // and how a kernel is lowered at all, so they are the same with and
     // without --fast. The unsupported-construct check reads them after both
-    // modes have removed the statements a constant keeps from running;
-    // --fast alone also removes calls of empty subroutines and IF constructs
-    // with empty bodies that reference no impure procedure. So a loop goes to
-    // the device in both modes or in neither, unless its only unsupported
-    // construct is in such a call or condition, when it goes only with
-    // --fast.
+    // modes have removed the statements that a condition or selector decided
+    // at compile time keeps from running, when it references no function;
+    // --fast alone also removes what needs a function reference dropped. So
+    // a loop goes to the device in both modes or in neither, unless its only
+    // unsupported construct is in what only --fast removes, when it goes
+    // only with --fast.
 
     // The widest integer and real kind the device has a scalar type of, in
     // the kind numbers a Fortran program writes. A buffer reaches the device

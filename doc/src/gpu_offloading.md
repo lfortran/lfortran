@@ -185,26 +185,37 @@ below). `--fast` adds the optimizations. Both modes compute the same
 results, except that a parallel reduction of reals or complex numbers
 combines its partial results in an unspecified order in both, and that fast
 math changes floating-point results as it does on the host. They offload
-the same loops, with the one exception described next.
+the same loops, except for those described next.
 
 With a GPU backend the compiler first removes, in every mode, the
-statements a constant keeps from running: those under a condition that is
-false at compile time, such as a `print` under a false named constant, and,
-when the selector of a `select case` is a constant that one of its cases
-matches, the other cases. Such a statement keeps no loop off the device in
-either mode, wherever it is: in the loop, in a `block` or `associate`
-construct in it, in a procedure the loop calls, or around the loop itself.
-Without `--fast` nothing else is removed, so the removal does not change
-what the program does. `--fast` also removes a call of a subroutine whose
-body is empty, and an `if` construct whose bodies are empty, when their
-actual arguments or condition reference no impure procedure. So a loop
-whose only construct the device cannot run is in such an argument or
-condition, such as an internal `write` in a pure function referenced in the
-actual argument of a call of an empty subroutine, goes to the device only
-with `--fast`; without it, the loop is treated as any other loop with a
-construct the device cannot run. Under `--separate-compilation` a separate
-module procedure implemented in a submodule compiled to its own file is
-checked as that file has it, with its dead code, in both modes.
+statements that a condition or selector decided at compile time keeps from
+running, when it references no function: the branch an `if` statement or
+construct does not take, such as a `print` under a false named constant
+(for a named `if` construct, only when the branch it takes is empty), and
+the cases an unnamed `select case` does not take when its selector is an
+integer constant that one of its cases matches. Such a statement keeps no
+loop off the device in either mode, wherever it is: in the loop, in a
+`block` or `associate` construct in it, in a procedure the loop calls, or
+around the loop itself. A dead statement in a form the removal does not
+cover, such as a case of a `select case` whose selector is a logical
+constant or matches none of its cases, stays and keeps its loop off the
+device in both modes. The removal drops no function reference: an operand
+of `.and.` or `.or.` that a constant operand makes irrelevant is dropped
+only when it references no function, so not evaluating it skips at most a
+runtime check, such as of an array bound. `--fast` also removes what needs
+a function reference dropped: a call of a subroutine whose body is empty
+and an `if` construct whose bodies are empty, when their actual arguments
+or condition reference no impure procedure; an operand of `.and.` or `.or.`
+that a constant operand makes irrelevant, when it references no impure
+procedure; and the statements kept from running by a condition or selector
+whose value is known at compile time although it references a function,
+such as `size(f(x)) == 3`. So a loop whose only construct the device cannot
+run is in such a place, such as an internal `write` in a pure function
+referenced in the actual argument of a call of an empty subroutine, goes to
+the device only with `--fast`; without it, the loop is treated as any other
+loop with a construct the device cannot run. Under `--separate-compilation`
+a separate module procedure implemented in a submodule compiled to its own
+file is checked as that file has it, with its dead code, in both modes.
 
 Some unrolling is part of the plain lowering, in both modes:
 

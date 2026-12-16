@@ -180,14 +180,16 @@ public:
             if (!device_caps.device_selected()) {
                 xx.m_exec_target = host_exec_target(pass_options);
             } else {
-                // The statements a constant keeps from running are removed
-                // before this pass in every mode when a device is selected
-                // (dead_branch_removal), so they keep no loop off the
-                // device. With --fast, dead_code_removal also removes calls
-                // of empty subroutines and IF constructs with empty bodies
-                // that reference no impure procedure, so a loop whose only
-                // unsupported construct is in one of those goes to the
-                // device only with --fast. A procedure compiled elsewhere
+                // The statements that a condition or selector decided at
+                // compile time keeps from running, when it references no
+                // function, are removed before this pass in every mode when
+                // a device is selected (dead_branch_removal), so they keep no
+                // loop off the device. With --fast, dead_code_removal also
+                // removes what needs a function reference dropped
+                // (pass_manager.h), so a loop whose only unsupported
+                // construct is there goes to the device only with --fast. A
+                // dead statement in a form neither pass folds keeps its loop
+                // off the device in both modes. A procedure compiled elsewhere
                 // comes from its module file, written before any pass, and
                 // its own compilation in the same mode removes the same code
                 // before deciding its loops, so both decide alike. A separate

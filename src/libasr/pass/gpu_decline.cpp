@@ -210,12 +210,13 @@ GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options) {
     // generator and the driver. Without --fast a kernel is the plain
     // lowering of its loop, which is what a program is debugged against.
     // The unsupported-construct check reads only the capabilities, which do
-    // not depend on the mode. Both modes remove the statements a constant
-    // keeps from running before it; --fast alone also removes calls of
-    // empty subroutines and IF constructs with empty bodies that reference
-    // no impure procedure (pass_manager.h). So a loop goes to the device in
-    // both modes or in neither, unless its only unsupported construct is in
-    // such a call or condition, when it goes only with --fast.
+    // not depend on the mode. Before it, both modes remove the statements
+    // that a condition or selector decided at compile time keeps from
+    // running, when it references no function; --fast alone also removes
+    // what needs a function reference dropped (pass_manager.h). So a loop
+    // goes to the device in both modes or in neither, unless its only
+    // unsupported construct is in what only --fast removes, when it goes
+    // only with --fast.
     if (pass_options.fast) {
         gpu_device_tuning(caps, pass_options);
     }
