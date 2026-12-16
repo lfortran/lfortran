@@ -5714,6 +5714,7 @@ RUN(NAME pass_array_by_data_21 LABELS gfortran llvm EXTRAFILES pass_array_by_dat
 RUN(NAME pass_array_by_data_22 LABELS gfortran llvm)
 RUN(NAME pass_array_by_data_23 LABELS gfortran llvm)
 RUN(NAME arrays_alias_scopes_01 LABELS gfortran llvm)
+RUN(NAME allocatable_arena_nested_01 LABELS gfortran llvm)
 RUN(NAME pass_array_by_data_value_extents LABELS gfortran llvm)
 RUN(NAME pass_array_by_data_extname_01 LABELS gfortran llvm)
 
