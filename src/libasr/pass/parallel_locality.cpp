@@ -985,11 +985,14 @@ bool parallel_visible_outside_procedure(ASR::symbol_t *sym, SymbolTable *scope) 
     ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
     if (v->m_intent != ASR::intentType::Local) return true;
     // A pointer associated with a target reads it under another name, in
-    // this procedure or in any other, and defining a pointer defines its
-    // target, which may be any variable. A volatile or asynchronous
-    // variable may be read by means the program does not show.
-    if (v->m_target_attr || ASRUtils::is_pointer(v->m_type)
-            || v->m_is_volatile || v->m_is_asynchronous) {
+    // this procedure or in any other. A volatile or asynchronous variable
+    // may be read by means the program does not show. A local pointer
+    // itself is not: what reads its target under another name after the
+    // loop is not known, and taking every pointer the loop defines through
+    // for live would turn the temporaries of an iteration that the
+    // consumers keep in a copy of each thread into values the device cannot
+    // carry back.
+    if (v->m_target_attr || v->m_is_volatile || v->m_is_asynchronous) {
         return true;
     }
     // Every procedure that declares the common block reads its storage.

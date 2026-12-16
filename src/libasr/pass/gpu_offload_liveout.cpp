@@ -517,8 +517,16 @@ GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
         // Each thread starts from the value on entry: a copy of its own
         // where it can hold one, else copies of the parts the loop assigns,
         // taken from the variable, which is otherwise used in place.
-        return copyable || assignments.any ? GpuLocality::PrivateCopies
-            : GpuLocality::KernelArgument;
+        if (!copyable && !assignments.any) return GpuLocality::KernelArgument;
+        // A pointer, allocatable or polymorphic variable has no copies of
+        // its parts (plan_liveouts). It is kept as the device kept every
+        // derived-type temporary of an iteration before the locality of
+        // the loop was decided: as a Private one, the kernel local each
+        // iteration assigns whole or by components first included.
+        if (copyable || (!ASRUtils::is_class_type(type)
+                && !ASRUtils::is_allocatable_or_pointer(type))) {
+            return GpuLocality::PrivateCopies;
+        }
     }
     if (assignments.all_whole
             || parallel_assigned_whole_first(sym, body, n_body)) {

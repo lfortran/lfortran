@@ -514,8 +514,9 @@ enum class GpuLocality {
 // is the kernel argument, passed by value, which each thread may assign as
 // its own; a FirstPrivate derived-type value is copied whole by each thread
 // where it can be, else the parts the loop assigns are, and it is the
-// kernel argument otherwise. A Shared variable, and an array, is the kernel
-// argument.
+// kernel argument otherwise -- except a pointer, allocatable or polymorphic
+// one the loop assigns, which has no copies of its parts and is kept as a
+// Private one is. A Shared variable, and an array, is the kernel argument.
 GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
     ASR::ttype_t *type, ParallelClass cls, ASR::stmt_t **body,
     size_t n_body);
