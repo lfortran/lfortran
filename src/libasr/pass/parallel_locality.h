@@ -244,8 +244,13 @@ public:
     }
 };
 
-// Collects local variables used in do concurrent body that are NOT
-// arrays and NOT the loop variables — these are per-thread temporaries
+// Collects, by name, the variables the statements of a parallel loop body
+// may define, as parallel_stmt_definitions reports them: what the body
+// assigns, the indices of the loops in it included (those of DO CONCURRENT
+// loops also apart), what it may define through a procedure, and what it
+// defines in a way no store back can follow. Scalars and arrays alike; a
+// local of a BLOCK or ASSOCIATE in the body is the iteration's own and is
+// left out.
 class ParallelDefinedCollector :
         public ParallelStmtWalkVisitor<ParallelDefinedCollector> {
 public:
