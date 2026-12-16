@@ -19710,6 +19710,24 @@ LFORTRAN_API void _lfortran_dtio_unformatted_read_end(
     }
 }
 
+LFORTRAN_API void _lfortran_dtio_unformatted_write_begin(int32_t* unit) {
+    _lfortran_set_child_io(*unit, 1);
+}
+
+LFORTRAN_API void _lfortran_dtio_unformatted_write_end(
+        int32_t* unit, int32_t* iostat) {
+    int32_t unit_num = *unit;
+    _lfortran_set_child_io(unit_num, 0);
+    if (*iostat == 0) {
+        _lfortran_file_write_newline(unit_num);
+    } else {
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        if (uf && uf->lf_child_io_mode == 0) {
+            unf_write_pending_free(uf);
+        }
+    }
+}
+
 // Finish the record after the items of an advancing formatted READ.
 // Unlike _lfortran_formatted_read with no arguments, a record that was
 // already consumed and has no newline is not end of file. `no_values`

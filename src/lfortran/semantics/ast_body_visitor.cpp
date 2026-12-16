@@ -1563,6 +1563,38 @@ public:
             current_function_dependencies);
     }
 
+    ASR::asr_t* make_dtio_unformatted_write_begin_call(ASR::expr_t* unit,
+            const Location& loc) {
+        ASR::symbol_t *proc = import_custom_dtio_procedure(
+            "dtio_unformatted_write_begin", loc);
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 1);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
+    ASR::asr_t* make_dtio_unformatted_write_end_call(ASR::expr_t* unit,
+            ASR::expr_t* iostat, const Location& loc) {
+        ASR::symbol_t *proc = import_custom_dtio_procedure(
+            "dtio_unformatted_write_end", loc);
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 2);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        arg.m_value = iostat;
+        args.push_back(al, arg);
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
     // Whether the format `fmt` is a single DT edit descriptor (F2023 R1307):
     // DT, an optional character literal constant and an optional v-list, in
     // parentheses. Sets the iotype argument of the defined input/output
@@ -4339,6 +4371,8 @@ public:
         ASR::expr_t* dtio_internal_unit = nullptr;
         std::string dtio_hoisted_unit_name;
         ASR::symbol_t* dtio_hoisted_unit_sym = nullptr;
+        std::vector<ASR::stmt_t*> multi_unformatted_overloads;
+        bool is_multi_unformatted_dtio = false;
         if (n_values > 0 && !dtio_through_formatter) {
             Vec<ASR::expr_t*> overload_args;
             overload_args.reserve(al, 2);
@@ -4476,7 +4510,33 @@ public:
                     ASRUtils::EXPR(ASR::make_Var_t(al, loc, iomsg_sym));
             }
             overload_args.push_back(al, a_tmp_iomsg);
-            if (ASRUtils::use_overloaded_file_read_write(read_write, overload_args,
+            if (!formatted && a_values_vec.size() > 1) {
+                multi_unformatted_overloads.assign(a_values_vec.size(), nullptr);
+                ASRUtils::ExprStmtDuplicator dup(al);
+                auto dup_or_null = [&](ASR::expr_t* e) -> ASR::expr_t* {
+                    return e ? dup.duplicate_expr(e) : nullptr;
+                };
+                for (size_t vi = 0; vi < a_values_vec.size(); vi++) {
+                    Vec<ASR::expr_t*> item_args;
+                    item_args.reserve(al, overload_args.size());
+                    item_args.push_back(al, a_values_vec[vi]);
+                    for (size_t ai = 1; ai < overload_args.size(); ai++) {
+                        item_args.push_back(al, dup_or_null(overload_args[ai]));
+                    }
+                    ASR::asr_t* item_asr = nullptr;
+                    if (ASRUtils::use_overloaded_file_read_write(read_write, item_args,
+                            current_scope, item_asr, al, read_write_stmt.base.loc,
+                            current_function_dependencies, current_module_dependencies,
+                            [&](const std::string &msg, const Location &loc) {
+                                diag.add(Diagnostic(msg, Level::Error, Stage::Semantic,
+                                    {Label("", {loc})}));
+                                throw SemanticAbort();
+                            })) {
+                        multi_unformatted_overloads[vi] = ASRUtils::STMT(item_asr);
+                        is_multi_unformatted_dtio = true;
+                    }
+                }
+            } else if (ASRUtils::use_overloaded_file_read_write(read_write, overload_args,
                     current_scope, asr, al, read_write_stmt.base.loc,
                     current_function_dependencies, current_module_dependencies,
                     [&](const std::string &msg, const Location &loc) {
@@ -4490,6 +4550,9 @@ public:
         if (n_values > 0) {
             if (_type == AST::decl_stmtType::Write && overloaded_stmt == nullptr) {
                 for (size_t i = 0; i < a_values_vec.size(); i++) {
+                    if (is_multi_unformatted_dtio && multi_unformatted_overloads[i] != nullptr) {
+                        continue;
+                    }
                     check_mixed_derived_type_output_implied_do(a_values_vec[i],
                         !formatted);
                 }
@@ -4532,6 +4595,9 @@ public:
                 // Check if any value has struct type (or struct array type)
                 bool has_struct = false;
                 for (size_t vi = 0; vi < a_values_vec.size(); vi++) {
+                    if (is_multi_unformatted_dtio && multi_unformatted_overloads[vi] != nullptr) {
+                        continue;
+                    }
                     if (needs_struct_expansion(a_values_vec[vi])) {
                         has_struct = true;
                         break;
@@ -4639,24 +4705,42 @@ public:
 
                     Vec<ASR::expr_t*> new_values_vec;
                     new_values_vec.reserve(al, a_values_vec.size() * 4);
+                    std::vector<ASR::stmt_t*> new_multi_overloads;
+                    if (is_multi_unformatted_dtio) {
+                        new_multi_overloads.reserve(a_values_vec.size() * 4);
+                    }
                     for (size_t vi = 0; vi < a_values_vec.size(); vi++) {
                         ASR::expr_t* expr = a_values_vec[vi];
-                        if (!needs_struct_expansion(expr)) {
+                        if (is_multi_unformatted_dtio && multi_unformatted_overloads[vi] != nullptr) {
+                            new_values_vec.push_back(al, expr);
+                            new_multi_overloads.push_back(multi_unformatted_overloads[vi]);
+                        } else if (!needs_struct_expansion(expr)) {
                             // Non-struct value, or one written by its defined
                             // output procedure: keep as-is
                             new_values_vec.push_back(al, expr);
+                            if (is_multi_unformatted_dtio) {
+                                new_multi_overloads.push_back(nullptr);
+                            }
                         } else {
                             // Direct struct value, struct array/section, or
                             // ImpliedDoLoop (including nested) with struct
                             // values: expand into members.
+                            size_t before = new_values_vec.size();
                             expand_struct_expr(expr, new_values_vec);
+                            if (is_multi_unformatted_dtio) {
+                                new_multi_overloads.insert(new_multi_overloads.end(),
+                                    new_values_vec.size() - before, nullptr);
+                            }
                         }
                     }
                     a_values_vec = new_values_vec;
+                    if (is_multi_unformatted_dtio) {
+                        multi_unformatted_overloads = std::move(new_multi_overloads);
+                    }
                 }
             }
 
-            if (overloaded_stmt != nullptr) {
+            if (overloaded_stmt != nullptr || is_multi_unformatted_dtio) {
                 needs_internal_iostat = true;
                 if (dtio_hoisted_unit_sym != nullptr) {
                     tmp_vec.push_back(ASR::make_Assignment_t(al, loc,
@@ -4746,7 +4830,7 @@ public:
         // Runtime write functions take an int32 iostat pointer; convert any
         // non-int32 user iostat variable through a temporary.
         if (_type == AST::decl_stmtType::Write && overloaded_stmt == nullptr &&
-                a_iostat != nullptr) {
+                !is_multi_unformatted_dtio && a_iostat != nullptr) {
             ASR::ttype_t* orig_iostat_type = ASRUtils::type_get_past_pointer(
                 ASRUtils::expr_type(a_iostat));
             if (ASRUtils::extract_kind_from_ttype_t(orig_iostat_type) != 4) {
@@ -4829,6 +4913,272 @@ public:
             a_fmt_constant = ASRUtils::EXPR(ASR::make_StringConstant_t(
                 al, a_fmt->base.loc, s2c(al, format_statements[label]), a_fmt_type));
         }
+        auto make_dtio_iostat_copyback = [&]() -> ASR::stmt_t* {
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::expr_t* lhs = dup.duplicate_expr(a_iostat);
+            ASR::expr_t* rhs = ASRUtils::EXPR(ASR::make_Var_t(
+                al, loc, ASR::down_cast<ASR::Var_t>(dtio_tmp_iostat)->m_v));
+            ASR::ttype_t* iostat_type = ASRUtils::type_get_past_pointer(
+                ASRUtils::expr_type(a_iostat));
+            if (ASRUtils::extract_kind_from_ttype_t(iostat_type) !=
+                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(rhs))) {
+                rhs = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, loc, rhs, ASR::cast_kindType::IntegerToInteger,
+                    iostat_type, nullptr, nullptr));
+            }
+            return ASRUtils::STMT(ASR::make_Assignment_t(
+                al, loc, lhs, rhs, nullptr, false, false, false, false));
+        };
+        auto make_dtio_i32_unit = [&]() -> ASR::expr_t* {
+            ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::expr_t* u = nullptr;
+            if (dtio_hoisted_unit_sym != nullptr) {
+                u = ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_hoisted_unit_sym));
+            } else if (ASR::is_a<ASR::Var_t>(*a_unit)) {
+                u = ASRUtils::EXPR(ASR::make_Var_t(
+                    al, loc, ASR::down_cast<ASR::Var_t>(a_unit)->m_v));
+            } else if (ASR::is_a<ASR::IntegerConstant_t>(*a_unit)) {
+                ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(a_unit);
+                u = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, loc, ic->m_n, ic->m_type));
+            } else {
+                ASRUtils::ExprStmtDuplicator dup(al);
+                u = dup.duplicate_expr(a_unit);
+            }
+            if (ASRUtils::extract_kind_from_ttype_t(
+                    ASRUtils::type_get_past_allocatable_pointer(
+                        ASRUtils::expr_type(u))) != 4) {
+                u = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, loc, u, ASR::cast_kindType::IntegerToInteger,
+                    i32_type, nullptr, nullptr));
+            }
+            return u;
+        };
+        auto emit_dtio_unformatted_read_end = [&](bool report_iostat) {
+            ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::expr_t* has_iostat_arg = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, report_iostat ? 1 : 0, i32_type));
+            ASR::symbol_t* dtio_iostat_sym =
+                ASR::down_cast<ASR::Var_t>(dtio_tmp_iostat)->m_v;
+            ASR::ttype_t* dtio_iostat_type = ASRUtils::type_get_past_pointer(
+                ASRUtils::expr_type(dtio_tmp_iostat));
+            if (ASRUtils::extract_kind_from_ttype_t(dtio_iostat_type) == 4) {
+                ASR::expr_t* end_iostat = ASRUtils::EXPR(
+                    ASR::make_Var_t(al, loc, dtio_iostat_sym));
+                tmp_vec.push_back(make_dtio_unformatted_read_end_call(
+                    make_dtio_i32_unit(), end_iostat, has_iostat_arg, loc));
+            } else {
+                std::string end_iostat_name =
+                    current_scope->get_unique_name("__lfortran_dtio_end_iostat");
+                ASR::symbol_t* end_iostat_sym = declare_implicit_variable2(
+                    loc, end_iostat_name, ASRUtils::intent_local, i32_type);
+                ASR::expr_t* cast_in = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_iostat_sym)),
+                    ASR::cast_kindType::IntegerToInteger, i32_type, nullptr, nullptr));
+                tmp_vec.push_back(ASR::make_Assignment_t(
+                    al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
+                    cast_in, nullptr, false, false, false, false));
+                tmp_vec.push_back(make_dtio_unformatted_read_end_call(
+                    make_dtio_i32_unit(),
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
+                    has_iostat_arg, loc));
+                ASR::expr_t* cast_out = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
+                    ASR::cast_kindType::IntegerToInteger, dtio_iostat_type, nullptr, nullptr));
+                tmp_vec.push_back(ASR::make_Assignment_t(
+                    al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_iostat_sym)),
+                    cast_out, nullptr, false, false, false, false));
+            }
+        };
+        if (is_multi_unformatted_dtio) {
+            ASRUtils::ExprStmtDuplicator dup(al);
+            auto dup_or_null = [&](ASR::expr_t* e) -> ASR::expr_t* {
+                return e ? dup.duplicate_expr(e) : nullptr;
+            };
+            int default_int_kind = compiler_options.po.default_integer_kind;
+            ASR::ttype_t* default_int_type = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, loc, default_int_kind));
+            ASR::ttype_t* cmp_type = ASRUtils::TYPE(
+                ASR::make_Logical_t(al, loc, default_int_kind));
+
+            // Initialize the shared DTIO iostat variable to 0 so subsequent
+            // items can short-circuit cleanly on any error or end-of-file.
+            tmp_vec.push_back(ASR::make_Assignment_t(
+                al, loc, dup.duplicate_expr(dtio_tmp_iostat),
+                ASRUtils::make_IntegerConstant_util(al, loc, 0, default_int_type),
+                nullptr, false, false, false, false));
+
+            bool has_integer_unit = a_nml == nullptr && a_unit != nullptr
+                && ASRUtils::is_integer(*ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(a_unit)));
+            if (has_integer_unit) {
+                if (_type == AST::decl_stmtType::Read) {
+                    tmp_vec.push_back(make_dtio_unformatted_read_begin_call(
+                        make_dtio_i32_unit(), loc));
+                } else {
+                    tmp_vec.push_back(make_dtio_unformatted_write_begin_call(
+                        make_dtio_i32_unit(), loc));
+                }
+            }
+
+            // Non-DTIO unformatted FileWrite/FileRead nodes require integer(4)
+            // iostat. Only pass an iostat variable to non-DTIO transfers when
+            // the user requested status handling (iostat=/end=/err=/eor=);
+            // otherwise pass nullptr so runtime errors and EOF abort instead
+            // of being silently swallowed. Reuse dtio_tmp_iostat when
+            // default_integer_kind == 4; otherwise bridge through an integer(4)
+            // temporary.
+            bool capture_non_dtio_iostat = iostat_explicit || has_read_labels;
+            ASR::symbol_t* non_dtio_i32_iostat_sym = nullptr;
+            if (capture_non_dtio_iostat && default_int_kind != 4) {
+                for (size_t vi = 0; vi < multi_unformatted_overloads.size(); vi++) {
+                    if (multi_unformatted_overloads[vi] == nullptr) {
+                        ASR::ttype_t* i32_type = ASRUtils::TYPE(
+                            ASR::make_Integer_t(al, loc, 4));
+                        std::string name = current_scope->get_unique_name(
+                            "__lfortran_unfmt_iostat");
+                        non_dtio_i32_iostat_sym = declare_implicit_variable2(
+                            loc, name, ASRUtils::intent_local, i32_type);
+                        break;
+                    }
+                }
+            }
+
+            size_t vi = 0;
+            bool is_first_group = true;
+            while (vi < a_values_vec.size()) {
+                int64_t stmt_label = is_first_group ? m_label : 0;
+                ASR::expr_t* item_pos = is_first_group ? a_pos : nullptr;
+                ASR::expr_t* item_rec = is_first_group ? a_rec : nullptr;
+                Vec<ASR::stmt_t*> group_stmts;
+                group_stmts.reserve(al, 2);
+
+                if (multi_unformatted_overloads[vi] != nullptr) {
+                    ASR::stmt_t* item_stmt = nullptr;
+                    if (_type == AST::decl_stmtType::Write) {
+                        item_stmt = ASRUtils::STMT(ASR::make_FileWrite_t(
+                            al, loc, stmt_label, dup_or_null(a_unit),
+                            dup_or_null(a_iomsg), dup_or_null(a_iostat),
+                            dup_or_null(a_id), nullptr, 0,
+                            dup_or_null(a_separator), dup_or_null(a_end),
+                            multi_unformatted_overloads[vi], false, nullptr,
+                            item_rec, item_pos, dup_or_null(a_asynchronous),
+                            dup_or_null(a_decimal), dup_or_null(a_delim)));
+                    } else {
+                        item_stmt = ASRUtils::STMT(ASR::make_FileRead_t(
+                            al, loc, stmt_label, dup_or_null(a_unit),
+                            nullptr, dup_or_null(a_iomsg), dup_or_null(a_iostat),
+                            dup_or_null(a_advance), dup_or_null(a_size),
+                            dup_or_null(a_id), item_pos, nullptr, 0,
+                            multi_unformatted_overloads[vi],
+                            false, nullptr, item_rec, dup_or_null(a_pad),
+                            dup_or_null(a_decimal)));
+                    }
+                    group_stmts.push_back(al, item_stmt);
+                    vi++;
+                } else {
+                    // Coalesce consecutive non-DTIO items into one unformatted
+                    // transfer within the shared parent record frame.
+                    Vec<ASR::expr_t*> non_dtio_vals;
+                    non_dtio_vals.reserve(al, 1);
+                    while (vi < a_values_vec.size() &&
+                            multi_unformatted_overloads[vi] == nullptr) {
+                        non_dtio_vals.push_back(al, a_values_vec[vi]);
+                        vi++;
+                    }
+                    ASR::expr_t* non_dtio_iostat = nullptr;
+                    if (capture_non_dtio_iostat) {
+                        non_dtio_iostat = non_dtio_i32_iostat_sym != nullptr
+                            ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, non_dtio_i32_iostat_sym))
+                            : dup.duplicate_expr(dtio_tmp_iostat);
+                    }
+                    ASR::stmt_t* item_stmt = nullptr;
+                    if (_type == AST::decl_stmtType::Write) {
+                        item_stmt = ASRUtils::STMT(ASR::make_FileWrite_t(
+                            al, loc, stmt_label, dup_or_null(a_unit),
+                            dup_or_null(a_iomsg), non_dtio_iostat,
+                            dup_or_null(a_id), non_dtio_vals.p, non_dtio_vals.size(),
+                            dup_or_null(a_separator), dup_or_null(a_end),
+                            nullptr, false, nullptr,
+                            item_rec, item_pos, dup_or_null(a_asynchronous),
+                            dup_or_null(a_decimal), dup_or_null(a_delim)));
+                    } else {
+                        item_stmt = ASRUtils::STMT(ASR::make_FileRead_t(
+                            al, loc, stmt_label, dup_or_null(a_unit),
+                            nullptr, dup_or_null(a_iomsg), non_dtio_iostat,
+                            dup_or_null(a_advance), dup_or_null(a_size),
+                            dup_or_null(a_id), item_pos, non_dtio_vals.p,
+                            non_dtio_vals.size(), nullptr,
+                            false, nullptr, item_rec, dup_or_null(a_pad),
+                            dup_or_null(a_decimal)));
+                    }
+                    group_stmts.push_back(al, item_stmt);
+                    if (non_dtio_i32_iostat_sym != nullptr) {
+                        ASR::expr_t* cast_rhs = ASRUtils::EXPR(ASR::make_Cast_t(
+                            al, loc,
+                            ASRUtils::EXPR(ASR::make_Var_t(al, loc, non_dtio_i32_iostat_sym)),
+                            ASR::cast_kindType::IntegerToInteger,
+                            default_int_type, nullptr, nullptr));
+                        group_stmts.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(
+                            al, loc, dup.duplicate_expr(dtio_tmp_iostat), cast_rhs,
+                            nullptr, false, false, false, false)));
+                    }
+                }
+
+                if (is_first_group) {
+                    for (size_t gi = 0; gi < group_stmts.size(); gi++) {
+                        tmp_vec.push_back((ASR::asr_t*)group_stmts[gi]);
+                    }
+                    is_first_group = false;
+                } else {
+                    ASR::expr_t* zero = ASRUtils::make_IntegerConstant_util(
+                        al, loc, 0, default_int_type);
+                    ASR::expr_t* ok_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
+                        al, loc, dup.duplicate_expr(dtio_tmp_iostat),
+                        ASR::cmpopType::Eq, zero, cmp_type, nullptr));
+                    tmp_vec.push_back(ASR::make_If_t(
+                        al, loc, nullptr, ok_test,
+                        group_stmts.p, group_stmts.size(), nullptr, 0));
+                }
+            }
+
+            if (has_integer_unit) {
+                if (_type == AST::decl_stmtType::Read) {
+                    emit_dtio_unformatted_read_end(iostat_explicit || has_read_labels);
+                } else {
+                    ASR::expr_t* write_end_iostat = ASRUtils::EXPR(ASR::make_Var_t(
+                        al, loc, ASR::down_cast<ASR::Var_t>(dtio_tmp_iostat)->m_v));
+                    if (default_int_kind != 4) {
+                        ASR::ttype_t* i32_type = ASRUtils::TYPE(
+                            ASR::make_Integer_t(al, loc, 4));
+                        write_end_iostat = ASRUtils::EXPR(ASR::make_Cast_t(
+                            al, loc, write_end_iostat,
+                            ASR::cast_kindType::IntegerToInteger,
+                            i32_type, nullptr, nullptr));
+                    }
+                    tmp_vec.push_back(make_dtio_unformatted_write_end_call(
+                        make_dtio_i32_unit(), write_end_iostat, loc));
+                }
+            }
+
+            if (dtio_iostat_copyback) {
+                tmp_vec.push_back((ASR::asr_t*)make_dtio_iostat_copyback());
+            }
+            if (has_read_labels) {
+                emit_read_end_err_label_jumps(end_label, err_label, eor_label,
+                    iostat_explicit ? a_iostat : dtio_tmp_iostat, loc, tmp_vec);
+            }
+            for (ASR::stmt_t* s : post_stmts) {
+                tmp_vec.push_back((ASR::asr_t*)s);
+            }
+            tmp_vec.insert(tmp_vec.end(), newline_for_advance.begin(), newline_for_advance.end());
+            tmp = nullptr;
+            return;
+        }
         // A single character item written directly bypasses the
         // StringFormat, so the leading blank is then written by a statement
         // of its own.
@@ -4899,22 +5249,6 @@ public:
                     : "dtio_internal_read_begin_scalar",
                 dtio_internal_unit, a_unit, loc));
         }
-        auto make_dtio_iostat_copyback = [&]() -> ASR::stmt_t* {
-            ASRUtils::ExprStmtDuplicator dup(al);
-            ASR::expr_t* lhs = dup.duplicate_expr(a_iostat);
-            ASR::expr_t* rhs = ASRUtils::EXPR(ASR::make_Var_t(
-                al, loc, ASR::down_cast<ASR::Var_t>(dtio_tmp_iostat)->m_v));
-            ASR::ttype_t* iostat_type = ASRUtils::type_get_past_pointer(
-                ASRUtils::expr_type(a_iostat));
-            if (ASRUtils::extract_kind_from_ttype_t(iostat_type) !=
-                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(rhs))) {
-                rhs = ASRUtils::EXPR(ASR::make_Cast_t(
-                    al, loc, rhs, ASR::cast_kindType::IntegerToInteger,
-                    iostat_type, nullptr, nullptr));
-            }
-            return ASRUtils::STMT(ASR::make_Assignment_t(
-                al, loc, lhs, rhs, nullptr, false, false, false, false));
-        };
         bool is_unformatted_dtio_read = _type == AST::decl_stmtType::Read
             && overloaded_stmt != nullptr && !formatted
             && a_nml == nullptr && a_unit != nullptr
@@ -4992,71 +5326,10 @@ public:
                 then_body.p, then_body.size(),
                 else_body.size() > 0 ? else_body.p : nullptr, else_body.size()));
         } else if (is_unformatted_dtio_read) {
-            ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-            auto make_dtio_i32_unit = [&]() -> ASR::expr_t* {
-                ASR::expr_t* u = nullptr;
-                if (dtio_hoisted_unit_sym != nullptr) {
-                    u = ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_hoisted_unit_sym));
-                } else if (ASR::is_a<ASR::Var_t>(*a_unit)) {
-                    u = ASRUtils::EXPR(ASR::make_Var_t(
-                        al, loc, ASR::down_cast<ASR::Var_t>(a_unit)->m_v));
-                } else if (ASR::is_a<ASR::IntegerConstant_t>(*a_unit)) {
-                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(a_unit);
-                    u = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                        al, loc, ic->m_n, ic->m_type));
-                } else {
-                    ASRUtils::ExprStmtDuplicator dup(al);
-                    u = dup.duplicate_expr(a_unit);
-                }
-                if (ASRUtils::extract_kind_from_ttype_t(
-                        ASRUtils::type_get_past_allocatable_pointer(
-                            ASRUtils::expr_type(u))) != 4) {
-                    u = ASRUtils::EXPR(ASR::make_Cast_t(
-                        al, loc, u, ASR::cast_kindType::IntegerToInteger,
-                        i32_type, nullptr, nullptr));
-                }
-                return u;
-            };
             tmp_vec.push_back(make_dtio_unformatted_read_begin_call(
                 make_dtio_i32_unit(), loc));
             tmp_vec.push_back(tmp);
-            ASR::expr_t* has_iostat_arg = ASRUtils::EXPR(
-                ASR::make_IntegerConstant_t(al, loc, iostat_explicit ? 1 : 0, i32_type));
-            ASR::symbol_t* dtio_iostat_sym =
-                ASR::down_cast<ASR::Var_t>(dtio_tmp_iostat)->m_v;
-            ASR::ttype_t* dtio_iostat_type = ASRUtils::type_get_past_pointer(
-                ASRUtils::expr_type(dtio_tmp_iostat));
-            if (ASRUtils::extract_kind_from_ttype_t(dtio_iostat_type) == 4) {
-                ASR::expr_t* end_iostat = ASRUtils::EXPR(
-                    ASR::make_Var_t(al, loc, dtio_iostat_sym));
-                tmp_vec.push_back(make_dtio_unformatted_read_end_call(
-                    make_dtio_i32_unit(), end_iostat, has_iostat_arg, loc));
-            } else {
-                std::string end_iostat_name =
-                    current_scope->get_unique_name("__lfortran_dtio_end_iostat");
-                ASR::symbol_t* end_iostat_sym = declare_implicit_variable2(
-                    loc, end_iostat_name, ASRUtils::intent_local, i32_type);
-                ASR::expr_t* cast_in = ASRUtils::EXPR(ASR::make_Cast_t(
-                    al, loc,
-                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_iostat_sym)),
-                    ASR::cast_kindType::IntegerToInteger, i32_type, nullptr, nullptr));
-                tmp_vec.push_back(ASR::make_Assignment_t(
-                    al, loc,
-                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
-                    cast_in, nullptr, false, false, false, false));
-                tmp_vec.push_back(make_dtio_unformatted_read_end_call(
-                    make_dtio_i32_unit(),
-                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
-                    has_iostat_arg, loc));
-                ASR::expr_t* cast_out = ASRUtils::EXPR(ASR::make_Cast_t(
-                    al, loc,
-                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
-                    ASR::cast_kindType::IntegerToInteger, dtio_iostat_type, nullptr, nullptr));
-                tmp_vec.push_back(ASR::make_Assignment_t(
-                    al, loc,
-                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_iostat_sym)),
-                    cast_out, nullptr, false, false, false, false));
-            }
+            emit_dtio_unformatted_read_end(iostat_explicit || has_read_labels);
             if (dtio_iostat_copyback) {
                 tmp_vec.push_back((ASR::asr_t*)make_dtio_iostat_copyback());
             }
