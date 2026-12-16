@@ -3832,8 +3832,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             return ;
         }
 
-        if( call_replace_on_expr(xx.m_value->type) ||
-            ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value) ) {
+        // An elemental defined assignment from an array constructor calls
+        // the overloaded subroutine for each element below; storing the
+        // constructor element by element would bypass the subroutine.
+        if( xx.m_overloaded == nullptr &&
+            (call_replace_on_expr(xx.m_value->type) ||
+             ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value)) ) {
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value)) {
                 ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(xx.m_value);
                 Vec<ASR::expr_t*> args;
