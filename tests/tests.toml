@@ -5861,10 +5861,11 @@ gpu_cuda_kernel = true
 
 # With --descriptor-index-64 element offsets, extents and lower bounds are
 # 64-bit, so arrays of more than huge(0) elements are addressed unwrapped.
+# With --fast, so that the tiles and lanes of the kernels are covered too.
 # Compile-only: a device run copies 2 GB arrays there and back.
 [[test]]
 filename = "gpu_cuda_kernel_wide_arrays.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # With the same flag the allocatable components of an array of a derived
@@ -5890,9 +5891,10 @@ gpu_cuda_kernel = true
 # `long` and compute offsets in it. Arrays with a lower bound beyond huge(0)
 # reach the kernel as a component of a derived-type variable or of an array
 # of one, and through device routines: their lower bounds are `long` too.
+# With --fast, as the tests below, so that tiles and lanes are covered too.
 [[test]]
 filename = "../integration_tests/gpu_metal_600.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # Sections and sum() lowered inside the kernel, of arrays with a lower bound
@@ -5900,7 +5902,7 @@ gpu_cuda_kernel = true
 # compute their subscripts, in `long`.
 [[test]]
 filename = "../integration_tests/gpu_metal_601.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # Section assignments and sums of elemental expressions lowered inside the
@@ -5909,7 +5911,7 @@ gpu_cuda_kernel = true
 # subscripts are `long`.
 [[test]]
 filename = "../integration_tests/gpu_metal_690.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # Whole-array assignments to device data, run on the device as a loop over
@@ -5917,7 +5919,7 @@ gpu_cuda_kernel = true
 # same flag: the loop indices and the subscripts are `long`.
 [[test]]
 filename = "../integration_tests/gpu_metal_692.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # matmul lowered inside the kernel, of operands with lower bounds that do
@@ -5925,7 +5927,7 @@ gpu_cuda_kernel = true
 # of the other operands are computed, in `long`.
 [[test]]
 filename = "../integration_tests/gpu_metal_694.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # The same flag with an array whose first extent alone exceeds huge(0), and
@@ -5934,7 +5936,7 @@ gpu_cuda_kernel = true
 # copies to the device and back.
 [[test]]
 filename = "gpu_cuda_kernel_wide_stride.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # An integer(8) subscript of an array whose lower bound is beyond huge(0):
