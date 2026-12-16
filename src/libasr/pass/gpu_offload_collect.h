@@ -10,6 +10,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/exception.h>
 #include <libasr/codegen/gpu_utils.h>
+#include <libasr/pass/gpu_decline.h>
 #include <libasr/pass/gpu_procedure_implementation.h>
 #include <libasr/pass/parallel_canonicalize.h>
 #include <libasr/pass/parallel_locality.h>
@@ -476,6 +477,24 @@ bool gpu_private_element_type(ASR::ttype_t *elem);
 // replaced in it.
 bool gpu_associates_inlined(ASR::stmt_t **stmts, size_t n_stmts,
     bool in_block);
+
+// Why no thread can hold a copy of its own of the array `v` of a parallel
+// loop in `scope` whose body is `body`, or None: its elements are not of a
+// type a thread holds as a local (gpu_private_element_type), it is a
+// coarray, an ASSOCIATE around the loop names it
+// (parallel_named_by_associates), or the body has an ASSOCIATE the kernel
+// does not inline (gpu_associates_inlined). The one question both the
+// locality pass, which then keeps such an array shared, and the device,
+// which declines an array of LOCAL locality the source gave it, ask.
+GpuDeclineReason gpu_private_array_decline(const ASR::Variable_t &v,
+    ASR::stmt_t **body, size_t n_body, SymbolTable *scope,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
+
+// Whether the one-element buffer that carries the value of a LiveOut scalar
+// of intrinsic type back to the host (plan_liveouts) can hold one of type
+// `type`: not a pointer or an allocatable, and of integer, real or logical
+// type.
+bool gpu_liveout_scalar_carried(ASR::ttype_t *type);
 
 // Whether `name`, of type `type`, is a derived-type variable that each
 // thread can keep a private copy of whole: not polymorphic, allocatable or

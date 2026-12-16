@@ -506,11 +506,25 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
 
     Location loc = region.base.base.loc;
     size_t n_dims = nest.n_heads();
-    // What the scope of the loop holds before this pass rewrites the loop:
-    // a variable of it that is not here is a temporary of this pass.
+    // What the scope of the loop, and those of the ASSOCIATE and BLOCK
+    // constructs around it out to the procedure's, hold before this pass
+    // rewrites the loop: a variable of one of them that is not here is a
+    // temporary of this pass (one the lowering of an array assignment
+    // declares past the ASSOCIATE constructs, for one).
+    std::set<SymbolTable*> loop_scopes;
     std::set<ASR::symbol_t*> scope_symbols;
-    for (auto &item : current_scope->get_scope()) {
-        scope_symbols.insert(item.second);
+    for (SymbolTable *s = current_scope; s; s = s->parent) {
+        loop_scopes.insert(s);
+        for (auto &item : s->get_scope()) scope_symbols.insert(item.second);
+        if (s->asr_owner == nullptr
+                || !ASR::is_a<ASR::symbol_t>(*s->asr_owner)) {
+            break;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+        if (!ASR::is_a<ASR::AssociateBlock_t>(*owner)
+                && !ASR::is_a<ASR::Block_t>(*owner)) {
+            break;
+        }
     }
 
     // Everything below rewrites the loop as it goes -- inlining an
@@ -740,8 +754,8 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             if (c != classes.end()) {
                 cls = c->second;
             } else if (sym && ASR::is_a<ASR::Variable_t>(*sym)
-                    && ASR::down_cast<ASR::Variable_t>(sym)->m_parent_symtab
-                        == current_scope
+                    && loop_scopes.count(ASR::down_cast<ASR::Variable_t>(
+                        sym)->m_parent_symtab)
                     && scope_symbols.count(sym) == 0) {
                 // A temporary this pass created while it rewrote the body,
                 // which is the iteration's: a kernel local where the body
@@ -761,10 +775,23 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             // defines it in one iteration at most, and keeping a private
             // copy of it in each thread and storing back what an iteration
             // defines (as for LiveOut) gives the host that value. Whether
-            // anything reads it after the loop is not known.
+            // anything reads it after the loop is not known. One of a type
+            // no buffer carries back to the host (an EQUIVALENCE lowers
+            // its variables to pointers) is kept as the device kept it
+            // before the locality pass, unless the value may be read after
+            // the loop (parallel_live_scalars): as a copy of each thread.
             if (cls == ParallelClass::Shared
                     && !ASRUtils::is_array(it->second.first)) {
                 cls = ParallelClass::LiveOut;
+                if (!ASR::is_a<ASR::StructType_t>(
+                            *ASRUtils::extract_type(it->second.first))
+                        && !gpu_liveout_scalar_carried(it->second.first)
+                        && parallel_live_scalars(current_scope, region, nest,
+                            {name}, enclosing_assoc_map).empty()) {
+                    cls = assigned_vars.count(name)
+                        ? ParallelClass::Private
+                        : ParallelClass::FirstPrivate;
+                }
             }
             if (cls == ParallelClass::LiveOut) live_vars.insert(name);
             switch (gpu_locality(current_scope, name, it->second.first, cls,

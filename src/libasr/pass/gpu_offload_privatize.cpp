@@ -113,6 +113,24 @@ bool gpu_private_element_type(ASR::ttype_t *elem) {
         || ASR::is_a<ASR::Logical_t>(*elem);
 }
 
+GpuDeclineReason gpu_private_array_decline(const ASR::Variable_t &v,
+        ASR::stmt_t **body, size_t n_body, SymbolTable *scope,
+        const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map) {
+    if (!gpu_private_element_type(ASRUtils::type_get_past_array(v.m_type))) {
+        return GpuDeclineReason::LocalityElementType;
+    }
+    if (v.n_codims > 0) return GpuDeclineReason::LocalityCoarray;
+    if (parallel_named_by_associates(
+            const_cast<ASR::symbol_t*>(&v.base), scope,
+            enclosing_assoc_map)) {
+        return GpuDeclineReason::LocalityNamedByAssociate;
+    }
+    if (!gpu_associates_inlined(body, n_body, true)) {
+        return GpuDeclineReason::LocalityAssociateNotInlined;
+    }
+    return GpuDeclineReason::None;
+}
+
 // An array of Private locality (the OMPPrivate clause of the canonical
 // region, parallel_locality.h) has, in each iteration, a value of its own,
 // undefined on entry, and the variable outside the loop is not affected by
@@ -135,15 +153,6 @@ bool GpuOffloadVisitor::locality_spec_variables(
                 work.head(d).m_v)->m_v);
         }
     }
-    std::set<ASR::symbol_t*> in_associates;
-    {
-        VarSymbolCollector c(in_associates);
-        for (auto &assoc : enclosing_assoc_map) {
-            in_associates.insert(assoc.first);
-            c.visit_expr(*assoc.second);
-        }
-    }
-    bool inlined = gpu_associates_inlined(work.body, work.n_body, true);
     for (size_t i = 0; i < region.n_clauses; i++) {
         ASR::expr_t **vars;
         size_t n_vars;
@@ -173,22 +182,18 @@ bool GpuOffloadVisitor::locality_spec_variables(
             }
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
             ASR::ttype_t *elem = ASRUtils::type_get_past_array(v->m_type);
-            GpuDeclineReason why = GpuDeclineReason::None;
-            if (!gpu_private_element_type(elem)) {
-                why = GpuDeclineReason::LocalityElementType;
-            } else if (v->n_codims > 0) {
-                why = GpuDeclineReason::LocalityCoarray;
-            } else if (in_associates.count(sym)) {
-                why = GpuDeclineReason::LocalityNamedByAssociate;
-            } else if (!inlined) {
-                why = GpuDeclineReason::LocalityAssociateNotInlined;
-            }
+            GpuDeclineReason why = gpu_private_array_decline(*v, work.body,
+                work.n_body, current_scope, enclosing_assoc_map);
             if (why == GpuDeclineReason::None) {
                 local.push_back(sym);
                 if (first) copied_in.insert(sym);
                 continue;
             }
-            // One buffer every thread shares would be a race.
+            // The locality pass asks the same question
+            // (gpu_private_array_decline) and gives no array it cannot hold
+            // a copy of a class of its own, so this is one the source gave
+            // LOCAL locality. One buffer every thread shares would be a
+            // race.
             rejected = GpuDecline(why, v->m_name);
             rejected.type_name = ASRUtils::type_to_str_fortran_symbol(
                 elem, v->m_type_declaration, true);
