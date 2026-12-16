@@ -451,8 +451,9 @@ std::set<std::string> parallel_names_referenced_after_loop(
 // Whether the value a parallel loop in `scope` gives the variable `sym`
 // can be read once the procedure (or main program) holding the loop has
 // returned, or by another procedure: it is a dummy argument or the
-// function result, it is saved, it is in a common block, or it belongs to
-// a module or to a host procedure.
+// function result, it is saved, it is in a common block, it belongs to a
+// module or to a host procedure, or it has the target, volatile or
+// asynchronous attribute. A local pointer is not, by itself.
 bool parallel_visible_outside_procedure(ASR::symbol_t *sym, SymbolTable *scope);
 
 // How the assignments of the loop body define the variable `v`: whether
