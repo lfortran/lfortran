@@ -147,6 +147,9 @@ bool is_side_effect_free(ASR::expr_t* expr, bool calls_have_effects=false) {
 bool try_eval_const_bool(ASR::expr_t* expr, bool& out,
         bool calls_have_effects=false) {
     if (expr == nullptr) return false;
+    // An expression with a compile-time value, such as size(f(k)) == 3,
+    // may still call a function when it is evaluated.
+    if (calls_have_effects && !is_side_effect_free(expr, true)) return false;
     ASR::expr_t* val = ASRUtils::expr_value(expr);
     if (ASRUtils::is_value_constant(val, out)) {
         return true;
@@ -269,7 +272,8 @@ private:
     // Whether only the statements under a condition that is constant are
     // removed, and nothing whose removal rests on judging an expression
     // free of side effects: no call of an empty subroutine, no IF with
-    // empty bodies, and no operand that references a function.
+    // empty bodies, and no IF or SELECT CASE whose condition or selector
+    // references a function.
     bool branches_only;
 
 public:
@@ -347,6 +351,9 @@ public:
         }
         transform_stmts(xx.m_default, xx.n_default);
 
+        if( branches_only && !is_side_effect_free(x.m_test, true) ) {
+            return ;
+        }
         ASR::expr_t* m_test_value = ASRUtils::expr_value(x.m_test);
         if( !ASRUtils::is_value_constant(m_test_value) ) {
             return ;

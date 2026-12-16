@@ -5742,6 +5742,7 @@ RUN(NAME dead_code_removal_01 LABELS gfortran llvm)
 # (#20870). With a GPU backend and without --fast it must not.
 RUN(NAME gpu_dead_branch_removal_01 LABELS gfortran llvm cuda NO_FAST)
 RUN(NAME gpu_dead_branch_removal_02 LABELS gfortran llvm cuda NO_FAST)
+RUN(NAME gpu_dead_branch_removal_03 LABELS gfortran llvm cuda NO_FAST)
 
 RUN(NAME finalization_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME finalization_02 LABELS gfortran llvm EXTRA_ARGS -g GFORTRAN_ARGS -g)
