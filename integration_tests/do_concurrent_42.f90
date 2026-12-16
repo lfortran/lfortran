@@ -25,7 +25,7 @@ program do_concurrent_42
 ! defined it stored, although its later iterations finish last.
 use do_concurrent_42_m, only: maybe_set
 implicit none
-integer, parameter :: n = 2000
+integer, parameter :: n = 2048
 integer :: i, x, b(n)
 
 x = -1

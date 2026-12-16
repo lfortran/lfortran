@@ -3,9 +3,10 @@ program openmp_154
 ! map) is one variable for all iterations on the device as well: what one
 ! iteration defines reaches the host.
 implicit none
-integer :: i, n, x, y, b(8)
+integer, parameter :: nb = 4096
+integer :: i, n, x, y, b(nb)
 
-n = 8
+n = nb
 x = -1
 !$omp parallel do shared(x, b)
 do i = 1, n
@@ -15,7 +16,7 @@ end do
 !$omp end parallel do
 print *, x
 if (x /= 50) error stop 1
-if (sum(b) /= 36) error stop 2
+if (sum(b) /= n*(n + 1)/2) error stop 2
 
 y = -1
 !$omp target map(tofrom: b, y)
@@ -30,6 +31,6 @@ end do
 !$omp end target
 print *, y
 if (y /= 70) error stop 3
-if (sum(b) /= 108) error stop 4
+if (sum(b) /= 3*(n*(n + 1)/2)) error stop 4
 print *, "ok"
 end program

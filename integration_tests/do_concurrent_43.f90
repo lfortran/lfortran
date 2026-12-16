@@ -1,7 +1,7 @@
 subroutine do_concurrent_43_sub(n)
 implicit none
 integer, intent(in) :: n
-integer :: i, b(100)
+integer :: i, b(n)
 integer :: cv
 common /do_concurrent_43_blk/ cv
 do concurrent (i = 1:n)
@@ -23,17 +23,18 @@ program do_concurrent_43
 ! loop by another procedure, which declares the same common block: the
 ! value of the iteration reaches the variable.
 implicit none
-integer :: cv, i, n, cv2, b(8)
+integer, parameter :: nb = 4096
+integer :: cv, i, n, cv2, b(nb)
 common /do_concurrent_43_blk/ cv
 integer :: cw
 common /do_concurrent_43_blk2/ cw
 
 cv = -1
-call do_concurrent_43_sub(50)
+call do_concurrent_43_sub(nb)
 print *, cv
 if (cv /= 106) error stop 1
 
-n = 8
+n = nb
 cw = -1
 do concurrent (i = 1:n)
     if (i == 2) cw = 20

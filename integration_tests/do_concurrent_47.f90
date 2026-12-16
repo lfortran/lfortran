@@ -1,7 +1,7 @@
 program do_concurrent_47
 ! `reduce` with the bitwise intrinsics.
 implicit none
-integer, parameter :: n = 1000
+integer, parameter :: n = 4096
 integer :: i, band, bor, bxor, eband, ebor, ebxor
 integer :: a(n)
 

@@ -6,8 +6,8 @@ program do_concurrent_40
 ! An array the program does not read after the loop, of which each
 ! iteration defines its own element (`tmp`), needs no copy either.
 implicit none
-integer, parameter :: n = 50, m = 4
-integer :: a(n), b(n + 1, n), c(m, n), idx(n), d(n), tmp(n), e(n)
+integer, parameter :: n = 2048, nb = 64, m = 4
+integer :: a(n), b(nb + 1, nb), c(m, n), idx(n), d(n), tmp(n), e(n)
 integer :: i, j, off
 
 off = 1
@@ -15,7 +15,7 @@ b = 0
 do concurrent (i = 1:n)
     a(i) = 2*i
 end do
-do concurrent (j = 1:n, i = 1:n)
+do concurrent (j = 1:nb, i = 1:nb)
     b(i + off, j) = i + 100*j
 end do
 do concurrent (i = 1:n)
@@ -36,9 +36,11 @@ do i = 1, n
     if (a(i) /= 2*i) error stop 1
     if (any(c(:, i) /= i)) error stop 3
     if (d(i) /= n + 1 - i) error stop 4
-    if (b(1, i) /= 0) error stop 5
     if (e(i) /= 3*i + 1) error stop 6
-    do j = 1, n
+end do
+do i = 1, nb
+    if (b(1, i) /= 0) error stop 5
+    do j = 1, nb
         if (b(j + 1, i) /= j + 100*i) error stop 2
     end do
 end do

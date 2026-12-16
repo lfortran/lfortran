@@ -6,10 +6,11 @@ implicit none
 type :: pair
     integer :: a, b
 end type
-integer :: i, n, x, b(8)
+integer, parameter :: nb = 4096
+integer :: i, n, x, b(nb)
 type(pair) :: p
 
-n = 8
+n = nb
 x = -1
 p = pair(-1, -1)
 do concurrent (i = 1:n) shared(x, p, b)
@@ -20,6 +21,6 @@ end do
 print *, x, p%a, p%b
 if (x /= 50) error stop 1
 if (p%a /= -1 .or. p%b /= 60) error stop 2
-if (sum(b) /= 36) error stop 3
+if (sum(b) /= n*(n + 1)/2) error stop 3
 print *, "ok"
 end program

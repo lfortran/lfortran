@@ -7,7 +7,7 @@ kernel void __lfortran_gpu_kernel_0_16do_concurrent_40(
 {
     int __flat_idx_gpu;
     int i__dc_gpu;
-    if ((((0 * 0) + __thread_id) >= 50)) {
+    if ((((0 * 0) + __thread_id) >= 2048)) {
         return;
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
@@ -28,14 +28,14 @@ kernel void __lfortran_gpu_kernel_1_16do_concurrent_40(
     int __flat_idx_gpu;
     int i__dc1_gpu;
     int j__dc_gpu;
-    if ((((0 * 0) + __thread_id) >= (50 * 50))) {
+    if ((((0 * 0) + __thread_id) >= (64 * 64))) {
         return;
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
-    j__dc_gpu = ((__flat_idx_gpu - ((__flat_idx_gpu / ((50 - 1) + 1)) * ((50 - 1) + 1))) + 1);
-    __flat_idx_gpu = (__flat_idx_gpu / ((50 - 1) + 1));
+    j__dc_gpu = ((__flat_idx_gpu - ((__flat_idx_gpu / ((64 - 1) + 1)) * ((64 - 1) + 1))) + 1);
+    __flat_idx_gpu = (__flat_idx_gpu / ((64 - 1) + 1));
     i__dc1_gpu = (__flat_idx_gpu + 1);
-    b_gpu[((int)((i__dc1_gpu + off_gpu)) - (1)) + (51 * ((int)(j__dc_gpu) - (1)))] = (i__dc1_gpu + (100 * j__dc_gpu));
+    b_gpu[((int)((i__dc1_gpu + off_gpu)) - (1)) + (65 * ((int)(j__dc_gpu) - (1)))] = (i__dc1_gpu + (100 * j__dc_gpu));
 }
 
 kernel void __lfortran_gpu_kernel_2_16do_concurrent_40(
@@ -45,7 +45,7 @@ kernel void __lfortran_gpu_kernel_2_16do_concurrent_40(
     int __flat_idx_gpu;
     int __gpu_sec_i_gpu;
     int i__dc2_gpu;
-    if ((((0 * 0) + __thread_id) >= 50)) {
+    if ((((0 * 0) + __thread_id) >= 2048)) {
         return;
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
@@ -62,7 +62,7 @@ kernel void __lfortran_gpu_kernel_3_16do_concurrent_40(
 {
     int __flat_idx_gpu;
     int i__dc3_gpu;
-    if ((((0 * 0) + __thread_id) >= 50)) {
+    if ((((0 * 0) + __thread_id) >= 2048)) {
         return;
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
@@ -77,7 +77,7 @@ kernel void __lfortran_gpu_kernel_4_16do_concurrent_40(
 {
     int __flat_idx_gpu;
     int i__dc4_gpu;
-    if ((((0 * 0) + __thread_id) >= 50)) {
+    if ((((0 * 0) + __thread_id) >= 2048)) {
         return;
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
