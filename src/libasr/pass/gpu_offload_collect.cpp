@@ -177,6 +177,9 @@ void GpuLiveoutWriteBack::run(ASR::Function_t &kernel) {
         deferred.clear();
         pass_result.n = 0;
         visit_stmt(*s);
+        // Where the statement starts in `body`: the stores visit_stmt puts
+        // before and after it come with it.
+        size_t start = body.size();
         if (pass_result.size() > 0) {
             for (size_t j = 0; j < pass_result.size(); j++) {
                 body.push_back(al, pass_result[j]);
@@ -186,13 +189,15 @@ void GpuLiveoutWriteBack::run(ASR::Function_t &kernel) {
             body.push_back(al, s);
         }
         if (deferred.empty()) continue;
-        // Each flag is cleared before the statement and tested after it.
+        // Each flag is cleared before the statement and what is stored
+        // before it, and tested after the stores that follow it: a loop
+        // whose index has a copy is followed by the store of the index.
         Vec<ASR::stmt_t*> with_flags;
         with_flags.reserve(al, body.size() + 2 * deferred.size());
         const Location &loc = s->base.loc;
         ASR::ttype_t *logical = ASRUtils::TYPE(ASR::make_Logical_t(al, loc,
             4));
-        for (size_t j = 0; j + 1 < body.size(); j++) {
+        for (size_t j = 0; j < start; j++) {
             with_flags.push_back(al, body[j]);
         }
         for (auto &d : deferred) {
@@ -201,7 +206,9 @@ void GpuLiveoutWriteBack::run(ASR::Function_t &kernel) {
                 ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, false,
                     logical)), nullptr, false, false, false, false)));
         }
-        with_flags.push_back(al, body[body.size() - 1]);
+        for (size_t j = start; j < body.size(); j++) {
+            with_flags.push_back(al, body[j]);
+        }
         for (auto &d : deferred) {
             Vec<ASR::stmt_t*> then;
             then.reserve(al, 1);
