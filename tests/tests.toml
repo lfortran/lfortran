@@ -7252,6 +7252,15 @@ filename = "errors/openmp_proc_bind_02.f90"
 asr_openmp = true
 
 [[test]]
+filename = "errors/openmp_proc_bind_03.f90"
+asr_openmp = true
+
+[[test]]
+filename = "../integration_tests/openmp_proc_bind_clause_02.f90"
+llvm = true
+options = "--openmp"
+
+[[test]]
 filename = "errors/openmp_if_08.f90"
 asr_openmp = true
 

@@ -1,7 +1,7 @@
 program openmp_proc_bind_clause_01
     ! proc_bind clause on parallel and combined parallel constructs
     implicit none
-    integer :: a(100), i, s, n1, n2
+    integer :: a(100), b(100), i, s, n1, n2
 
     a = 0
     !$omp parallel do proc_bind(close)
@@ -82,6 +82,34 @@ program openmp_proc_bind_clause_01
     n2 = 2
     !$omp end parallel sections
     if (n1 /= 1 .or. n2 /= 2) error stop 9
+
+    !$omp parallel do simd proc_bind(spread)
+    do i = 1, 100
+        a(i) = 3*i
+    end do
+    !$omp end parallel do simd
+    if (sum(a) /= 15150) error stop 10
+
+    b = 0
+    !$omp parallel workshare proc_bind(close)
+    b = a + 1
+    !$omp end parallel workshare
+    if (sum(b) /= 15250) error stop 11
+
+    !$omp teams num_teams(1)
+    !$omp distribute parallel do proc_bind(primary)
+    do i = 1, 100
+        b(i) = i
+    end do
+    !$omp end distribute parallel do
+    !$omp end teams
+    if (sum(b) /= 5050) error stop 12
+
+    s = 0
+    !$omp parallel if(.false.) proc_bind(spread) reduction(+:s)
+    s = s + 1
+    !$omp end parallel
+    if (s /= 1) error stop 13
 
     print *, "ok"
 end program openmp_proc_bind_clause_01
