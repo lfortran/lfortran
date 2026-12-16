@@ -3131,7 +3131,7 @@ end module
                     CAPTURE(stack_arrays);
                     CAPTURE(procedure);
                     CAPTURE(delegates);
-                    CHECK(delegates == (procedure == "automatic" ? 1 : 0));
+                    CHECK(delegates == ((procedure == "automatic" || (fast && procedure == "observer")) ? 1 : 0));
                 }, stack_arrays);
         }
     }

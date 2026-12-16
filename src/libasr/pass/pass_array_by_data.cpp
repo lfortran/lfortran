@@ -1503,9 +1503,6 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     }
                 }
                 if (!ok || arrays.empty()) continue;
-                DescriptorWrapperSafety safety(arrays);
-                safety.check_function(*original);
-                if (!safety.safe) continue;
 
                 // Outline the general descriptor fallback body into a cold
                 // sibling helper when every dummy has primitive element type
@@ -1515,9 +1512,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 // the contiguous fast path).
                 bool can_outline = true;
                 for (const auto& kv : original->m_symtab->get_scope()) {
-                    if (ASR::is_a<ASR::Function_t>(*kv.second) ||
-                            ASR::is_a<ASR::Block_t>(*kv.second) ||
-                            ASR::is_a<ASR::Struct_t>(*kv.second) ||
+                    if (ASR::is_a<ASR::Struct_t>(*kv.second) ||
                             ASR::is_a<ASR::Enum_t>(*kv.second) ||
                             ASR::is_a<ASR::Union_t>(*kv.second)) {
                         can_outline = false;

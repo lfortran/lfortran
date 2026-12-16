@@ -15262,6 +15262,14 @@ public:
         if (function_may_use_tbaa(x)) {
             tbaa_functions.insert(F);
         }
+        // Outlined strided fallback helpers created by pass_array_by_data are
+        // cold relative to the contiguous by-data fast path; prevent LLVM from
+        // inlining them back into the thin public dispatcher.
+        if (x.m_name != nullptr &&
+                std::string(x.m_name).find("__strided") != std::string::npos) {
+            F->addFnAttr(llvm::Attribute::NoInline);
+            F->addFnAttr(llvm::Attribute::Cold);
+        }
 
         // For bind(C) functions, convert incoming CFI descriptor parameters
         // to internal descriptor layout (which has an extra offset field
