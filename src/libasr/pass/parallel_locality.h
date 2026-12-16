@@ -58,12 +58,13 @@ namespace LCompilers {
  * the store back of the host threads and the write back of the device all
  * read, so that what one of them takes a copy of the others store back.
  *
- * A region inside another region (an inner `do concurrent` of an
- * `!$omp parallel do`, or a loop in an `!$omp parallel`, `sections` or
- * `task`) is left alone: it gets no clause and no new variable, as before
- * this pass. The variables a classification creates would be declared in
- * the scope that holds both regions, where the threads of the outer one
- * would share them.
+ * A region the host threads run inside another region (an inner
+ * `do concurrent` of an `!$omp parallel do`, or a loop in an
+ * `!$omp parallel`, `sections` or `task`) is left alone: it gets no clause
+ * and no new variable, as before this pass. The variables a classification
+ * creates would be declared in the scope that holds both regions, where the
+ * threads of the outer one would share them. A region the device runs is
+ * classified wherever it is: its kernel declares the copies of its threads.
  *
  * Every variable a clause other than a locality or reduction clause names
  * (`shared`, `map`, the chunk size of a schedule) is Shared, and so is

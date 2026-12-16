@@ -1,0 +1,13 @@
+{
+    "basename": "gpu_cuda_kernel-gpu_locality_in_openmp_01-4fbfc40",
+    "cmd": "lfortran --no-color --gpu=cuda --show-gpu-kernel-source {infile}",
+    "infile": "tests/../integration_tests/gpu_locality_in_openmp_01.f90",
+    "infile_hash": "2062c56235be924bf0175a227ad5e3957e9e5a47341b0c66e5f061e8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "gpu_cuda_kernel-gpu_locality_in_openmp_01-4fbfc40.stdout",
+    "stdout_hash": "38fc95b65bffe182cfe0556eb112d5c26a063bec5178456e86361be0",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

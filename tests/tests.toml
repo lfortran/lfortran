@@ -6527,6 +6527,14 @@ filename = "../integration_tests/do_concurrent_38.f90"
 gpu_cuda_kernel = true
 gpu_metal_kernel = true
 
+# A do concurrent the device runs inside an OpenMP construct of the host
+# threads: its kernel keeps the temporaries of an iteration as locals of
+# each thread, as for the same loop outside the construct.
+[[test]]
+filename = "../integration_tests/gpu_locality_in_openmp_01.f90"
+options = "--openmp"
+gpu_cuda_kernel = true
+
 # Arrays each iteration defines distinct elements or sections of stay
 # kernel arguments every thread shares, without a copy, as does an array
 # defined through a subscript the compiler cannot prove distinct, which
