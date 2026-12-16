@@ -910,6 +910,16 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
         replacer.skip_shared_descriptors = skip;
     }
 
+    // Leave nested OpenMP regions alone: each one is lowered in its own
+    // scope when it is reached, as `visit_region_body` does. Rewriting
+    // one beforehand would make it refer to this scope's thread data.
+    bool skip_nested_regions = false;
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        if (skip_nested_regions) return;
+        ASR::CallReplacerOnExpressionsVisitor<DoConcurrentStatementVisitor>::visit_OMPRegion(x);
+    }
+
     void visit_OMPPrivate(const ASR::OMPPrivate_t &x) {
         bool saved = replacer.in_omp_var_clause;
         replacer.in_omp_var_clause = true;
@@ -5165,6 +5175,7 @@ class ParallelRegionVisitor :
                 }
                 DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
                 stmt_visitor.current_expr = nullptr;
+                stmt_visitor.skip_nested_regions = true;
                 for (size_t i = 0; i < x.n_clauses; i++) {
                     if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
                     if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
