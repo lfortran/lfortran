@@ -187,27 +187,27 @@ combines its partial results in an unspecified order in both, and that fast
 math changes floating-point results as it does on the host. They offload
 the same loops, except for those described next.
 
-With a GPU backend the compiler first removes, in every mode, the
-statements that a condition or selector decided at compile time keeps from
-running, when it references no function: the branch an `if` statement or
-construct does not take, such as a `print` under a false named constant
-(for a named `if` construct, only when the branch it takes is empty), and
-the cases an unnamed `select case` does not take when its selector is an
-integer constant that one of its cases matches. Such a statement keeps no
-loop off the device in either mode, wherever it is: in the loop, in a
-`block` or `associate` construct in it, in a procedure the loop calls, or
-around the loop itself. A dead statement in a form the removal does not
-cover, such as a case of a `select case` whose selector is a logical
-constant or matches none of its cases, stays and keeps its loop off the
-device in both modes. The removal drops no function reference: an operand
-of `.and.` or `.or.` that a constant operand makes irrelevant is dropped
-only when it references no function, so not evaluating it skips at most a
-runtime check, such as of an array bound. `--fast` also removes what needs
-a function reference dropped: a call of a subroutine whose body is empty
-and an `if` construct whose bodies are empty, when their actual arguments
-or condition reference no impure procedure; an operand of `.and.` or `.or.`
-that a constant operand makes irrelevant, when it references no impure
-procedure; and the statements kept from running by a condition or selector
+With a GPU backend the compiler first folds, in every mode, the `if` and
+`select case` constructs whose condition or selector is decided at compile
+time and references no function, in the forms its dead code removal
+handles. That removes the branch or the cases the construct does not take,
+such as a `print` under a false named constant. A statement removed this
+way keeps no loop off the device in either mode, wherever it is: in the
+loop, in a `block` or `associate` construct in it, in a procedure the loop
+calls, or around the loop itself. The folding does not handle every form: a
+named construct whose branch or case that runs is not empty, and a
+`select case` whose selector is a logical constant or matches none of its
+cases, are examples of what it leaves as it is. A dead statement that is
+left keeps its loop off the device in both modes. The folding drops no
+function reference: an operand of `.and.` or `.or.` that a constant operand
+makes irrelevant is dropped only when it references no function, so not
+evaluating it skips at most a runtime check, such as of an array bound.
+`--fast` removes more, because its dead code removal also removes what it
+judges to have no effect: a call of a subroutine whose body is empty and an
+`if` construct whose bodies are empty, when their actual arguments or
+condition reference no impure procedure; an operand of `.and.` or `.or.`
+that a constant operand makes irrelevant and that references functions,
+all of them pure; and the statements kept from running by a condition or selector
 whose value is known at compile time although it references a function,
 such as `size(f(x)) == 3`. So a loop whose only construct the device cannot
 run is in such a place, such as an internal `write` in a pure function

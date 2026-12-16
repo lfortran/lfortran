@@ -392,18 +392,19 @@ namespace LCompilers {
                 // calls to empty subroutines before lowering passes materialize
                 // temporaries, return slots, or split call-site arguments.
                 {"dead_code_removal", RunFast},
-                // With a GPU backend, in every mode, drop the branches of an
-                // IF and the cases of a SELECT CASE that a condition or
-                // selector decided at compile time does not take, when it
-                // references no function: parallel_dispatch checks each
-                // parallel loop, and the procedures it calls, for constructs
-                // the device cannot run, and a statement that never runs must
-                // not keep a loop off the device. It drops no function
-                // reference. With --fast, dead_code_removal has already
-                // removed all of it, and also what needs a function reference
-                // dropped: a call of an empty subroutine, an IF with empty
-                // bodies, an operand of .and. or .or. that a constant operand
-                // makes irrelevant, and the statements under a condition or
+                // With a GPU backend, in every mode, fold IF and SELECT CASE
+                // constructs whose condition or selector is decided at
+                // compile time and references no function, which drops the
+                // branch or the cases they do not take: parallel_dispatch
+                // checks each parallel loop, and the procedures it calls, for
+                // constructs the device cannot run, and a statement that
+                // never runs must not keep a loop off the device. It drops no
+                // function reference. With --fast, dead_code_removal has
+                // already folded the same constructs, and also removed what
+                // it judges to have no effect: a call of an empty subroutine,
+                // an IF with empty bodies, an operand of .and. or .or. that a
+                // constant operand makes irrelevant and that references
+                // functions, all pure, and the statements under a condition or
                 // selector whose value is known although it references a
                 // function. A loop whose only unsupported construct is in one
                 // of those goes to the device only with --fast; a dead

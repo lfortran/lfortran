@@ -180,13 +180,13 @@ public:
             if (!device_caps.device_selected()) {
                 xx.m_exec_target = host_exec_target(pass_options);
             } else {
-                // The statements that a condition or selector decided at
-                // compile time keeps from running, when it references no
-                // function, are removed before this pass in every mode when
-                // a device is selected (dead_branch_removal), so they keep no
-                // loop off the device. With --fast, dead_code_removal also
-                // removes what needs a function reference dropped
-                // (pass_manager.h), so a loop whose only unsupported
+                // When a device is selected, dead_branch_removal folds before
+                // this pass, in every mode, IF and SELECT CASE constructs
+                // whose condition or selector is decided at compile time and
+                // references no function, so the branches and cases they do
+                // not take keep no loop off the device. With --fast,
+                // dead_code_removal also removes what it judges to have no
+                // effect (pass_manager.h), so a loop whose only unsupported
                 // construct is there goes to the device only with --fast. A
                 // dead statement in a form neither pass folds keeps its loop
                 // off the device in both modes. A procedure compiled elsewhere
