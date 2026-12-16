@@ -19125,7 +19125,7 @@ LFORTRAN_API void _lfortran_formatted_read(
     char* pad, int64_t pad_len,
     ...)
 {
-    InputSource inputSource = {};
+    InputSource inputSource = {0};
     bool unit_file_bin = false, blank_zero = false;
     int pad_mode;
     inputSource.access_id = 0;
