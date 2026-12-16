@@ -414,6 +414,62 @@ end program
     CHECK(second.result == first.result);
 }
 
+TEST_CASE("asr_to_fortran prints derived type extending imported parent") {
+    const std::string source = R"(
+module base_mod
+    implicit none
+    type :: parent_t
+        integer :: x = 1
+    end type parent_t
+end module base_mod
+
+module child_mod
+    use base_mod, only: parent_t
+    implicit none
+    type, extends(parent_t) :: child_t
+        integer :: y = 2
+    end type child_t
+end module child_mod
+
+module renamed_child_mod
+    use base_mod, only: base_parent => parent_t
+    implicit none
+    type, extends(base_parent) :: renamed_child_t
+        integer :: z = 3
+    end type renamed_child_t
+end module renamed_child_mod
+
+program test_ext_parent
+    use child_mod, only: child_t
+    use renamed_child_mod, only: renamed_child_t
+    implicit none
+    type(child_t) :: c
+    type(renamed_child_t) :: rc
+    print *, c%x, c%y, rc%x, rc%z
+end program test_ext_parent
+)";
+
+    LCompilers::CompilerOptions compiler_options;
+    FortranEvaluator evaluator(compiler_options);
+    LocationManager lm;
+    LocationManager::FileLocations file;
+    file.in_filename = "ext_parent_printer_test.f90";
+    lm.files.push_back(file);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+    Diagnostics diagnostics;
+
+    Result<LCompilers::ASR::TranslationUnit_t *> result =
+        evaluator.get_asr2(source, lm, diagnostics);
+    REQUIRE(result.ok);
+    REQUIRE(LCompilers::asr_verify(*result.result, true, diagnostics));
+
+    Result<std::string> printed = LCompilers::asr_to_fortran(*result.result,
+        diagnostics, false, 4);
+    REQUIRE(printed.ok);
+    CHECK(printed.result.find("type, extends(parent_t) :: child_t") != std::string::npos);
+    CHECK(printed.result.find("type, extends(base_parent) :: renamed_child_t") != std::string::npos);
+}
+
 TEST_CASE("AST->ASR computes deterministic and side_effect_free flags and verifies invariants") {
     const std::string source = R"(
 module purity_test_mod

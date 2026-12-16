@@ -2831,6 +2831,11 @@ asr = true
 filename = "errors/complex_01.f90"
 asr = true
 
+# Ordered comparisons (<, <=, >, >=) are not defined for intrinsic complex operands.
+[[test]]
+filename = "errors/complex_ordered_comparison_01.f90"
+semantics_only_cc = true
+
 [[test]]
 filename = "errors/incorrect_array_type_where_01.f90"
 asr = true
@@ -4131,6 +4136,10 @@ filename = "errors/continue_compilation_1.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/associate_pointer_assign_01.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/conditional_expr_syntax_1.f90"
 syntax_only_cc = true
 semantics_only_cc = true
@@ -4170,6 +4179,10 @@ semantics_only_cc = true
 
 [[test]]
 filename = "errors/continue_compilation_external_procedure.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_private_component.f90"
 semantics_only_cc = true
 
 [[test]]
@@ -7938,6 +7951,18 @@ options = "--backend=cpp"
 run = true
 
 [[test]]
+filename = "errors/continue_compilation_no_main_1.f90"
+options = "--continue-compilation"
+obj = true
+run = true
+
+[[test]]
+filename = "continue_compilation_no_main_2.f90"
+options = "--continue-compilation"
+obj = true
+run = true
+
+[[test]]
 filename = "errors/read_eof_01.f90"
 run = true
 
@@ -8405,6 +8430,18 @@ filename = "asr/verify/select_type_unrelated_guard.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/select_type_non_polymorphic_selector.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/select_type_non_struct_guard.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/select_type_class_is_specificity.asr"
+asr = true
+
+[[test]]
 filename = "asr/verify/allocate_unrelated_dynamic_type.asr"
 asr = true
 
@@ -8607,6 +8644,22 @@ asr = true
 
 [[test]]
 filename = "asr/verify/debug_check_array_bounds_extent_type.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/call_procedure_variable_actual_type_mismatch.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/call_procedure_variable_non_function_interface.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/type_parameter_in_concrete_program.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/type_parameter_in_concrete_function.asr"
 asr = true
 
 [[test]]
@@ -8990,3 +9043,41 @@ options = "--separate-compilation --mangle-underscore"
 [[test]]
 filename = "../integration_tests/test_ieee_real8_only_01.f90"
 llvm = true
+
+# Allocate/deallocate of a module allocatable coarray used from another unit (#20711).
+[[test]]
+filename = "errors/coarray_module_allocate_01.f90"
+options = "--coarray=true --continue-compilation"
+asr = true
+
+# An empty ONLY list (`use m, only:`) must not import any symbols from `m`.
+[[test]]
+filename = "errors/use_empty_only_01.f90"
+asr = true
+
+# Argument count and type validation for derived-type procedure pointer
+# component function calls (nopass and pass).
+[[test]]
+filename = "errors/proc_ptr_component_call_args_01.f90"
+semantics_only_cc = true
+
+# Recursive inline (non-pointer/non-allocatable) derived-type component cycles
+# must be rejected (F2018 C744).
+[[test]]
+filename = "errors/recursive_derived_type_01.f90"
+semantics_only_cc = true
+
+# F2018 14.2.2: USE, INTRINSIC / USE, NON_INTRINSIC lookup and conflicts.
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_01.f90"
+semantics_only_cc = true
+
+# PASS and NOPASS are allowed only on derived-type procedure pointer components.
+[[test]]
+filename = "errors/misplaced_pass_nopass_01.f90"
+semantics_only_cc = true
+
+# An array passed to a scalar dummy argument.
+[[test]]
+filename = "errors/array_to_scalar_dummy_01.f90"
+semantics_only_cc = true

@@ -1,0 +1,141 @@
+(TranslationUnit
+  (SymbolTable
+    0
+    {
+      "m" (Module
+        (SymbolTable
+          1
+          {
+            "base" (Struct
+              (SymbolTable
+                2
+                {}
+              )
+              "base"
+              (StructType
+                []
+                []
+                true
+                false
+              )
+              []
+              []
+              []
+              :Source
+              :Public
+              false
+              false
+              false
+              []
+              nil
+              nil
+              []
+              nil
+            )
+          }
+        )
+        "m"
+        nil
+        []
+        false
+        false
+        false
+        false
+        nil
+      )
+      "generated" (Program
+        (SymbolTable
+          6
+          {
+            "base" (ExternalSymbol
+              6
+              "base"
+              (SymbolRef 1 "base")
+              "m"
+              []
+              "base"
+              :Public
+            )
+            "b" (Variable
+              6
+              "b"
+              []
+              :Local
+              nil
+              nil
+              :Default
+              (Allocatable
+                (StructType
+                  []
+                  []
+                  false
+                  false
+                )
+              )
+              (SymbolRef 6 "base")
+              :Source
+              :Public
+              :Required
+              false
+              false
+              false
+              nil
+              false
+              false
+              false
+              :NotMethod
+              nil
+              []
+              nil
+            )
+            "x" (Variable
+              6
+              "x"
+              []
+              :Local
+              nil
+              nil
+              :Default
+              (Integer 4)
+              nil
+              :Source
+              :Public
+              :Required
+              false
+              false
+              false
+              nil
+              false
+              false
+              false
+              :NotMethod
+              nil
+              []
+              nil
+            )
+          }
+        )
+        "generated"
+        []
+        [
+          (SelectType
+            (Var
+              (SymbolRef 6 "b")
+            )
+            nil
+            [
+              (TypeStmtName
+                (SymbolRef 6 "x")
+                []
+              )
+            ]
+            []
+          )
+        ]
+        nil
+      )
+    }
+  )
+  []
+  nil
+)

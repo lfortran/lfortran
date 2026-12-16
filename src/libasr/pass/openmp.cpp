@@ -2212,9 +2212,10 @@ class ParallelRegionVisitor :
             file.in_newlines0.push_back(0);
             lm.files.push_back(file);
             std::set<std::string> empty_set;
+            bool is_intrinsic = (module_name == "iso_c_binding");
             bool prefer_runtime_dir = (module_name == "omp_lib");
             ASR::symbol_t* module_sym = (ASR::symbol_t*)(ASRUtils::load_module(al, current_scope,
-                module_name, loc, false, empty_set, pass_options, true,
+                module_name, loc, is_intrinsic, empty_set, pass_options, true,
                 [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm,
                 false, false, prefer_runtime_dir
                 ));
@@ -3506,7 +3507,7 @@ class ParallelRegionVisitor :
             lm.files.push_back(file);
             std::set<std::string> empty_set;
             ASR::symbol_t* iso_c_binding = (ASR::symbol_t*)(ASRUtils::load_module(al, current_scope,
-                "iso_c_binding", loc, false, empty_set, pass_options, true,
+                "iso_c_binding", loc, true, empty_set, pass_options, true,
                 [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm
                 ));
             LCOMPILERS_ASSERT(iso_c_binding != nullptr && ASR::is_a<ASR::Module_t>(*iso_c_binding));
@@ -5824,12 +5825,20 @@ class ParallelRegionVisitor :
             // Narrow the partition once instead of truncating every subscript.
             const auto &head = heads.front();
             int64_t first, step;
+            auto is_end_minus_one = [](ASR::expr_t *e) -> bool {
+                if (!e || !ASR::is_a<ASR::IntegerBinOp_t>(*e)) return false;
+                auto *bop = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                int64_t rhs = 0;
+                return bop->m_op == ASR::binopType::Sub &&
+                    ASRUtils::extract_value(bop->m_right, rhs) && rhs == 1;
+            };
             const bool narrow = pass_options.fast && heads.size() == 1
                 && ASRUtils::is_integer(*ASRUtils::expr_type(head.m_v))
                 && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(head.m_v)) == 4
                 && ASRUtils::is_integer(*ASRUtils::expr_type(head.m_end))
                 && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(head.m_end)) == 4
-                && ASRUtils::extract_value(head.m_start, first) && first > 0
+                && ASRUtils::extract_value(head.m_start, first)
+                && (first > 0 || (first == 0 && is_end_minus_one(head.m_end)))
                 && first <= std::numeric_limits<int32_t>::max()
                 && (!head.m_increment || (ASRUtils::extract_value(head.m_increment, step) && step == 1));
             ASR::ttype_t *index_type = narrow ? i32_type : i64_type;
@@ -8165,6 +8174,362 @@ public:
     }
 };
 
+// Under --fast, privatize loop-invariant scalar `!$OMP ATOMIC` additive
+// updates inside outlined OpenMP parallel region functions:
+//   DO i = ...
+//     !$OMP ATOMIC
+//     x = x + delta
+//   END DO
+// becomes:
+//   __omp_atomic_acc = 0
+//   DO i = ...
+//     __omp_atomic_acc = __omp_atomic_acc + delta
+//   END DO
+//   !$OMP ATOMIC
+//   x = x + __omp_atomic_acc
+// when `x` is a non-volatile scalar Real/Integer not otherwise referenced in
+// the loop body and the loop has no synchronization or early return/goto.
+class PrivatizeLoopScalarAtomicAdds {
+    Allocator &al;
+    SymbolTable *current_scope = nullptr;
+
+    struct AtomicTargetKey {
+        ASR::symbol_t *base_sym = nullptr;   // Var_t::m_v or StructInstanceMember::m_v's Var_t::m_v
+        ASR::symbol_t *member_sym = nullptr; // nullptr for Var_t; StructInstanceMember::m_m otherwise
+        bool operator<(const AtomicTargetKey &o) const {
+            if (base_sym != o.base_sym) return base_sym < o.base_sym;
+            return member_sym < o.member_sym;
+        }
+        bool operator==(const AtomicTargetKey &o) const {
+            return base_sym == o.base_sym && member_sym == o.member_sym;
+        }
+    };
+
+    static bool extract_scalar_target(ASR::expr_t *tgt, AtomicTargetKey &key,
+                                      ASR::ttype_t *&val_ty) {
+        if (!tgt) return false;
+        ASR::ttype_t *raw_t = ASRUtils::expr_type(tgt);
+        if (!raw_t || ASR::is_a<ASR::Allocatable_t>(*raw_t)) return false;
+        ASR::ttype_t *t = ASRUtils::type_get_past_pointer(raw_t);
+        if (ASRUtils::is_array(t)) return false;
+        if (ASR::is_a<ASR::Real_t>(*t)) {
+            int k = ASR::down_cast<ASR::Real_t>(t)->m_kind;
+            if (k != 4 && k != 8) return false;
+        } else if (ASR::is_a<ASR::Integer_t>(*t)) {
+            int k = ASR::down_cast<ASR::Integer_t>(t)->m_kind;
+            if (k != 4 && k != 8) return false;
+        } else {
+            return false;
+        }
+        if (ASR::is_a<ASR::Var_t>(*tgt)) {
+            ASR::symbol_t *s = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(tgt)->m_v);
+            if (!s || !ASR::is_a<ASR::Variable_t>(*s)) return false;
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
+            if (v->m_is_volatile) return false;
+            key = {s, nullptr};
+            val_ty = t;
+            return true;
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*tgt)) {
+            auto *sim = ASR::down_cast<ASR::StructInstanceMember_t>(tgt);
+            if (!ASR::is_a<ASR::Var_t>(*sim->m_v)) return false;
+            ASR::symbol_t *base = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(sim->m_v)->m_v);
+            ASR::symbol_t *mem = ASRUtils::symbol_get_past_external(sim->m_m);
+            if (!base || !mem || !ASR::is_a<ASR::Variable_t>(*mem)) return false;
+            if (ASR::down_cast<ASR::Variable_t>(mem)->m_is_volatile) return false;
+            key = {base, mem};
+            val_ty = t;
+            return true;
+        }
+        return false;
+    }
+
+    static bool match_atomic_add_sub(const ASR::OMPRegion_t &x,
+                                     AtomicTargetKey &key,
+                                     ASR::expr_t *&tgt_out,
+                                     ASR::expr_t *&delta_out,
+                                     ASR::binopType &op_out,
+                                     ASR::ttype_t *&val_ty_out) {
+        if (x.m_region != ASR::omp_region_typeType::Atomic ||
+                x.n_clauses != 0 || x.n_body != 1) {
+            return false;
+        }
+        if (!ASR::is_a<ASR::Assignment_t>(*x.m_body[0])) return false;
+        ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(x.m_body[0]);
+        if (assign->m_overloaded != nullptr || assign->m_move_allocation) return false;
+        AtomicTargetKey k;
+        ASR::ttype_t *vt = nullptr;
+        if (!extract_scalar_target(assign->m_target, k, vt)) return false;
+
+        auto same_tgt = [&](ASR::expr_t *e) -> bool {
+            AtomicTargetKey ek;
+            ASR::ttype_t *evt = nullptr;
+            return extract_scalar_target(e, ek, evt) && ek == k;
+        };
+
+        ASR::expr_t *lhs = nullptr;
+        ASR::expr_t *rhs = nullptr;
+        ASR::binopType op = ASR::binopType::Add;
+        if (ASR::is_a<ASR::RealBinOp_t>(*assign->m_value)) {
+            auto *bin = ASR::down_cast<ASR::RealBinOp_t>(assign->m_value);
+            if (bin->m_op != ASR::binopType::Add && bin->m_op != ASR::binopType::Sub) return false;
+            lhs = bin->m_left; rhs = bin->m_right; op = bin->m_op;
+        } else if (ASR::is_a<ASR::IntegerBinOp_t>(*assign->m_value)) {
+            auto *bin = ASR::down_cast<ASR::IntegerBinOp_t>(assign->m_value);
+            if (bin->m_op != ASR::binopType::Add && bin->m_op != ASR::binopType::Sub) return false;
+            lhs = bin->m_left; rhs = bin->m_right; op = bin->m_op;
+        } else {
+            return false;
+        }
+
+        if (same_tgt(lhs)) {
+            key = k; tgt_out = assign->m_target; delta_out = rhs;
+            op_out = op; val_ty_out = vt;
+            return true;
+        }
+        if (op == ASR::binopType::Add && same_tgt(rhs)) {
+            key = k; tgt_out = assign->m_target; delta_out = lhs;
+            op_out = ASR::binopType::Add; val_ty_out = vt;
+            return true;
+        }
+        return false;
+    }
+
+    struct LoopAnalyzer : public ASR::BaseWalkVisitor<LoopAnalyzer> {
+        bool has_unsafe_cf_or_sync = false;
+        std::map<AtomicTargetKey, std::pair<ASR::expr_t*, ASR::ttype_t*>> candidates;
+        std::set<const ASR::OMPRegion_t*> candidate_stmts;
+        std::set<AtomicTargetKey> disqualified;
+        std::set<ASR::symbol_t*> modified_bases;
+
+        void visit_Return(const ASR::Return_t &) { has_unsafe_cf_or_sync = true; }
+        void visit_GoTo(const ASR::GoTo_t &) { has_unsafe_cf_or_sync = true; }
+
+        void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+            if (x.m_region != ASR::omp_region_typeType::Atomic) {
+                has_unsafe_cf_or_sync = true;
+                return;
+            }
+            AtomicTargetKey k;
+            ASR::expr_t *tgt = nullptr, *delta = nullptr;
+            ASR::binopType op = ASR::binopType::Add;
+            ASR::ttype_t *vt = nullptr;
+            if (match_atomic_add_sub(x, k, tgt, delta, op, vt)) {
+                candidate_stmts.insert(&x);
+                if (candidates.find(k) == candidates.end()) {
+                    candidates[k] = {tgt, vt};
+                }
+                // Visit only the delta expression to ensure `tgt` is not read in `delta`.
+                visit_expr(*delta);
+                return;
+            }
+            ASR::BaseWalkVisitor<LoopAnalyzer>::visit_OMPRegion(x);
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            if (x.m_name) {
+                std::string nm = ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(x.m_name));
+                if (nm.rfind("gomp_", 0) == 0 || nm.rfind("omp_set_lock", 0) == 0 ||
+                        nm.rfind("omp_unset_lock", 0) == 0) {
+                    has_unsafe_cf_or_sync = true;
+                }
+            }
+            ASR::BaseWalkVisitor<LoopAnalyzer>::visit_SubroutineCall(x);
+        }
+
+        void visit_Assignment(const ASR::Assignment_t &x) {
+            if (ASR::is_a<ASR::Var_t>(*x.m_target)) {
+                modified_bases.insert(ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x.m_target)->m_v));
+            }
+            ASR::BaseWalkVisitor<LoopAnalyzer>::visit_Assignment(x);
+        }
+
+        void visit_Var(const ASR::Var_t &x) {
+            ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_v);
+            disqualified.insert({s, nullptr});
+        }
+
+        void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
+            if (ASR::is_a<ASR::Var_t>(*x.m_v)) {
+                ASR::symbol_t *base = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x.m_v)->m_v);
+                ASR::symbol_t *mem = ASRUtils::symbol_get_past_external(x.m_m);
+                disqualified.insert({base, mem});
+            }
+            ASR::BaseWalkVisitor<LoopAnalyzer>::visit_StructInstanceMember(x);
+        }
+    };
+
+    void rewrite_stmts_in_loop(ASR::stmt_t **body, size_t n_body,
+                               const std::map<AtomicTargetKey, ASR::expr_t*> &acc_vars) {
+        for (size_t i = 0; i < n_body; i++) {
+            ASR::stmt_t *s = body[i];
+            if (ASR::is_a<ASR::OMPRegion_t>(*s)) {
+                auto *omp = ASR::down_cast<ASR::OMPRegion_t>(s);
+                AtomicTargetKey k;
+                ASR::expr_t *tgt = nullptr, *delta = nullptr;
+                ASR::binopType op = ASR::binopType::Add;
+                ASR::ttype_t *vt = nullptr;
+                if (match_atomic_add_sub(*omp, k, tgt, delta, op, vt)) {
+                    auto it = acc_vars.find(k);
+                    if (it != acc_vars.end()) {
+                        Location loc = omp->base.base.loc;
+                        ASR::expr_t *acc = it->second;
+                        ASR::expr_t *new_val = nullptr;
+                        if (ASR::is_a<ASR::Real_t>(*vt)) {
+                            new_val = ASRUtils::EXPR(ASR::make_RealBinOp_t(
+                                al, loc, acc, op, delta, vt, nullptr));
+                        } else {
+                            new_val = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
+                                al, loc, acc, op, delta, vt, nullptr));
+                        }
+                        body[i] = ASRUtils::STMT(ASR::make_Assignment_t(
+                            al, loc, acc, new_val, nullptr, false, false, false, false));
+                        continue;
+                    }
+                }
+            } else if (ASR::is_a<ASR::If_t>(*s)) {
+                auto *iff = ASR::down_cast<ASR::If_t>(s);
+                rewrite_stmts_in_loop(iff->m_body, iff->n_body, acc_vars);
+                rewrite_stmts_in_loop(iff->m_orelse, iff->n_orelse, acc_vars);
+            } else if (ASR::is_a<ASR::DoLoop_t>(*s)) {
+                auto *dl = ASR::down_cast<ASR::DoLoop_t>(s);
+                rewrite_stmts_in_loop(dl->m_body, dl->n_body, acc_vars);
+                rewrite_stmts_in_loop(dl->m_orelse, dl->n_orelse, acc_vars);
+            } else if (ASR::is_a<ASR::WhileLoop_t>(*s)) {
+                auto *wl = ASR::down_cast<ASR::WhileLoop_t>(s);
+                rewrite_stmts_in_loop(wl->m_body, wl->n_body, acc_vars);
+                rewrite_stmts_in_loop(wl->m_orelse, wl->n_orelse, acc_vars);
+            } else if (ASR::is_a<ASR::Select_t>(*s)) {
+                auto *sel = ASR::down_cast<ASR::Select_t>(s);
+                for (size_t j = 0; j < sel->n_body; j++) {
+                    auto *cb = ASR::down_cast<ASR::CaseStmt_t>(sel->m_body[j]);
+                    rewrite_stmts_in_loop(cb->m_body, cb->n_body, acc_vars);
+                }
+                rewrite_stmts_in_loop(sel->m_default, sel->n_default, acc_vars);
+            }
+        }
+    }
+
+    void transform_stmt_list(ASR::stmt_t **&body, size_t &n_body) {
+        Vec<ASR::stmt_t*> out;
+        out.reserve(al, n_body);
+        bool changed = false;
+        for (size_t i = 0; i < n_body; i++) {
+            ASR::stmt_t *s = body[i];
+            if (ASR::is_a<ASR::DoLoop_t>(*s)) {
+                ASR::DoLoop_t *dl = ASR::down_cast<ASR::DoLoop_t>(s);
+                LoopAnalyzer analyzer;
+                for (size_t j = 0; j < dl->n_body; j++) {
+                    analyzer.visit_stmt(*dl->m_body[j]);
+                }
+                std::map<AtomicTargetKey, std::pair<ASR::expr_t*, ASR::ttype_t*>> eligible;
+                if (!analyzer.has_unsafe_cf_or_sync) {
+                    for (const auto &kv : analyzer.candidates) {
+                        const AtomicTargetKey &k = kv.first;
+                        if (analyzer.disqualified.count(k)) continue;
+                        if (k.member_sym != nullptr && analyzer.modified_bases.count(k.base_sym)) continue;
+                        eligible[k] = kv.second;
+                    }
+                }
+                if (!eligible.empty()) {
+                    changed = true;
+                    Location loc = dl->base.base.loc;
+                    std::map<AtomicTargetKey, ASR::expr_t*> acc_vars;
+                    std::vector<std::tuple<ASR::expr_t*, ASR::expr_t*, ASR::ttype_t*>> post_flushes;
+                    for (const auto &kv : eligible) {
+                        ASR::expr_t *tgt = kv.second.first;
+                        ASR::ttype_t *vt = kv.second.second;
+                        std::string vname = current_scope->get_unique_name("__omp_atomic_acc");
+                        ASR::symbol_t *vsym = ASR::down_cast<ASR::symbol_t>(
+                            ASRUtils::make_Variable_t_util(
+                                al, loc, current_scope, s2c(al, vname), nullptr, 0,
+                                ASR::intentType::Local, nullptr, nullptr,
+                                ASR::storage_typeType::Default, vt, nullptr,
+                                ASR::abiType::Source, ASR::accessType::Public,
+                                ASR::presenceType::Required, false));
+                        current_scope->add_symbol(vname, vsym);
+                        ASR::expr_t *acc_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, vsym));
+                        acc_vars[kv.first] = acc_var;
+
+                        ASR::expr_t *zero = ASR::is_a<ASR::Real_t>(*vt)
+                            ? ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, 0.0, vt))
+                            : ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, vt));
+                        out.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(
+                            al, loc, acc_var, zero, nullptr, false, false, false, false)));
+                        post_flushes.emplace_back(tgt, acc_var, vt);
+                    }
+                    rewrite_stmts_in_loop(dl->m_body, dl->n_body, acc_vars);
+                    out.push_back(al, s);
+                    for (const auto &pf : post_flushes) {
+                        ASR::expr_t *tgt = std::get<0>(pf);
+                        ASR::expr_t *acc_var = std::get<1>(pf);
+                        ASR::ttype_t *vt = std::get<2>(pf);
+                        ASR::expr_t *sum = ASR::is_a<ASR::Real_t>(*vt)
+                            ? ASRUtils::EXPR(ASR::make_RealBinOp_t(
+                                al, loc, tgt, ASR::binopType::Add, acc_var, vt, nullptr))
+                            : ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
+                                al, loc, tgt, ASR::binopType::Add, acc_var, vt, nullptr));
+                        Vec<ASR::stmt_t*> abody;
+                        abody.reserve(al, 1);
+                        abody.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(
+                            al, loc, tgt, sum, nullptr, false, false, false, false)));
+                        out.push_back(al, ASRUtils::STMT(ASR::make_OMPRegion_t(
+                            al, loc, ASR::omp_region_typeType::Atomic,
+                            nullptr, 0, abody.p, abody.n, ASR::exec_targetType::ExecHostThreads)));
+                    }
+                    continue;
+                }
+                // Recurse into inner loops if outer loop was not transformed.
+                transform_stmt_list(dl->m_body, dl->n_body);
+                transform_stmt_list(dl->m_orelse, dl->n_orelse);
+            } else if (ASR::is_a<ASR::If_t>(*s)) {
+                auto *iff = ASR::down_cast<ASR::If_t>(s);
+                transform_stmt_list(iff->m_body, iff->n_body);
+                transform_stmt_list(iff->m_orelse, iff->n_orelse);
+            } else if (ASR::is_a<ASR::WhileLoop_t>(*s)) {
+                auto *wl = ASR::down_cast<ASR::WhileLoop_t>(s);
+                transform_stmt_list(wl->m_body, wl->n_body);
+                transform_stmt_list(wl->m_orelse, wl->n_orelse);
+            }
+            out.push_back(al, s);
+        }
+        if (changed) {
+            body = out.p;
+            n_body = out.n;
+        }
+    }
+
+public:
+    explicit PrivatizeLoopScalarAtomicAdds(Allocator &al_) : al(al_) {}
+
+    void run_on_symtab(SymbolTable *st) {
+        for (const auto &kv : st->get_scope()) {
+            if (ASR::is_a<ASR::Module_t>(*kv.second)) {
+                run_on_symtab(ASR::down_cast<ASR::Module_t>(kv.second)->m_symtab);
+                continue;
+            }
+            if (!ASR::is_a<ASR::Function_t>(*kv.second)) continue;
+            ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(kv.second);
+            if (!fn->m_name) continue;
+            std::string nm(fn->m_name);
+            if (nm.rfind("lcompilers_parallel_func", 0) != 0 &&
+                    nm.rfind("lcompilers_parallel_body", 0) != 0) {
+                continue;
+            }
+            current_scope = fn->m_symtab;
+            transform_stmt_list(fn->m_body, fn->n_body);
+        }
+    }
+
+    void run(ASR::TranslationUnit_t &unit) {
+        run_on_symtab(unit.m_symtab);
+    }
+};
+
 void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
                             const PassOptions &pass_options) {
     if (pass_options.openmp) {
@@ -8184,6 +8549,10 @@ void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
             v.visit_TranslationUnit(unit);
         });
         if (v.failed()) return;
+        if (pass_options.fast) {
+            PrivatizeLoopScalarAtomicAdds privatizer(al);
+            privatizer.run(unit);
+        }
         RepointCallArguments r(al, pass_options.skip_bodies_defined_elsewhere);
         r.visit_TranslationUnit(unit);
         // The outlined procedures call omp_lib (GOMP) functions and call and

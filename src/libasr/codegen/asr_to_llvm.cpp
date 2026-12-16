@@ -1395,7 +1395,7 @@ public:
         }
 
         void visit_ExplicitDeallocate(const ASR::ExplicitDeallocate_t& x) {
-            if (x.m_stat != nullptr || x.m_errmsg != nullptr) {
+            if (x.m_stat != nullptr || x.m_errmsg != nullptr || in_disqualifying_scope) {
                 for (size_t i = 0; i < x.n_vars; i++) {
                     disqualify_if_candidate(x.m_vars[i]);
                 }
@@ -1437,6 +1437,12 @@ public:
                 }
             }
             ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_Associate(x);
+        }
+
+        void visit_BindReference(const ASR::BindReference_t& x) {
+            disqualify_if_candidate(x.m_reference);
+            disqualify_if_candidate(x.m_variable);
+            ASR::BaseWalkVisitor<LocalArenaAllocatableAnalyzer>::visit_BindReference(x);
         }
 
         void visit_GetPointer(const ASR::GetPointer_t& x) {
@@ -1497,12 +1503,6 @@ public:
         }
         std::set<const ASR::Variable_t*> candidates;
         for (const auto& kv : fn.m_symtab->get_scope()) {
-            if (ASR::is_a<ASR::Function_t>(*kv.second) ||
-                    ASR::is_a<ASR::Block_t>(*kv.second)) {
-                return;
-            }
-        }
-        for (const auto& kv : fn.m_symtab->get_scope()) {
             if (!ASR::is_a<ASR::Variable_t>(*kv.second)) continue;
             const ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(kv.second);
             if (v == ret_var) continue;
@@ -1524,6 +1524,23 @@ public:
         if (candidates.empty()) return;
 
         LocalArenaAllocatableAnalyzer analyzer(fn.m_symtab, candidates);
+        // Any candidate referenced inside a nested Function_t or Block_t is
+        // conservatively disqualified, while unrelated candidates stay eligible.
+        analyzer.in_disqualifying_scope = true;
+        for (const auto& kv : fn.m_symtab->get_scope()) {
+            if (ASR::is_a<ASR::Function_t>(*kv.second)) {
+                const ASR::Function_t* nested = ASR::down_cast<ASR::Function_t>(kv.second);
+                for (size_t i = 0; i < nested->n_body; i++) {
+                    analyzer.visit_stmt(*nested->m_body[i]);
+                }
+            } else if (ASR::is_a<ASR::Block_t>(*kv.second)) {
+                const ASR::Block_t* blk = ASR::down_cast<ASR::Block_t>(kv.second);
+                for (size_t i = 0; i < blk->n_body; i++) {
+                    analyzer.visit_stmt(*blk->m_body[i]);
+                }
+            }
+        }
+        analyzer.in_disqualifying_scope = false;
         for (size_t i = 0; i < fn.n_body; i++) {
             analyzer.visit_stmt(*fn.m_body[i]);
         }
@@ -13342,10 +13359,12 @@ public:
         return ASR::down_cast<ASR::Variable_t>(sym);
     }
 
-    // Whether the elements of the allocatable array variable `v` can get
-    // an alias scope (see variable_element_addresses).
+    // Whether the elements of the array variable `v` can get an alias scope
+    // (see variable_element_addresses): allocatable arrays, non-TARGET/POINTER
+    // dummy array arguments (F2018 15.5.2.13), and local non-SAVE/non-COMMON
+    // procedure-scope arrays with own storage.
     static bool is_scoped_allocatable_variable(const ASR::Variable_t *v) {
-        if (v == nullptr || !ASRUtils::is_allocatable(v->m_type) ||
+        if (v == nullptr ||
                 ASRUtils::is_pointer(v->m_type) ||
                 !ASRUtils::is_array(v->m_type) ||
                 v->m_target_attr || v->m_value_attr ||
@@ -13354,6 +13373,18 @@ public:
                 v->m_storage == ASR::storage_typeType::ResultArgument ||
                 ASRUtils::has_scoped_variable_attribute(*v,
                     v->m_parent_symtab)) {
+            return false;
+        }
+        bool is_alloc = ASRUtils::is_allocatable(v->m_type);
+        bool is_dummy = ASRUtils::is_arg_dummy(v->m_intent);
+        bool is_local_fn_array = (v->m_intent == ASR::intentType::Local &&
+            v->m_storage == ASR::storage_typeType::Default &&
+            v->m_parent_symtab != nullptr &&
+            v->m_parent_symtab->asr_owner != nullptr &&
+            ASR::is_a<ASR::symbol_t>(*v->m_parent_symtab->asr_owner) &&
+            ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(
+                v->m_parent_symtab->asr_owner)));
+        if (!is_alloc && !is_dummy && !is_local_fn_array) {
             return false;
         }
         ASR::ttype_t *element_type = ASRUtils::type_get_past_array(
@@ -15262,6 +15293,14 @@ public:
         if (function_may_use_tbaa(x)) {
             tbaa_functions.insert(F);
         }
+        // Outlined strided fallback helpers created by pass_array_by_data are
+        // cold relative to the contiguous by-data fast path; prevent LLVM from
+        // inlining them back into the thin public dispatcher.
+        if (x.m_name != nullptr &&
+                std::string(x.m_name).find("__strided") != std::string::npos) {
+            F->addFnAttr(llvm::Attribute::NoInline);
+            F->addFnAttr(llvm::Attribute::Cold);
+        }
 
         // For bind(C) functions, convert incoming CFI descriptor parameters
         // to internal descriptor layout (which has an extra offset field
@@ -16262,6 +16301,17 @@ public:
         this->visit_expr(*x.m_arg);
         ptr_loads = ptr_loads_copy;
         note_address_taken(tmp);
+        if (builder->GetInsertBlock() != nullptr) {
+            ASR::expr_t *base_e = x.m_arg;
+            if (ASR::is_a<ASR::ArrayItem_t>(*base_e)) {
+                base_e = ASR::down_cast<ASR::ArrayItem_t>(base_e)->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*base_e)) {
+                base_e = ASR::down_cast<ASR::ArraySection_t>(base_e)->m_v;
+            }
+            if (const ASR::Variable_t *v = named_variable(base_e)) {
+                moved_variables[builder->GetInsertBlock()->getParent()].insert(v);
+            }
+        }
         tmp = GetPointerCPtrUtil(tmp, x.m_arg);
     }
 
@@ -16313,6 +16363,17 @@ public:
         ptr_loads = ptr_loads_copy;
         if( !ASR::is_a<ASR::GetPointer_t>(*x.m_arg) ) {
             note_address_taken(tmp);
+            if (builder->GetInsertBlock() != nullptr) {
+                ASR::expr_t *base_e = x.m_arg;
+                if (ASR::is_a<ASR::ArrayItem_t>(*base_e)) {
+                    base_e = ASR::down_cast<ASR::ArrayItem_t>(base_e)->m_v;
+                } else if (ASR::is_a<ASR::ArraySection_t>(*base_e)) {
+                    base_e = ASR::down_cast<ASR::ArraySection_t>(base_e)->m_v;
+                }
+                if (const ASR::Variable_t *v = named_variable(base_e)) {
+                    moved_variables[builder->GetInsertBlock()->getParent()].insert(v);
+                }
+            }
             tmp = GetPointerCPtrUtil(tmp, x.m_arg);
         } else if(ASRUtils::is_character(*expr_type(x.m_arg))
                 // An inline bind(C)/SEQUENCE member already points to its bytes
@@ -26026,8 +26087,12 @@ public:
         bool skip_string_to_int8_load = is_string_to_int8 && ASRUtils::is_array(x.m_type);
         bool is_fixed_size_array_result = ASRUtils::is_array(x.m_type) &&
             ASRUtils::extract_physical_type(x.m_type) == ASR::array_physical_typeType::FixedSizeArray;
-        if ( !ASRUtils::types_equal(ASRUtils::extract_type(ASRUtils::expr_type(x.m_source)), ASRUtils::extract_type(x.m_type),
-             x.m_source, const_cast<ASR::expr_t*>(&x.base), false) && !ASRUtils::is_string_only(expr_type(x.m_mold)) &&
+        // When source is an array and the BitCast result is a scalar,
+        // `tmp` still holds the array pointer/descriptor even when the
+        // element type matches `x.m_type`; load the scalar from `source_ptr`.
+        bool is_array_to_scalar = is_array && !ASRUtils::is_array(x.m_type);
+        if ( (is_array_to_scalar || !ASRUtils::types_equal(ASRUtils::extract_type(ASRUtils::expr_type(x.m_source)), ASRUtils::extract_type(x.m_type),
+             x.m_source, const_cast<ASR::expr_t*>(&x.base), false)) && !ASRUtils::is_string_only(expr_type(x.m_mold)) &&
                 !skip_string_to_int8_load ) {
             bool need_pointer_for_memcpy = false;
             if (is_fixed_size_array_result) {
@@ -31973,29 +32038,35 @@ public:
         if (dest_str_type->m_len && ASRUtils::extract_int64_from_constant(dest_str_type->m_len, dest_len_i64)) {
             element_length_val = llvm::ConstantInt::get(i32, dest_len_i64);
         } else {
-            element_length_val = llvm::ConstantInt::get(i32, 1);
+            element_length_val = builder->CreateSExtOrTrunc(
+                llvm_utils->get_stringArray_length(target_type, target_ptr), i32);
         }
 
         llvm::Value* bitcast_descriptor;
         with_value_semantics([&]() { visit_expr_wrapper(x.m_value, true); bitcast_descriptor = tmp; });
 
         llvm::Value* src_data_ptr;
-        if (ASRUtils::is_array(ASRUtils::expr_type(x.m_value))) {
+        if (ASR::down_cast<ASR::BitCast_t>(x.m_value)->m_value &&
+                ASRUtils::is_array(ASRUtils::expr_type(x.m_value))) {
             src_data_ptr = llvm_utils->get_stringArray_data(ASRUtils::expr_type(x.m_value), bitcast_descriptor);
         } else {
             src_data_ptr = llvm_utils->get_string_data(src_str_type, bitcast_descriptor);
         }
 
         llvm::Value* dest_data_ptr = llvm_utils->get_stringArray_data(target_type, target_ptr);
-        llvm::Type* arr_type_llvm = llvm_utils->get_type_from_ttype_t_util(x.m_target, ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(target_type)), module.get());
-        llvm::Value* num_elems = nullptr;
-        if (ASRUtils::is_fixed_size_array(target_type)) {
-            num_elems = llvm::ConstantInt::get(i32, ASRUtils::get_fixed_size_of_array(target_type));
-        } else {
-            num_elems = arr_descr->get_array_size(arr_type_llvm, target_ptr, nullptr, 4);
+        llvm::Value* copy_length = builder->CreateSExtOrTrunc(
+            element_length_val, llvm::Type::getInt64Ty(context));
+        ASR::ttype_t* arr_type_asr = ASRUtils::type_get_past_allocatable_pointer(target_type);
+        llvm::Type* arr_type_llvm = llvm_utils->get_type_from_ttype_t_util(
+            x.m_target, arr_type_asr, module.get());
+        llvm::Value* num_elems = llvm_utils->get_array_size(
+            target_ptr, arr_type_llvm, arr_type_asr, this);
+        copy_length = builder->CreateMul(copy_length, num_elems);
+        int dest_kind = checked_integer_cast<int>(dest_str_type->m_kind);
+        if (dest_kind > 1) {
+            copy_length = builder->CreateMul(copy_length,
+                llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), dest_kind));
         }
-        llvm::Value* copy_length = builder->CreateMul(element_length_val, num_elems);
-        copy_length = builder->CreateSExtOrTrunc(copy_length, llvm::Type::getInt64Ty(context));
 
         builder->CreateMemCpy(dest_data_ptr, llvm::MaybeAlign(), src_data_ptr, llvm::MaybeAlign(), copy_length);
         tmp = nullptr;

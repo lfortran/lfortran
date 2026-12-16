@@ -3710,6 +3710,7 @@ class ASRToLLVMVisitor;
             std::map<ASR::symbol_t*, llvm::Constant*> newclass2vtab;
             std::map<ASR::symbol_t*, llvm::Constant*> newclass2typeinfo;   // Contains type-info object pointer for each struct
             std::map<ASR::symbol_t*, llvm::Function*> newclass2copyfn;   // Contains the `_copy_<owner>_<type>` function for each struct
+            std::map<ASR::symbol_t*, llvm::Function*> newclass2definedcopyfn;   // Contains the `_copy_defined_<owner>_<type>` function (or `_copy_`) for each struct
             std::map<std::string, llvm::Constant*> intrinsic_type_info;   // Contains type-info object pointer for each intrincic type and kind
             std::map<std::string, llvm::Constant*> intrinsic_type_vtab;
             std::map<std::string, llvm::Type*> intrinsic_type_vtabtype;
@@ -3722,6 +3723,8 @@ class ASRToLLVMVisitor;
     
             llvm::Constant* get_pointer_to_method(ASR::symbol_t* struct_sym, llvm::Module* module);
             llvm::Function* get_struct_copy_function(ASR::symbol_t* struct_sym, llvm::Module* module);
+            llvm::Function* get_struct_defined_copy_function(ASR::symbol_t* struct_sym, llvm::Module* module);
+            llvm::Value* get_vtable_copy_fn(llvm::Value* vptr, bool use_defined_assignment);
             llvm::Function* get_Upoly_finalize_fn(ASR::Struct_t* struct_sym, llvm::Value* upoly_ptr);
             void store_class_vptr(ASR::symbol_t* struct_sym, llvm::Value* ptr, llvm::Module* module);
             void store_class_struct(ASR::Struct_t* class_sym, llvm::Value* class_ptr, llvm::Value* struct_ptr);
@@ -3757,10 +3760,12 @@ class ASRToLLVMVisitor;
             void fill_allocate_struct_body(ASR::symbol_t* struct_sym, llvm::Function* func, llvm::Module* module);
 
             llvm::Function* define_struct_copy_function(ASR::symbol_t* struct_sym,
-                                                        llvm::Module* module);
+                                                        llvm::Module* module,
+                                                        bool use_defined_assignment = false);
             void fill_struct_copy_body(ASR::symbol_t* struct_sym,
                                     llvm::Function* func,
-                                    llvm::Module* module);
+                                    llvm::Module* module,
+                                    bool use_defined_assignment = false);
             
             llvm::Function* define_intrinsic_type_copy_function(ASR::ttype_t* type, llvm::Module* module); 
 

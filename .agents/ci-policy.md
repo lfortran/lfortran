@@ -65,7 +65,11 @@ checks, or release validation.
   repeating the application catalog.
 - Release only a main commit whose own Quick and Exhaustive runs, including
   applications, are green (re-run them if they were skipped). Quick or extended
-  PR checks alone do not qualify a release.
+  PR checks alone do not qualify a release. With no commit named, that commit
+  is the tip of `main`, and a newer tip replaces it. A commit the user named
+  stays the candidate after `main` moves; if its runs fail, do not release it
+  and do not substitute a later tip. The procedure is
+  `.agents/skills/make-release/SKILL.md`.
 - Every CI job sets `timeout-minutes` (about twice its slowest normal run) so a
   hang fails fast instead of holding a runner for 6 hours.
 - Compiler caches are saved only on `main` and restored everywhere; keep

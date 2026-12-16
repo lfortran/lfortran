@@ -1,0 +1,5 @@
+ASR verify pass error [asr.verify.call.procedure_interface]: A procedure variable call requires a declared function interface
+  --> tests/asr/verify/call_procedure_variable_non_function_interface.asr:92:14
+   |
+92 |             (FunctionCall
+   |              ^^^^^^^^^^^^ failed here

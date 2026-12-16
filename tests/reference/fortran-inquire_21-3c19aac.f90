@@ -74,6 +74,61 @@ subroutine dtio_list_directed_skip_blanks(unit, iostat, report_flags)
     call c_dtio_list_directed_skip_blanks(unit, iostat, report_flags)
 end subroutine dtio_list_directed_skip_blanks
 
+subroutine dtio_unformatted_read_begin(unit)
+    use, intrinsic :: iso_c_binding, only: c_int32_t
+    integer(4), intent(in) :: unit
+    interface
+        subroutine c_dtio_unformatted_read_begin(unit) bind(c, name = "_lfortran_dtio_unformatted_read_begin")
+            integer(4), intent(in) :: unit
+        end subroutine c_dtio_unformatted_read_begin
+
+    end interface
+    call c_dtio_unformatted_read_begin(unit)
+end subroutine dtio_unformatted_read_begin
+
+subroutine dtio_unformatted_read_end(unit, iostat, has_iostat)
+    use, intrinsic :: iso_c_binding, only: c_int32_t
+    integer(4), intent(in) :: has_iostat
+    integer(4), intent(inout) :: iostat
+    integer(4), intent(in) :: unit
+    interface
+        subroutine c_dtio_unformatted_read_end(unit, iostat, has_iostat) bind(c,&
+         name = "_lfortran_dtio_unformatted_read_end")
+            integer(4), intent(in) :: has_iostat
+            integer(4), intent(inout) :: iostat
+            integer(4), intent(in) :: unit
+        end subroutine c_dtio_unformatted_read_end
+
+    end interface
+    call c_dtio_unformatted_read_end(unit, iostat, has_iostat)
+end subroutine dtio_unformatted_read_end
+
+subroutine dtio_unformatted_write_begin(unit)
+    use, intrinsic :: iso_c_binding, only: c_int32_t
+    integer(4), intent(in) :: unit
+    interface
+        subroutine c_dtio_unformatted_write_begin(unit) bind(c, name = "_lfortran_dtio_unformatted_write_begin")
+            integer(4), intent(in) :: unit
+        end subroutine c_dtio_unformatted_write_begin
+
+    end interface
+    call c_dtio_unformatted_write_begin(unit)
+end subroutine dtio_unformatted_write_begin
+
+subroutine dtio_unformatted_write_end(unit, iostat)
+    use, intrinsic :: iso_c_binding, only: c_int32_t
+    integer(4), intent(in) :: iostat
+    integer(4), intent(in) :: unit
+    interface
+        subroutine c_dtio_unformatted_write_end(unit, iostat) bind(c, name = "_lfortran_dtio_unformatted_write_end")
+            integer(4), intent(in) :: iostat
+            integer(4), intent(in) :: unit
+        end subroutine c_dtio_unformatted_write_end
+
+    end interface
+    call c_dtio_unformatted_write_end(unit, iostat)
+end subroutine dtio_unformatted_write_end
+
 integer(4) function get_valid_newunit() result(unit)
     integer(4) :: lun
     integer(4), parameter :: lun_max = -10

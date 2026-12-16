@@ -1,0 +1,53 @@
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:33:18
+   |
+33 |         print *, a < b
+   |                  ^^^^^ 
+
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:34:18
+   |
+34 |         print *, a <= b
+   |                  ^^^^^^ 
+
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:35:18
+   |
+35 |         print *, a > b
+   |                  ^^^^^ 
+
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:36:18
+   |
+36 |         print *, a >= b
+   |                  ^^^^^^ 
+
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:37:18
+   |
+37 |         print *, a <= 1.0
+   |                  ^^^^^^^^ 
+
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:38:18
+   |
+38 |         print *, 1 > b
+   |                  ^^^^^ 
+
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:39:18
+   |
+39 |         print *, arr_a < arr_b
+   |                  ^^^^^^^^^^^^^ 
+
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:40:18
+   |
+40 |         print *, (1.0, 2.0) < (3.0, 4.0)
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: ordered comparison is not defined for complex operands
+  --> tests/errors/complex_ordered_comparison_01.f90:54:18
+   |
+54 |         print *, a > b
+   |                  ^^^^^ 

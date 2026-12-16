@@ -153,6 +153,13 @@ the shared body and its state, so this test applies to that one. An
 interface body has no definition to copy.
 */
 static bool may_copy(ASR::Function_t* x) {
+    // When a separately-compiled procedure's body was stripped, we cannot
+    // inspect it for saved state or body-dependent eligibility (e.g. reshape),
+    // so callers must target its original descriptor-ABI entry point (which
+    // separate compilation always retains).
+    if (ASRUtils::is_defined_elsewhere(*x) && x->n_body == 0) {
+        return false;
+    }
     return ASRUtils::get_FunctionType(x)->m_deftype ==
             ASR::deftypeType::Implementation && !has_saved_state(x);
 }
@@ -1496,9 +1503,6 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     }
                 }
                 if (!ok || arrays.empty()) continue;
-                DescriptorWrapperSafety safety(arrays);
-                safety.check_function(*original);
-                if (!safety.safe) continue;
 
                 // Outline the general descriptor fallback body into a cold
                 // sibling helper when every dummy has primitive element type
@@ -1508,9 +1512,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 // the contiguous fast path).
                 bool can_outline = true;
                 for (const auto& kv : original->m_symtab->get_scope()) {
-                    if (ASR::is_a<ASR::Function_t>(*kv.second) ||
-                            ASR::is_a<ASR::Block_t>(*kv.second) ||
-                            ASR::is_a<ASR::Struct_t>(*kv.second) ||
+                    if (ASR::is_a<ASR::Struct_t>(*kv.second) ||
                             ASR::is_a<ASR::Enum_t>(*kv.second) ||
                             ASR::is_a<ASR::Union_t>(*kv.second)) {
                         can_outline = false;

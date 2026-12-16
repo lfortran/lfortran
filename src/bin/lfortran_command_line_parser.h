@@ -66,6 +66,8 @@ namespace LCompilers::CommandLineInterface {
         std::string connect;
         std::string linker{""};
         std::string linker_path{""};
+        std::string linker_crt;
+        std::string sysroot{""};
         bool print_targets = false;
         bool clean_temp = false;
         bool save_temps = false;

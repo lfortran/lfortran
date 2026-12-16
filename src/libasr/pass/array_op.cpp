@@ -4,6 +4,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
 #include <libasr/pass/replace_array_op.h>
+#include <libasr/pass/array_struct_temporary.h>
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
@@ -163,6 +164,16 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
     void replace_IntrinsicImpureFunction(ASR::IntrinsicImpureFunction_t* /*x*/) {
         // Do not descend into impure intrinsic functions (e.g. etime) because
         // their whole-array arguments must not be replaced with element accesses.
+    }
+
+    void replace_BitCast(ASR::BitCast_t* x) {
+        if( !ASRUtils::is_array(x->m_type) ) {
+            // A scalar-result BitCast (transfer with a scalar mold) reads its
+            // source as a whole to produce a single scalar; do not replace an
+            // array source with element accesses.
+            return ;
+        }
+        ASR::BaseExprReplacer<ArrayVarAddressReplacer>::replace_BitCast(x);
     }
 
 };
@@ -785,7 +796,8 @@ public:
         }
 };
 
-// Replaces BitCast (transfer) nodes that return arrays with temporary variables
+// Replaces BitCast (transfer) nodes that return arrays, or read array sources
+// into scalar results, with temporary variables
 class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
     public:
 
@@ -799,18 +811,24 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
     }
 
     void replace_BitCast(ASR::BitCast_t* x) {
-        if( !ASRUtils::is_array(x->m_type) ) {
+        ASR::BaseExprReplacer<BitCastArrayReplacer>::replace_BitCast(x);
+        if( !ASRUtils::is_array(x->m_type) &&
+            !ASRUtils::is_array(ASRUtils::expr_type(x->m_source)) ) {
             return ;
         }
         // Create a temporary variable with the BitCast's result type
         const Location& loc = x->base.base.loc;
+        ASR::ttype_t* tmp_type = x->m_type;
+        if( !ASRUtils::is_array(tmp_type) ) {
+            tmp_type = normalize_string_temporary_type(al, loc, tmp_type, true);
+        }
         std::string tmp_name = current_scope->get_unique_name(
             "__libasr_bitcast_tmp_");
         ASR::symbol_t* tmp_sym = ASR::down_cast<ASR::symbol_t>(
             ASRUtils::make_Variable_t_util(
                 al, loc, current_scope, s2c(al, tmp_name), nullptr, 0,
                 ASR::intentType::Local, nullptr, nullptr,
-                ASR::storage_typeType::Default, x->m_type, nullptr,
+                ASR::storage_typeType::Default, tmp_type, nullptr,
                 ASR::abiType::Source, ASR::accessType::Public,
                 ASR::presenceType::Required, false));
         current_scope->add_symbol(tmp_name, tmp_sym);
@@ -820,7 +838,8 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
         ASR::expr_t* bitcast_expr = ASRUtils::EXPR((ASR::asr_t*)x);
         bc_stmts.push_back(al, ASRUtils::STMT(
             ASRUtils::make_Assignment_t_util(
-                al, loc, tmp_var, bitcast_expr, nullptr, false, false)));
+                al, loc, tmp_var, bitcast_expr, nullptr,
+                ASRUtils::is_allocatable(tmp_type), false)));
 
         // Replace the BitCast in the expression with the temporary
         *current_expr = tmp_var;
@@ -3864,14 +3883,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             return ;
         }
 
-        // Pre-evaluate any BitCast (transfer) nodes with array results
-        // that are nested inside the value expression. BitCast is a
-        // whole-array operation and must not be expanded element-wise.
-        // We materialize them into temporaries before the loop so that
-        // the loop can index into the temporary instead.
-        // Skip when the value IS a BitCast directly — that case is
-        // handled specially below.
-        if (!ASR::is_a<ASR::BitCast_t>(*xx.m_value)) {
+        // Pre-evaluate any BitCast (transfer) nodes with array results, or
+        // with array sources producing scalar results, that are nested inside
+        // the value expression (or are a scalar-result BitCast broadcast to
+        // an array target). BitCast is a whole-array operation and must not
+        // be expanded element-wise; hoisting array-to-scalar BitCast out of
+        // the loop also avoids target/source aliasing (e.g. v = v + transfer(v, 1.0)).
+        // Skip when the value IS an array-result BitCast directly — that case
+        // is handled specially below.
+        if (!ASR::is_a<ASR::BitCast_t>(*xx.m_value) ||
+            !ASRUtils::is_array(ASRUtils::expr_type(xx.m_value))) {
             BitCastArrayVisitor bc_visitor(al);
             bc_visitor.set_scope(current_scope);
             bc_visitor.init_bc_stmts();
@@ -3880,24 +3901,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             // Lower each `tmp = BitCast(...)` assignment through visit_stmt
             // so it goes through the full array_op lowering (element-wise
             // loop expansion for char BitCast, memcpy for mismatched sizes, etc.)
-            Vec<ASR::stmt_t*>& bc_stmts = bc_visitor.get_bc_stmts();
-            for (size_t i = 0; i < bc_stmts.size(); i++) {
-                Vec<ASR::stmt_t*> saved_pass_result;
-                saved_pass_result.from_pointer_n_copy(al,
-                    pass_result.p, pass_result.size());
-                pass_result.n = 0;
-                pass_result.reserve(al, 1);
-                visit_stmt(*bc_stmts[i]);
-                if (pass_result.size() > 0) {
-                    for (size_t j = 0; j < pass_result.size(); j++) {
-                        saved_pass_result.push_back(al, pass_result[j]);
-                    }
-                } else {
-                    saved_pass_result.push_back(al, bc_stmts[i]);
-                }
-                pass_result.from_pointer_n_copy(al,
-                    saved_pass_result.p, saved_pass_result.size());
-            }
+            lower_bitcast_stmts(bc_visitor.get_bc_stmts());
         }
 
         Vec<ASR::expr_t**> vars;
@@ -4367,6 +4371,26 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         generate_loop(x, vars, fix_type_args, loc);
     }
 
+    void lower_bitcast_stmts(Vec<ASR::stmt_t*>& bc_stmts) {
+        for (size_t i = 0; i < bc_stmts.size(); i++) {
+            Vec<ASR::stmt_t*> saved_pass_result;
+            saved_pass_result.from_pointer_n_copy(al,
+                pass_result.p, pass_result.size());
+            pass_result.n = 0;
+            pass_result.reserve(al, 1);
+            visit_stmt(*bc_stmts[i]);
+            if (pass_result.size() > 0) {
+                for (size_t j = 0; j < pass_result.size(); j++) {
+                    saved_pass_result.push_back(al, pass_result[j]);
+                }
+            } else {
+                saved_pass_result.push_back(al, bc_stmts[i]);
+            }
+            pass_result.from_pointer_n_copy(al,
+                saved_pass_result.p, saved_pass_result.size());
+        }
+    }
+
     void visit_If(const ASR::If_t& x) {
         if( !ASRUtils::is_array(ASRUtils::expr_type(x.m_test)) ) {
             ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisitor>::visit_If(x);
@@ -4374,6 +4398,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         }
 
         const Location loc = x.base.base.loc;
+
+        BitCastArrayVisitor bc_visitor(al);
+        bc_visitor.set_scope(current_scope);
+        bc_visitor.init_bc_stmts();
+        bc_visitor.visit_If(x);
+        lower_bitcast_stmts(bc_visitor.get_bc_stmts());
 
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);

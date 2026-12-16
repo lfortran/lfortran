@@ -131,4 +131,70 @@ contains
         call c_dtio_list_directed_skip_blanks(unit, iostat, report_flags)
     end subroutine dtio_list_directed_skip_blanks
 
+    ! Enters child I/O mode on `unit` before a defined READ(unformatted)
+    ! procedure so child READs share the parent's sequential unformatted record.
+    subroutine dtio_unformatted_read_begin(unit)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(in) :: unit
+        interface
+            subroutine c_dtio_unformatted_read_begin(unit) &
+                    bind(c, name="_lfortran_dtio_unformatted_read_begin")
+                import :: c_int32_t
+                integer(c_int32_t), intent(in) :: unit
+            end subroutine
+        end interface
+        call c_dtio_unformatted_read_begin(unit)
+    end subroutine dtio_unformatted_read_begin
+
+    ! Leaves child I/O mode on `unit` after a defined READ(unformatted)
+    ! procedure and finalizes any open sequential unformatted record.
+    subroutine dtio_unformatted_read_end(unit, iostat, has_iostat)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(in) :: unit
+        integer(4), intent(inout) :: iostat
+        integer(4), intent(in) :: has_iostat
+        interface
+            subroutine c_dtio_unformatted_read_end(unit, iostat, has_iostat) &
+                    bind(c, name="_lfortran_dtio_unformatted_read_end")
+                import :: c_int32_t
+                integer(c_int32_t), intent(in) :: unit
+                integer(c_int32_t), intent(inout) :: iostat
+                integer(c_int32_t), intent(in) :: has_iostat
+            end subroutine
+        end interface
+        call c_dtio_unformatted_read_end(unit, iostat, has_iostat)
+    end subroutine dtio_unformatted_read_end
+
+    ! Enters child I/O mode on `unit` before a multi-item unformatted DTIO
+    ! WRITE so all DTIO and non-DTIO items share one sequential record.
+    subroutine dtio_unformatted_write_begin(unit)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(in) :: unit
+        interface
+            subroutine c_dtio_unformatted_write_begin(unit) &
+                    bind(c, name="_lfortran_dtio_unformatted_write_begin")
+                import :: c_int32_t
+                integer(c_int32_t), intent(in) :: unit
+            end subroutine
+        end interface
+        call c_dtio_unformatted_write_begin(unit)
+    end subroutine dtio_unformatted_write_begin
+
+    ! Leaves child I/O mode on `unit` after a multi-item unformatted DTIO
+    ! WRITE and flushes or discards the buffered sequential record.
+    subroutine dtio_unformatted_write_end(unit, iostat)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(in) :: unit
+        integer(4), intent(in) :: iostat
+        interface
+            subroutine c_dtio_unformatted_write_end(unit, iostat) &
+                    bind(c, name="_lfortran_dtio_unformatted_write_end")
+                import :: c_int32_t
+                integer(c_int32_t), intent(in) :: unit
+                integer(c_int32_t), intent(in) :: iostat
+            end subroutine
+        end interface
+        call c_dtio_unformatted_write_end(unit, iostat)
+    end subroutine dtio_unformatted_write_end
+
 end module
