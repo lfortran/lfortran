@@ -23,7 +23,6 @@ program coarrays_64
     ! Team 1 is images 1 and 3, team 2 images 2 and 4, numbered in that order.
     tn = 2 - mod(me, 2)
     form team (tn, team, new_index = (me + 1) / 2)
-    sync all
 
     change team (team, b[*] => a, c[2:*] => arr, d[1,*] => alc)
         if (num_images() /= 2) error stop 2

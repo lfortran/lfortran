@@ -15,18 +15,34 @@ implicit none
 integer(4), pointer :: a
 integer(4) :: stat
 type(__module_prif_prif_team_type) :: team
+integer(4), pointer :: y
 call __module_prif_prif_init(stat)
 call __module_prif_prif_sync_all()
+if (associated(y)) then
+    call __module_prif_prif_error_stop(.false.,&
+         stop_code_char="Attempt to allocate an already allocated allocatable variable")
+else
+    call __module_prif_prif_allocate_coarray([int(1, kind=8), int(1, kind=8)], [int(2, kind=8)], 4_8, null(),&
+         __cac_y__coarray_handle, __cac_y__coarray_data)
+    call c_f_pointer(__cac_y__coarray_data, y)
+end if
 call __module_prif_prif_form_team(int(1, kind=8), team)
 change_team_block : associate ()
     integer(4), pointer :: b
     type(prif_coarray_handle) :: b__coarray_handle
+    integer(4), pointer :: z
+    type(prif_coarray_handle) :: z__coarray_handle
     call __module_prif_prif_change_team(team)
     call __module_prif_prif_alias_create(__cac_a__coarray_handle, [int(1, kind=8), int(1, kind=8)], [int(2, kind=8)],&
          0_8, b__coarray_handle)
     b => a
+    call __module_prif_prif_alias_create(__cac_y__coarray_handle, [int(1, kind=8)], [integer(8) :: ], 0_8,&
+         z__coarray_handle)
+    z => y
     b = lcompilers_prif_get_integer(4)(b__coarray_handle, [int(1, kind=8), int(1, kind=8)], int(0, kind=8))
+    z = lcompilers_prif_get_integer(4)(z__coarray_handle, [int(1, kind=8)], int(0, kind=8))
     call __module_prif_prif_alias_destroy(b__coarray_handle)
+    call __module_prif_prif_alias_destroy(z__coarray_handle)
     call __module_prif_prif_end_team()
 end associate change_team_block
 call __module_prif_prif_stop(.false.)
@@ -92,6 +108,14 @@ interface
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
     end subroutine __module_prif_prif_end_team
+end interface
+
+interface
+    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+        logical(1), intent(in) :: quiet
+        character(len=*, kind=1), intent(in), optional :: stop_code_char
+        integer(4), intent(in), optional :: stop_code_int
+    end subroutine __module_prif_prif_error_stop
 end interface
 
 interface

@@ -137,4 +137,10 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
         deallocate(ct_e)
     end team
 
+    ! change team: an associate name is not a pointer -> ERROR
+    change team (ct_team, ct_f[*] => ct_a)
+        nullify(ct_f)
+        ct_f => null()
+    end team
+
 end program continue_compilation_coarrays

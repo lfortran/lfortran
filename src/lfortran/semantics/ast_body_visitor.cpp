@@ -7293,7 +7293,7 @@ public:
                 new_arg.n_dims = 0;
             }
             if( new_arg.m_a ) {
-                check_not_coarray_association_name(new_arg.m_a, "allocated");
+                check_not_associate_name(new_arg.m_a, "allocated");
             }
             if( arg_type_spec_template && new_arg.m_a ) {
                 check_allocate_derived_type_spec(new_arg.m_a,
@@ -7857,27 +7857,21 @@ public:
         throw SemanticAbort();
     }
 
-    // Report `expr` if it is the associate name of a coarray association of
-    // CHANGE TEAM: a coarray declared by an associate block (the associate
-    // names of an ASSOCIATE construct are never coarrays). Such a name is
-    // not allocatable, though in ASR it is a pointer to the selector's
-    // storage, so it is not an allocate or a deallocate object.
-    void check_not_coarray_association_name(ASR::expr_t *expr,
+    // Report `expr` if it is the associate name of an enclosing ASSOCIATE
+    // or CHANGE TEAM construct. An associating entity has neither the
+    // ALLOCATABLE nor the POINTER attribute (F2023 11.1.3.3), though in ASR
+    // it may be a pointer to the selector's storage, so it is not an
+    // allocate or a deallocate object.
+    void check_not_associate_name(ASR::expr_t *expr,
             const std::string &verb) {
-        if (!ASR::is_a<ASR::Var_t>(*expr)) return;
-        ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
-            ASR::down_cast<ASR::Var_t>(expr)->m_v);
-        if (!ASR::is_a<ASR::Variable_t>(*sym)) return;
-        ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
-        ASR::asr_t *owner = var->m_parent_symtab->asr_owner;
-        if (var->n_codims == 0 || owner == nullptr ||
-                !ASR::is_a<ASR::symbol_t>(*owner) ||
-                !ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+        if (!ASR::is_a<ASR::Var_t>(*expr) || !is_associate_name_var(expr)) {
             return;
         }
+        ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(expr)->m_v);
         diag.add(Diagnostic(
-            "the associate name `" + std::string(var->m_name) + "` of a coarray "
-            "association is not allocatable, so it cannot be " + verb,
+            "the associate name `" + std::string(ASRUtils::symbol_name(sym)) + "` is not "
+            "allocatable, so it cannot be " + verb,
             Level::Error, Stage::Semantic, {
                 Label("", {expr->base.loc})
             }));
@@ -7922,7 +7916,7 @@ public:
             this->visit_expr(*(x.m_args[i].m_end));
             ASR::expr_t* tmp_expr = ASRUtils::EXPR(tmp);
             if( ASR::is_a<ASR::Var_t>(*tmp_expr) ) {
-                check_not_coarray_association_name(tmp_expr, "deallocated");
+                check_not_associate_name(tmp_expr, "deallocated");
                 const ASR::Var_t* tmp_var = ASR::down_cast<ASR::Var_t>(tmp_expr);
                 ASR::symbol_t* tmp_sym = tmp_var->m_v;
                 check_for_deallocation(tmp_sym, tmp_expr->base.loc);
@@ -14882,11 +14876,15 @@ public:
 
             // The associate name has the type, type parameters and shape of
             // the selector, but neither the allocatable attribute nor the
-            // codimensions of it. It is associated with the selector's storage
-            // when the construct starts, so it is a pointer, as the associate
-            // name of an ASSOCIATE construct with a variable selector is. The
-            // selector is a pointer itself when it is the associate name of an
-            // enclosing CHANGE TEAM construct.
+            // codimensions of it. It has no POINTER attribute either
+            // (F2023 11.1.3.3), but it is associated with the selector's
+            // storage when the construct starts, so ASR represents it as a
+            // pointer, as it does the associate name of an ASSOCIATE construct
+            // with a variable selector. Registering it in
+            // `associate_variables` makes semantics treat it as a nonpointer
+            // (pointer assignment, NULLIFY, ALLOCATE and DEALLOCATE reject
+            // it). The selector is a pointer itself when it is the associate
+            // name of an enclosing CHANGE TEAM construct.
             ASR::ttype_t *type = ASRUtils::duplicate_type_with_empty_dims(al,
                 ASRUtils::type_get_past_allocatable_pointer(selector_var->m_type));
             type = ASRUtils::TYPE(ASR::make_Pointer_t(al, type->base.loc, type));
@@ -14906,6 +14904,7 @@ public:
                     nullptr, false, false, false, ASR::pass_attrType::NotMethod,
                     nullptr, codims.p, codims.size()));
             assoc_scope->add_symbol(name, assoc_sym);
+            associate_variables.insert(assoc_sym);
 
             ASR::coarray_association_t assoc;
             assoc.loc = ca->base.base.loc;
@@ -14965,6 +14964,11 @@ public:
         all_loops_blocks_nesting++;
         transform_stmts(body, x.n_body, x.m_body);
         all_loops_blocks_nesting--;
+        if (assoc_block != nullptr) {
+            for (auto &item: current_scope->get_scope()) {
+                associate_variables.erase(item.second);
+            }
+        }
         current_scope = parent_scope;
 
         ASR::expr_t *end_stat = nullptr;

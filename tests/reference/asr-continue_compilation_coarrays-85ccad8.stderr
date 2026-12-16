@@ -328,14 +328,26 @@ semantic error: `ct_d` appears more than once as a coarray name in the coarray a
 129 |     change team (ct_team, ct_d[*] => ct_a, ct_d[2,*] => ct_a)
     |                                            ^^^^^^^^^^^^^^^^^ 
 
-semantic error: the associate name `ct_e` of a coarray association is not allocatable, so it cannot be allocated
+semantic error: the associate name `ct_e` is not allocatable, so it cannot be allocated
    --> tests/errors/continue_compilation_coarrays.f90:136:18
     |
 136 |         allocate(ct_e(3)[*])
     |                  ^^^^^^^^^^ 
 
-semantic error: the associate name `ct_e` of a coarray association is not allocatable, so it cannot be deallocated
+semantic error: the associate name `ct_e` is not allocatable, so it cannot be deallocated
    --> tests/errors/continue_compilation_coarrays.f90:137:20
     |
 137 |         deallocate(ct_e)
     |                    ^^^^ 
+
+semantic error: an associate name does not have the pointer attribute
+   --> tests/errors/continue_compilation_coarrays.f90:142:17
+    |
+142 |         nullify(ct_f)
+    |                 ^^^^ 
+
+semantic error: an associate name does not have the pointer attribute
+   --> tests/errors/continue_compilation_coarrays.f90:143:9
+    |
+143 |         ct_f => null()
+    |         ^^^^ 
