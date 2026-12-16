@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_private_component-8ff3ec3",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_private_component.f90",
+    "infile_hash": "728420d8a3a349534dcf045843e5a8e398adee763e7f368c586247e2",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_private_component-8ff3ec3.stderr",
+    "stderr_hash": "a2d68db938907540716acdb35d2fa79c3a8ce9e43052fd17f9cca916",
+    "returncode": 1
+}
