@@ -2485,7 +2485,14 @@ std::vector<std::filesystem::path> get_mod_files_dirs(
 bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options) {
     std::filesystem::path filename {msym + ".mod"};
     for (const auto &path : get_mod_files_dirs(pass_options)) {
-        if (std::filesystem::is_regular_file(path / filename)) return true;
+        std::filesystem::path full_path = path / filename;
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(full_path, ec) && !ec) {
+            auto sz = std::filesystem::file_size(full_path, ec);
+            if (!ec && sz > 0) {
+                return true;
+            }
+        }
     }
     return false;
 }
