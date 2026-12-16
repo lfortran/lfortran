@@ -87,8 +87,9 @@
                                                     7
                                                     1_intvector_push_back
                                                     8 push_back
-                                                    intvector
-                                                    []
+                                                    template_vector_m
+                                                    [main
+                                                    intvector]
                                                     push_back
                                                     Public
                                                 ),
@@ -187,7 +188,7 @@
                                                                     9
                                                                     this
                                                                     []
-                                                                    In
+                                                                    InOut
                                                                     ()
                                                                     ()
                                                                     Default
@@ -725,7 +726,7 @@
                                                                     )
                                                                     ()
                                                                     Source
-                                                                    Private
+                                                                    Public
                                                                     Required
                                                                     .false.
                                                                     .false.
@@ -775,7 +776,7 @@
                                                                     (Integer 4)
                                                                     ()
                                                                     Source
-                                                                    Private
+                                                                    Public
                                                                     Required
                                                                     .false.
                                                                     .false.
@@ -927,8 +928,9 @@
                                                                     5
                                                                     1_vector_resize
                                                                     4 resize
-                                                                    vector
-                                                                    []
+                                                                    template_vector_m
+                                                                    [vector_t
+                                                                    vector]
                                                                     resize
                                                                     Public
                                                                 ),
@@ -993,7 +995,7 @@
                                                                     5
                                                                     this
                                                                     []
-                                                                    In
+                                                                    InOut
                                                                     ()
                                                                     ()
                                                                     Default
@@ -1643,7 +1645,7 @@
                                                                     )
                                                                     ()
                                                                     Source
-                                                                    Private
+                                                                    Public
                                                                     Required
                                                                     .false.
                                                                     .false.
@@ -1693,7 +1695,7 @@
                                                                     (Integer 4)
                                                                     ()
                                                                     Source
-                                                                    Private
+                                                                    Public
                                                                     Required
                                                                     .false.
                                                                     .false.

@@ -25,7 +25,9 @@ integer, parameter :: output_unit = 6
 integer, parameter :: error_unit = 0
 
 ! Kind arrays (F2008/F2018)
-integer, parameter :: integer_kinds(4) = [1, 2, 4, 8]
+integer, parameter :: integer_kinds(5) = [1, 2, 4, 8, 16]
+! The compiler gives real_kinds the real kinds of the target (with 10 where
+! C long double is x87 extended precision) when it loads this module
 integer, parameter :: real_kinds(3) = [4, 8, 16]
 integer, parameter :: character_kinds(1) = [1]
 integer, parameter :: logical_kinds(4) = [1, 2, 4, 8]

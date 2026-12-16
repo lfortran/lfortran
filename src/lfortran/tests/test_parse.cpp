@@ -9,6 +9,7 @@
 
 #include <lfortran/parser/parser.h>
 #include <lfortran/parser/parser.tab.hh>
+#include <fstream>
 #include <lfortran/parser/preprocessor.h>
 #include <libasr/bigint.h>
 
@@ -1634,4 +1635,314 @@ TEST_CASE("cpp: -D and -U options apply in command line order") {
     // -D overrides a predefined macro, as in cpp
     CHECK(cpp.macro_definitions["__TIME__"].expansion == "12");
     CHECK(cpp.macro_definitions.count("__VERSION__") == 1);
+}
+
+TEST_CASE("cpp: _OPENMP predefined macro") {
+    {
+        LCompilers::CompilerOptions compiler_options;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        CHECK(cpp.macro_definitions.count("_OPENMP") == 0);
+    }
+    {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.openmp = true;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        REQUIRE(cpp.macro_definitions.count("_OPENMP") == 1);
+        CHECK(cpp.macro_definitions["_OPENMP"].expansion == "201511");
+    }
+    {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.openmp = true;
+        compiler_options.c_preprocessor_macro_options = {{true, "_OPENMP"}};
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        CHECK(cpp.macro_definitions.count("_OPENMP") == 0);
+    }
+    {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.openmp = true;
+        compiler_options.c_preprocessor_macro_options = {{false, "_OPENMP=201811"}};
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        REQUIRE(cpp.macro_definitions.count("_OPENMP") == 1);
+        CHECK(cpp.macro_definitions["_OPENMP"].expansion == "201811");
+    }
+}
+
+TEST_CASE("cpp: unified macro expander and directive edge cases") {
+    auto preprocess = [](const std::string &source,
+            const std::vector<LCompilers::CPreprocessorMacroOption> &opts = {}) {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.c_preprocessor_macro_options = opts;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(source, lm, diagnostics);
+        return std::make_pair(res, diagnostics);
+    };
+
+    // Object-like macro with ## pastes in #if expressions as well as source text
+    {
+        auto r = preprocess(
+            "#define ab 42\n#define CAT a ## b\n#if CAT == 42\nx = CAT\n#endif\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("x = 42") != std::string::npos);
+    }
+
+    // Zero-parameter function-like macro accepts form feed / vertical tab in ()
+    {
+        auto r = preprocess("#define Z() 7\nx = Z(\f\v)\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("x = 7") != std::string::npos);
+    }
+
+    // -D and -U report unterminated comments
+    {
+        auto r_d = preprocess("end\n", {{false, "/* unterminated"}});
+        CHECK(!r_d.first.ok);
+        CHECK(!r_d.second.diagnostics.empty());
+
+        auto r_u = preprocess("end\n", {{true, "/* unterminated"}});
+        CHECK(!r_u.first.ok);
+        CHECK(!r_u.second.diagnostics.empty());
+    }
+
+    // #line with __LINE__ inside a macro body uses the directive's line, not body offset
+    {
+        auto r = preprocess(
+            "#define X(a, b) b\n"
+            "#define L X(1234567890, __LINE__)\n"
+            "#line L\n"
+            "x = __LINE__\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("#line  3\n") != std::string::npos);
+        CHECK(r.first.result.find("x = 3") != std::string::npos);
+    }
+
+    // Macros inside Fortran `!` comments in macro arguments are not expanded
+    {
+        auto r = preprocess(
+            "#define F(x) x\n"
+            "#define BAR 999\n"
+            "#define M(y) y\n"
+            "x = F(1 & ! BAR\n"
+            "      + 2)\n"
+            "y = F(1 & ! comment M\n"
+            "      + (2))\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("! BAR") != std::string::npos);
+        CHECK(r.first.result.find("999") == std::string::npos);
+        CHECK(r.first.result.find("! comment M") != std::string::npos);
+    }
+
+    // /* comment */ between function-like macro name and '(' is skipped
+    {
+        auto r = preprocess(
+            "#define F(x) (x + 1)\n"
+            "#define ID F\n"
+            "x = F /* comment */ (1)\n"
+            "y = ID /* comment */ (1)\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("x = (1 + 1)") != std::string::npos);
+        CHECK(r.first.result.find("y = (1 + 1)") != std::string::npos);
+    }
+
+    // Null directive '#' at EOF without trailing newline is dropped
+    {
+        auto r = preprocess("x = 1\n#");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find('#') == std::string::npos);
+    }
+
+    // Fixed-form column-1 comment on line 1 after a UTF-8 BOM
+    {
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.fixed_form = true;
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        std::string source = "\xEF\xBB\xBF" "C don't expand\n      x = 1\n";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(source, lm, diagnostics);
+        REQUIRE(res.ok);
+        CHECK(res.result.find("C don't expand") != std::string::npos);
+    }
+
+    // #include inside macro arguments feeds included tokens into the argument
+    // and keeps LocationManager intervals monotonic
+    {
+        std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
+        std::filesystem::path hdr = tmp_dir / "lfortran_cpp_arg_inc_test.h";
+        {
+            std::ofstream out(hdr, std::ios::binary);
+            out << "40 + 2\n";
+        }
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.po.include_dirs.push_back(tmp_dir);
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        std::string source =
+            "#define F(x) (x)\n"
+            "x = F(\n"
+            "#include \"lfortran_cpp_arg_inc_test.h\"\n"
+            ")\n";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(source, lm, diagnostics);
+        std::error_code ec;
+        std::filesystem::remove(hdr, ec);
+        REQUIRE(res.ok);
+        CHECK(res.result.find("x = ( 40 + 2 )") != std::string::npos);
+        const auto &in_starts = lm.files.back().in_start0;
+        for (size_t i = 1; i < in_starts.size(); i++) {
+            CHECK(in_starts[i] >= in_starts[i - 1]);
+        }
+    }
+
+    // Indented conditionals inside macro arguments
+    {
+        auto r = preprocess(
+            "#define F(x) (x)\n"
+            "x = F(\n"
+            "#if 0\n"
+            "  /* comment\n"
+            "  #endif\n"
+            "  */\n"
+            "  #else\n"
+            "  42\n"
+            "  #endif\n"
+            ")\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("42") != std::string::npos);
+    }
+
+    // Failed #include inside macro arguments reports only the header error
+    {
+        std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
+        std::filesystem::path hdr = tmp_dir / "lfortran_cpp_arg_err_test.h";
+        {
+            std::ofstream out(hdr, std::ios::binary);
+            out << "#error boom_in_arg\n";
+        }
+        LCompilers::CompilerOptions compiler_options;
+        compiler_options.po.include_dirs.push_back(tmp_dir);
+        LCompilers::LFortran::CPreprocessor cpp(compiler_options);
+        std::string source =
+            "#define F(x) (x)\n"
+            "x = F(\n"
+            "#include \"lfortran_cpp_arg_err_test.h\"\n"
+            ")\n";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.F90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        Result<std::string> res = cpp.run(source, lm, diagnostics);
+        std::error_code ec;
+        std::filesystem::remove(hdr, ec);
+        CHECK(!res.ok);
+        REQUIRE(diagnostics.diagnostics.size() == 1);
+        CHECK(diagnostics.diagnostics[0].message.find("boom_in_arg") != std::string::npos);
+    }
+
+    // '/*' inside Fortran '!' comment in macro argument is not a C comment
+    {
+        auto r = preprocess(
+            "#define F(x) (x)\n"
+            "x = F(1 & ! /* not a C comment\n"
+            "      + 2)\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("! /* not a C comment") != std::string::npos);
+    }
+
+    // Rewritten multiline #line does not inject spurious pending newlines into -E
+    {
+        auto r = preprocess(
+            "#line /*\n"
+            "comment\n"
+            "*/ 100 \"foo.f90\"\n"
+            "integer :: a = 1\n"
+            "integer :: b = 2\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("integer :: a = 1\ninteger :: b = 2\n") != std::string::npos);
+    }
+}
+
+TEST_CASE("OpenMP and pragma directives with CRLF line endings") {
+    Allocator al(64 * 1024);
+    LCompilers::CompilerOptions co;
+    co.openmp = true;
+
+    std::string source =
+        "program p\r\n"
+        "  integer :: i, a(4)\r\n"
+        "!$omp threadprivate(i)\r\n"
+        "!LF$ attributes simd :: a\r\n"
+        "!$omp parallel do\r\n"
+        "  do i = 1, 4\r\n"
+        "    a(i) = i\r\n"
+        "  end do\r\n"
+        "!$omp end parallel do\r\n"
+        "!$omp parallel &\r\n"
+        "!$omp& do private(i)\r\n"
+        "  do i = 1, 4\r\n"
+        "    a(i) = i\r\n"
+        "  end do\r\n"
+        "!$omp end parallel &\r\n"
+        "!$omp& do\r\n"
+        "end program\r\n";
+
+    LCompilers::diag::Diagnostics diagnostics;
+    Result<LCompilers::LFortran::AST::TranslationUnit_t*> res =
+        parse(al, source, diagnostics, co);
+    REQUIRE(res.ok);
+    REQUIRE(res.result->n_items == 1);
+    auto *prog = LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Program_t>(
+        LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::mod_t>(
+            res.result->m_items[0]));
+
+    std::vector<LCompilers::LFortran::AST::DeclarationPragma_t*> decl_pragmas;
+    std::vector<LCompilers::LFortran::AST::Pragma_t*> pragmas;
+    for (size_t i = 0; i < prog->n_items; i++) {
+        auto *stmt = prog->m_items[i];
+        if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::DeclarationPragma_t>(*stmt)) {
+            decl_pragmas.push_back(
+                LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::DeclarationPragma_t>(stmt));
+        } else if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Pragma_t>(*stmt)) {
+            pragmas.push_back(
+                LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Pragma_t>(stmt));
+        }
+    }
+
+    REQUIRE(decl_pragmas.size() == 2);
+    CHECK(std::string(decl_pragmas[0]->m_text) == "!$omp threadprivate(i)");
+    CHECK(std::string(decl_pragmas[1]->m_text) == "attributes simd :: a");
+
+    REQUIRE(pragmas.size() == 4);
+    CHECK(!pragmas[0]->m_end);
+    CHECK(std::string(pragmas[0]->m_construct_name) == "parallel do");
+    CHECK(pragmas[0]->n_clauses == 0);
+
+    CHECK(pragmas[1]->m_end);
+    CHECK(std::string(pragmas[1]->m_construct_name) == "parallel do");
+    CHECK(pragmas[1]->n_clauses == 0);
+
+    CHECK(!pragmas[2]->m_end);
+    CHECK(std::string(pragmas[2]->m_construct_name) == "parallel do");
+    REQUIRE(pragmas[2]->n_clauses == 1);
+    CHECK(std::string(LCompilers::LFortran::AST::down_cast<
+        LCompilers::LFortran::AST::String_t>(pragmas[2]->m_clauses[0])->m_s) == "private(i)");
+
+    CHECK(pragmas[3]->m_end);
+    CHECK(std::string(pragmas[3]->m_construct_name) == "parallel do");
+    CHECK(pragmas[3]->n_clauses == 0);
 }

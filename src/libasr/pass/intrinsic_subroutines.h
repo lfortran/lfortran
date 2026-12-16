@@ -44,6 +44,10 @@ enum class IntrinsicImpureSubroutines : int64_t {
     GetCwd,
     Pause,
     Chdir,
+    Etime,
+    Tokenize,
+    AtomicDefine,
+    AtomicRef,
     // ...
 };
 
@@ -60,27 +64,6 @@ typedef ASR::asr_t* (*create_intrinsic_subroutine)(
 typedef void (*verify_subroutine)(
     const ASR::IntrinsicImpureSubroutine_t&,
     diag::Diagnostics&);
-
-// The type of a dummy for a rank 1 array argument that is accessed element
-// by element from index 1: assumed shape, or assumed size for an assumed-size
-// actual argument, which has no extent to describe it with.
-static inline ASR::ttype_t* elementwise_array_dummy_type(Allocator& al,
-        const Location& loc, ASR::ttype_t* t) {
-    t = ASRUtils::type_get_past_allocatable_pointer(t);
-    if (ASRUtils::extract_physical_type(t) !=
-            ASR::array_physical_typeType::UnboundedPointerArray) {
-        return ASRUtils::duplicate_type_with_empty_dims(al, t);
-    }
-    Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
-    ASR::dimension_t dim;
-    dim.loc = loc;
-    dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1,
-        ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
-    dim.m_length = nullptr;
-    dims.push_back(al, dim);
-    return ASRUtils::duplicate_type(al, t, &dims,
-        ASR::array_physical_typeType::UnboundedPointerArray, true);
-}
 
 typedef ASR::expr_t* (*get_initial_value_sub)(Allocator&, ASR::ttype_t*);
 
@@ -142,6 +125,59 @@ namespace GetCwd {
     }
 
 } // namespace GetCwd
+
+namespace Etime {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 2,
+            "etime requires two arguments", x.base.base.loc, diagnostics);
+        if (x.n_args > 0) {
+            require_impl(valid_values(x.m_args[0]),
+                "etime values argument must be a rank-1 real(4) output array of size at least 2",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args == 2) {
+            require_impl(valid_time(x.m_args[1]),
+                "etime time argument must be a scalar real(4) output variable",
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_EtimeSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 2 || !valid_values(args[0])) {
+            append_error(diag, "etime values argument must be a rank-1 real(4) output array of size at least 2", loc);
+            return nullptr;
+        }
+        if (!valid_time(args[1])) {
+            append_error(diag, "etime time argument must be a scalar real(4) output variable", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::Etime), args.p, args.n, 0);
+    }
+
+    static inline ASR::stmt_t* instantiate_EtimeSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_etime_subroutine");
+        ASR::ttype_t* values_type = elementwise_array_dummy_type(al, loc, arg_types[0]);
+        fill_func_arg_sub("values", values_type, Out);
+        fill_func_arg_sub("time", real32, Out);
+        ASR::expr_t* user_time = declare("user_time", real32, Local);
+        ASR::expr_t* sys_time = declare("sys_time", real32, Local);
+        body.push_back(al, b.Assignment(args[1],
+            runtime_call(al, loc, fn_symtab, user_time, sys_time, dep)));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(1)}), user_time));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(2)}), sys_time));
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace Etime
 
 namespace Chdir {
 
@@ -1280,6 +1316,21 @@ namespace GetEnvironmentVariable {
         return ASR::make_IntrinsicImpureSubroutine_t(al, loc, static_cast<int64_t>(IntrinsicImpureSubroutines::GetEnvironmentVariable), m_args.p, m_args.n, overload_id);
     }
 
+    static inline ASR::asr_t* create_GetEnv(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.size() != 2 || !Chdir::scalar_default_character(args[0])) {
+            append_error(diag, "getenv name must be a scalar default-kind character",
+                (args.size() > 0 && args[0]) ? args[0]->base.loc : loc);
+            return nullptr;
+        }
+        if (!args[1] || !GetCwd::valid_output(args[1])) {
+            append_error(diag, "getenv value must be a scalar default-kind character output variable",
+                args[1] ? args[1]->base.loc : loc);
+            return nullptr;
+        }
+        return create_GetEnvironmentVariable(al, loc, args, diag);
+    }
+
     static inline ASR::stmt_t* instantiate_GetEnvironmentVariable(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
             Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
@@ -1776,7 +1827,7 @@ namespace MoveAlloc {
                     ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(inner);
                     if (ASR::is_a<ASR::String_t>(*arr->m_type)) {
                         ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(arr->m_type);
-                        if (str_t->m_len && ASR::is_a<ASR::Var_t>(*str_t->m_len)) {
+                        if (str_t->m_len && !ASR::is_a<ASR::IntegerConstant_t>(*str_t->m_len)) {
                             ASR::ttype_t* deferred_str = ASRUtils::TYPE(ASR::make_String_t(
                                 al, str_t->base.base.loc, str_t->m_kind, nullptr,
                                 ASR::string_length_kindType::DeferredLength,
@@ -1790,7 +1841,7 @@ namespace MoveAlloc {
                 }
                 else if (ASR::is_a<ASR::String_t>(*inner)) {
                     ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(inner);
-                    if (str_t->m_len && ASR::is_a<ASR::Var_t>(*str_t->m_len)) {
+                    if (str_t->m_len && !ASR::is_a<ASR::IntegerConstant_t>(*str_t->m_len)) {
                         ASR::ttype_t* deferred_str = ASRUtils::TYPE(ASR::make_String_t(
                             al, str_t->base.base.loc, str_t->m_kind, nullptr,
                             ASR::string_length_kindType::DeferredLength,
@@ -2408,6 +2459,123 @@ namespace CoSum {
     }
 
 } // namespace CoSum
+
+namespace AtomicAccess {
+
+    // atomic_define(atom, value [, stat]) and atomic_ref(value, atom [, stat]).
+    // For now only a scalar coarray of type integer(atomic_int_kind), accessed
+    // with a coindex (a[1]), is supported.
+    static inline ASR::asr_t* create(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag, bool is_define) {
+        const std::string name = is_define ? "atomic_define" : "atomic_ref";
+        auto report = [&](const std::string &msg, const Location &l) -> ASR::asr_t* {
+            diag.add(diag::Diagnostic(msg, diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {l})}));
+            return nullptr;
+        };
+        if (args.size() < 2 || args.size() > 3 || args[0] == nullptr || args[1] == nullptr) {
+            return report("`" + name + "` takes 2 or 3 arguments", loc);
+        }
+        ASR::expr_t *atom = args[is_define ? 0 : 1];
+        ASR::expr_t *value = args[is_define ? 1 : 0];
+        ASR::expr_t *stat = args.size() == 3 ? args[2] : nullptr;
+        ASR::ttype_t *atom_type = ASRUtils::expr_type(atom);
+        if (ASRUtils::is_logical(*atom_type)) {
+            return report("`atom` argument of `" + name
+                + "` of logical type is not supported yet", atom->base.loc);
+        }
+        if (!ASRUtils::is_integer(*atom_type) || ASRUtils::is_array(atom_type)
+                || ASRUtils::extract_kind_from_ttype_t(atom_type) != 8) {
+            return report("`atom` argument of `" + name
+                + "` must be a scalar of type `integer(atomic_int_kind)`", atom->base.loc);
+        }
+        if (!ASR::is_a<ASR::CoarrayRef_t>(*atom)) {
+            return report("`atom` argument of `" + name + "` must have a coindex, such as `a[1]`;"
+                " an atom without a coindex is not supported yet", atom->base.loc);
+        }
+        ASR::CoarrayRef_t *cref = ASR::down_cast<ASR::CoarrayRef_t>(atom);
+        if (!ASR::is_a<ASR::Var_t>(*cref->m_var)) {
+            return report("`atom` argument of `" + name + "` must be a scalar coarray;"
+                " array elements and components are not supported yet", atom->base.loc);
+        }
+        ASR::ttype_t *value_type = ASRUtils::expr_type(value);
+        if (!ASRUtils::is_integer(*value_type) || ASRUtils::is_array(value_type)) {
+            return report("`value` argument of `" + name + "` must be a scalar integer",
+                value->base.loc);
+        }
+        if (!is_define && ASRUtils::extract_kind_from_ttype_t(value_type) != 8) {
+            return report("`value` argument of `atomic_ref` must be of kind `atomic_int_kind`;"
+                " other kinds are not supported yet", value->base.loc);
+        }
+        if (stat) {
+            ASR::ttype_t *stat_type = ASRUtils::expr_type(stat);
+            if (!ASRUtils::is_integer(*stat_type) || ASRUtils::is_array(stat_type)) {
+                return report("`stat` argument of `" + name + "` must be a scalar integer",
+                    stat->base.loc);
+            }
+            if (ASRUtils::extract_kind_from_ttype_t(stat_type) != 4) {
+                return report("`stat` argument of `" + name
+                    + "` must be of default integer kind; other kinds are not supported yet",
+                    stat->base.loc);
+            }
+        }
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 3);
+        m_args.push_back(al, args[0]);
+        m_args.push_back(al, args[1]);
+        if (stat) {
+            m_args.push_back(al, stat);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(is_define ? IntrinsicImpureSubroutines::AtomicDefine
+                                           : IntrinsicImpureSubroutines::AtomicRef),
+            m_args.p, m_args.n, 0);
+    }
+
+} // namespace AtomicAccess
+
+namespace AtomicDefine {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 2 && x.n_args <= 3,
+            "Unexpected number of args, atomic_define takes 2 or 3 arguments, found "
+            + std::to_string(x.n_args), x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::asr_t* create_AtomicDefine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        return AtomicAccess::create(al, loc, args, diag, true);
+    }
+
+    static inline ASR::stmt_t* instantiate_AtomicDefine(Allocator &, const Location &,
+            SymbolTable *, Vec<ASR::ttype_t*>&,
+            Vec<ASR::call_arg_t>&, int64_t) {
+        throw LCompilersException("`atomic_define` is only supported with --coarray=true");
+    }
+
+} // namespace AtomicDefine
+
+namespace AtomicRef {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 2 && x.n_args <= 3,
+            "Unexpected number of args, atomic_ref takes 2 or 3 arguments, found "
+            + std::to_string(x.n_args), x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::asr_t* create_AtomicRef(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        return AtomicAccess::create(al, loc, args, diag, false);
+    }
+
+    static inline ASR::stmt_t* instantiate_AtomicRef(Allocator &, const Location &,
+            SymbolTable *, Vec<ASR::ttype_t*>&,
+            Vec<ASR::call_arg_t>&, int64_t) {
+        throw LCompilersException("`atomic_ref` is only supported with --coarray=true");
+    }
+
+} // namespace AtomicRef
 namespace CoMax {
     static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
              diag::Diagnostics& diagnostics) {
@@ -2678,6 +2846,476 @@ namespace CoBroadcast {
     }
 
 }
+
+namespace Tokenize {
+
+    static inline bool is_deferred_rank1_char_alloc(ASR::expr_t* arg, int expected_kind) {
+        if (!arg || !is_allocatable(arg) || !GetCwd::definable_output(arg)) {
+            return false;
+        }
+        ASR::ttype_t* type = expr_type(arg);
+        if (!is_character(*type) || extract_n_dims_from_ttype(type) != 1) {
+            return false;
+        }
+        if (extract_kind_from_ttype_t(type) != expected_kind) {
+            return false;
+        }
+        ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(extract_type(type));
+        return str_t->m_len_kind == ASR::string_length_kindType::DeferredLength;
+    }
+
+    static inline bool is_rank1_int_alloc(ASR::expr_t* arg) {
+        if (!arg || !is_allocatable(arg) || !GetCwd::definable_output(arg)) {
+            return false;
+        }
+        ASR::ttype_t* type = expr_type(arg);
+        return is_integer(*type) && extract_n_dims_from_ttype(type) == 1;
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        const Location& loc = x.base.base.loc;
+        require_impl(x.m_overload_id == 0 || x.m_overload_id == 1 || x.m_overload_id == 2,
+            "tokenize has invalid overload_id", loc, diagnostics);
+        size_t expected_args = (x.m_overload_id == 0) ? 3 : 4;
+        require_impl(x.n_args == expected_args,
+            "tokenize argument count does not match overload", loc, diagnostics);
+        if (x.n_args < expected_args) return;
+        ASR::ttype_t* str_type = expr_type(x.m_args[0]);
+        ASR::ttype_t* set_type = expr_type(x.m_args[1]);
+        require_impl(is_character(*str_type) && !is_array(str_type),
+            "tokenize string argument must be a scalar character", loc, diagnostics);
+        require_impl(is_character(*set_type) && !is_array(set_type),
+            "tokenize set argument must be a scalar character", loc, diagnostics);
+        int str_kind = extract_kind_from_ttype_t(str_type);
+        require_impl(extract_kind_from_ttype_t(set_type) == str_kind,
+            "tokenize set argument must have the same character kind as string",
+            loc, diagnostics);
+        if (x.m_overload_id == 0 || x.m_overload_id == 1) {
+            require_impl(is_deferred_rank1_char_alloc(x.m_args[2], str_kind),
+                "tokenize tokens argument must be a rank-1 deferred-length allocatable character array",
+                loc, diagnostics);
+            if (x.m_overload_id == 1) {
+                require_impl(is_deferred_rank1_char_alloc(x.m_args[3], str_kind),
+                    "tokenize separator argument must be a rank-1 deferred-length allocatable character array",
+                    loc, diagnostics);
+            }
+        } else {
+            require_impl(is_rank1_int_alloc(x.m_args[2]),
+                "tokenize first argument must be a rank-1 allocatable integer array",
+                loc, diagnostics);
+            require_impl(is_rank1_int_alloc(x.m_args[3]),
+                "tokenize last argument must be a rank-1 allocatable integer array",
+                loc, diagnostics);
+        }
+    }
+
+    static inline std::string format_arg_type(ASR::expr_t* arg) {
+        ASR::ttype_t* type = extract_type(expr_type(arg));
+        if (ASR::is_a<ASR::String_t>(*type)) {
+            return "character(kind=" +
+                std::to_string(extract_kind_from_ttype_t(type)) + ")";
+        }
+        std::string str = type_to_str_with_kind(type, arg);
+        if (ASR::is_a<ASR::StructType_t>(*type) &&
+                !is_unlimited_polymorphic_type(type)) {
+            return (is_class_type(type) ? "class(" : "type(") + str + ")";
+        }
+        return str;
+    }
+
+    static inline bool check_scalar_char_arg(ASR::expr_t* arg, const std::string& name,
+            diag::Diagnostics& diag) {
+        ASR::ttype_t* type = expr_type(arg);
+        if (!is_character(*type)) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must be of character type, got " +
+                format_arg_type(arg),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("expected character", { arg->base.loc })}));
+            return false;
+        }
+        if (is_array(type)) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must be a scalar",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("expected scalar character", { arg->base.loc })}));
+            return false;
+        }
+        return true;
+    }
+
+    static inline bool check_char_output_arg(ASR::expr_t* arg, const std::string& name,
+            int expected_kind, diag::Diagnostics& diag) {
+        ASR::ttype_t* type = expr_type(arg);
+        if (!is_character(*type)) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must be of character type, got " +
+                format_arg_type(arg),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("expected character", { arg->base.loc })}));
+            return false;
+        }
+        if (!is_allocatable(arg)) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must be allocatable",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("must be allocatable", { arg->base.loc })}));
+            return false;
+        }
+        if (!GetCwd::definable_output(arg)) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must be definable",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("not definable", { arg->base.loc })}));
+            return false;
+        }
+        size_t rank = extract_n_dims_from_ttype(type);
+        if (rank != 1) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must have rank 1, got rank " +
+                std::to_string(rank),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("expected rank 1", { arg->base.loc })}));
+            return false;
+        }
+        int kind = extract_kind_from_ttype_t(type);
+        if (kind != expected_kind) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must have the same character kind as "
+                "`string` (expected character(kind=" + std::to_string(expected_kind) +
+                "), got character(kind=" + std::to_string(kind) + "))",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("character kind mismatch", { arg->base.loc })}));
+            return false;
+        }
+        ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(extract_type(type));
+        if (str_t->m_len_kind != ASR::string_length_kindType::DeferredLength) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must have deferred character length",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("must have deferred length character(:)", { arg->base.loc })}));
+            return false;
+        }
+        return true;
+    }
+
+    static inline bool check_int_output_arg(ASR::expr_t* arg, const std::string& name,
+            diag::Diagnostics& diag) {
+        ASR::ttype_t* type = expr_type(arg);
+        if (!is_integer(*type)) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must be of integer type, got " +
+                format_arg_type(arg),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("expected integer", { arg->base.loc })}));
+            return false;
+        }
+        if (!is_allocatable(arg)) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must be allocatable",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("must be allocatable", { arg->base.loc })}));
+            return false;
+        }
+        if (!GetCwd::definable_output(arg)) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must be definable",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("not definable", { arg->base.loc })}));
+            return false;
+        }
+        size_t rank = extract_n_dims_from_ttype(type);
+        if (rank != 1) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` argument of `tokenize` must have rank 1, got rank " +
+                std::to_string(rank),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("expected rank 1", { arg->base.loc })}));
+            return false;
+        }
+        return true;
+    }
+
+    // args has 6 canonical slots: [string, set, tokens, separator, first, last]
+    static inline ASR::asr_t* create_Tokenize(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        LCOMPILERS_ASSERT(args.size() == 6);
+        if (!check_scalar_char_arg(args[0], "string", diag)) return nullptr;
+        if (!check_scalar_char_arg(args[1], "set", diag)) return nullptr;
+        int str_kind = extract_kind_from_ttype_t(expr_type(args[0]));
+        int set_kind = extract_kind_from_ttype_t(expr_type(args[1]));
+        if (set_kind != str_kind) {
+            diag.add(diag::Diagnostic(
+                "`set` argument of `tokenize` must have the same character kind as `string` "
+                "(expected character(kind=" + std::to_string(str_kind) +
+                "), got character(kind=" + std::to_string(set_kind) + "))",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("character kind mismatch", { args[1]->base.loc })}));
+            return nullptr;
+        }
+
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 4);
+        m_args.push_back(al, args[0]);
+        m_args.push_back(al, args[1]);
+        int64_t overload_id = 0;
+
+        if (args[4] != nullptr || args[5] != nullptr) {
+            if (!check_int_output_arg(args[4], "first", diag)) return nullptr;
+            if (!check_int_output_arg(args[5], "last", diag)) return nullptr;
+            m_args.push_back(al, args[4]);
+            m_args.push_back(al, args[5]);
+            overload_id = 2;
+        } else {
+            if (!check_char_output_arg(args[2], "tokens", str_kind, diag)) return nullptr;
+            m_args.push_back(al, args[2]);
+            if (args[3] != nullptr) {
+                if (!check_char_output_arg(args[3], "separator", str_kind, diag)) return nullptr;
+                m_args.push_back(al, args[3]);
+                overload_id = 1;
+            }
+        }
+
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::Tokenize),
+            m_args.p, m_args.n, overload_id);
+    }
+
+    static inline ASR::stmt_t* instantiate_Tokenize(Allocator &al, const Location &loc,
+            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
+        int char_kind = extract_kind_from_ttype_t(arg_types[0]);
+        bool is_form2 = (overload_id == 2);
+        bool has_sep = (overload_id == 1);
+        int first_kind = is_form2 ? extract_kind_from_ttype_t(arg_types[2]) : 0;
+        int last_kind = is_form2 ? extract_kind_from_ttype_t(arg_types[3]) : 0;
+
+        std::string new_name;
+        if (!is_form2) {
+            new_name = has_sep
+                ? "_lcompilers_tokenize_tokens_sep_k" + std::to_string(char_kind)
+                : "_lcompilers_tokenize_tokens_k" + std::to_string(char_kind);
+        } else {
+            new_name = "_lcompilers_tokenize_first_last_k" + std::to_string(char_kind) +
+                "_i" + std::to_string(first_kind) + "_i" + std::to_string(last_kind);
+        }
+
+        if (ASR::symbol_t* existing = scope->get_symbol(new_name)) {
+            ASRBuilder b_call(al, loc);
+            return b_call.SubroutineCall(existing, new_args);
+        }
+
+        declare_basic_variables(new_name);
+
+        ASR::ttype_t* in_str_type = b.String(nullptr, ASR::AssumedLength,
+            ASR::DescriptorString, char_kind);
+        fill_func_arg_sub("str", in_str_type, In);
+        fill_func_arg_sub("set", in_str_type, In);
+
+        auto make_1d_alloc_type = [&](ASR::ttype_t* elem_type) -> ASR::ttype_t* {
+            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+            ASR::dimension_t dim;
+            dim.loc = loc;
+            dim.m_start = nullptr;
+            dim.m_length = nullptr;
+            dims.push_back(al, dim);
+            ASR::ttype_t* arr_type = ASRUtils::TYPE(ASR::make_Array_t(
+                al, loc, elem_type, dims.p, dims.n,
+                ASR::array_physical_typeType::DescriptorArray,
+                ASR::memory_spaceType::Global));
+            return ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc, arr_type));
+        };
+
+        ASR::ttype_t* first_elem = nullptr;
+        ASR::ttype_t* last_elem = nullptr;
+        if (!is_form2) {
+            ASR::ttype_t* def_char_arr = make_1d_alloc_type(
+                b.String(nullptr, ASR::DeferredLength, ASR::DescriptorString, char_kind));
+            fill_func_arg_sub("tokens", def_char_arr, InOut);
+            if (has_sep) {
+                fill_func_arg_sub("separator", def_char_arr, InOut);
+            }
+        } else {
+            first_elem = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, first_kind));
+            last_elem = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, last_kind));
+            fill_func_arg_sub("first", make_1d_alloc_type(first_elem), InOut);
+            fill_func_arg_sub("last", make_1d_alloc_type(last_elem), InOut);
+        }
+
+        ASR::expr_t* str_len = declare("str_len", int32, Local);
+        ASR::expr_t* set_len = declare("set_len", int32, Local);
+        ASR::expr_t* n_tokens = declare("n_tokens", int32, Local);
+        ASR::expr_t* n_seps = declare("n_seps", int32, Local);
+        ASR::expr_t* i = declare("i", int32, Local);
+        ASR::expr_t* j = declare("j", int32, Local);
+        ASR::expr_t* tok_idx = declare("tok_idx", int32, Local);
+        ASR::expr_t* tok_start = declare("tok_start", int32, Local);
+        ASR::expr_t* tok_end = declare("tok_end", int32, Local);
+        ASR::expr_t* is_sep = declare("is_sep", logical, Local);
+        ASR::expr_t* tok_len = !is_form2 ? declare("tok_len", int32, Local) : nullptr;
+        ASR::expr_t* max_len = !is_form2 ? declare("max_len", int32, Local) : nullptr;
+        ASR::expr_t* sep_idx = has_sep ? declare("sep_idx", int32, Local) : nullptr;
+
+        auto emit_is_sep_check = [&](std::vector<ASR::stmt_t*>& stmts) {
+            stmts.push_back(b.Assignment(is_sep, b.bool_t(false, logical)));
+            stmts.push_back(b.Assignment(j, b.i32(1)));
+            stmts.push_back(b.While(
+                b.And(b.LtE(j, set_len), b.Not(is_sep)), {
+                    b.If(b.Eq(b.StringItem(args[0], i), b.StringItem(args[1], j)), {
+                        b.Assignment(is_sep, b.bool_t(true, logical))
+                    }, {}),
+                    b.Assignment(j, b.Add(j, b.i32(1)))
+                }));
+        };
+
+        // Pass 1: count separators/tokens (and max token length for Form 1)
+        body.push_back(al, b.Assignment(str_len, b.StringLen(args[0])));
+        body.push_back(al, b.Assignment(set_len, b.StringLen(args[1])));
+        body.push_back(al, b.Assignment(n_seps, b.i32(0)));
+        if (!is_form2) {
+            body.push_back(al, b.Assignment(max_len, b.i32(0)));
+        }
+
+        std::vector<ASR::stmt_t*> pass1_nonempty;
+        pass1_nonempty.push_back(b.Assignment(tok_start, b.i32(1)));
+        pass1_nonempty.push_back(b.Assignment(i, b.i32(1)));
+        std::vector<ASR::stmt_t*> pass1_loop_body;
+        emit_is_sep_check(pass1_loop_body);
+        std::vector<ASR::stmt_t*> pass1_sep_hit;
+        pass1_sep_hit.push_back(b.Assignment(n_seps, b.Add(n_seps, b.i32(1))));
+        if (!is_form2) {
+            pass1_sep_hit.push_back(b.Assignment(tok_len, b.Sub(i, tok_start)));
+            pass1_sep_hit.push_back(b.If(b.Gt(tok_len, max_len), {
+                b.Assignment(max_len, tok_len)
+            }, {}));
+        }
+        pass1_sep_hit.push_back(b.Assignment(tok_start, b.Add(i, b.i32(1))));
+        pass1_loop_body.push_back(b.If(is_sep, pass1_sep_hit, {}));
+        pass1_loop_body.push_back(b.Assignment(i, b.Add(i, b.i32(1))));
+        pass1_nonempty.push_back(b.While(b.LtE(i, str_len), pass1_loop_body));
+        if (!is_form2) {
+            pass1_nonempty.push_back(b.Assignment(tok_len,
+                b.Add(b.Sub(str_len, tok_start), b.i32(1))));
+            pass1_nonempty.push_back(b.If(b.Gt(tok_len, max_len), {
+                b.Assignment(max_len, tok_len)
+            }, {}));
+        }
+        pass1_nonempty.push_back(b.Assignment(n_tokens, b.Add(n_seps, b.i32(1))));
+
+        body.push_back(al, b.If(b.Eq(str_len, b.i32(0)), {
+            b.Assignment(n_tokens, b.i32(0))
+        }, pass1_nonempty));
+
+        // Deallocate any previously allocated INTENT(OUT) outputs and allocate fresh
+        auto dealloc_if_alloc = [&](ASR::expr_t* var) {
+            Vec<ASR::expr_t*> a_args; a_args.reserve(al, 1);
+            a_args.push_back(al, var);
+            ASR::expr_t* is_alloc = ASRUtils::EXPR(ASR::make_IntrinsicImpureFunction_t(
+                al, loc, static_cast<int64_t>(IntrinsicImpureFunctions::Allocated),
+                a_args.p, a_args.n, 0, logical, nullptr));
+            Vec<ASR::expr_t*> d_args; d_args.reserve(al, 1);
+            d_args.push_back(al, var);
+            ASR::stmt_t* dealloc = ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
+                al, loc, d_args.p, d_args.n, nullptr, nullptr));
+            body.push_back(al, b.If(is_alloc, {dealloc}, {}));
+        };
+
+        auto alloc_1d = [&](ASR::expr_t* var, ASR::expr_t* extent, ASR::expr_t* char_len) {
+            Vec<ASR::dimension_t> alloc_dims; alloc_dims.reserve(al, 1);
+            ASR::dimension_t dim;
+            dim.loc = loc;
+            dim.m_start = b.i32(1);
+            dim.m_length = extent;
+            alloc_dims.push_back(al, dim);
+            Vec<ASR::alloc_arg_t> alloc_args; alloc_args.reserve(al, 1);
+            ASR::alloc_arg_t alloc_arg;
+            alloc_arg.loc = loc;
+            alloc_arg.m_a = var;
+            alloc_arg.m_dims = alloc_dims.p;
+            alloc_arg.n_dims = alloc_dims.n;
+            alloc_arg.m_type = char_len
+                ? b.String(char_len, ASR::ExpressionLength, ASR::DescriptorString, char_kind)
+                : nullptr;
+            alloc_arg.m_len_expr = char_len;
+            alloc_arg.m_sym_subclass = nullptr;
+            alloc_arg.m_codims = nullptr;
+            alloc_arg.n_codims = 0;
+            alloc_args.push_back(al, alloc_arg);
+            body.push_back(al, ASRUtils::STMT(ASR::make_Allocate_t(
+                al, loc, alloc_args.p, 1, nullptr, nullptr, nullptr)));
+        };
+
+        if (!is_form2) {
+            dealloc_if_alloc(args[2]);
+            alloc_1d(args[2], n_tokens, max_len);
+            if (has_sep) {
+                dealloc_if_alloc(args[3]);
+                alloc_1d(args[3], n_seps, b.i32(1));
+            }
+        } else {
+            dealloc_if_alloc(args[2]);
+            alloc_1d(args[2], n_tokens, nullptr);
+            dealloc_if_alloc(args[3]);
+            alloc_1d(args[3], n_tokens, nullptr);
+        }
+
+        // Pass 2: populate allocated outputs when str_len > 0
+        auto emit_store_token = [&](std::vector<ASR::stmt_t*>& stmts) {
+            if (!is_form2) {
+                ASR::expr_t* empty_str = b.StringConstant("",
+                    b.String(b.i32(0), ASR::ExpressionLength, ASR::DescriptorString, char_kind));
+                stmts.push_back(b.If(b.Gt(max_len, b.i32(0)), {
+                    b.If(b.LtE(tok_start, tok_end), {
+                        b.Assignment(b.ArrayItem_01(args[2], {tok_idx}),
+                            b.StringSection(args[0], tok_start, tok_end))
+                    }, {
+                        b.Assignment(b.ArrayItem_01(args[2], {tok_idx}), empty_str)
+                    })
+                }, {}));
+            } else {
+                ASR::expr_t* first_val = CastingUtil::perform_casting(tok_start, first_elem, al, loc);
+                ASR::expr_t* last_val = CastingUtil::perform_casting(tok_end, last_elem, al, loc);
+                stmts.push_back(b.Assignment(b.ArrayItem_01(args[2], {tok_idx}), first_val));
+                stmts.push_back(b.Assignment(b.ArrayItem_01(args[3], {tok_idx}), last_val));
+            }
+        };
+
+        std::vector<ASR::stmt_t*> pass2_body;
+        pass2_body.push_back(b.Assignment(tok_idx, b.i32(1)));
+        if (has_sep) {
+            pass2_body.push_back(b.Assignment(sep_idx, b.i32(1)));
+        }
+        pass2_body.push_back(b.Assignment(tok_start, b.i32(1)));
+        pass2_body.push_back(b.Assignment(i, b.i32(1)));
+
+        std::vector<ASR::stmt_t*> pass2_loop_body;
+        emit_is_sep_check(pass2_loop_body);
+        std::vector<ASR::stmt_t*> pass2_sep_hit;
+        pass2_sep_hit.push_back(b.Assignment(tok_end, b.Sub(i, b.i32(1))));
+        emit_store_token(pass2_sep_hit);
+        if (has_sep) {
+            pass2_sep_hit.push_back(b.Assignment(
+                b.ArrayItem_01(args[3], {sep_idx}), b.StringItem(args[0], i)));
+            pass2_sep_hit.push_back(b.Assignment(sep_idx, b.Add(sep_idx, b.i32(1))));
+        }
+        pass2_sep_hit.push_back(b.Assignment(tok_idx, b.Add(tok_idx, b.i32(1))));
+        pass2_sep_hit.push_back(b.Assignment(tok_start, b.Add(i, b.i32(1))));
+        pass2_loop_body.push_back(b.If(is_sep, pass2_sep_hit, {}));
+        pass2_loop_body.push_back(b.Assignment(i, b.Add(i, b.i32(1))));
+        pass2_body.push_back(b.While(b.LtE(i, str_len), pass2_loop_body));
+
+        pass2_body.push_back(b.Assignment(tok_end, str_len));
+        emit_store_token(pass2_body);
+
+        body.push_back(al, b.If(b.Gt(str_len, b.i32(0)), pass2_body, {}));
+
+        ASR::symbol_t* fn_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, fn_sym);
+        return b.SubroutineCall(fn_sym, new_args);
+    }
+
+} // namespace Tokenize
 
 } // namespace LCompilers::ASRUtils
 

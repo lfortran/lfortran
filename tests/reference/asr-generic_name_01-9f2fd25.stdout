@@ -612,8 +612,8 @@
                                     6
                                     1_add
                                     3 add
-                                    complextype
-                                    []
+                                    complex_module
+                                    [complextype]
                                     add
                                     Private
                                 ),

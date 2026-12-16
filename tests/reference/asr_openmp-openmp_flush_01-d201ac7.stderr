@@ -1,0 +1,41 @@
+semantic error: flush with a list cannot have clauses
+ --> tests/errors/openmp_flush_01.f90:5:5
+  |
+5 |     !$omp flush(a) seq_cst
+  |     ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: missing closing parenthesis in flush list
+ --> tests/errors/openmp_flush_01.f90:6:5
+  |
+6 |     !$omp flush(a
+  |     ^^^^^^^^^^^^^ 
+
+semantic error: the flush list must not be empty
+ --> tests/errors/openmp_flush_01.f90:7:5
+  |
+7 |     !$omp flush()
+  |     ^^^^^^^^^^^^^ 
+
+semantic error: invalid variable in flush list
+ --> tests/errors/openmp_flush_01.f90:8:5
+  |
+8 |     !$omp flush(a, )
+  |     ^^^^^^^^^^^^^^^^ 
+
+semantic error: the flush list item `b` is not a declared variable
+ --> tests/errors/openmp_flush_01.f90:9:5
+  |
+9 |     !$omp flush(b)
+  |     ^^^^^^^^^^^^^^ 
+
+semantic error: the flush list item `sub` is not a declared variable
+  --> tests/errors/openmp_flush_01.f90:10:5
+   |
+10 |     !$omp flush(sub)
+   |     ^^^^^^^^^^^^^^^^ 
+
+semantic error: the clause `nowait` is not supported for flush
+  --> tests/errors/openmp_flush_01.f90:11:5
+   |
+11 |     !$omp flush nowait
+   |     ^^^^^^^^^^^^^^^^^^ 

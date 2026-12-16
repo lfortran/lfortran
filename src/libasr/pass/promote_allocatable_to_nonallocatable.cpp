@@ -65,8 +65,8 @@ class ExplicitShapeInquiryResolver:
             if( arr->m_dims[d].m_start ) {
                 return copy(arr->m_dims[d].m_start, type);
             }
-            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
-                arr->m_dims[d].loc, 1, type, ASR::integerbozType::Decimal));
+            return ASRUtils::make_IntegerConstant_util(al,
+                arr->m_dims[d].loc, 1, type, ASR::integerbozType::Decimal);
         }
 
         bool dimension(ASR::expr_t* dim, size_t rank, size_t& d) {
@@ -415,6 +415,19 @@ class IsAllocatedCalled: public ASR::CallReplacerOnExpressionsVisitor<IsAllocate
         }
 
         void visit_Allocate(const ASR::Allocate_t& x) {
+            // An Allocate with STAT=, ERRMSG=, or SOURCE= has observable
+            // runtime side effects (setting status/errmsg, reporting double
+            // allocation or OOM, or copying SOURCE=) that would be lost if
+            // the Allocate statement were promoted away.
+            if (x.m_stat != nullptr || x.m_errmsg != nullptr || x.m_source != nullptr) {
+                for( size_t i = 0; i < x.n_args; i++ ) {
+                    if( ASR::is_a<ASR::Var_t>(*x.m_args[i].m_a) ) {
+                        ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(x.m_args[i].m_a)->m_v;
+                        push_to_scopes_until_symbol_scope(sym);
+                    }
+                }
+                return;
+            }
             for( size_t i = 0; i < x.n_args; i++ ) {
                 check_allocation(x.m_args[i]);
             }
@@ -520,6 +533,9 @@ class PromoteAllocatableToNonAllocatable:
         }
 
         void visit_Allocate(const ASR::Allocate_t& x) {
+            if (x.m_stat != nullptr || x.m_errmsg != nullptr || x.m_source != nullptr) {
+                return;
+            }
             promote_allocation(const_cast<ASR::Allocate_t&>(x));
         }
 

@@ -1,0 +1,53 @@
+semantic error: the pass attribute is allowed only on a procedure pointer component
+ --> tests/errors/misplaced_pass_nopass_01.f90:9:18
+  |
+9 |         integer, pass :: a
+  |                  ^^^^ 
+
+semantic error: the nopass attribute is allowed only on a procedure pointer component
+  --> tests/errors/misplaced_pass_nopass_01.f90:10:18
+   |
+10 |         integer, nopass :: b
+   |                  ^^^^^^ 
+
+semantic error: the pass attribute is allowed only on a procedure pointer component
+  --> tests/errors/misplaced_pass_nopass_01.f90:11:18
+   |
+11 |         integer, pass(x) :: c
+   |                  ^^^^^^^ 
+
+semantic error: the pass attribute is allowed only on a procedure pointer component
+  --> tests/errors/misplaced_pass_nopass_01.f90:37:18
+   |
+37 |         integer, pass :: x
+   |                  ^^^^ 
+
+semantic error: the nopass attribute is allowed only on a procedure pointer component
+  --> tests/errors/misplaced_pass_nopass_01.f90:38:18
+   |
+38 |         integer, nopass :: y
+   |                  ^^^^^^ 
+
+semantic error: the pass attribute is allowed only on a procedure pointer component
+  --> tests/errors/misplaced_pass_nopass_01.f90:39:18
+   |
+39 |         integer, pass(x) :: z
+   |                  ^^^^^^^ 
+
+semantic error: the pass attribute is allowed only on a procedure pointer component
+  --> tests/errors/misplaced_pass_nopass_01.f90:41:41
+   |
+41 |         procedure(sub_nopass), pointer, pass :: p
+   |                                         ^^^^ 
+
+semantic error: the nopass attribute is allowed only on a procedure pointer component
+  --> tests/errors/misplaced_pass_nopass_01.f90:42:41
+   |
+42 |         procedure(sub_nopass), pointer, nopass :: q
+   |                                         ^^^^^^ 
+
+semantic error: the pass attribute is allowed only on a procedure pointer component
+  --> tests/errors/misplaced_pass_nopass_01.f90:43:41
+   |
+43 |         procedure(sub_nopass), pointer, pass(x) :: r
+   |                                         ^^^^^^^ 

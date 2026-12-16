@@ -1,0 +1,13 @@
+{
+    "basename": "asr-coarray_module_allocate_01-95ce105",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/coarray_module_allocate_01.f90",
+    "infile_hash": "ff24b9f9b10e0c89e5136cdc7aac6257e8f5afa4bc7f5c72f96bbf42",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-coarray_module_allocate_01-95ce105.stdout",
+    "stdout_hash": "72b8fe347a96525a42b8122bb80ce436962145d854c7b857a3927fe4",
+    "stderr": "asr-coarray_module_allocate_01-95ce105.stderr",
+    "stderr_hash": "1d8a47116377eed52a20b12a666c00073c409731002db7d3ce99194b",
+    "returncode": 1
+}

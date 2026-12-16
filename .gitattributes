@@ -2,3 +2,4 @@
 tests/**/*.f90 -text
 tests/**/*.f -text
 integration_tests/cpp_pre_83.f90 -text
+integration_tests/openmp_crlf_01.f90 -text

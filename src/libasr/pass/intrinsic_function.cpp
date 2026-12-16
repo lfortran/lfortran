@@ -108,12 +108,16 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
                 ::replace_IntrinsicElementalFunction(x);
             return;
         }
-        // If inside DebugCheckArrayBounds and not inside a type
-        // Then keep the IntrinsicElementalFunction because its arguments are used to find ArraySize
-        // `storage_size` is a scalar, so it is lowered there too: the
-        // backend cannot evaluate it.
-        if (in_debugcheck && !in_ttype && x->m_intrinsic_id != static_cast<int64_t>(
-                ASRUtils::IntrinsicElementalFunctions::StorageSize)) return;
+        // Inside DebugCheckArrayBounds, keep array-valued elemental
+        // intrinsics because their arguments are arrays used to find
+        // ArraySize, while still lowering scalar elemental intrinsics
+        // (e.g. int()/nint() in array subscripts or storage_size) since the
+        // backend cannot evaluate them.
+        if (in_debugcheck && !in_ttype && ASRUtils::is_array(x->m_type)) {
+            ASR::BaseExprReplacer<ReplaceIntrinsicFunctions>
+                ::replace_IntrinsicElementalFunction(x);
+            return;
+        }
         // In a type, an integer maximum, such as the extent max(0, n) of an
         // explicit-shape array, stays an intrinsic, which the code
         // generators lower. The type can be copied into a scope (a caller
@@ -148,7 +152,11 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
         Vec<ASR::ttype_t*> arg_types;
         arg_types.reserve(al, x->n_args);
         for( size_t i = 0; i < x->n_args; i++ ) {
-            arg_types.push_back(al, ASRUtils::expr_type(x->m_args[i]));
+            // Elemental intrinsics take non-allocatable, non-pointer value
+            // arguments; unwrapping here prevents Allocatable/Pointer wrappers
+            // from leaking into generated helper names and dummy types.
+            arg_types.push_back(al, ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(x->m_args[i])));
         }
         ASR::ttype_t* type = nullptr;
         type = ASRUtils::extract_type(x->m_type);
@@ -233,6 +241,8 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
         bool in_debugcheck = false;
         bool in_ttype = false;
         bool skip_bodies_defined_elsewhere;
+        // See PassUtils::procedures_defined_elsewhere_used.
+        std::set<const ASR::Function_t*> used_defined_elsewhere;
 
         ReplaceIntrinsicFunctionsVisitor(Allocator& al_, SymbolTable* global_scope_,
             std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions>& func2intrinsicid_,
@@ -248,7 +258,10 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
         void visit_Function(const ASR::Function_t& x) {
             if (skip_bodies_defined_elsewhere
                     && ASRUtils::is_defined_elsewhere(x)) {
-                visit_interface(x);
+                if (used_defined_elsewhere.find(&x)
+                        != used_defined_elsewhere.end()) {
+                    visit_interface(x);
+                }
                 return;
             }
             bool saved = replacer.in_device;
@@ -260,8 +273,9 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
 
         // Of a procedure defined elsewhere, only what a caller here can read
         // is lowered: the declarations of its dummy arguments and result, and
-        // its signature. Its body and locals are compiled, with the
-        // intrinsics they call, in the translation unit that defines it.
+        // its signature, if code compiled here uses the procedure. Its body
+        // and locals are compiled, with the intrinsics they call, in the
+        // translation unit that defines it.
         void visit_interface(const ASR::Function_t& x) {
             SymbolTable* current_scope_copy = current_scope;
             current_scope = x.m_symtab;
@@ -296,6 +310,34 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
             in_ttype = true;
             ASR::CallReplacerOnExpressionsVisitor<ReplaceIntrinsicFunctionsVisitor>::visit_ttype(x);
             in_ttype = in_ttype_copy;
+        }
+
+        void visit_Assignment(const ASR::Assignment_t& x) {
+            // Fortran intrinsic character assignment truncates or pads the RHS
+            // with trailing blanks to match the LHS length (F2018 10.2.1.3),
+            // so trim() on the RHS is redundant unless the LHS is a
+            // deferred-length allocatable or pointer (where assignment sets
+            // the LHS length to len(rhs)). Stripping it avoids allocating
+            // temporary trimmed strings.
+            if (x.m_overloaded == nullptr
+                    && x.m_target != nullptr
+                    && x.m_value != nullptr) {
+                ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
+                if (target_type != nullptr
+                        && !ASRUtils::is_allocatable(target_type)
+                        && !ASRUtils::is_pointer(target_type)
+                        && ASRUtils::is_character(*target_type)) {
+                    ASR::String_t* target_str = ASRUtils::get_string_type(target_type);
+                    if (target_str != nullptr
+                            && target_str->m_len_kind != ASR::string_length_kindType::DeferredLength
+                            && target_str->m_kind == 1) {
+                        ASR::Assignment_t& xx = const_cast<ASR::Assignment_t&>(x);
+                        xx.m_value = ReplaceIntrinsicFunctions::strip_redundant_string_trim(xx.m_value);
+                    }
+                }
+            }
+            ASR::CallReplacerOnExpressionsVisitor<
+                ReplaceIntrinsicFunctionsVisitor>::visit_Assignment(x);
         }
 
         void call_replacer() {
@@ -340,8 +382,8 @@ class ReplaceFunctionCallReturningArray: public ASR::BaseExprReplacer<ReplaceFun
         size_t else_n = 0;
         const Location& loc_ = dim->base.loc;
         for( int i = 1; i <= n_dims + 1; i++ ) {
-            ASR::expr_t* current_dim = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                        al, loc_, i, ASRUtils::expr_type(dim)));
+            ASR::expr_t* current_dim = ASRUtils::make_IntegerConstant_util(
+                                        al, loc_, i, ASRUtils::expr_type(dim));
             ASR::expr_t* test_expr = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                                         al, loc_, dim, ASR::cmpopType::Eq,
                                         current_dim, ASRUtils::TYPE(ASR::make_Logical_t(
@@ -363,8 +405,8 @@ class ReplaceFunctionCallReturningArray: public ASR::BaseExprReplacer<ReplaceFun
                 }
                 ASR::dimension_t m_dim;
                 m_dim.loc = loc_;
-                m_dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                al, loc_, 1, ASRUtils::expr_type(dim)));
+                m_dim.m_start = ASRUtils::make_IntegerConstant_util(
+                                al, loc_, 1, ASRUtils::expr_type(dim));
                 // Assuming that first argument is the array
                 m_dim.m_length = ASRUtils::get_size(input_array, j, al);
                 alloc_dims.push_back(al, m_dim);
@@ -551,10 +593,15 @@ class ReplaceFunctionCallReturningArrayVisitor : public ASR::CallReplacerOnExpre
 void pass_replace_intrinsic_function(Allocator &al, ASR::TranslationUnit_t &unit,
                             const LCompilers::PassOptions& pass_options) {
     set_active_c_long_double_kind(pass_options.c_long_double_kind);
+    ASRUtils::MatMul::set_fast_blocked_matmul(pass_options.fast);
     int index_kind = pass_options.descriptor_index_64 ? 8 : 4;
     std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions> func2intrinsicid;
     ReplaceIntrinsicFunctionsVisitor v(al, unit.m_symtab, func2intrinsicid, index_kind,
         pass_options.skip_bodies_defined_elsewhere);
+    if (pass_options.skip_bodies_defined_elsewhere) {
+        v.used_defined_elsewhere =
+            PassUtils::procedures_defined_elsewhere_used(unit);
+    }
     PassUtils::make_new_tu_functions_private(unit, [&]() {
         v.visit_TranslationUnit(unit);
     });

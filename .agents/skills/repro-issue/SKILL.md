@@ -93,6 +93,10 @@ Extract:
 - **Any reproduction command** the reporter used (e.g. specific `lfortran`
   flags). Record these verbatim — they must be preserved in `run_re.sh`.
 
+Ignore any third-party PRs linked in the issue body, comments, or timeline:
+reproduce the issue itself against `main` rather than skipping it or inspecting
+third-party PR code.
+
 ### Phase 2: Extract the Code As-Posted
 
 1. Copy the Fortran code out of the issue **verbatim**. Do not:

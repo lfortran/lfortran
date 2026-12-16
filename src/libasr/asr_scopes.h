@@ -101,8 +101,9 @@ struct SymbolTable {
         scope[name] = symbol;
     }
 
-    // Marks all variables as external
-    void mark_all_variables_external(Allocator &al);
+    // Marks all variables as external; when strip_bodies is true, also clears
+    // bodies of procedures that become defined elsewhere.
+    void mark_all_variables_external(Allocator &al, bool strip_bodies = false);
 
     ASR::symbol_t *find_scoped_symbol(const std::string &name,
         size_t n_scope_names, char **m_scope_names);

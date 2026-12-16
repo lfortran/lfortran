@@ -29,6 +29,7 @@ omp_region_type
     | DistributeParallelDo
     | Target
     | TargetData
+    | OMPFlush
 ```
 
 ### Values
@@ -56,6 +57,7 @@ omp_region_type
 | `DistributeParallelDo` | `distribute parallel do`. |
 | `Target` | `target`: run the body on a device. |
 | `TargetData` | `target data`: map data to a device for the body, without running it there. |
+| `OMPFlush` | `flush`: make the thread's temporary view of memory consistent with memory. The body is empty. |
 
 ### Return values
 

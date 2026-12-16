@@ -1,0 +1,29 @@
+semantic error: assumed-type variable 'buf' shall not have a subobject reference
+  --> tests/errors/assumed_type_subobject_01.f90:10:19
+   |
+10 |         p = c_loc(buf(1))
+   |                   ^^^^^^ 
+
+semantic error: assumed-type variable 'buf' shall not have a subobject reference
+  --> tests/errors/assumed_type_subobject_01.f90:16:19
+   |
+16 |         p = c_loc(buf(1:2))
+   |                   ^^^^^^^^ 
+
+semantic error: assumed-type variable 'buf' shall not have a subobject reference
+  --> tests/errors/assumed_type_subobject_01.f90:21:18
+   |
+21 |         print *, buf%x
+   |                  ^^^^^ 
+
+semantic error: assumed-type variable 'buf' shall not have a subobject reference
+  --> tests/errors/assumed_type_subobject_01.f90:26:9
+   |
+26 |         call buf%foo()
+   |         ^^^^^^^^^^^^^^ 
+
+semantic error: assumed-type variable 'buf' shall not have a subobject reference
+  --> tests/errors/assumed_type_subobject_01.f90:34:23
+   |
+34 |             p = c_loc(buf(1))
+   |                       ^^^^^^ 

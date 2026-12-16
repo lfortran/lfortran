@@ -1,0 +1,5 @@
+runtime error: Array 'x' is not allocated. Allocate it manually or use the '--realloc-lhs-arrays' option to allocate it automatically.
+  --> tests/errors/realloc_lhs_fn_result_06.f90:24:5
+   |
+24 |     x = make_array("abc")
+   |     ^ not allocated here

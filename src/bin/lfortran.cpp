@@ -1762,6 +1762,81 @@ std::string get_c_compiler(const std::string &default_compiler)
     return default_compiler;
 }
 
+bool dir_has_openmp_lib(const std::filesystem::path &dir,
+        LCompilers::Platform platform)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) {
+        return false;
+    }
+    auto has_file = [&](const char *name) {
+        std::error_code f_ec;
+        return std::filesystem::exists(dir / name, f_ec);
+    };
+    if (platform == LCompilers::Platform::macOS_Intel
+            || platform == LCompilers::Platform::macOS_ARM
+            || platform == LCompilers::Platform::macOS_PowerPC) {
+        return has_file("libomp.dylib") || has_file("libomp.a");
+    }
+    if (platform == LCompilers::Platform::Windows) {
+        return has_file("libomp.lib");
+    }
+    return has_file("libomp.so") || has_file("libomp.a");
+}
+
+std::string resolve_openmp_lib_dir(const std::string &explicit_dir,
+        const std::string &runtime_library_dir,
+        LCompilers::Platform platform)
+{
+    if (!explicit_dir.empty()) {
+        return explicit_dir;
+    }
+    if (const char *env_dir = std::getenv("LFORTRAN_OPENMP_LIB_DIR")) {
+        if (env_dir[0] != '\0') {
+            return std::string(env_dir);
+        }
+    }
+
+    std::vector<std::filesystem::path> candidates;
+    if (const char *omp_root = std::getenv("OpenMP_ROOT")) {
+        if (omp_root[0] != '\0') {
+            std::filesystem::path root(omp_root);
+            candidates.push_back(root / "lib");
+            candidates.push_back(root / "lib64");
+        }
+    }
+    if (const char *conda = std::getenv("CONDA_PREFIX")) {
+        if (conda[0] != '\0') {
+            std::filesystem::path prefix(conda);
+            if (platform == LCompilers::Platform::Windows) {
+                candidates.push_back(prefix / "Library" / "lib");
+            } else {
+                candidates.push_back(prefix / "lib");
+            }
+        }
+    }
+    if (!runtime_library_dir.empty()) {
+        std::filesystem::path rt_dir(runtime_library_dir);
+        candidates.push_back(rt_dir);
+        // Installed layout: <prefix>/share/lfortran/lib -> <prefix>/lib
+        candidates.push_back((rt_dir / ".." / ".." / ".." / "lib").lexically_normal());
+    }
+    if (platform == LCompilers::Platform::macOS_Intel
+            || platform == LCompilers::Platform::macOS_ARM
+            || platform == LCompilers::Platform::macOS_PowerPC) {
+        candidates.push_back("/opt/homebrew/opt/libomp/lib");
+        candidates.push_back("/usr/local/opt/libomp/lib");
+        candidates.push_back("/opt/local/lib/libomp");
+    }
+
+    for (const auto &dir : candidates) {
+        if (dir_has_openmp_lib(dir, platform)) {
+            return dir.string();
+        }
+    }
+    return "";
+}
+
 int compile_to_object_file_cpp(const std::string &infile,
         const std::string &outfile, bool verbose,
         bool assembly, bool kokkos, const std::string &rtlib_header_dir,
@@ -2044,12 +2119,27 @@ int compile_to_binary_fortran(const std::string &infile,
 
     std::string cmd = "gfortran -fno-backtrace -o " + quote_path(outfile)
         + " -c " + quote_path(in_file);
+    if (!compiler_options.po.mod_files_dir.empty()) {
+        cmd += " -J " + quote_path(compiler_options.po.mod_files_dir.string());
+    }
     int err = system(cmd.c_str());
     if (err) {
         std::cout << "The command '" + cmd + "' failed." << std::endl;
         return 11;
     }
     return 0;
+}
+
+static bool check_external_linker_options(const std::string &linker_crt,
+        const std::string &sysroot)
+{
+    if (linker_crt.empty() && sysroot.empty()) {
+        return true;
+    }
+    std::cerr << "error: " << (linker_crt.empty() ? "--sysroot=" + sysroot
+                                                  : "--linker-crt=" + linker_crt)
+              << " is only supported with the built-in Linux ELF LLD linker\n";
+    return false;
 }
 
 // infile is an object file
@@ -2064,7 +2154,9 @@ int link_executable(const std::vector<std::string> &infiles,
     const std::vector<std::string> &libraries,
     const std::vector<std::string> &linker_flags,
     const std::vector<std::string> &emscripten_settings,
-    CompilerOptions &compiler_options)
+    CompilerOptions &compiler_options,
+    const std::string &linker_crt,
+    const std::string &sysroot)
 {
     /*
     The `gcc` line for dynamic linking that is constructed below:
@@ -2170,6 +2262,12 @@ int link_executable(const std::vector<std::string> &infiles,
         std::vector<std::string> lld_extra_objects;
         std::vector<std::string> lld_extra_libs;
         std::string lld_runtime_lib = "lfortran_runtime";
+        std::string resolved_openmp_lib_dir;
+        if (compiler_options.openmp) {
+            resolved_openmp_lib_dir = resolve_openmp_lib_dir(
+                compiler_options.openmp_lib_dir, runtime_library_dir,
+                compiler_options.platform);
+        }
         // A Windows program links with the MSVC tools. With --gpu=cuda it
         // takes the branch of the native link below, whose CUDA part
         // compiles the kernels and the GPU runtime, and links them with
@@ -2181,6 +2279,12 @@ int link_executable(const std::vector<std::string> &infiles,
                 compile_cmd += quote_path(s) + " ";
             }
             compile_cmd += runtime_library_dir + "\\lfortran_runtime_static.lib";
+            if (compiler_options.openmp) {
+                if (!resolved_openmp_lib_dir.empty()) {
+                    compile_cmd += " /LIBPATH:" + quote_path(resolved_openmp_lib_dir);
+                }
+                compile_cmd += " libomp.lib";
+            }
             run_cmd = outfile;
         } else if (LCompilers::startswith(t, "wasm")) {
             std::string CC, options, runtime_lib;
@@ -2276,12 +2380,15 @@ int link_executable(const std::vector<std::string> &infiles,
             }
             compile_cmd += " -l" + runtime_lib + " -lm";
             lld_runtime_lib = runtime_lib;
-            if (compiler_options.openmp && CC.find("clang" ) != std::string::npos) {
-                std::string openmp_shared_library = compiler_options.openmp_lib_dir;
-                std::string omp_cmd =  " -L" + openmp_shared_library + " -Wl,-rpath," + openmp_shared_library + " -lomp";
-                if (!openmp_shared_library.empty()) {
-                    compile_cmd += omp_cmd;
+            if (compiler_options.openmp) {
+                if (!resolved_openmp_lib_dir.empty()) {
+                    std::string quoted_omp_dir = quote_path(resolved_openmp_lib_dir);
+                    compile_cmd += " -L" + quoted_omp_dir;
+                    if (!static_executable) {
+                        compile_cmd += " -Wl,-rpath," + quoted_omp_dir;
+                    }
                 }
+                compile_cmd += " -lomp";
             }
             if (compiler_options.gpu_backend == "metal") {
                 // Compile the Metal runtime and link it
@@ -2549,6 +2656,12 @@ int link_executable(const std::vector<std::string> &infiles,
                     compile_cmd += quote_path(runtime_library_dir
                             + "\\lfortran_runtime_static.lib") + " "
                         + quote_path(cuda_lib_dir + "\\cudart_static.lib");
+                    if (compiler_options.openmp) {
+                        if (!resolved_openmp_lib_dir.empty()) {
+                            compile_cmd += " /LIBPATH:" + quote_path(resolved_openmp_lib_dir);
+                        }
+                        compile_cmd += " libomp.lib";
+                    }
                 } else {
                     device_driver_links = true;
                     // The device compiler also drives the link, since it knows
@@ -2585,6 +2698,17 @@ int link_executable(const std::vector<std::string> &infiles,
                     compile_cmd += " -L" + base_path
                         + " -Xlinker -rpath -Xlinker " + base_path
                         + " -l" + runtime_lib + " -lm";
+                    if (compiler_options.openmp) {
+                        if (!resolved_openmp_lib_dir.empty()) {
+                            std::string quoted_omp_dir = quote_path(resolved_openmp_lib_dir);
+                            compile_cmd += " -L" + quoted_omp_dir;
+                            if (!static_executable) {
+                                compile_cmd += " -Xlinker -rpath -Xlinker "
+                                    + quoted_omp_dir;
+                            }
+                        }
+                        compile_cmd += " -lomp";
+                    }
                     if (hip && !hip_lib_dir.empty()) {
                         compile_cmd += " -Xlinker -rpath -Xlinker "
                             + hip_lib_dir;
@@ -2625,14 +2749,17 @@ int link_executable(const std::vector<std::string> &infiles,
             && !device_driver_links
             && compiler_options.gpu_backend != "metal"
             && lld_selected(t, host_triple, requested_linker);
+        if (!use_lld && !check_external_linker_options(linker_crt, sysroot)) {
+            return 10;
+        }
         int err = 0;
         if (use_lld) {
 #ifdef HAVE_LFORTRAN_LLD
             err = link_with_lld(infiles, lld_extra_objects, outfile,
                 runtime_library_dir, lld_runtime_lib, static_executable,
                 shared_executable, verbose, lib_dirs, libraries, linker_flags,
-                lld_extra_libs, compiler_options.openmp_lib_dir,
-                compiler_options.openmp, t);
+                lld_extra_libs, resolved_openmp_lib_dir,
+                compiler_options.openmp, t, linker_crt, sysroot);
 #else
             err = 1;
 #endif
@@ -2654,6 +2781,12 @@ int link_executable(const std::vector<std::string> &infiles,
             std::cerr << "Also, if required use --linker-path=<PATH>, "
                 "where PATH has location to look for the linker "
                 "executable" << std::endl;
+            if (compiler_options.openmp) {
+                std::cerr << "Tip: If the OpenMP runtime library (libomp) "
+                    "could not be found, specify its directory with "
+                    "--openmp-lib-dir=<PATH> or set the environment variable "
+                    "`export LFORTRAN_OPENMP_LIB_DIR=<PATH>`" << std::endl;
+            }
             return 10;
         }
 
@@ -2732,6 +2865,11 @@ int link_executable(const std::vector<std::string> &infiles,
             post_options += "-L" + kokkos_libdir + " -lkokkoscontainers "
                 + "-lkokkoscore -ldl" + " -Wl,-rpath," + kokkos_libdir;
         }
+        std::string base_path = "\"" + runtime_library_dir + "\"";
+        std::string runtime_lib = "lfortran_runtime";
+        if (static_executable) {
+            runtime_lib = "lfortran_runtime_static";
+        }
         std::string cmd = CXX + options + " -o " + outfile + " ";
         for (auto &s : infiles) {
             cmd += quote_path(s) + " ";
@@ -2739,7 +2877,11 @@ int link_executable(const std::vector<std::string> &infiles,
         if(!extra_library_flags.empty()) {
             cmd += extra_library_flags + " ";
         }
-        cmd += " " + post_options + " -lm";
+        cmd += " -L" + base_path + " -Wl,-rpath," + base_path;
+        if (!extra_linker_flags.empty()) {
+            cmd += extra_linker_flags;
+        }
+        cmd += " -l" + runtime_lib + " " + post_options + " -lm";
         if (verbose) {
             std::cout << cmd << std::endl;
         }
@@ -3356,6 +3498,11 @@ int main_app(int argc, char *argv[]) {
     if (opts.show_lean) {
         return emit_lean(opts.arg_file, compiler_options);
     }
+    // Some backends finish the executable without entering link_executable.
+    if (backend != Backend::llvm && backend != Backend::mlir && !opts.arg_c && !opts.arg_S
+            && !check_external_linker_options(opts.linker_crt, opts.sysroot)) {
+        return 10;
+    }
     if (backend == Backend::lean) {
         if (opts.arg_files.size() > 1) {
             std::cerr << "error: --backend=lean accepts a single input file\n";
@@ -3492,7 +3639,7 @@ int main_app(int argc, char *argv[]) {
 #endif
             } else if (backend == Backend::cpp) {
                 err = compile_to_object_file_cpp(arg_file, tmp_o, opts.arg_v, false,
-                        true, rtlib_header_dir, compiler_options, true, &found_main);
+                        true, rtlib_c_header_dir, compiler_options, true, &found_main);
             } else if (backend == Backend::c) {
                 err = compile_to_object_file_c(arg_file, tmp_o, opts.arg_v,
                         false, rtlib_c_header_dir, lfortran_pass_manager, compiler_options, true, &found_main);
@@ -3545,7 +3692,7 @@ int main_app(int argc, char *argv[]) {
         int status_code = err_ + link_executable(object_files, outfile, compiler_options.time_report, runtime_library_dir,
                 backend, opts.static_link, opts.shared_link, opts.linker, opts.linker_path, true,
                 opts.arg_v, opts.arg_L, opts.arg_l, opts.linker_flags,
-                opts.emscripten_settings, compiler_options);
+                opts.emscripten_settings, compiler_options, opts.linker_crt, opts.sysroot);
         auto end_time = std::chrono::high_resolution_clock::now();
         if (compiler_options.time_report) {
             int64_t total_time = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time).count();

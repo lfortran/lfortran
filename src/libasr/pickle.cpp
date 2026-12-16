@@ -50,7 +50,13 @@ public:
         if (use_colors) {
             s.append(color(fg::cyan));
         }
-        s.append(std::to_string(x.m_n));
+        if (ASRUtils::extract_kind_from_ttype_t(x.m_type) == 16) {
+            char buf[48];
+            lf_i128_to_decimal(buf, sizeof(buf), ASRUtils::int128_constant_get(&x));
+            s.append(buf);
+        } else {
+            s.append(std::to_string(x.m_n));
+        }
         if (use_colors) {
             s.append(color(fg::reset));
         }

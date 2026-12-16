@@ -24,6 +24,9 @@ void PureChecks::check_declaration(const ASR::Function_t &f,
             ok = subroutine_dummy_intent_given(f, v, diag) && ok;
         }
     }
+    if (is_function) {
+        ok = result_not_polymorphic_allocatable(f, proc_name, diag) && ok;
+    }
     if (!ok && !compiler_options.continue_compilation) {
         throw SemanticAbort();
     }
@@ -169,6 +172,33 @@ bool PureChecks::intent_out_not_polymorphic(const ASR::Variable_t &v,
         "' of pure procedure '" + proc_name + "' cannot ";
     if (ASRUtils::is_class_type(type)) {
         msg += "be polymorphic";
+    } else {
+        std::set<ASR::symbol_t*> visited;
+        if (!has_polymorphic_allocatable_ultimate_component(
+                v.m_type_declaration, visited)) {
+            return true;
+        }
+        msg += "have a polymorphic allocatable ultimate component";
+    }
+    diag.add(diag::Diagnostic(msg,
+        diag::Level::Error, diag::Stage::Semantic, {
+            diag::Label("", {v.base.base.loc})}));
+    return false;
+}
+
+bool PureChecks::result_not_polymorphic_allocatable(const ASR::Function_t &f,
+        const std::string &proc_name, diag::Diagnostics &diag) {
+    if (!ASR::is_a<ASR::Var_t>(*f.m_return_var)) return true;
+    ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(f.m_return_var)->m_v;
+    if (!ASR::is_a<ASR::Variable_t>(*sym)) return true;
+    const ASR::Variable_t &v = *ASR::down_cast<ASR::Variable_t>(sym);
+    ASR::ttype_t *type = ASRUtils::extract_type(v.m_type);
+    if (!ASR::is_a<ASR::StructType_t>(*type)) return true;
+    std::string msg = "result '" + std::string(v.m_name) +
+        "' of pure function '" + proc_name + "' cannot ";
+    if (ASRUtils::is_class_type(type)) {
+        if (!ASRUtils::is_allocatable(v.m_type)) return true;
+        msg += "be both polymorphic and allocatable";
     } else {
         std::set<ASR::symbol_t*> visited;
         if (!has_polymorphic_allocatable_ultimate_component(

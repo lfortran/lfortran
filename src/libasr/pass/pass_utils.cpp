@@ -54,7 +54,11 @@ namespace LCompilers {
             diag::Diagnostics local_diagnostics;
             diag::Diagnostics &diagnostics = pass_options.diagnostics != nullptr
                 ? *pass_options.diagnostics : local_diagnostics;
-            if (!asr_verify(unit, verify_options, diagnostics)) {
+            ASRVerifyOptions opts = verify_options;
+            if (pass_options.skip_bodies_defined_elsewhere) {
+                opts.skip_bodies_defined_elsewhere = true;
+            }
+            if (!asr_verify(unit, opts, diagnostics)) {
                 std::cerr << diagnostics.render2();
                 throw LCompilersException("pass=" + pass_name,
                     LFORTRAN_ASR_PASS_VERIFY_FAILED);
@@ -75,6 +79,116 @@ namespace LCompilers {
                         ASR::accessType::Private;
                 }
             }
+        }
+
+        // Walks the code compiled in this translation unit, which excludes
+        // the bodies of the procedures defined elsewhere, and then the
+        // declarations of each procedure defined elsewhere that it names.
+        class ProceduresDefinedElsewhereUsed:
+                public ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed> {
+        public:
+            std::set<const ASR::Function_t*> used;
+            std::vector<const ASR::Function_t*> pending;
+
+            void use(const ASR::symbol_t* sym) {
+                if (sym == nullptr) return;
+                sym = ASRUtils::symbol_get_past_external(sym);
+                if (sym != nullptr
+                        && ASR::is_a<ASR::StructMethodDeclaration_t>(*sym)) {
+                    sym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::StructMethodDeclaration_t>(sym)->m_proc);
+                }
+                if (sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) return;
+                const ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(sym);
+                if (ASRUtils::is_defined_elsewhere(*f) && used.insert(f).second) {
+                    pending.push_back(f);
+                }
+            }
+
+            void visit_declarations(const ASR::Function_t &x) {
+                for (size_t i = 0; i < x.n_args; i++) {
+                    if (ASR::is_a<ASR::Var_t>(*x.m_args[i])) {
+                        visit_symbol(*ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
+                    }
+                }
+                if (x.m_return_var && ASR::is_a<ASR::Var_t>(*x.m_return_var)) {
+                    visit_symbol(*ASR::down_cast<ASR::Var_t>(x.m_return_var)->m_v);
+                }
+                visit_ttype(*x.m_function_signature);
+            }
+
+            void visit_Function(const ASR::Function_t &x) {
+                if (ASRUtils::is_defined_elsewhere(x)) return;
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_Function(x);
+            }
+
+            void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+                use(x.m_name);
+                use(x.m_original_name);
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_FunctionCall(x);
+            }
+
+            void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+                use(x.m_name);
+                use(x.m_original_name);
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_SubroutineCall(x);
+            }
+
+            void visit_Var(const ASR::Var_t &x) {
+                use(x.m_v);
+            }
+
+            void visit_Variable(const ASR::Variable_t &x) {
+                use(x.m_type_declaration);
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_Variable(x);
+            }
+
+            void visit_FunctionPointerCast(const ASR::FunctionPointerCast_t &x) {
+                use(x.m_to);
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_FunctionPointerCast(x);
+            }
+
+            void visit_dtio_binding(const ASR::dtio_binding_t &x) {
+                use(x.m_procedure);
+                use(x.m_callback);
+            }
+
+            void visit_StructMethodDeclaration(const ASR::StructMethodDeclaration_t &x) {
+                use(x.m_proc);
+            }
+
+            void visit_Struct(const ASR::Struct_t &x) {
+                for (size_t i = 0; i < x.n_member_functions; i++) {
+                    use(x.m_symtab->parent->get_symbol(x.m_member_functions[i]));
+                }
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_Struct(x);
+            }
+
+            // The elements of an array constant of derived type can name
+            // procedures, as in `[t(f), t(g)]`.
+            void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
+                ASR::BaseWalkVisitor<ProceduresDefinedElsewhereUsed>::visit_ArrayConstant(x);
+                ASR::ttype_t* element_type = ASRUtils::type_get_past_array(
+                    ASRUtils::type_get_past_allocatable(x.m_type));
+                if (!ASR::is_a<ASR::StructType_t>(*element_type)) return;
+                ASR::expr_t** elements = static_cast<ASR::expr_t**>(x.m_data);
+                size_t n = (size_t) ASRUtils::get_fixed_size_of_array(x.m_type);
+                for (size_t i = 0; i < n; i++) {
+                    visit_expr(*elements[i]);
+                }
+            }
+        };
+
+        std::set<const ASR::Function_t*> procedures_defined_elsewhere_used(
+                ASR::TranslationUnit_t &unit) {
+            ProceduresDefinedElsewhereUsed v;
+            v.visit_TranslationUnit(unit);
+            while (!v.pending.empty()) {
+                const ASR::Function_t* f = v.pending.back();
+                v.pending.pop_back();
+                v.visit_declarations(*f);
+            }
+            return std::move(v.used);
         }
 
         void get_dim_rank(ASR::ttype_t* x_type, ASR::dimension_t*& m_dims, int& n_dims) {
@@ -768,7 +882,7 @@ namespace LCompilers {
                 (curr_idx == (int) do_loop_variables.size() - 2 &&
                     dim == (int) do_loop_variables.size())) {
                 return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(mask, curr_idx + 1), b.GetUBound(mask, curr_idx + 1), {
-                    b.Assignment(c, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))))),
+                    b.Assignment(c, b.i_t(0, ASRUtils::expr_type(c))),
                     inner_most_do_loop,
                     b.Assignment(b.ArrayItem_01(res, {res_idx}), c)
                 });
@@ -973,6 +1087,31 @@ namespace LCompilers {
             return ASRUtils::STMT(ASR::make_DebugCheckArrayBounds_t(al, loc,
                 target, components.p, components.size(), checks.p, checks.size(),
                 move_allocation, false));
+        }
+
+        ASR::expr_t* get_polymorphic_array_mold(Allocator &al, ASR::expr_t* value) {
+            if (!ASRUtils::is_class_type(ASRUtils::extract_type(
+                    ASRUtils::expr_type(value)))) {
+                return nullptr;
+            }
+            ASR::expr_t* mold = ASRUtils::get_past_array_physical_cast(value);
+            if (ASR::is_a<ASR::ArraySection_t>(*mold)) {
+                mold = ASRUtils::get_past_array_physical_cast(
+                    ASR::down_cast<ASR::ArraySection_t>(mold)->m_v);
+            } else if (ASR::is_a<ASR::ArrayItem_t>(*mold)) {
+                mold = ASRUtils::get_past_array_physical_cast(
+                    ASR::down_cast<ASR::ArrayItem_t>(mold)->m_v);
+            }
+            ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
+            if (!(ASR::is_a<ASR::Var_t>(*mold) ||
+                    ASR::is_a<ASR::StructInstanceMember_t>(*mold)) ||
+                    !ASRUtils::is_array(mold_type) ||
+                    ASRUtils::extract_physical_type(mold_type) !=
+                        ASR::array_physical_typeType::DescriptorArray) {
+                return nullptr;
+            }
+            ASRUtils::ExprStmtDuplicator d(al);
+            return d.duplicate_expr(mold);
         }
 
         ASR::expr_t* make_shape_differs(Allocator &al, const Location &loc,
@@ -1372,7 +1511,8 @@ namespace LCompilers {
         // is_reevaluable_integer_expr), as in `net%layers(k)%w`. With
         // `non_pointer`, no variable or component on the way is a pointer.
         static bool is_reevaluable_designator(ASR::expr_t* x,
-                bool through_components, bool non_pointer) {
+                bool through_components, bool non_pointer,
+                bool through_array_elements = false) {
             if (through_components) {
                 x = ASRUtils::get_past_array_physical_cast(x);
             }
@@ -1393,7 +1533,8 @@ namespace LCompilers {
                         return false;
                     }
                     return !ASRUtils::is_array(ASRUtils::expr_type(base)) &&
-                        is_reevaluable_designator(base, through_components, non_pointer);
+                        is_reevaluable_designator(base, through_components, non_pointer,
+                            through_array_elements);
                 }
                 case ASR::exprType::ArrayItem: {
                     ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(x);
@@ -1403,11 +1544,13 @@ namespace LCompilers {
                     for (size_t i = 0; i < item->n_args; i++) {
                         if (item->m_args[i].m_left || item->m_args[i].m_step ||
                                 !item->m_args[i].m_right ||
-                                !is_reevaluable_integer_expr(item->m_args[i].m_right, true)) {
+                                !is_reevaluable_integer_expr(item->m_args[i].m_right, true,
+                                    through_array_elements)) {
                             return false;
                         }
                     }
-                    return is_reevaluable_designator(item->m_v, true, non_pointer);
+                    return is_reevaluable_designator(item->m_v, true, non_pointer,
+                        through_array_elements);
                 }
                 default: {
                     return false;
@@ -1422,8 +1565,11 @@ namespace LCompilers {
         // `through_components`, it may also reference integer components
         // and elements of scalars, reached through no pointer, as in
         // `self%start_index` or `s%t(k)%n`, and bounds of components of
-        // such elements, as in `ubound(net%layers(k)%w, 1)`.
-        bool is_reevaluable_integer_expr(ASR::expr_t* expr, bool through_components) {
+        // such elements, as in `ubound(net%layers(k)%w, 1)`. With
+        // `through_array_elements`, it may also reference scalar integer
+        // elements of arrays reached through no pointer, as in `first(1)`.
+        bool is_reevaluable_integer_expr(ASR::expr_t* expr, bool through_components,
+                bool through_array_elements) {
             if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::expr_type(expr))) {
                 return false;
             }
@@ -1437,33 +1583,45 @@ namespace LCompilers {
                 }
                 case ASR::exprType::StructInstanceMember: {
                     return through_components &&
-                        is_reevaluable_designator(expr, true, true);
+                        is_reevaluable_designator(expr, true, true, through_array_elements);
+                }
+                case ASR::exprType::ArrayItem: {
+                    return through_array_elements &&
+                        is_reevaluable_designator(expr, true, true, true);
                 }
                 case ASR::exprType::IntegerBinOp: {
                     ASR::IntegerBinOp_t* binop = ASR::down_cast<ASR::IntegerBinOp_t>(expr);
-                    return is_reevaluable_integer_expr(binop->m_left, through_components) &&
-                        is_reevaluable_integer_expr(binop->m_right, through_components);
+                    return is_reevaluable_integer_expr(binop->m_left, through_components,
+                            through_array_elements) &&
+                        is_reevaluable_integer_expr(binop->m_right, through_components,
+                            through_array_elements);
                 }
                 case ASR::exprType::IntegerUnaryMinus: {
                     return is_reevaluable_integer_expr(
-                        ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr)->m_arg, through_components);
+                        ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr)->m_arg,
+                        through_components, through_array_elements);
                 }
                 case ASR::exprType::Cast: {
                     ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(expr);
                     return cast->m_kind == ASR::cast_kindType::IntegerToInteger &&
-                        is_reevaluable_integer_expr(cast->m_arg, through_components);
+                        is_reevaluable_integer_expr(cast->m_arg, through_components,
+                            through_array_elements);
                 }
                 case ASR::exprType::ArrayBound: {
                     ASR::ArrayBound_t* bound = ASR::down_cast<ASR::ArrayBound_t>(expr);
-                    return is_reevaluable_designator(bound->m_v, through_components, false) &&
+                    return is_reevaluable_designator(bound->m_v, through_components, false,
+                            through_array_elements) &&
                         (bound->m_dim == nullptr ||
-                         is_reevaluable_integer_expr(bound->m_dim, through_components));
+                         is_reevaluable_integer_expr(bound->m_dim, through_components,
+                             through_array_elements));
                 }
                 case ASR::exprType::ArraySize: {
                     ASR::ArraySize_t* size = ASR::down_cast<ASR::ArraySize_t>(expr);
-                    return is_reevaluable_designator(size->m_v, through_components, false) &&
+                    return is_reevaluable_designator(size->m_v, through_components, false,
+                            through_array_elements) &&
                         (size->m_dim == nullptr ||
-                         is_reevaluable_integer_expr(size->m_dim, through_components));
+                         is_reevaluable_integer_expr(size->m_dim, through_components,
+                             through_array_elements));
                 }
                 default: {
                     return false;
@@ -1771,23 +1929,30 @@ namespace LCompilers {
             ASRUtils::ASRBuilder builder(al, loc);
             for( size_t k = 0; k < x->n_args; k++ ) {
                 ASR::expr_t* curr_init = x->m_args[k];
+                bool elem_perform_cast = perform_cast;
+                ASR::cast_kindType elem_cast_kind = cast_kind;
+                ASR::ttype_t* elem_casted_type = casted_type;
                 if( ASR::is_a<ASR::Cast_t>(*curr_init) ) {
-                    perform_cast = true;
-                    cast_kind = ASR::down_cast<ASR::Cast_t>(curr_init)->m_kind;
-                    casted_type = ASR::down_cast<ASR::Cast_t>(curr_init)->m_type;
-                    curr_init = ASR::down_cast<ASR::Cast_t>(curr_init)->m_arg;
+                    ASR::Cast_t* cast_expr = ASR::down_cast<ASR::Cast_t>(curr_init);
+                    if( !elem_perform_cast &&
+                            ASRUtils::is_array(ASRUtils::expr_type(cast_expr->m_arg)) ) {
+                        elem_perform_cast = true;
+                        elem_cast_kind = cast_expr->m_kind;
+                        elem_casted_type = cast_expr->m_type;
+                        curr_init = cast_expr->m_arg;
+                    }
                 }
                 if( ASR::is_a<ASR::ImpliedDoLoop_t>(*curr_init) ) {
                     ASR::ImpliedDoLoop_t* idoloop = ASR::down_cast<ASR::ImpliedDoLoop_t>(curr_init);
-                    create_do_loop(al, idoloop, arr_var, result_vec, current_scope, idx_var, perform_cast, cast_kind, casted_type);
+                    create_do_loop(al, idoloop, arr_var, result_vec, current_scope, idx_var, elem_perform_cast, elem_cast_kind, elem_casted_type);
                 } else if( ASR::is_a<ASR::ArrayConstant_t>(*curr_init) ) {
                     ASR::ArrayConstant_t* array_constant_t = ASR::down_cast<ASR::ArrayConstant_t>(curr_init);
                     visit_ArrayConstant(array_constant_t, al, arr_var, result_vec,
-                                        idx_var, current_scope, perform_cast, cast_kind, casted_type);
+                                        idx_var, current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                 } else if( ASR::is_a<ASR::ArrayConstructor_t>(*curr_init) ) {
                     ASR::ArrayConstructor_t* array_constructor_t = ASR::down_cast<ASR::ArrayConstructor_t>(curr_init);
                     visit_ArrayConstructor(array_constructor_t, al, arr_var, result_vec,
-                                        idx_var, current_scope, perform_cast, cast_kind, casted_type);
+                                        idx_var, current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                 } else if( ASR::is_a<ASR::Var_t>(*curr_init) ) {
                     ASR::ttype_t* element_type = ASRUtils::expr_type(curr_init);
                     if( ASRUtils::is_array(element_type) ) {
@@ -1795,9 +1960,9 @@ namespace LCompilers {
                         Vec<ASR::stmt_t*> doloop_body;
                         int n_dims = ASRUtils::extract_n_dims_from_ttype(element_type);
                         create_do_loop(al, loc, n_dims, curr_init, idx_vars, doloop_body,
-                            [=, &idx_vars, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
+                            [=, &idx_vars, &doloop_body, &builder, &al, &elem_perform_cast, &elem_cast_kind, &elem_casted_type] () {
                             ASR::expr_t* ref = PassUtils::create_array_ref(curr_init, idx_vars, al,
-                                current_scope, perform_cast, cast_kind, casted_type);
+                                current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                             ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
                             ASR::stmt_t* assign = builder.Assignment(res, ref);
                             doloop_body.push_back(al, assign);
@@ -1805,9 +1970,11 @@ namespace LCompilers {
                         }, current_scope, result_vec);
                     } else {
                         ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
-                        if( perform_cast && !ASRUtils::types_equal(ASRUtils::expr_type(curr_init), casted_type, nullptr, nullptr) ) {
+                        if( elem_perform_cast && (
+                                ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(curr_init)) ||
+                                !ASRUtils::types_equal(ASRUtils::expr_type(curr_init), elem_casted_type, nullptr, nullptr)) ) {
                             curr_init = ASRUtils::EXPR(ASR::make_Cast_t(
-                                al, curr_init->base.loc, curr_init, cast_kind, casted_type, nullptr, nullptr));
+                                al, curr_init->base.loc, curr_init, elem_cast_kind, elem_casted_type, nullptr, nullptr));
                         }
                         ASR::stmt_t* assign = builder.Assignment(res, curr_init);
                         result_vec->push_back(al, assign);
@@ -1821,7 +1988,7 @@ namespace LCompilers {
                     create_do_loop(al, loc, array_section, idx_vars, temp_idx_vars, doloop_body,
                         [=, &temp_idx_vars, &doloop_body, &builder, &al] () {
                         ASR::expr_t* ref = PassUtils::create_array_ref(array_section->m_v, temp_idx_vars,
-                            al, current_scope, perform_cast, cast_kind, casted_type);
+                            al, current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                         ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
                         ASR::stmt_t* assign = builder.Assignment(res, ref);
                         doloop_body.push_back(al, assign);
@@ -1841,9 +2008,9 @@ namespace LCompilers {
                         Vec<ASR::expr_t*> temp_idx_vars;
                         Vec<ASR::stmt_t*> doloop_body;
                         create_do_loop(al, loc, array_item, idx_vars, temp_idx_vars, doloop_body,
-                            [=, &temp_idx_vars, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
+                            [=, &temp_idx_vars, &doloop_body, &builder, &al, &elem_perform_cast, &elem_cast_kind, &elem_casted_type] () {
                             ASR::expr_t* ref = PassUtils::create_array_ref(array_item->m_v, temp_idx_vars, al,
-                                current_scope, perform_cast, cast_kind, casted_type);
+                                current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                             ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
                             ASR::stmt_t* assign = builder.Assignment(res, ref);
                             doloop_body.push_back(al, assign);
@@ -1852,9 +2019,9 @@ namespace LCompilers {
                     } else {
                         ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var,
                             al, current_scope);
-                        if( perform_cast ) {
+                        if( elem_perform_cast ) {
                             curr_init = ASRUtils::EXPR(ASR::make_Cast_t(
-                                al, curr_init->base.loc, curr_init, cast_kind, casted_type, nullptr, nullptr));
+                                al, curr_init->base.loc, curr_init, elem_cast_kind, elem_casted_type, nullptr, nullptr));
                         }
                         ASR::stmt_t* assign = builder.Assignment(res, curr_init);
                         result_vec->push_back(al, assign);
@@ -1872,9 +2039,9 @@ namespace LCompilers {
                             // `pts%x` counts from 1, but the body indexes `pts`: loop over the bounds of `pts`.
                             ASR::expr_t* loop_array = ASRUtils::get_struct_member_chain_array_part(curr_init);
                             create_do_loop(al, loc, n_dims, loop_array, idx_vars_local, doloop_body,
-                                [=, &idx_vars_local, &doloop_body, &builder, &al, &perform_cast, &cast_kind, &casted_type] () {
+                                [=, &idx_vars_local, &doloop_body, &builder, &al, &elem_perform_cast, &elem_cast_kind, &elem_casted_type] () {
                                 ASR::expr_t* ref = PassUtils::create_array_ref(curr_init, idx_vars_local, al,
-                                    current_scope, perform_cast, cast_kind, casted_type);
+                                    current_scope, elem_perform_cast, elem_cast_kind, elem_casted_type);
                                 ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var, al, current_scope);
                                 ASR::stmt_t* assign = builder.Assignment(res, ref);
                                 doloop_body.push_back(al, assign);
@@ -1882,8 +2049,8 @@ namespace LCompilers {
                             }, current_scope, result_vec);
                         } else {
                         ASRUtils::ExprStmtDuplicator expr_duplicator(al);
-                        ASR::expr_t* int32_one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                            al, loc, 1, ASRUtils::expr_type(idx_var)));
+                        ASR::expr_t* int32_one = ASRUtils::make_IntegerConstant_util(
+                            al, loc, 1, ASRUtils::expr_type(idx_var));
                         ASR::expr_t* step = int32_one;
                         ASR::expr_t* start = idx_var;
                         ASR::expr_t* curr_init_array_size = ASRUtils::get_size(
@@ -1941,9 +2108,11 @@ namespace LCompilers {
                     } else {
                         ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_var,
                             al, current_scope);
-                        if( perform_cast ) {
+                        if( elem_perform_cast && (
+                                ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(curr_init)) ||
+                                !ASRUtils::types_equal(ASRUtils::expr_type(curr_init), elem_casted_type, nullptr, nullptr)) ) {
                             curr_init = ASRUtils::EXPR(ASR::make_Cast_t(
-                                al, curr_init->base.loc, curr_init, cast_kind, casted_type, nullptr, nullptr));
+                                al, curr_init->base.loc, curr_init, elem_cast_kind, elem_casted_type, nullptr, nullptr));
                         }
                         ASR::stmt_t* assign = builder.Assignment(res, curr_init);
                         result_vec->push_back(al, assign);

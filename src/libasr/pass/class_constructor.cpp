@@ -4,6 +4,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
 #include <libasr/pass/replace_class_constructor.h>
+#include <libasr/pass/array_struct_temporary.h>
 #include <libasr/pass/pass_utils.h>
 
 #include <map>
@@ -38,6 +39,38 @@ class ReplaceStructConstructor: public ASR::BaseExprReplacer<ReplaceStructConstr
         PassUtils::ReplacerUtils::replace_StructConstructor(
             x, this, false, remove_original_statement, result_vec, false,
         ASR::cast_kindType::IntegerToInteger, nullptr, realloc_lhs);
+    }
+
+    void replace_FunctionCall(ASR::FunctionCall_t* x) {
+        std::vector<ASR::expr_t*> original_args;
+        original_args.reserve(x->n_args);
+        for (size_t i = 0; i < x->n_args; i++) {
+            original_args.push_back(x->m_args[i].m_value);
+            if (x->m_args[i].m_value) {
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &x->m_args[i].m_value;
+                replace_expr(x->m_args[i].m_value);
+                current_expr = current_expr_copy;
+            }
+        }
+        replace_ttype(x->m_type);
+        if (call_replacer_on_value) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &x->m_value;
+            replace_expr(x->m_value);
+            current_expr = current_expr_copy;
+        }
+        ASR::expr_t* dt = x->m_dt;
+        for (size_t i = 0; i < x->n_args; i++) {
+            x->m_dt = passed_object_dispatch(x->m_dt, original_args[i],
+                x->m_args[i].m_value);
+        }
+        if (x->m_dt && x->m_dt == dt) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &x->m_dt;
+            replace_expr(x->m_dt);
+            current_expr = current_expr_copy;
+        }
     }
 };
 
@@ -389,6 +422,30 @@ class StructConstructorVisitor : public ASR::CallReplacerOnExpressionsVisitor<St
 
         void visit_Variable(const ASR::Variable_t& /*x*/) {
             // Do nothing, already handled in init_expr pass
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
+            ASR::SubroutineCall_t& xx = const_cast<ASR::SubroutineCall_t&>(x);
+            std::vector<ASR::expr_t*> original_args;
+            original_args.reserve(xx.n_args);
+            for (size_t i = 0; i < xx.n_args; i++) {
+                original_args.push_back(xx.m_args[i].m_value);
+                this->visit_call_arg(xx.m_args[i]);
+            }
+            ASR::expr_t* dt = xx.m_dt;
+            for (size_t i = 0; i < xx.n_args; i++) {
+                xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
+                    xx.m_args[i].m_value);
+            }
+            if (xx.m_dt && xx.m_dt == dt) {
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &(xx.m_dt);
+                this->call_replacer();
+                current_expr = current_expr_copy;
+                if (xx.m_dt && visit_expr_after_replacement) {
+                    this->visit_expr(*xx.m_dt);
+                }
+            }
         }
 
         void visit_Assignment(const ASR::Assignment_t &x) {

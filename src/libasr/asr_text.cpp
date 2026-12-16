@@ -283,6 +283,17 @@ public:
         output.push_back('"');
     }
 
+    void write_integer_constant(const ASR::IntegerConstant_t &value) {
+        if (ASRUtils::extract_kind_from_ttype_t(value.m_type) == 16) {
+            output += "#asr/int128 \"";
+            output += byte_hex(
+                ASRUtils::int128_constant_unpack(value.m_n), 16);
+            output.push_back('"');
+        } else {
+            write_int(value.m_n);
+        }
+    }
+
     void write_real_constant(const ASR::RealConstant_t &value) {
         if (ASRUtils::extract_kind_from_ttype_t(value.m_type) == 16) {
             output += "#asr/real128 \"";
@@ -683,12 +694,27 @@ public:
     }
 
     bool decode_int(const TextValue &value, int64_t &result) {
-        if (value.kind != ASRText::ValueKind::Integer) {
-            schema_error(value, "expected an integer");
-            return false;
+        if (value.kind == ASRText::ValueKind::Integer) {
+            result = value.int_value;
+            return true;
         }
-        result = value.int_value;
-        return true;
+        if (value.kind == ASRText::ValueKind::Tagged &&
+                value.tag == "asr/int128" &&
+                value.tagged_value != nullptr &&
+                value.tagged_value->kind == ASRText::ValueKind::String) {
+            std::vector<uint8_t> bytes;
+            if (!parse_hex(value.tagged_value->text, bytes) ||
+                    bytes.size() != 16) {
+                schema_error(value, "invalid #asr/int128 payload");
+                return false;
+            }
+            uint8_t *payload = static_cast<uint8_t *>(al.alloc(16));
+            std::memcpy(payload, bytes.data(), bytes.size());
+            result = ASRUtils::int128_constant_pack(payload);
+            return true;
+        }
+        schema_error(value, "expected an integer");
+        return false;
     }
 
     bool decode_float(const TextValue &value, double &result) {

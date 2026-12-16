@@ -210,6 +210,56 @@ namespace CUtils {
                 return util2func["array_size"];
             }
 
+            // Declares, once per name, the helper `name_type` with the given
+            // parameter list and body, returning its name. A helper keeps
+            // each argument of an intrinsic evaluated exactly once.
+            std::string get_scalar_helper(const std::string &name,
+                    const std::string &type, const std::string &params,
+                    const std::vector<std::string> &body_lines) {
+                std::string key = name + "_" + type;
+                auto it = util2func.find(key);
+                if (it != util2func.end()) {
+                    return it->second;
+                }
+                std::string func = global_scope->get_unique_name("_lcompilers_" + key);
+                util2func[key] = func;
+                std::string indent(indentation_level * indentation_spaces, ' ');
+                std::string tab(indentation_spaces, ' ');
+                std::string signature = "static inline " + type + " " + func
+                    + "(" + params + ")";
+                util_func_decls += indent + signature + ";\n";
+                std::string body = indent + signature + " {\n";
+                for (auto &line : body_lines) {
+                    body += indent + tab + line + "\n";
+                }
+                body += indent + "}\n\n";
+                util_funcs += body;
+                return func;
+            }
+
+            // Fortran MODULO: the remainder of the truncating division,
+            // shifted by p when it is nonzero and its sign differs from p's
+            std::string get_modulo(const std::string &type, bool is_real) {
+                std::string rem = is_real ? "fmod(a, p)" : "a % p";
+                return get_scalar_helper("modulo", type,
+                    type + " a, " + type + " p", {
+                        type + " r = " + rem + ";",
+                        "if (r != 0 && ((r < 0) != (p < 0))) {",
+                        "    r += p;",
+                        "}",
+                        "return r;"
+                    });
+            }
+
+            // Fortran SIGN of integers: |a| if b >= 0, -|a| otherwise
+            std::string get_integer_sign(const std::string &type) {
+                return get_scalar_helper("sign", type,
+                    type + " a, " + type + " b", {
+                        type + " r = a >= 0 ? a : -a;",
+                        "return b >= 0 ? r : -r;"
+                    });
+            }
+
             std::string get_array_reshape(
                 std::string array_type, std::string shape_type,
                 std::string return_type, std::string element_type,
@@ -420,7 +470,18 @@ class CCPPDSUtils {
                 }
                 case ASR::ttypeType::String : {
                     if (is_c) {
-                        result = "_lfortran_strcpy(&" + target + ", " + value + ", 1);";
+                        ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(t);
+                        int64_t const_len = 0;
+                        if (str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                                str_type->m_len != nullptr &&
+                                ASRUtils::extract_value(str_type->m_len, const_len)) {
+                            result = "_lfortran_strcpy_c_alloc(_lfortran_get_default_allocator(), &"
+                                + target + ", (int64_t)(" + std::to_string(const_len)
+                                + "), false, " + value + ");";
+                        } else {
+                            result = "_lfortran_strcpy_c_alloc(_lfortran_get_default_allocator(), &"
+                                + target + ", (int64_t)(0), true, " + value + ");";
+                        }
                     } else {
                         result = target + " = " + value  + ";";
                     }
@@ -518,6 +579,9 @@ class CCPPDSUtils {
                 }
                 case ASR::ttypeType::SymbolicExpression: {
                     return "%s";
+                }
+                case ASR::ttypeType::Allocatable: {
+                    return get_print_type(ASRUtils::type_get_past_allocatable(t), deref_ptr);
                 }
                 case ASR::ttypeType::Pointer: {
                     if( !deref_ptr ) {

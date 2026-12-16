@@ -42,6 +42,11 @@ private:
         const std::map<const ASR::symbol_t*, ASR::symbol_t*>
             &implicit_interface_procedures);
 
+    // C1584: the result is not polymorphic allocatable and has no
+    // polymorphic allocatable ultimate component
+    static bool result_not_polymorphic_allocatable(const ASR::Function_t &f,
+        const std::string &proc_name, diag::Diagnostics &diag);
+
     // C1583
     static bool function_dummy_intent_in(const ASR::Function_t &f,
         const ASR::Variable_t &v, diag::Diagnostics &diag);

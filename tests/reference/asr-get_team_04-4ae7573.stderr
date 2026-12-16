@@ -1,0 +1,5 @@
+semantic error: Type mismatch in assignment, the types must be compatible
+ --> tests/errors/get_team_04.f90:4:5
+  |
+4 |     x = get_team()
+  |     ^   ^^^^^^^^^^ type mismatch (integer and team_type)

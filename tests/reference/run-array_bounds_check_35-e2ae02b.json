@@ -1,0 +1,13 @@
+{
+    "basename": "run-array_bounds_check_35-e2ae02b",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/errors/array_bounds_check_35.f90",
+    "infile_hash": "b70560e5041e6f9ac67ecf981dd457d7c433e69cf90ed0191309dd38",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-array_bounds_check_35-e2ae02b.stderr",
+    "stderr_hash": "460bf50455a120260b684ba550224af958597c6035e9ab32f6b9d20a",
+    "returncode": 1
+}

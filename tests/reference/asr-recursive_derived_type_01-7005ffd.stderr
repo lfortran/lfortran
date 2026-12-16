@@ -1,0 +1,39 @@
+semantic error: recursive type components require pointer or allocatable storage
+  --> tests/errors/recursive_derived_type_01.f90:23:5 - 27:54
+   |
+23 |        type :: self_inline
+   |        ^^^^^^^^^^^^^^^^^^^...
+...
+   |
+27 |        ! Invalid: fixed-size array inline self-recursion
+   | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ recursive inline derived-type component cycle
+
+semantic error: recursive type components require pointer or allocatable storage
+  --> tests/errors/recursive_derived_type_01.f90:28:5 - 32:64
+   |
+28 |        type :: array_inline
+   |        ^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+32 |        ! Invalid: parameterized derived type inline self-recursion
+   | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ recursive inline derived-type component cycle
+
+semantic error: recursive type components require pointer or allocatable storage
+  --> tests/errors/recursive_derived_type_01.f90:33:5 - 38:62
+   |
+33 |        type :: pdt_inline(k)
+   |        ^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+38 |        ! Outer type with same name as inner recursive type below
+   | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ recursive inline derived-type component cycle
+
+semantic error: recursive type components require pointer or allocatable storage
+  --> tests/errors/recursive_derived_type_01.f90:47:9 - 49:17
+   |
+47 |            type :: shadowed
+   |            ^^^^^^^^^^^^^^^^...
+...
+   |
+49 |            end type
+   | ...^^^^^^^^^^^^^^^^^ recursive inline derived-type component cycle

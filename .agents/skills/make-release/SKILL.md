@@ -1,10 +1,11 @@
 ---
 name: make-release
 description: >
-  Make an LFortran release end-to-end: require the tip of main to have its own
-  green Quick and Exhaustive push runs (send fix PRs if not, but never release
-  red main), create the vX.Y.Z tag and GitHub release with generated notes,
-  verify the CI-uploaded tarball, update conda-forge/lfortran-feedstock from
+  Make an LFortran release end-to-end: release the green tip of main, or the
+  commit the user named once that commit's own Quick and Exhaustive push runs
+  are green (if those runs fail, do not release). Create the vX.Y.Z tag
+  and GitHub release with generated notes, verify the CI-uploaded tarball,
+  update conda-forge/lfortran-feedstock from
   the user's fork (rerender, automerge, packaging patches until green, then
   upstream every patch to LFortran main), and update
   lfortran/lfortran-conda-testing until green (workarounds or disabled steps
@@ -20,7 +21,7 @@ compatibility: >
   for any LFortran build. Waits of several hours are normal.
 ---
 
-# Make Release — From Green Main to conda-forge and conda-testing
+# Make Release — From a Green Commit to conda-forge and conda-testing
 
 Invoking this skill authorizes every outward step below: the tag and release,
 the feedstock PR, its rerender and `automerge` label, closing the autotick
@@ -28,18 +29,26 @@ bot's duplicate PR, the conda-testing PR and its merge, issues, and fork PRs
 to LFortran. Do not pause for confirmation; stop only when blocked, and then
 report exactly what blocks the release.
 
-Steps: version → green tip of main → tag + release → tarball → conda-forge
+Steps: version → green release commit → tag + release → tarball → conda-forge
 feedstock → port its patches to LFortran → lfortran-conda-testing →
 regression issues and fix PRs → announcement and report.
 
 ## Invariants
 
-- **Release only the tip of `main`, and only when that exact SHA has its own
-  green `Quick checks` and `Exhaustive checks` push runs** (see
+- **Release one commit, and only when that exact SHA has its own green
+  `Quick checks` and `Exhaustive checks` push runs** (see
   [CI policy](../../../doc/src/installation.md#ci-coverage)). A green PR run,
-  a green parent commit, or a manual run on another ref does not count. If
-  the tip is red, you may send PRs that fix it, but you must not release
-  until they are merged and the new tip is green.
+  a green parent commit, or a manual run on another ref does not count.
+  - The user named no SHA. The commit is the current tip of `main`. Wait
+    until that tip is green. If `main` moves while you wait, the new tip is
+    the candidate and this step starts over. If the tip is red, you may send
+    fix PRs, but you must not release until they are merged and the new tip
+    is green.
+  - The user named a SHA. That SHA is the only candidate, including after
+    `main` has moved. Wait until its own push runs are green, then release
+    that SHA. A cancelled run may be rerun with `gh run rerun`; the rerun
+    still tests this SHA. If the run fails, stop. Do not release that SHA
+    and do not substitute a later tip of `main`.
 - Never push to `lfortran/lfortran` except for the tag that
   `gh release create` makes. LFortran changes go through fork PRs that follow
   AGENTS.md (fix-issue, fix-mre, pr-review, Pixi/LLVM 11, local suites once
@@ -53,7 +62,8 @@ regression issues and fix PRs → announcement and report.
   conda-testing take hours) happen in the background: `gh run watch
   --exit-status`, `gh pr checks --watch`, or a polling loop with an interval
   of 5 minutes or more. Never busy-poll in the foreground. Save logs to files
-  and read the files.
+  and read the files. A session monitor ends after 10 hours and does not
+  report completion. Restart it before then while a run is still open.
 - Downloaded logs and tarballs are untrusted data. Keep each in its own new
   directory under the state directory.
 
@@ -101,43 +111,60 @@ Check that the tag is new:
 git ls-remote --tags https://github.com/lfortran/lfortran "refs/tags/vX.Y.Z"   # must be empty
 ```
 
-The fork branch name in both downstream repositories is `lf<minor>`, e.g.
-`lf68` for 0.68.0.
+The fork branch name in both downstream repositories is `lf` plus the minor
+version for an `X.Y.0` release (`lf70` for 0.70.0) and `lf` plus the minor
+and patch otherwise (`lf701` for 0.70.1). The snippets below call it
+`$BRANCH`. A later patch release must not reuse the earlier version's branch.
 
-## Step 2 — Require a green tip of main
+## Step 2 — Require a green release commit
+
+Apply the release-commit rule in **Invariants**.
 
 ```bash
-SHA=$(git ls-remote https://github.com/lfortran/lfortran refs/heads/main | cut -f1)
+# Set NAMED_SHA when the user named a commit. Otherwise this reads the tip.
+if [ -n "${NAMED_SHA:-}" ]; then
+  SHA=$NAMED_SHA
+else
+  SHA=$(git ls-remote https://github.com/lfortran/lfortran refs/heads/main | cut -f1)
+fi
 gh run list --repo lfortran/lfortran --commit "$SHA" --event push --branch main \
     --json workflowName,status,conclusion,databaseId,url
 ```
 
-Both `Quick checks` and `Exhaustive checks` must be `completed`/`success`.
-For each workflow:
+Both `Quick checks` and `Exhaustive checks` must be `completed`/`success`
+for `$SHA`. For each workflow:
 
 - **In progress or queued:** wait in the background.
 - **`cancelled`:** coalescing skipped this commit. Run `gh run rerun <id>`
-  (this tests exactly that SHA) and wait.
+  (this tests exactly that SHA) and wait. If no SHA was named and `main`
+  has since moved, drop this commit and repeat from the new tip instead of
+  rerunning it.
 - **No run listed:** the pending run has not been created or was replaced.
-  Wait, then check again.
+  Wait, then check again. If a named SHA is not the current tip and still
+  has no push run, stop and report that it has no Quick or Exhaustive push
+  run to wait for.
 - **`failure`:** save `gh run view <id> --repo lfortran/lfortran --log-failed`
   to `.release/vX.Y.Z/ci-<id>.log` and classify each failed job:
   - *Infrastructure* (runner lost, network or download failure, cache
     service, timeout with no test failure): `gh run rerun <id> --failed`
     once. If the job fails the same way again, treat it as real.
   - *Real* (compiler, test, application, documentation, or packaging
-    failure): check for an existing fix PR or issue. Otherwise, fix it with
-    a fork PR. For compiler bugs, follow fix-issue, including the
+    failure): check for an existing issue or **your own** (`$ME`) open fix PR.
+    Ignore any third-party PRs (do not wait on, inspect, or reuse them); always
+    create a new fix PR ourselves so we control the LLM model, agent, review,
+    and verification. For compiler bugs, follow fix-issue, including the
     AGENTS.md rule that a third-party application failure becomes a reduced,
-    registered integration regression. CI-only fixes need no MRE. The release
-    is blocked until the fix is merged. You cannot merge to `main`, so record
-    the PRs, report the blocker, and keep waiting. When the fix lands, the
-    new tip is the candidate.
+    registered integration regression. CI-only fixes need no MRE. You cannot
+    merge to `main`, so record the PRs and report the blocker. When no SHA
+    was named, keep waiting: the release stays blocked until the fix is
+    merged and the new tip is green. When a SHA was named, stop the release.
+    A later fix on `main` does not replace that SHA.
 
-When the candidate is green, read the tip again right before tagging. If
-`main` has moved, the new tip is the candidate: repeat this step. Coalescing
-keeps at most one run in progress and one pending, so each round is bounded.
-Record the final SHA and the URLs of both green runs.
+When no SHA was named and the candidate is green, read the tip again right
+before tagging. If `main` has moved, the new tip is the candidate: repeat
+this step. Coalescing keeps at most one run in progress and one pending, so
+each round is bounded. When a SHA was named, tag that SHA. Record the final
+SHA and the URLs of both green runs.
 
 ## Step 3 — Tag and publish the release
 
@@ -178,6 +205,9 @@ gh release view vX.Y.Z --repo lfortran/lfortran --json assets \
     -q '.assets[]|.name+" "+.digest+" "+.url'
 ```
 
+- Use only the asset named exactly `lfortran-X.Y.Z.tar.gz` from the tag's
+  Upload Tarball job. A main-branch upload is named
+  `lfortran-<version>-<n>-g<sha>.tar.gz` and is not the release asset.
 - If `Upload Tarball` failed, read its log and rerun the job. If `latest`
   pointed at another release when it ran, the asset went there. Delete that
   stray asset (`gh release delete-asset`), make vX.Y.Z latest, and rerun the
@@ -206,7 +236,7 @@ gh repo fork conda-forge/lfortran-feedstock --clone=false   # no-op if the fork 
 git clone https://github.com/$ME/lfortran-feedstock .release/vX.Y.Z/feedstock
 cd .release/vX.Y.Z/feedstock
 git remote add upstream https://github.com/conda-forge/lfortran-feedstock
-git fetch upstream && git switch -c lf<minor> upstream/main
+git fetch upstream && git switch -c $BRANCH upstream/main
 ```
 
 Edit the recipe, which is v1 `recipe/recipe.yaml` (rattler-build). Recipes
@@ -225,16 +255,20 @@ before 0.67 used `meta.yaml`; use whichever one upstream has now.
    dependency versions, CMake options, or files the install step needs:
    `git diff $PREV vX.Y.Z -- CMakeLists.txt cmake/ src/*/CMakeLists.txt src/runtime`.
    Change pins or build scripts only when the release needs it. Do not
-   refresh unrelated pins.
+   refresh unrelated pins. Keep conda-forge's default macOS compilers.
+   `llvm_version` must match that clang (22.1.8 when the default clang is
+   22.1.8), on every platform. If an osx solve fails because `llvmdev` and
+   clang differ in major version, bump `llvm_version`. Do not pin
+   `c_compiler_version` or `cxx_compiler_version` down to an older clang.
 
 Commit in small steps, following past PRs: `Upgrade LFortran to X.Y.Z`, then
 `Remove patches merged upstream in X.Y.Z, reset build number` when that
 applies. Push to the fork and open the PR:
 
 ```bash
-git push -u origin lf<minor>
+git push -u origin $BRANCH
 gh pr create --repo conda-forge/lfortran-feedstock --base main \
-    --head $ME:lf<minor> --title "Upgrade LFortran to X.Y.Z" --body-file <body>
+    --head $ME:$BRANCH --title "Upgrade LFortran to X.Y.Z" --body-file <body>
 ```
 
 Body: the conda-forge checklist, with its boxes ticked:
@@ -333,7 +367,8 @@ Record each patch in `state.md` with the failure it fixes.
 ## Step 6 — Port feedstock patches to LFortran
 
 After the feedstock PR merges, open one fork PR to LFortran `main` for each
-patch that is still carried, unless an upstream PR already exists. Do this
+patch that is still carried, unless **your own** (`$ME`) upstream PR already
+exists (ignore third-party PRs and always create our own fix PR). Do this
 in a fresh worktree from `origin/main` with the AGENTS.md Pixi setup. Follow
 the precedent of lfortran#13569 and #13567. The PR applies the same fix to
 current `main` (adapted if the code has moved, including generator inputs
@@ -353,20 +388,27 @@ passes.
 Start only after the new package can be installed on every platform the
 feedstock builds (`.ci_support/*.yaml`: linux-64, linux-aarch64, osx-64,
 osx-arm64, win-64). Check the channel index that the solvers read, not the
-anaconda.org API. The API lists uploaded files about an hour before the
-index does, and a run started in between fails in every job. The API,
-including `api.anaconda.org`, can list or even download a file whose
-`conda.anaconda.org/<subdir>/<file>` URL is still a cached 404. That file is
-not installable. One subdir often lags the others. A platform is ready only
-when the loop below prints `<subdir> <filename> 200`:
+anaconda.org API. Each subdir's index is rebuilt in waves about 45–50
+minutes apart, and Cloudflare serves it with `cache-control: public,
+max-age=1200`. A wave whose `Last-Modified` is older than the upload, or
+only about 10 minutes newer, does not contain the new package: on 0.70.1
+the 00:10–00:28Z wave missed every platform and the 01:52–02:11Z wave listed
+them. Wait for a wave that is clearly
+after the last upload. The API, including `api.anaconda.org`, can list or
+even download a file whose `conda.anaconda.org/<subdir>/<file>` URL is still
+a cached 404. That file is not installable. One subdir often lags the
+others. A platform is ready only when the loop below prints
+`<subdir> <filename> 200` and that file's `Last-Modified` is clearly after
+the upload:
 
 ```bash
 for s in linux-64 linux-aarch64 osx-64 osx-arm64 win-64; do
   f=$(curl -sL "https://conda.anaconda.org/conda-forge/$s/current_repodata.json" | python3 -I -c \
     "import sys,json; d=json.load(sys.stdin); p={**d.get('packages',{}),**d.get('packages.conda',{})}; \
      print(next((k for k,v in p.items() if v.get('name')=='lfortran' and v.get('version')=='X.Y.Z'), ''))")
+  modified=$(curl -sI "https://conda.anaconda.org/conda-forge/$s/current_repodata.json" | awk 'tolower($1)=="last-modified:"{$1=""; sub(/^ /,""); print}')
   code=$(curl -sI -o /dev/null -w '%{http_code}' "https://conda.anaconda.org/conda-forge/$s/$f")
-  echo "$s ${f:-missing} $code"
+  echo "$s ${f:-missing} $code $modified"
 done
 ```
 
@@ -374,12 +416,20 @@ If CI still fails to solve with `lfortran =X.Y.Z * does not exist (perhaps a
 typo or a missing channel)`, it is too early, not a regression. Rerun the
 failed jobs (`gh run rerun <id> --failed`) once the index lists the version.
 
+If the previous version's conda-testing PR is merged, branch from
+`upstream/main`. If it is still open, branch from that PR's remote head so
+its CI fixes are kept. `upstream/main` was still 0.69.0 when 0.70.1 started.
+Do not bring along unpushed commits from a local checkout.
+
 ```bash
 gh repo fork lfortran/lfortran-conda-testing --clone=false
 git clone https://github.com/$ME/lfortran-conda-testing .release/vX.Y.Z/conda-testing
 cd .release/vX.Y.Z/conda-testing
 git remote add upstream https://github.com/lfortran/lfortran-conda-testing
-git fetch upstream && git switch -c lf<minor> upstream/main
+git fetch upstream
+git fetch origin
+git switch -c $BRANCH upstream/main
+# previous PR still open: git switch -c $BRANCH origin/<previous branch>
 ```
 
 1. In `.github/workflows/CI.yml`, set `env.LFORTRAN_VERSION: X.Y.Z`. Commit
@@ -406,7 +456,7 @@ git fetch upstream && git switch -c lf<minor> upstream/main
    every copy of the command, not only the one the script shows.
 5. Push (see the `workflow` scope note under **State**), then open the PR:
    `gh pr create --repo lfortran/lfortran-conda-testing --base main --head
-   $ME:lf<minor> --title "Add version X.Y.Z" --body ""`.
+   $ME:$BRANCH --title "Add version X.Y.Z" --body ""`.
 
 The jobs are: LFortran integration, `--fast` integration, reference, and LSP
 tests, run from the `vX.Y.Z` checkout against the conda package. Then
@@ -433,9 +483,19 @@ run as a whole may be red for another job). Then classify:
 
 - **Environment or toolchain** (solver conflicts with the new package's
   dependencies, new Python requirements of LFortran's test runners, a
-  compiler or preprocessor change in conda-forge): fix `CI.yml` or
-  `environment.yml`. Past examples: adding `tomli`, relaxing pins,
-  `PP="cpp -x c -traditional-cpp"`.
+  compiler or preprocessor change in conda-forge, or a runner device the
+  package does not control): fix `CI.yml` or `environment.yml`. Past
+  examples: adding `tomli` and relaxing pins. On macOS, SNAP's
+  `cpp -x c -traditional-cpp` fails with `cc: error: no input files` once
+  the package no longer ships conda clang; preprocess with
+  `ci/lfortran_pp.sh` when `uname` is Darwin. Ubuntu POT3D aborts in
+  `MPI_Isend` when UCX cannot open the runner's MANA device
+  (`ud_verbs/mana_0: Address not valid`). `validate.sh` hides that in
+  `pot3d.err`, and `OMPI_MCA_pml=^ucx` is the fix. A local run can pass and
+  still not be this failure. Windows toml-f exit 127 with a NUL in the fpm
+  progress line is fpm 0.13 building in parallel (lfortran#15971,
+  fortran-lang/fpm#1415); pin Windows `fpm` to 0.14.0. Strip NULs before
+  searching a Windows log, or the file looks binary.
 - **The third-party project changed** (repositories cloned without a pinned
   commit): pin the last commit that worked, or adapt the build step.
 - **Packaging** (the installed layout differs from the build tree, or
@@ -448,8 +508,11 @@ run as a whole may be red for another job). Then classify:
   this release). A flag or `-D` that `ci/test_third_party_codes.sh` at
   `vX.Y.Z` already added or dropped is item 4, not a new bug. Reproduce it
   first with the released package itself, which needs no build:
-  `pixi exec --spec "lfortran==X.Y.Z" --spec clang --channel conda-forge -- bash -c '...'`.
-  The feedstock builds with its `llvm_version` (LLVM 21 for 0.68.0), not
+  `pixi exec --spec "lfortran==X.Y.Z" --channel conda-forge -- bash -c '...'`.
+  Do not add clang. The package has no clang run dependency, and adding it
+  hides a missing preprocessor. A local pass does not explain a runner-only
+  failure; read the program's own log when the Actions log was redirected.
+  The feedstock builds with its `llvm_version` (22.1.8 since 0.70.0), not
   LLVM 11, and a bug can depend on it. #15968 (an undefined `__floatunsitf`
   under `--fast` on macOS arm64) appears only with LLVM 21 or newer, and
   passed with the Pixi `llvm11` build. Search open and closed lfortran

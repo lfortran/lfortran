@@ -1,0 +1,13 @@
+{
+    "basename": "asr-use_empty_only_01-9a1a0a5",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/use_empty_only_01.f90",
+    "infile_hash": "78e80175b1690fc0154dd9b2fe71f7824e81c0848eacf032f6d5421d",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-use_empty_only_01-9a1a0a5.stderr",
+    "stderr_hash": "b3dfcbd7694272e7b29f13257a11c9f25c1e28156ac7e1ba0d091f23",
+    "returncode": 2
+}

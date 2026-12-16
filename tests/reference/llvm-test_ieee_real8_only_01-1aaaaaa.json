@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-test_ieee_real8_only_01-1aaaaaa",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/../integration_tests/test_ieee_real8_only_01.f90",
+    "infile_hash": "e8817b8ac9b6b04e93e75f7c60f8cd8bbc554ab137a23e231ca82a3d",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-test_ieee_real8_only_01-1aaaaaa.stdout",
+    "stdout_hash": "62537dd9f8ebc2f4d0bac9e1b5f2faf9ccf25a5b99a61b62032c934b",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

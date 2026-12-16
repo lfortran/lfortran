@@ -128,7 +128,7 @@ stmt
     | SyncMemory(expr? stat, expr? errmsg)
     | SyncTeam(expr team, expr? stat, expr? errmsg)
     | FormTeam(expr team_number, expr team, expr? new_index, expr? stat, expr? errmsg)
-    | ChangeTeam(expr team, expr? stat, expr? errmsg, stmt* body, expr? end_stat, expr? end_errmsg)
+    | ChangeTeam(identifier? name, expr team, expr? stat, expr? errmsg, stmt* body, expr? end_stat, expr? end_errmsg)
     | ListAppend(expr a, expr ele)
     | AssociateBlockCall(symbol m)
     | SelectType(expr selector, identifier? assoc_name, type_stmt* body, stmt* default)
@@ -209,6 +209,9 @@ stmt
     -- (to pass a reference on to the frame of a nested host). Only the
     -- address is stored: nothing is copied.
     | BindReference(expr reference, expr variable)
+    -- Relaxed atomic addition to an aligned host scalar. The caller supplies
+    -- synchronization for other memory (e.g. the join of an OpenMP region).
+    | AtomicAdd(expr target, expr increment)
 
 expr
     = IfExp(expr test, expr body, expr orelse, ttype type, expr? value)
@@ -389,7 +392,13 @@ cptr_kind = CPointer | CFunPointer | CPtrUnspecified
 -- of its host in a thunk, see nested_vars), bound on entry before
 -- any other declaration of the procedure is evaluated, like a dummy argument
 -- associated by reference. Its type is that of the designated variable.
-storage_type = Default | Save | Parameter | Threadprivate | ResultArgument | HostAssociated
+-- A Variable of TemporaryValue storage is a local compiler temporary that
+-- holds a copy of a value rather than a Fortran variable of its own, such as
+-- the parenthesized value `(x2)` of a defined assignment (F2023 15.4.3.4.3).
+-- Its storage lasts as long as its scope like Default storage, and its owned
+-- memory is freed on deallocation and at scope exit, without invoking user
+-- FINAL subroutines (F2018 7.5.6.3).
+storage_type = Default | Save | Parameter | Threadprivate | ResultArgument | HostAssociated | TemporaryValue
 -- How a CommonBlock view provides the block's storage: a Tentative view
 -- gives no initial value, an Initialized one gives initial values (even all
 -- zero ones) through its variables, and an External one (in a module read
@@ -459,7 +468,7 @@ coarray_index = (expr? index, codimension_type star)
 do_loop_head = (expr? v, expr? start, expr? end, expr? increment)
 case_stmt = CaseStmt(expr* test, stmt* body, bool fall_through) | CaseStmt_Range(expr? start, expr? end, stmt* body)
 type_stmt = TypeStmtName(symbol sym, stmt* body) | ClassStmt(symbol sym, stmt* body) | TypeStmtType(ttype type, stmt* body)
-rank_stmt = RankExpr(expr rank, stmt* body)
+rank_stmt = RankExpr(expr rank, stmt* body) | RankStar(stmt* body)
 enumtype = IntegerConsecutiveFromZero | IntegerUnique | IntegerNotUnique | NonInteger
 require_instantiation = Require(identifier name, identifier* args)
 pointer_bounds_form = NoPointerBounds | PointerBoundsSpec | PointerBoundsRemapping
@@ -475,7 +484,7 @@ arraybound = LBound | UBound
 arraystorage = RowMajor | ColMajor
 string_format_kind = FormatFortran | FormatFortranLeadingBlank | FormatC | FormatPythonPercent | FormatPythonFString | FormatPythonFormat
 
-omp_region_type = Parallel | Do | ParallelDo | Sections | Section | ParallelSections | Critical | Atomic | Barrier | Single | Master | Task | Taskwait | Taskloop | Simd | Teams | Distribute | TeamsDistribute | DistributeParallelDo | Target | TargetData
+omp_region_type = Parallel | Do | ParallelDo | Sections | Section | ParallelSections | Critical | Atomic | Barrier | Single | Master | Task | Taskwait | Taskloop | Simd | Teams | Distribute | TeamsDistribute | DistributeParallelDo | Target | TargetData | OMPFlush
 omp_clause
   = OMPPrivate(expr* vars)
   | OMPShared(expr* vars)

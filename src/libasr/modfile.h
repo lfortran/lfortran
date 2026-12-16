@@ -6,7 +6,8 @@
 namespace LCompilers {
 
     // Save a module to a modfile
-    std::string save_modfile(const ASR::TranslationUnit_t &m, LCompilers::LocationManager lm);
+    std::string save_modfile(const ASR::TranslationUnit_t &m, LCompilers::LocationManager lm,
+        bool omit_function_bodies = false);
 
     std::string save_pycfile(const ASR::TranslationUnit_t &m, LCompilers::LocationManager lm);
 

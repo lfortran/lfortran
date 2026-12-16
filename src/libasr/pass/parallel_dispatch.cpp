@@ -160,10 +160,8 @@ public:
     // only declared here: its code, and the decision for each of its
     // loops, belong to the compilation of its module.
     void visit_Function(const ASR::Function_t &x) {
-        ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(x);
         if (compiled_elsewhere || !device_caps.device_selected()
-                || ftype->m_abi != ASR::abiType::ExternalUndefined
-                || ftype->m_deftype != ASR::deftypeType::Implementation) {
+                || !ASRUtils::is_defined_elsewhere(x)) {
             ASR::BaseWalkVisitor<ParallelDispatchVisitor>::visit_Function(x);
             return;
         }

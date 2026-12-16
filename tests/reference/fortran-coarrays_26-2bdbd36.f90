@@ -71,11 +71,11 @@ subroutine coarrays_26_mod_sub()
         ptr + 1
     call coarrays_26_mod_inner()
     if (__module_coarrays_26_m3_coarrays_26_mod_sub_x__coarray_ptr /= 11) then
-        error stop
+        call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect module procedure SAVE coarray value")
     end if
     call coarrays_26_mod_host()
     if (__module_coarrays_26_m3_coarrays_26_mod_sub_x__coarray_ptr /= 12) then
-        error stop
+        call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect module procedure SAVE coarray value")
     end if
     contains
     subroutine coarrays_26_mod_host()
@@ -87,7 +87,7 @@ subroutine coarrays_26_mod_sub()
         __module_coarrays_26_m3_coarrays_26_mod_sub_coarrays_26_mod_inner_x__coarray_ptr = __module_coarrays_26_m3_coarr&
         ays_26_mod_sub_coarrays_26_mod_inner_x__coarray_ptr + 1
         if (__module_coarrays_26_m3_coarrays_26_mod_sub_coarrays_26_mod_inner_x__coarray_ptr /= 21) then
-            error stop
+            call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect module internal SAVE coarray value")
         end if
     end subroutine coarrays_26_mod_inner
 
@@ -127,19 +127,19 @@ call coarrays_26_mod_sub()
 call coarrays_26_prog_inner()
 call __module_prif_prif_sync_all()
 if (x /= lcompilers_prif_this_image()*10) then
-    error stop
+    call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect program coarray value")
 end if
 if (x__coarray_ptr /= 7) then
-    error stop
+    call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect program variable value")
 end if
 if (module_x /= lcompilers_prif_this_image()) then
-    error stop
+    call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect module coarray value in module m")
 end if
 if (module_x2 /= lcompilers_prif_this_image() + 1) then
-    error stop
+    call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect module coarray value in module m2")
 end if
 if (module_x3 /= lcompilers_prif_this_image() + 2) then
-    error stop
+    call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect module coarray value in module m3")
 end if
 call __module_prif_prif_stop(.false.)
 
@@ -170,7 +170,7 @@ end subroutine __lfortran_global_init_coarrays_26
 subroutine coarrays_26_prog_inner()
     __cac_x__coarray_ptr = __cac_x__coarray_ptr + 1
     if (__cac_x__coarray_ptr /= 41) then
-        error stop
+        call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect program internal SAVE coarray value")
     end if
 end subroutine coarrays_26_prog_inner
 
@@ -202,6 +202,14 @@ interface
         integer(4), intent(out), optional :: stat
         integer(8), dimension(:), intent(in) :: ucobounds
     end subroutine __module_prif_prif_allocate_coarray
+end interface
+
+interface
+    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+        logical(1), intent(in) :: quiet
+        character(len=*, kind=1), intent(in), optional :: stop_code_char
+        integer(4), intent(in), optional :: stop_code_int
+    end subroutine __module_prif_prif_error_stop
 end interface
 
 interface
@@ -245,10 +253,10 @@ subroutine coarrays_26_sub()
     call coarrays_26_inner()
     call coarrays_26_host()
     if (__cac_x__coarray_ptr1 /= lcompilers_prif_this_image() + 101) then
-        error stop
+        call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect SAVE coarray value")
     end if
     if (x__coarray_ptr /= (-1) .or. x__coarray_handle /= (-2) .or. x__coarray_data /= (-3)) then
-        error stop
+        call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect local variable value")
     end if
     contains
     subroutine coarrays_26_host()
@@ -258,7 +266,7 @@ subroutine coarrays_26_sub()
     subroutine coarrays_26_inner()
         __cac_x__coarray_ptr2 = __cac_x__coarray_ptr2 + 1
         if (__cac_x__coarray_ptr2 /= 31) then
-            error stop
+            call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect external internal SAVE coarray value")
         end if
     end subroutine coarrays_26_inner
 
@@ -267,12 +275,12 @@ end subroutine coarrays_26_sub
 subroutine coarrays_26_sub2()
     __cac_x__coarray_ptr3 = lcompilers_prif_this_image() + 1000
     if (__cac_x__coarray_ptr3 /= lcompilers_prif_this_image() + 1000) then
-        error stop
+        call __module_prif_prif_error_stop(.false., stop_code_char="Incorrect SAVE coarray value")
     end if
 end subroutine coarrays_26_sub2
 
 integer(4) function lcompilers_prif_this_image()
-    call __module_prif_prif_this_image_no_coarray(lcompilers_prif_this_image)
+    call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
 end function lcompilers_prif_this_image
 
 interface

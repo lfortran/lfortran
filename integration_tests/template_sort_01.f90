@@ -1,6 +1,6 @@
 module template_sort_01_type
     implicit none
-    public :: my_type, my_type_lt, test_template
+    public :: my_type
 
     type my_type
         real :: d
@@ -20,7 +20,7 @@ module template_sort_01_m
     use template_sort_01_type
     implicit none
     private
-    public :: sort_t, test_template
+    public :: test_template
 
     requirement op_r {T, U, V, op_func}
         deferred type :: T

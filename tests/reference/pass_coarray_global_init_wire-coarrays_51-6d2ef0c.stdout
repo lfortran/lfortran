@@ -127,7 +127,7 @@
             __module_prif_prif_dummy_team_descriptor:
                 (Struct
                     (SymbolTable
-                        17
+                        16
                         {
                             
                         })
@@ -152,14 +152,127 @@
                     []
                     ()
                 ),
+            __module_prif_prif_error_stop:
+                (Function
+                    (SymbolTable
+                        18
+                        {
+                            quiet:
+                                (Variable
+                                    18
+                                    quiet
+                                    []
+                                    In
+                                    ()
+                                    ()
+                                    Default
+                                    (Logical 1)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            stop_code_char:
+                                (Variable
+                                    18
+                                    stop_code_char
+                                    []
+                                    In
+                                    ()
+                                    ()
+                                    Default
+                                    (String 1 () AssumedLength DescriptorString)
+                                    ()
+                                    Source
+                                    Public
+                                    Optional
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            stop_code_int:
+                                (Variable
+                                    18
+                                    stop_code_int
+                                    []
+                                    In
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Optional
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                )
+                        })
+                    __module_prif_prif_error_stop
+                    (FunctionType
+                        [(Logical 1)
+                        (Integer 4)
+                        (String 1 () AssumedLength DescriptorString)]
+                        ()
+                        Source
+                        Interface
+                        "__module_prif_prif_error_stop"
+                        .false.
+                        .false.
+                        .false.
+                        .false.
+                        .false.
+                        []
+                        .false.
+                        Host
+                    )
+                    []
+                    [(Var 18 quiet)
+                    (Var 18 stop_code_int)
+                    (Var 18 stop_code_char)]
+                    []
+                    ()
+                    Private
+                    .false.
+                    .false.
+                    ()
+                ),
             __module_prif_prif_get:
                 (Function
                     (SymbolTable
-                        19
+                        20
                         {
                             coarray_handle:
                                 (Variable
-                                    19
+                                    20
                                     coarray_handle
                                     []
                                     In
@@ -192,7 +305,7 @@
                                 ),
                             current_image_buffer:
                                 (Variable
-                                    19
+                                    20
                                     current_image_buffer
                                     []
                                     In
@@ -220,7 +333,7 @@
                                 ),
                             errmsg:
                                 (Variable
-                                    19
+                                    20
                                     errmsg
                                     []
                                     InOut
@@ -246,7 +359,7 @@
                                 ),
                             errmsg_alloc:
                                 (Variable
-                                    19
+                                    20
                                     errmsg_alloc
                                     []
                                     InOut
@@ -274,7 +387,7 @@
                                 ),
                             image_num:
                                 (Variable
-                                    19
+                                    20
                                     image_num
                                     []
                                     In
@@ -300,7 +413,7 @@
                                 ),
                             offset:
                                 (Variable
-                                    19
+                                    20
                                     offset
                                     []
                                     In
@@ -326,7 +439,7 @@
                                 ),
                             size_in_bytes:
                                 (Variable
-                                    19
+                                    20
                                     size_in_bytes
                                     []
                                     In
@@ -352,7 +465,7 @@
                                 ),
                             stat:
                                 (Variable
-                                    19
+                                    20
                                     stat
                                     []
                                     Out
@@ -412,14 +525,14 @@
                         Host
                     )
                     []
-                    [(Var 19 image_num)
-                    (Var 19 coarray_handle)
-                    (Var 19 offset)
-                    (Var 19 current_image_buffer)
-                    (Var 19 size_in_bytes)
-                    (Var 19 stat)
-                    (Var 19 errmsg)
-                    (Var 19 errmsg_alloc)]
+                    [(Var 20 image_num)
+                    (Var 20 coarray_handle)
+                    (Var 20 offset)
+                    (Var 20 current_image_buffer)
+                    (Var 20 size_in_bytes)
+                    (Var 20 stat)
+                    (Var 20 errmsg)
+                    (Var 20 errmsg_alloc)]
                     []
                     ()
                     Private
@@ -487,11 +600,11 @@
             __module_prif_prif_initial_team_index:
                 (Function
                     (SymbolTable
-                        20
+                        21
                         {
                             coarray_handle:
                                 (Variable
-                                    20
+                                    21
                                     coarray_handle
                                     []
                                     In
@@ -524,7 +637,7 @@
                                 ),
                             initial_team_index:
                                 (Variable
-                                    20
+                                    21
                                     initial_team_index
                                     []
                                     Out
@@ -550,7 +663,7 @@
                                 ),
                             stat:
                                 (Variable
-                                    20
+                                    21
                                     stat
                                     []
                                     Out
@@ -576,7 +689,7 @@
                                 ),
                             sub:
                                 (Variable
-                                    20
+                                    21
                                     sub
                                     []
                                     In
@@ -640,10 +753,10 @@
                         Host
                     )
                     []
-                    [(Var 20 coarray_handle)
-                    (Var 20 sub)
-                    (Var 20 initial_team_index)
-                    (Var 20 stat)]
+                    [(Var 21 coarray_handle)
+                    (Var 21 sub)
+                    (Var 21 initial_team_index)
+                    (Var 21 stat)]
                     []
                     ()
                     Private
@@ -884,11 +997,11 @@
             __module_prif_prif_team_type:
                 (Struct
                     (SymbolTable
-                        16
+                        15
                         {
                             info:
                                 (Variable
-                                    16
+                                    15
                                     info
                                     []
                                     Local
@@ -951,11 +1064,11 @@
             __module_prif_prif_this_image_no_coarray:
                 (Function
                     (SymbolTable
-                        15
+                        14
                         {
                             team:
                                 (Variable
-                                    15
+                                    14
                                     team
                                     []
                                     In
@@ -993,7 +1106,7 @@
                                 ),
                             this_image:
                                 (Variable
-                                    15
+                                    14
                                     this_image
                                     []
                                     Out
@@ -1048,8 +1161,8 @@
                         Host
                     )
                     []
-                    [(Var 15 team)
-                    (Var 15 this_image)]
+                    [(Var 14 team)
+                    (Var 14 this_image)]
                     []
                     ()
                     Private
@@ -1075,11 +1188,11 @@
                             __lfortran_global_init_coarrays_51:
                                 (Function
                                     (SymbolTable
-                                        21
+                                        22
                                         {
                                             __lfortran_global_init_coarrays_51_a:
                                                 (ExternalSymbol
-                                                    21
+                                                    22
                                                     __lfortran_global_init_coarrays_51_a
                                                     4 __lfortran_global_init_coarrays_51_a
                                                     coarrays_51_a
@@ -1089,7 +1202,7 @@
                                                 ),
                                             __lfortran_global_init_coarrays_51_b:
                                                 (ExternalSymbol
-                                                    21
+                                                    22
                                                     __lfortran_global_init_coarrays_51_b
                                                     6 __lfortran_global_init_coarrays_51_b
                                                     coarrays_51_b
@@ -1099,7 +1212,7 @@
                                                 ),
                                             __lfortran_global_init_done:
                                                 (Variable
-                                                    21
+                                                    22
                                                     __lfortran_global_init_done
                                                     []
                                                     Local
@@ -1151,12 +1264,12 @@
                                     [(If
                                         ()
                                         (LogicalNot
-                                            (Var 21 __lfortran_global_init_done)
+                                            (Var 22 __lfortran_global_init_done)
                                             (Logical 4)
                                             ()
                                         )
                                         [(Assignment
-                                            (Var 21 __lfortran_global_init_done)
+                                            (Var 22 __lfortran_global_init_done)
                                             (LogicalConstant
                                                 .true.
                                                 (Logical 4)
@@ -1168,15 +1281,15 @@
                                             .false.
                                         )
                                         (SubroutineCall
-                                            21 __lfortran_global_init_coarrays_51_a
-                                            21 __lfortran_global_init_coarrays_51_a
+                                            22 __lfortran_global_init_coarrays_51_a
+                                            22 __lfortran_global_init_coarrays_51_a
                                             []
                                             ()
                                             .false.
                                         )
                                         (SubroutineCall
-                                            21 __lfortran_global_init_coarrays_51_b
-                                            21 __lfortran_global_init_coarrays_51_b
+                                            22 __lfortran_global_init_coarrays_51_b
+                                            22 __lfortran_global_init_coarrays_51_b
                                             []
                                             ()
                                             .false.
@@ -1343,8 +1456,17 @@
                             (Logical 4)
                             ()
                         )
-                        [(ErrorStop
-                            (IntegerConstant 1 (Integer 4) Decimal)
+                        [(SubroutineCall
+                            1 __module_prif_prif_error_stop
+                            ()
+                            [((LogicalConstant
+                                .false.
+                                (Logical 1)
+                            ))
+                            ((IntegerConstant 1 (Integer 4) Decimal))
+                            (())]
+                            ()
+                            .false.
                         )]
                         []
                     )
@@ -1357,8 +1479,17 @@
                             (Logical 4)
                             ()
                         )
-                        [(ErrorStop
-                            (IntegerConstant 2 (Integer 4) Decimal)
+                        [(SubroutineCall
+                            1 __module_prif_prif_error_stop
+                            ()
+                            [((LogicalConstant
+                                .false.
+                                (Logical 1)
+                            ))
+                            ((IntegerConstant 2 (Integer 4) Decimal))
+                            (())]
+                            ()
+                            .false.
                         )]
                         []
                     )
@@ -1390,8 +1521,17 @@
                             (Logical 4)
                             ()
                         )
-                        [(ErrorStop
-                            (IntegerConstant 3 (Integer 4) Decimal)
+                        [(SubroutineCall
+                            1 __module_prif_prif_error_stop
+                            ()
+                            [((LogicalConstant
+                                .false.
+                                (Logical 1)
+                            ))
+                            ((IntegerConstant 3 (Integer 4) Decimal))
+                            (())]
+                            ()
+                            .false.
                         )]
                         []
                     )
@@ -1423,8 +1563,17 @@
                             (Logical 4)
                             ()
                         )
-                        [(ErrorStop
-                            (IntegerConstant 4 (Integer 4) Decimal)
+                        [(SubroutineCall
+                            1 __module_prif_prif_error_stop
+                            ()
+                            [((LogicalConstant
+                                .false.
+                                (Logical 1)
+                            ))
+                            ((IntegerConstant 4 (Integer 4) Decimal))
+                            (())]
+                            ()
+                            .false.
                         )]
                         []
                     )
@@ -1436,8 +1585,17 @@
                             (Logical 4)
                             ()
                         )
-                        [(ErrorStop
-                            (IntegerConstant 5 (Integer 4) Decimal)
+                        [(SubroutineCall
+                            1 __module_prif_prif_error_stop
+                            ()
+                            [((LogicalConstant
+                                .false.
+                                (Logical 1)
+                            ))
+                            ((IntegerConstant 5 (Integer 4) Decimal))
+                            (())]
+                            ()
+                            .false.
                         )]
                         []
                     )
@@ -1533,8 +1691,17 @@
                             (Logical 4)
                             ()
                         )
-                        [(ErrorStop
-                            (IntegerConstant 6 (Integer 4) Decimal)
+                        [(SubroutineCall
+                            1 __module_prif_prif_error_stop
+                            ()
+                            [((LogicalConstant
+                                .false.
+                                (Logical 1)
+                            ))
+                            ((IntegerConstant 6 (Integer 4) Decimal))
+                            (())]
+                            ()
+                            .false.
                         )]
                         []
                     )
@@ -1591,8 +1758,17 @@
                             (Logical 4)
                             ()
                         )
-                        [(ErrorStop
-                            (IntegerConstant 7 (Integer 4) Decimal)
+                        [(SubroutineCall
+                            1 __module_prif_prif_error_stop
+                            ()
+                            [((LogicalConstant
+                                .false.
+                                (Logical 1)
+                            ))
+                            ((IntegerConstant 7 (Integer 4) Decimal))
+                            (())]
+                            ()
+                            .false.
                         )]
                         []
                     )
@@ -1993,11 +2169,11 @@
             lcompilers_prif_get_integer(4):
                 (Function
                     (SymbolTable
-                        18
+                        19
                         {
                             coarray_handle:
                                 (Variable
-                                    18
+                                    19
                                     coarray_handle
                                     []
                                     In
@@ -2030,7 +2206,7 @@
                                 ),
                             image_num:
                                 (Variable
-                                    18
+                                    19
                                     image_num
                                     []
                                     Local
@@ -2056,7 +2232,7 @@
                                 ),
                             offset:
                                 (Variable
-                                    18
+                                    19
                                     offset
                                     []
                                     In
@@ -2082,7 +2258,7 @@
                                 ),
                             result:
                                 (Variable
-                                    18
+                                    19
                                     result
                                     []
                                     ReturnVar
@@ -2108,7 +2284,7 @@
                                 ),
                             sub:
                                 (Variable
-                                    18
+                                    19
                                     sub
                                     []
                                     In
@@ -2172,15 +2348,15 @@
                     )
                     [__module_prif_prif_initial_team_index
                     __module_prif_prif_get]
-                    [(Var 18 coarray_handle)
-                    (Var 18 sub)
-                    (Var 18 offset)]
+                    [(Var 19 coarray_handle)
+                    (Var 19 sub)
+                    (Var 19 offset)]
                     [(SubroutineCall
                         1 __module_prif_prif_initial_team_index
                         ()
-                        [((Var 18 coarray_handle))
-                        ((Var 18 sub))
-                        ((Var 18 image_num))
+                        [((Var 19 coarray_handle))
+                        ((Var 19 sub))
+                        ((Var 19 image_num))
                         (())]
                         ()
                         .false.
@@ -2188,12 +2364,12 @@
                     (SubroutineCall
                         1 __module_prif_prif_get
                         ()
-                        [((Var 18 image_num))
-                        ((Var 18 coarray_handle))
-                        ((Var 18 offset))
+                        [((Var 19 image_num))
+                        ((Var 19 coarray_handle))
+                        ((Var 19 offset))
                         ((PointerToCPtr
                             (GetPointer
-                                (Var 18 result)
+                                (Var 19 result)
                                 (Pointer
                                     (Integer 4)
                                 )
@@ -2208,7 +2384,7 @@
                         ()
                         .false.
                     )]
-                    (Var 18 result)
+                    (Var 19 result)
                     Private
                     .false.
                     .false.
@@ -2217,11 +2393,11 @@
             lcompilers_prif_this_image:
                 (Function
                     (SymbolTable
-                        14
+                        17
                         {
                             lcompilers_prif_this_image:
                                 (Variable
-                                    14
+                                    17
                                     lcompilers_prif_this_image
                                     []
                                     ReturnVar
@@ -2268,11 +2444,11 @@
                         1 __module_prif_prif_this_image_no_coarray
                         1 __module_prif_prif_this_image_no_coarray
                         [(())
-                        ((Var 14 lcompilers_prif_this_image))]
+                        ((Var 17 lcompilers_prif_this_image))]
                         ()
                         .false.
                     )]
-                    (Var 14 lcompilers_prif_this_image)
+                    (Var 17 lcompilers_prif_this_image)
                     Private
                     .false.
                     .false.

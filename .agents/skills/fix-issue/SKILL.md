@@ -4,7 +4,8 @@ description: >
   Fix LFortran issues end-to-end, singly or as a batch from a list, GitHub
   search URL, or filters. Use automatically for requests to fix or resolve
   issues or send issue-fix PRs, including pasted failures; the skill need not
-  be named. Expand the full selection; use fresh per-issue subagents, isolated
+  be named. Expand the full selection; ignore third-party PRs and always
+  create a new fix ourselves. Use fresh per-issue subagents, isolated
   Git worktrees, and Pixi/LLVM 11. Run repro-issue, create-mre, and fix-mre
   until every original reproducer passes, publish a draft fork PR early, and
   run the local suites once and review it with pr-review while Quick CI
@@ -220,11 +221,16 @@ fetches or mutate shared Git state concurrently.
      `gh repo fork lfortran/lfortran --clone=false`, then
      `git remote add <login> git@github.com:<login>/lfortran.git` (use the
      https URL if `gh auth status` reports the https protocol).
-5. For a GitHub issue, look for existing work and inspect candidates before
-   deciding they overlap:
+5. For a GitHub issue, check whether it is already closed and whether **you**
+   (`<login>`) already have an open PR for it:
    `gh issue view <N> --repo lfortran/lfortran --json state,title` (closed?)
    and
-   `gh pr list --repo lfortran/lfortran --state open --search "<N> in:body,title" --json number,title,author`.
+   `gh pr list --repo lfortran/lfortran --state open --author <login> --search "<N> in:body,title" --json number,title,author`.
+   **Explicitly ignore third-party PRs** (any open PR authored by someone other
+   than `<login>`). Do not skip or block the issue because of a third-party PR,
+   do not inspect, reuse, or copy code from it, and do not take it over or
+   comment on it — always create a new fix and fork PR ourselves so we control
+   the LLM model, agent, `pr-review` loop, and verification.
 6. Verify the configured human commit identity with `git var GIT_AUTHOR_IDENT`
    and `git var GIT_COMMITTER_IDENT`, and pass it to all committing workers.
    If it is missing or violates the authorship policy, report the required
@@ -232,8 +238,9 @@ fetches or mutate shared Git state concurrently.
    an identity. Personal identity belongs in the user's Git configuration,
    including the cloud environment's setup, rather than shared project files.
 
-Do not take over someone else's PR or reopen a closed issue automatically.
-For overlapping work, ask or report that job as blocked; continue other jobs.
+Do not reopen a closed issue automatically. If **your own** open PR already
+covers the issue, ask or report that job as blocked and continue other jobs;
+ignore third-party PRs and proceed to fix the issue.
 Reserve an unused branch/worktree path and create the coordinator's state
 under the invoking checkout's ignored `.fix-issue/` directory.
 
@@ -322,6 +329,9 @@ Run the `fix-mre` skill on the MRE, with these additions to its instructions:
 - Tell it which earlier iterations already committed fixes on this branch
   (from `fix_<1..j-1>.md`). It must not undo them, and must not duplicate
   their integration tests.
+- Ignore any third-party PRs (even if linked from the issue or comments): do
+  not inspect, copy from, or defer to them; diagnose and implement a fresh fix
+  independently.
 - It must verify that the new integration test **fails without this
   iteration's fix and passes with it**, capturing the fail-before log with the
   build that predates this iteration's change (the first build at the base SHA

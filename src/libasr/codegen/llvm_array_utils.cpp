@@ -4,6 +4,7 @@
 #include <libasr/asr_utils.h>
 #include "llvm_array_utils.h"
 #include <libasr/codegen/llvm_compat.h>
+#include <libasr/runtime/ISO_Fortran_binding.h>
 
 namespace LCompilers {
 
@@ -18,6 +19,11 @@ namespace LCompilers {
             llvm::Function *fn = LLVM::get_or_declare_function(module, func_name,
                 i8_ptr_type, {});
             return builder.CreateCall(fn, {});
+        }
+
+        llvm::ConstantInt* cfi_version(llvm::LLVMContext &context) {
+            constexpr int32_t version = CFI_VERSION;
+            return llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), version);
         }
 
         llvm::Value* lfortran_malloc(llvm::LLVMContext &context, llvm::Module &module,
@@ -312,6 +318,13 @@ namespace LCompilers {
             int64_t desc_size = data_layout.getTypeAllocSize(array_desc_type);
             llvm::Value* desc_mem = lfortran_malloc(context, *llvm_utils->module, *builder,
                 llvm::ConstantInt::get(llvm_utils->getIntType(4), llvm::APInt(32, desc_size)));
+            // Zero-initialize the descriptor so base_addr is null and offset,
+            // folded_offset, and dimension metadata start at 0 rather than
+            // uninitialized heap garbage.
+            builder->CreateMemSet(desc_mem,
+                llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                llvm::ConstantInt::get(llvm_utils->getIntType(8), llvm::APInt(64, desc_size)),
+                llvm::MaybeAlign());
             llvm::Value* desc_ptr = builder->CreateBitCast(desc_mem, array_desc_type->getPointerTo());
 
             llvm::StructType* struct_type = llvm::dyn_cast<llvm::StructType>(array_desc_type);
@@ -320,16 +333,6 @@ namespace LCompilers {
             uint64_t n_dims = dims_type->getNumElements();
             set_rank(array_desc_type, desc_ptr,
                 llvm::ConstantInt::get(context, llvm::APInt(32, n_dims)));
-
-            // Initialize data pointer to null so that a subsequent realloc
-            // does not try to free an uninitialized (garbage) pointer.
-            llvm::Value* data_ptr = llvm_utils->create_gep2(
-                array_desc_type, desc_ptr, FIELD_BASE_ADDR);
-            llvm::Type* data_field_type = struct_type->getElementType(FIELD_BASE_ADDR);
-            builder->CreateStore(
-                llvm::ConstantPointerNull::get(
-                    llvm::cast<llvm::PointerType>(data_field_type)),
-                data_ptr);
 
             return desc_ptr;
         }
@@ -489,7 +492,8 @@ namespace LCompilers {
             std::vector<std::pair<llvm::Value*, llvm::Value*>>& llvm_dims, llvm::Value* string_len,
             ASR::symbol_t* const variable_declaration, llvm::Module* module, 
             ASR::symbol_t* allocated_subclass, bool realloc,
-            ASR::ttype_t* alloc_type) {
+            ASR::ttype_t* alloc_type,
+            std::function<llvm::Value*(llvm::Value*)> custom_alloc) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             arr = llvm_utils->CreateLoad2(arr_type->getPointerTo(), arr);
             llvm::Value* offset_val = llvm_utils->create_gep2(arr_type, arr, FIELD_OFFSET);
@@ -586,13 +590,18 @@ namespace LCompilers {
                 prod = builder->CreateMul(prod, llvm_size);
                 llvm::Value* arg_size = builder->CreateSExtOrTrunc(prod, llvm::Type::getInt64Ty(context));
                 llvm::Value* ptr_as_char_ptr = nullptr;
-                if( realloc ) {
+                if( custom_alloc && !realloc ) {
+                    ptr_as_char_ptr = custom_alloc(arg_size);
+                } else if( realloc ) {
                     ptr_as_char_ptr = lfortran_realloc(context, *module,
                         *builder, llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), ptr2firstptr),
                         arg_size);
                 } else {
                     ptr_as_char_ptr = lfortran_malloc(context, *module,
                         *builder, arg_size);
+                }
+                if( !(custom_alloc && !realloc) ) {
+                    llvm_utils->check_allocation(ptr_as_char_ptr, arg_size);
                 }
                 llvm::Value* first_ptr = builder->CreateBitCast(ptr_as_char_ptr, ptr_type);
                 builder->CreateStore(first_ptr, ptr2firstptr);
@@ -990,8 +999,9 @@ namespace LCompilers {
             builder->CreateStore(builder->CreateAdd(r_val, llvm::ConstantInt::get(context, llvm::APInt(32, 1))), r_alloca);
             builder->CreateBr(loophead);
             llvm_utils->start_new_block(loopend);
+            llvm::Value* dest_folded_offset = this->get_folded_offset(type, arr, false);
             builder->CreateStore(llvm_utils->CreateLoad2(index_type, folded_alloca),
-                this->get_folded_offset(type, arr, false));
+                dest_folded_offset);
         }
 
         llvm::Value* SimpleCMODescriptor::get_lower_bound(llvm::Value* dims, bool load) {
@@ -1137,11 +1147,30 @@ namespace LCompilers {
                     r1 += 1;
                 } else {
                     llvm::Value* dim_size = llvm_diminfo[r1 + 1];
+                    r1 += 2;
+                    if (dim_size == nullptr) {
+                        // The extent of the last dimension of an assumed-size
+                        // array is not known, but its lower bound is.
+                        LCOMPILERS_ASSERT(r == n_args - 1);
+                        if (check_for_bounds) {
+                            llvm::Value* dimension = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, r + 1));
+                            llvm_utils->generate_runtime_error(
+                                builder->CreateICmpSLT(req_idx, lval),
+                                "Array '%s' index out of bounds. Tried to access index %lld of dimension %d, but the lower bound is %lld.",
+                                {LLVMUtils::RuntimeLabel("", {loc})},
+                                infile,
+                                lm,
+                                llvm_utils->get_runtime_error_string(array_name),
+                                req_idx,
+                                dimension,
+                                lval);
+                        }
+                        break;
+                    }
                     if (dim_size->getType()->isPointerTy()) {
                         dim_size = llvm_utils->CreateLoad2(index_type, dim_size);
                     }
                     dim_size = builder->CreateSExtOrTrunc(dim_size, index_type);
-                    r1 += 2;
                     if( check_for_bounds ) {
                         llvm::Value* dimension = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), llvm::APInt(32, r + 1));
                         llvm::Value* ubound = builder->CreateSub(builder->CreateAdd(lval, dim_size),
@@ -1416,6 +1445,10 @@ namespace LCompilers {
             llvm::Value* dim_des_val = this->get_pointer_to_dimension_descriptor_array(type, array);
             llvm::Value* tmp = nullptr;
             if( dim ) {
+                if (dim_kind > 8) {
+                    dim = builder->CreateTrunc(dim, llvm::Type::getInt64Ty(context));
+                    dim_kind = 8;
+                }
                 tmp = builder->CreateSub(dim, llvm::ConstantInt::get(context, llvm::APInt(dim_kind * 8, 1)));
                 tmp = this->get_dimension_size(dim_des_val, tmp);
                 tmp = builder->CreateSExtOrTrunc(tmp, llvm_utils->getIntType(kind));
@@ -1470,9 +1503,10 @@ namespace LCompilers {
                 result_type = result_desc_type;
             } else {
                 int result_rank = 15;
-                ASR::array_physical_typeType shape_phys =
-                    ASRUtils::extract_physical_type(asr_shape_type);
-                if (shape_phys == ASR::array_physical_typeType::FixedSizeArray) {
+                if (asr_result_type != nullptr) {
+                    result_rank = (int)ASRUtils::extract_n_dims_from_ttype(asr_result_type);
+                } else if (ASRUtils::extract_physical_type(asr_shape_type) ==
+                        ASR::array_physical_typeType::FixedSizeArray) {
                     result_rank = (int)ASRUtils::get_fixed_size_of_array(asr_shape_type);
                 }
                 result_type = get_array_type_for_rank(llvm_data_type, result_rank);
@@ -1737,7 +1771,9 @@ namespace LCompilers {
                 update_folded_offset_dynamic(result_type, reshaped, n_dims);
 
                 if (has_order) {
-                    int64_t rank = ASRUtils::get_fixed_size_of_array(asr_shape_type);
+                    int64_t rank = asr_result_type != nullptr
+                        ? static_cast<int64_t>(ASRUtils::extract_n_dims_from_ttype(asr_result_type))
+                        : ASRUtils::get_fixed_size_of_array(asr_shape_type);
                     LCOMPILERS_ASSERT(rank > 0);
 
                     ASR::ttype_t* asr_order_type = ASRUtils::expr_type(order_expr);
@@ -2229,8 +2265,7 @@ namespace LCompilers {
                 llvm_utils->create_gep2(cfi_type, cfi, CFI_FIELD_ELEM_LEN));
 
             // version
-            builder->CreateStore(
-                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 20180515),
+            builder->CreateStore(cfi_version(context),
                 llvm_utils->create_gep2(cfi_type, cfi, CFI_FIELD_VERSION));
 
             // Copy rank from internal descriptor
@@ -2262,9 +2297,14 @@ namespace LCompilers {
                 auto copy_dim = [&]() {
                     llvm::Value* src_dim = llvm_utils->create_ptr_gep2(dim_des, src_dim_arr, r);
                     llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(dim_des, dst_dim_arr, r);
-                    // lower_bound
-                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    // lower_bound: per F2018 18.5.3 p3, a C descriptor for a
+                    // nonallocatable nonpointer object (CFI_attribute_other)
+                    // has lower_bound == 0; allocatable and pointer descriptors
+                    // preserve their lower bounds.
+                    llvm::Value* lb = (cfi_attr == CFI_ATTRIBUTE_OTHER)
+                        ? llvm::ConstantInt::get(index_type, 0)
+                        : llvm_utils->CreateLoad2(index_type,
+                            llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
                     builder->CreateStore(lb,
                         llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
                     // extent
@@ -2296,7 +2336,8 @@ namespace LCompilers {
                 llvm::Type* internal_type,
                 llvm::Type* el_type, llvm::Value* cfi_desc,
                 int n_dims, uint64_t elem_size,
-                llvm::Value* internal_desc) {
+                llvm::Value* internal_desc, bool runtime_elem_len,
+                bool reset_lower_bounds_to_one) {
             llvm::StructType* cfi_type = get_cfi_type(el_type, n_dims);
             llvm::Value* internal = internal_desc ? internal_desc
                 : create_descriptor_alloca(
@@ -2337,6 +2378,15 @@ namespace LCompilers {
             // Copy dims, converting byte strides to element strides
             llvm::Value* elem_size_val = llvm::ConstantInt::get(
                 context, llvm::APInt(64, elem_size));
+            if (runtime_elem_len) {
+                // Zero-length elements keep their byte strides
+                llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+                llvm::Value* elem_len = llvm_utils->CreateLoad2(i64,
+                    llvm_utils->create_gep2(cfi_type, cfi_ptr, CFI_FIELD_ELEM_LEN));
+                elem_size_val = builder->CreateSelect(
+                    builder->CreateICmpEQ(elem_len, llvm::ConstantInt::get(i64, 0)),
+                    llvm::ConstantInt::get(i64, 1), elem_len);
+            }
             llvm::Value* src_dim_arr = llvm_utils->create_gep2(
                 cfi_type, cfi_ptr, CFI_FIELD_DIMS);
             src_dim_arr = llvm_utils->create_gep2(
@@ -2354,9 +2404,13 @@ namespace LCompilers {
                         dim_des, src_dim_arr, r);
                     llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(
                         dim_des, dst_dim_arr, r);
-                    // lower_bound
-                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    // lower_bound: for nonallocatable nonpointer bind(C)
+                    // dummies, C descriptors carry lower_bound == 0 while
+                    // Fortran assumes lower bound 1.
+                    llvm::Value* lb = reset_lower_bounds_to_one
+                        ? llvm::ConstantInt::get(index_type, 1)
+                        : llvm_utils->CreateLoad2(index_type,
+                            llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
                     builder->CreateStore(lb,
                         llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
                     // extent
@@ -2389,7 +2443,7 @@ namespace LCompilers {
                     llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), elem_size),
                     llvm_utils->create_gep2(internal_type, internal, FIELD_ELEM_LEN));
                 cfi_to_internal_string(internal_type, el_type, cfi_desc, n_dims,
-                    internal);
+                    internal, reset_lower_bounds_to_one);
             } else if (rank) {
                 update_folded_offset_dynamic(internal_type, internal, rank);
             } else {
@@ -2402,7 +2456,8 @@ namespace LCompilers {
         void SimpleCMODescriptor::cfi_to_internal_string(
                 llvm::Type* internal_type, llvm::Type* str_desc_type,
                 llvm::Value* cfi_desc, int n_dims,
-                llvm::Value* internal_desc) {
+                llvm::Value* internal_desc,
+                bool reset_lower_bounds_to_one) {
             llvm::StructType* cfi_type = get_cfi_type(str_desc_type, n_dims);
             llvm::Value* cfi_ptr = builder->CreateBitCast(
                 cfi_desc, cfi_type->getPointerTo());
@@ -2447,8 +2502,10 @@ namespace LCompilers {
                         dim_des, src_dim_arr, r);
                     llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(
                         dim_des, dst_dim_arr, r);
-                    llvm::Value* lb = llvm_utils->CreateLoad2(index_type,
-                        llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
+                    llvm::Value* lb = reset_lower_bounds_to_one
+                        ? llvm::ConstantInt::get(index_type, 1)
+                        : llvm_utils->CreateLoad2(index_type,
+                            llvm_utils->create_gep2(dim_des, src_dim, DIM_LOWER_BOUND));
                     builder->CreateStore(lb,
                         llvm_utils->create_gep2(dim_des, dst_dim, DIM_LOWER_BOUND));
                     llvm::Value* ext = llvm_utils->CreateLoad2(index_type,
@@ -2484,6 +2541,7 @@ namespace LCompilers {
                     case 2: return 10;
                     case 4: return 2;
                     case 8: return 3;
+                    case 16: return 18;
                     default: break;
                 }
             } else if (ASR::is_a<ASR::String_t>(*val_type)) {

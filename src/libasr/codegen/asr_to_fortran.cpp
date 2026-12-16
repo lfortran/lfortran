@@ -736,9 +736,12 @@ public:
         std::vector<std::string> struct_deps = ASRUtils::order_deps(struct_dep_graph);
         for (auto &item : struct_deps) {
             ASR::symbol_t* struct_sym = symtab->get_symbol(item);
-            if (struct_sym == nullptr) {
-                // A dependency declared in an enclosing scope, such as the
-                // type of a variable that a procedure's host frame captures
+            if (struct_sym == nullptr ||
+                    (!ASR::is_a<ASR::Struct_t>(*struct_sym) &&
+                     !ASR::is_a<ASR::Enum_t>(*struct_sym) &&
+                     !ASR::is_a<ASR::Union_t>(*struct_sym))) {
+                // A dependency declared in an enclosing scope or imported via
+                // ExternalSymbol is already emitted elsewhere.
                 continue;
             }
             visit_symbol(*struct_sym);
@@ -788,6 +791,12 @@ public:
             std::vector<std::string> tu_struct_deps = ASRUtils::order_deps(struct_deps);
             for (auto &item : tu_struct_deps) {
                 ASR::symbol_t* struct_sym = x.m_symtab->get_symbol(item);
+                if (struct_sym == nullptr ||
+                        (!ASR::is_a<ASR::Struct_t>(*struct_sym) &&
+                         !ASR::is_a<ASR::Enum_t>(*struct_sym) &&
+                         !ASR::is_a<ASR::Union_t>(*struct_sym))) {
+                    continue;
+                }
                 visit_symbol(*struct_sym);
                 r += src;
                 r += "\n";
@@ -1382,7 +1391,7 @@ public:
         r += "type";
         if (x.m_parent) {
             r += ", extends(";
-            r += std::string(ASR::down_cast<ASR::Struct_t>(x.m_parent)->m_name);
+            r += ASRUtils::symbol_name(x.m_parent);
             r += ")";
         }
         if (x.m_is_abstract) {
@@ -1889,8 +1898,8 @@ public:
 
     // A unit step is the default and is not written.
     static bool is_unit_step(ASR::expr_t *increment) {
-        return ASR::is_a<ASR::IntegerConstant_t>(*increment)
-            && ASR::down_cast<ASR::IntegerConstant_t>(increment)->m_n == 1;
+        int64_t step = 0;
+        return ASRUtils::extract_int64_from_constant(increment, step) && step == 1;
     }
 
     void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
@@ -2425,27 +2434,36 @@ public:
         inc_indent();
         if (x.n_body > 0) {
             for(size_t i=0; i < x.n_body; i++) {
+                ASR::stmt_t** rank_body = nullptr;
+                size_t n_rank_body = 0;
+                r += indent;
                 if (ASR::is_a<ASR::RankExpr_t>(*x.m_body[i])) {
                     ASR::RankExpr_t* rank_expr = ASR::down_cast<ASR::RankExpr_t>(x.m_body[i]);
-                    r += indent;
                     r += "rank(";
                     visit_expr(*rank_expr->m_rank);
                     r += src;
                     r += ")\n";
-                    inc_indent();
-                    for(size_t j=0; j < rank_expr->n_body; j++) {
-                        if (ASR::is_a<ASR::BlockCall_t>(*rank_expr->m_body[j])) {
-                            ASR::BlockCall_t* block_call = ASR::down_cast<ASR::BlockCall_t>(rank_expr->m_body[j]);
-                            LCOMPILERS_ASSERT(ASR::is_a<ASR::Block_t>(*block_call->m_m));
-                            ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(block_call->m_m);
-                            for(size_t k=0; k < block->n_body; k++) {
-                                visit_stmt(*block->m_body[k]);
-                                r += src;
-                            }
+                    rank_body = rank_expr->m_body;
+                    n_rank_body = rank_expr->n_body;
+                } else {
+                    ASR::RankStar_t* rank_star = ASR::down_cast<ASR::RankStar_t>(x.m_body[i]);
+                    r += "rank(*)\n";
+                    rank_body = rank_star->m_body;
+                    n_rank_body = rank_star->n_body;
+                }
+                inc_indent();
+                for(size_t j=0; j < n_rank_body; j++) {
+                    if (ASR::is_a<ASR::BlockCall_t>(*rank_body[j])) {
+                        ASR::BlockCall_t* block_call = ASR::down_cast<ASR::BlockCall_t>(rank_body[j]);
+                        LCOMPILERS_ASSERT(ASR::is_a<ASR::Block_t>(*block_call->m_m));
+                        ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(block_call->m_m);
+                        for(size_t k=0; k < block->n_body; k++) {
+                            visit_stmt(*block->m_body[k]);
+                            r += src;
                         }
                     }
-                    dec_indent();
                 }
+                dec_indent();
             }
         }
         // Rank Default
@@ -2475,6 +2493,14 @@ public:
         src = indent;
         src += "sync all";
         src += "\n";
+    }
+
+    void visit_AtomicAdd(const ASR::AtomicAdd_t &x) {
+        visit_expr(*x.m_target);
+        std::string target = src;
+        visit_expr(*x.m_increment);
+        src = indent + "!$omp atomic update relaxed\n" + indent + target
+            + " = " + target + " + (" + src + ")\n";
     }
 
     void visit_SyncMemory(const ASR::SyncMemory_t & /* x */) {
@@ -2515,10 +2541,25 @@ public:
         r += "(";
         bool is_method = takes_passed_object(x.m_name, x.m_dt);
         size_t start_idx = is_method ? 1 : 0;
+        ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(x.m_name);
+        ASR::Function_t *callee_fn = ASR::is_a<ASR::Function_t>(*callee)
+            ? ASR::down_cast<ASR::Function_t>(callee) : nullptr;
         bool first_arg = true;
+        // Once an optional argument is absent, the arguments after it must be
+        // passed by keyword, or they would bind to the wrong dummy argument.
+        bool skipped_arg = false;
         for (size_t i = start_idx; i < x.n_args; i ++) {
-            if (!x.m_args[i].m_value) continue;
+            if (!x.m_args[i].m_value) {
+                skipped_arg = true;
+                continue;
+            }
             if (!first_arg) r += ", ";
+            if (skipped_arg && callee_fn && i < callee_fn->n_args
+                    && ASR::is_a<ASR::Var_t>(*callee_fn->m_args[i])) {
+                r += ASRUtils::symbol_name(
+                    ASR::down_cast<ASR::Var_t>(callee_fn->m_args[i])->m_v);
+                r += "=";
+            }
             visit_expr(*x.m_args[i].m_value);
             r += src;
             first_arg = false;
@@ -3030,10 +3071,14 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(System, "system")
             SET_INTRINSIC_SUBROUTINE_NAME(Sleep, "sleep")
             SET_INTRINSIC_SUBROUTINE_NAME(Chdir, "chdir")
+            SET_INTRINSIC_SUBROUTINE_NAME(Etime, "etime")
             SET_INTRINSIC_SUBROUTINE_NAME(CoSum, "co_sum")
             SET_INTRINSIC_SUBROUTINE_NAME(CoBroadcast, "co_broadcast")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMax, "co_max")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMin, "co_min")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicDefine, "atomic_define")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicRef, "atomic_ref")
+            SET_INTRINSIC_SUBROUTINE_NAME(Tokenize, "tokenize")
             default : {
                 throw LCompilersException("IntrinsicImpureSubroutine: `"
                     + ASRUtils::get_intrinsic_subroutine_name(x.m_sub_intrinsic_id)
@@ -3171,6 +3216,7 @@ public:
         else if(intrinsic_func_name == "ThisImage") intrinsic_func_name = "this_image";
         else if(intrinsic_func_name == "NumImages") intrinsic_func_name = "num_images";
         else if(intrinsic_func_name == "GetTeam") intrinsic_func_name = "get_team";
+        else if(intrinsic_func_name == "TeamNumber") intrinsic_func_name = "team_number";
         else if(intrinsic_func_name == "ErfcScaled") intrinsic_func_name = "erfc_scaled";
         else if(intrinsic_func_name == "StringConcat") {{visit_expr(*x.m_args[0]);out+=src;} out+="//"; {visit_expr(*x.m_args[1]);out+=src;} src=std::move(out);return;}
         visit_IntrinsicElementalFunction_helper(out, intrinsic_func_name, x);
@@ -3196,6 +3242,7 @@ public:
         std::string intrinsic_func_name = ASRUtils::get_array_intrinsic_name(static_cast<int64_t>(x.m_arr_intrinsic_id));
         if(intrinsic_func_name == "DotProduct") intrinsic_func_name = "dot_product";
         if(intrinsic_func_name == "Reduce") intrinsic_func_name = "reduce";
+        if(intrinsic_func_name == "ImageIndex") intrinsic_func_name = "image_index";
         std::string out = intrinsic_func_name + "(";
         if(intrinsic_func_name == "Spread" && x.m_overload_id == -1){
             // A scalar `source` is stored as a one element array (verified
@@ -3310,8 +3357,14 @@ public:
 
     void visit_IntegerConstant(const ASR::IntegerConstant_t &x) {
         // TODO: handle IntegerBOZ
-        src = std::to_string(x.m_n);
         int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+        if (kind == 16) {
+            char buf[48];
+            lf_i128_to_decimal(buf, sizeof(buf), ASRUtils::int128_constant_get(&x));
+            src = buf;
+        } else {
+            src = std::to_string(x.m_n);
+        }
         if (kind != 4) {
             // We skip this for default kind
             src += "_";

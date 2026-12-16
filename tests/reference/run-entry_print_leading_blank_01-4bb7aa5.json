@@ -1,0 +1,13 @@
+{
+    "basename": "run-entry_print_leading_blank_01-4bb7aa5",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/../integration_tests/entry_print_leading_blank_01.f90",
+    "infile_hash": "d5f0feb04d450f245260ac4f13d5a26fa9935f2aa0acda6b52bb7600",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "run-entry_print_leading_blank_01-4bb7aa5.stdout",
+    "stdout_hash": "5313271bf05d5d5b98280896257efed72dd66675e00230c0fb8d5b7e",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

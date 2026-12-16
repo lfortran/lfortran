@@ -18,7 +18,7 @@ ASR::Function_t* GpuProcedureImplementations::implementation(
         ASR::Function_t *fn) {
     if (!fn) return nullptr;
     if (ASRUtils::get_FunctionType(fn)->m_deftype
-            != ASR::deftypeType::Interface) {
+            != ASR::deftypeType::Interface || fn->n_body > 0) {
         return fn;
     }
     auto cached = implementations.find(fn);
@@ -56,11 +56,8 @@ ASR::Function_t* GpuProcedureImplementations::find(
     if (!ASR::is_a<ASR::Module_t>(*owner)) return fn;
     std::string smod_prefix = std::string(
         ASR::down_cast<ASR::Module_t>(owner)->m_name) + "@";
-    std::vector<std::filesystem::path> mod_dirs;
-    mod_dirs.push_back(pass_options.runtime_library_dir);
-    mod_dirs.push_back(pass_options.mod_files_dir);
-    mod_dirs.insert(mod_dirs.end(), pass_options.include_dirs.begin(),
-        pass_options.include_dirs.end());
+    std::vector<std::filesystem::path> mod_dirs =
+        ASRUtils::get_mod_files_dirs(pass_options);
     for (auto &dir : mod_dirs) {
         if (dir.empty()) dir = ".";
         if (!std::filesystem::is_directory(dir)) continue;
@@ -158,7 +155,7 @@ void GpuProcedureImplementations::load_submodule_deps(ASR::TranslationUnit_t &su
         // object file defines its procedures and variables, so this
         // translation unit must only declare them.
         if (ASRUtils::is_module_defined_separately(*dep_mod, pass_options.separate_compilation) &&
-                !startswith(dep_mod->m_name, "lfortran_intrinsic")) {
+                !ASRUtils::is_header_only_runtime_module(*dep_mod)) {
             dep_mod->m_symtab->mark_all_variables_external(al);
         }
         loaded_any = true;

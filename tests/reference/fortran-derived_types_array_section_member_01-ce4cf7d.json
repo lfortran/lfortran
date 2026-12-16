@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-derived_types_array_section_member_01-ce4cf7d",
+    "cmd": "lfortran --pass=array_struct_temporary --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1",
+    "infile": "tests/../integration_tests/derived_types_array_section_member_01.f90",
+    "infile_hash": "073b561f6ab2d2f7ad54e7d71233dbf131da3f2e3f355b262fcc2932",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-derived_types_array_section_member_01-ce4cf7d.f90",
+    "stdout_hash": "96a2c5d779857219318c2abb40dd81548b9ed2cf6d0b952ba8e6c236",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

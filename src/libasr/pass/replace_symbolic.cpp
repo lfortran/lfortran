@@ -581,13 +581,17 @@ public:
                         LCompilers::ASRUtils::IntrinsicElementalFunctions::SymbolicInteger) {
                         int const_value = 0;
                         if (ASR::is_a<ASR::IntegerConstant_t>(*cast_arg)){
-                            ASR::IntegerConstant_t* const_int = ASR::down_cast<ASR::IntegerConstant_t>(cast_arg);
-                            const_value = static_cast<int>(const_int->m_n);
+                            int64_t cv = 0;
+                            if (ASRUtils::extract_int64_from_constant(cast_arg, cv)) {
+                                const_value = static_cast<int>(cv);
+                            }
                         }
                         if (ASR::is_a<ASR::IntegerUnaryMinus_t>(*cast_arg)){
                             ASR::IntegerUnaryMinus_t *const_int_minus = ASR::down_cast<ASR::IntegerUnaryMinus_t>(cast_arg);
-                            ASR::IntegerConstant_t* const_int = ASR::down_cast<ASR::IntegerConstant_t>(const_int_minus->m_value);
-                            const_value = static_cast<int>(const_int->m_n);
+                            int64_t cv = 0;
+                            if (ASRUtils::extract_int64_from_constant(const_int_minus->m_value, cv)) {
+                                const_value = static_cast<int>(cv);
+                            }
                         }
 
                         ASR::ttype_t* cast_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 8));
@@ -945,13 +949,17 @@ public:
                 LCompilers::ASRUtils::IntrinsicElementalFunctions::SymbolicInteger) {
                 int const_value = 0;
                 if (ASR::is_a<ASR::IntegerConstant_t>(*cast_arg)){
-                    ASR::IntegerConstant_t* const_int = ASR::down_cast<ASR::IntegerConstant_t>(cast_arg);
-                    const_value = static_cast<int>(const_int->m_n);
+                    int64_t cv = 0;
+                    if (ASRUtils::extract_int64_from_constant(cast_arg, cv)) {
+                        const_value = static_cast<int>(cv);
+                    }
                 }
                 if (ASR::is_a<ASR::IntegerUnaryMinus_t>(*cast_arg)){
                     ASR::IntegerUnaryMinus_t *const_int_minus = ASR::down_cast<ASR::IntegerUnaryMinus_t>(cast_arg);
-                    ASR::IntegerConstant_t* const_int = ASR::down_cast<ASR::IntegerConstant_t>(const_int_minus->m_value);
-                    const_value = static_cast<int>(const_int->m_n);
+                    int64_t cv = 0;
+                    if (ASRUtils::extract_int64_from_constant(const_int_minus->m_value, cv)) {
+                        const_value = static_cast<int>(cv);
+                    }
                 }
 
                 ASR::ttype_t* cast_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 8));

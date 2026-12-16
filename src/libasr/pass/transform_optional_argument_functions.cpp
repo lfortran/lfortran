@@ -160,18 +160,17 @@ class ReplacePresentCallsVisitor : public ASR::CallReplacerOnExpressionsVisitor<
 
 };
 
-class TransformFunctionsWithOptionalArguments: public PassUtils::PassVisitor<TransformFunctionsWithOptionalArguments> {
+class TransformFunctionsWithOptionalArguments:
+    public ASR::BaseWalkVisitor<TransformFunctionsWithOptionalArguments> {
 
     public:
 
+        Allocator& al;
         std::map<ASR::symbol_t*, std::vector<int32_t>>& sym2optionalargidx;
 
         TransformFunctionsWithOptionalArguments(Allocator &al_,
             std::map<ASR::symbol_t*, std::vector<int32_t>>& sym2optionalargidx_) :
-        PassVisitor(al_, nullptr), sym2optionalargidx(sym2optionalargidx_)
-        {
-            pass_result.reserve(al, 1);
-        }
+        al(al_), sym2optionalargidx(sym2optionalargidx_) {}
 
         void transform_functions_with_optional_arguments(ASR::Function_t* s) {
             Vec<ASR::expr_t*> new_args;
@@ -243,110 +242,21 @@ class TransformFunctionsWithOptionalArguments: public PassUtils::PassVisitor<Tra
             for (SymbolTable *s = x.m_symtab->parent; s != nullptr; s = s->parent) {
                 if( !ASRUtils::is_tu_scope(s) ) continue;
                 for (auto &item : s->get_scope()) {
-                    if (is_a<ASR::Function_t>(*item.second)) {
-                        ASR::Function_t *f = down_cast<ASR::Function_t>(item.second);
-                        if (is_optional_argument_present(f)) {
-                            transform_functions_with_optional_arguments(f);
-                        }
-                    }
-                }
-                for (auto &item : s->get_scope()) {
                     this->visit_symbol(*item.second);
                 }
             }
 
-            for (auto &item : x.m_symtab->get_scope()) {
-                if (is_a<ASR::Function_t>(*item.second)) {
-                    ASR::Function_t *s = down_cast<ASR::Function_t>(item.second);
-                    if (is_optional_argument_present(s)) {
-                        transform_functions_with_optional_arguments(s);
-                    }
-                }
-            }
-
-            // Now visit everything else
-            for (auto &item : x.m_symtab->get_scope()) {
-                this->visit_symbol(*item.second);
-            }
-        }
-
-        // The procedures declared in a procedure, program or module,
-        // including in its BLOCK constructs
-        void transform_procedures_in_scope_and_constructs(SymbolTable *scope) {
-            ASRUtils::for_each_symbol_in_scope_and_constructs(scope, [&](ASR::symbol_t *sym) {
-                if (is_a<ASR::Function_t>(*sym)) {
-                    ASR::Function_t *s = down_cast<ASR::Function_t>(sym);
-                    if (is_optional_argument_present(s)) {
-                        transform_functions_with_optional_arguments(s);
-                    }
-                }
-            });
-        }
-
-        void visit_Program(const ASR::Program_t &x) {
-            // FIXME: this is a hack, we need to pass in a non-const `x`,
-            // which requires to generate a TransformVisitor.
-            ASR::Program_t &xx = const_cast<ASR::Program_t&>(x);
-            current_scope = xx.m_symtab;
-
-            transform_procedures_in_scope_and_constructs(x.m_symtab);
-
-            for (auto &item : x.m_symtab->get_scope()) {
-                if (is_a<ASR::AssociateBlock_t>(*item.second)) {
-                    ASR::AssociateBlock_t *s = ASR::down_cast<ASR::AssociateBlock_t>(item.second);
-                    visit_AssociateBlock(*s);
-                }
-                if (is_a<ASR::Function_t>(*item.second)) {
-                    ASR::Function_t *s = ASR::down_cast<ASR::Function_t>(item.second);
-                    visit_Function(*s);
-                }
-            }
-
-            current_scope = xx.m_symtab;
-            transform_stmts(xx.m_body, xx.n_body);
-
-        }
-
-        void visit_Module(const ASR::Module_t &x) {
-            // FIXME: this is a hack, we need to pass in a non-const `x`,
-            // which requires to generate a TransformVisitor.
-            ASR::Module_t &xx = const_cast<ASR::Module_t&>(x);
-            current_scope = xx.m_symtab;
-
-            transform_procedures_in_scope_and_constructs(x.m_symtab);
-
-            for (auto &item : x.m_symtab->get_scope()) {
-                if (is_a<ASR::AssociateBlock_t>(*item.second)) {
-                    ASR::AssociateBlock_t *s = ASR::down_cast<ASR::AssociateBlock_t>(item.second);
-                    visit_AssociateBlock(*s);
-                }
-                if (is_a<ASR::Function_t>(*item.second)) {
-                    ASR::Function_t *s = ASR::down_cast<ASR::Function_t>(item.second);
-                    visit_Function(*s);
-                }
-            }
-
+            ASR::BaseWalkVisitor<TransformFunctionsWithOptionalArguments>
+                ::visit_TranslationUnit(x);
         }
 
         void visit_Function(const ASR::Function_t &x) {
-            // FIXME: this is a hack, we need to pass in a non-const `x`,
-            // which requires to generate a TransformVisitor.
-            ASR::Function_t &xx = const_cast<ASR::Function_t&>(x);
-            current_scope = xx.m_symtab;
-
-            transform_procedures_in_scope_and_constructs(x.m_symtab);
-
-            for (auto &item : x.m_symtab->get_scope()) {
-                if (is_a<ASR::AssociateBlock_t>(*item.second)) {
-                    ASR::AssociateBlock_t *s = ASR::down_cast<ASR::AssociateBlock_t>(item.second);
-                    visit_AssociateBlock(*s);
-                }
-                if (is_a<ASR::Function_t>(*item.second)) {
-                    ASR::Function_t *s = ASR::down_cast<ASR::Function_t>(item.second);
-                    visit_Function(*s);
-                }
+            auto *function = const_cast<ASR::Function_t*>(&x);
+            if (is_optional_argument_present(function)) {
+                transform_functions_with_optional_arguments(function);
             }
-
+            ASR::BaseWalkVisitor<TransformFunctionsWithOptionalArguments>
+                ::visit_Function(x);
         }
 
 };
@@ -704,7 +614,9 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                         // dynamic type, so the placeholder is an array of
                         // the declared type instead. An abstract declared
                         // type cannot have such an array, so its placeholder
-                        // keeps the dummy's type (#19681).
+                        // keeps the dummy's type. Like a scalar class
+                        // placeholder, its class wrapper is then initialized
+                        // with the declared type and no data.
                         if( ASR::is_a<ASR::Struct_t>(*struct_sym) &&
                                 !ASR::down_cast<ASR::Struct_t>(struct_sym)->m_is_abstract ) {
                             element_type = ASRUtils::make_StructType_t_util(al,
@@ -938,14 +850,18 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                             s.m_len = one;
                         });
                 }
-                // Pass in a FixedSizeArray of same rank when a non-allocatable array is expected
-                // (including explicit-shape PointerArray dummies whose extents belong to the callee scope)
+                // Pass in a FixedSizeArray matching pointer_variable_type's rank when a
+                // non-allocatable array is expected (including explicit-shape PointerArray
+                // dummies whose extents belong to the callee scope or whose rank differs
+                // from the actual argument via sequence association).
                 if (ASRUtils::is_array(dummy_variable_type) &&
                     !ASRUtils::is_allocatable(dummy_variable_type) &&
                     !ASRUtils::is_assumed_rank_array(dummy_variable_type)) {
+                    size_t n_dims = ASRUtils::is_array(pointer_variable_type)
+                        ? ASRUtils::extract_n_dims_from_ttype(pointer_variable_type)
+                        : ASRUtils::extract_n_dims_from_ttype(dummy_variable_type);
                     Vec<ASR::dimension_t> dims;
-                    dims.reserve(al, 1);
-                    size_t n_dims = ASRUtils::extract_n_dims_from_ttype(dummy_variable_type);
+                    dims.reserve(al, n_dims);
                     for (size_t i = 0; i < n_dims; i++) {
                         ASR::dimension_t dim;
                         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, dummy_variable_type->base.loc, 4));
