@@ -8163,7 +8163,9 @@ RUN(NAME openmp_149 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 # No llvm label, for the reason given above openmp_154.
 RUN(NAME openmp_150 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
 # Not llvm_omp: on the host threads the target construct and its teams construct
-# run serially, and the index of the loop in them is not private (#20880).
+# run serially, and the index of the loop in them is not private: neither as a
+# scalar the target construct does not map, which is firstprivate there (#20877),
+# nor as a variable the private clause of the teams construct names (#20880).
 RUN(NAME openmp_151 LABELS gfortran cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_optional_end_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_clause_split_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
