@@ -14,8 +14,6 @@ declare void @__module_modules_96_m1_shout(i8*, %string_descriptor*, i64)
 
 declare float @__module_modules_96_m1_trace_of_square(%array.2*)
 
-declare float @__module_modules_96_m1_trace_of_square_real_______0(float*, i32*, i32*)
-
 define i32 @__module_modules_96_m2_twice(i32* %n) {
 .entry:
   %twice = alloca i32, align 4

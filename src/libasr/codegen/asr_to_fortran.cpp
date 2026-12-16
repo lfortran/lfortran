@@ -736,9 +736,12 @@ public:
         std::vector<std::string> struct_deps = ASRUtils::order_deps(struct_dep_graph);
         for (auto &item : struct_deps) {
             ASR::symbol_t* struct_sym = symtab->get_symbol(item);
-            if (struct_sym == nullptr) {
-                // A dependency declared in an enclosing scope, such as the
-                // type of a variable that a procedure's host frame captures
+            if (struct_sym == nullptr ||
+                    (!ASR::is_a<ASR::Struct_t>(*struct_sym) &&
+                     !ASR::is_a<ASR::Enum_t>(*struct_sym) &&
+                     !ASR::is_a<ASR::Union_t>(*struct_sym))) {
+                // A dependency declared in an enclosing scope or imported via
+                // ExternalSymbol is already emitted elsewhere.
                 continue;
             }
             visit_symbol(*struct_sym);
@@ -788,6 +791,12 @@ public:
             std::vector<std::string> tu_struct_deps = ASRUtils::order_deps(struct_deps);
             for (auto &item : tu_struct_deps) {
                 ASR::symbol_t* struct_sym = x.m_symtab->get_symbol(item);
+                if (struct_sym == nullptr ||
+                        (!ASR::is_a<ASR::Struct_t>(*struct_sym) &&
+                         !ASR::is_a<ASR::Enum_t>(*struct_sym) &&
+                         !ASR::is_a<ASR::Union_t>(*struct_sym))) {
+                    continue;
+                }
                 visit_symbol(*struct_sym);
                 r += src;
                 r += "\n";
@@ -1382,7 +1391,7 @@ public:
         r += "type";
         if (x.m_parent) {
             r += ", extends(";
-            r += std::string(ASR::down_cast<ASR::Struct_t>(x.m_parent)->m_name);
+            r += ASRUtils::symbol_name(x.m_parent);
             r += ")";
         }
         if (x.m_is_abstract) {

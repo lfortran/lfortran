@@ -91,6 +91,7 @@ struct IntrinsicProcedures {
             {"ieee_unordered", {m_ieee_arithmetic, &not_implemented, false}},
             {"ieee_logb", {m_ieee_arithmetic, &not_implemented, false}},
             {"ieee_rem", {m_ieee_arithmetic, &not_implemented, false}},
+            {"ieee_fma", {m_ieee_arithmetic, &not_implemented, false}},
         };
     }
 

@@ -173,11 +173,16 @@ void set_null_context_from_variable(Allocator& al, const Location& loc,
 ASR::symbol_t* resolve_struct_assign_symbol(ASR::Struct_t* s);
 ASR::symbol_t* resolve_struct_assign_symbol(ASR::expr_t* expression);
 
-// The type-bound procedure that an assignment of `s` to `s` is defined by, or
-// nullptr when there is none. `resolve_struct_assign_symbol` alone is not
-// enough: the type's `~assign` procedures may all take other types, so the
-// procedures are matched against `s` here.
-ASR::symbol_t* resolve_struct_defined_assignment_proc(ASR::Struct_t* s);
+struct StructDefinedAssignment {
+    ASR::Function_t* procedure = nullptr;
+    ASR::StructMethodDeclaration_t* dispatch_binding = nullptr;
+};
+
+// Resolve scalar assignment of `s` to `s`, including inherited overrides.
+// A polymorphic component retains its binding for dynamic dispatch; otherwise
+// only an executable procedure can be returned, never a deferred interface.
+StructDefinedAssignment resolve_struct_defined_assignment(
+    ASR::Struct_t* s, bool is_polymorphic);
 
 // An intrinsic assignment whose variable is of derived type does more than
 // copy the components across. F2018 7.5.6.3 p1: the variable is finalized
@@ -702,18 +707,21 @@ int extract_kind_from_ttype_t(const ASR::ttype_t* type);
 // supports for an intrinsic numeric or logical type, in increasing order:
 // integer 1, 2, 4, 8 and 16; logical 1, 2, 4 and 8; real and complex 4, 8 and 16.
 // Kind 10 (C_LONG_DOUBLE / x87 extended precision) is target-dependent and
-// handled separately via get_supported_real_kinds(). Other types have none.
+// handled separately via get_supported_real_kinds(). For character, kind 1.
+// Other types have none.
 static inline const std::vector<int64_t> &supported_kinds(ASR::ttypeType type) {
     static const std::vector<int64_t> integer_kinds = {1, 2, 4, 8, 16};
     static const std::vector<int64_t> logical_kinds = {1, 2, 4, 8};
     static const std::vector<int64_t> real_kinds = {4, 8, 16};
     static const std::vector<int64_t> complex_kinds = {4, 8, 16};
+    static const std::vector<int64_t> character_kinds = {1};
     static const std::vector<int64_t> none;
     switch (type) {
         case ASR::ttypeType::Integer: return integer_kinds;
         case ASR::ttypeType::Logical: return logical_kinds;
         case ASR::ttypeType::Real: return real_kinds;
         case ASR::ttypeType::Complex: return complex_kinds;
+        case ASR::ttypeType::String: return character_kinds;
         default: return none;
     }
 }
@@ -2463,6 +2471,9 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                                                 LCompilers::LocationManager &lm,
                                                 bool prefer_runtime_dir = false);
 
+// Whether find_and_load_module finds a modfile of the module `msym`.
+bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options);
+
 Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodules(Allocator &al, const std::string &msym,
                                                             SymbolTable &symtab,
                                                             LCompilers::PassOptions &pass_options,
@@ -3611,7 +3622,7 @@ class FuncParamToArgReplacer : public ASR::BaseExprReplacer<FuncParamToArgReplac
 };
 void set_absent_optional_arguments_to_null(
     Vec<ASR::call_arg_t>& args, ASR::Function_t* func, Allocator& al,
-    ASR::expr_t* dt=nullptr, bool nopass = false);
+    ASR::expr_t* dt=nullptr, bool nopass = false, size_t pass_index = 0);
 
 // Check if the passed ttype node is character type node of
 // physical type `DescriptorString`.
@@ -6115,6 +6126,11 @@ std::string get_format_type_code(ASR::ttype_t* type);
 // Order SELECT TYPE guards so exact TYPE IS guards precede CLASS IS guards
 // and more specific CLASS IS extensions precede their ancestors (F2018 11.1.11.3).
 void order_select_type_guards(ASR::type_stmt_t **guards, size_t n);
+
+// Returns true if a module procedure's body is small, scalar-only, and
+// call-free enough to be emitted with `available_externally` linkage for
+// cross-module inlining under `--fast`.
+bool is_eligible_for_available_externally_body(const ASR::Function_t &x);
 
 } // namespace ASRUtils
 

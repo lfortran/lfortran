@@ -1597,14 +1597,18 @@ bool set_allocation_size(
                         allocate_dims.push_back(al, allocate_dim);
                     } else if (n_dims_a == 2 && n_dims_b == 2) {
                         // matrix multiplication of a matrix and a matrix is a matrix
+                        // overload_id: 3 = A*B, 4 = A*B^T, 5 = A^T*B, 6 = A^T*B^T
+                        int64_t oid = intrinsic_array_function->m_overload_id;
+                        int64_t dim_a = (oid == 5 || oid == 6) ? 2 : 1;
+                        int64_t dim_b = (oid == 4 || oid == 6) ? 1 : 2;
                         allocate_dims.reserve(al, 2);
                         ASR::dimension_t allocate_dim1, allocate_dim2;
                         allocate_dim1.loc = loc;
                         allocate_dim1.m_start = int32_one;
-                        allocate_dim1.m_length = b.ArraySize(intrinsic_array_function->m_args[0], b.i32(1), ASRUtils::expr_type(int32_one));
+                        allocate_dim1.m_length = b.ArraySize(intrinsic_array_function->m_args[0], b.i32(dim_a), ASRUtils::expr_type(int32_one));
                         allocate_dim2.loc = loc;
                         allocate_dim2.m_start = int32_one;
-                        allocate_dim2.m_length = b.ArraySize(intrinsic_array_function->m_args[1], b.i32(2), ASRUtils::expr_type(int32_one));
+                        allocate_dim2.m_length = b.ArraySize(intrinsic_array_function->m_args[1], b.i32(dim_b), ASRUtils::expr_type(int32_one));
                         allocate_dims.push_back(al, allocate_dim1);
                         allocate_dims.push_back(al, allocate_dim2);
                     }
@@ -2484,6 +2488,11 @@ bool is_directly_addressable_expr(ASR::expr_t* value) {
         case ASR::exprType::Var: {
             return true;
         }
+        case ASR::exprType::Cast: {
+            auto *cast = ASR::down_cast<ASR::Cast_t>(value);
+            return cast->m_kind == ASR::cast_kindType::ClassToStruct &&
+                is_directly_addressable_expr(cast->m_arg);
+        }
         case ASR::exprType::ArrayItem: {
             return !ASRUtils::is_array(ASRUtils::expr_type(value)) &&
                    !ASRUtils::is_allocatable(ASRUtils::expr_type(value)) &&
@@ -3026,6 +3035,16 @@ class ContainsFunctionReference:
             }
         }
         found = true;
+    }
+
+    void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t& x) {
+        if (x.m_value == nullptr &&
+                ASRUtils::IntrinsicImpureFunctionRegistry::has_side_effects(
+                    x.m_impure_intrinsic_id)) {
+            found = true;
+            return;
+        }
+        ASR::BaseWalkVisitor<ContainsFunctionReference>::visit_IntrinsicImpureFunction(x);
     }
 
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
@@ -5337,8 +5356,13 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                             *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
                        !ASR::is_a<ASR::ArrayItem_t>(
                             *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
+                       // A view of the dynamic value of an addressable
+                       // expression, such as a TYPE IS selector, is passed as
+                       // it is.
                        !(is_call && !is_caller_copied_value_dummy(dummy) &&
-                         is_class_to_struct_view_of_variable(x_m_args[i].m_value)) &&
+                         ASR::is_a<ASR::Cast_t>(
+                              *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
+                         is_directly_addressable_expr(x_m_args[i].m_value)) &&
                        // A component is passed as it is to a procedure,
                        // which may define the dummy, e.g. `h%item` with an
                        // allocatable `item` bound to a dummy without intent.
@@ -6730,10 +6754,19 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                         targetType::GeneratedTargetPointerForArraySection;
             }
         }
+        std::vector<ASR::expr_t*> original_args;
+        original_args.reserve(x.n_args);
+        for (size_t i = 0; i < x.n_args; i++) {
+            original_args.push_back(x.m_args[i].m_value);
+        }
         traverse_call_args(x_m_args, x.m_args, x.n_args, orig_args,
             name_hint + ASRUtils::symbol_name(x.m_name), true,
             is_elemental_array_call, into_section_target);
         T& xx = const_cast<T&>(x);
+        for (size_t i = 0; i < x_m_args.size(); i++) {
+            xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
+                x_m_args[i].m_value);
+        }
         xx.m_args = x_m_args.p;
         xx.n_args = x_m_args.size();
         // A temporary can have another physical type than the actual it
@@ -8928,7 +8961,27 @@ class ReplaceExprWithTemporaryVisitor:
             }
         }
         replacer.in_array_context = elemental_array_call;
-        ASR::CallReplacerOnExpressionsVisitor<ReplaceExprWithTemporaryVisitor>::visit_SubroutineCall(x);
+        ASR::SubroutineCall_t& xx = const_cast<ASR::SubroutineCall_t&>(x);
+        std::vector<ASR::expr_t*> original_args;
+        original_args.reserve(xx.n_args);
+        for (size_t i = 0; i < xx.n_args; i++) {
+            original_args.push_back(xx.m_args[i].m_value);
+            this->visit_call_arg(xx.m_args[i]);
+        }
+        ASR::expr_t* dt = xx.m_dt;
+        for (size_t i = 0; i < xx.n_args; i++) {
+            xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
+                xx.m_args[i].m_value);
+        }
+        if (xx.m_dt && xx.m_dt == dt) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &(xx.m_dt);
+            this->call_replacer();
+            current_expr = current_expr_copy;
+            if (xx.m_dt && visit_expr_after_replacement) {
+                this->visit_expr(*xx.m_dt);
+            }
+        }
         replacer.in_array_context = false;
     }
 
@@ -10698,6 +10751,45 @@ public:
     }
 };
 
+// Fuse 2D x 2D numeric matmul(a, transpose(b)), matmul(transpose(a), b),
+// and matmul(transpose(a), transpose(b)) into fused MatMul overloads
+// (4 = A*B^T, 5 = A^T*B, 6 = A^T*B^T) before ArgSimplifier hoists Transpose
+// into a temporary array.
+class FusedMatMulTransposeRewriter
+    : public ASR::BaseWalkVisitor<FusedMatMulTransposeRewriter> {
+public:
+    static ASR::expr_t* unwrap_transpose(ASR::expr_t* e) {
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(e);
+        if (inner && ASR::is_a<ASR::IntrinsicArrayFunction_t>(*inner)) {
+            ASR::IntrinsicArrayFunction_t* iaf =
+                ASR::down_cast<ASR::IntrinsicArrayFunction_t>(inner);
+            if (iaf->m_arr_intrinsic_id ==
+                    static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Transpose) &&
+                    iaf->n_args == 1 && iaf->m_value == nullptr &&
+                    ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(iaf->m_args[0])) == 2) {
+                return iaf->m_args[0];
+            }
+        }
+        return nullptr;
+    }
+
+    void visit_IntrinsicArrayFunction(const ASR::IntrinsicArrayFunction_t& x) {
+        ASR::IntrinsicArrayFunction_t& xx = const_cast<ASR::IntrinsicArrayFunction_t&>(x);
+        if (xx.m_arr_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::MatMul) &&
+                xx.m_overload_id == 3 && xx.n_args == 2 && xx.m_value == nullptr &&
+                !ASRUtils::is_logical(*xx.m_type)) {
+            ASR::expr_t* a_unwrapped = unwrap_transpose(xx.m_args[0]);
+            ASR::expr_t* b_unwrapped = unwrap_transpose(xx.m_args[1]);
+            if (a_unwrapped || b_unwrapped) {
+                if (a_unwrapped) xx.m_args[0] = a_unwrapped;
+                if (b_unwrapped) xx.m_args[1] = b_unwrapped;
+                xx.m_overload_id = (a_unwrapped && b_unwrapped) ? 6 : (a_unwrapped ? 5 : 4);
+            }
+        }
+        ASR::BaseWalkVisitor<FusedMatMulTransposeRewriter>::visit_IntrinsicArrayFunction(x);
+    }
+};
+
 void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
                      const PassOptions &pass_options) {
     // TODO: Add a visitor in asdl_cpp.py which will replace
@@ -10709,6 +10801,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
         FusedReshapeTransposeLowering fused_reshape_transpose(al);
         fused_reshape_transpose.visit_TranslationUnit(unit);
     }
+    FusedMatMulTransposeRewriter fused_matmul_transpose;
+    fused_matmul_transpose.visit_TranslationUnit(unit);
     ExprsWithTargetType exprs_with_target;
     WhereArrayCallOrderer where_array_call_orderer(al, exprs_with_target);
     where_array_call_orderer.visit_TranslationUnit(unit);

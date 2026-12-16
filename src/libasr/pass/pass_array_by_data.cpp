@@ -153,6 +153,13 @@ the shared body and its state, so this test applies to that one. An
 interface body has no definition to copy.
 */
 static bool may_copy(ASR::Function_t* x) {
+    // When a separately-compiled procedure's body was stripped, we cannot
+    // inspect it for saved state or body-dependent eligibility (e.g. reshape),
+    // so callers must target its original descriptor-ABI entry point (which
+    // separate compilation always retains).
+    if (ASRUtils::is_defined_elsewhere(*x) && x->n_body == 0) {
+        return false;
+    }
     return ASRUtils::get_FunctionType(x)->m_deftype ==
             ASR::deftypeType::Implementation && !has_saved_state(x);
 }

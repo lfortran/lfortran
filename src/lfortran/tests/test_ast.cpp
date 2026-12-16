@@ -672,6 +672,7 @@ TEST_CASE("ASRUtils supported intrinsic kinds") {
     CHECK(ASRUtils::supported_kinds(ttypeType::Logical) == std::vector<int64_t>{1, 2, 4, 8});
     CHECK(ASRUtils::supported_kinds(ttypeType::Real) == std::vector<int64_t>{4, 8, 16});
     CHECK(ASRUtils::supported_kinds(ttypeType::Complex) == std::vector<int64_t>{4, 8, 16});
+    CHECK(ASRUtils::supported_kinds(ttypeType::String) == std::vector<int64_t>{1});
     CHECK(ASRUtils::supported_kinds(ttypeType::StructType).empty());
 
     CHECK(ASRUtils::is_supported_kind(ttypeType::Integer, 1));
@@ -694,6 +695,9 @@ TEST_CASE("ASRUtils supported intrinsic kinds") {
     CHECK(ASRUtils::is_supported_kind(ttypeType::Complex, 16));
     CHECK(!ASRUtils::is_supported_kind(ttypeType::Complex, 10));
     CHECK(!ASRUtils::is_supported_kind(ttypeType::Complex, 2));
+
+    CHECK(ASRUtils::is_supported_kind(ttypeType::String, 1));
+    CHECK(!ASRUtils::is_supported_kind(ttypeType::String, 4));
 
     CHECK(!ASRUtils::is_supported_kind(ttypeType::StructType, 4));
 }

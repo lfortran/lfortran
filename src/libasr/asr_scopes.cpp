@@ -1,5 +1,6 @@
 #include <iomanip>
 #include <sstream>
+#include <unordered_set>
 
 #include <libasr/asr_scopes.h>
 #include <libasr/asr_utils.h>
@@ -9,6 +10,150 @@ std::string lcompilers_unique_ID_separate_compilation;
 std::string lcompilers_commandline_options;
 
 namespace LCompilers  {
+
+namespace {
+
+// Collects every symbol in `target_symtab` transitively referenced by a
+// procedure's interface (its dummy arguments, return variable, and signature),
+// so local-only variables, nested blocks, and internal helpers can be pruned
+// when the procedure's body is stripped.
+class InterfaceSymbolCollector : public ASR::BaseWalkVisitor<InterfaceSymbolCollector> {
+public:
+    SymbolTable *target_symtab;
+    std::unordered_set<const ASR::symbol_t*> kept;
+
+    explicit InterfaceSymbolCollector(SymbolTable *symtab) : target_symtab(symtab) {}
+
+    void mark_symbol(const ASR::symbol_t *s) {
+        if (!s) return;
+        SymbolTable *parent = ASRUtils::symbol_parent_symtab(const_cast<ASR::symbol_t*>(s));
+        if (parent != target_symtab) return;
+        if (!kept.insert(s).second) return;
+        if (ASR::is_a<ASR::Variable_t>(*s)) {
+            const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
+            visit_ttype(*v->m_type);
+            if (v->m_type_declaration) mark_symbol(v->m_type_declaration);
+            if (v->m_symbolic_value) visit_expr(*v->m_symbolic_value);
+            if (v->m_value) visit_expr(*v->m_value);
+        } else if (ASR::is_a<ASR::Function_t>(*s)) {
+            const ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(s);
+            visit_ttype(*fn->m_function_signature);
+            for (size_t i = 0; i < fn->n_args; i++) visit_expr(*fn->m_args[i]);
+            if (fn->m_return_var) visit_expr(*fn->m_return_var);
+        }
+    }
+
+    void visit_Var(const ASR::Var_t &x) {
+        mark_symbol(x.m_v);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        mark_symbol(x.m_name);
+        if (x.m_original_name) mark_symbol(x.m_original_name);
+        ASR::BaseWalkVisitor<InterfaceSymbolCollector>::visit_FunctionCall(x);
+    }
+
+    void visit_StructType(const ASR::StructType_t &x) {
+        // StructType itself does not store the symbol pointer; Variable::m_type_declaration does.
+        ASR::BaseWalkVisitor<InterfaceSymbolCollector>::visit_StructType(x);
+    }
+
+    void visit_Variable(const ASR::Variable_t &x) {
+        if (x.m_type_declaration) mark_symbol(x.m_type_declaration);
+        ASR::BaseWalkVisitor<InterfaceSymbolCollector>::visit_Variable(x);
+    }
+
+    void visit_Struct(const ASR::Struct_t &x) {
+        if (x.m_parent) mark_symbol(x.m_parent);
+        for (size_t i = 0; i < x.n_dependencies; i++) {
+            if (ASR::symbol_t *dep = target_symtab->get_symbol(x.m_dependencies[i])) {
+                mark_symbol(dep);
+            }
+        }
+        ASR::BaseWalkVisitor<InterfaceSymbolCollector>::visit_Struct(x);
+    }
+
+    void visit_GenericProcedure(const ASR::GenericProcedure_t &x) {
+        for (size_t i = 0; i < x.n_procs; i++) {
+            mark_symbol(x.m_procs[i]);
+        }
+    }
+
+    void visit_StructMethodDeclaration(const ASR::StructMethodDeclaration_t &x) {
+        mark_symbol(x.m_proc);
+    }
+};
+
+void prune_dead_function_locals(ASR::Function_t *fn) {
+    SymbolTable *symtab = fn->m_symtab;
+    if (!symtab || symtab->get_scope().empty()) return;
+
+    InterfaceSymbolCollector collector(symtab);
+    for (size_t i = 0; i < fn->n_args; i++) {
+        collector.visit_expr(*fn->m_args[i]);
+    }
+    if (fn->m_return_var) {
+        collector.visit_expr(*fn->m_return_var);
+    }
+    collector.visit_ttype(*fn->m_function_signature);
+
+    // Strip block bodies first, and mark any symbols referenced by preserved
+    // local declarations (types, generics, method declarations, blocks) so
+    // their ExternalSymbols (e.g. Struct::m_parent) are not erased.
+    for (const auto &kv : symtab->get_scope()) {
+        ASR::symbol_t *s = kv.second;
+        if (ASR::is_a<ASR::Block_t>(*s)) {
+            ASR::Block_t *blk = ASR::down_cast<ASR::Block_t>(s);
+            blk->m_body = nullptr;
+            blk->n_body = 0;
+            collector.visit_Block(*blk);
+        } else if (ASR::is_a<ASR::AssociateBlock_t>(*s)) {
+            ASR::AssociateBlock_t *blk = ASR::down_cast<ASR::AssociateBlock_t>(s);
+            blk->m_body = nullptr;
+            blk->n_body = 0;
+            collector.visit_AssociateBlock(*blk);
+        } else if (ASR::is_a<ASR::Struct_t>(*s)) {
+            collector.visit_Struct(*ASR::down_cast<ASR::Struct_t>(s));
+        } else if (ASR::is_a<ASR::Enum_t>(*s)) {
+            collector.visit_Enum(*ASR::down_cast<ASR::Enum_t>(s));
+        } else if (ASR::is_a<ASR::Union_t>(*s)) {
+            collector.visit_Union(*ASR::down_cast<ASR::Union_t>(s));
+        } else if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
+            collector.visit_GenericProcedure(*ASR::down_cast<ASR::GenericProcedure_t>(s));
+        } else if (ASR::is_a<ASR::StructMethodDeclaration_t>(*s)) {
+            collector.visit_StructMethodDeclaration(*ASR::down_cast<ASR::StructMethodDeclaration_t>(s));
+        }
+    }
+
+    std::vector<std::string> to_erase;
+    for (const auto &kv : symtab->get_scope()) {
+        const ASR::symbol_t *s = kv.second;
+        if (collector.kept.count(s)) continue;
+        // Preserve local type declarations, blocks (which may hold local types
+        // referenced by module-level ExternalSymbols), and common-block
+        // variables.
+        if (ASR::is_a<ASR::Block_t>(*s)
+                || ASR::is_a<ASR::AssociateBlock_t>(*s)
+                || ASR::is_a<ASR::Struct_t>(*s)
+                || ASR::is_a<ASR::Enum_t>(*s)
+                || ASR::is_a<ASR::Union_t>(*s)
+                || ASR::is_a<ASR::CommonBlock_t>(*s)
+                || ASR::is_a<ASR::GenericProcedure_t>(*s)
+                || ASR::is_a<ASR::StructMethodDeclaration_t>(*s)) {
+            continue;
+        }
+        if (ASR::is_a<ASR::Variable_t>(*s)) {
+            const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(s);
+            if (v->m_common_block != nullptr) continue;
+        }
+        to_erase.push_back(kv.first);
+    }
+    for (const std::string &name : to_erase) {
+        symtab->erase_symbol(name);
+    }
+}
+
+} // namespace
 
 template< typename T >
 std::string hexify(T i)
@@ -38,7 +183,7 @@ void SymbolTable::reset_global_counter() {
     symbol_table_counter = 0;
 }
 
-void SymbolTable::mark_all_variables_external(Allocator &al) {
+void SymbolTable::mark_all_variables_external(Allocator &al, bool strip_bodies) {
     for (auto &a : scope) {
         switch (a.second->type) {
             case (ASR::symbolType::Variable) : {
@@ -60,7 +205,7 @@ void SymbolTable::mark_all_variables_external(Allocator &al) {
             case (ASR::symbolType::Enum) : {
                 ASR::Enum_t *en = ASR::down_cast<ASR::Enum_t>(a.second);
                 en->m_abi = ASR::abiType::ExternalUndefined;
-                en->m_symtab->mark_all_variables_external(al);
+                en->m_symtab->mark_all_variables_external(al, strip_bodies);
                 break;
             }
             case (ASR::symbolType::Function) : {
@@ -75,13 +220,24 @@ void SymbolTable::mark_all_variables_external(Allocator &al) {
                 } else if (v_func_type->m_abi == ASR::abiType::BindC) {
                     v_func_type->m_deftype = ASR::deftypeType::Interface;
                 }
-                v->m_symtab->mark_all_variables_external(al);
+                if (strip_bodies &&
+                        (v_func_type->m_deftype == ASR::deftypeType::Interface ||
+                         (v_func_type->m_abi == ASR::abiType::ExternalUndefined &&
+                          v_func_type->m_deftype == ASR::deftypeType::Implementation &&
+                          !ASRUtils::is_eligible_for_available_externally_body(*v)))) {
+                    v->m_body = nullptr;
+                    v->n_body = 0;
+                    v->m_dependencies = nullptr;
+                    v->n_dependencies = 0;
+                    prune_dead_function_locals(v);
+                }
+                v->m_symtab->mark_all_variables_external(al, strip_bodies);
                 break;
             }
             case (ASR::symbolType::Module) : {
                 ASR::Module_t *v = ASR::down_cast<ASR::Module_t>(a.second);
                 if ( !startswith(v->m_name, "lfortran_intrinsic") ) {
-                    v->m_symtab->mark_all_variables_external(al);
+                    v->m_symtab->mark_all_variables_external(al, strip_bodies);
                 }
                 break;
             }
@@ -89,12 +245,12 @@ void SymbolTable::mark_all_variables_external(Allocator &al) {
             // the unit itself is, only through its views of common blocks.
             case (ASR::symbolType::Program) : {
                 ASR::down_cast<ASR::Program_t>(a.second)->m_symtab
-                    ->mark_all_variables_external(al);
+                    ->mark_all_variables_external(al, strip_bodies);
                 break;
             }
             case (ASR::symbolType::BlockData) : {
                 ASR::down_cast<ASR::BlockData_t>(a.second)->m_symtab
-                    ->mark_all_variables_external(al);
+                    ->mark_all_variables_external(al, strip_bodies);
                 break;
             }
             default : {};

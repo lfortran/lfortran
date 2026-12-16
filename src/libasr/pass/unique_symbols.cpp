@@ -541,7 +541,7 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
     public:
     std::unordered_map<ASR::symbol_t*, std::string>& sym_to_new_name;
     std::unordered_map<ASR::symbol_t*, std::string> original_names;
-    std::map<std::string, ASR::symbol_t*> current_scope;
+    const std::map<std::string, ASR::symbol_t*> *current_scope = nullptr;
 
     UniqueSymbolVisitor(Allocator& al_,
     std::unordered_map<ASR::symbol_t*, std::string> &sn) : al(al_), sym_to_new_name(sn) {
@@ -556,8 +556,8 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
         bool changed = false;
         for (size_t i = 0; i < n_names; i++) {
             char *name = names[i];
-            auto symbol = current_scope.find(name);
-            if (symbol != current_scope.end()) {
+            auto symbol = current_scope->find(name);
+            if (symbol != current_scope->end()) {
                 auto replacement = sym_to_new_name.find(symbol->second);
                 if (replacement != sym_to_new_name.end()) {
                     name = s2c(al, replacement->second);
@@ -576,17 +576,19 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
     // added, because a new name can be the old name of another symbol of the
     // same scope (`x` becomes `x_` while `x_` becomes `x__`).
     void rename_symbols(SymbolTable *symtab) {
-        std::vector<ASR::symbol_t*> renamed;
-        for (auto &a: current_scope) {
+        std::vector<std::pair<std::string, ASR::symbol_t*>> renamed;
+        for (auto &a: *current_scope) {
             if (sym_to_new_name.find(a.second) != sym_to_new_name.end()) {
-                symtab->erase_symbol(a.first);
-                renamed.push_back(a.second);
+                renamed.emplace_back(a.first, a.second);
             }
         }
-        for (ASR::symbol_t *sym: renamed) {
-            const std::string &new_name = sym_to_new_name[sym];
+        for (auto &p: renamed) {
+            symtab->erase_symbol(p.first);
+        }
+        for (auto &p: renamed) {
+            const std::string &new_name = sym_to_new_name[p.second];
             if (symtab->get_symbol(new_name) == nullptr) {
-                symtab->add_symbol(new_name, sym);
+                symtab->add_symbol(new_name, p.second);
             }
         }
     }
@@ -594,8 +596,8 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
         ASR::TranslationUnit_t& xx = const_cast<ASR::TranslationUnit_t&>(x);
-        std::map<std::string, ASR::symbol_t*> current_scope_copy = current_scope;
-        current_scope = x.m_symtab->get_scope();
+        const std::map<std::string, ASR::symbol_t*> *current_scope_copy = current_scope;
+        current_scope = &x.m_symtab->get_scope();
         for (auto &a : xx.m_symtab->get_scope()) {
             visit_symbol(*a.second);
         }
@@ -606,13 +608,13 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
     template <typename T>
     void update_symbols_1(const T &x) {
         T& xx = const_cast<T&>(x);
-        std::map<std::string, ASR::symbol_t*> current_scope_copy = current_scope;
+        const std::map<std::string, ASR::symbol_t*> *current_scope_copy = current_scope;
         ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
         if (sym_to_new_name.find(sym) != sym_to_new_name.end()) {
             xx.m_name = s2c(al, sym_to_new_name[sym]);
         }
         rename_names(xx.m_dependencies, xx.n_dependencies);
-        current_scope = x.m_symtab->get_scope();
+        current_scope = &x.m_symtab->get_scope();
         for (auto &a : x.m_symtab->get_scope()) {
                 visit_symbol(*a.second);
         }
@@ -718,9 +720,9 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
         if (sym_to_new_name.find(sym) != sym_to_new_name.end()) {
             xx.m_name = s2c(al, sym_to_new_name[sym]);
         }
-        std::map<std::string, ASR::symbol_t*> current_scope_copy = current_scope;
+        const std::map<std::string, ASR::symbol_t*> *current_scope_copy = current_scope;
         rename_names(xx.m_dependencies, xx.n_dependencies);
-        current_scope = x.m_symtab->get_scope();
+        current_scope = &x.m_symtab->get_scope();
         rename_names(xx.m_members, xx.n_members);
         for (auto &a : x.m_symtab->get_scope()) {
             visit_symbol(*a.second);
@@ -780,8 +782,8 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
         if (sym_to_new_name.find(sym) != sym_to_new_name.end()) {
             xx.m_name = s2c(al, sym_to_new_name[sym]);
         }
-        std::map<std::string, ASR::symbol_t*> current_scope_copy = current_scope;
-        current_scope = x.m_symtab->get_scope();
+        const std::map<std::string, ASR::symbol_t*> *current_scope_copy = current_scope;
+        current_scope = &x.m_symtab->get_scope();
         for (auto &a : x.m_symtab->get_scope()) {
             visit_symbol(*a.second);
         }

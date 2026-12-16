@@ -840,12 +840,18 @@ public:
             "Procedure pointer association", x.base.base.loc);
     }
 
-    // A type guard names a type the selector could actually be at run time.
-    // One that names an unrelated type selects a branch nothing can enter,
-    // and the branch then reads the selector as a type it never holds.
+    // A SELECT TYPE selector must be polymorphic, each TYPE IS / CLASS IS
+    // guard must name a derived type compatible with the selector's declared
+    // type, and more-specific CLASS IS guards must precede matching ancestors
+    // (F2018 11.1.11.3).
     void visit_SelectType(const SelectType_t &x) {
         BaseWalkVisitor<VerifyVisitor>::visit_SelectType(x);
         if (!check_external || x.m_selector == nullptr) return;
+        ASR::ttype_t *selector_type = typed_expr_type(x.m_selector);
+        require_id(selector_type != nullptr &&
+                ASRUtils::is_class_type(ASRUtils::extract_type(selector_type)),
+            "asr.verify.select_type.polymorphic",
+            "SELECT TYPE selector must be polymorphic");
         for (size_t i = 0; i < x.n_body; i++) {
             ASR::symbol_t *guard = nullptr;
             if (ASR::is_a<ASR::TypeStmtName_t>(*x.m_body[i])) {
@@ -854,12 +860,28 @@ public:
                 guard = ASR::down_cast<ASR::ClassStmt_t>(x.m_body[i])->m_sym;
             }
             if (guard == nullptr) continue;
+            ASR::symbol_t *concrete = ASRUtils::symbol_get_past_external(guard);
+            require_id(concrete != nullptr && ASR::is_a<ASR::Struct_t>(*concrete),
+                "asr.verify.select_type.concrete_guard",
+                "A type guard must name a derived type");
             require_id(
                 dynamic_type_is_compatible(guard, x.m_selector),
                 "asr.verify.select_type.guard_extends_selector",
                 "The type guard '" +
                 std::string(ASRUtils::symbol_name(guard)) +
                 "' does not extend the declared type of the selector");
+            if (ASR::is_a<ASR::ClassStmt_t>(*x.m_body[i])) {
+                for (size_t j = i + 1; j < x.n_body; j++) {
+                    if (!ASR::is_a<ASR::ClassStmt_t>(*x.m_body[j])) continue;
+                    ASR::symbol_t *later = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::ClassStmt_t>(x.m_body[j])->m_sym);
+                    require_id(later == nullptr || !ASR::is_a<ASR::Struct_t>(*later) ||
+                            !struct_is_or_extends(ASR::down_cast<ASR::Struct_t>(later),
+                                ASR::down_cast<ASR::Struct_t>(concrete)),
+                        "asr.verify.select_type.specificity",
+                        "More-specific CLASS IS guards must precede matching ancestors");
+                }
+            }
         }
     }
 
@@ -4053,6 +4075,13 @@ public:
         _inside_call = _inside_call_copy;
     }
 
+    void visit_BitCast(const ASR::BitCast_t& x) {
+        BaseWalkVisitor<VerifyVisitor>::visit_BitCast(x);
+        require(!ASR::is_a<ASR::Pointer_t>(*x.m_type) &&
+                !ASR::is_a<ASR::Allocatable_t>(*x.m_type),
+            "BitCast result type must not be Pointer or Allocatable");
+    }
+
     void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t& x) {
         BaseWalkVisitor<VerifyVisitor>::visit_ArrayPhysicalCast(x);
         if( x.m_old != ASR::array_physical_typeType::DescriptorArray ) {
@@ -5522,6 +5551,8 @@ public:
         // unformatted output.
         require(!x.m_is_formatted || x.m_overloaded == nullptr,
             "FileWrite::m_overloaded must be nil for formatted output");
+        require(x.m_overloaded == nullptr || x.n_values == 0,
+            "FileWrite::m_values must be empty when m_overloaded is set");
         // Unformatted output has no record terminator. On an unformatted
         // FileWrite, `end` can only be the empty string: the statement writes
         // a part of a record that a later FileWrite to the same unit
@@ -5543,6 +5574,8 @@ public:
     }
 
     void visit_FileRead(const FileRead_t& x) {
+        require(x.m_overloaded == nullptr || x.n_values == 0,
+            "FileRead::m_values must be empty when m_overloaded is set");
         if (check_string_format_array_args && !x.m_overloaded && !x.m_nml) {
             verify_transfer_arrays(x.m_unit, x.m_values, x.n_values, true);
         }

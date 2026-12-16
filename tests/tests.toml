@@ -8405,6 +8405,18 @@ filename = "asr/verify/select_type_unrelated_guard.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/select_type_non_polymorphic_selector.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/select_type_non_struct_guard.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/select_type_class_is_specificity.asr"
+asr = true
+
+[[test]]
 filename = "asr/verify/allocate_unrelated_dynamic_type.asr"
 asr = true
 
@@ -8990,3 +9002,31 @@ options = "--separate-compilation --mangle-underscore"
 [[test]]
 filename = "../integration_tests/test_ieee_real8_only_01.f90"
 llvm = true
+
+# Allocate/deallocate of a module allocatable coarray used from another unit (#20711).
+[[test]]
+filename = "errors/coarray_module_allocate_01.f90"
+options = "--coarray=true --continue-compilation"
+asr = true
+
+# An empty ONLY list (`use m, only:`) must not import any symbols from `m`.
+[[test]]
+filename = "errors/use_empty_only_01.f90"
+asr = true
+
+# Argument count and type validation for derived-type procedure pointer
+# component function calls (nopass and pass).
+[[test]]
+filename = "errors/proc_ptr_component_call_args_01.f90"
+semantics_only_cc = true
+
+# Recursive inline (non-pointer/non-allocatable) derived-type component cycles
+# must be rejected (F2018 C744).
+[[test]]
+filename = "errors/recursive_derived_type_01.f90"
+semantics_only_cc = true
+
+# F2018 14.2.2: USE, INTRINSIC / USE, NON_INTRINSIC lookup and conflicts.
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_01.f90"
+semantics_only_cc = true

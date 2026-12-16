@@ -1,0 +1,13 @@
+{
+    "basename": "asr-recursive_derived_type_01-7005ffd",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/recursive_derived_type_01.f90",
+    "infile_hash": "32ae342da5f8394b957f290cf74f4c0c352903e58ef1a5c024de5ff8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-recursive_derived_type_01-7005ffd.stderr",
+    "stderr_hash": "8d0e3c11b6fcb8d3bdabec14ed6f0e2bd62805ba518263d61bf820d3",
+    "returncode": 1
+}

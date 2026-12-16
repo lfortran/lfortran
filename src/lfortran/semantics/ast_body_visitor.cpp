@@ -848,23 +848,25 @@ public:
                 || ASR::is_a<ASR::Namelist_t>(*sym);
         }
 
-        void add_blanket_use_names(const char *module_name,
-                const Location &loc, std::set<std::string> &locals) {
-            if (!module_name || !scope || !visitor) {
+        void add_blanket_use_names(const AST::Use_t &x,
+                std::set<std::string> &locals) {
+            if (!x.m_module || !scope || !visitor) {
                 return;
             }
-            std::string msym = to_lower(module_name);
-            if (msym == "ieee_arithmetic" || msym == "ieee_exceptions") {
-                msym = "lfortran_intrinsic_" + msym;
-            }
+            auto used = visitor->used_module(x);
+            std::string msym = used.name;
             SymbolTable *tu = scope->get_tu_scope();
             ASR::symbol_t *sym = tu->get_symbol(msym);
             if (!sym) {
+                if (used.intrinsic &&
+                        !visitor->is_standard_intrinsic_module(to_lower(x.m_module))) {
+                    return;
+                }
                 // A use inside BLOCK is not loaded by the symbol-table pass.
                 // An empty import would record the host dummy.
                 std::set<std::string> loaded_submodules;
                 sym = (ASR::symbol_t*)ASRUtils::load_module(visitor->al, tu,
-                    msym, loc, false, loaded_submodules,
+                    msym, x.base.base.loc, used.intrinsic, loaded_submodules,
                     visitor->compiler_options.po, !visitor->diag.has_error(),
                     [&](const std::string &msg, const Location &err_loc) {
                         visitor->diag.add(diag::Diagnostic(
@@ -910,7 +912,7 @@ public:
             }
             std::set<std::string> imported = local_names;
             if (!x.m_only_present) {
-                add_blanket_use_names(x.m_module, x.base.base.loc, imported);
+                add_blanket_use_names(x, imported);
                 for (const std::string &name : renamed_away) {
                     if (local_names.count(name) == 0) {
                         imported.erase(name);
@@ -1512,6 +1514,40 @@ public:
             ASR::expr_t* iostat, ASR::expr_t* has_iostat, const Location& loc) {
         ASR::symbol_t *proc = import_custom_dtio_procedure(
             "dtio_list_directed_skip_blanks", loc);
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 3);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        arg.m_value = iostat;
+        args.push_back(al, arg);
+        arg.m_value = has_iostat;
+        args.push_back(al, arg);
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
+    ASR::asr_t* make_dtio_unformatted_read_begin_call(ASR::expr_t* unit,
+            const Location& loc) {
+        ASR::symbol_t *proc = import_custom_dtio_procedure(
+            "dtio_unformatted_read_begin", loc);
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 1);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
+    ASR::asr_t* make_dtio_unformatted_read_end_call(ASR::expr_t* unit,
+            ASR::expr_t* iostat, ASR::expr_t* has_iostat, const Location& loc) {
+        ASR::symbol_t *proc = import_custom_dtio_procedure(
+            "dtio_unformatted_read_end", loc);
         Vec<ASR::call_arg_t> args;
         args.reserve(al, 3);
         ASR::call_arg_t arg;
@@ -4320,14 +4356,14 @@ public:
                     ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)));
                 dtio_internal_unit = ASRUtils::EXPR(ASR::make_Var_t(al, loc, unit_sym));
                 overload_args.push_back(al, dtio_internal_unit);
-            } else if (_type == AST::decl_stmtType::Read && formatted &&
-                    a_fmt == nullptr && a_nml == nullptr && a_unit != nullptr &&
+            } else if (((_type == AST::decl_stmtType::Read && formatted && a_fmt == nullptr) ||
+                    !formatted) && a_nml == nullptr && a_unit != nullptr &&
                     ASRUtils::is_integer(*ASRUtils::type_get_past_allocatable_pointer(
                         ASRUtils::expr_type(a_unit))) &&
                     !ASR::is_a<ASR::Var_t>(*a_unit) &&
                     !ASR::is_a<ASR::IntegerConstant_t>(*a_unit)) {
                 // Evaluate a non-trivial integer unit expression once so it is
-                // shared by blank-skipping and the defined input procedure.
+                // shared by DTIO framing helpers and the defined I/O procedure.
                 ASR::ttype_t* unit_type = ASRUtils::duplicate_type(al,
                     ASRUtils::type_get_past_allocatable_pointer(
                         ASRUtils::expr_type(a_unit)));
@@ -4400,6 +4436,7 @@ public:
             int default_int_kind = compiler_options.po.default_integer_kind;
             ASR::expr_t *a_tmp_iostat = a_iostat;
             if (a_tmp_iostat == nullptr ||
+                    !ASR::is_a<ASR::Var_t>(*a_tmp_iostat) ||
                     ASRUtils::extract_kind_from_ttype_t(
                         ASRUtils::type_get_past_pointer(
                             ASRUtils::expr_type(a_tmp_iostat))) != default_int_kind) {
@@ -4826,8 +4863,10 @@ public:
                 a_values_vec.push_back(al, string_format);
             }
             tmp = ASR::make_FileWrite_t(al, loc, m_label, a_unit,
-                a_iomsg, a_iostat, a_id, a_values_vec.p,
-                a_values_vec.size(), a_separator, a_end, overloaded_stmt, formatted, a_nml, a_rec, a_pos, a_asynchronous, a_decimal, a_delim);
+                a_iomsg, a_iostat, a_id,
+                overloaded_stmt != nullptr ? nullptr : a_values_vec.p,
+                overloaded_stmt != nullptr ? 0 : a_values_vec.size(),
+                a_separator, a_end, overloaded_stmt, formatted, a_nml, a_rec, a_pos, a_asynchronous, a_decimal, a_delim);
         } else if( _type == AST::decl_stmtType::Read ) {
             if (formatted && a_fmt_constant) {
                 // For READ, do not wrap values in StringFormat (which is for
@@ -4837,7 +4876,10 @@ public:
                 a_fmt = a_fmt_constant;
             }
             tmp = ASR::make_FileRead_t(al, loc, m_label, a_unit, a_fmt, a_iomsg,
-               a_iostat, a_advance, a_size, a_id, a_pos, a_values_vec.p, a_values_vec.size(), overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal);
+               a_iostat, a_advance, a_size, a_id, a_pos,
+               overloaded_stmt != nullptr ? nullptr : a_values_vec.p,
+               overloaded_stmt != nullptr ? 0 : a_values_vec.size(),
+               overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal);
         }
 
         if (separate_leading_blank) {
@@ -4864,12 +4906,20 @@ public:
                 al, loc, ASR::down_cast<ASR::Var_t>(dtio_tmp_iostat)->m_v));
             ASR::ttype_t* iostat_type = ASRUtils::type_get_past_pointer(
                 ASRUtils::expr_type(a_iostat));
-            rhs = ASRUtils::EXPR(ASR::make_Cast_t(
-                al, loc, rhs, ASR::cast_kindType::IntegerToInteger,
-                iostat_type, nullptr, nullptr));
+            if (ASRUtils::extract_kind_from_ttype_t(iostat_type) !=
+                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(rhs))) {
+                rhs = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, loc, rhs, ASR::cast_kindType::IntegerToInteger,
+                    iostat_type, nullptr, nullptr));
+            }
             return ASRUtils::STMT(ASR::make_Assignment_t(
                 al, loc, lhs, rhs, nullptr, false, false, false, false));
         };
+        bool is_unformatted_dtio_read = _type == AST::decl_stmtType::Read
+            && overloaded_stmt != nullptr && !formatted
+            && a_nml == nullptr && a_unit != nullptr
+            && ASRUtils::is_integer(*ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(a_unit)));
         bool is_list_directed_dtio_read = _type == AST::decl_stmtType::Read
             && overloaded_stmt != nullptr && formatted
             && a_fmt == nullptr && a_nml == nullptr;
@@ -4941,6 +4991,75 @@ public:
             tmp_vec.push_back(ASR::make_If_t(al, loc, nullptr, ok_test,
                 then_body.p, then_body.size(),
                 else_body.size() > 0 ? else_body.p : nullptr, else_body.size()));
+        } else if (is_unformatted_dtio_read) {
+            ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            auto make_dtio_i32_unit = [&]() -> ASR::expr_t* {
+                ASR::expr_t* u = nullptr;
+                if (dtio_hoisted_unit_sym != nullptr) {
+                    u = ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_hoisted_unit_sym));
+                } else if (ASR::is_a<ASR::Var_t>(*a_unit)) {
+                    u = ASRUtils::EXPR(ASR::make_Var_t(
+                        al, loc, ASR::down_cast<ASR::Var_t>(a_unit)->m_v));
+                } else if (ASR::is_a<ASR::IntegerConstant_t>(*a_unit)) {
+                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(a_unit);
+                    u = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, loc, ic->m_n, ic->m_type));
+                } else {
+                    ASRUtils::ExprStmtDuplicator dup(al);
+                    u = dup.duplicate_expr(a_unit);
+                }
+                if (ASRUtils::extract_kind_from_ttype_t(
+                        ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(u))) != 4) {
+                    u = ASRUtils::EXPR(ASR::make_Cast_t(
+                        al, loc, u, ASR::cast_kindType::IntegerToInteger,
+                        i32_type, nullptr, nullptr));
+                }
+                return u;
+            };
+            tmp_vec.push_back(make_dtio_unformatted_read_begin_call(
+                make_dtio_i32_unit(), loc));
+            tmp_vec.push_back(tmp);
+            ASR::expr_t* has_iostat_arg = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, iostat_explicit ? 1 : 0, i32_type));
+            ASR::symbol_t* dtio_iostat_sym =
+                ASR::down_cast<ASR::Var_t>(dtio_tmp_iostat)->m_v;
+            ASR::ttype_t* dtio_iostat_type = ASRUtils::type_get_past_pointer(
+                ASRUtils::expr_type(dtio_tmp_iostat));
+            if (ASRUtils::extract_kind_from_ttype_t(dtio_iostat_type) == 4) {
+                ASR::expr_t* end_iostat = ASRUtils::EXPR(
+                    ASR::make_Var_t(al, loc, dtio_iostat_sym));
+                tmp_vec.push_back(make_dtio_unformatted_read_end_call(
+                    make_dtio_i32_unit(), end_iostat, has_iostat_arg, loc));
+            } else {
+                std::string end_iostat_name =
+                    current_scope->get_unique_name("__lfortran_dtio_end_iostat");
+                ASR::symbol_t* end_iostat_sym = declare_implicit_variable2(
+                    loc, end_iostat_name, ASRUtils::intent_local, i32_type);
+                ASR::expr_t* cast_in = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_iostat_sym)),
+                    ASR::cast_kindType::IntegerToInteger, i32_type, nullptr, nullptr));
+                tmp_vec.push_back(ASR::make_Assignment_t(
+                    al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
+                    cast_in, nullptr, false, false, false, false));
+                tmp_vec.push_back(make_dtio_unformatted_read_end_call(
+                    make_dtio_i32_unit(),
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
+                    has_iostat_arg, loc));
+                ASR::expr_t* cast_out = ASRUtils::EXPR(ASR::make_Cast_t(
+                    al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, end_iostat_sym)),
+                    ASR::cast_kindType::IntegerToInteger, dtio_iostat_type, nullptr, nullptr));
+                tmp_vec.push_back(ASR::make_Assignment_t(
+                    al, loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_iostat_sym)),
+                    cast_out, nullptr, false, false, false, false));
+            }
+            if (dtio_iostat_copyback) {
+                tmp_vec.push_back((ASR::asr_t*)make_dtio_iostat_copyback());
+            }
         } else {
             tmp_vec.push_back(tmp);
             if (dtio_iostat_copyback) {
@@ -7318,6 +7437,14 @@ public:
             }
         }
 
+        for (size_t ai = 0; ai < alloc_args_vec.size(); ai++) {
+            ASR::expr_t *obj = alloc_args_vec.p[ai].m_a;
+            if (obj && ASR::is_a<ASR::Var_t>(*obj)) {
+                check_module_coarray_alloc(ASR::down_cast<ASR::Var_t>(obj)->m_v,
+                    obj->base.loc, "Allocating");
+            }
+        }
+
         tmp = ASR::make_Allocate_t(al, x.base.base.loc,
                                     alloc_args_vec.p, alloc_args_vec.size(),
                                     stat, errmsg, source);
@@ -7404,6 +7531,32 @@ public:
         return nullptr;
     }
 
+    // With --coarray=true, an allocatable coarray that is declared in a module
+    // and used from another program unit is not lowered to PRIF yet (#20711).
+    // Reject it, instead of silently generating wrong code.
+    void check_module_coarray_alloc(ASR::symbol_t *sym, const Location &loc,
+            const std::string &what) {
+        if (!compiler_options.po.coarray || !sym ||
+                !ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
+            return;
+        }
+        ASR::symbol_t *past = ASRUtils::symbol_get_past_external(sym);
+        if (!past || !ASR::is_a<ASR::Variable_t>(*past)) {
+            return;
+        }
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(past);
+        if (v->n_codims == 0 || !ASR::is_a<ASR::Allocatable_t>(*v->m_type)) {
+            return;
+        }
+        diag.add(Diagnostic(
+            what + " an allocatable coarray declared in a module from "
+            "a different program unit is not supported yet",
+            Level::Error, Stage::Semantic, {
+                Label("", {loc})
+            }));
+        throw SemanticAbort();
+    }
+
     inline void check_for_deallocation(ASR::symbol_t* tmp_sym, const Location& loc) {
         tmp_sym = ASRUtils::symbol_get_past_external(tmp_sym);
         if( !ASR::is_a<ASR::Variable_t>(*tmp_sym) ) {
@@ -7445,6 +7598,7 @@ public:
                 const ASR::Var_t* tmp_var = ASR::down_cast<ASR::Var_t>(tmp_expr);
                 ASR::symbol_t* tmp_sym = tmp_var->m_v;
                 check_for_deallocation(tmp_sym, tmp_expr->base.loc);
+                check_module_coarray_alloc(tmp_sym, tmp_expr->base.loc, "Deallocating");
             } else if( ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr) ) {
                 const ASR::StructInstanceMember_t* tmp_struct_ref = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
                 ASR::symbol_t* tmp_member = tmp_struct_ref->m_m;
@@ -8707,20 +8861,19 @@ public:
     }
 
     void visit_Use(const AST::Use_t &x) {
-        std::string msym = to_lower(x.m_module);
-        if (msym == "ieee_arithmetic" || msym == "ieee_exceptions") {
-            msym = "lfortran_intrinsic_" + msym;
-        }
+        UsedModule used = used_module(x);
+        std::string msym = used.name;
+        ASR::symbol_t *t = current_scope->resolve_symbol(msym);
+        check_used_module(x, used, t);
         Str msym_c; msym_c.from_str_view(msym);
         char *msym_cc = msym_c.c_str(al);
         current_module_dependencies.push_back(al, msym_cc);
 
-        ASR::symbol_t *t = current_scope->resolve_symbol(msym);
         if (!t) {
             SymbolTable *tu_symtab = current_scope->get_tu_scope();
             std::set<std::string> loaded_submodules;
             t = (ASR::symbol_t*)(ASRUtils::load_module(al, tu_symtab,
-                msym, x.base.base.loc, false, loaded_submodules, compiler_options.po, !diag.has_error(),
+                msym, x.base.base.loc, used.intrinsic, loaded_submodules, compiler_options.po, !diag.has_error(),
                 [&](const std::string &msg, const Location &loc) {
                     diag.add(diag::Diagnostic(
                         msg, diag::Level::Error, diag::Stage::Semantic, {
@@ -12206,39 +12359,6 @@ public:
                     ASRUtils::insert_module_dependency(original_sym, al, current_module_dependencies);
                 }
 
-                // If GenericProcedure resolves to a parent struct symbol, resolve the procedure names again with the original struct symbol
-                if (v_expr &&
-                    x.n_member >= 1 &&
-                    ASR::is_a<ASR::StructType_t>(*ASRUtils::expr_type(v_expr)) && !ASRUtils::is_class_type(ASRUtils::expr_type(v_expr)) &&
-                    (ASRUtils::symbol_get_past_external(ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(v_expr)))) !=
-                        ASRUtils::get_asr_owner(ASRUtils::symbol_get_past_external(original_sym))) {
-                    for (size_t i = 0; i < p->n_procs; i++) {
-                        final_sym = resolve_deriv_type_proc(x.base.base.loc,
-                                        ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(p->m_procs[i])),
-                                        to_lower(x.m_member[x.n_member - 1].m_name), v_expr,
-                                        ASRUtils::type_get_past_pointer(ASRUtils::expr_type(v_expr)), scope);
-                        final_sym = generic_specific_binding(p->m_procs[i], final_sym);
-                        final_sym = ASRUtils::import_class_procedure(al, x.base.base.loc,
-                            final_sym, current_scope);
-                        ASR::StructMethodDeclaration_t* cp = ASR::down_cast<ASR::StructMethodDeclaration_t>(ASRUtils::symbol_get_past_external(final_sym));
-                        nopass = cp->m_is_nopass;
-                        Location l = x.base.base.loc;
-                        // TODO: Add error message here
-                        if (ASRUtils::select_type_bound_proc(&cp->base, args_with_mdt, l,
-                            [&](const std::string &msg, const Location &loc) {
-                                diag.add(Diagnostic(
-                                    msg,
-                                    Level::Error, Stage::Semantic, {
-                                        Label("",{loc})
-                                    }));
-                                throw SemanticAbort();
-                                }, &pending_implicit_dummy_procedure)) {
-                                    break;
-                                }
-                    }
-                    break;
-                }
-
                 int idx;
                 if( x.n_member >= 1 ) {
                     idx = ASRUtils::select_generic_procedure(args_with_mdt, *p, x.base.base.loc,
@@ -12284,7 +12404,9 @@ public:
                 }
                 ASR::symbol_t* func_sym = p->m_procs[idx];
 
-                // Case: GenericProcedure is present in abstract class and called from derived class object
+                // A generic binding names its specific binding, which the
+                // type of the passed object may override, including when
+                // the generic is inherited from a parent type.
                 if (x.n_member >= 1) {
                     func_sym = generic_specific_binding(func_sym,
                         resolve_deriv_type_proc(x.base.base.loc,

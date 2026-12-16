@@ -10618,6 +10618,7 @@ struct UNIT_FILE {
     // Pending bytes for sequential unformatted records (shared by all types).
     int32_t seq_unf_pending;
     int32_t seq_unf_record_len;
+    bool seq_unf_in_record;
     // Set by ENDFILE or a READ that hit end of file: the unit is after the end-of-file record.
     bool after_endfile;
     // Set by a formatted non-advancing WRITE: its record is still open. The
@@ -10743,6 +10744,7 @@ static inline void seq_unf_state_reset(struct UNIT_FILE *uf) {
     if (!uf) return;
     uf->seq_unf_pending = 0;
     uf->seq_unf_record_len = 0;
+    uf->seq_unf_in_record = false;
     uf->after_endfile = false;
 }
 
@@ -10751,7 +10753,7 @@ static inline void seq_unf_state_reset(struct UNIT_FILE *uf) {
 static inline int seq_unf_begin_record(int32_t unit_num, FILE* filep) {
     struct UNIT_FILE *uf = find_unit(unit_num);
     if (!uf) return 1;
-    if (uf->seq_unf_pending == 0) {
+    if (!uf->seq_unf_in_record) {
         int32_t marker = 0;
         if (unf_fread(&marker, sizeof(int32_t), 1, filep, unit_num) != 1) {
             if (!input_eof(filep)) return 1;
@@ -10761,16 +10763,20 @@ static inline int seq_unf_begin_record(int32_t unit_num, FILE* filep) {
         if (marker < 0) return 1;
         uf->seq_unf_pending = marker;
         uf->seq_unf_record_len = marker;
+        uf->seq_unf_in_record = true;
     }
     return 0;
 }
 
 // Finish reading a sequential unformatted record if all bytes consumed.
+// In child I/O mode (DTIO), defer finishing the record until the parent
+// READ statement completes so subsequent child READs stay in the same record.
 // Returns 0 on success, 1 on error.
 static inline int seq_unf_finish_record(int32_t unit_num, FILE* filep) {
     struct UNIT_FILE *uf = find_unit(unit_num);
     if (!uf) return 1;
-    if (uf->seq_unf_pending == 0 && uf->seq_unf_record_len > 0) {
+    if (uf->lf_child_io_mode > 0) return 0;
+    if (uf->seq_unf_in_record && uf->seq_unf_pending == 0 && uf->seq_unf_record_len > 0) {
         int32_t end_marker = 0;
         if (unf_fread(&end_marker, sizeof(int32_t), 1, filep, unit_num) != 1) {
             return 1;
@@ -10902,7 +10908,12 @@ static void _lfortran_init_standard_units(void) {
 LFORTRAN_API void _lfortran_set_child_io(int32_t unit_num, int32_t is_child) {
     _lfortran_init_standard_units();
     struct UNIT_FILE *uf = find_unit(unit_num);
-    if (uf) uf->lf_child_io_mode = is_child;
+    if (!uf) return;
+    if (is_child) {
+        uf->lf_child_io_mode++;
+    } else if (uf->lf_child_io_mode > 0) {
+        uf->lf_child_io_mode--;
+    }
 }
 
 LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
@@ -10919,10 +10930,34 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
     FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin,
         &access_id, &read_access, &write_access, &delim, NULL, NULL, NULL,
         NULL, NULL, NULL, NULL);
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf && uf->lf_child_io_mode > 0) {
+        // Still inside an enclosing parent DTIO statement.
+        return;
+    }
+    if (unit_file_bin) {
+        if (filep && access_id == 0 && uf) {
+            fseek(filep, 0, SEEK_CUR);
+            bool swap = unit_swaps_bytes(unit_num);
+            size_t pending_len = uf->unf_write_pending_len;
+            int32_t record_marker = (int32_t)pending_len;
+            if (swap) {
+                swap_element_bytes(&record_marker, sizeof(record_marker), 1);
+            }
+            fwrite(&record_marker, sizeof(record_marker), 1, filep);
+            if (pending_len > 0) {
+                fwrite(uf->unf_write_pending, 1, pending_len, filep);
+            }
+            unf_write_pending_free(uf);
+            fwrite(&record_marker, sizeof(record_marker), 1, filep);
+        } else if (uf) {
+            unf_write_pending_free(uf);
+        }
+        return;
+    }
     if (!filep) {
         filep = stdout;
     }
-    struct UNIT_FILE *uf = find_unit(unit_num);
     if (uf) uf->pending_record = false;
     fprintf(filep, "\n");
 }
@@ -10998,6 +11033,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
             unit_to_file[i].swap_bytes = false;
             unit_to_file[i].pending_record = false;
             unit_to_file[i].may_have_trailing_data = true;
+            unit_to_file[i].lf_child_io_mode = 0;
             unf_write_pending_free(&unit_to_file[i]);
             seq_unf_state_reset(&unit_to_file[i]);
             list_dir_state_reset(&unit_to_file[i]);
@@ -11033,6 +11069,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
     unit_to_file[last_index_used].unf_write_pending = NULL;
     unit_to_file[last_index_used].unf_write_pending_len = 0;
     unit_to_file[last_index_used].unf_write_pending_cap = 0;
+    unit_to_file[last_index_used].lf_child_io_mode = 0;
     seq_unf_state_reset(&unit_to_file[last_index_used]);
     list_dir_state_reset(&unit_to_file[last_index_used]);
     pos_nl_reset(&unit_to_file[last_index_used]);
@@ -19613,6 +19650,13 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             if (iostat) *iostat = -1;
         }
     } else if (access_id == 0) {
+        struct UNIT_FILE *uf = find_unit(unit_num);
+        if (uf && uf->lf_child_io_mode > 0) {
+            // Child READ inside a defined READ(unformatted) procedure reads
+            // sequentially from the parent's current record and must not
+            // advance to the next record.
+            return;
+        }
         if (no_values) {
             // No values were read in this READ statement. We need to begin
             // and skip the entire record (handles `read(10)` with empty iolist).
@@ -19623,39 +19667,46 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
                 error_exit();
             }
         }
-        if (find_unit(unit_num)->seq_unf_pending > 0) {
-            if (fseek(fp, (long)find_unit(unit_num)->seq_unf_pending, SEEK_CUR) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error skipping remaining record data in file.\n");
-                error_exit();
+        if (uf && uf->seq_unf_in_record) {
+            if (uf->seq_unf_pending > 0) {
+                if (fseek(fp, (long)uf->seq_unf_pending, SEEK_CUR) != 0) {
+                    seq_unf_state_reset(uf);
+                    if (iostat) { *iostat = 1; return; }
+                    fprintf(stderr, "Error skipping remaining record data in file.\n");
+                    error_exit();
+                }
             }
             int32_t end_marker = 0;
             if (unf_fread(&end_marker, sizeof(int32_t), 1, fp, unit_num) != 1) {
+                seq_unf_state_reset(uf);
                 if (iostat) { *iostat = input_eof(fp) ? -1 : 1; return; }
                 fprintf(stderr, "Error reading trailing record marker from file.\n");
                 error_exit();
             }
-            if (end_marker != find_unit(unit_num)->seq_unf_record_len) {
+            if (end_marker != uf->seq_unf_record_len) {
+                seq_unf_state_reset(uf);
                 if (iostat) { *iostat = 1; return; }
                 fprintf(stderr, "Error: Mismatched record markers while finalizing read.\n");
                 error_exit();
             }
-            seq_unf_state_reset(find_unit(unit_num));
-        } else if (no_values && find_unit(unit_num)->seq_unf_record_len == 0) {
-            // Empty record (marker was 0): read trailing marker
-            int32_t end_marker = 0;
-            if (unf_fread(&end_marker, sizeof(int32_t), 1, fp, unit_num) != 1) {
-                if (iostat) { *iostat = input_eof(fp) ? -1 : 1; return; }
-                fprintf(stderr, "Error reading trailing record marker from file.\n");
-                error_exit();
-            }
-            if (end_marker != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Mismatched record markers while finalizing read.\n");
-                error_exit();
-            }
-            seq_unf_state_reset(find_unit(unit_num));
+            seq_unf_state_reset(uf);
         }
+    }
+}
+
+LFORTRAN_API void _lfortran_dtio_unformatted_read_begin(int32_t* unit) {
+    _lfortran_set_child_io(*unit, 1);
+}
+
+LFORTRAN_API void _lfortran_dtio_unformatted_read_end(
+        int32_t* unit, int32_t* iostat, int32_t* has_iostat) {
+    int32_t unit_num = *unit;
+    _lfortran_set_child_io(unit_num, 0);
+    if (*iostat == 0) {
+        _lfortran_empty_read(unit_num, (*has_iostat != 0) ? iostat : NULL, 0);
+    } else {
+        int32_t discard_iostat = 0;
+        _lfortran_empty_read(unit_num, &discard_iostat, 0);
     }
 }
 
@@ -19963,7 +20014,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
 
         bool swap = unit_swaps_bytes(unit_num);
         struct UNIT_FILE *uf = find_unit(unit_num);
-        if (continues_record) {
+        if (continues_record || (access_id == 0 && uf && uf->lf_child_io_mode > 0)) {
             // Keep the items until the call that completes the record.
             size_t needed = uf->unf_write_pending_len + total_size;
             if (needed > uf->unf_write_pending_cap) {
@@ -24518,5 +24569,38 @@ LFORTRAN_API void _lfortran_reset_after_interrupt(void)
     _internal_alloc_abandoned_serial = _internal_alloc_serial;
 #else
     (void)0;
+#endif
+}
+
+LFORTRAN_API void _lfortran_ieee_fmaq(const void *a, const void *b,
+                                      const void *c, void *r)
+{
+    lf_float128 qa, qb, qc, qr;
+    memcpy(&qa, a, 16);
+    memcpy(&qb, b, 16);
+    memcpy(&qc, c, 16);
+    qr = _lfortran_f128_fma(qa, qb, qc);
+    memcpy(r, &qr, 16);
+}
+
+LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
+                                       const void *c, void *r)
+{
+#if defined(__APPLE__) && defined(__aarch64__)
+    _lfortran_ieee_fmaq(a, b, c, r);
+#elif defined(__APPLE__)
+    double da, db, dc, dr;
+    memcpy(&da, a, sizeof(da));
+    memcpy(&db, b, sizeof(db));
+    memcpy(&dc, c, sizeof(dc));
+    dr = fma(da, db, dc);
+    memcpy(r, &dr, sizeof(dr));
+#else
+    long double la, lb, lc, lr;
+    memcpy(&la, a, sizeof(la));
+    memcpy(&lb, b, sizeof(lb));
+    memcpy(&lc, c, sizeof(lc));
+    lr = fmal(la, lb, lc);
+    memcpy(r, &lr, sizeof(lr));
 #endif
 }
