@@ -41,7 +41,13 @@ iteration defines loses nothing.
 
 The source never writes it. Only the pass that decides where each variable
 of a parallel loop lives (`parallel_locality`) does, and the verifier allows
-it only on a canonical parallel loop.
+it only on a canonical parallel loop assigned to the host threads
+(`ExecHostThreads`, where each variable must be one the host threads can have
+a copy of) or to the device (`ExecDevice`). A loop that device code runs is
+assigned to run serially (`ExecSerial`) once the offload knows it, which
+drops the clause: its iterations run in order on the variables themselves,
+so nothing has to be stored back, and the OpenMP pass leaves such a loop to
+run serially rather than on threads.
 
 ## Examples
 

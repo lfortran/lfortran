@@ -10008,6 +10008,13 @@ RUN(NAME gpu_liveout_16 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_17 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_18 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_19 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME gpu_liveout_20 LABELS gfortran llvm cuda)
+# No llvm_omp: without --gpu its loops run on the host threads, which keep a
+# derived-type scalar and an associate name that every iteration defines
+# shared.
+RUN(NAME gpu_liveout_20_openmp FILE gpu_liveout_20 LABELS cuda EXTRA_ARGS --openmp)
+RUN(NAME gpu_liveout_21 LABELS gfortran llvm llvm_omp cuda EXTRA_ARGS --gpu-cpu-fallback GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_liveout_21_openmp FILE gpu_liveout_21 LABELS cuda EXTRA_ARGS --openmp --gpu-cpu-fallback)
 RUN(NAME gpu_derived_component_12 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_derived_component_13 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_derived_component_14 LABELS gfortran llvm metal cuda)

@@ -13,6 +13,7 @@
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/nested_vars.h>
 #include <libasr/pass/parallel_canonicalize.h>
+#include <libasr/pass/parallel_dispatch.h>
 #include <libasr/pass/parallel_locality.h>
 #include <libasr/pass/parallel_reduction.h>
 #include <libasr/pass/stmt_walk_visitor.h>
@@ -9440,7 +9441,10 @@ private:
 // of `v` before the loop and is `firstprivate`: each thread then starts
 // from the value `v` had on entry, and no thread reads `v` while another
 // stores to it. What a thread defines of its copy is stored back to `v`
-// (LiveOutStoreBack).
+// (LiveOutStoreBack). Only a region assigned to the host threads is
+// lowered here: the copies are of the types the host threads have one for
+// (openmp_private_copy_supported), which parallel_locality checked for
+// that target only.
 class LiveOutLowering : public ASR::StatementWalkVisitor<LiveOutLowering> {
 public:
     explicit LiveOutLowering(Allocator &al) : StatementWalkVisitor(al) {
@@ -9449,7 +9453,9 @@ public:
 
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
         ASR::OMPRegion_t &xx = const_cast<ASR::OMPRegion_t&>(x);
-        if (!omp_region_has_clause(x, ASR::omp_clauseType::OMPLiveOut)) {
+        if (x.m_exec_target != ASR::exec_targetType::ExecHostThreads
+                || !omp_region_has_clause(x,
+                    ASR::omp_clauseType::OMPLiveOut)) {
             transform_stmts(xx.m_body, xx.n_body);
             return;
         }
@@ -9515,6 +9521,12 @@ void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
         OpenMPOutlineState copies(*pass_options.diagnostics);
         make_threadprivate_variables_global(al, copies, unit.m_symtab, unit.m_symtab);
         if (copies.failed) return;
+        // A parallel loop is lowered here only when it was assigned to the
+        // host threads. One that device code runs was assigned to run
+        // serially (GpuSerialRegionMarker), also in the procedure the host
+        // calls, and its clauses were decided for the device: it runs its
+        // iterations in order, as without --openmp.
+        parallel_unwrap_serial_loops(al, unit);
         {
             LiveOutLowering liveouts(al);
             liveouts.visit_TranslationUnit(unit);
