@@ -9,8 +9,8 @@ program openmp_150
 ! construct: the variable keeps the value it had before the construct.
 use openmp_150_m, only: mk
 implicit none
-integer, parameter :: n = 4096
-integer :: a(n), i, k, hk
+integer, parameter :: n = 4096, m = 96
+integer :: a(n), w(m, m), i, k, hk
 integer, parameter :: expected = 6*n + 3*(n*(n + 1)/2)
 
 ! Separate target, teams and distribute parallel do directives.
@@ -170,6 +170,25 @@ end do
 !$omp end target
 if (k /= -3) error stop 19
 if (sum(a) /= expected) error stop 20
+
+! A loop the construct is associated with (collapse) whose bounds read the
+! index of the loop around it: it stays a loop of each iteration, and its
+! index is private as that of every associated loop.
+w = 0
+k = -3
+!$omp target map(tofrom: w)
+!$omp teams
+!$omp distribute parallel do collapse(2)
+do i = 1, m
+    do k = i, m
+        w(k, i) = k + i
+    end do
+end do
+!$omp end distribute parallel do
+!$omp end teams
+!$omp end target
+if (k /= -3) error stop 21
+if (sum(w) /= m*(m + 1)*(m + 1)/2) error stop 22
 
 print *, "ok"
 

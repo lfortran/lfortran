@@ -554,23 +554,17 @@ public:
         }
     }
 
-    // Says in a `private` clause what OpenMP predetermines of the loops in
-    // the body of a construct that privatizes loop indices
-    // (privatizes_loop_indices): the index of each loop the statements
-    // contain is private in the construct, and the variable outside keeps
-    // its value. A variable a data-sharing or reduction clause of the
-    // construct names keeps the locality the clause gives it. A `map`
-    // clause is not one: the variable it maps is no longer a buffer of the
-    // region. A local of a BLOCK or ASSOCIATE in the body is the
-    // iteration's already and is not named.
-    void privatize_loop_indices(ASR::stmt_t **body, size_t n_body,
+    // Says in a `private` clause what OpenMP predetermines of loop indices
+    // that the head of the region does not name: each of `indices` is
+    // private in the construct, and the variable outside keeps its value. A
+    // variable a data-sharing or reduction clause of the construct names
+    // keeps the locality the clause gives it. A `map` clause is not one: the
+    // variable it maps is no longer a buffer of the region. A local of a
+    // BLOCK or ASSOCIATE in the body is the iteration's already and is not
+    // named.
+    void privatize_loop_indices(const std::vector<ASR::symbol_t*> &indices,
             const std::set<ASR::symbol_t*> &data_sharing,
             Vec<ASR::expr_t*> &shared, Vec<ASR::expr_t*> &local) {
-        std::vector<ASR::symbol_t*> indices;
-        LoopIndexCollector collector(indices);
-        for (size_t i = 0; i < n_body; i++) {
-            collector.visit_stmt(*body[i]);
-        }
         std::set<ASR::symbol_t*> privatized;
         for (ASR::symbol_t *sym : indices) {
             if (data_sharing.count(sym) || privatized.count(sym) ||
@@ -692,17 +686,32 @@ public:
             decline(x);
             return;
         }
-        // The sequential loops of the construct are those in the body of
-        // the loops it is associated with (`collapse`); the indices of the
-        // associated loops, partitioned or not, are not touched here.
-        ASR::stmt_t **sequential_body = nest.body;
-        size_t n_sequential_body = nest.n_body;
+        // The loop indices OpenMP makes private in the construct that the
+        // head of the region does not name. Those of the sequential loops in
+        // the body of the loops the construct is associated with
+        // (`collapse`), when the construct privatizes loop indices.
+        std::vector<ASR::symbol_t*> private_loop_indices;
+        if (private_indices) {
+            LoopIndexCollector collector(private_loop_indices);
+            for (size_t i = 0; i < nest.n_body; i++) {
+                collector.visit_stmt(*nest.body[i]);
+            }
+        }
         // Only the rectangular prefix of the nest is partitioned; a loop
         // whose bounds read an enclosing index, and the loops inside it,
         // stay sequential loops in the body, which runs the same iterations.
+        // Their indices are private as those of every loop the construct is
+        // associated with.
         int64_t rectangular = (int64_t)ASRUtils::rectangular_loop_nest_depth(
             nest.loops);
         if (rectangular < collapse) {
+            for (int64_t level = rectangular; level < collapse; level++) {
+                ASR::expr_t *v = nest.head(level).m_v;
+                if (v != nullptr && ASR::is_a<ASR::Var_t>(*v)) {
+                    private_loop_indices.push_back(
+                        ASR::down_cast<ASR::Var_t>(v)->m_v);
+                }
+            }
             collapse = rectangular;
             descend_loop_nest(body[0], collapse, nest, why);
         }
@@ -720,10 +729,8 @@ public:
         }
 
         drop_loop_indices(local, nest);
-        if (private_indices) {
-            privatize_loop_indices(sequential_body, n_sequential_body,
-                data_sharing, shared, local);
-        }
+        privatize_loop_indices(private_loop_indices, data_sharing, shared,
+            local);
         NestedConstructCollector(constructs_in_regions).visit_stmt(*body[0]);
 
         pass_result.reserve(al, 1);
