@@ -1,0 +1,47 @@
+semantic error: `atom` argument of `atomic_define` must be a scalar of type `integer(atomic_int_kind)`
+  --> tests/errors/continue_compilation_coarrays_atomic.f90:10:24
+   |
+10 |     call atomic_define(b[1], 1)
+   |                        ^^^^ 
+
+semantic error: `atom` argument of `atomic_define` must have a coindex, such as `a[1]`; an atom without a coindex is not supported yet
+  --> tests/errors/continue_compilation_coarrays_atomic.f90:12:24
+   |
+12 |     call atomic_define(a, 1_atomic_int_kind)
+   |                        ^ 
+
+semantic error: `atom` argument of `atomic_define` must be a scalar coarray; array elements and components are not supported yet
+  --> tests/errors/continue_compilation_coarrays_atomic.f90:14:24
+   |
+14 |     call atomic_define(ca(2)[1], 1_atomic_int_kind)
+   |                        ^^^^^^^^ 
+
+semantic error: `value` argument of `atomic_ref` must be of kind `atomic_int_kind`; other kinds are not supported yet
+  --> tests/errors/continue_compilation_coarrays_atomic.f90:16:21
+   |
+16 |     call atomic_ref(v4, a[1])
+   |                     ^^ 
+
+semantic error: `value` argument of `atomic_define` must be a scalar integer
+  --> tests/errors/continue_compilation_coarrays_atomic.f90:18:30
+   |
+18 |     call atomic_define(a[1], 1.0)
+   |                              ^^^ 
+
+semantic error: `stat` argument of `atomic_define` must be of default integer kind; other kinds are not supported yet
+  --> tests/errors/continue_compilation_coarrays_atomic.f90:20:33
+   |
+20 |     call atomic_define(a[1], 1, s8)
+   |                                 ^^ 
+
+semantic error: Incorrect number of arguments passed to the 'atomic_define' intrinsic. It accepts at least 2 and at most 3 arguments.
+  --> tests/errors/continue_compilation_coarrays_atomic.f90:22:5
+   |
+22 |     call atomic_define(a[1])
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `atom` argument of `atomic_define` of logical type is not supported yet
+  --> tests/errors/continue_compilation_coarrays_atomic.f90:24:24
+   |
+24 |     call atomic_define(l[1], .true.)
+   |                        ^^^^ 
