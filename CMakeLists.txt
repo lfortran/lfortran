@@ -116,6 +116,7 @@ set(WITH_LFORTRAN_ASSERT ${WITH_LFORTRAN_ASSERT_DEFAULT}
 
 # LFORTRAN_STATIC_BIN
 set(LFORTRAN_STATIC_BIN no CACHE BOOL "Build LFortran as a static binary")
+set(LFORTRAN_STATIC_LIBSTDCXX no CACHE BOOL "Link libstdc++ and libgcc statically on Linux")
 
 # LFORTRAN_THIN_ARCHIVES
 # A thin archive lists its object files instead of copying them. Only C++
@@ -472,9 +473,89 @@ endfunction()
 
 # XEUS (Fortran kernel)
 set(WITH_XEUS no CACHE BOOL "Build with XEUS support")
+set(USE_DYNAMIC_XEUS yes CACHE BOOL "Use dynamic XEUS/ZMQ libraries (default: dynamic)")
 if (WITH_XEUS)
     find_package(xeus 5.0.0 REQUIRED)
     find_package(xeus-zmq 3.0.0 REQUIRED)
+    if (NOT USE_DYNAMIC_XEUS)
+        if (NOT TARGET xeus-static OR NOT TARGET xeus-zmq-static)
+            message(FATAL_ERROR
+                "USE_DYNAMIC_XEUS=OFF requires static xeus-static and xeus-zmq-static targets")
+        endif()
+        if (NOT TARGET libzmq-static)
+            find_package(ZeroMQ QUIET)
+        endif()
+        if (NOT TARGET libzmq-static)
+            message(FATAL_ERROR
+                "USE_DYNAMIC_XEUS=OFF requires static libzmq (install zeromq-static)")
+        endif()
+        get_target_property(_lfortran_zmq_static_lib libzmq-static IMPORTED_LOCATION)
+        if (NOT _lfortran_zmq_static_lib OR NOT EXISTS "${_lfortran_zmq_static_lib}")
+            message(FATAL_ERROR
+                "USE_DYNAMIC_XEUS=OFF requires static libzmq archive (install zeromq-static); "
+                "not found at '${_lfortran_zmq_static_lib}'")
+        endif()
+        get_target_property(_xeus_zmq_inc xeus-zmq-static INTERFACE_INCLUDE_DIRECTORIES)
+        set(_lfortran_xeus_static_incs ${_xeus_zmq_inc})
+        if (TARGET cppzmq)
+            get_target_property(_cppzmq_inc cppzmq INTERFACE_INCLUDE_DIRECTORIES)
+            if (_cppzmq_inc)
+                list(APPEND _lfortran_xeus_static_incs ${_cppzmq_inc})
+            endif()
+        endif()
+        set(_lfortran_zmq_private_libs "")
+        set(_saved_suffixes ${CMAKE_FIND_LIBRARY_SUFFIXES})
+        set(CMAKE_FIND_LIBRARY_SUFFIXES .a .so)
+        find_library(_LFORTRAN_CRYPTO_LIB crypto)
+        find_library(_LFORTRAN_UUID_LIB uuid)
+        find_library(_LFORTRAN_SODIUM_LIB sodium)
+        find_library(_LFORTRAN_GSSAPI_KRB5_LIB gssapi_krb5)
+        find_library(_LFORTRAN_KRB5_LIB krb5)
+        find_library(_LFORTRAN_K5CRYPTO_LIB k5crypto)
+        find_library(_LFORTRAN_COM_ERR_LIB com_err)
+        find_library(_LFORTRAN_KRB5SUPPORT_LIB krb5support)
+        find_library(_LFORTRAN_KEYUTILS_LIB keyutils)
+        set(CMAKE_FIND_LIBRARY_SUFFIXES ${_saved_suffixes})
+        unset(_saved_suffixes)
+
+        if (_LFORTRAN_GSSAPI_KRB5_LIB)
+            list(APPEND _lfortran_zmq_private_libs "${_LFORTRAN_GSSAPI_KRB5_LIB}")
+            foreach(_krb_dep _LFORTRAN_KRB5_LIB _LFORTRAN_K5CRYPTO_LIB
+                    _LFORTRAN_COM_ERR_LIB _LFORTRAN_KRB5SUPPORT_LIB
+                    _LFORTRAN_KEYUTILS_LIB)
+                if (${_krb_dep})
+                    list(APPEND _lfortran_zmq_private_libs "${${_krb_dep}}")
+                endif()
+            endforeach()
+            if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                list(APPEND _lfortran_zmq_private_libs resolv)
+            endif()
+        endif()
+        if (_LFORTRAN_SODIUM_LIB)
+            list(APPEND _lfortran_zmq_private_libs "${_LFORTRAN_SODIUM_LIB}")
+        endif()
+
+        if (_LFORTRAN_CRYPTO_LIB)
+            set(_lfortran_crypto_link "${_LFORTRAN_CRYPTO_LIB}")
+        else()
+            set(_lfortran_crypto_link OpenSSL::Crypto)
+        endif()
+
+        # Override LibUUID::LibUUID only if a static libuuid.a was found.
+        if (_LFORTRAN_UUID_LIB AND _LFORTRAN_UUID_LIB MATCHES "\\.a$")
+            set(_lfortran_xeus_link "$<TARGET_FILE:xeus-static>;nlohmann_json::nlohmann_json;${_LFORTRAN_UUID_LIB}")
+        else()
+            set(_lfortran_xeus_link xeus-static)
+        endif()
+
+        add_library(lfortran::xeus_static INTERFACE IMPORTED)
+        set_target_properties(lfortran::xeus_static PROPERTIES
+            INTERFACE_COMPILE_DEFINITIONS "XEUS_STATIC_LIB;XEUS_ZMQ_STATIC_LIB;GUID_LIBUUID"
+            INTERFACE_INCLUDE_DIRECTORIES "${_lfortran_xeus_static_incs}"
+            INTERFACE_LINK_LIBRARIES
+                "$<TARGET_FILE:xeus-zmq-static>;${_lfortran_xeus_link};libzmq-static;${_lfortran_zmq_private_libs};${_lfortran_crypto_link};${CMAKE_DL_LIBS}"
+        )
+    endif()
     set(HAVE_LFORTRAN_XEUS yes)
 endif()
 # The Xeus kernel, or else the built-in one, which needs only LLVM
@@ -591,11 +672,13 @@ endif()
 set(WITH_BENCHMARKS no
     CACHE BOOL "Build benchmarks")
 
-set(WITH_LIBUNWIND no
-    CACHE BOOL "Build with libunwind (required libunwind-dev)")
+set(_default_libunwind no)
 if (WITH_LIBUNWIND_FORCE)
-    set(WITH_LIBUNWIND yes)
+    set(_default_libunwind yes)
 endif()
+set(WITH_LIBUNWIND ${_default_libunwind}
+    CACHE BOOL "Build with libunwind (required libunwind-dev)")
+unset(_default_libunwind)
 if (WITH_LIBUNWIND)
     find_package(LIBUNWIND REQUIRED)
 endif()
@@ -626,6 +709,7 @@ message("C++ compiler flags    : ${CMAKE_CXX_FLAGS_${BTYPE}}")
 message("Installation prefix: ${CMAKE_INSTALL_PREFIX}")
 message("WITH_LFORTRAN_ASSERT: ${WITH_LFORTRAN_ASSERT}")
 message("LFORTRAN_STATIC_BIN: ${LFORTRAN_STATIC_BIN}")
+message("LFORTRAN_STATIC_LIBSTDCXX: ${LFORTRAN_STATIC_LIBSTDCXX}")
 message("LFORTRAN_THIN_ARCHIVES: ${LFORTRAN_THIN_ARCHIVES}")
 message("LFORTRAN_BUILD_TO_WASM: ${LFORTRAN_BUILD_TO_WASM}")
 message("WITH_STACKTRACE: ${WITH_STACKTRACE}")
@@ -644,6 +728,7 @@ message("WITH_ZSTD: ${WITH_ZSTD}")
 message("USE_DYNAMIC_ZSTD: ${USE_DYNAMIC_ZSTD}")
 message("WITH_MLIR: ${WITH_MLIR}")
 message("WITH_XEUS: ${WITH_XEUS}")
+message("USE_DYNAMIC_XEUS: ${USE_DYNAMIC_XEUS}")
 message("WITH_JSON: ${WITH_JSON}")
 message("WITH_LSP: ${WITH_LSP}")
 message("WITH_FMT: ${WITH_FMT}")

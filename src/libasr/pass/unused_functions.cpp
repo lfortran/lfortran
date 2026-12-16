@@ -6,6 +6,7 @@
 #include <libasr/pass/unused_functions.h>
 
 #include <cstring>
+#include <unordered_set>
 
 
 namespace LCompilers {
@@ -20,14 +21,37 @@ class CollectUnusedFunctionsVisitor :
     public ASR::BaseWalkVisitor<CollectUnusedFunctionsVisitor>
 {
 public:
-    std::map<uint64_t, std::string> fn_declarations;
-    std::map<uint64_t, std::string> fn_used;
+    std::unordered_set<uint64_t> fn_declarations;
+    std::unordered_set<uint64_t> fn_used;
+    // The procedures that only this translation unit can refer to, and the
+    // external symbols naming them: those of intrinsic modules, which every
+    // translation unit that uses them compiles itself, and private
+    // translation-unit helpers, which have internal linkage.
+    std::unordered_set<uint64_t> fn_local;
+    bool skip_external_modules = false;
+
+    static bool is_local_procedure(const ASR::Function_t &x) {
+        return ASRUtils::is_intrinsic_symbol(&x.base)
+            || (ASRUtils::is_tu_scope(x.m_symtab->parent)
+                && x.m_access == ASR::accessType::Private);
+    }
 
     void visit_Function(const ASR::Function_t &x) {
         uint64_t h = get_hash((ASR::asr_t*)&x);
-        if (ASRUtils::get_FunctionType(x)->m_abi != ASR::abiType::BindC
+        // Submodule procedures implement interfaces declared in their parent
+        // module, so calls target the parent module's symbol rather than the
+        // submodule's definition directly.
+        ASR::symbol_t *owner = ASRUtils::get_asr_owner(&x.base);
+        bool is_submodule_proc = owner != nullptr
+            && ASR::is_a<ASR::Module_t>(*owner)
+            && ASR::down_cast<ASR::Module_t>(owner)->m_parent_module != nullptr;
+        if (!is_submodule_proc
+         && ASRUtils::get_FunctionType(x)->m_abi != ASR::abiType::BindC
          && ASRUtils::get_FunctionType(x)->m_abi != ASR::abiType::BindPython) {
-            fn_declarations[h] = x.m_name;
+            fn_declarations.insert(h);
+        }
+        if (is_local_procedure(x)) {
+            fn_local.insert(h);
         }
 
         for( size_t i = 0; i < x.n_args; i++ ) {
@@ -35,16 +59,16 @@ public:
             // Consider a function as argument as used
             if( ASR::is_a<ASR::Function_t>(*arg_var->m_v) ) {
                 uint64_t h = get_hash((ASR::asr_t*)arg_var->m_v);
-                fn_used[h] = ASR::down_cast<ASR::Function_t>(arg_var->m_v)->m_name;
+                fn_used.insert(h);
             } else if( ASR::is_a<ASR::ExternalSymbol_t>(*arg_var->m_v) ) {
                 // A use-associated procedure as a dummy argument, e.g. the
                 // procedure actual an interface built for a call is declared
                 // with.
                 ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(
                     arg_var->m_v);
-                fn_used[get_hash((ASR::asr_t*)ext)] = ext->m_name;
+                fn_used.insert(get_hash((ASR::asr_t*)ext));
                 if (ext->m_external != nullptr) {
-                    fn_used[get_hash((ASR::asr_t*)ext->m_external)] = ext->m_name;
+                    fn_used.insert(get_hash((ASR::asr_t*)ext->m_external));
                 }
             } else if( ASR::is_a<ASR::Variable_t>(*arg_var->m_v) ){
                 ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(arg_var->m_v);
@@ -52,12 +76,12 @@ public:
                     ASR::symbol_t* func = v->m_type_declaration;
                     if(ASR::is_a<ASR::ExternalSymbol_t>(*func)){
                         uint64_t h = get_hash((ASR::asr_t*)func);
-                        fn_used[h] = ASR::down_cast<ASR::ExternalSymbol_t>(func)->m_name;
+                        fn_used.insert(h);
                         func = ASR::down_cast<ASR::ExternalSymbol_t>(func)->m_external;
                     }
                     if(ASR::is_a<ASR::Function_t>(*func)){
                         uint64_t h = get_hash((ASR::asr_t*)func);
-                        fn_used[h] = ASR::down_cast<ASR::Function_t>(func)->m_name;
+                        fn_used.insert(h);
                     }
                 }
             }
@@ -74,7 +98,7 @@ public:
 
     void visit_GenericProcedure(const ASR::GenericProcedure_t &x) {
         uint64_t h = get_hash((ASR::asr_t*)&x);
-        fn_declarations[h] = x.m_name;
+        fn_declarations.insert(h);
     }
 
     void visit_ExternalSymbol(const ASR::ExternalSymbol_t &x) {
@@ -93,23 +117,25 @@ public:
                     fn_scope = ASR::down_cast<ASR::Function_t>(owner)->m_symtab;
                     if (!ASRUtils::is_scope_between(fn_scope, x.m_parent_symtab,
                             nullptr)) {
-                        fn_used[get_hash((ASR::asr_t*)owner)] =
-                            ASRUtils::symbol_name(owner);
+                        fn_used.insert(get_hash((ASR::asr_t*)owner));
                     }
                 }
             }
         }
         if (x.m_external != nullptr && ASR::is_a<ASR::Function_t>(*x.m_external)) {
             uint64_t h = get_hash((ASR::asr_t*)&x);
-            fn_declarations[h] = x.m_name;
+            fn_declarations.insert(h);
+            if (is_local_procedure(*ASR::down_cast<ASR::Function_t>(x.m_external))) {
+                fn_local.insert(h);
+            }
             h = get_hash((ASR::asr_t*)x.m_external);
-            fn_used[h] = x.m_name;
+            fn_used.insert(h);
         }
         if (ASR::is_a<ASR::GenericProcedure_t>(*x.m_external)) {
             uint64_t h = get_hash((ASR::asr_t*)&x);
-            fn_declarations[h] = x.m_name;
+            fn_declarations.insert(h);
             h = get_hash((ASR::asr_t*)x.m_external);
-            fn_used[h] = x.m_name;
+            fn_used.insert(h);
         }
     }
 
@@ -122,17 +148,17 @@ public:
                 ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(s);
                 std::string name = f->m_name;
                 uint64_t h = get_hash((ASR::asr_t*)f);
-                fn_used[h] = name;
+                fn_used.insert(h);
                 h = get_hash((ASR::asr_t*)x.m_name);
-                fn_used[h] = name;
+                fn_used.insert(h);
             }
             if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
                 ASR::GenericProcedure_t *g = ASR::down_cast<ASR::GenericProcedure_t>(s);
                 std::string name = g->m_name;
                 uint64_t h = get_hash((ASR::asr_t*)g);
-                fn_used[h] = name;
+                fn_used.insert(h);
                 h = get_hash((ASR::asr_t*)x.m_name);
-                fn_used[h] = name;
+                fn_used.insert(h);
             }
         }
         if (x.m_original_name) {
@@ -141,17 +167,17 @@ public:
                 ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(s);
                 std::string name = f->m_name;
                 uint64_t h = get_hash((ASR::asr_t*)f);
-                fn_used[h] = name;
+                fn_used.insert(h);
                 h = get_hash((ASR::asr_t*)x.m_original_name);
-                fn_used[h] = name;
+                fn_used.insert(h);
             }
             if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
                 ASR::GenericProcedure_t *g = ASR::down_cast<ASR::GenericProcedure_t>(s);
                 std::string name = g->m_name;
                 uint64_t h = get_hash((ASR::asr_t*)g);
-                fn_used[h] = name;
+                fn_used.insert(h);
                 h = get_hash((ASR::asr_t*)x.m_original_name);
-                fn_used[h] = name;
+                fn_used.insert(h);
             }
         }
         for (size_t i=0; i<x.n_args; i++) {
@@ -163,7 +189,7 @@ public:
                 if (ASR::is_a<ASR::ExternalSymbol_t>(*var->m_v)) {
                     ASR::ExternalSymbol_t* extsym = ASR::down_cast<ASR::ExternalSymbol_t>(var->m_v);
                     uint64_t h = get_hash((ASR::asr_t*)extsym);
-                    fn_used[h] = extsym->m_name;
+                    fn_used.insert(h);
                 }
             }
         }
@@ -190,17 +216,17 @@ public:
             ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(s);
             std::string name = f->m_name;
             uint64_t h = get_hash((ASR::asr_t*)f);
-            fn_used[h] = name;
+            fn_used.insert(h);
             h = get_hash((ASR::asr_t*)x.m_v);
-            fn_used[h] = name;
+            fn_used.insert(h);
         }
         if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
             ASR::GenericProcedure_t *g = ASR::down_cast<ASR::GenericProcedure_t>(s);
             std::string name = g->m_name;
             uint64_t h = get_hash((ASR::asr_t*)g);
-            fn_used[h] = name;
+            fn_used.insert(h);
             h = get_hash((ASR::asr_t*)x.m_v);
-            fn_used[h] = name;
+            fn_used.insert(h);
         }
     }
 
@@ -228,13 +254,11 @@ public:
         if (x.m_to == nullptr) return;
         ASR::symbol_t *to = x.m_to;
         if (ASR::is_a<ASR::ExternalSymbol_t>(*to)) {
-            fn_used[get_hash((ASR::asr_t*)to)] =
-                ASR::down_cast<ASR::ExternalSymbol_t>(to)->m_name;
+            fn_used.insert(get_hash((ASR::asr_t*)to));
             to = ASR::down_cast<ASR::ExternalSymbol_t>(to)->m_external;
         }
         if (to != nullptr && ASR::is_a<ASR::Function_t>(*to)) {
-            fn_used[get_hash((ASR::asr_t*)to)] =
-                ASR::down_cast<ASR::Function_t>(to)->m_name;
+            fn_used.insert(get_hash((ASR::asr_t*)to));
         }
     }
 
@@ -249,13 +273,11 @@ public:
         if (x.m_type_declaration == nullptr) return;
         ASR::symbol_t *decl = x.m_type_declaration;
         if (ASR::is_a<ASR::ExternalSymbol_t>(*decl)) {
-            fn_used[get_hash((ASR::asr_t*)decl)] =
-                ASR::down_cast<ASR::ExternalSymbol_t>(decl)->m_name;
+            fn_used.insert(get_hash((ASR::asr_t*)decl));
             decl = ASR::down_cast<ASR::ExternalSymbol_t>(decl)->m_external;
         }
         if (decl != nullptr && ASR::is_a<ASR::Function_t>(*decl)) {
-            fn_used[get_hash((ASR::asr_t*)decl)] =
-                ASR::down_cast<ASR::Function_t>(decl)->m_name;
+            fn_used.insert(get_hash((ASR::asr_t*)decl));
         }
     }
 
@@ -263,14 +285,70 @@ public:
     void mark_procedure_used(ASR::symbol_t *sym) {
         if (sym == nullptr) return;
         if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
-            fn_used[get_hash((ASR::asr_t*)sym)] =
-                ASR::down_cast<ASR::ExternalSymbol_t>(sym)->m_name;
+            fn_used.insert(get_hash((ASR::asr_t*)sym));
             sym = ASR::down_cast<ASR::ExternalSymbol_t>(sym)->m_external;
         }
         if (sym != nullptr && ASR::is_a<ASR::Function_t>(*sym)) {
-            fn_used[get_hash((ASR::asr_t*)sym)] =
-                ASR::down_cast<ASR::Function_t>(sym)->m_name;
+            fn_used.insert(get_hash((ASR::asr_t*)sym));
         }
+    }
+
+    void mark_global_init_used(const char *global_init, SymbolTable *symtab) {
+        if (global_init == nullptr) return;
+        mark_procedure_used(symtab->get_symbol(global_init));
+    }
+
+    void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+        mark_global_init_used(x.m_global_init, x.m_symtab);
+        ASR::BaseWalkVisitor<CollectUnusedFunctionsVisitor>::visit_TranslationUnit(x);
+    }
+
+    void visit_Program(const ASR::Program_t &x) {
+        mark_global_init_used(x.m_global_init, x.m_symtab);
+        ASR::BaseWalkVisitor<CollectUnusedFunctionsVisitor>::visit_Program(x);
+    }
+
+    void visit_Module(const ASR::Module_t &x) {
+        if (skip_external_modules
+                && ASRUtils::is_module_defined_separately(x, true)
+                && !ASRUtils::is_header_only_runtime_module(x)) {
+            // Do not record external module procedures as removable
+            // declarations, but keep any referenced symbols (dependencies,
+            // interface expressions, and unstripped bodies) live so we never
+            // erase a TU-local helper or external symbol still referenced by
+            // this module.
+            mark_global_init_used(x.m_global_init, x.m_symtab);
+            for (auto &a : x.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::ExternalSymbol_t>(*a.second)) {
+                    ASR::ExternalSymbol_t *ext = ASR::down_cast<ASR::ExternalSymbol_t>(a.second);
+                    if (ext->m_external) {
+                        fn_used.insert(get_hash((ASR::asr_t*)ext->m_external));
+                    }
+                } else if (ASR::is_a<ASR::Function_t>(*a.second)) {
+                    const ASR::Function_t &fn = *ASR::down_cast<ASR::Function_t>(a.second);
+                    for (size_t i = 0; i < fn.n_dependencies; i++) {
+                        mark_procedure_used(x.m_symtab->resolve_symbol(fn.m_dependencies[i]));
+                    }
+                    for (auto &b : fn.m_symtab->get_scope()) {
+                        if (ASR::is_a<ASR::Variable_t>(*b.second)) {
+                            this->visit_Variable(*ASR::down_cast<ASR::Variable_t>(b.second));
+                        } else if (ASR::is_a<ASR::ExternalSymbol_t>(*b.second)) {
+                            ASR::ExternalSymbol_t *ext = ASR::down_cast<ASR::ExternalSymbol_t>(b.second);
+                            if (ext->m_external) {
+                                fn_used.insert(get_hash((ASR::asr_t*)ext->m_external));
+                            }
+                        }
+                    }
+                    visit_ttype(*fn.m_function_signature);
+                    for (size_t i = 0; i < fn.n_body; i++) {
+                        this->visit_stmt(*fn.m_body[i]);
+                    }
+                }
+            }
+            return;
+        }
+        mark_global_init_used(x.m_global_init, x.m_symtab);
+        ASR::BaseWalkVisitor<CollectUnusedFunctionsVisitor>::visit_Module(x);
     }
 
     // Formatted output that dispatches to a defined output procedure uses
@@ -288,9 +366,9 @@ public:
                 ASR::symbol_t* resolved = ASRUtils::symbol_get_past_external(sym);
                 if (ASR::is_a<ASR::Function_t>(*resolved)) {
                     uint64_t h = get_hash((ASR::asr_t*)resolved);
-                    fn_used[h] = x.m_member_functions[i];
+                    fn_used.insert(h);
                     h = get_hash((ASR::asr_t*)sym);
-                    fn_used[h] = x.m_member_functions[i];
+                    fn_used.insert(h);
                 }
             }
         }
@@ -305,17 +383,17 @@ public:
             ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(s);
             std::string name = f->m_name;
             uint64_t h = get_hash((ASR::asr_t*)f);
-            fn_used[h] = name;
+            fn_used.insert(h);
             h = get_hash((ASR::asr_t*)x.m_proc);
-            fn_used[h] = name;
+            fn_used.insert(h);
         }
         if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
             ASR::GenericProcedure_t *g = ASR::down_cast<ASR::GenericProcedure_t>(s);
             std::string name = g->m_name;
             uint64_t h = get_hash((ASR::asr_t*)g);
-            fn_used[h] = name;
+            fn_used.insert(h);
             h = get_hash((ASR::asr_t*)x.m_proc);
-            fn_used[h] = name;
+            fn_used.insert(h);
         }
     }
 
@@ -324,14 +402,19 @@ public:
 // Returns a list of unused functions by their hash.
 // The corresponding std::string is not needed, but for now we included
 // it for easier debugging.
-std::map<uint64_t, std::string> collect_unused_functions(ASR::TranslationUnit_t &unit) {
+// With `local_only`, only the procedures that no other translation unit can
+// refer to are returned: those of intrinsic modules and private
+// translation-unit helpers.
+std::unordered_set<uint64_t> collect_unused_functions(ASR::TranslationUnit_t &unit,
+        bool local_only=false, bool skip_external_modules=false) {
     CollectUnusedFunctionsVisitor v;
+    v.skip_external_modules = skip_external_modules;
     v.visit_TranslationUnit(unit);
-    std::map<uint64_t, std::string> fn_unused;
-    for (auto &a : v.fn_declarations) {
-        uint64_t h = a.first;
-        if (v.fn_used.find(h) == v.fn_used.end()) {
-            fn_unused[h] = a.second;
+    std::unordered_set<uint64_t> fn_unused;
+    for (uint64_t h : v.fn_declarations) {
+        if (v.fn_used.find(h) == v.fn_used.end()
+                && (!local_only || v.fn_local.find(h) != v.fn_local.end())) {
+            fn_unused.insert(h);
         }
     }
     return fn_unused;
@@ -368,15 +451,21 @@ class UnusedFunctionsVisitor : public ASR::BaseWalkVisitor<UnusedFunctionsVisito
 private:
     Allocator &al;
 public:
-    std::map<uint64_t, std::string> fn_unused;
+    std::unordered_set<uint64_t> fn_unused;
+    size_t n_erased = 0;
+    bool skip_external_modules = false;
 
     UnusedFunctionsVisitor(Allocator &al) : al{al} { }
 
     void remove_unused_fn(SymbolTable* symtab) {
         std::vector<std::string> to_be_erased;
+        bool tu_scope = ASRUtils::is_tu_scope(symtab);
         for (auto it = symtab->get_scope().begin(); it != symtab->get_scope().end(); ++it) {
             uint64_t h = get_hash((ASR::asr_t*)it->second);
-            if ((symtab->parent || (!symtab->parent && startswith(it->first, "_lcompilers_")))
+            bool can_erase_in_tu = ASR::is_a<ASR::Function_t>(*it->second)
+                && ASR::down_cast<ASR::Function_t>(it->second)->m_access
+                    == ASR::accessType::Private;
+            if ((!tu_scope || can_erase_in_tu)
                     && fn_unused.find(h) != fn_unused.end()) {
                 to_be_erased.push_back(it->first);
             } else {
@@ -387,6 +476,7 @@ public:
         for (std::string& sym_name: to_be_erased) {
             symtab->erase_symbol(sym_name);
         }
+        n_erased += to_be_erased.size();
     }
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
@@ -396,11 +486,23 @@ public:
         remove_unused_fn(x.m_symtab);
     }
     void visit_Module(const ASR::Module_t &x) {
-        if (!x.m_parent_module) {
-            remove_unused_fn(x.m_symtab);
+        if (skip_external_modules
+                && ASRUtils::is_module_defined_separately(x, true)
+                && !ASRUtils::is_header_only_runtime_module(x)) {
+            return;
         }
+        remove_unused_fn(x.m_symtab);
     }
     void visit_Function(const ASR::Function_t &x) {
+        remove_unused_fn(x.m_symtab);
+    }
+    void visit_Block(const ASR::Block_t &x) {
+        remove_unused_fn(x.m_symtab);
+    }
+    void visit_AssociateBlock(const ASR::AssociateBlock_t &x) {
+        remove_unused_fn(x.m_symtab);
+    }
+    void visit_BlockData(const ASR::BlockData_t &x) {
         remove_unused_fn(x.m_symtab);
     }
     void visit_GenericProcedure(const ASR::GenericProcedure_t &x) {
@@ -409,7 +511,8 @@ public:
         for (size_t i=0; i<x.n_procs; i++) {
             const ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_procs[i]);
             uint64_t h = get_hash((ASR::asr_t*)s);
-            if (fn_unused.find(h) != fn_unused.end()) {
+            if (fn_unused.find(h) != fn_unused.end()
+                    || fn_unused.find(get_hash((ASR::asr_t*)x.m_procs[i])) != fn_unused.end()) {
                 //std::cout << "GP: erase proc #" << i << " / " << x.n_procs << std::endl;
             } else {
                 v.push_back(al, x.m_procs[i]);
@@ -429,21 +532,31 @@ public:
 void pass_unused_functions(Allocator &al, ASR::TranslationUnit_t &unit,
                            const LCompilers::PassOptions& pass_options) {
     bool always_run = pass_options.always_run;
-    if (is_program_present(unit) || always_run) {
-        for (int i=0; i < 4; i++)
+    bool whole_program = is_program_present(unit) || always_run;
+    // Under separate compilation, a translation unit without a program can
+    // define procedures that other translation units call, so only the
+    // unused procedures that no other unit can call are removed. Every unit
+    // that calls a procedure of an intrinsic module defines its own copy.
+    if (whole_program || pass_options.separate_compilation) {
+        // Each round removes what nothing refers to any more, so a chain of
+        // unused calls takes a round per call. Without a program, the rounds
+        // continue until nothing is removed: every unused procedure of an
+        // intrinsic module left would be compiled into the object file.
+        bool skip_ext = !whole_program && pass_options.separate_compilation;
+        for (int i=0; !whole_program || i < 4; i++)
         {
-            std::map<uint64_t, std::string> fn_unused;
-            fn_unused = collect_unused_functions(unit);
-    /*
-            std::cout << "Unused functions:" << std::endl;
-            for (auto &a : fn_unused) {
-                std::cout << a.second << " ";
+            std::unordered_set<uint64_t> fn_unused =
+                collect_unused_functions(unit, !whole_program, skip_ext);
+            if (fn_unused.empty()) {
+                break;
             }
-            std::cout << std::endl;
-    */
             UnusedFunctionsVisitor v(al);
-            v.fn_unused = fn_unused;
+            v.fn_unused = std::move(fn_unused);
+            v.skip_external_modules = skip_ext;
             v.visit_TranslationUnit(unit);
+            if (!whole_program && v.n_erased == 0) {
+                break;
+            }
         }
     }
 }

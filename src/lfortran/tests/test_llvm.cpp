@@ -1,9 +1,11 @@
 #include <tests/doctest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <fstream>
@@ -80,6 +82,47 @@ using LCompilers::CompilerOptions;
 // Raw LLVMEvaluator tests use ORC JIT which is not available under Emscripten;
 // FortranEvaluator tests below are WASM-compatible via WasmLFortranExecutor dispatch.
 #ifndef __EMSCRIPTEN__
+
+#include <libasr/codegen/llvm_utils.h>
+
+TEST_CASE("LLVM pointer GEP indices preserve signed offsets") {
+    llvm::LLVMContext context;
+    llvm::IRBuilder<> builder(context);
+    CompilerOptions options;
+    std::string derived_name;
+    std::map<std::string, llvm::StructType*> derived_types, derived_contexts;
+    std::vector<std::string> struct_stack;
+    std::map<std::string, std::string> parents;
+    std::map<std::string, std::map<std::string, int>> members;
+    std::unordered_map<std::uint64_t,
+        std::unordered_map<std::string, llvm::Type*>> array_arguments;
+    std::map<std::string, std::pair<llvm::Type*, llvm::Type*>> function_arguments;
+    std::map<uint64_t, llvm::Value*> symbols;
+    LCompilers::LLVMUtils utils(context, &builder, derived_name, derived_types,
+        derived_contexts, struct_stack, parents, members, options, array_arguments,
+        function_arguments, symbols);
+    llvm::Module module("pointer_indices", context);
+    auto *element_type = llvm::Type::getInt8Ty(context);
+    auto *function_type = llvm::FunctionType::get(llvm::Type::getVoidTy(context),
+        {utils.i8_ptr}, false);
+    auto *function = llvm::Function::Create(function_type,
+        llvm::Function::ExternalLinkage, "offsets", &module);
+    builder.SetInsertPoint(llvm::BasicBlock::Create(context, "entry", function));
+    for (int offset : {0, 1, -1, -2, std::numeric_limits<int>::min(),
+            std::numeric_limits<int>::max()}) {
+        CAPTURE(offset);
+        auto *gep = llvm::dyn_cast<llvm::GetElementPtrInst>(
+            utils.create_ptr_gep2(element_type, &*function->arg_begin(), offset));
+        REQUIRE(gep);
+        REQUIRE(gep->getNumIndices() == 1);
+        auto *index = llvm::dyn_cast<llvm::ConstantInt>(gep->getOperand(1));
+        REQUIRE(index);
+        CHECK(index->getBitWidth() == 32);
+        CHECK(index->getSExtValue() == offset);
+        CHECK(index->getZExtValue() == static_cast<std::uint32_t>(offset));
+    }
+    builder.CreateRetVoid();
+}
 
 TEST_CASE("JIT code sections share one reservation") {
     llvm::orc::ContiguousSectionMemoryManager memory;
@@ -1116,6 +1159,35 @@ void inspect_definitions(const std::string &source, bool fast,
     }
 }
 
+TEST_CASE("OpenMP workers avoid allocating known unit lower bounds") {
+    const std::string source = R"(
+subroutine update(n, x, y)
+    implicit none
+    integer, intent(in) :: n
+    real, intent(in) :: x(n)
+    real, intent(out) :: y(n)
+    integer :: i
+    do concurrent (i=1:n)
+        y(i) = x(i) + 1
+    end do
+end subroutine
+)";
+    inspect_definitions(source, true, {{"worker", "lcompilers_parallel_func"}},
+        [&](const std::string &, llvm::Function &fn) {
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (call && call->getCalledFunction()) {
+                        CHECK(call->getCalledFunction()->getName() != "_lfortran_arena_alloc");
+                    }
+                }
+            }
+        }, false, false, false, [](CompilerOptions &co) {
+            co.openmp = co.po.openmp = true;
+            co.po.verify_all_passes = true;
+        });
+}
+
 TEST_CASE("LLVM statement-local stack storage for numeric function results") {
     std::string source = R"(module stack_results
 implicit none
@@ -1349,6 +1421,100 @@ end module
                 co.po.verify_all_passes = true;
             });
     }
+}
+
+TEST_CASE("OpenMP keeps small fixed private arrays local to the worker") {
+    const std::string source = R"(
+subroutine sum_rows(n, a, y)
+    implicit none
+    integer, parameter :: width = 8
+    integer, intent(in) :: n
+    real(8), intent(in) :: a(width,n)
+    real(8), intent(out) :: y(n)
+    real(8) :: tmp(width)
+    integer :: i, j
+    do concurrent (i=1:n) local(tmp,j)
+        do j=1,width
+            tmp(j) = a(j,i) * 2
+        end do
+        y(i) = tmp(1) + tmp(width)
+    end do
+end subroutine
+)";
+    inspect_definitions(source, true, {{"worker", "lcompilers_parallel_func"}},
+        [](const std::string &, llvm::Function &fn) {
+            for (auto &block: fn) {
+                for (auto &inst: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                    if (call && call->getCalledFunction()) {
+                        CHECK(call->getCalledFunction()->getName() != "_lfortran_malloc_alloc");
+                    }
+                }
+            }
+        }, false, false, false, [](CompilerOptions &co) {
+            co.openmp = co.po.openmp = true;
+            co.po.verify_all_passes = true;
+        });
+}
+
+TEST_CASE("OpenMP combines parallel scalar sums without a global lock under --fast") {
+    const std::string source = R"(
+subroutine totals(n, a, count, total)
+    implicit none
+    integer, intent(in) :: n
+    real(8), intent(in) :: a(n)
+    integer, intent(inout) :: count
+    real(8), intent(inout) :: total
+    integer :: i
+    do concurrent (i=1:n) reduce(+:count,total)
+        count = count + 1
+        total = total + a(i)
+    end do
+end subroutine
+)";
+    auto check = [](const std::string &program, bool fast, bool atomic) {
+        inspect_definitions(program, fast, {{"worker", "lcompilers_parallel_func"}},
+            [&](const std::string &, llvm::Function &fn) {
+                int locks = 0, int_adds = 0, real_adds = 0;
+                for (auto &block : fn) {
+                    for (auto &inst : block) {
+                        if (auto *rmw = llvm::dyn_cast<llvm::AtomicRMWInst>(&inst)) {
+                            int_adds += rmw->getOperation() == llvm::AtomicRMWInst::Add;
+#if LLVM_VERSION_MAJOR >= 9
+                            real_adds += rmw->getOperation() == llvm::AtomicRMWInst::FAdd;
+#endif
+                        }
+#if LLVM_VERSION_MAJOR < 9
+                        // Before LLVM 9, real atomic adds are compare-exchange loops.
+                        real_adds += llvm::isa<llvm::AtomicCmpXchgInst>(&inst);
+#endif
+                        auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                        if (call && call->getCalledFunction() &&
+                                call->getCalledFunction()->getName() == "GOMP_atomic_start") ++locks;
+                    }
+                }
+                CHECK(locks == !atomic);
+                CHECK(int_adds == atomic);
+                CHECK(real_adds == atomic);
+            }, false, false, false, [](CompilerOptions &co) {
+                co.openmp = co.po.openmp = true;
+                co.po.verify_all_passes = true;
+            });
+    };
+    check(source, false, false);
+    check(source, true, LCompilers::get_c_pointer_kind("") == 8);
+    check(R"(
+subroutine extrema(n, count, largest)
+    implicit none
+    integer, intent(in) :: n
+    integer, intent(inout) :: count, largest
+    integer :: i
+    do concurrent (i=1:n) reduce(+:count) reduce(max:largest)
+        count = count + 1
+        largest = max(largest, i)
+    end do
+end subroutine
+)", true, false);
 }
 
 TEST_CASE("LLVM internal procedures have internal linkage") {
@@ -1823,6 +1989,85 @@ end module
     }
 }
 
+TEST_CASE("LLVM noalias and TBAA under --fast --openmp") {
+    std::string source = R"(module omp_alias_ir_m
+implicit none
+contains
+subroutine pure_update(a, b, idx)
+    real(8), allocatable, intent(inout) :: a(:)
+    real(8), allocatable, intent(in) :: b(:)
+    integer, intent(in) :: idx
+    a(idx) = a(idx) + b(idx)
+end subroutine
+subroutine omp_driver(a, b, n)
+    real(8), allocatable, intent(inout) :: a(:)
+    real(8), allocatable, intent(in) :: b(:)
+    integer, intent(in) :: n
+    integer :: i
+    !$omp parallel do default(shared) private(i)
+    do i = 1, n
+        call pure_update(a, b, i)
+    end do
+    !$omp end parallel do
+end subroutine
+subroutine omp_sync(x)
+    integer, intent(inout) :: x
+    !$omp critical
+    x = x + 1
+    !$omp end critical
+end subroutine
+end module
+)";
+    const std::vector<std::pair<std::string, std::string>> procedures = {
+        {"pure_update", "pure_update"},
+        {"omp_driver", "omp_driver"},
+        {"omp_sync", "omp_sync"},
+        {"omp_outlined", "lcompilers_parallel_body"},
+    };
+    bool saw_pure = false, saw_driver = false, saw_sync = false, saw_outlined = false;
+    inspect_definitions(source, true, procedures,
+        [&](const std::string &name, llvm::Function &fn) {
+            bool any_noalias = false;
+            bool any_tbaa = false;
+            for (llvm::Argument &arg : fn.args()) {
+                if (arg.hasNoAliasAttr()) any_noalias = true;
+            }
+            for (llvm::BasicBlock &bb : fn) {
+                for (llvm::Instruction &inst : bb) {
+                    if (inst.getMetadata(llvm::LLVMContext::MD_tbaa) != nullptr) {
+                        any_tbaa = true;
+                    }
+                }
+            }
+            if (name == "pure_update") {
+                saw_pure = true;
+                CHECK(any_noalias);
+                CHECK(any_tbaa);
+            } else if (name == "omp_driver") {
+                saw_driver = true;
+                CHECK(!any_noalias);
+                CHECK(any_tbaa);
+            } else if (name == "omp_sync") {
+                saw_sync = true;
+                CHECK(!any_noalias);
+                CHECK(!any_tbaa);
+            } else if (name == "omp_outlined") {
+                saw_outlined = true;
+                CHECK(!any_noalias);
+                CHECK(any_tbaa);
+            }
+        }, false, false, false,
+        [](CompilerOptions &co) {
+            co.openmp = true;
+            co.po.openmp = true;
+            co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        });
+    CHECK(saw_pure);
+    CHECK(saw_driver);
+    CHECK(saw_sync);
+    CHECK(saw_outlined);
+}
+
 TEST_CASE("LLVM --fast does not mark optional dummy arguments nonnull") {
     std::string source = R"(module nonnull_optional_ir_m
 implicit none
@@ -2031,6 +2276,38 @@ end module
     }
 }
 
+TEST_CASE("OpenMP workers narrow only bounded zero-based trip counts") {
+    for (const std::string first: {"2", "0"}) {
+        const std::string source = R"(
+subroutine update(n, x)
+    integer, intent(in) :: n
+    integer, intent(out) :: x(0:n)
+    integer :: i
+    do concurrent (i=)" + first + R"(:n)
+        x(i) = i
+    end do
+end subroutine
+)";
+        inspect_definitions(source, true, {{"worker", "lcompilers_parallel_func"}},
+            [&](const std::string &, llvm::Function &fn) {
+                bool found = false;
+                for (llvm::BasicBlock &block: fn) {
+                    auto *branch = llvm::dyn_cast<llvm::BranchInst>(block.getTerminator());
+                    if (!branch || !branch->isConditional() ||
+                            !branch->getMetadata(llvm::LLVMContext::MD_loop)) continue;
+                    auto *cmp = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+                    REQUIRE(cmp);
+                    CHECK(cmp->getOperand(0)->getType()->isIntegerTy(first == "2" ? 32 : 64));
+                    found = true;
+                }
+                CHECK(found);
+            }, false, false, false, [](CompilerOptions &co) {
+                co.openmp = co.po.openmp = true;
+                co.po.verify_all_passes = true;
+            });
+    }
+}
+
 TEST_CASE("LLVM loops are not runtime unrolled under --fast") {
     std::string source = R"(module runtime_unroll_m
 implicit none
@@ -2097,6 +2374,54 @@ static size_t runtime_unroll_disabled_latches(llvm::Function &fn,
         }
     }
     return rolled;
+}
+
+TEST_CASE("LLVM interleaves segmented gather reductions but not direct sums") {
+    if (llvm::Triple(LCompilers::resolve_llvm_target_config(
+            CompilerOptions{}).triple).getArch() != llvm::Triple::x86_64) return;
+    for (const std::string index: {"col(k)", "j", "k"}) {
+        const std::string source = R"(
+subroutine rows(n, row, col, a, b, y)
+    integer, intent(in) :: n, row(n+1), col(n)
+    real(8), intent(in) :: a(n), b(n)
+    real(8), intent(out) :: y(n)
+    integer :: i, j, k
+    real(8) :: s
+    do concurrent (i=1:n) local(j,k,s)
+        s = 0
+        do k = row(i), row(i+1)-1
+            j = col(k)
+            s = s + a(k)*b()" + index + R"()
+        end do
+        y(i) = s
+    end do
+end subroutine
+)";
+        inspect_definitions(source, true, {{"worker", "lcompilers_parallel_func"}},
+            [&](const std::string &, llvm::Function &fn) {
+                unsigned hints = 0;
+                for (llvm::BasicBlock &block: fn) {
+                    auto *loop = block.getTerminator()->getMetadata(llvm::LLVMContext::MD_loop);
+                    if (!loop) continue;
+                    for (const auto &op: loop->operands()) {
+                        auto *md = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
+                        if (!md || md->getNumOperands() != 2) continue;
+                        auto *name = llvm::dyn_cast<llvm::MDString>(md->getOperand(0));
+                        if (name && name->getString() == "llvm.loop.interleave.count") {
+                            hints++;
+                            CHECK(llvm::mdconst::extract<llvm::ConstantInt>(
+                                md->getOperand(1))->getZExtValue() == 4);
+                        }
+                    }
+                }
+                CAPTURE(index);
+                const bool interleave = LLVM_VERSION_MAJOR >= 19 && index != "k";
+                CHECK(hints == (interleave ? 1u : 0u));
+            }, false, false, false, [](CompilerOptions &co) {
+                co.openmp = co.po.openmp = true;
+                co.po.verify_all_passes = true;
+            });
+    }
 }
 
 TEST_CASE("LLVM loops storing through an index array runtime unroll under --fast") {
@@ -2806,7 +3131,7 @@ end module
                     CAPTURE(stack_arrays);
                     CAPTURE(procedure);
                     CAPTURE(delegates);
-                    CHECK(delegates == (procedure == "automatic" ? 1 : 0));
+                    CHECK(delegates == ((procedure == "automatic" || (fast && procedure == "observer")) ? 1 : 0));
                 }, stack_arrays);
         }
     }
@@ -3152,7 +3477,7 @@ end module
                 CAPTURE(allocations);
                 CHECK(evaluate_calls > 0);
                 CHECK(allocations == evaluate_calls *
-                    (procedure == "derivative" ? 1 : 2));
+                    ((procedure == "derivative" || fast) ? 1 : 2));
             });
     }
 }
@@ -3605,7 +3930,7 @@ end subroutine
 
 subroutine needed(n)
     integer, intent(in) :: n
-    real, allocatable :: a(:), b(:)
+    real, allocatable, target :: a(:), b(:)
     interface
         subroutine consume(a, b, n)
             integer, intent(in) :: n
@@ -3690,7 +4015,7 @@ end module)";
             : "_lfortran_get_default_allocator";
         for (int mode = 0; mode < 6; mode++) {
             bool fast = mode != 0;
-            bool lazy = mode == 1;
+            bool lazy = mode == 1 || mode == 2;
             for (bool optimize: {false, true}) {
                 CAPTURE(detect_leaks);
                 CAPTURE(mode);
@@ -4009,7 +4334,42 @@ TEST_CASE("c_long_double is the kind of C long double of the target") {
         r = e.evaluate2("c_long_double_complex");
         CHECK(r.ok);
         CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
-        CHECK(r.result.i32 == (kind == 8 ? 8 : -1));
+        CHECK(r.result.i32 == kind);
+        r = e.evaluate2("complex(c_long_double_complex) :: z");
+        CHECK(r.ok);
+        r = e.evaluate2("kind(z)");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == kind);
+    }
+
+    // real_kinds of iso_fortran_env has kind 10 exactly when it is the kind
+    // of C long double, like selected_real_kind
+    for (int kind : {8, 10, 16}) {
+        CompilerOptions cu;
+        cu.interactive = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        cu.po.c_long_double_kind = kind;
+        FortranEvaluator e(cu);
+        LCompilers::Result<FortranEvaluator::EvalResult>
+        r = e.evaluate2("use iso_fortran_env, only: real_kinds");
+        CHECK(r.ok);
+        r = e.evaluate2("size(real_kinds)");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == (kind == 10 ? 4 : 3));
+        r = e.evaluate2("real_kinds(3)");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == (kind == 10 ? 10 : 16));
+        r = e.evaluate2("real_kinds(size(real_kinds))");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == 16);
+        r = e.evaluate2("selected_real_kind(18)");
+        CHECK(r.ok);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == (kind == 10 ? 10 : 16));
     }
 }
 
@@ -4875,7 +5235,7 @@ TEST_CASE("FortranEvaluator character comparison") {
     cu.interactive = true;
     cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
     FortranEvaluator e(cu);
-    // Comparing character dummy arguments calls the runtime's str_compare,
+    // Comparing character dummy arguments calls the runtime's _lfortran_str_compare,
     // which the JIT must resolve from the runtime library on every platform.
     LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(
         "module str_order\n"
@@ -5489,6 +5849,41 @@ TEST_CASE("FortranEvaluator program unit in a cell") {
     r = e.evaluate2("leftover\n");
     CHECK(r.ok);
     CHECK(r.result.i32 == 5);
+}
+
+TEST_CASE("FortranEvaluator trailing END in a cell") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+
+    CHECK(e.evaluate2("end").ok);
+    REQUIRE(e.evaluate2("integer :: n").ok);
+    auto r = e.evaluate2("n = 42; print *,huge(1.0); EnD");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::statement);
+    r = e.evaluate2("n");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 42);
+
+    // A procedure named END is not a variable reference.
+    REQUIRE(e.evaluate2("subroutine end()\nend subroutine end").ok);
+    r = e.evaluate2("n = 31; end");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::statement);
+    r = e.evaluate2("n");
+    REQUIRE(r.ok);
+    CHECK(r.result.i32 == 31);
+
+    // A variable in this or an earlier cell makes END an expression.
+    r = e.evaluate2("integer :: end; end = 23; end");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 23);
+    r = e.evaluate2("END");
+    REQUIRE(r.ok);
+    CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+    CHECK(r.result.i32 == 23);
 }
 
 TEST_CASE("FortranEvaluator array-argument module procedure across cells") {
@@ -6765,6 +7160,258 @@ end function
     CHECK(d.render(lm, cu).find("undefined reference to 'fn'")
         != std::string::npos);
 #endif
+}
+
+TEST_CASE("FortranEvaluator an inherited component of an earlier cell's extension") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // The copy of an extension names the copy of its parent type, so that a
+    // component it inherits belongs to a type a later cell can name.
+    CHECK(e.evaluate2(R"(module minherit
+implicit none
+type :: base
+    integer :: n = 7
+end type
+type, extends(base) :: ext
+    integer :: extra = 11
+end type
+end module
+)").ok);
+    CHECK(e.evaluate2(R"(use minherit
+type(ext) :: a
+a%n = 1
+a%extra = 2
+)").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(
+        "a%n * 100 + a%extra");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 102);
+}
+
+// Calling a procedure of an earlier cell that takes a polymorphic argument
+// hangs on Windows (https://github.com/lfortran/lfortran/issues/12494).
+#if !defined(_WIN32)
+TEST_CASE("FortranEvaluator a vtable a later cell builds again") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // Each cell that describes an `ext` at run time builds its vtable with the
+    // procedures that finalize it, some of them private to the cell under a
+    // name every cell gives them. A later cell keeps its own.
+    CHECK(e.evaluate2(R"(module mvtable
+implicit none
+type :: base
+    integer :: n = 7
+end type
+type, extends(base) :: ext
+    integer, allocatable :: data(:)
+end type
+class(base), allocatable :: saved
+contains
+subroutine make()
+    type(ext) :: object
+    allocate(object%data(3))
+    object%data = 5
+    allocate(saved, source=object)
+end subroutine
+integer function total(x)
+    class(base), intent(in) :: x
+    total = x%n
+    select type (x)
+    type is (ext)
+        if (allocated(x%data)) total = total + sum(x%data)
+    end select
+end function
+end module
+)").ok);
+    CHECK(e.evaluate2("use mvtable\ncall make()\n").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("total(saved)");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 22);
+    CHECK(e.evaluate2(R"(type(ext) :: a
+if (.not. allocated(a%data)) allocate(a%data(2))
+a%data = 4
+)").ok);
+    r = e.evaluate2("total(a)");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 15);
+}
+#endif
+
+// Calling a procedure of an earlier cell that takes a polymorphic argument
+// hangs on Windows (https://github.com/lfortran/lfortran/issues/12494).
+#if !defined(_WIN32)
+TEST_CASE("FortranEvaluator intent(out) reset from a dynamic type of an earlier cell") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // A polymorphic intent(out) dummy is reset from the dynamic type of its
+    // object: final subroutine, deallocation and default initialization of
+    // the extension, which is an earlier cell's type wherever a cell can
+    // name it. `make` describes an `ext` at run time in the cell that
+    // declares the types; later cells describe one again, and an `ext2`, an
+    // `ext3` and a `bare` (whose reset has no effect) for the first time.
+    CHECK(e.evaluate2(R"(module mreset
+implicit none
+integer :: finals = 0
+type :: base
+    integer :: n = 7
+end type
+type, extends(base) :: ext
+    integer :: extra = 11
+    integer, allocatable :: data(:)
+contains
+    final :: ext_final
+end type
+type :: bare
+    integer :: k
+end type
+class(base), allocatable :: saved
+contains
+subroutine ext_final(self)
+    type(ext), intent(inout) :: self
+    finals = finals + 1
+end subroutine
+subroutine reset(x)
+    class(base), intent(out) :: x
+end subroutine
+subroutine reset_bare(x)
+    class(bare), intent(out) :: x
+    x%k = 5
+end subroutine
+subroutine make()
+    type(ext) :: object
+    object%n = 1
+    object%extra = 2
+    allocate(object%data(3))
+    allocate(saved, source=object)
+end subroutine
+integer function code(x)
+    class(base), intent(in) :: x
+    code = 100 * x%n
+    select type (x)
+    type is (ext)
+        code = code + x%extra
+        if (allocated(x%data)) code = -code
+    end select
+end function
+end module
+)").ok);
+    // An object described at run time by the earlier cell.
+    CHECK(e.evaluate2(R"(use mreset
+call make()
+call reset(saved)
+)").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2("code(saved)");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 711);
+    // An object of the same type described by this cell.
+    // A top-level ALLOCATE is taken for a function call, as NULLIFY is
+    // (#13455).
+    CHECK(e.evaluate2(R"(type(ext) :: a
+a%n = 1
+a%extra = 2
+if (.not. allocated(a%data)) allocate(a%data(3))
+call reset(a)
+)").ok);
+    r = e.evaluate2("code(a)");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 711);
+    r = e.evaluate2("finals");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 3);
+    // An extension declared by a later cell, reset in the next.
+    CHECK(e.evaluate2(R"(module mreset2
+use mreset, only: base
+implicit none
+type, extends(base) :: ext2
+    integer :: more = 13
+end type
+end module
+)").ok);
+    CHECK(e.evaluate2(R"(use mreset2
+type(ext2) :: c
+c%n = 1
+c%more = 2
+call reset(c)
+)").ok);
+    r = e.evaluate2("c%n * 100 + c%more");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 713);
+    // An extension declared at the top level of a cell.
+    CHECK(e.evaluate2(R"(type, extends(base) :: ext3
+    integer :: last = 17
+end type
+)").ok);
+    CHECK(e.evaluate2(R"(type(ext3) :: d
+d%n = 1
+d%last = 2
+call reset(d)
+)").ok);
+    r = e.evaluate2("d%n * 100 + d%last");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 717);
+    // A type whose reset has no effect.
+    CHECK(e.evaluate2(R"(type(bare) :: b
+b%k = 1
+call reset_bare(b)
+)").ok);
+    r = e.evaluate2("b%k");
+    CHECK(r.ok);
+    CHECK(r.result.i32 == 5);
+}
+#endif
+
+TEST_CASE("pass_intent_out_deallocate keeps interface functions empty") {
+    Allocator al(4 * 1024);
+    CompilerOptions co;
+    co.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    const char *src = R"(module m_iface_intent_out
+    implicit none
+contains
+    subroutine caller(cb)
+        interface
+            subroutine cb(x)
+                real, allocatable, intent(out) :: x(:)
+            end subroutine
+        end interface
+    end subroutine
+end module
+)";
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "input.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::Result<LCompilers::LFortran::AST::TranslationUnit_t*> ast_res =
+        LCompilers::LFortran::parse(al, src, diagnostics, co);
+    REQUIRE(ast_res.ok);
+    LCompilers::Result<LCompilers::ASR::TranslationUnit_t*> asr_res =
+        LCompilers::LFortran::ast_to_asr(al, *ast_res.result, diagnostics,
+            nullptr, false, co, lm);
+    REQUIRE(asr_res.ok);
+    LCompilers::ASR::TranslationUnit_t* tu = asr_res.result;
+    LCompilers::PassManager pm;
+    pm.use_default_passes();
+    pm.apply_passes(al, tu, co.po, diagnostics);
+    REQUIRE(!diagnostics.has_error());
+    LCompilers::ASR::symbol_t* mod_sym = tu->m_symtab->get_symbol("m_iface_intent_out");
+    REQUIRE(mod_sym != nullptr);
+    LCompilers::ASR::Module_t* mod = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(mod_sym);
+    LCompilers::ASR::symbol_t* caller_sym = mod->m_symtab->get_symbol("caller");
+    REQUIRE(caller_sym != nullptr);
+    LCompilers::ASR::Function_t* caller = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(caller_sym);
+    LCompilers::ASR::symbol_t* cb_sym = caller->m_symtab->get_symbol("cb");
+    REQUIRE(cb_sym != nullptr);
+    LCompilers::ASR::Function_t* cb = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(cb_sym);
+    LCompilers::ASR::FunctionType_t* cb_type = LCompilers::ASRUtils::get_FunctionType(cb);
+    CHECK(cb_type->m_deftype == LCompilers::ASR::deftypeType::Interface);
+    CHECK(cb->n_body == 0);
 }
 
 TEST_CASE("FortranEvaluator abstract interface named as an earlier cell's function") {
@@ -8108,7 +8755,7 @@ TEST_CASE("FortranEvaluator execute: results and cells") {
     cell = e.execute("max0(1, 2_8)");
     REQUIRE(cell.ok);
     CHECK(cell.value.text() == "2");
-    CHECK(cell.diagnostics.find("warning: Different kinds of args in max0")
+    CHECK(cell.diagnostics.find("warning: Different kinds of args in max is")
         != std::string::npos);
 }
 
@@ -12013,7 +12660,7 @@ end module
 }
 #endif
 
-TEST_CASE("LLVM stack-allocates zero-length fixed strings and marks str_compare readonly") {
+TEST_CASE("LLVM stack-allocates zero-length fixed strings and marks _lfortran_str_compare readonly") {
     std::string source = R"(module string_zero_len_opt_m
 implicit none
 contains
@@ -12084,7 +12731,7 @@ end module
     CHECK(malloc_calls == 0);
     CHECK(free_calls == 0);
 
-    llvm::Function *strcmp_fn = mod.getFunction("str_compare");
+    llvm::Function *strcmp_fn = mod.getFunction("_lfortran_str_compare");
     REQUIRE(strcmp_fn != nullptr);
     CHECK(strcmp_fn->onlyReadsMemory());
     CHECK(strcmp_fn->doesNotThrow());
@@ -12676,6 +13323,503 @@ end module avail_ext_caller_mod
     }
     std::remove("avail_ext_test_mod.mod");
 }
+
+TEST_CASE("OpenMP pass skips procedures defined elsewhere in loaded modules") {
+    const char *modsrc = R"(module omp_skip_loaded_mod
+    implicit none
+contains
+    subroutine dbl_omp(x)
+        integer, intent(inout) :: x(4)
+        integer :: i
+        !$omp parallel do
+        do i = 1, 4
+            x(i) = 2 * x(i)
+        end do
+        !$omp end parallel do
+    end subroutine dbl_omp
+
+    subroutine dbl_dc(x)
+        integer, intent(inout) :: x(4)
+        integer :: i
+        do concurrent (i = 1:4)
+            x(i) = 2 * x(i)
+        end do
+    end subroutine dbl_dc
+
+    integer function add_one(n) result(r)
+        integer, intent(in) :: n
+        r = n + 1
+    end function add_one
+end module omp_skip_loaded_mod
+)";
+    {
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.openmp = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "omp_skip_loaded_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(modsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, modsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        std::ofstream out("omp_skip_loaded_mod.mod", std::ios::binary);
+        out << LCompilers::save_modfile(*asr, lm);
+    }
+
+    auto has_fn_substr = [](llvm::Module &m, const std::string &substr) -> llvm::Function* {
+        for (llvm::Function &f : m) {
+            if (f.getName().str().find(substr) != std::string::npos) {
+                return &f;
+            }
+        }
+        return nullptr;
+    };
+
+    const char *progsrc = R"(program omp_skip_use
+    use omp_skip_loaded_mod, only: dbl_omp, dbl_dc, add_one
+    implicit none
+    integer :: x(4), y(4), k
+    x = 1
+    y = 1
+    call dbl_omp(x)
+    call dbl_dc(y)
+    k = add_one(1)
+    if (any(x /= 2) .or. any(y /= 2) .or. k /= 2) error stop 1
+end program omp_skip_use
+)";
+    // Separate compilation: loaded module procedures are ExternalUndefined;
+    // no dead outlined OpenMP helpers may be emitted into the using unit.
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        co.po.openmp = true;
+        co.po.fast = fast;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "omp_skip_use.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(progsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, progsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        CHECK(has_fn_substr(*res.result->m_m, "lcompilers_parallel_func") == nullptr);
+        CHECK(has_fn_substr(*res.result->m_m, "_lcompilers_optimization_mod") == nullptr);
+        CHECK(has_fn_substr(*res.result->m_m, "__libasr_intent_out_reset_thread_data") == nullptr);
+
+        llvm::Function *dbl_omp = has_fn_substr(*res.result->m_m, "dbl_omp");
+        llvm::Function *dbl_dc = has_fn_substr(*res.result->m_m, "dbl_dc");
+        llvm::Function *add_one = has_fn_substr(*res.result->m_m, "add_one");
+        REQUIRE(dbl_omp != nullptr);
+        REQUIRE(dbl_dc != nullptr);
+        REQUIRE(add_one != nullptr);
+        CHECK(dbl_omp->isDeclaration());
+        CHECK(dbl_dc->isDeclaration());
+        if (fast) {
+            CHECK(!add_one->isDeclaration());
+            CHECK(add_one->hasAvailableExternallyLinkage());
+        } else {
+            CHECK(add_one->isDeclaration());
+        }
+    }
+
+    // Subroutine-only -c without --separate-compilation: lfortran marks
+    // loaded modules external before codegen; no dead outlined helpers either.
+    const char *subsrc = R"(subroutine omp_skip_sub(x, y)
+    use omp_skip_loaded_mod, only: dbl_omp, dbl_dc
+    implicit none
+    integer, intent(inout) :: x(4), y(4)
+    call dbl_omp(x)
+    call dbl_dc(y)
+end subroutine omp_skip_sub
+)";
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.openmp = true;
+        co.po.fast = fast;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "omp_skip_sub.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(subsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, subsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::ASRUtils::mark_modules_as_external(*asr);
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        CHECK(has_fn_substr(*res.result->m_m, "lcompilers_parallel_func") == nullptr);
+        CHECK(has_fn_substr(*res.result->m_m, "_lcompilers_optimization_mod") == nullptr);
+        CHECK(has_fn_substr(*res.result->m_m, "__libasr_intent_out_reset_thread_data") == nullptr);
+    }
+
+    // Whole-program mode without --separate-compilation: loaded module
+    // procedures are compiled into the main unit and must still be outlined.
+    {
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.openmp = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "omp_skip_whole.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(progsrc)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, progsrc, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        llvm::Function *par_fn = has_fn_substr(*res.result->m_m, "lcompilers_parallel_func");
+        llvm::Function *dbl_omp = has_fn_substr(*res.result->m_m, "dbl_omp");
+        llvm::Function *dbl_dc = has_fn_substr(*res.result->m_m, "dbl_dc");
+        REQUIRE(par_fn != nullptr);
+        REQUIRE(dbl_omp != nullptr);
+        REQUIRE(dbl_dc != nullptr);
+        CHECK(!par_fn->isDeclaration());
+        CHECK(!dbl_omp->isDeclaration());
+        CHECK(!dbl_dc->isDeclaration());
+    }
+
+    std::remove("omp_skip_loaded_mod.mod");
+}
+
+TEST_CASE("Separate compilation does not duplicate intent_out_reset for loaded module structs") {
+    const char *mod_a_src = R"(module sepcomp_reset_a
+    implicit none
+    type :: t_a
+        integer, allocatable :: x
+    end type
+end module sepcomp_reset_a
+)";
+    const char *mod_b_src = R"(module sepcomp_reset_b
+    use sepcomp_reset_a
+    implicit none
+end module sepcomp_reset_b
+)";
+
+    auto find_defined_fn_substr = [](llvm::Module &m, const std::string &substr) -> llvm::Function* {
+        for (llvm::Function &f : m) {
+            if (!f.isDeclaration() && f.getName().str().find(substr) != std::string::npos) {
+                return &f;
+            }
+        }
+        return nullptr;
+    };
+
+    // Compile sepcomp_reset_a with --separate-compilation and save its .mod file.
+    {
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "sepcomp_reset_a.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(mod_a_src)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, mod_a_src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        std::ofstream out("sepcomp_reset_a.mod", std::ios::binary);
+        out << LCompilers::save_modfile(*asr, lm);
+        out.close();
+
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        llvm::Function *reset_fn = find_defined_fn_substr(
+            *res.result->m_m, "__module_sepcomp_reset_a___libasr_intent_out_reset_t_a");
+        REQUIRE(reset_fn != nullptr);
+        CHECK(reset_fn->hasExternalLinkage());
+    }
+
+    // Compile sepcomp_reset_b (which imports sepcomp_reset_a) with --separate-compilation:
+    // it must not emit a definition of t_a's intent_out_reset helper.
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        co.po.fast = fast;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "sepcomp_reset_b.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(mod_b_src)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, mod_b_src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        CHECK(find_defined_fn_substr(*res.result->m_m, "intent_out_reset") == nullptr);
+    }
+
+    std::remove("sepcomp_reset_a.mod");
+}
+
+TEST_CASE("--fast optimizes out dead assertions and no-op calls") {
+    const char *src = R"(
+module dead_assert_test_mod
+    implicit none
+    logical, parameter :: DEBUG = .false.
+contains
+    pure subroutine assert_mod(condition, message)
+        logical, intent(in) :: condition
+        character(len=*), intent(in) :: message
+        if (DEBUG) then
+            if (.not. condition) then
+                error stop "***" // new_line("a") // "ASSERTION FAILED. " // message
+            end if
+        end if
+    end subroutine assert_mod
+
+    subroutine driver(s, c)
+        character(len=*), intent(in) :: s
+        logical, intent(in) :: c
+        call assert_local(.false., "debug mode")
+        call assert_local(.false., "hello " // s)
+        if (c) call assert_local(.false., "guarded " // s)
+        call assert_mod(.false., "mod " // s)
+        if (c) call assert_mod(.false., "guarded mod " // s)
+        if (DEBUG) then
+            error stop "inline " // s
+        end if
+    contains
+        pure subroutine assert_local(condition, message)
+            logical, intent(in) :: condition
+            character(len=*), intent(in) :: message
+            if (DEBUG) then
+                if (.not. condition) then
+                    error stop "LOCAL: " // message
+                end if
+            end if
+        end subroutine assert_local
+    end subroutine driver
+end module dead_assert_test_mod
+)";
+
+    Allocator al(64 * 1024 * 1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    co.po.fast = true;
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "test_dead_assert.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+    LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+        LCompilers::LFortran::parse(al, src, diagnostics, co));
+    LCompilers::ASR::TranslationUnit_t* asr = TRY(
+        LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+            false, co, lm));
+    LCompilers::LLVMEvaluator e(co);
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+        LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+            e.get_target_config(), al, lpm, co, "", "", "", lm);
+    REQUIRE(res.ok);
+
+    e.opt(*res.result->m_m);
+
+    llvm::Function *driver_fn = nullptr;
+    for (llvm::Function &f : *res.result->m_m) {
+        if (f.getName().str().find("driver") != std::string::npos) {
+            driver_fn = &f;
+            break;
+        }
+    }
+    REQUIRE(driver_fn != nullptr);
+    std::vector<std::string> residual_calls;
+    for (llvm::BasicBlock &bb : *driver_fn) {
+        for (llvm::Instruction &inst : bb) {
+            auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+            if (!call || !call->getCalledFunction()) continue;
+            std::string cname = call->getCalledFunction()->getName().str();
+            if (cname.find("assert") != std::string::npos ||
+                cname.find("_lfortran_free_alloc") != std::string::npos ||
+                cname.find("_lfortran_get_default_allocator") != std::string::npos ||
+                cname.find("_lfortran_string_malloc") != std::string::npos ||
+                cname.find("_lfortran_strcpy") != std::string::npos ||
+                cname.find("stringconcat") != std::string::npos) {
+                residual_calls.push_back(cname);
+            }
+        }
+    }
+    CHECK(residual_calls.empty());
+}
+
+TEST_CASE("unused_functions separate compilation provenance and GenericProcedure cleanup") {
+    // 1. A user-defined Public global procedure whose name begins with
+    // `_lcompilers_` must not be deleted by `unused_functions` under
+    // `--separate-compilation`: local-helper provenance is `m_access == Private`,
+    // not a name prefix.
+    {
+        Allocator al(64*1024*1024);
+        LCompilers::diag::Diagnostics d;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        const char *src = R"(subroutine _lcompilers_user_sub(x)
+    integer, intent(inout) :: x
+    x = x + 1
+end subroutine
+)";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "user_lc.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+        LCompilers::Result<LCompilers::LFortran::AST::TranslationUnit_t*> ast_res =
+            LCompilers::LFortran::parse(al, src, d, co);
+        REQUIRE(ast_res.ok);
+        LCompilers::Result<LCompilers::ASR::TranslationUnit_t*> asr_res =
+            LCompilers::LFortran::ast_to_asr(al, *ast_res.result, d, nullptr, false, co, lm);
+        REQUIRE(asr_res.ok);
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr_res.result, d, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        bool found = false;
+        for (llvm::Function &f : *res.result->m_m) {
+            if (!f.isDeclaration()
+                    && f.getName().str().find("_lcompilers_user_sub") != std::string::npos) {
+                found = true;
+                break;
+            }
+        }
+        CHECK(found);
+    }
+
+    // 2. When `unused_functions` removes an unused intrinsic ExternalSymbol
+    // alias (`a`) while keeping another alias (`b`) to the same intrinsic
+    // procedure, any `GenericProcedure` naming `a` must drop `a` from `m_procs`.
+    {
+        Allocator al(64*1024*1024);
+        LCompilers::diag::Diagnostics d;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        co.po.always_run = false;
+        const char *src = R"(module edge_gp_mod
+    use, intrinsic :: ieee_arithmetic, only: a => dpieee_is_nan, b => dpieee_is_nan
+    implicit none
+    interface my_is_nan
+        module procedure a
+    end interface
+contains
+    logical function f(x)
+        real(8), intent(in) :: x
+        f = b(x)
+    end function
+end module
+)";
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "edge_gp_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+        LCompilers::Result<LCompilers::LFortran::AST::TranslationUnit_t*> ast_res =
+            LCompilers::LFortran::parse(al, src, d, co);
+        REQUIRE(ast_res.ok);
+        LCompilers::Result<LCompilers::ASR::TranslationUnit_t*> asr_res =
+            LCompilers::LFortran::ast_to_asr(al, *ast_res.result, d, nullptr, false, co, lm);
+        REQUIRE(asr_res.ok);
+        LCompilers::ASR::TranslationUnit_t *asr = asr_res.result;
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        lpm.apply_passes(al, asr, co.po, d);
+        REQUIRE(!d.has_error());
+
+        LCompilers::ASR::symbol_t *mod_sym = asr->m_symtab->get_symbol("edge_gp_mod");
+        REQUIRE(mod_sym != nullptr);
+        LCompilers::ASR::Module_t *mod = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(mod_sym);
+        CHECK(mod->m_symtab->get_symbol("a") == nullptr);
+        CHECK(mod->m_symtab->get_symbol("b") != nullptr);
+        CHECK(mod->m_symtab->get_symbol("f") != nullptr);
+        LCompilers::ASR::symbol_t *gp_sym = mod->m_symtab->get_symbol("my_is_nan");
+        REQUIRE(gp_sym != nullptr);
+        REQUIRE(LCompilers::ASR::is_a<LCompilers::ASR::GenericProcedure_t>(*gp_sym));
+        CHECK(LCompilers::ASR::down_cast<LCompilers::ASR::GenericProcedure_t>(gp_sym)->n_procs == 0);
+    }
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator a procedure cell allocates a notebook array") {
@@ -12710,4 +13854,248 @@ end subroutine
         REQUIRE(r.ok);
         CHECK(r.result.i32 == 4);
     }
+}
+
+TEST_CASE("pass_array_by_data specializes calls with required contiguous pointers") {
+    const std::string source = R"(
+module m_contig_ptr_by_data
+    implicit none
+contains
+    integer function sum_a(a)
+        integer, intent(in) :: a(:)
+        integer :: i
+        sum_a = 0
+        do i = 1, size(a)
+            sum_a = sum_a + a(i)
+        end do
+    end function
+
+    integer function call_contig(x)
+        integer, target, intent(in) :: x(4)
+        integer, pointer, contiguous :: p(:)
+        p => x
+        call_contig = sum_a(p)
+    end function
+
+    integer function call_noncontig(x)
+        integer, target, intent(in) :: x(4)
+        integer, pointer :: p(:)
+        p => x(1:4:2)
+        call_noncontig = sum_a(p)
+    end function
+end module
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "contig_ptr_by_data.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+    // The contiguous pointer call dispatches to the raw-pointer clone.
+    CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a_integer____0(")
+        != std::string::npos);
+    // The non-contiguous pointer call keeps the descriptor entry point.
+    CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a(")
+        != std::string::npos);
+}
+
+TEST_CASE("known_underalignment preserves natural alignment for pointers and arguments") {
+    const std::string source = R"(
+subroutine scale_arr(n, a, x)
+    integer, intent(in) :: n
+    real(8), intent(in) :: a
+    real(8), intent(inout) :: x(n)
+    integer :: i
+    do i = 1, n
+        x(i) = a * x(i)
+    end do
+end subroutine
+
+subroutine common_unaligned(v)
+    real(8), intent(out) :: v
+    integer(4) :: k
+    real(8) :: d
+    common /u_blk/ k, d
+    v = d
+end subroutine
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "known_underalignment.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+    // Array dummy argument loads/stores in scale_arr must not be downgraded to align 1.
+    size_t scale_pos = ir.find("define void @scale_arr(");
+    REQUIRE(scale_pos != std::string::npos);
+    size_t scale_end = ir.find("\n}\n", scale_pos);
+    REQUIRE(scale_end != std::string::npos);
+    std::string scale_ir = ir.substr(scale_pos, scale_end - scale_pos);
+    CHECK(scale_ir.find("load double, ") != std::string::npos);
+    CHECK(scale_ir.find("align 1") == std::string::npos);
+    // COMMON block double at 4-byte offset still keeps align 4.
+#if LLVM_VERSION_MAJOR >= 11
+    // Before LLVM 11 loads and stores have no alignment by default, so the
+    // IR need not contain any alignment.
+    CHECK(ir.find("align 4") != std::string::npos);
+#endif
+}
+
+#ifndef __EMSCRIPTEN__
+TEST_CASE("LLVM small fixed-size array constructors and temporaries avoid arena allocation") {
+    const std::string source = R"(module small_fixed_ctor_ir_m
+implicit none
+contains
+subroutine assign_ctors(pos, lower, upper)
+    real(8), intent(in) :: pos(3, 4)
+    real(8), intent(out) :: lower(2), upper(2)
+    lower = [minval(pos(1, :)), minval(pos(2, :))]
+    upper = [maxval(pos(1, :)), maxval(pos(2, :))]
+end subroutine
+
+subroutine helper(a, y)
+    real(8), intent(in) :: a(2)
+    real(8), intent(out) :: y(2)
+    y = a
+end subroutine
+
+subroutine pass_dummy_expr(x, y)
+    real(8), intent(in) :: x(2)
+    real(8), intent(out) :: y(2)
+    call helper(x + 1.0d0, y)
+end subroutine
+
+subroutine associate_in_loop(mat, out_sum)
+    integer, intent(in) :: mat(4, 10)
+    integer, intent(out) :: out_sum(3)
+    integer :: i, rgb(3)
+    out_sum = 0
+    do i = 1, 10
+        associate(samples => mat(:, i))
+            rgb = [sum(samples), sum(samples * 2), sum(samples * 3)]
+            out_sum = out_sum + (rgb + 1)
+        end associate
+    end do
+end subroutine
+end module)";
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast,
+            {{"assign_ctors", "assign_ctors"},
+             {"pass_dummy_expr", "pass_dummy_expr"},
+             {"associate_in_loop", "associate_in_loop"}},
+            [&](const std::string &, llvm::Function &fn) {
+                for (llvm::BasicBlock &bb: fn) {
+                    for (llvm::Instruction &inst: bb) {
+                        auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                        if (!call || !call->getCalledFunction()) continue;
+                        llvm::StringRef name = call->getCalledFunction()->getName();
+                        CHECK(name != "_lfortran_arena_save");
+                        CHECK(name != "_lfortran_arena_alloc");
+                        CHECK(name != "_lfortran_arena_restore");
+                    }
+                }
+            });
+    }
+}
+#endif // __EMSCRIPTEN__
+
+TEST_CASE("small fixed-size array section expression temporaries stay on stack") {
+    const std::string source = R"(
+module m_stack_fixed_temp
+    implicit none
+    integer, parameter :: dp = kind(1.0d0)
+
+    type :: projected_quad
+        real(dp) :: u(3), v(3), uv(3)
+    end type projected_quad
+
+contains
+
+    pure real(dp) function cross2(a, b) result(res)
+        real(dp), intent(in) :: a(2), b(2)
+        res = a(1) * b(2) - a(2) * b(1)
+    end function cross2
+
+    pure logical function owns_edge(edge, jac) result(res)
+        real(dp), intent(in) :: edge(2), jac
+        real(dp) :: ex, ey
+        ex = edge(1) * jac
+        ey = edge(2) * jac
+        res = (ey > 0.0_dp) .or. (ey == 0.0_dp .and. ex > 0.0_dp)
+    end function owns_edge
+
+    pure subroutine quad_point(map, xy, uv, depth, hit, half_open)
+        type(projected_quad), intent(in) :: map
+        real(dp), intent(in) :: xy(2)
+        real(dp), intent(out) :: uv(2), depth
+        logical, intent(out) :: hit
+        logical, intent(in) :: half_open
+        real(dp) :: u, v, jac, h(2)
+        real(dp), parameter :: tol = 1.0e-12_dp
+        integer :: k
+
+        hit = .false.
+        uv = 0.0_dp
+        depth = 0.0_dp
+        u = xy(1)
+        v = xy(2)
+        h = map%v(:2) + u * map%uv(:2)
+
+        do k = 1, 2
+            if (half_open .and. min(u, v, 1.0_dp - u, 1.0_dp - v) <= tol) then
+                jac = cross2(map%u(:2) + v * map%uv(:2), h)
+                if (u <= tol .and. .not. owns_edge(-h, jac)) cycle
+                if (u >= 1.0_dp - tol .and. .not. owns_edge(h, jac)) cycle
+                if (v <= tol .and. .not. owns_edge(map%u(:2), jac)) cycle
+                if (v >= 1.0_dp - tol .and. .not. owns_edge(-map%u(:2) - map%uv(:2), jac)) cycle
+            end if
+            hit = .true.
+            uv(1) = u
+            uv(2) = v
+            depth = u + v
+            exit
+        end do
+    end subroutine quad_point
+end module m_stack_fixed_temp
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    cu.po.fast = true;
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "stack_fixed_temp.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+    size_t fn_pos = ir.find("@__module_m_stack_fixed_temp_quad_point(");
+    REQUIRE(fn_pos != std::string::npos);
+    size_t fn_end = ir.find("\n}\n", fn_pos);
+    REQUIRE(fn_end != std::string::npos);
+    std::string fn_ir = ir.substr(fn_pos, fn_end - fn_pos);
+    CHECK(fn_ir.find("_lfortran_malloc_alloc") == std::string::npos);
+    CHECK(fn_ir.find("_lfortran_free_alloc") == std::string::npos);
+    CHECK(fn_ir.find("_lfortran_get_default_allocator") == std::string::npos);
+    CHECK(fn_ir.find("_lfortran_arena_alloc") == std::string::npos);
 }

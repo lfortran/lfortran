@@ -306,10 +306,10 @@ program continue_compilation_1
         real :: data(n)
     end type
     type(MyClass) :: eoshift_derived_array(1), eoshift_derived_result(1)
-
-
-
-
+    contiguous :: contig_later_type
+    type :: contig_later_type
+        integer :: x
+    end type contig_later_type
 
 
 
@@ -3669,10 +3669,10 @@ contains
 end module cc1_pure_poly_intent_out
 
 ! An output implied-do loop with values of different types, some of them of
-! derived type, is not supported yet with run-time bounds or step, with a
-! nested loop that reuses the variable of an enclosing loop, with more than
-! 256 iterations of bounds that are not all literals, with more than 1000
-! values of different derived types, or in an unformatted transfer.
+! derived type, that cannot be wrapped into a per-iteration struct is not
+! supported yet with run-time bounds or step, with a nested loop that reuses
+! the variable of an enclosing loop, with more than 256 iterations of bounds
+! that are not all literals, with >1000 values, or in an unformatted transfer.
 subroutine implied_do_mixed_derived_types_error(n)
     implicit none
     type :: cc1_idl_a
@@ -3688,18 +3688,18 @@ subroutine implied_do_mixed_derived_types_error(n)
     integer :: i, j, k(3)
     character(80) :: line
     k = 3
-    print '(*(i0,1x))', (x(i), y(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
-    print *, (x(i), y(i), i=1,3,n)  ! {Error} run-time bounds or step is not supported yet
-    write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print '(*(i0,1x))', (x(i), y(i), i=1,n)
+    print *, (x(i), y(i), i=1,3,n)
+    print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
     print '(*(i0,1x))', ((x(1), i=1,2), y(1), i=1,3)  ! not conforming, but accepted: the nested loop has a variable of its own
-    print '(*(i0,1x))', (x(1), y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
+    print '(*(i0,1x))', (x, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
     write(10) (x(i), y(i), i=1,3)  ! {Error} unformatted output of an implied-do loop ... is not supported yet
     print '(*(i0,1x))', (x(i), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,2), i=1,3)
     print '(*(i0,1x))', ((x(i), j=1,1), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,i), i=1,3)
-    print '(*(i0,1x))', (x(1), y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
-    print '(*(i0,1x))', ((x(1), j=1,2), y(1), i=1,334)  ! {Error} more than 1000 values ... is not supported yet
+    write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)
+    print '(*(i0,1x))', (x, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
     print '(*(i0,1x))', (x(1), y(1), i=1,500)
     print '(*(i0,1x))', (x(1), k(1), i=1,501)
     print *, (x(i), (y(j), j=1,n), i=1,0)
@@ -5446,3 +5446,1112 @@ contains
         end type
     end subroutine
 end subroutine
+
+! DIMENSION on an untyped entity under IMPLICIT NONE must produce a semantic
+! error even when the entity is not referenced (#19858).
+subroutine cc1_dimension_implicit_none()
+    implicit none
+    dimension a(3)  ! {Error} variable 'a' has no explicit type
+end subroutine
+
+! PURE constraints apply inside BLOCK and ASSOCIATE constructs (#12911).
+module cc1_pure_block_mod
+    implicit none
+contains
+    subroutine cc1_pb_impure_sub()
+        print *, "impure"
+    end subroutine
+
+    integer function cc1_pb_impure_fn(x)
+        integer, intent(in) :: x
+        print *, x
+        cc1_pb_impure_fn = x
+    end function
+
+    pure real function cc1_pb_print_in_block(x)
+        real, intent(in) :: x
+        cc1_pb_print_in_block = x
+        block
+            print *, "side effect"  ! {Error} PRINT statement is not allowed inside a PURE procedure
+        end block
+    end function
+
+    pure real function cc1_pb_call_in_block(x)
+        real, intent(in) :: x
+        cc1_pb_call_in_block = x
+        block
+            call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+        end block
+    end function
+
+    pure real function cc1_pb_print_in_associate(x)
+        real, intent(in) :: x
+        cc1_pb_print_in_associate = x
+        associate(y => x)
+            print *, y  ! {Error} PRINT statement is not allowed inside a PURE procedure
+        end associate
+    end function
+
+    pure real function cc1_pb_call_in_associate(x)
+        real, intent(in) :: x
+        cc1_pb_call_in_associate = x
+        associate(y => x)
+            call cc1_pb_impure_sub()  ! {Error} Call to impure procedure 'cc1_pb_impure_sub' is not allowed inside a PURE procedure
+        end associate
+    end function
+
+    pure integer function cc1_pb_nested_impure_fn(x)
+        integer, intent(in) :: x
+        associate(y => x)
+            block
+                cc1_pb_nested_impure_fn = cc1_pb_impure_fn(y)  ! {Error} Call to impure procedure 'cc1_pb_impure_fn' is not allowed inside a PURE procedure
+            end block
+        end associate
+    end function
+end module cc1_pure_block_mod
+
+! Invalid calls to dble, float, and dfloat must be diagnosed rather than
+! silently returning 0 (#17356).
+subroutine cc1_dble_float_dfloat_args()
+    implicit none
+    print *, dble()
+    print *, float(x=2)
+    print *, dfloat(x=2)
+end subroutine
+
+! C1584: the result of a pure function shall not be both polymorphic and
+! allocatable, or have a polymorphic allocatable ultimate component (#16109).
+module cc1_pure_poly_result
+    implicit none
+    type :: cc1_ppr_t
+        integer :: i = 0
+    end type
+    type :: cc1_ppr_w
+        class(cc1_ppr_t), allocatable :: c
+    end type
+    type :: cc1_ppr_w2
+        type(cc1_ppr_w) :: inner
+    end type
+    type, extends(cc1_ppr_w) :: cc1_ppr_e
+    end type
+    abstract interface
+        pure function cc1_ppr_iface() result(r)
+            import :: cc1_ppr_w
+            type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_iface' cannot have a polymorphic allocatable ultimate component
+        end function
+    end interface
+contains
+    pure function cc1_ppr_comp() result(r)
+        type(cc1_ppr_w) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_comp' cannot have a polymorphic allocatable ultimate component
+    end function
+    pure function cc1_ppr_nested(n) result(r)
+        integer, intent(in) :: n
+        type(cc1_ppr_w2) :: r(n)  ! {Error} result 'r' of pure function 'cc1_ppr_nested' cannot have a polymorphic allocatable ultimate component
+    end function
+    elemental function cc1_ppr_parent(i) result(r)
+        integer, intent(in) :: i
+        type(cc1_ppr_e) :: r  ! {Error} result 'r' of pure function 'cc1_ppr_parent' cannot have a polymorphic allocatable ultimate component
+    end function
+    pure function cc1_ppr_class() result(r)
+        class(cc1_ppr_t), allocatable :: r  ! {Error} result 'r' of pure function 'cc1_ppr_class' cannot be both polymorphic and allocatable
+        allocate(r)
+    end function
+    pure function cc1_ppr_star() result(r)
+        class(*), allocatable :: r(:)  ! {Error} result 'r' of pure function 'cc1_ppr_star' cannot be both polymorphic and allocatable
+        allocate(integer :: r(1))
+    end function
+end module cc1_pure_poly_result
+
+! A private component is accessible only within the module that defines its
+! type (#16146).
+module cc1_private_component_def
+    implicit none
+    private
+    public :: cc1_pc_t, cc1_pc_outer_t, cc1_pc_iface
+    type :: cc1_pc_t
+        private
+        integer :: n = 7
+        integer, public :: pub = 1
+        integer :: arr(2) = 0
+        procedure(cc1_pc_iface), pointer, nopass :: pp => null()
+    end type
+    type :: cc1_pc_outer_t
+        integer :: k = 0
+        type(cc1_pc_t) :: inner
+        integer, private :: hidden = 0
+    end type
+    abstract interface
+        subroutine cc1_pc_iface()
+        end subroutine
+    end interface
+end module
+
+module cc1_private_component_ext
+    use cc1_private_component_def
+    implicit none
+    type, extends(cc1_pc_outer_t) :: cc1_pc_child_t
+        integer :: c = 0
+    end type
+contains
+    subroutine cc1_pc_ext_use()
+        type(cc1_pc_child_t) :: y
+        y%c = y%k
+        y%hidden = 1  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    end subroutine
+end module
+
+subroutine cc1_private_component_use()
+    use cc1_private_component_def
+    use cc1_private_component_ext
+    implicit none
+    type(cc1_pc_t) :: x
+    type(cc1_pc_outer_t) :: w
+    type(cc1_pc_child_t) :: y
+    print *, x%n  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    x%n = 1  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, x%arr(1)  ! {Error} component 'arr' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    call x%pp()  ! {Error} component 'pp' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, w%inner%n  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, y%hidden  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, y%cc1_pc_outer_t%hidden  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    print *, x%pub, w%k, w%inner%pub, y%c, y%cc1_pc_outer_t%k
+end subroutine
+
+! A structure constructor outside the module that defines a type must not
+! give a value to a private component of it, positionally or by keyword, nor
+! to an inherited one (C7107, #16102).
+module cc1_private_ctor_ext
+    use cc1_private_component_def
+    implicit none
+    type, extends(cc1_pc_outer_t) :: cc1_pc_ctor_child_t
+        integer :: c = 0
+    end type
+contains
+    subroutine cc1_private_ctor_ext_use()
+        type(cc1_pc_ctor_child_t) :: y
+        y = cc1_pc_ctor_child_t(inner=cc1_pc_t(), hidden=1, c=2)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+        y = cc1_pc_ctor_child_t(1, cc1_pc_t(), 2, 3)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+        y = cc1_pc_ctor_child_t(k=1, inner=cc1_pc_t(), c=2)
+    end subroutine
+end module
+
+subroutine cc1_private_ctor_use()
+    use cc1_private_component_def
+    implicit none
+    type(cc1_pc_t) :: x
+    type(cc1_pc_outer_t) :: w
+    x = cc1_pc_t(5)  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    x = cc1_pc_t(pub=2, n=5)  ! {Error} component 'n' of derived type 'cc1_pc_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    w = cc1_pc_outer_t(1, cc1_pc_t(), 2)  ! {Error} component 'hidden' of derived type 'cc1_pc_outer_t' is private and cannot be accessed outside module 'cc1_private_component_def'
+    x = cc1_pc_t()
+    x = cc1_pc_t(pub=2)
+    w = cc1_pc_outer_t(k=1, inner=cc1_pc_t(pub=3))
+    print *, x%pub, w%k
+end subroutine
+
+! A positional first argument that is not a whole parent gives the first
+! component, here the single, private component of the parent (C7107, #16102).
+module cc1_private_one_def
+    implicit none
+    type :: cc1_po_t
+        private
+        integer :: s = 1
+    end type
+end module
+
+subroutine cc1_private_one_use()
+    use cc1_private_one_def
+    implicit none
+    type, extends(cc1_po_t) :: cc1_po_kid_t
+        integer :: k = 0
+    end type
+    type(cc1_po_kid_t) :: x
+    x = cc1_po_kid_t(8, 3)  ! {Error} component 's' of derived type 'cc1_po_t' is private and cannot be accessed outside module 'cc1_private_one_def'
+    x = cc1_po_kid_t(k=3)
+    print *, x%k
+end subroutine
+
+! The passed object of a type-bound call whose passed-object dummy has
+! INTENT(OUT) or INTENT(INOUT) must be definable.
+module cc1_tbp_definable_m
+    implicit none
+    type :: cc1_tbp_def_t
+        integer :: k = 0
+    contains
+        procedure :: bump => cc1_tbp_def_bump
+        procedure :: bump_fn => cc1_tbp_def_bump_fn
+        procedure, nopass :: np => cc1_tbp_def_nopass
+    end type
+    type :: cc1_tbp_ptr_holder_t
+        type(cc1_tbp_def_t), pointer :: p => null()
+    end type
+contains
+    subroutine cc1_tbp_def_bump(self)
+        class(cc1_tbp_def_t), intent(inout) :: self
+        self%k = self%k + 1
+    end subroutine
+    integer function cc1_tbp_def_bump_fn(self) result(r)
+        class(cc1_tbp_def_t), intent(inout) :: self
+        self%k = self%k + 1
+        r = self%k
+    end function
+    subroutine cc1_tbp_def_nopass()
+    end subroutine
+    subroutine cc1_tbp_def_use_in(x, h)
+        type(cc1_tbp_def_t), intent(in) :: x
+        type(cc1_tbp_ptr_holder_t), intent(in) :: h
+        integer :: r
+        call x%bump()  ! {Error} Argument `x` with intent(in) passed to a dummy argument with modifying intent
+        r = x%bump_fn()  ! {Error} Argument `x` with intent(in) passed to a dummy argument with modifying intent
+        call h%p%bump()
+        call x%np()
+    end subroutine
+    subroutine cc1_tbp_def_const()
+        type(cc1_tbp_def_t), parameter :: c = cc1_tbp_def_t(1)
+        integer :: r
+        call c%bump()  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        r = c%bump_fn()  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        call c%np()
+        associate (a => cc1_tbp_def_t(2))
+            call a%bump()  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        end associate
+    end subroutine
+end module
+
+! The actual argument of a nonpointer, nonallocatable INTENT(OUT) or
+! INTENT(INOUT) array dummy must be definable, and an array section with a
+! vector subscript is not definable (#14439).
+subroutine cc1_array_actual_definable(x, p)
+    implicit none
+    integer, intent(in) :: x(5)
+    integer, intent(in), pointer :: p(:)
+    integer :: a(5), idx(3), r
+    integer, parameter :: c(3) = [10, 20, 30]
+    a = [1, 2, 3, 4, 5]
+    idx = [5, 3, 1]
+    call cc1_arr_inout(a(1:3))
+    call cc1_arr_inout(p(1:2))
+    call cc1_arr_inout(a(idx))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    call cc1_arr_size(a([2, 4]))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    call cc1_arr_explicit(2, a([1, 3]))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    call cc1_arr_out(a(idx))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(out) dummy argument 'v'
+    r = cc1_arr_fn(a(idx))  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    call cc1_arr_inout(x(1:2))  ! {Error} Argument `x` with intent(in) passed to a dummy argument with modifying intent
+    call cc1_arr_out_explicit(2, c(1:2))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+contains
+    subroutine cc1_arr_inout(v)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+    end subroutine
+    subroutine cc1_arr_size(v)
+        integer, intent(inout) :: v(*)
+        v(1) = v(1) + 1
+    end subroutine
+    subroutine cc1_arr_explicit(n, v)
+        integer, intent(in) :: n
+        integer, intent(inout) :: v(n)
+        v = v + 1
+    end subroutine
+    subroutine cc1_arr_out(v)
+        integer, intent(out) :: v(:)
+        v = 0
+    end subroutine
+    subroutine cc1_arr_out_explicit(n, v)
+        integer, intent(in) :: n
+        integer, intent(out) :: v(n)
+        v = 0
+    end subroutine
+    integer function cc1_arr_fn(v) result(res)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+        res = v(1)
+    end function
+end subroutine
+
+! An associate name whose selector is an expression rather than a variable is
+! not definable (F2018 11.1.3.3) and cannot be associated with a defining
+! array dummy argument or passed-object dummy argument.
+module cc1_expr_assoc_definable_m
+    implicit none
+    type :: cc1_ea_t
+        integer :: k = 0
+    contains
+        procedure :: bump => cc1_ea_t_bump
+    end type
+contains
+    subroutine cc1_ea_t_bump(self)
+        class(cc1_ea_t), intent(inout) :: self
+        self%k = self%k + 1
+    end subroutine
+    function cc1_ea_make_t() result(r)
+        type(cc1_ea_t) :: r
+        r = cc1_ea_t(1)
+    end function
+    subroutine cc1_ea_bump(v)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+    end subroutine
+    function cc1_ea_make_arr() result(r)
+        integer :: r(3)
+        r = [1, 2, 3]
+    end function
+    subroutine cc1_expr_assoc_definable()
+        integer :: b(3)
+        type(cc1_ea_t) :: obj, arr(2)
+        b = [1, 2, 3]
+        obj = cc1_ea_t(1)
+        arr = [cc1_ea_t(1), cc1_ea_t(2)]
+        associate (v => b)
+            call cc1_ea_bump(v)
+        end associate
+        associate (s => arr(:)%k)
+            call cc1_ea_bump(s)
+        end associate
+        associate (x => b + 1)
+            call cc1_ea_bump(x)  ! {Error} the associate name 'x' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+            call cc1_ea_bump(x(1:2))  ! {Error} the associate name 'x' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+        end associate
+        associate (y => (b))
+            call cc1_ea_bump(y)  ! {Error} the associate name 'y' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+            associate (z => y)
+                call cc1_ea_bump(z)  ! {Error} the associate name 'z' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+            end associate
+        end associate
+        associate (w => cc1_ea_make_arr())
+            call cc1_ea_bump(w)  ! {Error} the associate name 'w' is associated with an expression, not a variable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+        end associate
+        associate (o => (obj))
+            call o%bump()  ! {Error} the associate name 'o' is associated with an expression, not a variable, so it cannot be the passed object of a type-bound call with an intent(inout) passed-object dummy argument
+        end associate
+        associate (o2 => cc1_ea_make_t())
+            call o2%bump()  ! {Error} the associate name 'o2' is associated with an expression, not a variable, so it cannot be the passed object of a type-bound call with an intent(inout) passed-object dummy argument
+        end associate
+    end subroutine
+    subroutine cc1_definable_pointer_and_complex_parts(hp)
+        type :: cc1_dpc_holder_t
+            integer, pointer :: ip(:) => null()
+            complex, pointer :: zp(:) => null()
+        end type
+        type(cc1_dpc_holder_t), intent(in) :: hp
+        type(cc1_dpc_holder_t) :: h
+        integer, target :: a(3)
+        complex, target :: z(3)
+        integer :: idx(2)
+        a = [1, 2, 3]
+        z = [(1.0, 2.0), (3.0, 4.0), (5.0, 6.0)]
+        idx = [1, 3]
+        h%ip => a
+        h%zp => z
+        ! A pointer component target is definable even through an intent(in)
+        ! base or an expression associate name, including complex parts.
+        call cc1_dpc_real_inout(hp%zp%re)
+        associate (eh => (h))
+            associate (q => eh%ip)
+                call cc1_ea_bump(q)
+            end associate
+            call cc1_dpc_real_inout(eh%zp%re)
+        end associate
+        ! A complex part of a vector-subscripted array section is not definable.
+        call cc1_dpc_real_inout(z(idx)%re)  ! {Error} an array section with a vector subscript is not definable, so it cannot be the actual argument of the intent(inout) dummy argument 'v'
+    contains
+        subroutine cc1_dpc_real_inout(v)
+            real, intent(inout) :: v(:)
+            v = v + 1.0
+        end subroutine
+    end subroutine
+end module
+
+! The initial target of a derived-type pointer must be a TARGET designator
+! with constant subscripts and no vector subscript, of the same rank and type.
+module cc1_pointer_init_target
+implicit none
+type :: cc1_pit_t
+    integer :: v
+end type
+type :: cc1_pit_u
+    integer :: v
+end type
+integer :: cc1_pit_n = 2
+type(cc1_pit_t) :: cc1_pit_g0(3)
+type(cc1_pit_t), target :: cc1_pit_g(3)
+type(cc1_pit_u), target :: cc1_pit_gu(3)
+type(cc1_pit_t), pointer :: cc1_pit_q1 => cc1_pit_g0(2)  ! {Error} pointer initialization target `cc1_pit_g0` must have the `target` attribute
+type(cc1_pit_t), pointer :: cc1_pit_q2 => cc1_pit_g(cc1_pit_n)  ! {Error} every subscript of the pointer initialization target of `cc1_pit_q2` must be a constant expression
+type(cc1_pit_t), pointer :: cc1_pit_q3(:) => cc1_pit_g([1,2])  ! {Error} the pointer initialization target of `cc1_pit_q3` must not have a vector subscript
+type(cc1_pit_t), pointer :: cc1_pit_q4 => cc1_pit_g(1:2)  ! {Error} rank mismatch in pointer initialization of `cc1_pit_q4`
+type(cc1_pit_t), pointer :: cc1_pit_q5 => cc1_pit_gu(2)  ! {Error} type mismatch in pointer initialization of `cc1_pit_q5`
+end module cc1_pointer_init_target
+
+! An array constructor value that is a structure constructor of another
+! derived type, or of an extension of the type-spec's type, must be
+! diagnosed (C7122, #16106).
+subroutine cc1_ac_struct_ctor_type_spec()
+    implicit none
+    type :: cc1_acsc_a
+        integer :: i = 1
+    end type
+    type :: cc1_acsc_b
+        real :: r = 2
+    end type
+    type, extends(cc1_acsc_a) :: cc1_acsc_c
+    end type
+    type(cc1_acsc_a), allocatable :: cc1_acsc_x(:)
+    cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_b()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+    cc1_acsc_x = [cc1_acsc_a :: cc1_acsc_c()]  ! {Error} an array constructor value must be of the derived type that the type-spec specifies
+end subroutine
+
+! An entity shall not be explicitly given an access-spec more than once in a
+! scoping unit (C815), whether by access statements or in its declaration
+! (#16884).
+module access_spec_twice_1
+    implicit none
+    private
+    public :: access_twice_t
+    type, public :: access_twice_t  ! {Error} access-spec for 'access_twice_t' was already specified
+        integer :: i = 1
+    end type
+    type, public :: access_twice_u
+        integer :: i = 3
+    end type
+    public :: access_twice_u  ! {Error} access-spec for 'access_twice_u' was already specified
+    public :: access_twice_x
+    integer, public :: access_twice_x = 2  ! {Error} access-spec for 'access_twice_x' was already specified
+    public :: access_twice_a
+    public :: access_twice_a  ! {Error} access-spec for 'access_twice_a' was already specified
+    public :: access_twice_b, access_twice_b  ! {Error} access-spec for 'access_twice_b' was already specified
+    public :: access_twice_c
+    private :: access_twice_c  ! {Error} access-spec for 'access_twice_c' was already specified
+    public :: operator(+)
+    public :: operator(+)  ! {Error} access-spec for 'operator(+)' was already specified
+    public :: assignment(=)
+    public :: assignment(=)  ! {Error} access-spec for 'assignment(=)' was already specified
+    public :: operator(.twice.)
+    public :: operator(.twice.)  ! {Error} access-spec for 'operator(.twice.)' was already specified
+    public :: write(formatted), write(unformatted)
+    public :: write(formatted)  ! {Error} access-spec for 'write(formatted)' was already specified
+    integer :: access_twice_a, access_twice_b, access_twice_c
+    interface operator(+)
+        module procedure access_twice_add
+    end interface
+contains
+    integer function access_twice_add(x, y)
+        type(access_twice_t), intent(in) :: x, y
+        access_twice_add = x%i + y%i
+    end function
+end module
+
+! Missing USE ONLY symbol from intrinsic IEEE modules names the module as written.
+module cc1_ieee_use_only
+    use, intrinsic :: ieee_arithmetic, only: no_such_name  ! {Error} The symbol 'no_such_name' not found in the module 'ieee_arithmetic'
+    use, intrinsic :: ieee_exceptions, only: no_such_exc  ! {Error} The symbol 'no_such_exc' not found in the module 'ieee_exceptions'
+    implicit none
+end module cc1_ieee_use_only
+
+! The parent component of an extended type has the accessibility of the parent
+! type (F2018 7.5.7.2), so a structure constructor outside the module that
+! defines the extended type must not give a value to a private parent
+! component, by keyword or positionally (F2018 C7107).
+module cc1_private_parent_def
+    implicit none
+    private
+    public :: cc1_pp_child_t, cc1_pp_hidden_var, cc1_pp_sub_ok
+    type :: cc1_pp_hidden_t
+        integer :: h = 0
+    end type
+    type, extends(cc1_pp_hidden_t) :: cc1_pp_child_t
+        integer :: c = 0
+    end type
+    type(cc1_pp_hidden_t) :: cc1_pp_hidden_var
+    interface
+        module subroutine cc1_pp_sub_ok(ch)
+            type(cc1_pp_child_t), intent(out) :: ch
+        end subroutine
+    end interface
+contains
+    subroutine cc1_pp_in_module(ch)
+        type(cc1_pp_child_t), intent(out) :: ch
+        ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1)
+        ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)
+    end subroutine
+end module
+
+submodule (cc1_private_parent_def) cc1_private_parent_sub
+    implicit none
+contains
+    module subroutine cc1_pp_sub_ok(ch)
+        type(cc1_pp_child_t), intent(out) :: ch
+        ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=2)
+    end subroutine
+end submodule
+
+module cc1_private_parent_ext
+    use cc1_private_parent_def
+    implicit none
+    type, extends(cc1_pp_child_t) :: cc1_pp_grandchild_t
+        integer :: g = 0
+    end type
+contains
+    subroutine cc1_pp_ext_use()
+        type(cc1_pp_grandchild_t) :: gc
+        gc = cc1_pp_grandchild_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1, g=2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+        gc = cc1_pp_grandchild_t(cc1_pp_hidden_var, 1, 2)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+        gc = cc1_pp_grandchild_t(c=1, g=2)
+    end subroutine
+end module
+
+subroutine cc1_private_parent_use()
+    use cc1_private_parent_def
+    implicit none
+    type(cc1_pp_child_t) :: ch
+    ch = cc1_pp_child_t(cc1_pp_hidden_t=cc1_pp_hidden_var, c=1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    ch = cc1_pp_child_t(cc1_pp_hidden_var, 1)  ! {Error} parent component 'cc1_pp_hidden_t' of derived type 'cc1_pp_child_t' is private and cannot be accessed outside module 'cc1_private_parent_def'
+    ch = cc1_pp_child_t(c=1)
+end subroutine
+
+! Derived type declaration conflicting with an existing declaration.
+module cc1_derived_type_conflict
+    implicit none
+    integer :: cc1_dt_var
+    type :: cc1_dt_var
+        integer :: a
+    end type
+    type :: cc1_dt_dup
+        integer :: a
+    end type
+    type :: cc1_dt_dup
+        integer :: b
+    end type
+end module cc1_derived_type_conflict
+
+! Subroutine calls through procedure pointer components must be checked against
+! the component's explicit interface, honoring PASS and NOPASS.
+module cc1_proc_ptr_comp_call
+implicit none
+type :: cc1_ppc_t
+    integer :: n = 0
+    procedure(cc1_ppc_pass_iface), pointer, pass :: sp => null()
+    procedure(cc1_ppc_nopass_iface), pointer, nopass :: np => null()
+end type
+abstract interface
+    subroutine cc1_ppc_pass_iface(self, x)
+        import :: cc1_ppc_t
+        class(cc1_ppc_t), intent(inout) :: self
+        integer, intent(in) :: x
+    end subroutine
+    subroutine cc1_ppc_nopass_iface(x)
+        integer, intent(in) :: x
+    end subroutine
+end interface
+contains
+    subroutine cc1_ppc_test()
+        type(cc1_ppc_t) :: obj
+        call obj%sp(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+        call obj%np(1.5)  ! {Error} Type mismatch in argument `x`: expected `integer(4)` but got `real(4)`
+    end subroutine
+end module cc1_proc_ptr_comp_call
+
+! GNU GETENV requires a scalar default-kind character NAME and a definable
+! scalar default-kind character VALUE, warns as a GNU extension, and is impure.
+! A user procedure named getenv shadows it.
+subroutine cc1_getenv_subroutine_errors(cc1_ge_in)
+    character(*), intent(in) :: cc1_ge_in
+    character(100) :: cc1_ge_c, cc1_ge_arr(2)
+    integer :: cc1_ge_i
+    call getenv(cc1_ge_i, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+    call getenv(cc1_ge_arr, cc1_ge_c)  ! {Error} getenv name must be a scalar default-kind character
+    call getenv('HOME', cc1_ge_i)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', cc1_ge_arr)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', 'xxx')  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME', cc1_ge_in)  ! {Error} getenv value must be a scalar default-kind character output variable
+    call getenv('HOME')  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+    call getenv('HOME', cc1_ge_c, cc1_ge_i)  ! {Error} Incorrect number of arguments passed to the 'getenv' intrinsic.
+    call getenv(var='HOME', value=cc1_ge_c)  ! {Error} Unrecognized keyword argument var passed to getenv intrinsic.
+end subroutine cc1_getenv_subroutine_errors
+
+pure subroutine cc1_getenv_pure_subroutine(cc1_ge_c)
+    character(*), intent(out) :: cc1_ge_c
+    call getenv('HOME', cc1_ge_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+end subroutine cc1_getenv_pure_subroutine
+
+subroutine cc1_getenv_user_shadow()
+    character(4) :: cc1_ge_c
+    call getenv('HOME', cc1_ge_c)
+contains
+    subroutine getenv(k, v)
+        character(*), intent(in) :: k
+        character(*), intent(out) :: v
+        v = k
+    end subroutine getenv
+end subroutine cc1_getenv_user_shadow
+
+! Semantic diagnostics for Fortran 2023 TOKENIZE intrinsic subroutine (#19471).
+subroutine cc1_tokenize_errors(in_tok, in_first)
+    implicit none
+    character(:), allocatable, intent(in) :: in_tok(:)
+    integer, allocatable, intent(in) :: in_first(:)
+    character(:), allocatable :: tok(:), sep(:), tok2d(:,:)
+    character(len=:, kind=4), allocatable :: tok4(:)
+    character(len=1, kind=4) :: set4
+    character(5), allocatable :: fixed_tok(:)
+    character(5) :: non_alloc_tok(2)
+    character(1) :: carr(2)
+    integer, allocatable :: f(:), l(:), f2d(:,:)
+    integer :: non_alloc_f(2)
+    real, allocatable :: r(:)
+
+    call tokenize("a", ",")  ! {Error} argument count < 3
+    call tokenize("a", ",", tok, sep, sep)  ! {Error} argument count > 4
+    call tokenize("a", ",", foo=tok)  ! {Error} unrecognized keyword
+    call tokenize("a", ",", tokens=tok, first=f)  ! {Error} mixing form 1 and form 2
+    call tokenize("a", ",", first=f, separator=sep)  ! {Error} mixing form 1 and form 2
+    call tokenize("a", ",", separator=sep)  ! {Error} missing tokens
+    call tokenize("a", ",", first=f)  ! {Error} missing last
+    call tokenize(1, ",", tok)  ! {Error} string not character
+    call tokenize(carr, ",", tok)  ! {Error} string not scalar
+    call tokenize("a", 1, tok)  ! {Error} set not character
+    call tokenize("a", carr, tok)  ! {Error} set not scalar
+    call tokenize("a", ",", non_alloc_tok)  ! {Error} tokens not allocatable
+    call tokenize("a", ",", fixed_tok)  ! {Error} tokens not deferred length
+    call tokenize("a", ",", tok2d)  ! {Error} tokens wrong rank
+    call tokenize("a", ",", in_tok)  ! {Error} tokens not definable
+    call tokenize("a", ",", tok, fixed_tok)  ! {Error} separator not deferred length
+    call tokenize("a", ",", tok, f)  ! {Error} separator not character
+    call tokenize("a", ",", r)  ! {Error} tokens not character
+    call tokenize("a", ",", non_alloc_f, l)  ! {Error} first not allocatable
+    call tokenize("a", ",", f2d, l)  ! {Error} first wrong rank
+    call tokenize("a", ",", in_first, l)  ! {Error} first not definable
+    call tokenize("a", ",", f, tok)  ! {Error} last not integer
+    call tokenize("a", set4, tok)  ! {Error} set kind mismatch
+    call tokenize("a", ",", tok4)  ! {Error} tokens kind mismatch
+end subroutine
+
+module cc1_tokenize_pure_mod
+    implicit none
+contains
+    impure function cc1_tok_impure_str() result(s)
+        character(len=3) :: s
+        print *, "impure"
+        s = "a,b"
+    end function
+
+    impure function cc1_tok_impure_set() result(s)
+        character(len=1) :: s
+        print *, "impure"
+        s = ","
+    end function
+
+    pure subroutine cc1_tok_pure_impure_string(tok)
+        character(:), allocatable, intent(out) :: tok(:)
+        call tokenize(cc1_tok_impure_str(), ",", tok)  ! {Error} Call to impure procedure 'cc1_tok_impure_str' is not allowed inside a PURE procedure
+    end subroutine
+
+    pure subroutine cc1_tok_pure_impure_set(first, last)
+        integer, allocatable, intent(out) :: first(:), last(:)
+        call tokenize("a,b", cc1_tok_impure_set(), first, last)  ! {Error} Call to impure procedure 'cc1_tok_impure_set' is not allowed inside a PURE procedure
+    end subroutine
+end module cc1_tokenize_pure_mod
+
+! The arguments of `c_associated` are scalars of type(c_ptr) or
+! type(c_funptr), both of the same type; `null()` is not one of them.
+subroutine cc1_c_associated_invalid_arguments()
+    use iso_c_binding, only: c_ptr, c_funptr, c_associated
+    implicit none
+    real, target :: cc1_ca_x
+    type(c_ptr) :: cc1_ca_p
+    type(c_funptr) :: cc1_ca_f
+    print *, c_associated(cc1_ca_x)  ! {Error} the 'c_ptr_1' argument of 'c_associated' must be a scalar of type(c_ptr) or type(c_funptr), found real(4)
+    print *, c_associated(cc1_ca_p, cc1_ca_f)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found type(c_funptr)
+    print *, c_associated(cc1_ca_p, cc1_ca_x)  ! {Error} the 'c_ptr_2' argument of 'c_associated' must be a scalar of the type of 'c_ptr_1', type(c_ptr), found real(4)
+    print *, c_associated(cc1_ca_p, null())  ! {Error} NULL() is not permitted as the C_PTR_2= argument to 'c_associated'
+end subroutine
+
+! A name in a PUBLIC or PRIVATE statement must be an entity of the module (#17799).
+module cc1_access_stmt_used_m
+    implicit none
+    integer :: cc1_asu_x = 1
+end module
+
+module cc1_access_stmt_undeclared_m
+    use cc1_access_stmt_used_m
+    implicit none
+    private
+    public :: cc1_asu_missing  ! {Error} 'cc1_asu_missing' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    public :: cc1_asu_sub
+    public :: cc1_access_stmt_used_m  ! {Error} 'cc1_access_stmt_used_m' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    public :: assign  ! {Error} 'assign' in a public statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    private :: cc1_asu_also_missing  ! {Error} 'cc1_asu_also_missing' in a private statement is not declared in module 'cc1_access_stmt_undeclared_m'
+    type :: cc1_asu_t
+        integer :: v = 0
+    end type
+    interface assignment(=)
+        module procedure cc1_asu_assign
+    end interface
+contains
+    subroutine cc1_asu_sub()
+    end subroutine
+    subroutine cc1_asu_assign(a, b)
+        type(cc1_asu_t), intent(out) :: a
+        integer, intent(in) :: b
+        a%v = b
+    end subroutine
+end module
+
+! Equivalencing local variables with multiple members of a common block is
+! rejected when offsets contradict the block's layout, when two different
+! common blocks are associated, or when the block is extended before its first
+! storage unit (#19481).
+subroutine cc1_equivalence_common_inconsistent()
+    real :: a, b, c, n(3)
+    common /cc1_eq_inc/ a, b, c
+    equivalence (a, n(1)), (c, n(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_two_different_commons()
+    real :: a, b, n(2)
+    common /cc1_eq_d1/ a
+    common /cc1_eq_d2/ b
+    equivalence (a, n(1)), (b, n(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_same_var_conflict()
+    real :: a, x(2)
+    common /cc1_eq_same/ a
+    equivalence (a, x(1), x(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_before_start_second_member()
+    real :: a, b, arr(3)
+    common /cc1_eq_pre/ a, b
+    equivalence (b, arr(3))  ! {Error} EQUIVALENCE cannot extend common block /cc1_eq_pre/ before its first storage unit
+end subroutine
+
+subroutine cc1_equivalence_common_after_pointer_inconsistent()
+    real, pointer :: ptr
+    real :: x(2), y(2), xy(4)
+    common /cc1_eq_ptr_inc/ ptr, x, y
+    equivalence (xy(1), x(1)), (xy(4), y(1))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_after_pointer_higher_align()
+    real, pointer :: ptr
+    integer(4) :: a
+    integer(8) :: d
+    integer(4) :: arr(4)
+    common /cc1_eq_ptr_align/ ptr, a, d
+    equivalence (arr(1), a), (arr(3), d)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_unaligned_complex()
+    real(4) :: a
+    complex(8) :: z
+    common /cc1_eq_cmplx/ a, z
+    real(4) :: arr(5)
+    equivalence (a, arr(1)), (z, arr(2))  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_c_ptr()
+    use iso_c_binding, only: c_ptr
+    type(c_ptr) :: p1
+    integer(4) :: a, arr(4)
+    common /cc1_eq_cptr/ p1, a
+    equivalence (arr(1), p1), (arr(3), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_empty_struct()
+    type :: cc1_empty_t
+        sequence
+    end type
+    type(cc1_empty_t) :: e
+    integer(1) :: a, b, arr(2)
+    common /cc1_eq_empty/ e, a, b
+    equivalence (arr(1), e), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_zero_len_char_struct()
+    type :: cc1_zc_t
+        sequence
+        character(len=0) :: c
+        integer(1) :: k
+    end type
+    type(cc1_zc_t) :: u
+    integer(1) :: a, b, arr(2)
+    common /cc1_eq_zc/ u, a, b
+    equivalence (arr(1), u), (arr(2), a)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+subroutine cc1_equivalence_common_ptr_comp_struct()
+    type :: cc1_sp_t
+        sequence
+        character(len=4), pointer :: s
+    end type
+    type(cc1_sp_t) :: u
+    integer(8) :: x, y, arr(3)
+    common /cc1_eq_sp/ u, x, y
+    equivalence (arr(1), u), (arr(2), x)  ! {Error} equivalence between two common block variables is not allowed
+end subroutine
+
+! A generic of ieee_arithmetic without a specific procedure for the type of
+! its argument is accessible, so the error is about the arguments (#15388).
+subroutine cc1_ieee_generic_no_specific()
+    use, intrinsic :: ieee_arithmetic, only: ieee_logb
+    integer :: cc1_igns_x
+    cc1_igns_x = 1
+    print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
+end subroutine
+
+subroutine cc1_change_team_branches()
+    use iso_fortran_env, only: team_type
+    implicit none
+    type(team_type) :: t
+    integer :: i
+    form team (1, t)
+    change team (t)
+        return  ! {Error} `return` statement is not allowed in a `change team` construct
+    end team
+    cc1_ct_outer: do i = 1, 2
+        change team (t)
+            exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+        end team
+    end do cc1_ct_outer
+    do i = 1, 2
+        change team (t)
+            cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
+        end team
+    end do
+    change team (t)
+        go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
+    end team
+10  continue
+    go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
+    change team (t)
+30      continue
+    end team
+40  change team (t)
+        go to 40  ! {Error} branch to label 40 outside of a `change team` construct is not allowed
+    end team
+    cc1_ct_named: change team (t)
+        change team (t)
+            exit cc1_ct_named  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+        end team
+    end team cc1_ct_named
+end subroutine cc1_change_team_branches
+
+! Associate names with nondefinable selectors (INTENT(IN), expression,
+! parenthesized, vector subscript, constant) cannot appear in variable
+! definition contexts (assignment or I/O).
+subroutine cc1_associate_readonly_io_assign(b, x, s, flag)
+    implicit none
+    type :: cc1_ar_box
+        integer :: n
+        logical :: flag
+        character(80) :: text
+    end type
+    type(cc1_ar_box), intent(in) :: b
+    integer, intent(in) :: x
+    character(80), intent(in) :: s
+    logical, intent(in) :: flag
+    integer :: item
+    associate (an => b%n, ax => x, as => s, af => flag, ab => b)
+        an = 1
+        ax = 2
+        ab%n = 3
+        inquire(iolength=an) 7
+        inquire(unit=20, number=an)
+        inquire(unit=20, opened=af)
+        inquire(unit=20, name=as)
+        inquire(unit=20, name=as(1:10))
+        inquire(unit=20, iomsg=as)
+        open(newunit=an, status="scratch")
+        open(unit=20, iostat=an)
+        open(unit=20, iomsg=as)
+        close(20, iostat=an)
+        close(20, iomsg=as)
+        rewind(20, iostat=an)
+        rewind(20, iomsg=as)
+        backspace(20, iostat=an)
+        backspace(20, iomsg=as)
+        endfile(20, iostat=an)
+        endfile(20, iomsg=as)
+        flush(20, iostat=an)
+        flush(20, iomsg=as)
+        read(20, "(i1)", advance="no", size=an) item
+        read(20, *, iostat=an) item
+        read(20, *, iomsg=as) item
+        read(20, *) an
+        write(20, *, iostat=an) item
+        write(20, *, iomsg=as) item
+        write(as(1:10), "(i1)") item
+        write(20, *) (item, an=1,2)
+        inquire(iolength=item) (item, an=1,2)
+        print *, (item, an=1,2)
+    end associate
+end subroutine
+
+subroutine cc1_associate_nondefinable_expr(x)
+    implicit none
+    integer, intent(inout) :: x
+    integer :: arr(3)
+    integer, parameter :: c = 5
+    arr = [1, 2, 3]
+    associate (e => x + 1, p => (x), v => arr([1, 3]), ac => c)
+        e = 1
+        p = 2
+        v = 0
+        read(20, *) e
+        inquire(iolength=p) 7
+        read(20, *) ac
+        open(newunit=ac, status="scratch")
+    end associate
+end subroutine
+
+! Character type mismatch diagnostics include kind= for non-default kinds.
+subroutine cc1_character_kind_in_diagnostic(n, ta)
+    implicit none
+    integer, intent(in) :: n
+    character(len=*, kind=4), target, intent(in) :: ta
+    character(len=3, kind=4), target :: t3
+    character(len=3, kind=1), pointer :: p3
+    character(len=n, kind=4), target :: tn
+    character(len=:, kind=1), pointer :: pd
+    p3 => t3  ! {Error} type mismatch (character(len=3) and character(len=3, kind=4))
+    pd => tn  ! {Error} type mismatch (character(len=:) and character(kind=4))
+    pd => ta  ! {Error} type mismatch (character(len=:) and character(len=*, kind=4))
+end subroutine
+
+! A parenthesized designator is an expression, not a variable, so it cannot be
+! passed to an intent(out) or intent(inout) dummy argument (Related: #15660).
+subroutine cc1_parenthesized_designator_definable()
+    type :: cc1_pd_t
+        integer :: v = 1
+    end type
+    integer :: x, i, y, a(3)
+    type(cc1_pd_t) :: o
+    character(len=4) :: s
+    x = 1
+    i = 2
+    a = [1, 2, 3]
+    s = "abcd"
+    ! Valid controls: intent(in), parenthesized subscript, mixed args.
+    call cc1_pd_in((x))
+    call cc1_pd_inout(a((i)))
+    call cc1_pd_two((x), x)
+    ! Invalid: parenthesized designators passed to intent(out)/intent(inout).
+    call cc1_pd_inout((x))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_out((x))  ! {Error} Non-variable expression in variable definition context
+    y = cc1_pd_fn((x))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_inout((a(1)))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_inout((o%v))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_arr((a))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_arr((a(1:2)))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_str((s))  ! {Error} Non-variable expression in variable definition context
+    call cc1_pd_str((s(1:2)))  ! {Error} Non-variable expression in variable definition context
+contains
+    subroutine cc1_pd_in(v)
+        integer, intent(in) :: v
+        print *, v
+    end subroutine
+    subroutine cc1_pd_inout(v)
+        integer, intent(inout) :: v
+        v = v + 1
+    end subroutine
+    subroutine cc1_pd_out(v)
+        integer, intent(out) :: v
+        v = 2
+    end subroutine
+    subroutine cc1_pd_two(v_in, v_inout)
+        integer, intent(in) :: v_in
+        integer, intent(inout) :: v_inout
+        v_inout = v_inout + v_in
+    end subroutine
+    integer function cc1_pd_fn(v)
+        integer, intent(inout) :: v
+        v = v + 1
+        cc1_pd_fn = v
+    end function
+    subroutine cc1_pd_arr(v)
+        integer, intent(inout) :: v(:)
+        v = v + 1
+    end subroutine
+    subroutine cc1_pd_str(v)
+        character(len=*), intent(inout) :: v
+        v = "ef"
+    end subroutine
+end subroutine
+
+subroutine cc1_entry_unit_abort(x)
+    integer :: x
+    x = "bad_in_entry_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+entry cc1_entry_unit_abort_alt(x)
+    x = 1
+end subroutine cc1_entry_unit_abort
+
+subroutine cc1_unit_after_abandoned()
+    integer :: y
+    y = "bad_in_following_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+end subroutine cc1_unit_after_abandoned
+
+subroutine cc1_cmplx_invalid_arg_types()
+    character :: c
+    logical :: l
+    complex :: z
+    print *, cmplx(c)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(l)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx('a')      ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(.true.)   ! {Error} the first argument of 'cmplx' must be integer, real or complex
+    print *, cmplx(1.0, c)   ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, l)   ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, 'b') ! {Error} the second argument of 'cmplx' must be integer or real
+    print *, cmplx(1.0, z)   ! {Error} the second argument of 'cmplx' must be integer or real
+end subroutine
+
+! Overriding type-bound procedures must agree with the overridden binding on
+! the VALUE attribute of corresponding dummy arguments (F2018 7.5.7.3).
+module cc1_override_value_attr_m
+    implicit none
+    type :: base_ref
+    contains
+        procedure :: f => base_ref_f
+    end type
+    type, extends(base_ref) :: child_add_val
+    contains
+        procedure :: f => child_add_val_f  ! {Error} Type bound procedure 'f' of 'child_add_val' overriding the binding of the same name in 'base_ref', argument 2 'x', must agree with 'x' on the VALUE attribute
+    end type
+    type :: base_val
+    contains
+        procedure :: f => base_val_f
+    end type
+    type, extends(base_val) :: child_drop_val
+    contains
+        procedure :: f => child_drop_val_f  ! {Error} Type bound procedure 'f' of 'child_drop_val' overriding the binding of the same name in 'base_val', argument 2 'x', must agree with 'x' on the VALUE attribute
+    end type
+    type, extends(base_val) :: child_keep_val
+    contains
+        procedure :: f => child_keep_val_f
+    end type
+contains
+    integer function base_ref_f(self, x)
+        class(base_ref), intent(in) :: self
+        integer, intent(in) :: x
+        base_ref_f = x
+    end function
+    integer function child_add_val_f(self, x)
+        class(child_add_val), intent(in) :: self
+        integer, intent(in), value :: x
+        child_add_val_f = x
+    end function
+    integer function base_val_f(self, x)
+        class(base_val), intent(in) :: self
+        integer, intent(in), value :: x
+        base_val_f = x
+    end function
+    integer function child_drop_val_f(self, x)
+        class(child_drop_val), intent(in) :: self
+        integer, intent(in) :: x
+        child_drop_val_f = x
+    end function
+    integer function child_keep_val_f(self, x)
+        class(child_keep_val), intent(in) :: self
+        integer, intent(in), value :: x
+        child_keep_val_f = x
+    end function
+end module

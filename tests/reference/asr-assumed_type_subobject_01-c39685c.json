@@ -1,0 +1,13 @@
+{
+    "basename": "asr-assumed_type_subobject_01-c39685c",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/assumed_type_subobject_01.f90",
+    "infile_hash": "ccce6d99a026dc08749c21fe1ee0e993aa6e066068cc8a6e609db1a1",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-assumed_type_subobject_01-c39685c.stderr",
+    "stderr_hash": "b6823f38341f2cc21f3bb4edcea9974bce7757887b586dc8f41b935a",
+    "returncode": 1
+}

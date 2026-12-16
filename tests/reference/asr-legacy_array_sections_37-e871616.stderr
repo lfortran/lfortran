@@ -1,0 +1,64 @@
+warning: Passing an element of an assumed-shape array to an array dummy argument is non-standard; allowed as a legacy extension for an implicit interface
+  --> tests/../integration_tests/legacy_array_sections_37.f90:14:33
+   |
+14 |         call las37_site_sum(nr, a(1, 2), out_sum)
+   |                                 ^^^^^^^ element of an assumed-shape array
+   |
+35 |    subroutine las37_site_sum(nr, hr, s)
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+46 |    end subroutine las37_site_sum
+   | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ array dummy argument
+
+warning: Passing an element of a pointer array to an array dummy argument is non-standard; allowed as a legacy extension for an implicit interface
+  --> tests/../integration_tests/legacy_array_sections_37.f90:26:39
+   |
+26 |         call las37_site_sum(rismt%nr, rismt%hr(1, isite), res(isite))
+   |                                       ^^^^^^^^^^^^^^^^^^ element of a pointer array
+   |
+35 |    subroutine las37_site_sum(nr, hr, s)
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+46 |    end subroutine las37_site_sum
+   | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ array dummy argument
+
+warning: Passing an element of a pointer array to an array dummy argument is non-standard; allowed as a legacy extension for an implicit interface
+  --> tests/../integration_tests/legacy_array_sections_37.f90:32:29
+   |
+32 |     call las37_copy_all(mr, rismt%hr(1, 1), rismt%gr(1, 1))
+   |                             ^^^^^^^^^^^^^^ element of a pointer array
+   |
+48 |    subroutine las37_copy_all(nr, hr, gr)
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+58 |    end subroutine las37_copy_all
+   | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ array dummy argument
+
+warning: Passing an element of a pointer array to an array dummy argument is non-standard; allowed as a legacy extension for an implicit interface
+  --> tests/../integration_tests/legacy_array_sections_37.f90:32:45
+   |
+32 |     call las37_copy_all(mr, rismt%hr(1, 1), rismt%gr(1, 1))
+   |                                             ^^^^^^^^^^^^^^ element of a pointer array
+   |
+48 |    subroutine las37_copy_all(nr, hr, gr)
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+58 |    end subroutine las37_copy_all
+   | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ array dummy argument
+
+warning: Passing an element of a pointer array to an array dummy argument is non-standard; allowed as a legacy extension for an implicit interface
+  --> tests/../integration_tests/legacy_array_sections_37.f90:79:28
+   |
+79 |     call las37_site_sum(3, p(1, 2), s)
+   |                            ^^^^^^^ element of a pointer array
+   |
+35 |    subroutine las37_site_sum(nr, hr, s)
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+46 |    end subroutine las37_site_sum
+   | ...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ array dummy argument

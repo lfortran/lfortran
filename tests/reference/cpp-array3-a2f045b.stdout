@@ -50,8 +50,28 @@ void main2() {
     f32_3_1* b = &b_value;
     b->dims[0].lower_bound = 1;
     b->dims[0].length = 3;
-    a->data = &r;
-    b->data = &r;
+    {
+    std::vector<float> _lcompilers_array_val1_elements{  1.00000000000000000e+00,   2.00000000000000000e+00,   3.00000000000000000e+00};
+    Kokkos::View<float*> _lcompilers_array_val1_data = from_std_vector<float>(_lcompilers_array_val1_elements);
+    f32_3_1 _lcompilers_array_val1_value(&_lcompilers_array_val1_data);
+    f32_3_1* _lcompilers_array_val1 = &_lcompilers_array_val1_value;
+    _lcompilers_array_val1->dims[0].lower_bound = 1;
+    _lcompilers_array_val1->dims[0].length = _lcompilers_array_val1_data.extent(0);
+    for (int64_t _lcompilers_i0 = 0; _lcompilers_i0 < a->dims[0].length; _lcompilers_i0++) {
+        a->data->operator[](_lcompilers_i0) = _lcompilers_array_val1->data->operator[](_lcompilers_i0);
+    }
+    }
+    {
+    std::vector<float> _lcompilers_array_val3_elements{  1.00000000000000000e+00,   2.00000000000000000e+00,   3.00000000000000000e+00};
+    Kokkos::View<float*> _lcompilers_array_val3_data = from_std_vector<float>(_lcompilers_array_val3_elements);
+    f32_3_1 _lcompilers_array_val3_value(&_lcompilers_array_val3_data);
+    f32_3_1* _lcompilers_array_val3 = &_lcompilers_array_val3_value;
+    _lcompilers_array_val3->dims[0].lower_bound = 1;
+    _lcompilers_array_val3->dims[0].length = _lcompilers_array_val3_data.extent(0);
+    for (int64_t _lcompilers_i2 = 0; _lcompilers_i2 < b->dims[0].length; _lcompilers_i2++) {
+        b->data->operator[](_lcompilers_i2) = _lcompilers_array_val3->data->operator[](_lcompilers_i2);
+    }
+    }
 }
 
 }

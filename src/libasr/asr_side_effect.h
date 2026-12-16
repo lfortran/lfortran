@@ -12,10 +12,11 @@ namespace ASR {
 
 inline bool is_side_effect_free_intrinsic_impure_subroutine(int64_t id) {
     return id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::MoveAlloc)
-        || id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::Mvbits);
+        || id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::Mvbits)
+        || id == static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::Tokenize);
 }
 
-class SideEffectFinder : public BaseWalkVisitor<SideEffectFinder> {
+class SideEffectFinder : public ASRUtils::BlockBodyWalkVisitor<SideEffectFinder> {
 public:
     bool found = false;
     Location loc;
@@ -25,6 +26,11 @@ public:
         found = true;
         loc = l;
         description = desc;
+    }
+
+    void visit_stmt(const stmt_t &x) {
+        if (found) return;
+        ASRUtils::BlockBodyWalkVisitor<SideEffectFinder>::visit_stmt(x);
     }
 
     void visit_Print(const Print_t &x) {
@@ -121,10 +127,11 @@ public:
 
     void visit_IntrinsicImpureSubroutine(const IntrinsicImpureSubroutine_t &x) {
         if (found) return;
-        if (is_side_effect_free_intrinsic_impure_subroutine(x.m_sub_intrinsic_id)) {
+        if (!is_side_effect_free_intrinsic_impure_subroutine(x.m_sub_intrinsic_id)) {
+            mark_found(x.base.base.loc, "Call to impure intrinsic subroutine");
             return;
         }
-        mark_found(x.base.base.loc, "Call to impure intrinsic subroutine");
+        ASRUtils::BlockBodyWalkVisitor<SideEffectFinder>::visit_IntrinsicImpureSubroutine(x);
     }
 
     void visit_IntrinsicImpureFunction(const IntrinsicImpureFunction_t &x) {

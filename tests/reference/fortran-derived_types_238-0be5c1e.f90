@@ -159,17 +159,17 @@ use derived_types_238_m, only: where_mask
 implicit none
 logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any
 logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any1
-logical(4), dimension(:), allocatable :: __libasr_created__intrinsic_array_function_Any10
-logical(4), dimension(:), allocatable :: __libasr_created__intrinsic_array_function_Any11
-logical(4), dimension(:), allocatable :: __libasr_created__intrinsic_array_function_Any12
-logical(4), dimension(:), allocatable :: __libasr_created__intrinsic_array_function_Any13
+logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any10
+logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any11
+logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any12
+logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any13
 logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any14
 logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any15
 logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any16
 logical(4) :: __libasr_created__intrinsic_array_function_Any17
 logical(4) :: __libasr_created__intrinsic_array_function_Any18
 logical(4) :: __libasr_created__intrinsic_array_function_Any19
-logical(4), dimension(:), allocatable :: __libasr_created__intrinsic_array_function_Any2
+logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any2
 logical(4) :: __libasr_created__intrinsic_array_function_Any20
 logical(4) :: __libasr_created__intrinsic_array_function_Any21
 logical(4) :: __libasr_created__intrinsic_array_function_Any22
@@ -180,7 +180,7 @@ logical(4) :: __libasr_created__intrinsic_array_function_Any26
 logical(4) :: __libasr_created__intrinsic_array_function_Any27
 logical(4) :: __libasr_created__intrinsic_array_function_Any28
 logical(4) :: __libasr_created__intrinsic_array_function_Any29
-logical(4), dimension(:), allocatable :: __libasr_created__intrinsic_array_function_Any3
+logical(4), dimension(3) :: __libasr_created__intrinsic_array_function_Any3
 logical(4) :: __libasr_created__intrinsic_array_function_Any30
 logical(4) :: __libasr_created__intrinsic_array_function_Any31
 logical(4) :: __libasr_created__intrinsic_array_function_Any32
@@ -248,8 +248,6 @@ if (__libasr_created__intrinsic_array_function_Any18) then
     error stop
 end if
 call accumulate(a, __libasr_created__subroutine_call_accumulate)
-deallocate(__libasr_created__intrinsic_array_function_Any2)
-allocate(__libasr_created__intrinsic_array_function_Any2(size(a%b, 1)))
 __libasr_created__intrinsic_array_function_Any2 = a%b /= __libasr_created_real_compare_right_2
 __libasr_created__intrinsic_array_function_Any19 = Any(__libasr_created__intrinsic_array_function_Any2)
 if (__libasr_created__intrinsic_array_function_Any19) then
@@ -257,8 +255,6 @@ if (__libasr_created__intrinsic_array_function_Any19) then
 end if
 call add_col(a, 2)
 __libasr_created_real_compare_left_ => a%z(lbound(a%z, 1):ubound(a%z, 1), 2)
-deallocate(__libasr_created__intrinsic_array_function_Any3)
-allocate(__libasr_created__intrinsic_array_function_Any3(size(__libasr_created_real_compare_left_, 1)))
 __libasr_created__intrinsic_array_function_Any3 = __libasr_created_real_compare_left_ /= __libasr_created_real_compare_r&
         ight_3
 __libasr_created__intrinsic_array_function_Any20 = Any(__libasr_created__intrinsic_array_function_Any3)
@@ -305,16 +301,12 @@ if (__libasr_created__intrinsic_array_function_Any25) then
     error stop
 end if
 arr(2)%x = arr(1)%x + arr(2)%x
-deallocate(__libasr_created__intrinsic_array_function_Any10)
-allocate(__libasr_created__intrinsic_array_function_Any10(size(arr(2)%x, 1)))
 __libasr_created__intrinsic_array_function_Any10 = arr(2)%x /= __libasr_created_real_compare_right_8
 __libasr_created__intrinsic_array_function_Any26 = Any(__libasr_created__intrinsic_array_function_Any10)
 if (__libasr_created__intrinsic_array_function_Any26) then
     error stop
 end if
 call shifted(a, 3)
-deallocate(__libasr_created__intrinsic_array_function_Any11)
-allocate(__libasr_created__intrinsic_array_function_Any11(size(a%x, 1)))
 __libasr_created__intrinsic_array_function_Any11 = a%x /= __libasr_created_real_compare_right_9
 __libasr_created__intrinsic_array_function_Any27 = Any(__libasr_created__intrinsic_array_function_Any11)
 if (__libasr_created__intrinsic_array_function_Any27) then
@@ -322,8 +314,6 @@ if (__libasr_created__intrinsic_array_function_Any27) then
 end if
 a%x = [1.00000000e+00, 2.00000000e+00, 3.00000000e+00]
 call reversed(a, 3)
-deallocate(__libasr_created__intrinsic_array_function_Any12)
-allocate(__libasr_created__intrinsic_array_function_Any12(size(a%x, 1)))
 __libasr_created__intrinsic_array_function_Any12 = a%x /= __libasr_created_real_compare_right_10
 __libasr_created__intrinsic_array_function_Any28 = Any(__libasr_created__intrinsic_array_function_Any12)
 if (__libasr_created__intrinsic_array_function_Any28) then
@@ -332,8 +322,6 @@ end if
 a%x = [1.00000000e+00, 2.00000000e+00, 3.00000000e+00]
 c = real(0, kind=4)
 call where_mask(a, c)
-deallocate(__libasr_created__intrinsic_array_function_Any13)
-allocate(__libasr_created__intrinsic_array_function_Any13(size(a%x, 1)))
 __libasr_created__intrinsic_array_function_Any13 = a%x /= __libasr_created_real_compare_right_11
 __libasr_created__intrinsic_array_function_Any29 = Any(__libasr_created__intrinsic_array_function_Any13)
 if (__libasr_created__intrinsic_array_function_Any29) then

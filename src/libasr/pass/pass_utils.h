@@ -10,6 +10,7 @@
 #include <cctype>
 #include <deque>
 #include <functional>
+#include <unordered_set>
 
 namespace LCompilers {
 
@@ -98,8 +99,8 @@ namespace LCompilers {
                     ASRUtils::symbol_get_past_external(
                         ASR::down_cast<ASR::Var_t>(b)->m_v);
             case ASR::exprType::IntegerConstant:
-                return ASR::down_cast<ASR::IntegerConstant_t>(a)->m_n ==
-                    ASR::down_cast<ASR::IntegerConstant_t>(b)->m_n;
+                return lf_i128_eq(ASRUtils::extract_int128_value(a),
+                    ASRUtils::extract_int128_value(b));
             case ASR::exprType::IntegerBinOp: {
                 ASR::IntegerBinOp_t* x = ASR::down_cast<ASR::IntegerBinOp_t>(a);
                 ASR::IntegerBinOp_t* y = ASR::down_cast<ASR::IntegerBinOp_t>(b);
@@ -150,6 +151,22 @@ namespace LCompilers {
                 return x->m_bound == y->m_bound &&
                     same_expression(x->m_v, y->m_v) &&
                     same_expression(x->m_dim, y->m_dim);
+            }
+            case ASR::exprType::IntrinsicArrayFunction: {
+                ASR::IntrinsicArrayFunction_t* x =
+                    ASR::down_cast<ASR::IntrinsicArrayFunction_t>(a);
+                ASR::IntrinsicArrayFunction_t* y =
+                    ASR::down_cast<ASR::IntrinsicArrayFunction_t>(b);
+                if (x->m_arr_intrinsic_id != y->m_arr_intrinsic_id ||
+                        x->n_args != y->n_args) {
+                    return false;
+                }
+                for (size_t i = 0; i < x->n_args; i++) {
+                    if (!same_expression(x->m_args[i], y->m_args[i])) {
+                        return false;
+                    }
+                }
+                return true;
             }
             case ASR::exprType::StructInstanceMember: {
                 ASR::StructInstanceMember_t* x =
@@ -210,14 +227,30 @@ namespace LCompilers {
     class LocalSymbolFinder: public ASR::BaseWalkVisitor<LocalSymbolFinder> {
         public:
             bool found = false;
+            SymbolTable* target_scope = nullptr;
+            bool is_invisible_in_target(ASR::symbol_t* sym) {
+                if( !only_locally_visible(sym) ) return false;
+                if( target_scope != nullptr ) {
+                    ASR::symbol_t* past = ASRUtils::symbol_get_past_external(sym);
+                    SymbolTable* sym_scope = past ? ASRUtils::symbol_parent_symtab(past) : nullptr;
+                    for( SymbolTable* s = target_scope; s != nullptr; s = s->parent ) {
+                        if( s == sym_scope ) return false;
+                    }
+                }
+                return true;
+            }
             void visit_Var(const ASR::Var_t& x) {
-                if( only_locally_visible(x.m_v) ) found = true;
+                if( is_invisible_in_target(x.m_v) ) found = true;
                 ASR::symbol_t* v = ASRUtils::symbol_get_past_external(x.m_v);
                 if( v != nullptr && ASR::is_a<ASR::Variable_t>(*v) &&
-                    only_locally_visible(ASR::down_cast<ASR::Variable_t>(
+                    is_invisible_in_target(ASR::down_cast<ASR::Variable_t>(
                         v)->m_type_declaration) ) {
                     found = true;
                 }
+            }
+            void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+                if( is_invisible_in_target(x.m_name) ) found = true;
+                ASR::BaseWalkVisitor<LocalSymbolFinder>::visit_FunctionCall(x);
             }
     };
 
@@ -246,6 +279,7 @@ namespace LCompilers {
             ASR::expr_t* expr) {
         if( caller_scope == nullptr || expr == nullptr ) return global_scope;
         LocalSymbolFinder finder;
+        finder.target_scope = global_scope;
         finder.visit_expr(*expr);
         return finder.found ? caller_scope : global_scope;
     }
@@ -320,6 +354,17 @@ namespace LCompilers {
     // helpers must not clash at link time.
     void make_new_tu_functions_private(ASR::TranslationUnit_t &unit,
         const std::function<void()> &instantiate);
+
+    // The procedures defined in another translation unit
+    // (`ASRUtils::is_defined_elsewhere`) whose dummy argument and result
+    // declarations the code compiled in this one can evaluate: those it
+    // calls or otherwise names, those named in the declarations of such a
+    // procedure, and, conservatively, every procedure bound to a derived
+    // type, which code a pass creates can call. A code generator that only
+    // declares the procedures defined elsewhere needs the declarations of
+    // no others lowered.
+    std::set<const ASR::Function_t*> procedures_defined_elsewhere_used(
+        ASR::TranslationUnit_t &unit);
 
 
         ASR::asr_t* make_Assignment_t_util(Allocator &al, const Location &a_loc,
@@ -407,7 +452,8 @@ namespace LCompilers {
         bool is_nameable_array_constant(ASR::ArrayConstant_t* x);
 
         bool is_reevaluable_integer_expr(ASR::expr_t* expr,
-            bool through_components=false);
+            bool through_components=false,
+            bool through_array_elements=false);
 
         ASR::expr_t* create_named_array_constant(Allocator& al,
             ASR::ArrayConstant_t* x, SymbolTable* current_scope);
@@ -457,6 +503,11 @@ namespace LCompilers {
         // while the object is allocated. An object of rank 0 never differs.
         ASR::expr_t* make_shape_differs(Allocator &al, const Location &loc,
             const ASR::alloc_arg_t& alloc_arg, ASR::ttype_t* idx_type);
+
+        // The variable whose dynamic type a polymorphic array `value` has,
+        // or nullptr when the value is not polymorphic or that variable is
+        // not known. A section of an array has the dynamic type of the array.
+        ASR::expr_t* get_polymorphic_array_mold(Allocator &al, ASR::expr_t* value);
 
         ASR::stmt_t* create_do_loop_helper_unpack(Allocator &al, const Location &loc,
             std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* vector, ASR::expr_t* mask,
@@ -793,6 +844,7 @@ namespace LCompilers {
 
                 SetChar function_dependencies;
                 SetChar module_dependencies;
+                SetChar deferred_module_dependencies;
                 SetChar variable_dependencies;
                 Allocator& al;
                 bool fill_function_dependencies;
@@ -800,7 +852,9 @@ namespace LCompilers {
                 bool fill_variable_dependencies;
                 bool _return_var_or_intent_out = false;
                 SymbolTable* current_scope;
+                const ASR::Module_t* current_module = nullptr;
                 std::string current_name;
+                std::unordered_set<const ASR::StructType_t*> visited_struct_types_;
 
             public:
 
@@ -811,6 +865,7 @@ namespace LCompilers {
                 {
                     function_dependencies.n = 0;
                     module_dependencies.n = 0;
+                    deferred_module_dependencies.n = 0;
                     variable_dependencies.n = 0;
                     current_scope = nullptr;
                 }
@@ -825,7 +880,10 @@ namespace LCompilers {
                     function_dependencies.reserve(al, 1);
                     bool fill_function_dependencies_copy = fill_function_dependencies;
                     fill_function_dependencies = true;
+                    std::unordered_set<const ASR::StructType_t*> saved_struct_types;
+                    saved_struct_types.swap(this->visited_struct_types_);
                     BaseWalkVisitor<UpdateDependenciesVisitor>::visit_Function(x);
+                    this->visited_struct_types_.swap(saved_struct_types);
                     xx.m_dependencies = function_dependencies.p;
                     xx.n_dependencies = function_dependencies.size();
                     fill_function_dependencies = fill_function_dependencies_copy;
@@ -839,25 +897,44 @@ namespace LCompilers {
                 void visit_Program(const ASR::Program_t& x){
                     SymbolTable* current_scope_copy = current_scope;
                     current_scope = x.m_symtab;
+                    std::unordered_set<const ASR::StructType_t*> saved_struct_types;
+                    saved_struct_types.swap(this->visited_struct_types_);
                     BaseWalkVisitor::visit_Program(x);
+                    this->visited_struct_types_.swap(saved_struct_types);
                     current_scope = current_scope_copy;
+                }
+
+                void visit_StructType(const ASR::StructType_t& x) {
+                    if (!this->visited_struct_types_.insert(&x).second) return;
+                    BaseWalkVisitor<UpdateDependenciesVisitor>::visit_StructType(x);
                 }
 
                 void visit_Module(const ASR::Module_t& x) {
                     SymbolTable *parent_symtab = current_scope;
+                    const ASR::Module_t* current_module_copy = current_module;
                     current_scope = x.m_symtab;
+                    current_module = &x;
                     ASR::Module_t& xx = const_cast<ASR::Module_t&>(x);
                     module_dependencies.n = 0;
                     module_dependencies.reserve(al, 1);
+                    deferred_module_dependencies.n = 0;
+                    deferred_module_dependencies.reserve(al, 1);
                     bool fill_module_dependencies_copy = fill_module_dependencies;
                     fill_module_dependencies = true;
+                    std::unordered_set<const ASR::StructType_t*> saved_struct_types;
+                    saved_struct_types.swap(this->visited_struct_types_);
                     BaseWalkVisitor<UpdateDependenciesVisitor>::visit_Module(x);
+                    this->visited_struct_types_.swap(saved_struct_types);
                     for( size_t i = 0; i < xx.n_dependencies; i++ ) {
                         module_dependencies.push_back(al, xx.m_dependencies[i]);
+                    }
+                    for( size_t i = 0; i < deferred_module_dependencies.size(); i++ ) {
+                        module_dependencies.push_back(al, deferred_module_dependencies.p[i]);
                     }
                     xx.n_dependencies = module_dependencies.size();
                     xx.m_dependencies = module_dependencies.p;
                     fill_module_dependencies = fill_module_dependencies_copy;
+                    current_module = current_module_copy;
                     current_scope = parent_symtab;
                 }
 
@@ -872,7 +949,10 @@ namespace LCompilers {
                     _return_var_or_intent_out = (x.m_intent == ASR::intentType::Out ||
                                                 x.m_intent == ASR::intentType::ReturnVar ||
                                                 x.m_intent == ASR::intentType::InOut);
+                    std::unordered_set<const ASR::StructType_t*> saved_struct_types;
+                    saved_struct_types.swap(this->visited_struct_types_);
                     BaseWalkVisitor<UpdateDependenciesVisitor>::visit_Variable(x);
+                    this->visited_struct_types_.swap(saved_struct_types);
                     _return_var_or_intent_out = false;
                     xx.n_dependencies = variable_dependencies.size();
                     xx.m_dependencies = variable_dependencies.p;
@@ -883,6 +963,32 @@ namespace LCompilers {
                 void visit_Var(const ASR::Var_t& x) {
                     if( fill_variable_dependencies && ASRUtils::symbol_name(x.m_v) != current_name ) {
                         variable_dependencies.push_back(al, ASRUtils::symbol_name(x.m_v));
+                    }
+                }
+
+                void add_external_module_dependency(ASR::symbol_t* sym) {
+                    if( !fill_module_dependencies || !ASR::is_a<ASR::ExternalSymbol_t>(*sym) ) {
+                        return;
+                    }
+                    ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(ext->m_external);
+                    if( owner && ASR::is_a<ASR::Module_t>(*owner) ) {
+                        if( ASR::down_cast<ASR::Module_t>(owner) != current_module ) {
+                            module_dependencies.push_back(al, ext->m_module_name);
+                        }
+                        return;
+                    }
+                    ASR::Module_t* ext_mod = ASRUtils::get_sym_module(ext->m_external);
+                    if( ext_mod != nullptr && ext_mod != current_module ) {
+                        deferred_module_dependencies.push_back(al, ext_mod->m_name);
+                    }
+                    if( ASR::is_a<ASR::StructMethodDeclaration_t>(*ext->m_external) ) {
+                        ASR::symbol_t* proc = ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::StructMethodDeclaration_t>(ext->m_external)->m_proc);
+                        ASR::Module_t* proc_mod = proc ? ASRUtils::get_sym_module(proc) : nullptr;
+                        if( proc_mod != nullptr && proc_mod != current_module ) {
+                            deferred_module_dependencies.push_back(al, proc_mod->m_name);
+                        }
                     }
                 }
 
@@ -922,13 +1028,7 @@ namespace LCompilers {
                             function_dependencies.push_back(al, ASRUtils::symbol_name(x.m_name));
                         }
                     }
-                    if( ASR::is_a<ASR::ExternalSymbol_t>(*x.m_name) &&
-                        fill_module_dependencies ) {
-                        ASR::ExternalSymbol_t* x_m_name = ASR::down_cast<ASR::ExternalSymbol_t>(x.m_name);
-                        if( ASR::is_a<ASR::Module_t>(*ASRUtils::get_asr_owner(x_m_name->m_external)) ) {
-                            module_dependencies.push_back(al, x_m_name->m_module_name);
-                        }
-                    }
+                    add_external_module_dependency(x.m_name);
                     BaseWalkVisitor<UpdateDependenciesVisitor>::visit_FunctionCall(x);
                 }
 
@@ -963,13 +1063,7 @@ namespace LCompilers {
                         }
                     }
 
-                    if( ASR::is_a<ASR::ExternalSymbol_t>(*name) &&
-                        fill_module_dependencies ) {
-                        ASR::ExternalSymbol_t* ext_name = ASR::down_cast<ASR::ExternalSymbol_t>(name);
-                        if( ASR::is_a<ASR::Module_t>(*ASRUtils::get_asr_owner(ext_name->m_external)) ) {
-                            module_dependencies.push_back(al, ext_name->m_module_name);
-                        }
-                    }
+                    add_external_module_dependency(name);
                 }
 
                 void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
@@ -1101,6 +1195,7 @@ namespace LCompilers {
                 }
             }
             if( x->n_args == 0 ) {
+                replacer->result_var = nullptr;
                 return;
             }
 
@@ -1157,10 +1252,11 @@ namespace LCompilers {
                     // there is no previous value to reset there. A component
                     // that is not allocatable reaches this lowering with a
                     // value: the frontend requires a data source or a default
-                    // for it (a pointer component's `=> null()` counts) and
-                    // fills the default in. See #13304 — a derived-type
-                    // component whose own components are all allocatable would
-                    // need this guard revisited.
+                    // for it (a pointer component's `=> null()` counts, and an
+                    // omitted derived-type component whose type has default
+                    // initialization or allocatable components is filled in as
+                    // a nested StructConstructor whose own omitted allocatable
+                    // components are deallocated when it is lowered).
                     if( inside_symtab || !ASRUtils::is_allocatable(
                             ASRUtils::symbol_type(member)) ) {
                         continue ;
@@ -1241,11 +1337,11 @@ namespace LCompilers {
             Vec<ASR::stmt_t*> doloop_body;
             doloop_body.reserve(al, 1);
             ASR::ttype_t *_type = ASRUtils::expr_type(idoloop->m_start);
-            ASR::expr_t* const_1 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arr_var->base.loc, 1, _type));
+            ASR::expr_t* const_1 = ASRUtils::make_IntegerConstant_util(al, arr_var->base.loc, 1, _type);
             ASR::expr_t *const_n, *offset, *num_grps, *grp_start;
             const_n = offset = num_grps = grp_start = nullptr;
             if( arr_idx == nullptr ) {
-                const_n = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arr_var->base.loc, idoloop->n_values, _type));
+                const_n = ASRUtils::make_IntegerConstant_util(al, arr_var->base.loc, idoloop->n_values, _type);
                 offset = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, arr_var->base.loc, idoloop->m_var,
                             ASR::binopType::Sub, idoloop->m_start, _type, nullptr));
                 num_grps = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, arr_var->base.loc, offset,
@@ -1259,7 +1355,7 @@ namespace LCompilers {
                 ai.loc = arr_var->base.loc;
                 ai.m_left = nullptr;
                 if( arr_idx == nullptr ) {
-                    ASR::expr_t* const_i = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, arr_var->base.loc, i, _type));
+                    ASR::expr_t* const_i = ASRUtils::make_IntegerConstant_util(al, arr_var->base.loc, i, _type);
                     ASR::expr_t* idx = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, arr_var->base.loc,
                                             grp_start, ASR::binopType::Add, const_i, _type, nullptr));
                     ai.m_right = idx;
@@ -1309,8 +1405,8 @@ namespace LCompilers {
                                 ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                                     al, loc, res, ref, nullptr, false, false));
                                 inner_body.push_back(al, assign);
-                                ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                    al, loc, 1, ASRUtils::expr_type(arr_idx)));
+                                ASR::expr_t* one = ASRUtils::make_IntegerConstant_util(
+                                    al, loc, 1, ASRUtils::expr_type(arr_idx));
                                 ASR::expr_t* increment = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
                                     al, loc, arr_idx, ASR::binopType::Add, one,
                                     ASRUtils::expr_type(arr_idx), nullptr));
@@ -1326,8 +1422,8 @@ namespace LCompilers {
                         doloop_body.push_back(al, inner_doloop);
                     } else {
                     ASRUtils::ExprStmtDuplicator expr_duplicator(al);
-                    ASR::expr_t* int32_one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                        al, loc, 1, ASRUtils::expr_type(arr_idx)));
+                    ASR::expr_t* int32_one = ASRUtils::make_IntegerConstant_util(
+                        al, loc, 1, ASRUtils::expr_type(arr_idx));
                     ASR::expr_t* start = arr_idx;
                     ASR::expr_t* curr_init_array_size = ASRUtils::get_size(
                         expr_duplicator.duplicate_expr(curr_init), al, false);
@@ -1699,8 +1795,8 @@ namespace LCompilers {
                 PassUtils::create_idx_vars(idx_vars, 1, loc, replacer->al, replacer->current_scope);
                 ASR::expr_t* idx_var = idx_vars[0];
                 ASR::expr_t* lb = PassUtils::get_bound(target_section->m_v, sliced_dim_index, "lbound", replacer->al);
-                ASR::expr_t* const_1 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(replacer->al, loc, 1,
-                                            ASRUtils::expr_type(idx_var)));
+                ASR::expr_t* const_1 = ASRUtils::make_IntegerConstant_util(replacer->al, loc, 1,
+                                            ASRUtils::expr_type(idx_var));
                 ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(replacer->al,
                                                 target_section->base.base.loc, idx_var, lb, nullptr, false, false));
                 result_vec->push_back(replacer->al, assign_stmt);
@@ -1823,8 +1919,8 @@ namespace LCompilers {
                 PassUtils::create_idx_vars(idx_vars, 1, loc, replacer->al, replacer->current_scope);
                 ASR::expr_t* idx_var = idx_vars[0];
                 ASR::expr_t* lb = PassUtils::get_bound(target_section->m_v, sliced_dim_index, "lbound", replacer->al);
-                ASR::expr_t* const_1 = ASRUtils::EXPR(ASR::make_IntegerConstant_t(replacer->al, loc, 1,
-                                            ASRUtils::expr_type(idx_var)));
+                ASR::expr_t* const_1 = ASRUtils::make_IntegerConstant_util(replacer->al, loc, 1,
+                                            ASRUtils::expr_type(idx_var));
                 ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(replacer->al,
                                                 target_section->base.base.loc, idx_var, lb, nullptr, false, false));
                 result_vec->push_back(replacer->al, assign_stmt);

@@ -1250,6 +1250,10 @@ filename = "../integration_tests/write_22.f90"
 run = true
 
 [[test]]
+filename = "../integration_tests/write_56.f90"
+llvm = true
+
+[[test]]
 filename = "../integration_tests/derived_types_177.f90"
 run = true
 
@@ -1377,6 +1381,11 @@ pass = "array_struct_temporary"
 
 [[test]]
 filename = "../integration_tests/pointer_intent_in_04.f90"
+fortran = true
+pass = "array_struct_temporary"
+
+[[test]]
+filename = "../integration_tests/derived_types_array_section_member_01.f90"
 fortran = true
 pass = "array_struct_temporary"
 
@@ -2748,6 +2757,15 @@ filename = "../integration_tests/print_logical_c_01.f90"
 c = true
 
 [[test]]
+filename = "../integration_tests/print_logical_cpp_01.f90"
+cpp = true
+
+[[test]]
+filename = "../integration_tests/print_18.f90"
+c = true
+cpp = true
+
+[[test]]
 filename = "../integration_tests/read_40.f90"
 run = true
 
@@ -2812,6 +2830,11 @@ asr = true
 [[test]]
 filename = "errors/complex_01.f90"
 asr = true
+
+# Ordered comparisons (<, <=, >, >=) are not defined for intrinsic complex operands.
+[[test]]
+filename = "errors/complex_ordered_comparison_01.f90"
+semantics_only_cc = true
 
 [[test]]
 filename = "errors/incorrect_array_type_where_01.f90"
@@ -4100,7 +4123,20 @@ filename = "errors/write_array_pointer_item_c.f90"
 c = true
 
 [[test]]
+filename = "errors/inquire_save_c.f90"
+c = true
+
+[[test]]
+filename = "errors/inquire_substring_c.f90"
+c = true
+cpp = true
+
+[[test]]
 filename = "errors/continue_compilation_1.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/associate_pointer_assign_01.f90"
 semantics_only_cc = true
 
 [[test]]
@@ -4146,12 +4182,21 @@ filename = "errors/continue_compilation_external_procedure.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_private_component.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_block_interface.f90"
 semantics_only_cc = true
 
 [[test]]
 filename = "errors/continue_compilation_coarrays.f90"
 semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_coarrays_atomic.f90"
+options = "--coarray=true --continue-compilation"
+asr = true
 
 [[test]]
 filename = "errors/continue_compilation_ff_1.f"
@@ -4445,6 +4490,12 @@ asr = true
 [[test]]
 filename = "errors/assign_01.f90"
 asr = true
+semantics_only_cc = true
+
+# An assumed-type (type(*)) variable shall not have a subobject reference
+# (F2018 C709 / C710, #20478).
+[[test]]
+filename = "errors/assumed_type_subobject_01.f90"
 semantics_only_cc = true
 
 [[test]]
@@ -6399,6 +6450,39 @@ filename = "errors/array_bounds_check_30.f90"
 run = true
 
 [[test]]
+filename = "errors/array_bounds_check_31.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_32.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_33.f90"
+run = true
+options = "--legacy-array-sections"
+
+[[test]]
+filename = "errors/array_bounds_check_34.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_35.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_36.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_37.f90"
+run = true
+
+[[test]]
+filename = "errors/array_bounds_check_38.f90"
+run = true
+
+[[test]]
 filename = "../integration_tests/statement_01.f90"
 asr_implicit_interface_and_typing = true
 
@@ -6553,6 +6637,11 @@ semantics_only_cc = true
 options = "--implicit-typing --implicit-interface"
 
 [[test]]
+filename = "errors/implicit_typing8.f90"
+semantics_only_cc = true
+options = "--implicit-typing"
+
+[[test]]
 filename = "external2.f90"
 asr_implicit_interface_and_typing = true
 
@@ -6693,6 +6782,10 @@ asr = true
 [[test]]
 filename = "errors/parameter_01.f90"
 asr = true
+
+[[test]]
+filename = "errors/parameter_02.f90"
+continue_compilation = true
 
 [[test]]
 filename = "errors/float1.f90"
@@ -7020,6 +7113,26 @@ filename = "errors/coarray_02.f90"
 asr = true
 
 [[test]]
+filename = "errors/get_team_01.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_02.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_03.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/get_team_04.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
 filename = "errors/coarray_component_01.f90"
 asr = true
 
@@ -7095,6 +7208,48 @@ options = "--openmp"
 [[test]]
 filename = "errors/openmp_simd_04.f90"
 llvm = true
+options = "--openmp"
+
+[[test]]
+filename = "errors/openmp_flush_01.f90"
+asr_openmp = true
+options = "--continue-compilation"
+
+[[test]]
+filename = "errors/openmp_if_01.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_02.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_03.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_04.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_05.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_06.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_07.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_if_08.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_host_proc_value_01.f90"
+pass = "openmp"
 options = "--openmp"
 
 [[test]]
@@ -7395,10 +7550,6 @@ filename = "errors/string_assignment_02.f90"
 run = true
 
 [[test]]
-filename = "errors/string_allocation_01.f90"
-run = true
-
-[[test]]
 filename = "errors/dimension_01.f90"
 asr = true
 
@@ -7610,6 +7761,22 @@ llvm = true
 options = "-c --separate-compilation"
 extrafiles = "../integration_tests/modules_96_m1.f90"
 
+# The same for the bind(c) procedures of a used module, which are loaded as
+# interfaces that keep their bodies (#19707).
+[[test]]
+filename = "../integration_tests/modules_100_m2.f90"
+llvm = true
+options = "-c --separate-compilation"
+extrafiles = "../integration_tests/modules_100_m1.f90"
+
+# A module that uses another without calling its procedures defines none of
+# the intrinsics or helpers that their declarations call (#19708).
+[[test]]
+filename = "../integration_tests/modules_99_m2.f90"
+llvm = true
+options = "-c --separate-compilation"
+extrafiles = "../integration_tests/modules_99_m1.f90"
+
 [[test]]
 filename = "../integration_tests/operator_overloading_12.f90"
 asr = true
@@ -7784,6 +7951,18 @@ options = "--backend=cpp"
 run = true
 
 [[test]]
+filename = "errors/continue_compilation_no_main_1.f90"
+options = "--continue-compilation"
+obj = true
+run = true
+
+[[test]]
+filename = "continue_compilation_no_main_2.f90"
+options = "--continue-compilation"
+obj = true
+run = true
+
+[[test]]
 filename = "errors/read_eof_01.f90"
 run = true
 
@@ -7933,6 +8112,54 @@ pass = "coarray"
 options = "--coarray=true"
 
 [[test]]
+filename = "coarray_teams_04.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_image_queries_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_image_queries_02.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_scope_dealloc_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_error_stop_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_stop_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_atomic_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_team_number_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
 filename = "../integration_tests/logical_short_circuit_01.f90"
 run = true
 
@@ -7944,6 +8171,18 @@ options = "--coarray=true"
 
 [[test]]
 filename = "coshape_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "image_index_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "image_index_02.f90"
 fortran = true
 pass = "coarray"
 options = "--coarray=true"
@@ -8008,6 +8247,14 @@ asr = true
 
 [[test]]
 filename = "asr/verify/unary_op_assumed_rank_operand.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/array_item_allocatable_type.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/array_item_pointer_type.asr"
 asr = true
 
 [[test]]
@@ -8180,6 +8427,18 @@ asr = true
 
 [[test]]
 filename = "asr/verify/select_type_unrelated_guard.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/select_type_non_polymorphic_selector.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/select_type_non_struct_guard.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/select_type_class_is_specificity.asr"
 asr = true
 
 [[test]]
@@ -8388,6 +8647,22 @@ filename = "asr/verify/debug_check_array_bounds_extent_type.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/call_procedure_variable_actual_type_mismatch.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/call_procedure_variable_non_function_interface.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/type_parameter_in_concrete_program.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/type_parameter_in_concrete_function.asr"
+asr = true
+
+[[test]]
 filename = "../integration_tests/derived_types_188.f90"
 run = true
 
@@ -8409,6 +8684,10 @@ run = true
 
 [[test]]
 filename = "errors/realloc_lhs_fn_result_05.f90"
+run = true
+
+[[test]]
+filename = "errors/realloc_lhs_fn_result_06.f90"
 run = true
 
 [[test]]
@@ -8529,6 +8808,13 @@ semantics_only_cc = true
 # The rank-mismatch warning for an array passed to a scalar dummy.
 [[test]]
 filename = "../integration_tests/legacy_array_sections_26.f90"
+semantics_only_cc = true
+options = "--legacy-array-sections"
+
+# The portability warning for an element of a pointer or assumed-shape array
+# passed to an implicit-interface explicit-shape or assumed-size dummy.
+[[test]]
+filename = "../integration_tests/legacy_array_sections_37.f90"
 semantics_only_cc = true
 options = "--legacy-array-sections"
 
@@ -8722,3 +9008,76 @@ semantics_only_cc = true
 [[test]]
 filename = "read_implied_do_impure_subscript_01.f90"
 asr = true
+
+# A same-file external named `dble` must not satisfy `procedure(dble)` in
+# another program unit (#19472).
+[[test]]
+filename = "errors/procedure_dble_external_01.f90"
+semantics_only_cc = true
+
+# Malformed character type-specs in ALLOCATE statements (#19475).
+[[test]]
+filename = "errors/allocate_char_type_spec_01.f90"
+semantics_only_cc = true
+
+# Leading blank in list-directed PRINT in a procedure with ENTRY (#15027).
+[[test]]
+filename = "../integration_tests/entry_print_leading_blank_01.f90"
+print_leading_space = true
+run = true
+
+[[test]]
+filename = "errors/integer16_overflow.f90"
+asr = true
+
+# A module compiled on its own does not define the procedures of
+# ieee_arithmetic that it does not call, such as those of kinds 10 and 16,
+# which not every target can compile (#18669). The names carry no unit ID.
+[[test]]
+filename = "ieee_arithmetic_separate_compilation_01.f90"
+llvm = true
+options = "--separate-compilation --mangle-underscore"
+
+# A program that uses ieee_arithmetic only with real(8) gets no real(10) or
+# real(16) code, which not every target can compile (#18669).
+[[test]]
+filename = "../integration_tests/test_ieee_real8_only_01.f90"
+llvm = true
+
+# Allocate/deallocate of a module allocatable coarray used from another unit (#20711).
+[[test]]
+filename = "errors/coarray_module_allocate_01.f90"
+options = "--coarray=true --continue-compilation"
+asr = true
+
+# An empty ONLY list (`use m, only:`) must not import any symbols from `m`.
+[[test]]
+filename = "errors/use_empty_only_01.f90"
+asr = true
+
+# Argument count and type validation for derived-type procedure pointer
+# component function calls (nopass and pass).
+[[test]]
+filename = "errors/proc_ptr_component_call_args_01.f90"
+semantics_only_cc = true
+
+# Recursive inline (non-pointer/non-allocatable) derived-type component cycles
+# must be rejected (F2018 C744).
+[[test]]
+filename = "errors/recursive_derived_type_01.f90"
+semantics_only_cc = true
+
+# F2018 14.2.2: USE, INTRINSIC / USE, NON_INTRINSIC lookup and conflicts.
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_01.f90"
+semantics_only_cc = true
+
+# PASS and NOPASS are allowed only on derived-type procedure pointer components.
+[[test]]
+filename = "errors/misplaced_pass_nopass_01.f90"
+semantics_only_cc = true
+
+# An array passed to a scalar dummy argument.
+[[test]]
+filename = "errors/array_to_scalar_dummy_01.f90"
+semantics_only_cc = true

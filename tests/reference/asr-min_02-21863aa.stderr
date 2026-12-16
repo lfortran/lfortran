@@ -1,4 +1,4 @@
-warning: Different kinds of args in max0 is a non-standard extension
+warning: Different kinds of args in min is a non-standard extension
  --> tests/../integration_tests/min_02.f90:4:14
   |
 4 |     print *, min(y, z)

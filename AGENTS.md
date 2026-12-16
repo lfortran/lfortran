@@ -32,7 +32,7 @@ Ninja then recompiles almost everything (a one-line edit can cost 15+ minutes).
 `rebuild` (`cmake --build`) recompiles only what changed. Run `build` again
 only for a new worktree, for new CMake options, or after editing a generator
 input: `src/libasr/ASR.asdl`, `grammar/AST.asdl`,
-`src/lfortran/parser/parser.yy`, `tokenizer.re`, `preprocessor.re`,
+`src/lfortran/parser/parser.yy`, `tokenizer.re`,
 `src/libasr/wasm_instructions.txt`, the generator scripts themselves
 (`asdl_cpp.py`, `wasm_instructions_visitor.py`,
 `intrinsic_func_registry_util_gen.py`) or `src/server/generator/`. `rebuild`
@@ -76,8 +76,9 @@ corresponding skills rather than starting issue fixes.
 
 When the user asks to make, cut, or publish an LFortran release, load and
 follow [make-release](.agents/skills/make-release/SKILL.md). Invoking it
-authorizes the tag, the downstream PRs, and the fix PRs it describes; only
-the green tip of `main` may be released.
+authorizes the tag, the downstream PRs, and the fix PRs it describes. The
+skill chooses the commit: the green tip of `main`, or a named commit once
+that commit's own runs are green. A named commit that fails is not released.
 
 ## Auto-merge Label (mergebot)
 
@@ -157,7 +158,8 @@ Available skills:
 | `fix-issue` | Fix one issue or a filtered batch in isolated worktrees and subagents, publish dependency-aware draft PRs from a fork early, review locally while CI runs, and iterate on review and CI |
 | `mergebot` | Babysit `auto-merge`-labeled PRs: keep them rebased, wait for CI, and merge or squash-merge them; remove the label when anyone else pushes or the PR fails |
 | `approvebot` | Label ready PRs by Push Access members with write access `bot-approved` (in scope, a listed narrow kind, test proven to fail on main) or `needs-review`, with a signed reason; learn from the maintainer's reactions through calibration PRs; never applies `auto-merge` |
-| `make-release` | Release the green tip of `main`: tag with generated notes, verify the tarball, update the conda-forge feedstock (patches upstreamed afterwards) and lfortran-conda-testing, and turn regressions into issues and fix PRs |
+| `verify-release` | Verify a published release, read-only: its tarball is the one CI uploaded and equals the tag plus reproducible generated files, every commit reached `main` through a merged PR, and the new code does nothing a compiler should not; run on request, separately from `make-release` |
+| `make-release` | Release the green tip of `main`, or a named commit once that commit is green: tag with generated notes, verify the tarball, update the conda-forge feedstock (patches upstreamed afterwards) and lfortran-conda-testing, and turn regressions into issues and fix PRs |
 
 `classify-issue` distinguishes invalid-code diagnostics from valid-code bugs,
 enhancements, new features, and maintenance or internal-correctness work.
@@ -196,6 +198,10 @@ select `fix-issue` automatically. Do not require the user to repeat these defaul
 - Resolve the complete issue selection, preserving all query filters and
   fetching every page. Record the selected issue numbers once; do not silently
   truncate the batch or keep expanding it as new issues appear.
+- Ignore third-party PRs (open PRs authored by anyone other than the user): do
+  not skip or block an issue, inspect or copy code from them, or take them
+  over. Always create a new fix and fork PR ourselves so we control the LLM
+  model, agent, review, and verification.
 - Use a fresh issue-worker subagent and a separate Git worktree/branch per
   issue, starting from the same fetched upstream `main`. Within each job,
   delegate reproduction, reduction, fixing, and review to fresh phase
@@ -393,7 +399,7 @@ only once, redirect to a log file and then examine the log file.
   mode), and reference suites locally once for every compiler change. When
   you are reasonably confident in the change, push first so Quick runs while
   the local suites do, and push fixes for anything they find; for complex or
-  risky changes, run them before pushing. Quick checks covers `--fast`, `--std=f23`, other backends, and platforms,
+  risky changes, run them before pushing. Quick checks covers `--fast`, `--std=f23`, separate compilation, leak detection, and core Linux backends,
   and is the merge gate.
 
 ### CI policy

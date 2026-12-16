@@ -27,7 +27,7 @@ bool is_program_needed(AST::TranslationUnit_t &ast) {
     return false;
 }
 
-bool is_program_end(AST::Name_t* name) {
+bool is_program_end(const AST::Name_t *name) {
     // "end program" should not be a name. Ideally, it should be a special entity.
     // It is used as a Name_t here, so that `end`, `endprogram` and `end program`
     // can all be handled together and this simplifies the code logic.
@@ -484,15 +484,14 @@ void report_ignored_directive(const std::string &s, size_t pos,
 void cont1(
     const std::string &s,
     size_t &pos,
-    bool &in_string,
-    char &quote,
+    bool in_string,
     bool &ws_or_comment,
     const LocationManager::FileLocations &file,
     bool c_preprocessor,
     diag::Diagnostics &diagnostics
 ) {
     ws_or_comment = true;
-    if (s[pos-1] == '\n' && s[pos] == '#') {
+    if (pos < s.size() && pos > 0 && s[pos-1] == '\n' && s[pos] == '#') {
         // A line marker between continuation lines is skipped like a
         // comment line, even inside a character literal. So is any other
         // directive line left in the code, with a warning: one that was not
@@ -509,9 +508,7 @@ void cont1(
         }
     }
     bool in_comment = false;
-    while (s[pos] != '\n') {
-        // when in a comment, as everything is ignore, wearen't in string
-        is_within_string(s, pos, quote, in_comment, in_string);
+    while (pos < s.size() && s[pos] != '\n') {
         // in a string if '&!' appear together then it isn't a comment
         if (s[pos] == '!' && (!in_string || previous_nonspace_character(s, pos) != '&')) {
             in_comment = true;
@@ -525,7 +522,7 @@ void cont1(
         }
         pos++;
     }
-    pos++;
+    if (pos < s.size()) pos++;
 }
 
 bool is_digit(unsigned char ch) {
@@ -545,12 +542,20 @@ enum LineType {
     ContinuationTab, StatementTab, Include, Directive,
 };
 
+bool is_fixed_form_include(const unsigned char *pos)
+{
+    if (!str_compare_ci(pos, "include")) return false;
+    const unsigned char *p = pos + 7;
+    while (*p == ' ' || *p == '\t') p++;
+    return *p == '"' || *p == '\'';
+}
+
 // Determines the type of line in the fixed-form prescanner
 // `pos` points to the first character (column) of the line
 // The line ends with either `\n` or `\0`.  Only used for fixed-form
 LineType determine_line_type(const unsigned char *pos)
 {
-    int col=1;
+    int col = 1;
     if (*pos == '\n') {
         // Empty line => classified as comment
         return LineType::Comment;
@@ -563,40 +568,72 @@ LineType determine_line_type(const unsigned char *pos)
         // A preprocessor line marker is skipped like a comment line, so it
         // does not end a continued statement or character literal
         return LineType::Comment;
-    } else if (*pos == '\t') {
-        pos++;
-        // Skip any additional whitespace after the leading tab so that a
-        // line containing only whitespace is treated as a blank line
-        // rather than a (broken) statement.
-        const unsigned char *p = pos;
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p == '\0') {
-            return LineType::EndOfFile;
-        } else if (*p == '\n' || (*p == '\r' && *(p+1) == '\n')) {
-            // Blank line (tab followed only by whitespace) => comment
-            return LineType::Comment;
-        } else if (*p == '!') {
-            // A tab in columns 1-6 skips to column 7, so this '!' is not
-            // in column 6. The line is a comment.
-            return LineType::Comment;
-        } else if (is_digit(*pos)) {
-            // A continuation line after a tab
-            return LineType::ContinuationTab;
-        } else {
-            // A statement line after a tab
-            return LineType::StatementTab;
-        }
     } else {
         while (*pos == ' ') {
             pos++;
-            col+=1;
+            col += 1;
         }
-        if (*pos == '\n' || *pos == '\0' || (*pos == '\r' && *(pos+1) == '\n')
-	    || col > 72)
-	  return LineType::Comment;
+        if (col <= 6 && *pos == '\t') {
+            pos++;
+            // A tab in columns 1-6 advances to column 7 (fixed-form tab
+            // extension). Skip any additional whitespace after it so a line
+            // containing only whitespace (or a comment) is treated as a
+            // blank/comment line rather than a statement or continuation.
+            const unsigned char *p = pos;
+            int pcol = 7;
+            while (*p == ' ' || *p == '\t') {
+                p++;
+                pcol += 1;
+            }
+            if (*p == '\0') {
+                return LineType::EndOfFile;
+            } else if (*p == '\n' || (*p == '\r' && *(p+1) == '\n')
+                    || pcol > 72) {
+                return LineType::Comment;
+            } else if (*p == '!') {
+                // A tab in columns 1-6 skips to column 7, so this '!' is not
+                // in column 6. The line is a comment.
+                return LineType::Comment;
+            } else if (is_digit(*pos) && *pos != '0') {
+                // A continuation line after a tab (non-zero digit immediately
+                // following a tab in columns 1-6)
+                return LineType::ContinuationTab;
+            } else if (is_fixed_form_include(p)) {
+                return LineType::Include;
+            } else {
+                // A statement line after a tab
+                return LineType::StatementTab;
+            }
+        }
+        if (col >= 7) {
+            while (*pos == ' ' || *pos == '\t') {
+                pos++;
+                col += 1;
+            }
+        }
+        if (*pos == '\0') {
+            return LineType::EndOfFile;
+        }
+        if (*pos == '\n' || (*pos == '\r' && *(pos+1) == '\n')
+                || col > 72) {
+            return LineType::Comment;
+        }
         if (*pos == '!' && col != 6) return LineType::Comment;
         if (col == 6) {
             if (*pos == ' ' || *pos == '0') {
+                // Column 6 is '0' (initial line, not continuation). If
+                // columns 7-72 are blank or start with '!', treat as comment.
+                pos++;
+                col += 1;
+                while (*pos == ' ' || *pos == '\t') {
+                    pos++;
+                    col += 1;
+                }
+                if (*pos == '\0') return LineType::EndOfFile;
+                if (*pos == '\n' || (*pos == '\r' && *(pos+1) == '\n')
+                        || col > 72 || *pos == '!') {
+                    return LineType::Comment;
+                }
                 return LineType::Statement;
             } else {
                 return LineType::Continuation;
@@ -604,7 +641,7 @@ LineType determine_line_type(const unsigned char *pos)
         }
         if (col <= 6) {
             return LineType::LabeledStatement;
-        } else if (str_compare_ci((const unsigned char*)pos, "include")) {
+        } else if (is_fixed_form_include(pos)) {
             return LineType::Include;
         } else {
             return LineType::Statement;
@@ -717,6 +754,7 @@ bool skip_to_continuation_text(const std::string &s, size_t &pos,
     if (lt == LineType::Continuation) {
         pos = next + 6;
     } else if (lt == LineType::ContinuationTab) {
+        while (s[next] == ' ') next++;
         pos = next + 2;
     } else {
         return false;
@@ -1130,11 +1168,11 @@ bool process_include(std::string& out, const std::string& s,
 }
 
 bool is_include(const std::string &s, size_t pos) {
-    while (pos < s.size() && s[pos] == ' ') pos++;
+    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
     if (pos + 6 < s.size() && str_compare_ci(
             (const unsigned char*)&s[pos], "include")) {
         pos += 7;
-        while (pos < s.size() && s[pos] == ' ') pos++;
+        while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
         if (pos < s.size() && ((s[pos] == '"') || (s[pos] == '\''))) {
             return true;
         } else {
@@ -1223,7 +1261,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     break;
                 }
                 case LineType::StatementTab : {
-                    // Copy from column 2
+                    // Skip leading spaces and the tab in columns 1-6
+                    while (s[pos] == ' ') pos++;
                     pos += 1;
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
@@ -1252,8 +1291,11 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     break;
                 }
                 case LineType::ContinuationTab : {
-                    // Append from column 3 to previous line
-                    out = out.substr(0, out.size()-1); // Remove the last '\n'
+                    // Append from after `<spaces><tab><digit>` to previous line
+                    if (!out.empty() && out.back() == '\n') {
+                        out.pop_back(); // Remove the last '\n'
+                    }
+                    while (s[pos] == ' ') pos++;
                     pos += 2;
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
@@ -1262,17 +1304,16 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     break;
                 }
                 case LineType::Include: {
-                    while (pos < s.size() && s[pos] == ' ') pos++;
+                    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
                     LCOMPILERS_ASSERT(str_compare_ci(
                         (const unsigned char*)&s[pos], "include"));
                     pos += 7;
-                    while (pos < s.size() && s[pos] == ' ') pos++;
-                    if ((s[pos] == '"') || (s[pos] == '\'')) {
-                        if (!process_include(out, s, lm, pos, fixed_form,
-                                openmp, c_preprocessor, include_dirs, col,
-                                diagnostics)) {
-                            return false;
-                        }
+                    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
+                    LCOMPILERS_ASSERT(pos < s.size() && ((s[pos] == '"') || (s[pos] == '\'')));
+                    if (!process_include(out, s, lm, pos, fixed_form,
+                            openmp, c_preprocessor, include_dirs, col,
+                            diagnostics)) {
+                        return false;
                     }
                     break;
                 }
@@ -1321,11 +1362,11 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
             is_within_string(s, pos, quote, in_comment, in_string);
             if (newline && is_include(s, pos)) {
                 int col = 0; // doesn't matter
-                while (pos < s.size() && s[pos] == ' ') pos++;
+                while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
                 LCOMPILERS_ASSERT(pos + 6 < s.size() && str_compare_ci(
                     (const unsigned char*)&s[pos], "include"))
                 pos += 7;
-                while (pos < s.size() && s[pos] == ' ') pos++;
+                while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
                 LCOMPILERS_ASSERT(pos < s.size() && ((s[pos] == '"') || (s[pos] == '\'')));
                 if (!process_include(out, s, lm, pos, fixed_form, openmp,
                         c_preprocessor, include_dirs, col, diagnostics)) {
@@ -1343,38 +1384,44 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     || (!in_string && next_nonspace_character(s,pos) == '!'))) {
                 size_t pos2=pos+1;
                 bool ws_or_comment = false;
-                cont1(s, pos2, in_string, quote, ws_or_comment,
+                cont1(s, pos2, in_string, ws_or_comment,
                     lm.files.back(), c_preprocessor, diagnostics);
-                if (ws_or_comment) lm.files.back().in_newlines.push_back(source_offset(pos2-1));
-                if (ws_or_comment) {
-                    while (ws_or_comment) {
-                        cont1(s, pos2, in_string, quote, ws_or_comment,
-                            lm.files.back(), c_preprocessor, diagnostics);
-                        if (ws_or_comment) lm.files.back().in_newlines.push_back(source_offset(pos2-1));
-                    }}
-                    // `pos` will move by more than 1, close the old interval
-                    //lm.in_size.push_back(pos-lm.in_start[lm.in_start.size()-1]);
-                    // Move `pos`
+                if (ws_or_comment && pos2 > 0 && s[pos2-1] == '\n') {
+                    lm.files.back().in_newlines.push_back(source_offset(pos2-1));
+                }
+                size_t line_start = pos2;
+                while (ws_or_comment && pos2 < s.size()) {
+                    line_start = pos2;
+                    cont1(s, pos2, in_string, ws_or_comment,
+                        lm.files.back(), c_preprocessor, diagnostics);
+                    if (ws_or_comment && pos2 > 0 && s[pos2-1] == '\n') {
+                        lm.files.back().in_newlines.push_back(source_offset(pos2-1));
+                    }
+                }
+                if (pos2 < s.size() && s[pos2] == '&') {
+                    // Leading `&` on the continuation line: resume immediately
+                    // after it (allows splitting lexical tokens across lines).
+                    pos = pos2 + 1;
+                } else if (!in_string && pos2 < s.size()) {
+                    // F2018 6.3.2.4: without a leading `&`, continuation in a
+                    // non-character context resumes at character position 1 of
+                    // the continuation line, keeping leading blanks.
+                    pos = line_start;
+                } else {
                     pos = pos2;
-                    // Start a new interval (just the starts, the size will be
-                    // filled in later)
-                    lm.files.back().out_start.push_back(source_offset(out.size()));
-                    lm.files.back().in_start.push_back(source_offset(pos));
-                
+                }
+                // Start a new interval (just the starts, the size will be
+                // filled in later)
+                lm.files.back().out_start.push_back(source_offset(out.size()));
+                lm.files.back().in_start.push_back(source_offset(pos));
+                continue;
             } else {
                 if (s[pos] == '\n') {
                     lm.files.back().in_newlines.push_back(source_offset(pos));
                     newline = true;
                 }
             }
-            if (!(s[pos] == '&' &&  previous_nonspace_character(s, pos) == '\n')){
-                out += s[pos];
-            } else {
-                // The `&` starting a continuation line is dropped, so the
-                // output continues at the next input character
-                lm.files.back().out_start.push_back(source_offset(out.size()));
-                lm.files.back().in_start.push_back(source_offset(pos+1));
-            }
+            out += s[pos];
             pos++;
         }
         // set the size of the last interval
@@ -1412,34 +1459,6 @@ std::string enable_omp_conditional_lines(const std::string &s)
         pos++;
     }
     return r;
-}
-
-// Records the line directives of the original code `s` of the file `fl` (see
-// `FileLocations::line_directives`), which the C preprocessor did not read:
-// the line markers and `#line` lines that start in column 1. The first line
-// starts after a UTF-8 byte order mark (EF BB BF), like in the tokenizer.
-static void record_line_directives(const std::string &s,
-        LocationManager::FileLocations &fl)
-{
-    std::string filename = fl.in_filename;
-    uint32_t line = 1;
-    for (size_t pos = utf8_bom_size(s); pos < s.size(); line++) {
-        size_t end = s.find('\n', pos);
-        if (end == std::string::npos) end = s.size();
-        if (is_line_marker(s, pos)) {
-            size_t start = pos + 1;
-            while (s[start] == ' ' || s[start] == '\t') start++;
-            bool marker = std::isdigit(static_cast<unsigned char>(s[start]));
-            if (!marker) start += 4;
-            uint32_t logical_line;
-            if (parse_line_control(s.substr(start, end - start), marker,
-                    logical_line, filename)) {
-                fl.line_directives.push_back({line + 1, logical_line,
-                    filename});
-            }
-        }
-        pos = end + 1;
-    }
 }
 
 // Prescans `s` into `out`. Returns false on an error, with the code

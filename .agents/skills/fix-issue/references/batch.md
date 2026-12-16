@@ -32,12 +32,16 @@ per-job phases in `../SKILL.md`; the coordinator does not implement fixes.
    `.fix-issue/<batch-id>/` directory in the invoking checkout. Freeze that
    list for this run. New matches do not silently expand it. An empty result
    is a no-op report, not a reason to relax the filters.
-4. Check current issue state and existing PRs before assigning work. Read
-   likely matches before deciding there is a conflict. Resume prior work only
-   when its recorded issue, branch, worktree, and PR agree with this job.
-   Do not take over other contributors' work. Mark closed, already-fixed,
-   non-reproducing, invalid-input, or existing-work cases explicitly, preserving
-   evidence and continuing the remaining independent jobs.
+4. Check current issue state and **your own** (`--author <login>`) open PRs
+   before assigning work. **Explicitly ignore third-party PRs** (any open PR
+   authored by someone other than `<login>`): do not skip or block an issue
+   because of a third-party PR, do not inspect or copy code from it, and do not
+   take it over or comment on it. Always assign a worker to create a new fix
+   and fork PR ourselves so we control the LLM model, agent, `pr-review` loop,
+   and verification. Resume prior work only when your own recorded issue,
+   branch, worktree, and PR agree with this job. Mark closed, already-fixed,
+   non-reproducing, invalid-input, or your own existing-PR cases explicitly,
+   preserving evidence and continuing the remaining independent jobs.
 
 ## Assign isolated workers
 
@@ -127,8 +131,7 @@ verified by that PR, never for a partially fixed report.
 ## Limit concurrent Quick runs
 
 At most **four** of the batch's PRs may have Quick checks running at once:
-each run has about twelve jobs and competes with human PRs for the
-organization's runners. Verified branches wait in a FIFO publication queue;
+each run competes with human PRs for the organization's runners. Verified branches wait in a FIFO publication queue;
 when a running Quick run finishes, grant the next branch its slot and let it
 publish the draft. Later pushes to an already published PR do not wait: a
 CI-fix push replaces that PR's own run, and the push rules already batch the
@@ -167,7 +170,7 @@ and review-round limits rather than retrying a stuck batch indefinitely.
 
 Return one compact table covering every selected issue exactly once: issue,
 status, PR or connected group, branch/worktree, and blocker if any. Distinguish
-ready PRs, already-fixed/non-reproducing cases, existing work, and unfinished
-jobs. Report additional bugs filed, duplicates linked, and outstanding permission
+ready PRs, already-fixed/non-reproducing cases, your own existing PRs, and
+unfinished jobs. Report additional bugs filed, duplicates linked, and outstanding permission
 or human-review actions. Preserve worktrees and state for inspection/resume,
 leave the caller's checkout unchanged, and do not close issues or merge PRs.

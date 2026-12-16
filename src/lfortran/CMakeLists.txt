@@ -1,5 +1,10 @@
 set(PARSER_SRC
     parser/preprocessor.cpp
+    parser/preprocessor_splice.cpp
+    parser/preprocessor_line.cpp
+    parser/preprocessor_tokens.cpp
+    parser/preprocessor_macro.cpp
+    parser/preprocessor_expr.cpp
     parser/tokenizer.cpp
     parser/parser.tab.cc
     parser/parser.cpp
@@ -105,7 +110,11 @@ if (WITH_LIBUNWIND)
     target_link_libraries(lfortran_lib p::libunwind)
 endif()
 if (WITH_XEUS)
-    target_link_libraries(lfortran_lib xeus xeus-zmq)
+    if (NOT USE_DYNAMIC_XEUS)
+        target_link_libraries(lfortran_lib lfortran::xeus_static)
+    else()
+        target_link_libraries(lfortran_lib xeus xeus-zmq)
+    endif()
 endif()
 if (WITH_LLVM AND WIN32)
     target_link_libraries(lfortran_lib ws2_32)

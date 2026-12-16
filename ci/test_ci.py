@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
+import gzip
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -9,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -539,24 +542,17 @@ class RunnerTests(unittest.TestCase):
 class MPITransportTests(unittest.TestCase):
     def test_linux_transports_are_shared_by_coarrays_and_applications(self):
         workflows = ROOT / ".github/workflows"
-        source = (workflows / "Compiler-Compatibility-CI.yml").read_text()
-        job = source.split("\n  test_llvm:\n", 1)[1]
         marker = "      - name: Configure Linux MPI transports\n"
-        self.assertTrue(marker in job, "Linux MPI transport setup is missing")
-        setup = job.split(marker, 1)[1].split("\n      - ", 1)[0]
-        condition = re.search(r"^\s*if: (.+)$", setup, re.MULTILINE).group(1)
-        self.assertEqual(condition, "runner.os == 'Linux'")
-        self.assertEqual(source.count("UCX_TLS="), 1)
-        for command in ("ci/test_caffeine.sh", "ci/test_third_party_codes.sh"):
-            self.assertLess(job.index(marker), job.index(command))
-        for scope, caller in (("quick", "Quick-Checks-CI.yml"),
-                              ("exhaustive", "Exhaustive-Checks-CI.yml")):
-            with self.subTest(scope=scope):
-                caller_source = (workflows / caller).read_text()
-                call = caller_source.split(
-                    "uses: ./.github/workflows/Compiler-Compatibility-CI.yml", 1
-                )[1].split("\n\n", 1)[0]
-                self.assertIn(f"scope: {scope}", call)
+        for wf_name, commands in (
+                ("Quick-Checks-CI.yml", ("ci/test_caffeine.sh",)),
+                ("Compiler-Compatibility-CI.yml", ("ci/test_caffeine.sh", "ci/test_third_party_codes.sh"))):
+            with self.subTest(workflow=wf_name):
+                source = (workflows / wf_name).read_text()
+                self.assertTrue(marker in source, f"Linux MPI transport setup is missing in {wf_name}")
+                setup = source.split(marker, 1)[1].split("\n      - ", 1)[0]
+                self.assertEqual(source.count("UCX_TLS="), 1)
+                for command in commands:
+                    self.assertLess(source.index(marker), source.index(command))
                 with tempfile.TemporaryDirectory() as workspace:
                     github_env = Path(workspace) / "github-env"
                     script = setup.split("        run: ", 1)[1]
@@ -566,8 +562,7 @@ class MPITransportTests(unittest.TestCase):
                         ["bash", "-e", "-o", "pipefail"],
                         input=script,
                         env=dict(os.environ, GITHUB_ENV=str(github_env),
-                                 LFORTRAN_CI_SCOPE=scope, UCX_TLS="all",
-                                 OMPI_MCA_pml="cm", OMPI_MCA_btl="ofi,uct"),
+                                 UCX_TLS="all", OMPI_MCA_pml="cm", OMPI_MCA_btl="ofi,uct"),
                         capture_output=True, text=True,
                     )
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -579,6 +574,11 @@ class MPITransportTests(unittest.TestCase):
                                              ("OMPI_MCA_btl", "tcp,sm,self")):
                         with self.subTest(parameter=parameter):
                             self.assertEqual(configured.get(parameter), value)
+        exhaustive = (workflows / "Exhaustive-Checks-CI.yml").read_text()
+        call = exhaustive.split(
+            "uses: ./.github/workflows/Compiler-Compatibility-CI.yml", 1
+        )[1].split("\n\n", 1)[0]
+        self.assertIn("scope: exhaustive", call)
 
     def test_fortran_mpi_uses_linux_loopback(self):
         source = (ROOT / "ci/test_third_party_codes.sh").read_text()
@@ -606,34 +606,32 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertNotIn("--quick", step)
         self.assertIn('LAPACK_MODE="full"', step)
 
-    def test_capability_checks_remain_in_quick(self):
+    def test_capability_checks_are_wired_in_quick_and_exhaustive(self):
         workflows = ROOT / ".github/workflows"
         quick = (workflows / "Quick-Checks-CI.yml").read_text()
         shared = (workflows / "Compiler-Compatibility-CI.yml").read_text()
-        metal = quick.split("      - name: Test Metal GPU backend (macOS)\n", 1)[1]
-        metal = metal.split("\n      - ", 1)[0]
-        self.assertIn("if: contains(matrix.os, 'macos')", metal)
-        self.assertIn("integration_tests -b metal --smoke -j3", metal)
-        self.assertNotIn("integration_tests -b metal -j3\n", metal)
-        cuda = quick.split("      - name: Test CUDA GPU backend on the CPU (Linux / macOS)\n", 1)[1]
-        cuda = cuda.split("\n      - ", 1)[0]
-        self.assertIn("integration_tests -b cuda_cpu -j3", cuda)
-        self.assertIn("integration_tests -b cuda_cpu --smoke -j3", cuda)
         exhaustive = (workflows / "Exhaustive-Checks-CI.yml").read_text()
         full_metal = exhaustive.split("      - name: Test full Metal GPU backend (macOS)\n", 1)[1]
-        full_metal = re.split(r"\n  [A-Za-z0-9_-]+:\n", full_metal, maxsplit=1)[0]
+        full_metal = full_metal.split("\n      - ", 1)[0]
         self.assertIn("if: contains(matrix.os, 'macos')", full_metal)
         self.assertIn("integration_tests -b metal -j3", full_metal)
         self.assertNotIn("--smoke", full_metal)
-        self.assertIn("scope: quick", quick)
-        caffeine = shared.split("      - name: Test coarray runtime with Caffeine\n", 1)[1]
-        caffeine = caffeine.split("\n  test_llvm_wasm:", 1)[0]
-        self.assertIn("if: ${{ inputs.scope != 'quick' || matrix.llvm-version == '11' }}", caffeine)
-        self.assertIn("run: ci/test_caffeine.sh --verify-all-passes", caffeine)
-        self.assertNotIn("github.event_name", caffeine)
-        self.assertIn("LFORTRAN_COARRAY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}", caffeine)
-        self.assertIn("LFORTRAN_COARRAY_HEAD: ${{ github.sha }}", caffeine)
-        self.assertIn("fetch-depth: 0", shared)
+        full_cuda = exhaustive.split("      - name: Test full CUDA GPU backend on the CPU (Linux)\n", 1)[1]
+        full_cuda = full_cuda.split("\n      - ", 1)[0]
+        self.assertIn("if: matrix.os == 'ubuntu-latest' && matrix.llvm-version == '21'", full_cuda)
+        self.assertIn("integration_tests -b cuda_cpu -j3", full_cuda)
+        self.assertNotIn("--smoke", full_cuda)
+        self.assertIn("LFORTRAN_CI_SCOPE: quick", quick)
+        for wf_name, wf_source in (("Quick-Checks-CI.yml", quick),
+                                   ("Compiler-Compatibility-CI.yml", shared)):
+            with self.subTest(workflow=wf_name):
+                caffeine = wf_source.split("      - name: Test coarray runtime with Caffeine\n", 1)[1]
+                caffeine = caffeine.split("\n      - ", 1)[0]
+                self.assertIn("run: ci/test_caffeine.sh --verify-all-passes", caffeine)
+                self.assertNotIn("github.event_name", caffeine)
+                self.assertIn("LFORTRAN_COARRAY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}", caffeine)
+                self.assertIn("LFORTRAN_COARRAY_HEAD: ${{ github.sha }}", caffeine)
+                self.assertIn("fetch-depth: 0", wf_source)
 
     def test_quick_compatibility_setup_does_not_preinstall_reference_only_mpi(self):
         # OpenMPI belongs to the coarray reference and the MPI applications,
@@ -680,33 +678,29 @@ class WorkflowPolicyTests(unittest.TestCase):
         expression = re.search(r"^\s*LFORTRAN_TEST_SUITE: (.+)$", quick, re.MULTILINE).group(1)
         self.assertEqual(expression, "smoke")
         event_conditions = re.findall(r"^\s*if: (.*github\.event_name.*)$", quick, re.MULTILINE)
-        self.assertEqual(event_conditions, ["github.event_name == 'push'"])
-        upload = quick.split("      - name: Upload to wasm_builds\n", 1)[1]
-        self.assertIn("if: github.event_name == 'push'", upload)
-        compatibility = quick.split("\n  compatibility:\n", 1)[1].split("\n  test_llvm_wasm:\n", 1)[0]
-        self.assertNotIn("if:", compatibility)
-        self.assertIn("scope: quick", compatibility)
+        self.assertEqual(event_conditions, [])
+        self.assertNotIn("Compiler-Compatibility-CI.yml", quick)
         self.assertNotIn("full_quick:", extra)
         self.assertNotIn("\n  quick:\n", extra)
         self.assertNotIn("Quick-Checks-CI.yml", extra)
         self.assertIn("name: Extended compiler checks", extra)
         self.assertNotIn("name: Compiler compatibility\n", extra)
 
-    def test_coverage_matrix_has_quick_and_exhaustive_roles(self):
+    def test_coverage_matrix_has_exhaustive_role(self):
         source = (ROOT / ".github/workflows/Compiler-Compatibility-CI.yml").read_text()
         matrix = re.search(r"llvm-version: \$\{\{ fromJSON\('([^']+)'\)\[inputs.scope\]", source)
         self.assertIsNotNone(matrix)
         roles = json.loads(matrix.group(1))
         self.assertEqual(roles, {
-            "quick": ["7", "11", "23"],
             "exhaustive": ["7", "8", "10", "11", "15", "17", "18", "19", "21", "22", "23"],
         })
         self.assertIn('"os":"macos-latest","llvm-version":"22"', source)
-        self.assertIn("inputs.scope == 'quick' && fromJSON('[]')", source)
+        self.assertIn("inputs.scope == 'exhaustive'", source)
 
-    def test_backend_jobs_belong_only_to_quick_with_stable_names(self):
+    def test_backend_jobs_belong_to_exhaustive_with_stable_names(self):
         workflows = ROOT / ".github/workflows"
         quick = (workflows / "Quick-Checks-CI.yml").read_text()
+        extra = (workflows / "Exhaustive-Checks-CI.yml").read_text()
         shared = (workflows / "Compiler-Compatibility-CI.yml").read_text()
         jobs = (
             ("test_llvm_wasm", "Test LLVM 19 WASM${{ matrix.suffix }} (ubuntu-latest)"),
@@ -715,17 +709,18 @@ class WorkflowPolicyTests(unittest.TestCase):
         )
         for job, name in jobs:
             self.assertNotIn(f"\n  {job}:\n", shared)
-            body = quick.split(f"\n  {job}:\n", 1)[1]
+            self.assertNotIn(f"\n  {job}:\n", quick)
+            body = extra.split(f"\n  {job}:\n", 1)[1]
             body = re.split(r"\n  [\w-]+:\n", body, maxsplit=1)[0]
-            self.assertIn(f"name: Compiler compatibility / {name}\n", body)
+            self.assertIn(f"name: Extended compiler checks / {name}\n", body)
             self.assertNotIn("\n    if:", body)
-        wasm = quick.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
+        wasm = extra.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
         self.assertIn("pixi run -e llvm19-wasm integration_tests -b ${{ matrix.backend }}\n", wasm)
         self.assertNotIn("--smoke", wasm)
 
     def test_llvm_wasm_backends_run_in_parallel_jobs(self):
-        quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        wasm = quick.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
+        extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
+        wasm = extra.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
         matrix = re.findall(r'- backend: (\w+)\n\s+suffix: "([^"]*)"', wasm)
         self.assertEqual(matrix, [("llvm_wasm", ""), ("llvm_wasm_emcc", " Emscripten")])
         self.assertIn("fail-fast: false", wasm)
@@ -735,8 +730,8 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn("if: matrix.backend == 'llvm_wasm'", unit)
 
     def test_llvm_wasm_compiler_is_an_optimized_debug_build(self):
-        quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        wasm = quick.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
+        extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
+        wasm = extra.split("\n  test_llvm_wasm:\n", 1)[1].split("\n  test_without_llvm:", 1)[0]
         build = wasm.split("      - name: Build Linux ( WASM )\n", 1)[1].split("\n      - ", 1)[0]
         self.assertIn('export CXXFLAGS="-Werror -D_GLIBCXX_ASSERTIONS"', build)
         self.assertIn("-DCMAKE_BUILD_TYPE=Debug", build)
@@ -751,16 +746,14 @@ class WorkflowPolicyTests(unittest.TestCase):
         workflows = ROOT / ".github/workflows"
         quick = (workflows / "Quick-Checks-CI.yml").read_text()
         extra = (workflows / "Exhaustive-Checks-CI.yml").read_text()
-        quick_build = quick.split("\n  Build:\n", 1)[1].split("\n  compatibility:\n", 1)[0]
-        platform = extra.split("\n  platform:\n", 1)[1].split("\n  debug_outOfSource:\n", 1)[0]
+        quick_build = quick.split("\n  Build:\n", 1)[1]
+        platform = extra.split("\n  platform:\n", 1)[1].split("\n  test_llvm_wasm:\n", 1)[0]
         self.assertEqual(
             re.findall(r'- os: ([\w-]+)\n\s+llvm-version: "(\d+)"', platform),
-            [("macos-latest", "11"), ("ubuntu-latest", "11"), ("ubuntu-latest", "21")],
+            [("macos-latest", "11"), ("ubuntu-latest", "11"),
+             ("ubuntu-latest", "21"), ("windows-2025", "11")],
         )
-        deployment_target = re.search(
-            r"^  MACOSX_DEPLOYMENT_TARGET: (.+)$", quick, re.MULTILINE
-        ).group(1)
-        self.assertIn(f"MACOSX_DEPLOYMENT_TARGET: {deployment_target}", platform)
+        self.assertIn("MACOSX_DEPLOYMENT_TARGET: 26.0", platform)
         for job in (quick_build, platform):
             self.assertIn("uses: ./.github/actions/build-platform", job)
             self.assertIn("os: ${{ matrix.os }}", job)
@@ -772,21 +765,26 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertEqual(action.count("pixi run -e llvm${{ inputs.llvm-version }} build"), 2)
         self.assertEqual(action.count("shell ci/check_build.sh"), 2)
         self.assertIn("bash ci/test_llvm_integration.sh --platform", platform)
-        self.assertNotIn("shell ci/test.sh", platform)
+        self.assertIn("      - name: Test CMake Fortran compiler detection (macOS)\n", platform)
+        self.assertIn("      - name: Test LFortran's Command Line Interface (macOS)\n", platform)
+        self.assertIn("      - name: LSP Test (macOS)\n", platform)
+        self.assertIn("      - name: Test Fortran Backend (Linux)\n", platform)
+        self.assertIn("pixi run -e llvm11 integration_tests -b fortran -j1", platform)
+        self.assertIn("pixi run -e llvm11 integration_tests -b fortran -f -j1", platform)
+        self.assertIn("      - name: Test (Windows)\n", platform)
+        self.assertIn("shell ci\\test.sh", platform)
         self.assertNotIn("github.event_name", platform)
 
     def test_quick_owns_full_cpu_regressions(self):
-        source = (ROOT / ".github/workflows/Compiler-Compatibility-CI.yml").read_text()
-        reference = source.split("      - name: Test Debug reference coverage\n", 1)[1]
-        reference = reference.split("      - name: Test LLVM integration tests\n", 1)[0]
-        self.assertIn("inputs.scope == 'quick' && matrix.llvm-version == '11'", reference)
-        self.assertIn("./run_tests.py\n", reference)
-        integration = source.split("      - name: Test LLVM integration tests\n", 1)[1]
-        integration = integration.split("      - name: Test coarray", 1)[0]
-        self.assertIn('[[ "$LFORTRAN_CI_SCOPE" == "quick" && "$LFORTRAN_LLVM_VERSION" == "11" ]]', integration)
-        self.assertIn("bash ci/test_llvm_integration.sh --core", integration)
-        self.assertNotIn("shell ci/test.sh", integration)
         quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
+        reference = quick.split("      - name: Test Debug reference coverage\n", 1)[1]
+        reference = reference.split("\n      - ", 1)[0]
+        self.assertIn("contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')", reference)
+        self.assertIn("./run_tests.py\n", reference)
+        integration = quick.split("      - name: Test LLVM integration tests\n", 1)[1]
+        integration = integration.split("\n      - ", 1)[0]
+        self.assertIn("contains(matrix.os, 'ubuntu') && contains(matrix.llvm-version, '11')", integration)
+        self.assertIn("bash ci/test_llvm_integration.sh --core", integration)
         options = quick.split("      - name: Test full descriptor modes\n", 1)[1]
         options = options.split("\n      - ", 1)[0]
         self.assertIn("if: matrix.os == 'ubuntu-latest' && matrix.llvm-version == '21'", options)
@@ -794,28 +792,16 @@ class WorkflowPolicyTests(unittest.TestCase):
 
     def test_required_checks_have_stable_names(self):
         source = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        wasm = source.split("\n  build_to_wasm_and_upload:\n", 1)[1]
-        self.assertIn("name: Build LFortran to WASM\n", wasm)
-        platform = source.split("\n  Build:\n", 1)[1].split("\n  compatibility:\n", 1)[0]
+        platform = source.split("\n  Build:\n", 1)[1]
         self.assertIn("name: LFortran CI (OS=${{ matrix.os }}, LLVM=${{ matrix.llvm-version }})", platform)
         platforms = re.findall(r'- os: ([\w-]+)\n\s+llvm-version: "(\d+)"', platform)
         self.assertEqual(platforms, [
-            ("macos-latest", "11"), ("ubuntu-latest", "11"),
-            ("ubuntu-latest", "21"), ("windows-2025", "11"),
+            ("ubuntu-latest", "11"), ("ubuntu-latest", "21"),
         ])
         documentation = (ROOT / "doc/src/installation.md").read_text()
         required = documentation.split("```text\n", 1)[1].split("```", 1)[0].splitlines()
         self.assertEqual(required, [
             f"LFortran CI (OS={platform}, LLVM={llvm})" for platform, llvm in platforms
-        ] + [
-            "Build LFortran to WASM",
-            "Compiler compatibility / Test LLVM 7 (ubuntu-latest)",
-            "Compiler compatibility / Test LLVM 11 (ubuntu-latest)",
-            "Compiler compatibility / Test LLVM 23 (ubuntu-latest)",
-            "Compiler compatibility / Test LLVM 19 WASM (ubuntu-latest)",
-            "Compiler compatibility / Test LLVM 19 WASM Emscripten (ubuntu-latest)",
-            "Compiler compatibility / Test without LLVM Backend",
-            "Compiler compatibility / Test MLIR backend",
         ])
 
     def test_exhaustive_never_runs_on_prs(self):
@@ -959,21 +945,28 @@ class WorkflowPolicyTests(unittest.TestCase):
         step = action.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertIn("max-size: 1500M", step)
 
-    def test_only_quick_saves_platform_caches(self):
-        # Quick and Exhaustive build the same platform compilers with the same
-        # keys; two ~1.5 GB copies per platform overflow the 10 GB cache limit.
+    def test_only_one_workflow_saves_each_platform_cache(self):
+        # Quick and Exhaustive build the same Linux platform compilers with the
+        # same keys, so only Quick saves Linux caches. Exhaustive is the only
+        # workflow that builds macOS and Windows, so it saves those caches.
         workflows = ROOT / ".github/workflows"
         action = (ROOT / ".github/actions/build-platform/action.yml").read_text()
         step = action.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertIn("save: ${{ github.ref == 'refs/heads/main' && inputs.save-cache == 'true' }}", step)
         self.assertIn("    default: 'true'\n", action.split("  save-cache:\n", 1)[1].split("\nruns:", 1)[0])
-        for name, saves in (("Quick-Checks-CI.yml", True), ("Exhaustive-Checks-CI.yml", False)):
-            source = (workflows / name).read_text()
-            uses = source.split("uses: ./.github/actions/build-platform\n")[1:]
-            self.assertTrue(uses, name)
-            for use in uses:
-                inputs = use.split("\n\n", 1)[0]
-                self.assertEqual("save-cache: 'false'" not in inputs, saves, name)
+        quick = (workflows / "Quick-Checks-CI.yml").read_text()
+        quick_uses = quick.split("uses: ./.github/actions/build-platform\n")[1:]
+        self.assertTrue(quick_uses)
+        for use in quick_uses:
+            self.assertNotIn("save-cache:", use.split("\n\n", 1)[0])
+        extra = (workflows / "Exhaustive-Checks-CI.yml").read_text()
+        extra_uses = extra.split("uses: ./.github/actions/build-platform\n")[1:]
+        self.assertTrue(extra_uses)
+        for use in extra_uses:
+            self.assertIn(
+                "save-cache: ${{ !contains(matrix.os, 'ubuntu') && 'true' || 'false' }}",
+                use.split("\n\n", 1)[0],
+            )
 
     def test_superseded_main_caches_are_pruned(self):
         spec = importlib.util.spec_from_file_location(
@@ -1009,8 +1002,11 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn("run: python3 ci/prune_main_caches.py", workflow)
 
     def test_wasm_build_uses_the_compiler_cache(self):
-        quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        wasm = quick.split("\n  build_to_wasm_and_upload:\n", 1)[1]
+        extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
+        wasm = extra.split("\n  build_to_wasm_and_upload:\n", 1)[1].split("\n  debug_outOfSource:\n", 1)[0]
+        self.assertIn("name: Build LFortran to WASM\n", wasm)
+        upload = wasm.split("      - name: Upload to wasm_builds\n", 1)[1]
+        self.assertIn("if: github.event_name == 'push'", upload)
         cache = wasm.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
         self.assertNotIn("variant: sccache", cache)
         self.assertIn("key: ${{ github.job }}-pixi-ubuntu-latest\n", cache)
@@ -1081,17 +1077,10 @@ class WorkflowPolicyTests(unittest.TestCase):
         symbols = (ROOT / "src/bin/unexported_symbols.txt").read_text().splitlines()
         self.assertEqual([line for line in symbols if line and not line.startswith("#")], ["__Z*"])
         
-    def test_compatibility_build_variants_have_separate_caches(self):
-        # Quick builds LLVM 11 as Debug with extra checks; Exhaustive builds it
-        # as Release. A shared cache key made each overwrite the other's cache.
+    def test_compatibility_cache_is_sized_for_release_builds(self):
         source = (ROOT / ".github/workflows/Compiler-Compatibility-CI.yml").read_text()
-        build = source.split("      - name: Build\n", 1)[1].split("\n      - name:", 1)[0]
-        self.assertIn('if [[ "$LFORTRAN_CI_SCOPE" == "quick" && "${{ matrix.llvm-version }}" == "11" ]]; then\n'
-                      "                BUILD_TYPE=Debug", build)
         cache = source.split(CCACHE_ACTION, 1)[1].split("\n\n", 1)[0]
-        self.assertIn("key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.llvm-version }}"
-                      "${{ (inputs.scope == 'quick' && matrix.llvm-version == '11') && '-debug' || '' }}\n",
-                      cache)
+        self.assertIn("key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.llvm-version }}\n", cache)
         self.assertIn("max-size: 1500M", cache)
 
     def test_exhaustive_coverage_is_event_independent(self):
@@ -1172,7 +1161,7 @@ class QuickScriptTests(unittest.TestCase):
         cases = (
             ("linux-default", "0", "0", "11", None, True, 4),
             ("linux-full", "0", "0", "11", "full", True, 4),
-            ("linux-smoke", "0", "0", "11", "smoke", True, 4),
+            ("linux-smoke", "0", "0", "11", "smoke", False, 4),
             ("mac-full", "0", "1", "11", "full", True, 2),
             ("mac-smoke", "0", "1", "11", "smoke", False, 2),
             ("recent-llvm", "0", "0", "21", "smoke", False, 4),
@@ -1292,7 +1281,7 @@ class QuickScriptTests(unittest.TestCase):
 
     def test_supplemental_platform_suites_keep_full_coverage(self):
         source = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
-        platform = source.split("\n  platform:\n", 1)[1].split("\n  debug_outOfSource:\n", 1)[0]
+        platform = source.split("\n  platform:\n", 1)[1].split("\n  test_llvm_wasm:\n", 1)[0]
         step = platform.split("      - name: Test full platform coverage\n", 1)[1]
         script = step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
         (self.directory / "ci").mkdir()
@@ -1371,9 +1360,6 @@ class QuickScriptTests(unittest.TestCase):
         environment_log = self.directory / "build-environment.jsonl"
         self.env.update(CI_BUILD_ENV_LOG=str(environment_log), CFLAGS="", CXXFLAGS="")
         cases = (
-            ("quick", "ubuntu-latest", "7", True),
-            ("quick", "ubuntu-latest", "11", True),
-            ("quick", "ubuntu-latest", "23", True),
             ("exhaustive", "ubuntu-latest", "7", True),
             ("exhaustive", "ubuntu-latest", "11", True),
             ("exhaustive", "ubuntu-latest", "19", True),
@@ -1407,20 +1393,10 @@ class QuickScriptTests(unittest.TestCase):
                 self.assertEqual("-DWITH_RUNTIME_STACKTRACE=yes" in configure, enabled)
                 self.assertEqual([arg for arg in configure if arg.startswith("-DWITH_RUNTIME_STACKTRACE=")],
                                  ["-DWITH_RUNTIME_STACKTRACE=yes"])
-                debug = scope == "quick" and llvm == "11"
-                self.assertIn(f"-DCMAKE_BUILD_TYPE={'Debug' if debug else 'Release'}", configure)
-                self.assertEqual("-DWITH_INTERNAL_ALLOC_CHECK=yes" in configure, debug)
-                # Quick's LLVM 11 compiler is optimized but still a Debug build:
-                # assertions and per-pass ASR verification stay on, and no
-                # Debug flag defines NDEBUG.
-                self.assertEqual("-DCMAKE_CXX_FLAGS_DEBUG=-Wall -Wextra -O2 -Wno-mismatched-new-delete"
-                                 in configure, debug)
-                self.assertEqual("-DCMAKE_C_FLAGS_DEBUG=-O2" in configure, debug)
-                self.assertFalse([arg for arg in configure if "FLAGS_DEBUG" in arg and "NDEBUG" in arg])
+                self.assertIn("-DCMAKE_BUILD_TYPE=Release", configure)
+                self.assertIn("-DWITH_INTERNAL_ALLOC_CHECK=no", configure)
                 flags = json.loads(environment_log.read_text().splitlines()[0])
-                expected = ("-Werror -D_GLIBCXX_ASSERTIONS "
-                            "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG")
-                self.assertEqual(flags, dict.fromkeys(("CFLAGS", "CXXFLAGS"), expected if debug else ""))
+                self.assertEqual(flags, {"CFLAGS": "", "CXXFLAGS": ""})
 
     def test_application_runtime_stacktrace_probes_and_failures(self):
         source = (ROOT / ".github/workflows/Compiler-Compatibility-CI.yml").read_text()
@@ -1552,31 +1528,17 @@ class QuickScriptTests(unittest.TestCase):
                 self.assertEqual(env_file.read_text(), "LFORTRAN_CI_OPTIMIZE=yes\n" if optimized else "")
                 self.assertEqual(output_file.read_text(), "key-suffix=-o2\n" if optimized else "")
 
-    def test_cuda_cpu_full_suite_runs_on_linux_llvm_21_only(self):
+    def test_cuda_cpu_full_suite_runs_in_exhaustive_linux_llvm_21(self):
         quick = (ROOT / ".github/workflows/Quick-Checks-CI.yml").read_text()
-        build = quick.split("\n  Build:\n", 1)[1].split("\n  compatibility:\n", 1)[0]
-        script = build.split(
-            "      - name: Test CUDA GPU backend on the CPU (Linux / macOS)\n", 1)[1]
-        script = script.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
-        for platform, llvm, full in (
-                ("ubuntu-latest", "21", True),
-                ("ubuntu-latest", "11", False),
-                ("macos-latest", "11", False)):
-            with self.subTest(platform=platform, llvm=llvm):
-                self.calls.write_text("")
-                rendered = script.replace("${{ matrix.os }}", platform)
-                rendered = rendered.replace("${{ matrix.llvm-version }}", llvm)
-                result = subprocess.run(
-                    ["bash", "-e"], input=rendered, cwd=self.directory,
-                    env=self.env, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                calls = [json.loads(line)[1] for line in self.calls.read_text().splitlines()]
-                expected = ["run", "-e", f"llvm{llvm}", "integration_tests",
-                            "-b", "cuda_cpu", "-j3"]
-                if not full:
-                    expected = ["run", "-e", f"llvm{llvm}", "integration_tests",
-                                "-b", "cuda_cpu", "--smoke", "-j3"]
-                self.assertEqual(calls, [expected])
+        self.assertNotIn("cuda_cpu", quick)
+        extra = (ROOT / ".github/workflows/Exhaustive-Checks-CI.yml").read_text()
+        platform = extra.split("\n  platform:\n", 1)[1].split("\n  test_llvm_wasm:\n", 1)[0]
+        step = platform.split(
+            "      - name: Test full CUDA GPU backend on the CPU (Linux)\n", 1)[1]
+        step = step.split("\n      - ", 1)[0]
+        self.assertIn("if: matrix.os == 'ubuntu-latest' && matrix.llvm-version == '21'", step)
+        self.assertIn("integration_tests -b cuda_cpu -j3", step)
+        self.assertNotIn("--smoke", step)
 
     def test_build_types_preserve_existing_platform_configuration(self):
         # LLVM is a Release build on Windows: mixing build modes fails to link.
@@ -2967,6 +2929,281 @@ class ApprovebotTests(unittest.TestCase):
         # Merged by mergebot after the maintainer applied auto-merge.
         action = bot.human_action(review, [bot.REVIEW, bot.AUTO_MERGE], "MERGED")
         self.assertEqual((action, bot.outcome(review, action)), ("auto-merge", "disagree"))
+
+
+class VerifyReleaseTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "verify_release",
+            ROOT / ".agents/skills/verify-release/scripts/verify_release.py")
+        cls.verify = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.verify)
+
+    def tarball(self, members, trailer=b""):
+        """A .tar.gz of (name, content, mode, type) members."""
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as archive:
+            for name, content, mode, kind in members:
+                info = tarfile.TarInfo(name)
+                info.mode, info.type, info.size = mode, kind, len(content)
+                if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
+                    info.linkname = "/etc/passwd"
+                archive.addfile(info, io.BytesIO(content))
+        return gzip.compress(raw.getvalue()) + trailer
+
+    def test_reads_a_plain_tarball(self):
+        data = self.tarball([
+            ("lfortran-1.2.3", b"", 0o755, tarfile.DIRTYPE),
+            ("lfortran-1.2.3/version", b"1.2.3\n", 0o644, tarfile.REGTYPE),
+            ("lfortran-1.2.3/src/run.sh", b"#!/bin/sh\n", 0o755, tarfile.REGTYPE)])
+        files, problems = self.verify.read_tarball(data, "lfortran-1.2.3")
+        self.assertEqual(problems, [])
+        self.assertEqual(files, {"version": (b"1.2.3\n", False),
+                                 "src/run.sh": (b"#!/bin/sh\n", True)})
+
+    def test_rejects_unsafe_tarballs(self):
+        good = ("lfortran-1.2.3/version", b"1.2.3\n", 0o644, tarfile.REGTYPE)
+        cases = {
+            "outside": [("other/file", b"x", 0o644, tarfile.REGTYPE)],
+            "unsafe path": [("lfortran-1.2.3/../../etc/x", b"x", 0o644, tarfile.REGTYPE)],
+            "neither a regular file": [("lfortran-1.2.3/link", b"", 0o777, tarfile.SYMTYPE)],
+            "neither a regular file ": [("lfortran-1.2.3/hard", b"", 0o644, tarfile.LNKTYPE)],
+            "setuid": [("lfortran-1.2.3/tool", b"x", 0o4755, tarfile.REGTYPE)],
+            "listed twice": [good, good],
+        }
+        for expected, members in cases.items():
+            with self.subTest(expected):
+                files, problems = self.verify.read_tarball(
+                    self.tarball([good] + members), "lfortran-1.2.3")
+                self.assertEqual(files, {})
+                self.assertTrue(any(expected.strip() in p for p in problems), problems)
+        for expected, data in (
+                ("follow the gzip stream", self.tarball([good], trailer=b"payload")),
+                ("follow the gzip stream", self.tarball([good]) + self.tarball([good])),
+                ("truncated", self.tarball([good])[:-9]),
+                ("not a gzip stream", b"plain text")):
+            with self.subTest(expected):
+                files, problems = self.verify.read_tarball(data, "lfortran-1.2.3")
+                self.assertEqual(files, {})
+                self.assertTrue(any(expected in p for p in problems), problems)
+        # Data hidden after the end-of-archive marker of the tar stream.
+        raw = gzip.decompress(self.tarball([good])) + b"payload" + bytes(512)
+        files, problems = self.verify.read_tarball(gzip.compress(raw), "lfortran-1.2.3")
+        self.assertEqual((files, problems), ({}, ["data follows the last tar member"]))
+
+    def test_rebuild_may_differ_only_in_the_tokenizer_timestamp(self):
+        stamp = b"/* Generated by re2c 3.1 on %s 2026 */\n"
+        tokenizer = "src/lfortran/parser/tokenizer.cpp"
+        ours = {tokenizer: (stamp % b"Sat Dec 12 16:36:00" + b"code\n", False),
+                "a.h": (b"same\n", False)}
+        theirs = {tokenizer: (stamp % b"Sat Dec 12 09:41:37" + b"code\n", False),
+                  "a.h": (b"same\n", False)}
+        self.assertEqual(self.verify.differing_files(ours, theirs), [])
+        changed = dict(theirs)
+        changed[tokenizer] = (stamp % b"Sat Dec 12 09:41:37" + b"other code\n", False)
+        self.assertEqual(self.verify.differing_files(ours, changed), [tokenizer])
+        changed[tokenizer] = (b"/* Generated by re2c */ system(x);\ncode\n", False)
+        self.assertEqual(self.verify.differing_files(ours, changed), [tokenizer])
+        # The exception is for that one file only.
+        moved = {"a.h": ours[tokenizer], tokenizer: ours[tokenizer]}
+        other = {"a.h": theirs[tokenizer], tokenizer: theirs[tokenizer]}
+        self.assertEqual(self.verify.differing_files(moved, other), ["a.h"])
+        self.assertEqual(self.verify.differing_files(ours, {**theirs, "new": (b"", False)}),
+                         ["new"])
+
+    def test_finds_content_a_reader_cannot_see(self):
+        findings = self.verify.text_findings
+        self.assertEqual(findings("plain\tASCII\n\u00e9 and \u0393\n".encode()), [])
+        self.assertEqual(findings(b"\x7fELF\0\0"), ["binary: contains NUL bytes"])
+        self.assertEqual(findings(b"\xff\xfe"), ["binary: not UTF-8"])
+        self.assertIn("bidirectional control U+202E",
+                      findings("if (admin\u202e) {".encode())[0])
+        self.assertIn("invisible character U+200B", findings("a\u200bb".encode())[0])
+        self.assertEqual(findings("\ufeffstarts with a BOM".encode()), [])
+        # By Unicode category, so that no list of characters has to be kept.
+        for char, expected in (("\ufe0f", "variation selector U+FE0F"),
+                               ("\U000e0101", "variation selector U+E0101"),
+                               ("\U000e0041", "Unicode tag character U+E0041"),
+                               ("\ue000", "private-use character U+E000"),
+                               ("\u2028", "line separator U+2028"),
+                               ("\u00a0", "non-ASCII space U+00A0"),
+                               ("\u00ad", "invisible character U+00AD"),
+                               ("\x1b", "control character U+001B"),
+                               ("\ufeff", "invisible character U+FEFF")):
+            with self.subTest(expected):
+                self.assertIn(expected, findings(f"a{char}b".encode())[0])
+        self.assertIn("encoded-looking", findings(("x = '" + "QUJD" * 60 + "'").encode())[0])
+        self.assertIn("a line of 4000 characters", findings(b"a " * 2000)[0])
+
+    def test_parses_the_upload_job_log(self):
+        log = "\n".join("2026-12-12T16:36:00.0000000Z " + line for line in [
+            "Download action repository 'actions/checkout@v7' (SHA:" + "a" * 40 + ")",
+            "##[group]Run pixi run -e llvm11 shell ci/source_tarball.sh",
+            "\x1b[36;1mpixi run -e llvm11 shell ci/source_tarball.sh\x1b[0m",
+            "b" * 40,
+            "##[group]pixi list -e llvm11",
+            "[command]/home/runner/.pixi/bin/pixi list -e llvm11 --color always",
+            "Name      Version  Build       Size  Kind   Source",
+            "\x1b[32m\x1b[1mre2c\x1b[0m      3.1      h59595ed_0  1 MiB  conda  https://x",
+            "##[endgroup]",
+            "re2c      9.9      not_a_row   1 MiB  conda  https://x",
+            "+ RELEASE_ID=42",
+            "RELEASE_ID=42",
+            '{"url":"https://api.github.com/repos/lfortran/lfortran/releases/assets/7",'
+            '"id":7,"uploader":{"login":"github-actions[bot]"},"size":3,'
+            '"digest":"sha256:ff"}'])
+        parsed = self.verify.parse_job_log(log)
+        self.assertEqual(parsed["actions"], [["actions/checkout", "v7", "a" * 40]])
+        self.assertEqual(parsed["commands"],
+                         ["pixi run -e llvm11 shell ci/source_tarball.sh"])
+        self.assertEqual(parsed["commits"], ["b" * 40])
+        self.assertEqual(parsed["packages"], [["re2c", "3.1", "h59595ed_0"]])
+        self.assertEqual(parsed["release_ids"], [42])
+        self.assertEqual([(u["id"], u["digest"]) for u in parsed["uploads"]],
+                         [(7, "sha256:ff")])
+
+    def test_every_update_of_main_must_be_a_chained_pull_request_merge(self):
+        def update(before, after, kind="pr_merge"):
+            return {"timestamp": "T", "type": kind, "actor": "m",
+                    "before": before, "after": after}
+        chain = [update("c", "d"), update("b", "c"), update("a", "b"), update("z", "a")]
+        window, problems = self.verify.release_window(chain, "c", "a")
+        self.assertEqual(([a["after"] for a in window], problems), (["c", "b"], []))
+        for kind in ("push", "force_push"):
+            _, problems = self.verify.release_window(
+                [update("b", "c"), update("a", "b", kind)], "c", "a")
+            self.assertEqual(len(problems), 1)
+            self.assertIn(kind, problems[0])
+        _, problems = self.verify.release_window(
+            [update("b", "c"), update("a", "x")], "c", "a")
+        self.assertIn("gap", problems[0])
+        self.assertEqual(self.verify.release_window(chain, "q", "a")[1],
+                         ["no update of main ends at the tag's commit"])
+        self.assertEqual(self.verify.release_window(chain, "c", "q")[1],
+                         ["no update of main starts at the previous release's commit"])
+
+    def test_non_ascii_in_added_lines(self):
+        diff = b"\n".join([
+            b"diff --git a/src/a.cpp b/src/a.cpp", b"--- a/src/a.cpp", b"+++ b/src/a.cpp",
+            b"@@ -1,2 +1,3 @@", b"-old", b"--- a/not/a/header", b"+int x;",
+            # Added text that looks like the header of another file.
+            b"+++ b/not/a/file", "+int \u0430 = 1; // \u2014".encode(),
+            b"@@ -9 +10,0 @@", b"-removed", b"\\ No newline at end of file",
+            b"diff --git a/gone b/gone", b"--- a/gone", b"+++ /dev/null",
+            b"@@ -1 +0,0 @@", b"-x",
+            b"diff --git a/new b/new", b"--- /dev/null", b"+++ b/new",
+            b"@@ -0,0 +1 @@", b"+plain", b""])
+        added = self.verify.added_lines(diff)
+        self.assertEqual(added, {
+            "src/a.cpp": [b"int x;", b"++ b/not/a/file", "int \u0430 = 1; // \u2014".encode()],
+            "new": [b"plain"]})
+        self.assertIsNone(self.verify.non_ascii_findings(added["new"]))
+        self.assertEqual(
+            self.verify.non_ascii_findings(added["src/a.cpp"]),
+            "1 added line(s) with 2 different non-ASCII character(s): "
+            "U+0430 CYRILLIC SMALL LETTER A, U+2014 EM DASH")
+
+    def test_generated_files_need_a_changed_input(self):
+        explained, unexplained = self.verify.explain_generated(
+            ["version", "src/libasr/asr.h", "src/libasr/asr_json_visitor.h",
+             "src/lfortran/parser/parser.tab.cc", "src/server/lsp_transformer.cpp",
+             "src/libasr/new_generated.h"],
+            {"src/libasr/ASR.asdl", "src/server/generator/a/b.py", "src/libasr/pass/x.cpp"})
+        self.assertEqual(explained, [
+            "src/libasr/asr.h: src/libasr/ASR.asdl changed",
+            "src/libasr/asr_json_visitor.h: src/libasr/ASR.asdl changed",
+            "src/server/lsp_transformer.cpp: src/server/generator/a/b.py changed"])
+        self.assertEqual(unexplained, [
+            "src/lfortran/parser/parser.tab.cc: none of its inputs changed "
+            "(src/lfortran/parser/parser.yy)",
+            "src/libasr/new_generated.h: not a known generated file"])
+        self.assertEqual(self.verify.package_changes(
+            [["re2c", "3.1", "h1"], ["bison", "3.8.2", "h2"], ["gone", "1", "a"]],
+            [["re2c", "3.1", "h1"], ["bison", "3.8.2", "h3"], ["new", "2", "b"]]),
+            ["bison: 3.8.2 h2 -> 3.8.2 h3", "gone: 1 a -> absent", "new: absent -> 2 b"])
+
+    @unittest.skipUnless(sys.platform == "linux", "the sandbox is for Linux")
+    def test_sandbox_confines_a_child_process(self):
+        if not self.verify.can_confine():
+            self.skipTest("this kernel has no Landlock, or an old one")
+        probe = (
+            "import os, socket, sys\n"
+            "def attempt(name, action):\n"
+            "    try:\n"
+            "        action()\n"
+            "        print(name, 'allowed')\n"
+            "    except OSError:\n"
+            "        print(name, 'denied')\n"
+            "inside, outside, parent = sys.argv[1:]\n"
+            "attempt('write-inside', lambda: open(inside + '/new', 'w').close())\n"
+            "attempt('write-outside', lambda: open(outside + '/new', 'w').close())\n"
+            "attempt('read-outside', lambda: open(outside + '/secret').read())\n"
+            "attempt('read-system', lambda: os.listdir('/usr'))\n"
+            "attempt('socket', lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM))\n"
+            "attempt('unix-socket', lambda: socket.socket(socket.AF_UNIX))\n"
+            "attempt('signal', lambda: os.kill(int(parent), 0))\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            inside, outside = Path(temporary, "inside"), Path(temporary, "outside")
+            inside.mkdir()
+            outside.mkdir()
+            (outside / "secret").write_text("token")
+            results = {}
+            for network in (False, True):
+                completed = subprocess.run(
+                    [sys.executable, "-I", "-c", probe, str(inside), str(outside),
+                     str(os.getpid())], stdout=subprocess.PIPE, text=True, check=True,
+                    preexec_fn=self.verify.confine(
+                        str(inside), self.verify.READABLE + [sys.base_prefix], network))
+                results[network] = dict(line.split() for line in completed.stdout.splitlines())
+            self.assertFalse((outside / "new").exists())
+        expected = {"write-inside": "allowed", "write-outside": "denied",
+                    "read-outside": "denied", "read-system": "allowed",
+                    "socket": "denied", "unix-socket": "denied", "signal": "denied"}
+        self.assertEqual(results[False], expected)
+        self.assertEqual(results[True], {**expected, "socket": "allowed",
+                                         "unix-socket": "allowed"})
+
+    def test_areas_and_previous_tag(self):
+        area = self.verify.area
+        for path, expected in {
+                "src/libasr/asr_utils.cpp": "compiler",
+                "src/libasr/runtime/lfortran_intrinsics.c": "compiler",
+                "integration_tests/arrays_01.f90": "test",
+                "tests/reference/asr-x.json": "test",
+                "integration_tests/helper.c": "test",
+                "doc/src/design.md": "doc",
+                "doc/src/asr/examples/coarray_stmt.asr": "doc",
+                # In the test directories only known kinds of input are tests.
+                "tests/tests.toml": "control",
+                "tests/run_extra": "control",
+                "integration_tests/Makefile": "control",
+                "integration_tests/tool.ps1": "control",
+                "integration_tests/data.yml": "control",
+                # Everything that runs in CI, a build or an agent, and every
+                # kind of file this list does not know.
+                "integration_tests/CMakeLists.txt": "control",
+                "integration_tests/run_tests.py": "control",
+                "src/libasr/asdl_cpp.py": "control",
+                "src/libasr/CMakeLists.txt": "control",
+                ".github/workflows/Quick-Checks-CI.yml": "control",
+                "ci/upload_tarball_to_release.sh": "control",
+                ".agents/skills/verify-release/SKILL.md": "control",
+                "AGENTS.md": "control",
+                "pixi.toml": "control",
+                "build0.sh": "control",
+                "src/bin/glfortran": "control",
+                "share/lfortran/nb/Plot.ipynb": "control",
+                "new_directory/tool.bin": "control"}.items():
+            with self.subTest(path):
+                self.assertEqual(area(path), expected)
+        self.assertEqual(area("integration_tests/arrays_01.f90", executable=True), "control")
+        tags = ["v0.9.0", "v0.10.0", "v0.10.1", "v0.11.0", "latest", "v0.10.0-rc1"]
+        self.assertEqual(self.verify.previous_tag("v0.11.0", tags), "v0.10.1")
+        self.assertEqual(self.verify.previous_tag("v0.10.0", tags), "v0.9.0")
+        self.assertIsNone(self.verify.previous_tag("v0.9.0", tags))
+        self.assertEqual(self.verify.blob_id(b"hello\n"),
+                         "ce013625030ba8dba906f756967f9e9ca394464a")
 
 
 if __name__ == "__main__":

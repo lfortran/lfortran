@@ -1,0 +1,27 @@
+(TranslationUnit
+    [(Program
+        integer16
+        ()
+        [(Declaration
+            (AttrType
+                TypeInteger
+                [(()
+                16
+                Value)]
+                ()
+                ()
+                None
+            )
+            []
+            [(x
+            []
+            []
+            ()
+            ()
+            None
+            ())]
+            ()
+        )]
+        []
+    )]
+)

@@ -1,0 +1,13 @@
+{
+    "basename": "asr-complex_ordered_comparison_01-ff45e42",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/complex_ordered_comparison_01.f90",
+    "infile_hash": "86a2187b6f8470813f6ebf1d525f540acb46f01010198f3f73ff2ab6",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-complex_ordered_comparison_01-ff45e42.stderr",
+    "stderr_hash": "0f5984463342d21283aedfbbd5b6a2c581b8818fb4626352a60eaeff",
+    "returncode": 1
+}

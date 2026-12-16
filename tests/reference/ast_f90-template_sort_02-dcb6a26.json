@@ -2,11 +2,11 @@
     "basename": "ast_f90-template_sort_02-dcb6a26",
     "cmd": "lfortran --show-ast-f90 --no-indent --no-color {infile}",
     "infile": "tests/../integration_tests/template_sort_02.f90",
-    "infile_hash": "eef023a1757d9214fd00f706bac7beb20b37ad2bbe4e74b4f1599e78",
+    "infile_hash": "014be65e33e4c9ecf54324c9749cb8b1a095361a16c4a7243b92707c",
     "outfile": null,
     "outfile_hash": null,
     "stdout": "ast_f90-template_sort_02-dcb6a26.stdout",
-    "stdout_hash": "d6eb3952cf4ff3cb0719bef21fa02b1a6fd8832e2bf82d11625e7121",
+    "stdout_hash": "85789110d2c8871ccaa157e0dba429f69e82055f842d477e09fccb9f",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0

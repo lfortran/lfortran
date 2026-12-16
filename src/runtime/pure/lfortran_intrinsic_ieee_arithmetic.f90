@@ -1,4 +1,5 @@
 module lfortran_intrinsic_ieee_arithmetic
+    use ieee_exceptions
     implicit none
 
     type ieee_class_type
@@ -28,25 +29,8 @@ module lfortran_intrinsic_ieee_arithmetic
     type(ieee_round_type), parameter :: ieee_down = ieee_round_type(3)
     type(ieee_round_type), parameter :: ieee_other = ieee_round_type(4)
 
-    ! IEEE exception flags
-    type ieee_flag_type
-        integer :: value
-    end type
-
-    type(ieee_flag_type), parameter :: ieee_invalid = ieee_flag_type(1)
-    type(ieee_flag_type), parameter :: ieee_overflow = ieee_flag_type(2)
-    type(ieee_flag_type), parameter :: ieee_divide_by_zero = ieee_flag_type(3)
-    type(ieee_flag_type), parameter :: ieee_underflow = ieee_flag_type(4)
-    type(ieee_flag_type), parameter :: ieee_inexact = ieee_flag_type(5)
-
-    ! IEEE status type (for saving/restoring exception state)
-    type ieee_status_type
-        private
-        integer :: flags(5)
-    end type
-
     interface ieee_class
-        module procedure spieee_class, dpieee_class
+        module procedure spieee_class, dpieee_class, qpieee_class, xpieee_class
     end interface
 
     interface operator(==)
@@ -58,31 +42,31 @@ module lfortran_intrinsic_ieee_arithmetic
     end interface
 
     interface ieee_value
-        module procedure spieee_value, dpieee_value, qpieee_value
+        module procedure spieee_value, dpieee_value, qpieee_value, xpieee_value
     end interface
 
     interface ieee_is_nan
-        module procedure spieee_is_nan, dpieee_is_nan, qpieee_is_nan
+        module procedure spieee_is_nan, dpieee_is_nan, qpieee_is_nan, xpieee_is_nan
     end interface
 
     interface ieee_is_finite
-        module procedure spieee_is_finite, dpieee_is_finite, qpieee_is_finite
+        module procedure spieee_is_finite, dpieee_is_finite, qpieee_is_finite, xpieee_is_finite
     end interface
 
     interface ieee_is_negative
-        module procedure spieee_is_negative, dpieee_is_negative, qpieee_is_negative
+        module procedure spieee_is_negative, dpieee_is_negative, qpieee_is_negative, xpieee_is_negative
     end interface
 
     interface ieee_copy_sign
-        module procedure spieee_copy_sign, dpieee_copy_sign, qpieee_copy_sign
+        module procedure spieee_copy_sign, dpieee_copy_sign, qpieee_copy_sign, xpieee_copy_sign
     end interface
 
     interface ieee_support_datatype
-        module procedure spieee_support_datatype, dpieee_support_datatype, qpieee_support_datatype
+        module procedure spieee_support_datatype, dpieee_support_datatype, qpieee_support_datatype, xpieee_support_datatype
     end interface
     
     interface ieee_is_normal
-        module procedure spieee_is_normal, dpieee_is_normal
+        module procedure spieee_is_normal, dpieee_is_normal, qpieee_is_normal, xpieee_is_normal
     end interface
 
     interface ieee_unordered
@@ -97,12 +81,16 @@ module lfortran_intrinsic_ieee_arithmetic
         module procedure spieee_rem, dpieee_rem
     end interface
 
+    interface ieee_fma
+        module procedure spieee_fma, dpieee_fma, qpieee_fma, xpieee_fma
+    end interface
+
     interface ieee_support_inf
-        module procedure spieee_support_inf, dpieee_support_inf, qpieee_support_inf
+        module procedure spieee_support_inf, dpieee_support_inf, qpieee_support_inf, xpieee_support_inf
     end interface
 
     interface ieee_support_nan
-        module procedure spieee_support_nan, dpieee_support_nan, qpieee_support_nan
+        module procedure spieee_support_nan, dpieee_support_nan, qpieee_support_nan, xpieee_support_nan
     end interface
 
     ! New functions for complete IEEE support
@@ -497,6 +485,32 @@ module lfortran_intrinsic_ieee_arithmetic
         r = c_remainder(x, y)
     end function
 
+    elemental function spieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real32
+        real(real32), intent(in) :: a, b, c
+        real(real32) :: r
+        interface
+            pure real(real32) function c_fmaf(a, b, c) bind(c, name="fmaf")
+                import :: real32
+                real(real32), intent(in), value :: a, b, c
+            end function
+        end interface
+        r = c_fmaf(a, b, c)
+    end function
+
+    elemental function dpieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real64
+        real(real64), intent(in) :: a, b, c
+        real(real64) :: r
+        interface
+            pure real(real64) function c_fma(a, b, c) bind(c, name="fma")
+                import :: real64
+                real(real64), intent(in), value :: a, b, c
+            end function
+        end interface
+        r = c_fma(a, b, c)
+    end function
+
     elemental function spieee_support_inf(x) result(r)
         use iso_fortran_env, only: real32
         real(real32), intent(in) :: x
@@ -857,39 +871,6 @@ module lfortran_intrinsic_ieee_arithmetic
     ! Exception Handling Functions (Subroutines)
     ! ========================================================================
 
-    ! IEEE_GET_FLAG
-    elemental subroutine ieee_get_flag(flag, flag_value)
-        type(ieee_flag_type), intent(in) :: flag
-        logical, intent(out) :: flag_value
-        ! TODO: Implement using C binding to get actual exception flags
-        ! For now, always return false (no exceptions)
-        flag_value = .false.
-    end subroutine
-
-    ! IEEE_SET_FLAG
-    elemental subroutine ieee_set_flag(flag, flag_value)
-        type(ieee_flag_type), intent(in) :: flag
-        logical, intent(in) :: flag_value
-        ! TODO: Implement using C binding to set exception flags
-        ! This requires calling feclearexcept() or feraiseexcept() from C
-    end subroutine
-
-    ! IEEE_GET_HALTING_MODE
-    elemental subroutine ieee_get_halting_mode(flag, halting)
-        type(ieee_flag_type), intent(in) :: flag
-        logical, intent(out) :: halting
-        ! TODO: Implement halting mode query
-        ! For now, return false (no halting on exceptions)
-        halting = .false.
-    end subroutine
-
-    ! IEEE_SET_HALTING_MODE
-    elemental subroutine ieee_set_halting_mode(flag, halting)
-        type(ieee_flag_type), intent(in) :: flag
-        logical, intent(in) :: halting
-        ! TODO: Implement halting mode setting
-    end subroutine
-
     ! IEEE_GET_UNDERFLOW_MODE
     subroutine ieee_get_underflow_mode(gradual)
         logical, intent(out) :: gradual
@@ -901,20 +882,6 @@ module lfortran_intrinsic_ieee_arithmetic
     subroutine ieee_set_underflow_mode(gradual)
         logical, intent(in) :: gradual
         ! TODO: Implement using C binding to set FTZ/DAZ mode
-    end subroutine
-
-    ! IEEE_GET_STATUS
-    subroutine ieee_get_status(status_value)
-        type(ieee_status_type), intent(out) :: status_value
-        ! TODO: Implement using C binding to save FPU status
-        ! For now, initialize to default state
-        status_value%flags = 0
-    end subroutine
-
-    ! IEEE_SET_STATUS
-    subroutine ieee_set_status(status_value)
-        type(ieee_status_type), intent(in) :: status_value
-        ! TODO: Implement using C binding to restore FPU status
     end subroutine
 
     ! IEEE_SUPPORT_FLAG
@@ -940,6 +907,208 @@ module lfortran_intrinsic_ieee_arithmetic
         type(ieee_flag_type), intent(in) :: flag
         logical :: r
         ! Halting on exceptions is typically supported but platform-dependent
+        r = .true.
+    end function
+
+    ! real(10) is stored as x87 80-bit extended precision, IEEE binary128 or
+    ! binary64 depending on the target, so the real(10) specifics do not
+    ! rely on tiny(), huge() or the bits of a particular format, except that
+    ! all three are little-endian with the smallest denormal value encoded as
+    ! 1 in the low 64 bits. Its infinity and quiet NaN are converted from the
+    ! real(8) ones. The bits of a real(10) value are read from an array of two,
+    ! so that at least 16 bytes are read when real(10) is binary64.
+    !
+    ! The specifics call no procedure that uses real(10), and they are not
+    ! called by other procedures: unused procedures are removed in a fixed
+    ! number of rounds, which would keep the real(10) callees of unused
+    ! procedures. Every program that uses this module would then contain
+    ! real(10) code, which not every target can compile.
+    elemental function xpieee_value(x, cls) result(y)
+        real(10), intent(in) :: x
+        type(ieee_class_type), intent(in) :: cls
+        real(10) :: y
+        real(8) :: d
+        integer(8) :: inf_bits(2), quiet_bit(2)
+        select case (cls%value)
+        case (1)  ! ieee_signaling_nan
+            ! The infinity with the fraction bit below the quiet bit set.
+            ! The quiet bit is the one bit in which the quiet NaN and the
+            ! infinity differ, taken from the first word that has it (the
+            ! bytes past the storage of real(10) are not used).
+            d = transfer(int(z'7FF0000000000000', kind=8), d)
+            y = d
+            inf_bits = transfer([y, 0.0_10], inf_bits, 2)
+            d = transfer(int(z'7FF8000000000000', kind=8), d)
+            y = d
+            quiet_bit = ieor(transfer([y, 0.0_10], quiet_bit, 2), inf_bits)
+            if (quiet_bit(1) /= 0_8) quiet_bit(2) = 0_8
+            inf_bits(1) = ior(inf_bits(1), ishft(quiet_bit(1), -1))
+            inf_bits(2) = ior(inf_bits(2), ishft(quiet_bit(2), -1))
+            y = transfer(inf_bits, y)
+        case (2, 3, 4, 6, 7, 9, 10)
+            ! The real(8) infinities, quiet NaN, zeros and +-1 convert exactly
+            d = dpieee_value(0.0_8, cls)
+            y = d
+        case (5)  ! ieee_negative_denormal
+            y = -transfer([1_8, 0_8], y)
+        case (8)  ! ieee_positive_denormal
+            y = transfer([1_8, 0_8], y)
+        case (11)  ! ieee_other_value
+            y = x
+        case default
+            y = x
+        end select
+    end function
+
+    elemental function xpieee_class(x) result(y)
+        real(10), intent(in) :: x
+        type(ieee_class_type) :: y
+        real(8) :: d
+        real(10) :: inf, qnan, dmin, nmin
+        integer(8) :: bits(2), inf_bits(2), quiet_bit(2)
+        integer :: i
+        logical :: negative, denormal
+        negative = sign(1.0_10, x) < 0.0_10
+        d = transfer(int(z'7FF0000000000000', kind=8), d)
+        inf = d
+        if (x /= x) then
+            ! The quiet bit, as in xpieee_value
+            d = transfer(int(z'7FF8000000000000', kind=8), d)
+            qnan = d
+            inf_bits = transfer([inf, 0.0_10], inf_bits, 2)
+            quiet_bit = ieor(transfer([qnan, 0.0_10], quiet_bit, 2), inf_bits)
+            if (quiet_bit(1) /= 0_8) quiet_bit(2) = 0_8
+            bits = transfer([x, 0.0_10], bits, 2)
+            if (iand(bits(1), quiet_bit(1)) /= 0_8 .or. &
+                    iand(bits(2), quiet_bit(2)) /= 0_8) then
+                y = ieee_quiet_nan
+            else
+                y = ieee_signaling_nan
+            end if
+        else if (abs(x) == inf) then
+            if (negative) then
+                y = ieee_negative_inf
+            else
+                y = ieee_positive_inf
+            end if
+        else if (x == 0.0_10) then
+            if (negative) then
+                y = ieee_negative_zero
+            else
+                y = ieee_positive_zero
+            end if
+        else
+            ! Use tiny(0.0_8) = 2^-1022 as the fast-path guard rather than
+            ! tiny(x): 2^-1022 is exact in binary64, x87 80-bit and binary128,
+            ! is never below the smallest normal value N on any of the three
+            ! formats (#17203), and avoids baking a host-specific tiny(real(10))
+            ! (2^-16382 on x87/binary128 hosts) into the .mod file, which would
+            ! underflow to 0.0_10 when loaded on a binary64-long-double host.
+            ! Below N, and up to 2*N, adjacent values are the smallest denormal
+            ! dmin apart; from 2*N they are 2*dmin apart, so 2*N is the smallest
+            ! power of two to which adding dmin is rounded away. That takes at
+            ! most 113 doublings.
+            denormal = .false.
+            if (abs(x) < real(tiny(0.0_8), kind=10)) then
+                dmin = transfer([1_8, 0_8], dmin)
+                nmin = dmin
+                do i = 1, 128
+                    if (nmin + dmin == nmin) exit
+                    nmin = 2 * nmin
+                end do
+                denormal = abs(x) < nmin / 2
+            end if
+            if (denormal .and. negative) then
+                y = ieee_negative_denormal
+            else if (denormal) then
+                y = ieee_positive_denormal
+            else if (negative) then
+                y = ieee_negative_normal
+            else
+                y = ieee_positive_normal
+            end if
+        end if
+    end function
+
+    ! Normal or zero, as classified by xpieee_class
+    elemental function xpieee_is_normal(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        real(8) :: d
+        real(10) :: inf, dmin, nmin
+        integer :: i
+        d = transfer(int(z'7FF0000000000000', kind=8), d)
+        inf = d
+        if (x /= x .or. abs(x) == inf) then
+            r = .false.
+        else if (x == 0.0_10 .or. .not. (abs(x) < real(tiny(0.0_8), kind=10))) then
+            r = .true.
+        else
+            dmin = transfer([1_8, 0_8], dmin)
+            nmin = dmin
+            do i = 1, 128
+                if (nmin + dmin == nmin) exit
+                nmin = 2 * nmin
+            end do
+            r = .not. (abs(x) < nmin / 2)
+        end if
+    end function
+
+    elemental function xpieee_is_nan(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = x /= x
+    end function
+
+    elemental function xpieee_is_finite(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        real(8) :: d
+        real(10) :: inf
+        d = transfer(int(z'7FF0000000000000', kind=8), d)
+        inf = d
+        r = x == x .and. abs(x) /= inf
+    end function
+
+    elemental function xpieee_is_negative(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = sign(1.0_10, x) < 0.0_10
+    end function
+
+    elemental function xpieee_copy_sign(x, y) result(r)
+        real(10), intent(in) :: x, y
+        real(10) :: r
+        r = abs(x) * sign(1.0_10, y)
+    end function
+
+    elemental function xpieee_fma(a, b, c) result(r)
+        real(10), intent(in) :: a, b, c
+        real(10) :: r
+        interface
+            pure subroutine c_ieee_fma10(a, b, c, r) bind(c, name="_lfortran_ieee_fma10")
+                real(10), intent(in) :: a, b, c
+                real(10), intent(out) :: r
+            end subroutine
+        end interface
+        call c_ieee_fma10(a, b, c, r)
+    end function
+
+    elemental function xpieee_support_datatype(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    elemental function xpieee_support_inf(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    elemental function xpieee_support_nan(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
         r = .true.
     end function
 
@@ -977,6 +1146,58 @@ module lfortran_intrinsic_ieee_arithmetic
         end select
     end function
 
+    elemental function qpieee_class(x) result(y)
+        use iso_fortran_env, only: real128, int64
+        real(real128), intent(in) :: x
+        type(ieee_class_type) :: y
+        ! The low 64 bits of the fraction come first, then the sign, the
+        ! 15-bit exponent and the high 48 bits of the fraction.
+        integer(int64) :: bits(2), expo, frac_hi
+        bits = transfer(x, bits)
+        expo = iand(ishft(bits(2), -48), int(z'7FFF', kind=8))
+        frac_hi = iand(bits(2), int(z'0000FFFFFFFFFFFF', kind=8))
+        if (expo == int(z'7FFF', kind=8)) then
+            if (frac_hi == 0_int64 .and. bits(1) == 0_int64) then
+                if (bits(2) < 0_int64) then
+                    y = ieee_negative_inf
+                else
+                    y = ieee_positive_inf
+                end if
+            else if (iand(frac_hi, int(z'0000800000000000', kind=8)) /= 0_int64) then
+                y = ieee_quiet_nan
+            else
+                y = ieee_signaling_nan
+            end if
+        else if (expo == 0_int64) then
+            if (frac_hi == 0_int64 .and. bits(1) == 0_int64) then
+                if (bits(2) < 0_int64) then
+                    y = ieee_negative_zero
+                else
+                    y = ieee_positive_zero
+                end if
+            else
+                if (bits(2) < 0_int64) then
+                    y = ieee_negative_denormal
+                else
+                    y = ieee_positive_denormal
+                end if
+            end if
+        else
+            if (bits(2) < 0_int64) then
+                y = ieee_negative_normal
+            else
+                y = ieee_positive_normal
+            end if
+        end if
+    end function
+
+    elemental function qpieee_is_normal(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = x == 0.0_real128 .or. (abs(x) >= tiny(x) .and. abs(x) <= huge(x))
+    end function
+
     elemental function qpieee_is_nan(x) result(r)
         use iso_fortran_env, only: real128
         real(real128), intent(in) :: x
@@ -1003,6 +1224,20 @@ module lfortran_intrinsic_ieee_arithmetic
         real(real128), intent(in) :: x, y
         real(real128) :: r
         r = abs(x) * sign(1.0_real128, y)
+    end function
+
+    elemental function qpieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: a, b, c
+        real(real128) :: r
+        interface
+            pure subroutine c_ieee_fmaq(a, b, c, r) bind(c, name="_lfortran_ieee_fmaq")
+                import :: real128
+                real(real128), intent(in) :: a, b, c
+                real(real128), intent(out) :: r
+            end subroutine
+        end interface
+        call c_ieee_fmaq(a, b, c, r)
     end function
 
     elemental function qpieee_support_datatype(x) result(r)

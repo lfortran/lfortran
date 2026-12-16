@@ -109,7 +109,7 @@ def check_cell_output(lfortran):
             sys.exit("the prompt did not exit cleanly (code %d):\n%s"
                 % (code, out))
         for expected in [r"^\)\r?$", r"^1\.0\r?$", r"^2\r?$",
-                r"^warning: Different kinds of args in max0"]:
+                r"^warning: Different kinds of args in max is"]:
             if not re.search(expected, out, re.M):
                 sys.exit("expected %r in the prompt output:\n%s"
                     % (expected, out))

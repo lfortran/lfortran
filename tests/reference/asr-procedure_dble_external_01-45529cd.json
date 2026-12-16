@@ -1,0 +1,13 @@
+{
+    "basename": "asr-procedure_dble_external_01-45529cd",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/procedure_dble_external_01.f90",
+    "infile_hash": "e7f516d84438f8e78b193b419a1eab0869498e6e39384acda905e5e8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-procedure_dble_external_01-45529cd.stderr",
+    "stderr_hash": "e316734801f7d0458d62ec1e33d25d4be00a2a021d968b2ff505027e",
+    "returncode": 1
+}

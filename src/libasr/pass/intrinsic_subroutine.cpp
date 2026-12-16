@@ -72,6 +72,8 @@ class ReplaceIntrinsicSubroutines : public ASR::CallReplacerOnExpressionsVisitor
             pass_result.push_back(al, subroutine_call);
         }
 
+        void visit_Template(const ASR::Template_t &/*x*/) {}
+
         void visit_Function(const ASR::Function_t &x) {
             // The body of a procedure defined elsewhere is compiled, with the
             // intrinsic subroutines it calls, where it is defined.

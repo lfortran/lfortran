@@ -1,0 +1,5 @@
+runtime error: Array 'x' index out of bounds. Tried to access index 0 of dimension 1, but the lower bound is 1.
+  --> tests/errors/array_bounds_check_33.f90:13:19
+   |
+13 |         call show(x(i))
+   |                   ^^^^

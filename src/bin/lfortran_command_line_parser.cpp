@@ -396,13 +396,15 @@ namespace LCompilers::CommandLineInterface {
         // Backend and code generation-related flags
         app.add_option("--backend", opts.arg_backend, "Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir, lean)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--openmp", compiler_options.openmp, "Enable openmp")->group(group_backend_codegen_options);
-        app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library (overrides LFORTRAN_OPENMP_LIB_DIR)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
         app.add_flag("--separate-compilation", compiler_options.separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
         app.add_flag("--static", opts.static_link, "Create a static executable")->group(group_backend_codegen_options);
         app.add_flag("--shared", opts.shared_link, "Create a shared executable")->group(group_backend_codegen_options);
         app.add_flag("--linker", opts.linker, "Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. clang and gcc select an external compiler driver")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--linker-path", opts.linker_path, "Use the linker from this path")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_option("--linker-crt", opts.linker_crt, "C runtime startup and builtins for the built-in Linux LLD linker: lfortran (default, bundled or installed compiler-rt with GCC fallback), gcc, or compiler-rt")->capture_default_str()->group(group_backend_codegen_options);
+        app.add_option("--sysroot", opts.sysroot, "Use a third-party sysroot directory for C runtime startup files and libraries when linking with the built-in LLD linker")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--target", compiler_options.target, "Generate code for the given target")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--march", compiler_options.march, "Generate code for the selected instruction-set architecture (`native` for the host)")->group(group_backend_codegen_options);
         app.add_option("--mcpu", compiler_options.mcpu, "Generate and tune code for the selected CPU (`native` for the host)")->group(group_backend_codegen_options);
@@ -697,6 +699,20 @@ namespace LCompilers::CommandLineInterface {
             if (!lc::gpu_loop_transforms_valid(
                     compiler_options.po.gpu_loop_transforms, message)) {
                 throw lc::LCompilersException(message);
+            }
+        }
+
+        for (const std::string &w_flag : opts.linker_flags) {
+            if (startswith(w_flag, "error=") || startswith(w_flag, "no-error=")) {
+                size_t eq_pos = w_flag.find('=');
+                std::string warning_name = w_flag.substr(eq_pos + 1);
+                if (warning_name.empty()) {
+                    throw lc::LCompilersException(
+                        "error: missing warning name in '-W" + w_flag + "'");
+                }
+                throw lc::LCompilersException(
+                    "error: unknown warning option '-W" + warning_name
+                    + "' in '-W" + w_flag + "'");
             }
         }
 

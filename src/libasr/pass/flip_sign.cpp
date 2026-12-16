@@ -166,8 +166,8 @@ public:
         }
         if( potential_one &&
             potential_one->type == ASR::exprType::IntegerConstant ) {
-            ASR::IntegerConstant_t* const_int = ASR::down_cast<ASR::IntegerConstant_t>(potential_one);
-            is_one_present = const_int->m_n == 1;
+            int64_t val = 0;
+            is_one_present = ASRUtils::extract_int64_from_constant(potential_one, val) && val == 1;
         }
         if( potential_func_call && is_one_present ) {
             visit_expr(*potential_func_call);
@@ -195,8 +195,8 @@ public:
             ASR::ttype_t* arg0_ttype = ASRUtils::expr_type(arg0);
             cond_for_arg0 = arg0_ttype->type == ASR::ttypeType::Integer;
             if( arg1->type == ASR::exprType::IntegerConstant ) {
-                ASR::IntegerConstant_t* const_int = ASR::down_cast<ASR::IntegerConstant_t>(arg1);
-                cond_for_arg1 = const_int->m_n == 2;
+                int64_t val = 0;
+                cond_for_arg1 = ASRUtils::extract_int64_from_constant(arg1, val) && val == 2;
             }
             is_divisor_2 = cond_for_arg0 && cond_for_arg1;
             flip_sign_signal_variable = arg0;

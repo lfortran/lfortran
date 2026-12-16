@@ -1,0 +1,13 @@
+{
+    "basename": "run-parameter_02-83272de",
+    "cmd": "lfortran --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/parameter_02.f90",
+    "infile_hash": "e6f0fceac33c3a05ce1b9b651820f17ca86fe58dbdcbde13442fceed",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-parameter_02-83272de.stderr",
+    "stderr_hash": "caf3396609d5f43dde54512b7859dc45499d0b8a3d25541871163939",
+    "returncode": 1
+}

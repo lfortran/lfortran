@@ -24,7 +24,6 @@ source ci/version.sh
 
 # Generate the tokenizer and parser
 (cd src/lfortran && "${RE2C}" -W -b parser/tokenizer.re -o parser/tokenizer.cpp)
-(cd src/lfortran && "${RE2C}" -W -b parser/preprocessor.re -o parser/preprocessor.cpp)
 # Use `-r all` in Bison for detailed report. Turned off by default to avoid a
 # Bison timeout issue with it.
 (cd src/lfortran/parser && "${BISON}" -Wall -d parser.yy)

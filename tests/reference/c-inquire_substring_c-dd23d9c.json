@@ -1,0 +1,13 @@
+{
+    "basename": "c-inquire_substring_c-dd23d9c",
+    "cmd": "lfortran --no-color --show-c {infile}",
+    "infile": "tests/errors/inquire_substring_c.f90",
+    "infile_hash": "d628afc9b81358615810d2907f3808ea65f8aadba50e2588101d50cd",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "c-inquire_substring_c-dd23d9c.stderr",
+    "stderr_hash": "9d02f502f1f9bc0503827929d68c75bd9cc302bb409202ed2f094e1a",
+    "returncode": 1
+}

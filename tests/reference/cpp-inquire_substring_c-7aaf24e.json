@@ -1,0 +1,13 @@
+{
+    "basename": "cpp-inquire_substring_c-7aaf24e",
+    "cmd": "lfortran --no-color --show-cpp {infile}",
+    "infile": "tests/errors/inquire_substring_c.f90",
+    "infile_hash": "d628afc9b81358615810d2907f3808ea65f8aadba50e2588101d50cd",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "cpp-inquire_substring_c-7aaf24e.stderr",
+    "stderr_hash": "941388c466b155269d9fc6212fd7751aee458434cc4043a4049e7a7a",
+    "returncode": 1
+}

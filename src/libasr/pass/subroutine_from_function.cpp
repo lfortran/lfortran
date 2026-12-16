@@ -372,6 +372,9 @@ private :
         /* Set `len_expr` (if found)*/
         if(ASRUtils::is_character(*funcCall_ret_type)){
             allocate_len_expr = ASRUtils::get_string_type(funcCall_ret_type)->m_len;
+            if (allocate_len_expr) {
+                allocate_len_expr = ASRUtils::Max::create_extent(al_, allocate_len_expr);
+            }
         }
 
         /* Create Statement + Push it*/
@@ -392,17 +395,18 @@ private :
      *  procedure is not in a module itself, but its definition is.
      */
     ASR::symbol_t* get_resolved_symbol(ASR::symbol_t* sym){
-        ASR::Module_t *sym_mod = ASRUtils::get_sym_module(
-            ASRUtils::symbol_get_past_external(sym));
+        auto const sym_deep = ASRUtils::symbol_get_past_external(sym);
+        ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym_deep);
+        bool is_importable = owner != nullptr && (ASR::is_a<ASR::Module_t>(*owner)
+            || ASR::is_a<ASR::Struct_t>(*owner));
         if(ASR::symbol_t* func = current_scope_->resolve_symbol(ASRUtils::symbol_name(sym))){
-            auto const sym_deep  =  ASRUtils::symbol_get_past_external(sym);
-            auto const func_deep =  ASRUtils::symbol_get_past_external(func);
+            auto const func_deep = ASRUtils::symbol_get_past_external(func);
             if(sym_deep == func_deep) return func; // Found In Current Scope -- Do Nothing
-            if (!sym_mod) {
+            if (!is_importable) {
                 return func;
             }
         }
-        if (!sym_mod) {
+        if (!is_importable) {
             return sym;
         }
 
@@ -458,6 +462,30 @@ public :
         ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_FunctionCall(x);
     }
     void replace_Var(ASR::Var_t *x){
+        if (ASR::is_a<ASR::Variable_t>(*x->m_v)) {
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(x->m_v);
+            ASR::Function_t *callee = ASRUtils::get_function(f_call_->m_name);
+            if (callee != nullptr && v->m_parent_symtab == callee->m_symtab) {
+                if (v->m_storage == ASR::storage_typeType::HostAssociated &&
+                        v->m_symbolic_value != nullptr) {
+                    ASRUtils::ExprStmtDuplicator duplicator(al_);
+                    *current_expr = duplicator.duplicate_expr(v->m_symbolic_value);
+                    replace_expr(*current_expr);
+                    return;
+                }
+                for (size_t i = 0; i < callee->n_args && i < f_call_->n_args; i++) {
+                    if (ASR::is_a<ASR::Var_t>(*callee->m_args[i]) &&
+                            ASR::down_cast<ASR::Var_t>(callee->m_args[i])->m_v == x->m_v &&
+                            f_call_->m_args[i].m_value != nullptr) {
+                        ASRUtils::ExprStmtDuplicator duplicator(al_);
+                        *current_expr = duplicator.duplicate_expr(
+                            ASRUtils::get_past_array_physical_cast(
+                                f_call_->m_args[i].m_value));
+                        return;
+                    }
+                }
+            }
+        }
         x->m_v = get_resolved_symbol(x->m_v);
     }
 
@@ -576,7 +604,8 @@ static void prepare_allocatable_character_result(Allocator& al,
         dims.push_back(al, dim);
     }
     body.push_back(al, b.Deallocate(result));
-    body.push_back(al, b.Allocate(result, dims.p, dims.size(), string->m_len));
+    body.push_back(al, b.Allocate(result, dims.p, dims.size(),
+        ASRUtils::Max::create_extent(al, string->m_len)));
 }
 
 class ReplaceFunctionCallWithSubroutineCall : public ASR::BaseExprReplacer<ReplaceFunctionCallWithSubroutineCall> {
@@ -1506,15 +1535,16 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 ASR::Associate_t* associate = ASR::down_cast<ASR::Associate_t>(&xx);
                 value = associate->m_value;
                 target = associate->m_target;
-                // When the target is a concrete type pointer (e.g., type(child), pointer)
-                // but the function returns a class pointer (e.g., class(child), pointer),
-                // we need a temp variable of the function's return type to receive
-                // the class descriptor, then associate the target with the temp's data.
-                ASR::ttype_t* target_type = ASRUtils::type_get_past_allocatable_pointer(
+                // When the target and function result differ in polymorphism
+                // (class -> type or type -> class), return the result into a
+                // temporary of the function's return type and keep the
+                // Associate statement so the polymorphic descriptor (vtable
+                // and data pointer) is updated properly.
+                ASR::ttype_t* target_type = ASRUtils::extract_type(
                     ASRUtils::expr_type(target));
-                ASR::ttype_t* value_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASR::ttype_t* value_type = ASRUtils::extract_type(
                     ASRUtils::expr_type(value));
-                if (!ASRUtils::is_class_type(target_type) &&
+                if (ASRUtils::is_class_type(target_type) !=
                     ASRUtils::is_class_type(value_type)) {
                     use_temp_var_for_return = true;
                 }
@@ -1742,7 +1772,28 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                         variable_args.reserve(al, 1);
                         variable_args.push_back(al, variable);
                         ASRUtils::ASRBuilder b(al, loc);
-                        pass_result.push_back(al, b.If(is_allocated, {&xx},
+                        std::vector<ASR::stmt_t*> copy_stmts;
+                        ASR::ttype_t* variable_type = ASRUtils::expr_type(variable);
+                        if (new_target && !ASRUtils::is_array(variable_type) &&
+                                !ASRUtils::is_class_type(
+                                    ASRUtils::extract_type(variable_type))) {
+                            // The assignment of a new target does not
+                            // allocate it, and array_struct_temporary leaves
+                            // it to be allocated for the copy.
+                            Vec<ASR::expr_t*> target_args;
+                            target_args.reserve(al, 1);
+                            target_args.push_back(al, variable);
+                            ASR::expr_t* is_target_allocated = ASRUtils::EXPR(
+                                ASR::make_IntrinsicImpureFunction_t(al, variable->base.loc,
+                                static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated),
+                                target_args.p, target_args.n, 0,
+                                ASRUtils::TYPE(ASR::make_Logical_t(al, variable->base.loc, 4)),
+                                nullptr));
+                            copy_stmts.push_back(b.If(b.Not(is_target_allocated),
+                                {allocate_struct_expr(al, variable)}, {}));
+                        }
+                        copy_stmts.push_back(&xx);
+                        pass_result.push_back(al, b.If(is_allocated, copy_stmts,
                             {ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(al,
                                 variable->base.loc, variable_args.p, variable_args.n))}));
                     } else {
@@ -1837,6 +1888,30 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
             }
             ASR::CallReplacerOnExpressionsVisitor \
             <ReplaceFunctionCallWithSubroutineCallVisitor>::visit_Associate(x);
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            ASR::SubroutineCall_t& xx = const_cast<ASR::SubroutineCall_t&>(x);
+            std::vector<ASR::expr_t*> original_args;
+            original_args.reserve(xx.n_args);
+            for (size_t i = 0; i < xx.n_args; i++) {
+                original_args.push_back(xx.m_args[i].m_value);
+                this->visit_call_arg(xx.m_args[i]);
+            }
+            ASR::expr_t* dt = xx.m_dt;
+            for (size_t i = 0; i < xx.n_args; i++) {
+                xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
+                    xx.m_args[i].m_value);
+            }
+            if (xx.m_dt && xx.m_dt == dt) {
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = &(xx.m_dt);
+                this->call_replacer();
+                current_expr = current_expr_copy;
+                if (xx.m_dt && visit_expr_after_replacement) {
+                    this->visit_expr(*xx.m_dt);
+                }
+            }
         }
 
     /**

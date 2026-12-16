@@ -1,0 +1,65 @@
+semantic error: character type-spec requires at least one type parameter (`len` or `kind`)
+ --> tests/errors/allocate_char_type_spec_01.f90:6:14
+  |
+6 |     allocate(character() :: s)
+  |              ^^^^^^^^^^^ 
+
+semantic error: invalid character type-spec in ALLOCATE statement
+ --> tests/errors/allocate_char_type_spec_01.f90:7:14
+  |
+7 |     allocate(character(1)(2) :: s)
+  |              ^^^^^^^^^^^^^^^ 
+
+semantic error: character type-spec accepts at most two type parameters (`len` and `kind`)
+ --> tests/errors/allocate_char_type_spec_01.f90:8:14
+  |
+8 |     allocate(character(1, 1, 1) :: s)
+  |              ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: positional type parameter cannot follow a keyword type parameter in character type-spec
+ --> tests/errors/allocate_char_type_spec_01.f90:9:32
+  |
+9 |     allocate(character(kind=1, 5) :: s)
+  |                                ^ 
+
+semantic error: positional type parameter cannot follow a keyword type parameter in character type-spec
+  --> tests/errors/allocate_char_type_spec_01.f90:10:31
+   |
+10 |     allocate(character(len=5, 1) :: s)
+   |                               ^ 
+
+semantic error: invalid type parameter value in character type-spec
+  --> tests/errors/allocate_char_type_spec_01.f90:11:24
+   |
+11 |     allocate(character(1:2) :: s)
+   |                        ^^^ 
+
+semantic error: duplicate `len` type parameter in character type-spec
+  --> tests/errors/allocate_char_type_spec_01.f90:12:27
+   |
+12 |     allocate(character(5, len=3) :: s)
+   |                           ^^^^^ 
+
+semantic error: duplicate `len` type parameter in character type-spec
+  --> tests/errors/allocate_char_type_spec_01.f90:13:31
+   |
+13 |     allocate(character(len=1, len=2) :: s)
+   |                               ^^^^^ 
+
+semantic error: duplicate `kind` type parameter in character type-spec
+  --> tests/errors/allocate_char_type_spec_01.f90:14:32
+   |
+14 |     allocate(character(kind=1, kind=4) :: s)
+   |                                ^^^^^^ 
+
+semantic error: only `len` and `kind` are allowed as type parameters in character type-spec
+  --> tests/errors/allocate_char_type_spec_01.f90:15:24
+   |
+15 |     allocate(character(foo=1) :: s)
+   |                        ^^^^^ 
+
+semantic error: kind 2 is not supported for character, only 1 and 4 are
+  --> tests/errors/allocate_char_type_spec_01.f90:16:14
+   |
+16 |     allocate(character(kind=2) :: s)
+   |              ^^^^^^^^^^^^^^^^^ 

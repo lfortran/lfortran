@@ -26,17 +26,17 @@ target datalayout = "..."
 define internal float @_lcompilers_abs_f32(float* %x) {
 .entry:
   %_lcompilers_abs_f32 = alloca float, align 4
-  %0 = load float, float* %x, align 1
+  %0 = load float, float* %x, align 4
   %1 = fcmp oge float %0, 0.000000e+00
   br i1 %1, label %then, label %else
 
 then:                                             ; preds = %.entry
-  %2 = load float, float* %x, align 1
+  %2 = load float, float* %x, align 4
   store float %2, float* %_lcompilers_abs_f32, align 4
   br label %ifcont
 
 else:                                             ; preds = %.entry
-  %3 = load float, float* %x, align 1
+  %3 = load float, float* %x, align 4
   %4 = fneg float %3
   store float %4, float* %_lcompilers_abs_f32, align 4
   br label %ifcont
@@ -82,9 +82,9 @@ declare float @__lcompilers_view_fun()
 define internal float @my_wrapper.__module_my_module_wrapper_wrapper(%my_module.__lcompilers_frame_my_wrapper.10* %__lcompilers_frame) {
 .entry:
   %0 = getelementptr %my_module.__lcompilers_frame_my_wrapper.10, %my_module.__lcompilers_frame_my_wrapper.10* %__lcompilers_frame, i32 0, i32 0
-  %1 = load float ()**, float ()*** %0, align 1
+  %1 = load float ()**, float ()*** %0, align 8
   %wrapper_wrapper = alloca float, align 4
-  %2 = load float ()*, float ()** %1, align 1
+  %2 = load float ()*, float ()** %1, align 8
   %3 = call float %2()
   store float %3, float* %wrapper_wrapper, align 4
   br label %return
@@ -206,9 +206,9 @@ FINALIZE_SYMTABLE_example:                        ; preds = %return
 define internal float @example.my_fun(%__lcompilers_frame_example.9* %__lcompilers_frame) {
 .entry:
   %0 = getelementptr %__lcompilers_frame_example.9, %__lcompilers_frame_example.9* %__lcompilers_frame, i32 0, i32 0
-  %1 = load float*, float** %0, align 1
+  %1 = load float*, float** %0, align 8
   %my_fun = alloca float, align 4
-  %2 = load float, float* %1, align 1
+  %2 = load float, float* %1, align 4
   store float %2, float* %my_fun, align 4
   br label %return
 

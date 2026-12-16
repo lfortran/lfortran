@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-ieee_arithmetic_separate_compilation_01-13ac5fb",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/ieee_arithmetic_separate_compilation_01.f90",
+    "infile_hash": "d580f399be36c2613af69aa27f4a186fdb6e5d7429dedd5613e7fae7",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-ieee_arithmetic_separate_compilation_01-13ac5fb.stdout",
+    "stdout_hash": "012938a3a670720569a15a98e90be03b1f689afaeb81d70d51ea149b",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

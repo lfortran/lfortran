@@ -171,3 +171,64 @@ TEST_CASE("Emscripten settings reach the link command in order without shell spl
     CHECK(options.find(" '-sEXPORT_NAME=\"my module\"'") != std::string::npos);
 #endif
 }
+
+TEST_CASE("Unknown -Werror= and -Wno-error= warning names are rejected")
+{
+    for (const char *mode : {static_cast<const char *>(nullptr), "--fast", "--std=f23"}) {
+        std::vector<const char *> argv = {
+            "lfortran", "-Werror=unknown-flag", "-c", "input.f90", "-o", "input.o"};
+        if (mode != nullptr) {
+            argv.push_back(mode);
+        }
+        LFortranCommandLineParser parser(argv.size(), argv.data());
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "error: unknown warning option '-Wunknown-flag' in '-Werror=unknown-flag'",
+            LCompilers::LCompilersException);
+    }
+
+    const char *empty_werror[] = {
+        "lfortran", "-Werror=", "-c", "input.f90", "-o", "input.o"};
+    LFortranCommandLineParser empty_werror_parser(6, empty_werror);
+    CHECK_THROWS_WITH_AS(empty_werror_parser.parse(),
+        "error: missing warning name in '-Werror='",
+        LCompilers::LCompilersException);
+
+    const char *unknown_wno_error[] = {
+        "lfortran", "-Wno-error=unknown-flag", "-c", "input.f90", "-o", "input.o"};
+    LFortranCommandLineParser wno_error_parser(6, unknown_wno_error);
+    CHECK_THROWS_WITH_AS(wno_error_parser.parse(),
+        "error: unknown warning option '-Wunknown-flag' in '-Wno-error=unknown-flag'",
+        LCompilers::LCompilersException);
+
+    const char *empty_wno_error[] = {
+        "lfortran", "-Wno-error=", "-c", "input.f90", "-o", "input.o"};
+    LFortranCommandLineParser empty_wno_error_parser(6, empty_wno_error);
+    CHECK_THROWS_WITH_AS(empty_wno_error_parser.parse(),
+        "error: missing warning name in '-Wno-error='",
+        LCompilers::LCompilersException);
+
+    const char *separated_werror[] = {
+        "lfortran", "-W", "error=unknown-flag", "-c", "input.f90"};
+    LFortranCommandLineParser separated_parser(5, separated_werror);
+    CHECK_THROWS_WITH_AS(separated_parser.parse(),
+        "error: unknown warning option '-Wunknown-flag' in '-Werror=unknown-flag'",
+        LCompilers::LCompilersException);
+
+    const char *mixed_with_linker[] = {
+        "lfortran", "-Wl,-rpath,/tmp", "-Werror=unknown-flag", "input.f90"};
+    LFortranCommandLineParser mixed_parser(4, mixed_with_linker);
+    CHECK_THROWS_WITH_AS(mixed_parser.parse(),
+        "error: unknown warning option '-Wunknown-flag' in '-Werror=unknown-flag'",
+        LCompilers::LCompilersException);
+
+    const char *valid[] = {
+        "lfortran", "-Wl,-rpath,/tmp", "-Wl,--as-needed",
+        "-Wall", "-Wextra", "-Wno-unused", "-Werror", "-Wno-error",
+        "-c", "input.f90"};
+    LFortranCommandLineParser valid_parser(
+        sizeof(valid) / sizeof(valid[0]), valid);
+    REQUIRE_NOTHROW(valid_parser.parse());
+    CHECK(valid_parser.opts.linker_flags == std::vector<std::string>{
+        "l,-rpath,/tmp", "l,--as-needed",
+        "all", "extra", "no-unused", "error", "no-error"});
+}
