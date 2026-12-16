@@ -3069,9 +3069,9 @@ private:
                 // What an inner DO CONCURRENT gives its index is not the
                 // variable's. The index of an inner DO loop is, and is
                 // classified like any scalar the body assigns, unless a
-                // clause names it (decided), as one does in a region that
-                // came from an OpenMP `parallel`, `teams` or `target`
-                // construct (parallel_canonicalize).
+                // clause names it (decided), as one does in a region made
+                // from or inside an OpenMP construct that makes the index
+                // private (parallel_canonicalize).
                 if (concurrent_indices.count(name)) continue;
                 defined_names.insert(name);
             }

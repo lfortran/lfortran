@@ -27,9 +27,10 @@ namespace LCompilers {
  * run; a variable only one iteration defines keeps the value that
  * iteration gave it. A region that came from a directive says the same of
  * its iterations (`OMPIndependent`: no iteration depends on another). What
- * OpenMP predetermines beyond that, that the index of a loop in the body
- * of a `parallel`, `teams` or `target` construct is private in it, is an
- * `OMPPrivate` clause of the region. So it is read the same way, and no
+ * OpenMP predetermines beyond that, that the index of a sequential loop
+ * inside a `parallel`, `teams` or task generating construct is private in
+ * it, is an `OMPPrivate` clause of the region, whether the region was made
+ * from that construct or inside it. So it is read the same way, and no
  * consumer asks which one a region was.
  *
  * This pass is the one place that turns that rule into a decision. After

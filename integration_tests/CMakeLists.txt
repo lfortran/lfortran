@@ -8162,6 +8162,9 @@ RUN(NAME openmp_148 LABELS gfortran llvm_omp cuda NO_FAST EXTRA_ARGS --openmp --
 RUN(NAME openmp_149 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 # No llvm label, for the reason given above openmp_154.
 RUN(NAME openmp_150 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
+# Not llvm_omp: on the host threads the target construct and its teams construct
+# run serially, and the index of the loop in them is not private (#20880).
+RUN(NAME openmp_151 LABELS gfortran cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_optional_end_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_clause_split_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_comma_clauses LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
@@ -9826,6 +9829,8 @@ RUN(NAME gpu_local_preservation_01 LABELS metal cuda)
 # share shows only in the kernel, which a gpu_cuda_kernel reference pins.
 RUN(NAME gpu_locality_in_openmp_01 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
 RUN(NAME gpu_locality_in_openmp_01_openmp FILE gpu_locality_in_openmp_01 LABELS cuda EXTRA_ARGS --openmp)
+RUN(NAME gpu_locality_in_openmp_02 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_locality_in_openmp_02_openmp FILE gpu_locality_in_openmp_02 LABELS cuda EXTRA_ARGS --openmp)
 RUN(NAME gpu_locality_in_openmp_03 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
 RUN(NAME gpu_locality_in_openmp_03_openmp FILE gpu_locality_in_openmp_03 LABELS cuda EXTRA_ARGS --openmp)
 RUN(NAME gpu_liveout_undefinable_01 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp) # not llvm: it does not link the OpenMP runtime
