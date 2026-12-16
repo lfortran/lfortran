@@ -7870,8 +7870,8 @@ public:
         ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
             ASR::down_cast<ASR::Var_t>(expr)->m_v);
         diag.add(Diagnostic(
-            "the associate name `" + std::string(ASRUtils::symbol_name(sym)) + "` is not "
-            "allocatable, so it cannot be " + verb,
+            "the associate name `" + std::string(ASRUtils::symbol_name(sym)) + "` is neither "
+            "allocatable nor a pointer, so it cannot be " + verb,
             Level::Error, Stage::Semantic, {
                 Label("", {expr->base.loc})
             }));
