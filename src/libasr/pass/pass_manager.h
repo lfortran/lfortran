@@ -393,8 +393,10 @@ namespace LCompilers {
                 // explicit-shape array are fixed on entry here, before any
                 // pass below copies its type or sizes a temporary from it.
                 {"function_call_in_declaration"},
-                // With --fast, drop dead compile-time branches and side-effect-free
-                // calls to empty subroutines before lowering passes materialize
+                // With --fast, drop dead compile-time branches, and calls of
+                // empty subroutines and IF constructs with empty bodies whose
+                // expressions reference no procedure that is impure or can
+                // stop the program, before lowering passes materialize
                 // temporaries, return slots, or split call-site arguments.
                 // With a GPU backend it runs in every mode: parallel_dispatch
                 // checks each parallel loop, and the procedures it calls, for
