@@ -2722,13 +2722,15 @@ public:
     }
 };
 
-// The regions inside the body of another region, of any kind: an inner
-// canonical region of an `!$omp parallel do`, a `do concurrent` in an
-// `!$omp parallel`, `sections` or `task`. The new variables of a
-// classification (the copies of the host threads, the variables of the
-// LOCAL locality of a loop) would be declared in the scope that holds both
-// regions and be shared by the threads of the outer one, so the pass
-// leaves such a region alone. A BLOCK in a region is followed into, which
+// The regions the host threads run inside the body of another region, of
+// any kind: an inner canonical region of an `!$omp parallel do`, a
+// `do concurrent` in an `!$omp parallel`, `sections` or `task`. The new
+// variables of a classification (the copies of the host threads, the
+// variables of the LOCAL locality of a loop) would be declared in the scope
+// that holds both regions and be shared by the threads of the outer one,
+// so the pass leaves such a region alone. A region the device runs is not
+// one of them: its kernel declares the copies of its threads itself, so it
+// is classified wherever it is. A BLOCK in a region is followed into, which
 // the walk of the pass, visiting a BLOCK from its symbol table, is not.
 class InnerRegionFinder : public ASRUtils::BlockBodyWalkVisitor<InnerRegionFinder> {
 public:
@@ -2737,7 +2739,10 @@ public:
     explicit InnerRegionFinder(std::set<const ASR::OMPRegion_t*> &inner_)
         : inner(inner_) {}
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
-        if (depth > 0) inner.insert(&x);
+        if (depth > 0
+                && x.m_exec_target != ASR::exec_targetType::ExecDevice) {
+            inner.insert(&x);
+        }
         depth++;
         ASRUtils::BlockBodyWalkVisitor<InnerRegionFinder>::visit_OMPRegion(x);
         depth--;
@@ -2784,7 +2789,8 @@ public:
         }
     }
 
-    // The regions inside another region (InnerRegionFinder).
+    // The regions the host threads run inside another region
+    // (InnerRegionFinder).
     std::set<const ASR::OMPRegion_t*> inner_regions;
 
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
