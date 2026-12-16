@@ -1748,6 +1748,54 @@ end subroutine
         });
 }
 
+TEST_CASE("OpenMP do concurrent with a live-out scalar keeps the serial fast path") {
+    // `found` is read after the loop, so each thread has a copy that is
+    // stored back (OMPLiveOut, lowered to a firstprivate copy). The loop
+    // still checks at run time whether to launch threads, and runs a
+    // serial helper when it does not.
+    const std::string source = R"(
+subroutine find_last(n, a, pos)
+    implicit none
+    integer, intent(in) :: n
+    integer, intent(in) :: a(n)
+    integer, intent(out) :: pos
+    integer :: i, found
+    found = 0
+    do concurrent (i=1:n)
+        if (a(i) > 0) found = i
+    end do
+    pos = found
+end subroutine
+)";
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {{"caller", "find_last"}},
+            [&](const std::string &, llvm::Function &fn) {
+                bool guard = false, serial = false, parallel = false;
+                for (llvm::BasicBlock &block: fn) {
+                    for (llvm::Instruction &inst: block) {
+                        auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                        if (!call || !call->getCalledFunction()) continue;
+                        std::string name =
+                            call->getCalledFunction()->getName().str();
+                        if (name.find("omp_in_parallel") != std::string::npos) {
+                            guard = true;
+                        }
+                        if (name.rfind("lcompilers_dc_serial", 0) == 0) {
+                            serial = true;
+                        }
+                        if (name == "GOMP_parallel") parallel = true;
+                    }
+                }
+                CHECK(guard);
+                CHECK(serial);
+                CHECK(parallel);
+            }, false, false, false, [](CompilerOptions &co) {
+                co.openmp = co.po.openmp = true;
+                co.po.verify_all_passes = true;
+            });
+    }
+}
+
 TEST_CASE("LLVM statement-local stack storage for numeric function results") {
     std::string source = R"(module stack_results
 implicit none

@@ -7746,6 +7746,7 @@ RUN(NAME do_concurrent_46 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_47 LABELS llvm llvm_omp cuda) # `reduce` locality is not accepted by every supported gfortran
 RUN(NAME do_concurrent_48 LABELS gfortran llvm llvm_omp cuda)
 RUN(NAME do_concurrent_49 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_50 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 
 RUN(NAME transfer_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

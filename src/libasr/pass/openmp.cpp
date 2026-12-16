@@ -6690,6 +6690,20 @@ class ParallelRegionVisitor :
                     case ASR::omp_clauseType::OMPPrivate:
                     case ASR::omp_clauseType::OMPReduction:
                         break;
+                    // On a region that asserts `OMPIndependent` this clause
+                    // was inferred, by parallel_locality or by
+                    // LiveOutLowering for an `OMPLiveOut` one, never written
+                    // by the user: parallel_canonicalize declines a loop
+                    // with an explicit firstprivate or lastprivate, and a
+                    // DO CONCURRENT has no LOCAL_INIT. Running the
+                    // iterations in order on the variables themselves is a
+                    // valid execution of such a loop, so the serial path
+                    // shares them. The copy of a live-out variable takes
+                    // its value before the loop, and each store back gives
+                    // the variable what the iteration defined, as in one
+                    // thread.
+                    case ASR::omp_clauseType::OMPFirstPrivate:
+                        break;
                     default:
                         return false;
                 }
