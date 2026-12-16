@@ -10,7 +10,7 @@ program openmp_150
 use openmp_150_m, only: mk
 implicit none
 integer, parameter :: n = 4096, m = 96
-integer :: a(n), w(m, m), i, k, hk
+integer :: a(n), b(n), w(m, m), i, k, hk
 integer, parameter :: expected = 6*n + 3*(n*(n + 1)/2)
 
 ! Separate target, teams and distribute parallel do directives.
@@ -189,6 +189,53 @@ end do
 !$omp end target
 if (k /= -3) error stop 21
 if (sum(w) /= m*(m + 1)*(m + 1)/2) error stop 22
+
+! A teams construct holding two distribute constructs is not one loop nest
+! and stays as written, and each distribute construct inside it becomes a
+! loop of its own: the index of a sequential loop in one of them is private
+! in the teams construct around it. openmp_151 has the same inside target.
+a = 0
+b = 0
+k = -3
+!$omp teams
+!$omp distribute
+do i = 1, n
+    do k = 1, 3
+        a(i) = a(i) + k + i
+    end do
+end do
+!$omp end distribute
+!$omp distribute
+do i = 1, n
+    b(i) = 2*a(i)
+end do
+!$omp end distribute
+!$omp end teams
+if (k /= -3) error stop 23
+if (sum(a) /= expected) error stop 24
+if (sum(b) /= 2*expected) error stop 25
+
+! An index the teams construct names in a private clause is private there.
+a = 0
+b = 0
+k = -3
+!$omp teams private(k)
+!$omp distribute
+do i = 1, n
+    do k = 1, 3
+        a(i) = a(i) + k + i
+    end do
+end do
+!$omp end distribute
+!$omp distribute
+do i = 1, n
+    b(i) = 2*a(i)
+end do
+!$omp end distribute
+!$omp end teams
+if (k /= -3) error stop 26
+if (sum(a) /= expected) error stop 27
+if (sum(b) /= 2*expected) error stop 28
 
 print *, "ok"
 
