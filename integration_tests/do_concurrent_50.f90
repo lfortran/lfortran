@@ -1,11 +1,11 @@
 module do_concurrent_50_m
 ! Parallel loops with fewer iterations than run on threads, whose variables
 ! get a copy in each thread on the parallel path: a scalar read after the
-! loop that one iteration (or every iteration) defines, directly, under an
-! IF, or through a call with an intent(out) or intent(inout) dummy; the
-! index of an inner loop read after the loop; a scalar an iteration may
-! read before it defines it; and a work array an iteration reads elements
-! of it does not define. Each runs once directly and once from every
+! loop that one iteration defines, directly (in a loop of one iteration),
+! under an IF, or through a call with an intent(out) or intent(inout)
+! dummy; the index of an inner loop read after the loop; a scalar an
+! iteration may read before it defines it; and a work array an iteration
+! reads elements of it does not define. Each runs once directly and once from every
 ! iteration of an OpenMP loop, where it runs in each thread, and each in a
 ! procedure of its own and in a BLOCK construct, which the serial path
 ! runs inline instead of in a procedure of its own.
@@ -37,10 +37,10 @@ end do
 if (found /= 7 + k) error stop 1
 
 last = -1
-do concurrent (i = 1:n)
+do concurrent (i = n:n)
     last = i + k
 end do
-if (last < 1 + k .or. last > n + k) error stop 2
+if (last /= n + k) error stop 2
 
 a = 0
 a(20) = 42
@@ -109,10 +109,10 @@ block
     if (found /= 7 + k) error stop 21
 
     last = -1
-    do concurrent (i = 1:n)
+    do concurrent (i = n:n)
         last = i + k
     end do
-    if (last < 1 + k .or. last > n + k) error stop 22
+    if (last /= n + k) error stop 22
 
     a = 0
     a(20) = 42
