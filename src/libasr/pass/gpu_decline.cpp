@@ -205,10 +205,12 @@ static void gpu_device_tuning(GpuDeviceCapabilities &caps,
 GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options) {
     GpuDeviceCapabilities caps = gpu_device_capabilities(
         gpu_device_selected(pass_options));
-    // The mode is read here and in the pass pipeline (pipeline_pass_runs)
-    // only. Without --fast a kernel is the plain lowering of its loop, which
-    // is what a program is debugged against; it accepts what --fast accepts,
-    // since only the tuning depends on the mode.
+    // The tuning is decided here and in the pass pipeline
+    // (pipeline_pass_runs) only; fast math is also read by the device code
+    // generator and the driver. Without --fast a kernel is the plain
+    // lowering of its loop, which is what a program is debugged against; it
+    // accepts what --fast accepts, since only the tuning depends on the
+    // mode.
     if (pass_options.fast) {
         gpu_device_tuning(caps, pass_options);
     }

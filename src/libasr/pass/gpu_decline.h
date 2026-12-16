@@ -194,7 +194,10 @@ struct GpuDeviceCapabilities {
     // (gpu_device_capabilities); the default of every field is off, so that
     // without --fast an iteration runs on one thread, a nest is numbered in
     // one flat range, every thread of a reduction has a slot of its own,
-    // and nothing is read as a vector or unrolled.
+    // nothing is read as a vector and no pass unrolls a loop. The unrolling
+    // of the plain lowering does not depend on them: the grid-stride loop
+    // of a reduction (gpu_offload.cpp) and the `#pragma unroll` of CUDA
+    // device code (asr_to_cuda.cpp) are emitted in every mode.
 
     // How many threads may run one iteration of a kernel together, its
     // lanes: the threads of one SIMD-group, which wait for each other

@@ -178,17 +178,36 @@ still shown. A failure of the offloading pipeline is an error there too.
 without `--fast-safe`, which sets it too) a kernel is the plain lowering of
 its loop, which is the code to debug against: an iteration runs on one
 thread, the iterations of a nest are numbered in one flat range, every
-thread of a reduction has a slot of its own, nothing is read as a vector and
-no loop is unrolled or transformed. `--fast` adds the optimizations. Both
-modes accept the same programs and compute the same results, except that a
-parallel reduction of reals or complex numbers combines its partial results
-in an unspecified order in both, and that fast math changes floating-point
-results as it does on the host.
+thread of a reduction has a slot of its own, nothing is read as a vector,
+and no pass fuses, skews, splits or unrolls a loop (the passes in the table
+below). `--fast` adds the optimizations. Both modes accept the same
+programs and compute the same results, except that a parallel reduction of
+reals or complex numbers combines its partial results in an unspecified
+order in both, and that fast math changes floating-point results as it
+does on the host.
 
-The mode is read in two places only: the pass pipeline
+Some unrolling is part of the plain lowering, in both modes:
+
+* A kernel of a reduction whose threads run a grid-stride loop, each over
+  many iterations, runs them in groups of four, or of two when the body
+  reads two arrays, when the body has no loop of its own (`__gpu_group` in
+  the kernel; `gpu_offload.cpp`), so that a thread has the loads of
+  several iterations in flight. The iterations still run in their order.
+* The CUDA device code for an NVIDIA GPU (`--gpu=cuda`, not `cuda_cpu` or
+  HIP) asks nvcc to unroll a small innermost sequential loop 16 times
+  (`#pragma unroll 16`, 64 in a kernel that streams down the rows of a
+  matrix; see "Loads in flight" below), and to unroll whole
+  (`#pragma unroll`) a loop of at most 64 iterations known at compile time
+  that indexes a private array by its variable.
+
+The tuning is decided in two places only: the pass pipeline
 (`PassManager::pipeline_pass_runs`, where a pass marked `RunGpu | RunFast`
 runs only with a GPU backend and `--fast`), and `gpu_device_capabilities`
-(`gpu_decline.cpp`). These passes run only with `--fast`:
+(`gpu_decline.cpp`). Fast math (`--fast` without `--fast-safe` or
+`--no-fast-math`) is also read where floating-point results may change:
+the device code generator writes `1/sqrt(x)` as `rsqrt(x)`, and the driver
+compiles CUDA device code with `nvcc --use_fast_math`. These passes run
+only with `--fast`:
 
 | Pass | What it does |
 |---|---|
@@ -220,9 +239,12 @@ numbered flat, as on Metal. The threads of a warp combine their
 accumulators of a reduction with shuffles and the host folds one slot per
 warp (`reduction_warp_slots`, an NVIDIA GPU); without `--fast` the host
 folds one slot per thread, as on Metal, HIP and `cuda_cpu`. The other
-tuning fields are the lanes, the wide loads and the unroll factor that the
-passes above read. The capabilities of a device, what it can lower, are the
-same in both modes.
+tuning fields are read by the passes above: the lanes (`gpu_vector_lanes`,
+whose lanes the code generator then lays out), the wide loads
+(`gpu_wide_loads`), the unroll factor (`gpu_sequential_unroll`), the byte
+dot product and permute (`gpu_dp4a`) and the thresholds of the loop
+transformations (`gpu_loop_transforms`). The capabilities of a device, what
+it can lower, are the same in both modes.
 
 `--gpu-loop-transforms`, `--gpu-cache-bytes`, `--gpu-split-min-iterations`
 and the warps that `--gpu=cuda` selects (`PassOptions::gpu_cuda_warps`) take
@@ -1281,8 +1303,9 @@ kernel wrote (`dcdb = sum(reduce_dcdb, dim=3)`) -- would make the host wait
 for the device and copy the data back in every iteration, only to hand it to
 the next launch again. Such an assignment is a loop over the elements of its
 target whose iterations are independent, so with `--fast` the
-`gpu_array_statements` pass, which runs right after `parallel_dispatch`,
-makes it a parallel loop and sends it to the device too:
+`gpu_array_statements` pass, which runs after `parallel_dispatch` and the
+loop transformations, makes it a parallel loop and sends it to the device
+too:
 
 ```fortran
 dcdb = sum(reduce_dcdb, dim=3)
@@ -1478,9 +1501,9 @@ A GPU hides the latency of memory with many threads, each waiting for a
 load, or with few threads that each have many loads in flight. A loop with
 few iterations -- the rows of a matrix-vector product -- has few threads, so
 each must stream down its row with many loads outstanding. Two things in
-the device code for an NVIDIA GPU (`--gpu=cuda`) give it that; with
-`--fast`, HIP unrolls such loops four times in the `gpu_sequential_unroll`
-pass instead:
+the device code for an NVIDIA GPU (`--gpu=cuda`), with or without `--fast`,
+give it that; with `--fast`, HIP unrolls such loops four times in the
+`gpu_sequential_unroll` pass instead:
 
 * A small innermost sequential loop (at most 8 statements, no loop inside)
   is unrolled 16 times (`#pragma unroll 16`), as nvfortran does, so a thread
@@ -1755,9 +1778,9 @@ LFORTRAN_GPU_PROFILE=2 LFORTRAN_GPU_PROFILE_FILE=profile.txt ./a.out
   are tested by running a backend with `LFORTRAN_GPU_MEMORY=copy` and
   `unified`: the CPU emulation in either, an AMD APU with XNACK on in
   either, and a discrete GPU in the copy model.
-* Every GPU test must pass with and without `--fast`: CI runs
-  `integration_tests -b cuda_cpu` and `-b metal` in both modes (`-f` adds
-  `--fast`). A test of an optimization (lanes, tiles, wide loads, the loop
+* Every GPU test must pass with and without `--fast`: the Exhaustive
+  checks run `integration_tests -b cuda_cpu` and `-b metal` in both modes
+  (`-f` adds `--fast`). A test of an optimization (lanes, tiles, wide loads, the loop
   transformations) passes `--fast` in its `EXTRA_ARGS` or, as a kernel
   reference, in its `options` in `tests/tests.toml`, so that the
   optimization is checked in both runs.
