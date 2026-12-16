@@ -208,9 +208,10 @@ GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options) {
     // The tuning is decided here and in the pass pipeline
     // (pipeline_pass_runs) only; fast math is also read by the device code
     // generator and the driver. Without --fast a kernel is the plain
-    // lowering of its loop, which is what a program is debugged against; it
-    // accepts what --fast accepts, since only the tuning depends on the
-    // mode.
+    // lowering of its loop, which is what a program is debugged against.
+    // The unsupported-construct check reads only the capabilities, which do
+    // not depend on the mode, and the pipeline gives it the same code in
+    // both modes, so a loop goes to the device in both or in neither.
     if (pass_options.fast) {
         gpu_device_tuning(caps, pass_options);
     }

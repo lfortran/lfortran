@@ -4,7 +4,6 @@
 #include <libasr/asr.h>
 #include <libasr/asr_utils.h>
 #include <libasr/diagnostics.h>
-#include <libasr/pass/dead_code_removal.h>
 #include <libasr/pass/gpu_decline.h>
 #include <libasr/pass/gpu_unsupported_check.h>
 #include <libasr/pass/parallel_canonicalize.h>
@@ -99,9 +98,6 @@ public:
     GpuProcedureImplementations implementations;
     // Whether the procedure being walked is compiled elsewhere.
     bool compiled_elsewhere = false;
-    // Whether dead code was removed from a loop, which can leave a
-    // dependency on a procedure only that code called.
-    bool dead_code_removed = false;
 
     ParallelDispatchVisitor(Allocator &al, ASR::TranslationUnit_t &unit,
             const PassOptions &pass_options_) :
@@ -184,17 +180,12 @@ public:
             if (!device_caps.device_selected()) {
                 xx.m_exec_target = host_exec_target(pass_options);
             } else {
-                // A statement under a condition that is false at compile
-                // time, such as a `print` under a false named constant,
-                // never runs and must not keep the loop off the device. The
-                // whole-unit dead code removal runs before this pass only
-                // with --fast, and the mode must not decide what the device
-                // accepts. The compilation of a procedure compiled elsewhere
-                // removes the same code, so both decide alike.
-                if (dead_code_removal_in_statements(al, xx.m_body,
-                        xx.n_body)) {
-                    dead_code_removed = true;
-                }
+                // The dead code removal runs before this pass in every mode
+                // when a device is selected, so a statement that never runs
+                // keeps no loop off the device, and the check sees the same
+                // code with and without --fast. A separate module procedure
+                // read from a submodule file is checked as that file has it
+                // in both modes.
                 GpuUnsupportedConstruct construct =
                     gpu_find_unsupported_construct(x, device_caps,
                         implementations);
@@ -221,10 +212,6 @@ void pass_parallel_dispatch(Allocator &al, ASR::TranslationUnit_t &unit,
                             const PassOptions &pass_options) {
     ParallelDispatchVisitor v(al, unit, pass_options);
     v.visit_TranslationUnit(unit);
-    if (v.dead_code_removed) {
-        PassUtils::UpdateDependenciesVisitor u(al);
-        u.visit_TranslationUnit(unit);
-    }
 }
 
 } // namespace LCompilers

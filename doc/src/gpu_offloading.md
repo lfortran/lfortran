@@ -180,11 +180,22 @@ its loop, which is the code to debug against: an iteration runs on one
 thread, the iterations of a nest are numbered in one flat range, every
 thread of a reduction has a slot of its own, nothing is read as a vector,
 and no pass fuses, skews, splits or unrolls a loop (the passes in the table
-below). `--fast` adds the optimizations. Both modes accept the same
-programs and compute the same results, except that a parallel reduction of
+below). `--fast` adds the optimizations. Both modes offload the same
+loops and compute the same results, except that a parallel reduction of
 reals or complex numbers combines its partial results in an unspecified
 order in both, and that fast math changes floating-point results as it
 does on the host.
+
+Where each loop runs is decided on the same code in both modes. With a GPU
+backend the compiler first removes code that never runs, in every mode, as
+`--fast` does without one: statements under a condition that is false at
+compile time, such as a `print` under a false named constant, and calls of
+subroutines whose body is empty. Such code keeps no loop off the device,
+wherever it is: in the loop, in a `block` or `associate` construct in it, in
+a procedure the loop calls, or around the loop itself. Under
+`--separate-compilation` a separate module procedure implemented in a
+submodule compiled to its own file is checked as that file has it, with its
+dead code, in both modes.
 
 Some unrolling is part of the plain lowering, in both modes:
 

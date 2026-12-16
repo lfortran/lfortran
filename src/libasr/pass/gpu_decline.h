@@ -97,9 +97,12 @@ struct GpuDeviceCapabilities {
 
     // --- Capabilities ---
     //
-    // What the device can lower. These decide which programs are accepted
+    // What the device can lower. These decide which loops go to the device
     // and how a kernel is lowered at all, so they are the same with and
-    // without --fast: a program compiles in both modes or in neither.
+    // without --fast. The unsupported-construct check reads them on the same
+    // code in both modes (the dead code removal before it runs in both when
+    // a device is selected), so a loop goes to the device in both modes or
+    // in neither.
 
     // The widest integer and real kind the device has a scalar type of, in
     // the kind numbers a Fortran program writes. A buffer reaches the device
