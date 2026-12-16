@@ -3823,7 +3823,8 @@ public:
             require(is_method,
                 "StructMethodDeclaration '" + std::string(method->m_name) +
                 "' called without dt (not as a method).");
-            ASR::symbol_t *proc = ASRUtils::symbol_get_past_external(method->m_proc);
+            ASR::symbol_t *proc = check_external
+                ? ASRUtils::symbol_get_past_external(method->m_proc) : method->m_proc;
             if (proc && ASR::is_a<ASR::Function_t>(*proc)) {
                 func = ASR::down_cast<ASR::Function_t>(proc);
                 nopass = method->m_is_nopass;
@@ -3832,6 +3833,17 @@ public:
             func = ASR::down_cast<ASR::Function_t>(func_sym);
         } else if (func_sym && ASR::is_a<ASR::Variable_t>(*func_sym)) {
             ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(func_sym);
+            if (var->m_type_declaration) {
+                auto *interface_symbol = ASRUtils::symbol_get_past_external(var->m_type_declaration);
+                // Module loading verifies local structure before resolving imports.
+                if (check_external || interface_symbol) {
+                    require_id(interface_symbol && ASR::is_a<Function_t>(*interface_symbol),
+                        "asr.verify.call.procedure_interface",
+                        "A procedure variable call requires a declared function interface");
+                    auto *declared = ASR::down_cast<Function_t>(interface_symbol);
+                    if (!ASRUtils::is_bare_implicit_interface(*declared)) func = declared;
+                }
+            }
             if (is_method) {
                 require(var->m_pass_attr != ASR::pass_attrType::NotMethod,
                     "Call with dt!=nullptr targets Variable '" +
@@ -5337,6 +5349,29 @@ public:
                 x.base.loc);
         }
         BaseWalkVisitor<VerifyVisitor>::visit_ttype(x);
+    }
+
+    void visit_TypeParameter(const TypeParameter_t &x) {
+        if (_inside_template) return;
+        for (auto *scope = current_symtab; scope; scope = scope->parent) {
+            if (scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                    ASR::is_a<ASR::Requirement_t>(
+                        *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) return;
+        }
+        for (auto *scope = current_symtab; scope; scope = scope->parent) {
+            if (!scope->asr_owner || !ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) continue;
+            auto *owner = ASR::down_cast<ASR::symbol_t>(scope->asr_owner);
+            require_id(!ASR::is_a<ASR::Program_t>(*owner),
+                "asr.verify.type_parameter.concrete_executable",
+                "A concrete executable cannot contain an unresolved type parameter");
+            if (ASR::is_a<ASR::Function_t>(*owner)) {
+                require_id(ASRUtils::get_FunctionType(owner)->m_deftype !=
+                        ASR::deftypeType::Implementation,
+                    "asr.verify.type_parameter.concrete_executable",
+                    "A concrete executable cannot contain an unresolved type parameter");
+                return;
+            }
+        }
     }
 
     void visit_StructType(const StructType_t& x) {

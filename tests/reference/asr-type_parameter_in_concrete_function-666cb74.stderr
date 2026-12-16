@@ -1,0 +1,5 @@
+ASR verify pass error [asr.verify.type_parameter.concrete_executable]: A concrete executable cannot contain an unresolved type parameter
+  --> tests/asr/verify/type_parameter_in_concrete_function.asr:17:16
+   |
+17 |               (TypeParameter
+   |                ^^^^^^^^^^^^^ failed here

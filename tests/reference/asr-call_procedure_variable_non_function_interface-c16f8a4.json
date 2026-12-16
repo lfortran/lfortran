@@ -1,0 +1,13 @@
+{
+    "basename": "asr-call_procedure_variable_non_function_interface-c16f8a4",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/call_procedure_variable_non_function_interface.asr",
+    "infile_hash": "f84bbb30155470c3a3ead52a7eef7fe3f54ffd7406f24442343e9fb9",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-call_procedure_variable_non_function_interface-c16f8a4.stderr",
+    "stderr_hash": "0bb02333219a2638c72be15a479dac9b3fb7cf5f65750eec6d7a33a1",
+    "returncode": 2
+}
