@@ -672,11 +672,13 @@ endif()
 set(WITH_BENCHMARKS no
     CACHE BOOL "Build benchmarks")
 
-set(WITH_LIBUNWIND no
-    CACHE BOOL "Build with libunwind (required libunwind-dev)")
+set(_default_libunwind no)
 if (WITH_LIBUNWIND_FORCE)
-    set(WITH_LIBUNWIND yes)
+    set(_default_libunwind yes)
 endif()
+set(WITH_LIBUNWIND ${_default_libunwind}
+    CACHE BOOL "Build with libunwind (required libunwind-dev)")
+unset(_default_libunwind)
 if (WITH_LIBUNWIND)
     find_package(LIBUNWIND REQUIRED)
 endif()
