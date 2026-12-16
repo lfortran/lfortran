@@ -3,10 +3,11 @@
 ! loop in the construct, which OpenMP makes private in the innermost
 ! parallel, task or teams construct around it unless a clause says
 ! otherwise: the variable outside the construct keeps its value. Without
-! OpenMP the directives are comments and the value of the index after the
-! loop is not defined, so those checks are compiled only with OpenMP. Each
-! construct runs on one thread: the GPU runtime fails when the threads of
-! a team use it at the same time (#20851).
+! OpenMP the directives are comments and the Fortran rule leaves the index
+! undefined after the loop, or defined by the one iteration that defines
+! it, so those checks are compiled only with OpenMP. Each construct runs on
+! one thread: the GPU runtime fails when the threads of a team use it at
+! the same time (#20851).
 program gpu_locality_in_openmp_02
 implicit none
 integer, parameter :: n = 64, m = 4
@@ -112,6 +113,25 @@ end do
 !$omp end parallel
 !$ if (k /= -3) error stop 12
 if (sum(a) /= expected) error stop 13
+
+! An index the do concurrent names shared, which one iteration defines.
+a = 0
+k = -3
+!$omp parallel num_threads(1)
+!$omp single
+do concurrent (i = 1:n) shared(k, a)
+    if (i == 7) then
+        do k = 1, 3
+            a(i) = a(i) + k
+        end do
+    else
+        a(i) = i
+    end if
+end do
+!$omp end single
+!$omp end parallel
+!$ if (k /= -3) error stop 14
+if (a(7) /= 6 .or. a(1) /= 1 .or. a(n) /= n) error stop 15
 
 print *, "ok"
 end program

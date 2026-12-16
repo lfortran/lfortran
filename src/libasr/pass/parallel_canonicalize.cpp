@@ -831,10 +831,13 @@ public:
     // Outside OpenMP constructs the region keeps the Fortran rule for its
     // variables. Inside the regions this pass declined, an index of a loop
     // in the body that they make a private copy (`enclosing_privatizes`)
-    // is not the variable outside them, and its value after the loop is
-    // not defined, so the region names it in its `private` clause. A
-    // variable the locality specification of the loop names keeps that
-    // locality.
+    // is not the variable outside them, which keeps its value, so the
+    // region names it in its `private` clause. That holds when the SHARED
+    // locality of the loop names it too, and the region then does not name
+    // it `shared`: the copy does not receive the value the loop leaves in
+    // it, which is defined only when no more than one iteration defines
+    // it. A variable the LOCAL or REDUCE locality of the loop names keeps
+    // that locality.
     void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
         if (x.n_head == 0) return;
         if (statements_do_nothing(x.m_body, x.n_body)) return;
@@ -858,7 +861,6 @@ public:
             private_loop_indices);
         if (!private_loop_indices.empty()) {
             std::set<ASR::symbol_t*> named;
-            add_named(x.m_shared, x.n_shared, named);
             add_named(x.m_local, x.n_local, named);
             for (size_t i = 0; i < x.n_reduction; i++) {
                 add_named(&x.m_reduction[i].m_arg, 1, named);
