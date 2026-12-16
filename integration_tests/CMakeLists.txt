@@ -2862,6 +2862,7 @@ RUN(NAME modules_102 LABELS gfortran llvm EXTRAFILES modules_102_mod.f90 ISOLATE
 RUN(NAME modules_sepcomp_param_dt_01 LABELS gfortran llvm EXTRAFILES modules_sepcomp_param_dt_01_m1.f90 modules_sepcomp_param_dt_01_m2.f90 EXTRA_ARGS --separate-compilation) # unreferenced module subroutine locally uses derived type and parameter from another module (#17814)
 RUN(NAME modules_103 LABELS gfortran llvm) # multiple USE statements renaming different entities from the same module (#20126)
 RUN(NAME modules_104 LABELS gfortran llvm EXTRAFILES modules_104_m1.f90 modules_104_m2.f90 EXTRA_ARGS --separate-compilation) # multiple USE renames under separate compilation (#20126)
+RUN(NAME modules_105 LABELS gfortran llvm EXTRAFILES modules_105_m1.f90 modules_105_m2.f90 modules_105_m3.f90 EXTRA_ARGS --separate-compilation) # transitive module dependency in interface-only .mod files
 RUN(NAME mod_avail_ext_inline_01 LABELS gfortran llvm EXTRAFILES mod_avail_ext_inline_01_mod.f90 EXTRA_ARGS --separate-compilation) # cross-module available_externally inlining of small scalar .mod functions under --fast
 RUN(NAME associate_06 LABELS gfortran EXTRAFILES
         associate_06_module.f90)
