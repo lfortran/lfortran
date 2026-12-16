@@ -8,6 +8,7 @@
 #include <libasr/pass/stmt_walk_visitor.h>
 
 #include <set>
+#include <vector>
 
 namespace LCompilers {
 
@@ -93,6 +94,27 @@ static bool distributes_iterations(ASR::omp_region_typeType region) {
         case ASR::omp_region_typeType::Simd:
         case ASR::omp_region_typeType::ParallelDo:
         case ASR::omp_region_typeType::Distribute:
+        case ASR::omp_region_typeType::TeamsDistribute:
+        case ASR::omp_region_typeType::DistributeParallelDo:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The constructs inside which OpenMP predetermines the index of a loop to
+// be private (OpenMP 5.2, 5.1.1): the iteration variable of a sequential
+// loop in a `parallel`, `teams` or task generating construct (`target` is
+// one) is private in the innermost such construct, and so is the index of
+// an implied DO, a FORALL and a DO CONCURRENT. A worksharing construct on
+// its own (`do`, `simd`, `distribute`) runs its iterations on the threads
+// of a construct around it, whose rule applies.
+static bool privatizes_loop_indices(ASR::omp_region_typeType region) {
+    switch (region) {
+        case ASR::omp_region_typeType::Target:
+        case ASR::omp_region_typeType::Teams:
+        case ASR::omp_region_typeType::Parallel:
+        case ASR::omp_region_typeType::ParallelDo:
         case ASR::omp_region_typeType::TeamsDistribute:
         case ASR::omp_region_typeType::DistributeParallelDo:
             return true;
@@ -315,6 +337,45 @@ public:
     }
 };
 
+// The variables the statements use as the index of a loop they contain,
+// however deeply: of a DO, a DO CONCURRENT or a FORALL, and of an implied
+// DO of an input/output list or an array constructor.
+class LoopIndexCollector :
+    public ASRUtils::BlockBodyWalkVisitor<LoopIndexCollector>
+{
+public:
+    std::vector<ASR::symbol_t*> &indices;
+
+    explicit LoopIndexCollector(std::vector<ASR::symbol_t*> &indices_) :
+        indices(indices_) {}
+
+    void index(ASR::expr_t *v) {
+        if (v != nullptr && ASR::is_a<ASR::Var_t>(*v)) {
+            indices.push_back(ASR::down_cast<ASR::Var_t>(v)->m_v);
+        }
+    }
+
+    void visit_DoLoop(const ASR::DoLoop_t &x) {
+        index(x.m_head.m_v);
+        BlockBodyWalkVisitor::visit_DoLoop(x);
+    }
+
+    void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
+        for (size_t i = 0; i < x.n_head; i++) index(x.m_head[i].m_v);
+        BlockBodyWalkVisitor::visit_DoConcurrentLoop(x);
+    }
+
+    void visit_ForAllSingle(const ASR::ForAllSingle_t &x) {
+        index(x.m_head.m_v);
+        BlockBodyWalkVisitor::visit_ForAllSingle(x);
+    }
+
+    void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+        index(x.m_var);
+        BlockBodyWalkVisitor::visit_ImpliedDoLoop(x);
+    }
+};
+
 // Unwraps every OpenMP region of a subtree, leaving the statements they
 // contained. This runs after the OpenMP pass, so a region reaching it is one
 // no lowering claimed; without this it would reach a code generator that has
@@ -407,7 +468,8 @@ public:
             Vec<ASR::expr_t*> &shared, Vec<ASR::expr_t*> &local,
             Vec<ASR::reduction_expr_t> &reduction,
             Vec<ASR::omp_clause_t*> &kept,
-            std::set<ASR::symbol_t*> &seen_shared, int64_t &collapse,
+            std::set<ASR::symbol_t*> &seen_shared,
+            std::set<ASR::symbol_t*> &data_sharing, int64_t &collapse,
             bool &has_private_copy) {
         for (size_t i = 0; i < n_clauses; i++) {
             switch (clauses[i]->type) {
@@ -422,6 +484,7 @@ public:
                 case ASR::omp_clauseType::OMPShared: {
                     ASR::OMPShared_t *s = ASR::down_cast<ASR::OMPShared_t>(clauses[i]);
                     add_shared(s->m_vars, s->n_vars, shared, seen_shared);
+                    add_named(s->m_vars, s->n_vars, data_sharing);
                     break;
                 }
                 case ASR::omp_clauseType::OMPPrivate: {
@@ -429,10 +492,12 @@ public:
                     for (size_t j = 0; j < p->n_vars; j++) {
                         local.push_back(al, p->m_vars[j]);
                     }
+                    add_named(p->m_vars, p->n_vars, data_sharing);
                     break;
                 }
                 case ASR::omp_clauseType::OMPReduction: {
                     ASR::OMPReduction_t *r = ASR::down_cast<ASR::OMPReduction_t>(clauses[i]);
+                    add_named(r->m_vars, r->n_vars, data_sharing);
                     for (size_t j = 0; j < r->n_vars; j++) {
                         ASR::reduction_expr_t red;
                         red.loc = clauses[i]->base.loc;
@@ -480,6 +545,55 @@ public:
         }
     }
 
+    static void add_named(ASR::expr_t **vars, size_t n_vars,
+            std::set<ASR::symbol_t*> &named) {
+        for (size_t i = 0; i < n_vars; i++) {
+            if (ASR::is_a<ASR::Var_t>(*vars[i])) {
+                named.insert(ASR::down_cast<ASR::Var_t>(vars[i])->m_v);
+            }
+        }
+    }
+
+    // Says in a `private` clause what OpenMP predetermines of the loops in
+    // the body of a construct that privatizes loop indices
+    // (privatizes_loop_indices): the index of each loop the statements
+    // contain is private in the construct, and the variable outside keeps
+    // its value. A variable a data-sharing or reduction clause of the
+    // construct names keeps the locality the clause gives it. A `map`
+    // clause is not one: the variable it maps is no longer a buffer of the
+    // region. A local of a BLOCK or ASSOCIATE in the body is the
+    // iteration's already and is not named.
+    void privatize_loop_indices(ASR::stmt_t **body, size_t n_body,
+            const std::set<ASR::symbol_t*> &data_sharing,
+            Vec<ASR::expr_t*> &shared, Vec<ASR::expr_t*> &local) {
+        std::vector<ASR::symbol_t*> indices;
+        LoopIndexCollector collector(indices);
+        for (size_t i = 0; i < n_body; i++) {
+            collector.visit_stmt(*body[i]);
+        }
+        std::set<ASR::symbol_t*> privatized;
+        for (ASR::symbol_t *sym : indices) {
+            if (data_sharing.count(sym) || privatized.count(sym) ||
+                    current_scope->resolve_symbol(
+                        ASRUtils::symbol_name(sym)) != sym) {
+                continue;
+            }
+            privatized.insert(sym);
+            local.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al,
+                sym->base.loc, sym)));
+        }
+        if (privatized.empty()) return;
+        Vec<ASR::expr_t*> kept; kept.reserve(al, shared.n);
+        for (size_t i = 0; i < shared.n; i++) {
+            if (ASR::is_a<ASR::Var_t>(*shared[i]) && privatized.count(
+                    ASR::down_cast<ASR::Var_t>(shared[i])->m_v)) {
+                continue;
+            }
+            kept.push_back(al, shared[i]);
+        }
+        shared = kept;
+    }
+
     // The index of each partitioned loop is named by the head of that loop,
     // so the `private(i)` an OpenMP loop writes for the same variable says
     // nothing the canonical form does not already say.
@@ -525,24 +639,27 @@ public:
         Vec<ASR::expr_t*> local; local.reserve(al, 4);
         Vec<ASR::reduction_expr_t> reduction; reduction.reserve(al, 1);
         Vec<ASR::omp_clause_t*> kept; kept.reserve(al, 4);
-        std::set<ASR::symbol_t*> seen_shared;
+        std::set<ASR::symbol_t*> seen_shared, data_sharing;
         int64_t collapse = 1;
         bool has_private_copy = false;
 
         collect_clauses(x.m_clauses, x.n_clauses, shared, local, reduction,
-            kept, seen_shared, collapse, has_private_copy);
+            kept, seen_shared, data_sharing, collapse, has_private_copy);
 
         // Peel the `teams` / `distribute` / `parallel do` nest, gathering the
         // data environment of every level, until the loop itself is reached.
         ASR::stmt_t **body = x.m_body;
         size_t n_body = x.n_body;
         bool has_loop_construct = distributes_iterations(x.m_region);
+        bool private_indices = privatizes_loop_indices(x.m_region);
         while (n_body == 1 && ASR::is_a<ASR::OMPRegion_t>(*body[0])) {
             ASR::OMPRegion_t *inner = ASR::down_cast<ASR::OMPRegion_t>(body[0]);
             if (!is_parallel_loop_region(inner->m_region)) break;
             has_loop_construct |= distributes_iterations(inner->m_region);
+            private_indices |= privatizes_loop_indices(inner->m_region);
             collect_clauses(inner->m_clauses, inner->n_clauses, shared, local,
-                reduction, kept, seen_shared, collapse, has_private_copy);
+                reduction, kept, seen_shared, data_sharing, collapse,
+                has_private_copy);
             body = inner->m_body;
             n_body = inner->n_body;
         }
@@ -575,6 +692,11 @@ public:
             decline(x);
             return;
         }
+        // The sequential loops of the construct are those in the body of
+        // the loops it is associated with (`collapse`); the indices of the
+        // associated loops, partitioned or not, are not touched here.
+        ASR::stmt_t **sequential_body = nest.body;
+        size_t n_sequential_body = nest.n_body;
         // Only the rectangular prefix of the nest is partitioned; a loop
         // whose bounds read an enclosing index, and the loops inside it,
         // stay sequential loops in the body, which runs the same iterations.
@@ -598,6 +720,10 @@ public:
         }
 
         drop_loop_indices(local, nest);
+        if (private_indices) {
+            privatize_loop_indices(sequential_body, n_sequential_body,
+                data_sharing, shared, local);
+        }
         NestedConstructCollector(constructs_in_regions).visit_stmt(*body[0]);
 
         pass_result.reserve(al, 1);

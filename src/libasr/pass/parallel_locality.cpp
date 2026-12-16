@@ -3068,7 +3068,10 @@ private:
             for (auto &name : *names) {
                 // What an inner DO CONCURRENT gives its index is not the
                 // variable's. The index of an inner DO loop is, and is
-                // classified like any scalar the body assigns.
+                // classified like any scalar the body assigns, unless a
+                // clause names it (decided), as one does in a region that
+                // came from an OpenMP `parallel`, `teams` or `target`
+                // construct (parallel_canonicalize).
                 if (concurrent_indices.count(name)) continue;
                 defined_names.insert(name);
             }
