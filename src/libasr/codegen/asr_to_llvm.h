@@ -25,6 +25,10 @@ namespace LCompilers {
     std::string llvm_module_member_name(const ASR::Module_t &m,
         const ASR::symbol_t &member, const CompilerOptions &compiler_options);
 
+    // The name of the module that `m` belongs to: the root ancestor of a
+    // submodule, `m` itself for a module
+    std::string module_root_name(const ASR::Module_t &m);
+
 } // namespace LCompilers
 
 #endif // LFORTRAN_ASR_TO_LLVM_H
