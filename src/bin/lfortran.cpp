@@ -106,6 +106,9 @@ using LCompilers::endswith;
 using LCompilers::CompilerOptions;
 using LCompilers::read_file;
 using LCompilers::read_file_ok;
+using LCompilers::quote_path;
+using LCompilers::driver_link_args;
+using LCompilers::wasm_link_args;
 
 namespace lcli = LCompilers::CommandLineInterface;
 
@@ -1735,29 +1738,6 @@ int check_block_data_object(const LCompilers::ASR::TranslationUnit_t &asr,
     return 0;
 }
 
-// A path as one argument of a command run by system(), which may contain
-// spaces or other characters of the shell: a temporary file is in TMPDIR,
-// e.g. C:\Users\First Last\...\Temp
-std::string quote_path(const std::string &path)
-{
-#ifdef _WIN32
-    // cmd.exe; a Windows path cannot contain '"'
-    return "\"" + path + "\"";
-#else
-    // sh expands '$' and '`' inside double quotes, but nothing inside single
-    // quotes; a single quote becomes '\''
-    std::string quoted = "'";
-    for (char c : path) {
-        if (c == '\'') {
-            quoted += "'\\''";
-        } else {
-            quoted += c;
-        }
-    }
-    return quoted + "'";
-#endif
-}
-
 std::string get_c_compiler(const std::string &default_compiler)
 {
     if (char *env_CC = std::getenv("LFORTRAN_CC")) {
@@ -2149,36 +2129,6 @@ static bool check_external_linker_options(const std::string &linker_crt,
     return false;
 }
 
-// The link inputs as arguments of a compiler driver run by system(), in
-// command line order. A linker argument with a comma cannot follow -Wl,
-// which splits at commas.
-std::string driver_link_args(const std::vector<LCompilers::LinkInput> &inputs,
-    bool files_only=false)
-{
-    std::string cmd;
-    for (const LCompilers::LinkInput &input : inputs) {
-        switch (input.kind) {
-            case LCompilers::LinkInput::Kind::File:
-                cmd += " " + quote_path(input.value);
-                break;
-            case LCompilers::LinkInput::Kind::LibraryDir:
-                if (!files_only) cmd += " " + quote_path("-L" + input.value);
-                break;
-            case LCompilers::LinkInput::Kind::Library:
-                if (!files_only) cmd += " " + quote_path("-l" + input.value);
-                break;
-            case LCompilers::LinkInput::Kind::LinkerArg:
-                if (input.value.find(',') == std::string::npos) {
-                    cmd += " " + quote_path("-Wl," + input.value);
-                } else {
-                    cmd += " -Xlinker " + quote_path(input.value);
-                }
-                break;
-        }
-    }
-    return cmd;
-}
-
 // The `File` inputs are objects, archives or other files for the linker,
 // in command line order with the libraries and linker arguments
 // outfile will become the executable
@@ -2341,13 +2291,8 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 std::cerr << "Unsupported target: " << t << std::endl;
                 return 10;
             }
-            compile_cmd += driver_link_args(inputs, true) + " ";
-            compile_cmd += runtime_library_dir + "/" + runtime_lib;
-            for (const LCompilers::LinkInput &input : inputs) {
-                if (input.kind == LCompilers::LinkInput::Kind::LinkerArg) {
-                    compile_cmd += driver_link_args({input});
-                }
-            }
+            compile_cmd += wasm_link_args(inputs,
+                runtime_library_dir + "/" + runtime_lib);
         } else {
             std::string CC{""};
             std::string base_path = "\"" + runtime_library_dir + "\"";
