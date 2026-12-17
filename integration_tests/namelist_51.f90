@@ -2,11 +2,15 @@ program namelist_51
     ! The end of a record after "name =" acts as a blank, so the values
     ! may begin on a later record
     implicit none
+    type :: t
+        integer :: y
+    end type
     integer :: u, ierr
     integer :: n(2), m
     character(len=4) :: c(2)
     logical :: l
-    namelist /nl/ n, m, c, l
+    type(t) :: d
+    namelist /nl/ n, m, c, l, d
 
     ! Numeric values on the next record
     call reset()
@@ -79,6 +83,51 @@ program namelist_51
     if (any(n /= [-1, -1])) error stop 13
     if (m /= 8) error stop 14
 
+    ! A null value, then the next object name alone on a record and its
+    ! equals sign on a later record
+    call reset()
+    open(newunit=u, status="scratch")
+    write(u, '(A)') "&nl n ="
+    write(u, '(A)') "m"
+    write(u, '(A)') "= 3 /"
+    rewind(u)
+    read(u, nml=nl, iostat=ierr)
+    close(u)
+    if (ierr /= 0) error stop 15
+    if (any(n /= [-1, -1])) error stop 16
+    if (m /= 3) error stop 17
+
+    ! The same with designators and blank records before the '='
+    call reset()
+    open(newunit=u, status="scratch")
+    write(u, '(A)') "&nl m ="
+    write(u, '(A)') "  n(2)"
+    write(u, '(A)') ""
+    write(u, '(A)') "  = 4, c ="
+    write(u, '(A)') "d%y"
+    write(u, '(A)') "= 5 /"
+    rewind(u)
+    read(u, nml=nl, iostat=ierr)
+    close(u)
+    if (ierr /= 0) error stop 18
+    if (m /= -1) error stop 19
+    if (any(n /= [-1, 4])) error stop 20
+    if (any(c /= ['?   ', '?   '])) error stop 21
+    if (d%y /= 5) error stop 22
+
+    ! A value, then the next object name alone on a record
+    call reset()
+    open(newunit=u, status="scratch")
+    write(u, '(A)') "&nl n = 1"
+    write(u, '(A)') "m"
+    write(u, '(A)') "= 3 /"
+    rewind(u)
+    read(u, nml=nl, iostat=ierr)
+    close(u)
+    if (ierr /= 0) error stop 23
+    if (any(n /= [1, -1])) error stop 24
+    if (m /= 3) error stop 25
+
     print *, "ok"
 
 contains
@@ -88,6 +137,7 @@ contains
         m = -1
         c = '?'
         l = .false.
+        d%y = -1
     end subroutine
 
 end program

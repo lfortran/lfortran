@@ -23674,7 +23674,10 @@ static char* read_token_nml(nml_reader_t *reader, char **line_buf, char **line_p
 
 // Helper to check if what follows in the buffer looks like a new variable assignment
 // (identifier followed by '='). Returns true if we should stop reading values.
-static bool peek_next_is_assignment(char *line_ptr) {
+// Returns false and sets *end_of_record if the identifier is followed only by
+// blanks or a comment, so that the '=' may be on a later record.
+static bool scan_next_is_assignment(char *line_ptr, char **end_of_record) {
+    *end_of_record = NULL;
     if (!line_ptr || !*line_ptr) return false;
     
     char *ptr = line_ptr;
@@ -23705,10 +23708,47 @@ static bool peek_next_is_assignment(char *line_ptr) {
     }
     
     // Skip whitespace
-    while (*ptr && (*ptr == ' ' || *ptr == '\t')) ptr++;
+    while (*ptr && isspace((unsigned char)*ptr)) ptr++;
     
+    if (!*ptr || *ptr == '!') {
+        *end_of_record = ptr;
+        return false;
+    }
+
     // Check if followed by '='
     return (*ptr == '=');
+}
+
+// Like scan_next_is_assignment, but the end of a record acts as a blank, so
+// the '=' may follow on a later record. The records needed to decide are
+// appended to the current one (after a blank), so no input is lost.
+static bool peek_next_is_assignment(nml_reader_t *reader, char **line_buf, char **line_ptr,
+                                    size_t *line_len, int64_t *read_len) {
+    char *end_of_record;
+    while (1) {
+        if (scan_next_is_assignment(*line_ptr, &end_of_record)) return true;
+        if (!end_of_record) return false;
+        char *next_buf = NULL;
+        size_t next_len = 0;
+        int64_t n = nml_getline(reader, &next_buf, &next_len);
+        if (n == -1) {
+            internal_free(next_buf);
+            return false;
+        }
+        size_t keep = (size_t)(end_of_record - *line_ptr);
+        size_t new_len = keep + 1 + (size_t)n + 1;
+        char *new_buf = (char*)internal_malloc(new_len);
+        memcpy(new_buf, *line_ptr, keep);
+        new_buf[keep] = ' ';
+        memcpy(new_buf + keep + 1, next_buf, (size_t)n);
+        new_buf[new_len - 1] = '\0';
+        internal_free(next_buf);
+        internal_free(*line_buf);
+        *line_buf = new_buf;
+        *line_ptr = new_buf;
+        *line_len = new_len;
+        *read_len = (int64_t)(new_len - 1);
+    }
 }
 
 // Helper to convert string to lowercase
@@ -24146,14 +24186,14 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
             skip_whitespace_nml(reader, line_buf, line_ptr, line_len, read_len);
             // After consuming the comma, check if the next thing looks like a new variable assignment
             // If so, stop reading values and let the main loop handle the new variable
-            if (peek_next_is_assignment(*line_ptr)) {
+            if (peek_next_is_assignment(reader, line_buf, line_ptr, line_len, read_len)) {
                 break;
             }
         } else if (*line_ptr && (**line_ptr == '/' || **line_ptr == '&')) {
             return 2;  // Found terminator
         } else {
             // No comma - check if the next thing looks like a new variable assignment
-            if (peek_next_is_assignment(*line_ptr)) {
+            if (peek_next_is_assignment(reader, line_buf, line_ptr, line_len, read_len)) {
                 break;
             }
         }
@@ -24288,7 +24328,8 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
         // separator, the end of the group or the next name-value subsequence.
         skip_whitespace_nml(reader, &line_buf, &line_ptr, &line_len, &read_len);
         bool is_null_value = (!line_ptr || *line_ptr == '/' || *line_ptr == '&' ||
-                              *line_ptr == ',' || peek_next_is_assignment(line_ptr));
+                              *line_ptr == ',' ||
+                              peek_next_is_assignment(reader, &line_buf, &line_ptr, &line_len, &read_len));
 
         if (is_null_value) {
             continue;
