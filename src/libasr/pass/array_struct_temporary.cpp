@@ -9361,9 +9361,11 @@ static bool expr_has_nonelemental_array_call(ASR::expr_t* expr) {
 // or assign an element that one before it accesses, other than the element
 // of the same iteration, e.g. `f(:) = 7` followed by `f(:) = f(:) + 1`,
 // `g(1:3) = f(2:4)` or `g = f / sum(f)`, `g = f(4:1:-1)` followed by
-// `f = 7`, or `f(4:1:-1) = g` followed by `f = 9`. After this visitor,
-// the statements of a construct thus access each element they share in
-// the same iteration only.
+// `f = 7`, or `f(4:1:-1) = g` followed by `f = 9`. Any pointer, target,
+// associate name, storage associated variable or function reference may
+// access the storage of another variable. After this visitor, the
+// statements of a construct thus access each element they share in the
+// same iteration only.
 class WhereArrayCallOrderer:
     public PassUtils::PassVisitor<WhereArrayCallOrderer> {
 public:
@@ -9410,16 +9412,33 @@ private:
         }
     };
 
-    class FindVariable: public ASR::BaseWalkVisitor<FindVariable> {
+    // Finds a reference that may access the storage of an array assignment
+    // target that is not reached only through one variable (see
+    // get_unaliased_assignment_root): its variable `base` or an associate
+    // name of it, or any pointer, target, associate name, storage
+    // associated variable or pointer component.
+    class AliasedStorageFinder: public ASR::BaseWalkVisitor<AliasedStorageFinder> {
     public:
-        ASR::symbol_t* variable;
+        ASR::symbol_t* base;
         bool found = false;
-        FindVariable(ASR::symbol_t* variable_): variable(variable_) {
+        AliasedStorageFinder(ASR::symbol_t* base_): base(base_) {
             visit_compile_time_value = false;
         }
         void visit_Var(const ASR::Var_t& x) {
-            found = found ||
-                ASRUtils::symbol_get_past_external(x.m_v) == variable;
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(x.m_v);
+            if( get_associated_symbol(sym) == base ) {
+                found = true;
+            } else if( ASR::is_a<ASR::Variable_t>(*sym) ) {
+                ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+                found = found || ASRUtils::is_pointer(var->m_type) ||
+                    var->m_target_attr || is_associate_name(var) ||
+                    may_be_storage_associated(var);
+            }
+        }
+        void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+            found = found || ASRUtils::is_pointer(ASRUtils::symbol_type(
+                ASRUtils::symbol_get_past_external(x.m_m)));
+            visit_expr(*x.m_v);
         }
         // Not skipped with compile-time values, which share its field name
         void visit_call_arg(const ASR::call_arg_t& x) {
@@ -9430,18 +9449,32 @@ private:
         void visit_ttype(const ASR::ttype_t& /*x*/) {}
     };
 
-    // Whether `x`, an expression or a statement, references the variable
-    // that the array assignment target `target` is part of.
+    // Whether `x`, an expression or a statement, may access the storage of
+    // the array assignment target `target`. A function it references may
+    // access anything.
     template <typename T>
     static bool may_access(const T& x, ASR::expr_t* target) {
-        ASR::symbol_t* variable = get_root_var(
-            ASRUtils::get_past_array_physical_cast(target));
-        if( variable == nullptr ) {
+        ContainsFunctionReference calls;
+        walk(calls, x);
+        if( calls.found ) {
             return true;
         }
-        FindVariable find(ASRUtils::symbol_get_past_external(variable));
-        walk(find, x);
-        return find.found;
+        ASR::symbol_t* component = nullptr;
+        if( ASR::symbol_t* root = get_unaliased_assignment_root(target,
+                component) ) {
+            TargetStorageReadFinder finder(root, component);
+            walk(finder, x);
+            return finder.found;
+        }
+        ASR::symbol_t* base = get_root_var(
+            ASRUtils::get_past_array_physical_cast(target));
+        if( base == nullptr ) {
+            return true;
+        }
+        AliasedStorageFinder finder(get_associated_symbol(
+            ASRUtils::symbol_get_past_external(base)));
+        walk(finder, x);
+        return finder.found;
     }
 
     template <typename Visitor>
@@ -9484,6 +9517,19 @@ private:
         if( is_whole_array_designator(x) &&
                 is_same_designator_as_target(x, target) ) {
             return false;
+        }
+        if( ASRUtils::ElementwiseReduction::is_elemental_function_reference(x) ) {
+            ASR::symbol_t* component = nullptr;
+            ASR::symbol_t* root = get_unaliased_assignment_root(target,
+                component);
+            std::set<ASR::Function_t*> visiting;
+            if( root == nullptr || function_may_read_target(
+                    ASR::down_cast<ASR::Function_t>(
+                        ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::FunctionCall_t>(x)->m_name)),
+                    root, component, visiting) ) {
+                return true;
+            }
         }
         bool other = false;
         if( ASRUtils::ElementwiseReduction::is_elementwise_operation_of(x,
