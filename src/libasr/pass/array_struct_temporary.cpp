@@ -9355,10 +9355,15 @@ static bool expr_has_nonelemental_array_call(ASR::expr_t* expr) {
 //
 // The statements of a construct are carried out together, element by
 // element, and the temporaries of their operands are evaluated before the
-// whole construct. So a construct is also split, the same way, before a
-// statement that reads a variable assigned by a statement before it other
-// than at the element being assigned, e.g. `f(:) = 7` followed by
-// `f(:) = f(:) + 1`, `g(1:3) = f(2:4)` or `g = f / sum(f)`.
+// whole construct. Each statement must still be carried out completely
+// before the next one. So a construct is also split, the same way, before a
+// statement that may access an element that a statement before it assigns,
+// or assign an element that one before it accesses, other than the element
+// of the same iteration, e.g. `f(:) = 7` followed by `f(:) = f(:) + 1`,
+// `g(1:3) = f(2:4)` or `g = f / sum(f)`, `g = f(4:1:-1)` followed by
+// `f = 7`, or `f(4:1:-1) = g` followed by `f = 9`. After this visitor,
+// the statements of a construct thus access each element they share in
+// the same iteration only.
 class WhereArrayCallOrderer:
     public PassUtils::PassVisitor<WhereArrayCallOrderer> {
 public:
@@ -9369,11 +9374,11 @@ public:
     }
 
     void visit_Where(const ASR::Where_t& x) {
-        AssignedVariables assigned;
+        Accesses accesses;
         if( !stmts_have_array_call(x.m_body, x.n_body) &&
                 !stmts_have_array_call(x.m_orelse, x.n_orelse) &&
-                !stmts_read_assigned(x.m_body, x.n_body, assigned) &&
-                !stmts_read_assigned(x.m_orelse, x.n_orelse, assigned) ) {
+                !append_accesses(x.m_body, x.n_body, accesses) &&
+                !append_accesses(x.m_orelse, x.n_orelse, accesses) ) {
             // The mask of the outermost construct is evaluated first
             // anyway, so a call there needs no reordering.
             return ;
@@ -9387,47 +9392,34 @@ private:
 
     ExprsWithTargetType& exprs_with_target;
 
-    // The variables assigned by the array assignments of a construct, each
-    // mapped to whether it is assigned only as a whole array designator.
-    typedef std::map<ASR::symbol_t*, bool> AssignedVariables;
+    // The storage accessed by statements of a construct that are carried
+    // out together: the targets of their array assignments, the
+    // expressions evaluated for each element (the values, the masks of
+    // nested constructs and the targets themselves, whose subscripts are
+    // read) and the other statements, which passes generate and which are
+    // carried out again for each element (see is_array_stmt).
+    struct Accesses {
+        std::vector<ASR::expr_t*> targets;
+        std::vector<ASR::expr_t*> exprs;
+        std::vector<ASR::stmt_t*> stmts;
 
-    static ASR::symbol_t* variable_of(const ASR::Var_t& x) {
-        return ASRUtils::symbol_get_past_external(x.m_v);
-    }
-
-    // The variable of `expr` if it designates a whole array: an array
-    // variable or an array component of a scalar structure designated by
-    // variables and components alone, such as `f`, `a%x` or `a%in%x`.
-    // Two such designators of one variable are the same array or disjoint
-    // ones, so one assigned only through them is read through them at the
-    // element being assigned.
-    static ASR::symbol_t* whole_array_variable(ASR::expr_t* expr) {
-        expr = ASRUtils::get_past_array_physical_cast(expr);
-        if( !ASRUtils::is_array(ASRUtils::expr_type(expr)) ) {
-            return nullptr;
+        void append(const Accesses& other) {
+            targets.insert(targets.end(), other.targets.begin(), other.targets.end());
+            exprs.insert(exprs.end(), other.exprs.begin(), other.exprs.end());
+            stmts.insert(stmts.end(), other.stmts.begin(), other.stmts.end());
         }
-        while( ASR::is_a<ASR::StructInstanceMember_t>(*expr) ) {
-            expr = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
-            if( ASRUtils::is_array(ASRUtils::expr_type(expr)) ) {
-                return nullptr;
-            }
-        }
-        if( !ASR::is_a<ASR::Var_t>(*expr) ) {
-            return nullptr;
-        }
-        return variable_of(*ASR::down_cast<ASR::Var_t>(expr));
-    }
+    };
 
     class FindVariable: public ASR::BaseWalkVisitor<FindVariable> {
     public:
-        const AssignedVariables& assigned;
+        ASR::symbol_t* variable;
         bool found = false;
-        FindVariable(const AssignedVariables& assigned_):
-            assigned(assigned_) {
+        FindVariable(ASR::symbol_t* variable_): variable(variable_) {
             visit_compile_time_value = false;
         }
         void visit_Var(const ASR::Var_t& x) {
-            found = found || assigned.count(variable_of(x)) > 0;
+            found = found ||
+                ASRUtils::symbol_get_past_external(x.m_v) == variable;
         }
         // Not skipped with compile-time values, which share its field name
         void visit_call_arg(const ASR::call_arg_t& x) {
@@ -9438,45 +9430,116 @@ private:
         void visit_ttype(const ASR::ttype_t& /*x*/) {}
     };
 
-    // Whether `expr` refers to a variable in `assigned`.
-    static bool refers_to_assigned(ASR::expr_t* expr,
-            const AssignedVariables& assigned) {
-        FindVariable find(assigned);
-        find.visit_expr(*expr);
+    // Whether `x`, an expression or a statement, references the variable
+    // that the array assignment target `target` is part of.
+    template <typename T>
+    static bool may_access(const T& x, ASR::expr_t* target) {
+        ASR::symbol_t* variable = get_root_var(
+            ASRUtils::get_past_array_physical_cast(target));
+        if( variable == nullptr ) {
+            return true;
+        }
+        FindVariable find(ASRUtils::symbol_get_past_external(variable));
+        walk(find, x);
         return find.found;
     }
 
-    // Whether `value`, evaluated element by element, reads a variable in
-    // `assigned` other than at the element being assigned. Only a whole
-    // array designator, read by elementwise operations, of a variable
-    // assigned only through whole array designators is read at that
-    // element.
-    static bool reads_other_elements(ASR::expr_t* value,
-            const AssignedVariables& assigned) {
-        ASR::expr_t* x = ASRUtils::get_past_array_physical_cast(value);
-        if( ASR::symbol_t* variable = whole_array_variable(x) ) {
-            auto it = assigned.find(variable);
-            return it != assigned.end() && !it->second;
+    template <typename Visitor>
+    static void walk(Visitor& v, ASR::expr_t* x) {
+        v.visit_expr(*x);
+    }
+
+    template <typename Visitor>
+    static void walk(Visitor& v, ASR::stmt_t* x) {
+        v.visit_stmt(*x);
+    }
+
+    // Whether `expr` designates a whole array: an array variable or an
+    // array component of a scalar structure designated by variables and
+    // components alone, such as `f`, `a%x` or `a%in%x`. Read by
+    // elementwise operations, it is read element by element and is not
+    // evaluated into a temporary first.
+    static bool is_whole_array_designator(ASR::expr_t* expr) {
+        expr = ASRUtils::get_past_array_physical_cast(expr);
+        if( !ASRUtils::is_array(ASRUtils::expr_type(expr)) ) {
+            return false;
         }
-        bool reads_other = false;
+        while( ASR::is_a<ASR::StructInstanceMember_t>(*expr) ) {
+            expr = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+            if( ASRUtils::is_array(ASRUtils::expr_type(expr)) ) {
+                return false;
+            }
+        }
+        return ASR::is_a<ASR::Var_t>(*expr);
+    }
+
+    // Whether `expr`, evaluated for each element of a construct, may access
+    // the storage of the array assignment target `target` other than at
+    // the element being assigned. Only `target` itself, as a whole array
+    // designator read by elementwise operations, is accessed at that
+    // element.
+    static bool may_access_other_elements(ASR::expr_t* expr,
+            ASR::expr_t* target) {
+        ASR::expr_t* x = ASRUtils::get_past_array_physical_cast(expr);
+        if( is_whole_array_designator(x) &&
+                is_same_designator_as_target(x, target) ) {
+            return false;
+        }
+        bool other = false;
         if( ASRUtils::ElementwiseReduction::is_elementwise_operation_of(x,
                 [&](ASR::expr_t* operand) {
-                    reads_other = reads_other ||
-                        reads_other_elements(operand, assigned);
+                    other = other || may_access_other_elements(operand, target);
                     return true;
                 }, true, true) ) {
-            return reads_other;
+            return other;
         }
-        return refers_to_assigned(x, assigned);
+        return may_access(x, target);
+    }
+
+    // Whether `accesses` may access the storage of the array assignment
+    // target `target` other than at the element being assigned.
+    static bool may_access_other_elements(const Accesses& accesses,
+            ASR::expr_t* target) {
+        for( ASR::expr_t* expr: accesses.exprs ) {
+            if( may_access_other_elements(expr, target) ) {
+                return true;
+            }
+        }
+        for( ASR::stmt_t* stmt: accesses.stmts ) {
+            if( may_access(stmt, target) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the statements of `later`, carried out after those of
+    // `earlier` element by element in one loop, may then access an element
+    // that one of `earlier` assigns, or assign an element that one of
+    // `earlier` accesses, other than the element of the same iteration:
+    // the result would then depend on whether that iteration came before.
+    static bool accesses_conflict(const Accesses& earlier,
+            const Accesses& later) {
+        for( ASR::expr_t* target: earlier.targets ) {
+            if( may_access_other_elements(later, target) ) {
+                return true;
+            }
+        }
+        for( ASR::expr_t* target: later.targets ) {
+            if( may_access_other_elements(earlier, target) ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // A WHERE construct in the source contains only array assignments and
     // nested constructs. Other statements, such as the scalar assignments
     // that fill an array constructor, come from passes that evaluate an
     // operand of the array statement after them, and are carried out again
-    // for each element. They assign no variable that a later statement
-    // reads, and a split for a read is made before them, never between
-    // them and their array statement.
+    // for each element. They assign only temporaries that other
+    // statements do not access, and a split is made before them, never
+    // between them and their array statement.
     static bool is_array_stmt(ASR::stmt_t* stmt) {
         return ASR::is_a<ASR::Where_t>(*stmt) ||
             (ASR::is_a<ASR::Assignment_t>(*stmt) && ASRUtils::is_array(
@@ -9484,71 +9547,40 @@ private:
                     stmt)->m_target)));
     }
 
-    // Whether the array statement `stmt` of a construct reads a variable
-    // in `assigned`, assigned by the statements before it, other than at
-    // the element being assigned. Adds the variables it assigns to
-    // `assigned`.
-    static bool update_assigned(ASR::stmt_t* stmt, AssignedVariables& assigned) {
-        if( ASR::is_a<ASR::Where_t>(*stmt) ) {
-            ASR::Where_t* x = ASR::down_cast<ASR::Where_t>(stmt);
-            bool reads_other = reads_other_elements(x->m_test, assigned);
-            reads_other = stmts_read_assigned(x->m_body, x->n_body,
-                assigned) || reads_other;
-            return stmts_read_assigned(x->m_orelse, x->n_orelse,
-                assigned) || reads_other;
-        }
-        ASR::Assignment_t* x = ASR::down_cast<ASR::Assignment_t>(stmt);
-        bool reads_other = reads_other_elements(x->m_value, assigned);
-        bool whole = whole_array_variable(x->m_target) != nullptr;
-        if( !whole ) {
-            // The subscripts of the target, and its base variable too
-            reads_other = reads_other || refers_to_assigned(x->m_target, assigned);
-        }
-        class AddVariables: public ASR::BaseWalkVisitor<AddVariables> {
-        public:
-            AssignedVariables& assigned;
-            bool whole;
-            AddVariables(AssignedVariables& assigned_, bool whole_):
-                assigned(assigned_), whole(whole_) {
-                visit_compile_time_value = false;
-            }
-            void visit_Var(const ASR::Var_t& x) {
-                auto it = assigned.insert({variable_of(x), whole}).first;
-                it->second = it->second && whole;
-            }
-            void visit_ttype(const ASR::ttype_t& /*x*/) {}
-        } add(assigned, whole);
-        add.visit_expr(*x->m_target);
-        return reads_other;
-    }
-
-    // Whether the statements `stmts[0:n-1]`, an array statement and the
-    // other statements before it that belong to it, read a variable in
-    // `assigned` other than at the element being assigned. Adds the
-    // variables the array statement assigns to `assigned`.
-    static bool unit_reads_assigned(ASR::stmt_t** stmts, size_t n,
-            AssignedVariables& assigned) {
-        bool reads_other = false;
-        for( size_t i = 0; i + 1 < n; i++ ) {
-            FindVariable find(assigned);
-            find.visit_stmt(*stmts[i]);
-            reads_other = reads_other || find.found;
-        }
-        return update_assigned(stmts[n - 1], assigned) || reads_other;
-    }
-
-    static bool stmts_read_assigned(ASR::stmt_t** stmts, size_t n,
-            AssignedVariables& assigned) {
-        bool reads_other = false;
-        size_t start = 0;
+    // Appends the accesses of `stmts[0:n-1]`, carried out after those
+    // already in `accesses`, to it. Returns whether those of an array
+    // statement among them conflict with the ones before (see
+    // accesses_conflict).
+    static bool append_accesses(ASR::stmt_t** stmts, size_t n,
+            Accesses& accesses) {
+        bool conflict = false;
+        Accesses unit;
+        auto append_unit = [&]() {
+            conflict = accesses_conflict(accesses, unit) || conflict;
+            accesses.append(unit);
+            unit = Accesses();
+        };
         for( size_t i = 0; i < n; i++ ) {
-            if( is_array_stmt(stmts[i]) ) {
-                reads_other = unit_reads_assigned(stmts + start, i + 1 - start,
-                    assigned) || reads_other;
-                start = i + 1;
+            if( !is_array_stmt(stmts[i]) ) {
+                unit.stmts.push_back(stmts[i]);
+            } else if( ASR::is_a<ASR::Where_t>(*stmts[i]) ) {
+                ASR::Where_t* x = ASR::down_cast<ASR::Where_t>(stmts[i]);
+                unit.exprs.push_back(x->m_test);
+                append_unit();
+                conflict = append_accesses(x->m_body, x->n_body,
+                    accesses) || conflict;
+                conflict = append_accesses(x->m_orelse, x->n_orelse,
+                    accesses) || conflict;
+            } else {
+                ASR::Assignment_t* x = ASR::down_cast<ASR::Assignment_t>(stmts[i]);
+                unit.targets.push_back(x->m_target);
+                unit.exprs.push_back(x->m_target);
+                unit.exprs.push_back(x->m_value);
+                append_unit();
             }
         }
-        return reads_other;
+        append_unit();
+        return conflict;
     }
 
     static bool is_array_call_assignment(ASR::stmt_t* stmt) {
@@ -9678,8 +9710,8 @@ private:
     // `mask` is the control mask of every statement in `stmts`.
     void emit_masked_stmts(ASR::stmt_t** stmts, size_t n, ASR::expr_t* mask) {
         Vec<ASR::stmt_t*> body; body.reserve(al, n);
-        // The variables assigned by the statements in `body`
-        AssignedVariables assigned;
+        // The accesses of the statements in `body`
+        Accesses accesses;
         // The first statement not in `body`
         size_t start = 0;
         auto add_to_body = [&](size_t end) {
@@ -9694,36 +9726,35 @@ private:
                 hoist_array_calls(&ASR::down_cast<ASR::Assignment_t>(
                     stmts[i])->m_value);
                 add_to_body(i + 1);
-                assigned.clear();
-                if( is_array_stmt(stmts[i]) ) {
-                    update_assigned(stmts[i], assigned);
-                }
+                accesses = Accesses();
+                append_accesses(stmts + i, 1, accesses);
                 continue;
             }
             if( !is_array_stmt(stmts[i]) ) {
                 continue;
             }
-            AssignedVariables assigned_by_unit;
-            bool reads_own = unit_reads_assigned(stmts + start, i + 1 - start,
-                assigned_by_unit);
+            Accesses unit;
+            bool conflicts_within = append_accesses(stmts + start,
+                i + 1 - start, unit);
             if( ASR::is_a<ASR::Where_t>(*stmts[i]) &&
-                    (reads_own || where_has_array_call(
+                    (conflicts_within || where_has_array_call(
                         ASR::down_cast<ASR::Where_t>(stmts[i]))) ) {
                 ASR::Where_t* nested = ASR::down_cast<ASR::Where_t>(stmts[i]);
                 add_to_body(i);
                 emit_masked(mask, body);
                 start = i + 1;
-                assigned.clear();
+                accesses = Accesses();
                 ASR::expr_t* nested_mask = save_mask(nested->m_test, mask);
                 emit_masked_stmts(nested->m_body, nested->n_body, nested_mask);
                 emit_masked_stmts(nested->m_orelse, nested->n_orelse,
                     logical_and(mask, logical_not(nested_mask)));
                 continue;
             }
-            if( unit_reads_assigned(stmts + start, i + 1 - start, assigned) ) {
+            if( accesses_conflict(accesses, unit) ) {
                 emit_masked(mask, body);
-                assigned = assigned_by_unit;
+                accesses = Accesses();
             }
+            accesses.append(unit);
             add_to_body(i + 1);
         }
         add_to_body(n);
