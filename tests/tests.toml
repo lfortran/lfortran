@@ -4463,6 +4463,33 @@ ast = true
 filename = "errors/fixed_form_8.f"
 ast = true
 
+# -ffixed-line-length-N: the unterminated literal is reported at column N,
+# and invalid values of the option are rejected
+[[test]]
+filename = "errors/fixed_form_line_length_1.f"
+ast = true
+options = "-ffixed-line-length-80"
+
+[[test]]
+filename = "errors/fixed_form_line_length_2.f"
+ast = true
+options = "-ffixed-line-length-abc"
+
+[[test]]
+filename = "errors/fixed_form_line_length_3.f"
+ast = true
+options = "-ffixed-line-length-5"
+
+[[test]]
+filename = "errors/fixed_form_line_length_4.f"
+ast = true
+options = "-ffixed-line-length-99999999999"
+
+[[test]]
+filename = "errors/fixed_form_line_length_5.f"
+ast = true
+options = "-ffixed-line-length-"
+
 [[test]]
 filename = "errors/fixed_form_9.f"
 ast = true
