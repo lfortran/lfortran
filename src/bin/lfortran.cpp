@@ -1267,7 +1267,12 @@ struct ModuleObjectInfo {
     std::set<std::string> defined;
     // The modules the object file refers to without defining them
     std::set<std::string> referenced;
+    // Every module of the translation unit: compiled again to define some of
+    // them, the object file refers to all the others
+    std::set<std::string> in_unit;
 };
+
+#ifdef HAVE_LFORTRAN_LLVM
 
 static void collect_module_object_info(
         const LCompilers::ASR::TranslationUnit_t &asr, bool defines_modules,
@@ -1292,6 +1297,7 @@ static void collect_module_object_info(
             }
             info.own[m->m_name] = root->m_name;
         }
+        info.in_unit.insert(m->m_name);
         if (defines_modules) {
             info.defined.insert(m->m_name);
         } else if (refers_to_modules) {
@@ -1299,8 +1305,6 @@ static void collect_module_object_info(
         }
     }
 }
-
-#ifdef HAVE_LFORTRAN_LLVM
 
 int emit_llvm(const std::string &infile, LCompilers::PassManager& pass_manager,
               CompilerOptions &compiler_options, bool from_asr=false)
@@ -1363,10 +1367,10 @@ int emit_asm(const std::string &infile, LCompilers::PassManager& pass_manager,
     }
 }
 
-// `module_info` receives what the object file defines; with
-// `define_modules`, the object file defines the modules it names (and no
-// others) and the file is compiled again, so its .mod files are not written
-// and only its errors are reported.
+// `module_info` receives the modules the file declares, and those its object
+// file defines or only refers to; with `define_modules`, the object file
+// defines the modules it names (and no others) and the file is compiled
+// again, so its .mod files are not written and only its errors are reported.
 int compile_src_to_object_file(const std::string &infile,
         const std::string &outfile,
         bool time_report,
@@ -1487,6 +1491,7 @@ int compile_src_to_object_file(const std::string &infile,
             if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*item.second)
                     || LCompilers::ASR::is_a<LCompilers::ASR::BlockData_t>(*item.second)) {
                 refers_to_modules = true;
+                break;
             }
         }
         collect_module_object_info(*asr, !modules_external,
@@ -3718,23 +3723,42 @@ int main_app(int argc, char *argv[]) {
                 if (defined.find(name) == defined.end()) undefined.insert(name);
             }
         }
+        // A file compiled again refers to the other modules of its
+        // translation unit (such as those its submodules use), so those
+        // not defined yet are defined as well, until nothing changes
+        std::vector<std::set<std::string>> define_modules(source_objects.size());
+        bool changed = !undefined.empty();
+        while (changed) {
+            changed = false;
+            for (size_t i = 0; i < source_objects.size(); i++) {
+                const ModuleObjectInfo &modules = source_objects[i].modules;
+                for (const auto &own : modules.own) {
+                    if ((undefined.find(own.first) != undefined.end()
+                            || undefined.find(own.second) != undefined.end())
+                            && define_modules[i].insert(own.first).second) {
+                        changed = true;
+                    }
+                }
+                if (define_modules[i].empty()) continue;
+                for (const auto &name : modules.in_unit) {
+                    if (defined.find(name) == defined.end()
+                            && undefined.insert(name).second) {
+                        changed = true;
+                    }
+                }
+            }
+        }
         // Compiling a file again is left out of the time report
         bool time_report = compiler_options.time_report;
         compiler_options.time_report = false;
         compiler_options.po.time_report = false;
-        for (const auto &so : source_objects) {
-            std::set<std::string> define_modules;
-            for (const auto &own : so.modules.own) {
-                if (undefined.find(own.first) != undefined.end()
-                        || undefined.find(own.second) != undefined.end()) {
-                    define_modules.insert(own.first);
-                }
-            }
-            if (define_modules.empty()) continue;
+        for (size_t i = 0; i < source_objects.size(); i++) {
+            if (define_modules[i].empty()) continue;
+            const SourceObject &so = source_objects[i];
             int err = compile_src_to_object_file(so.source,
                 object_files[so.object_index], false,
                 false, compiler_options, lfortran_pass_manager, true, nullptr,
-                false, nullptr, &define_modules);
+                false, nullptr, &define_modules[i]);
             if (err) return err;
         }
         compiler_options.time_report = time_report;
