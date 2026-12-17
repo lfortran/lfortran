@@ -940,6 +940,10 @@ class PRIFInterface {
             return {hsym, dsym};
         }
 
+        // Whether `.and.` and `.or.` evaluate their right operand only when
+        // the left one does not determine the result (--logical-short-circuit).
+        bool logical_short_circuit = false;
+
         PRIFInterface(Allocator &al_, ASR::TranslationUnit_t &unit_,
                 bool separate_compilation_)
             : al(al_), unit(unit_),
@@ -5498,8 +5502,9 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         void replace_FunctionCall(ASR::FunctionCall_t *x) {
             mark_defined_args(x->m_name, x->m_args, x->n_args, true);
             std::vector<ASR::CoarrayRef_t*> refs = defined_args_of(x);
-            if (refs.empty() || pending == nullptr || !is_movable_result(x->m_type)) {
-                if (post != nullptr) {
+            if (refs.empty() || pending == nullptr || short_circuit_operands > 0 ||
+                    !is_movable_result(x->m_type)) {
+                if (post != nullptr && short_circuit_operands == 0) {
                     // In a statement with no nested body, writing back after
                     // the statement is as good.
                     for (ASR::CoarrayRef_t *r : refs) defined_refs[r] = WriteBack::AfterStatement;
@@ -5523,6 +5528,29 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
                 ASRUtils::EXPR(ASR::make_Var_t(al, loc, result)), *slot, nullptr, false, false)));
             for (size_t i = 0; i < after.size(); i++) pending->push_back(al, after[i]);
             *slot = ASRUtils::EXPR(ASR::make_Var_t(al, loc, result));
+        }
+
+        // How many right operands of a short-circuit `.and.` or `.or.` the
+        // expression being lowered is in. What happens there must happen
+        // only if that operand is evaluated, so it cannot be placed before
+        // or after the statement.
+        size_t short_circuit_operands = 0;
+
+        void replace_LogicalBinOp(ASR::LogicalBinOp_t *x) {
+            if (!prif.logical_short_circuit || !ASRUtils::is_logical(*x->m_type) ||
+                    (x->m_op != ASR::logicalbinopType::And &&
+                     x->m_op != ASR::logicalbinopType::Or)) {
+                ASR::BaseExprReplacer<CoarrayPrifReplacer>::replace_LogicalBinOp(x);
+                return;
+            }
+            ASR::expr_t **saved = current_expr;
+            current_expr = &(x->m_left);
+            replace_expr(x->m_left);
+            current_expr = &(x->m_right);
+            short_circuit_operands++;
+            replace_expr(x->m_right);
+            short_circuit_operands--;
+            current_expr = saved;
         }
 
         // Lowers the subscripts and cosubscripts of `x`, which may
@@ -6604,6 +6632,7 @@ void pass_replace_coarray(Allocator &al, ASR::TranslationUnit_t &unit,
         return;
     }
     PRIFInterface prif(al, unit, po.separate_compilation);
+    prif.logical_short_circuit = po.logical_short_circuit;
     // The `lcompilers_prif_*` helpers are defined in every translation unit
     // that needs them, so they must not be exported.
     PassUtils::make_new_tu_functions_private(unit, [&]() {

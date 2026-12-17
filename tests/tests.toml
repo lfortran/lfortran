@@ -9188,3 +9188,9 @@ ast = true
 [[test]]
 filename = "errors/coarray_where_01.f90"
 asr = true
+
+[[test]]
+filename = "coarray_short_circuit_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true --logical-short-circuit"
