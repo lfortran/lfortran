@@ -8,7 +8,7 @@ __device__ inline void fixed_result_device_t_gpu_52(int n, float* r) {
     int __libasr_index_0_2;
     int __libasr_index_0_3;
     #pragma unroll 16
-    for (__libasr_index_0_ = ((int)1); __libasr_index_0_ <= ((((int)2) + ((int)1)) - 1); __libasr_index_0_++) {
+    for (__libasr_index_0_ = 1; __libasr_index_0_ <= ((2 + 1) - 1); __libasr_index_0_++) {
         r[((int)(__libasr_index_0_) - (1))] = ((float)n);
     }
     if ((((n) % (2)) == 0)) {
@@ -19,13 +19,13 @@ __device__ inline void fixed_result_device_t_gpu_52(int n, float* r) {
         __1__libasr_index_ = (__1__libasr_index_ + 1);
         __libasr_index_0_2 = 1;
         #pragma unroll 16
-        for (__libasr_index_0_1 = ((int)1); __libasr_index_0_1 <= ((((int)2) + ((int)1)) - 1); __libasr_index_0_1++) {
+        for (__libasr_index_0_1 = 1; __libasr_index_0_1 <= ((2 + 1) - 1); __libasr_index_0_1++) {
             r[((int)(__libasr_index_0_1) - (1))] = __libasr__created__var__0__array_constructor_[((int)(__libasr_index_0_2) - (1))];
             __libasr_index_0_2 = (__libasr_index_0_2 + 1);
         }
     } else {
         #pragma unroll 16
-        for (__libasr_index_0_3 = ((int)1); __libasr_index_0_3 <= ((((int)2) + ((int)1)) - 1); __libasr_index_0_3++) {
+        for (__libasr_index_0_3 = 1; __libasr_index_0_3 <= ((2 + 1) - 1); __libasr_index_0_3++) {
             r[((int)(__libasr_index_0_3) - (1))] = (-(((float)n)));
         }
     }
@@ -69,11 +69,11 @@ __device__ inline void reallocated_result_device_t_gpu_53(int n, float* r) {
     int __libasr_index_0_;
     int __libasr_index_0_1;
     #pragma unroll 16
-    for (__libasr_index_0_ = ((int)1); __libasr_index_0_ <= ((((int)2) + ((int)1)) - 1); __libasr_index_0_++) {
+    for (__libasr_index_0_ = 1; __libasr_index_0_ <= ((2 + 1) - 1); __libasr_index_0_++) {
         r[((int)(__libasr_index_0_) - (1))] = (-(((float)n)));
     }
     #pragma unroll 16
-    for (__libasr_index_0_1 = ((int)1); __libasr_index_0_1 <= ((((int)2) + ((int)1)) - 1); __libasr_index_0_1++) {
+    for (__libasr_index_0_1 = 1; __libasr_index_0_1 <= ((2 + 1) - 1); __libasr_index_0_1++) {
         r[((int)(__libasr_index_0_1) - (1))] = ((float)n);
     }
 }

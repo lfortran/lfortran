@@ -704,11 +704,11 @@
                             (IntegerCompare
                                 (Var 5 __gpu_iterations)
                                 Gt
-                                (IntegerConstant 262144 (Integer 4) Decimal)
+                                (IntegerConstant 65536 (Integer 4) Decimal)
                                 (Logical 4)
                                 ()
                             )
-                            (IntegerConstant 262144 (Integer 4) Decimal)
+                            (IntegerConstant 65536 (Integer 4) Decimal)
                             (Var 5 __gpu_iterations)
                             (Integer 4)
                             ()
@@ -718,6 +718,42 @@
                         .false.
                         .false.
                         .false.
+                    )
+                    (If
+                        ()
+                        (IntegerCompare
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (GpuBlockIndex
+                                        0
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Mul
+                                    (GpuBlockSize
+                                        0
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (GpuThreadIndex
+                                    0
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            GtE
+                            (Var 5 __gpu_stride)
+                            (Logical 4)
+                            ()
+                        )
+                        [(Return)]
+                        []
                     )
                     (Assignment
                         (Var 5 __flat_idx)
@@ -754,13 +790,7 @@
                     )
                     (Assignment
                         (Var 5 __gpu_slot)
-                        (IntegerBinOp
-                            (Var 5 __flat_idx)
-                            Div
-                            (IntegerConstant 32 (Integer 4) Decimal)
-                            (Integer 4)
-                            ()
-                        )
+                        (Var 5 __flat_idx)
                         ()
                         .false.
                         .false.
@@ -776,84 +806,50 @@
                             (Logical 4)
                             ()
                         )
-                        [(If
-                            ()
-                            (LogicalBinOp
-                                (IntegerCompare
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (GpuBlockIndex
-                                                    0
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Mul
-                                                (GpuBlockSize
-                                                    0
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Add
-                                            (GpuThreadIndex
-                                                0
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (GpuBlockIndex
-                                                            0
-                                                            (Integer 4)
-                                                            ()
-                                                        )
-                                                        Mul
-                                                        (GpuBlockSize
-                                                            0
-                                                            (Integer 4)
-                                                            ()
-                                                        )
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (GpuThreadIndex
-                                                        0
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Div
-                                                (IntegerConstant 32 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerConstant 32 (Integer 4) Decimal)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Eq
-                                    (IntegerConstant 0 (Integer 4) Decimal)
-                                    (Logical 4)
+                        [(Assignment
+                            (ArrayItem
+                                (Var 5 s)
+                                [(()
+                                (IntegerBinOp
+                                    (Var 5 __gpu_slot)
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
                                     ()
                                 )
-                                And
-                                (IntegerCompare
+                                ())]
+                                (Integer 4)
+                                ColMajor
+                                ()
+                                .false.
+                            )
+                            (IntegerConstant 0 (Integer 4) Decimal)
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )]
+                        []
+                    )
+                    (Assignment
+                        (Var 5 __gpu_accumulator)
+                        (IntegerConstant 0 (Integer 4) Decimal)
+                        ()
+                        .false.
+                        .false.
+                        .false.
+                        .false.
+                    )
+                    (DoLoop
+                        ()
+                        ((Var 5 __gpu_group)
+                        (IntegerConstant 0 (Integer 4) Decimal)
+                        (IntegerBinOp
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __gpu_iterations)
+                                    Sub
                                     (IntegerBinOp
                                         (IntegerBinOp
                                             (GpuBlockIndex
@@ -879,8 +875,296 @@
                                         (Integer 4)
                                         ()
                                     )
-                                    Lt
+                                    (Integer 4)
+                                    ()
+                                )
+                                Div
+                                (IntegerBinOp
+                                    (IntegerConstant 4 (Integer 4) Decimal)
+                                    Mul
                                     (Var 5 __gpu_stride)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            Sub
+                            (IntegerConstant 1 (Integer 4) Decimal)
+                            (Integer 4)
+                            ()
+                        )
+                        (IntegerConstant 1 (Integer 4) Decimal))
+                        [(Assignment
+                            (Var 5 __gpu_iteration)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (GpuBlockIndex
+                                            0
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (GpuBlockSize
+                                            0
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (GpuThreadIndex
+                                        0
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (IntegerBinOp
+                                    (Var 5 __gpu_group)
+                                    Mul
+                                    (IntegerBinOp
+                                        (IntegerConstant 4 (Integer 4) Decimal)
+                                        Mul
+                                        (Var 5 __gpu_stride)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (Var 5 __gpu_iteration)
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 i__dc)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_0)
+                                                    Sub
+                                                    (Var 5 __loop_start_0)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_0)
+                                                Sub
+                                                (Var 5 __loop_start_0)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (Var 5 __loop_start_0)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_0)
+                                        Sub
+                                        (Var 5 __loop_start_0)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 j__dc)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_1)
+                                                    Sub
+                                                    (Var 5 __loop_start_1)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_1)
+                                                Sub
+                                                (Var 5 __loop_start_1)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (Var 5 __loop_start_1)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_1)
+                                        Sub
+                                        (Var 5 __loop_start_1)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 k__dc)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Add
+                                (Var 5 __loop_start_2)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (If
+                            ()
+                            (LogicalBinOp
+                                (LogicalBinOp
+                                    (IntegerCompare
+                                        (Var 5 i__dc)
+                                        Eq
+                                        (Var 5 n)
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    And
+                                    (IntegerCompare
+                                        (Var 5 j__dc)
+                                        Eq
+                                        (Var 5 n)
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    (Logical 4)
+                                    ()
+                                )
+                                And
+                                (IntegerCompare
+                                    (Var 5 k__dc)
+                                    Eq
+                                    (Var 5 n)
                                     (Logical 4)
                                     ()
                                 )
@@ -888,23 +1172,785 @@
                                 ()
                             )
                             [(Assignment
-                                (ArrayItem
-                                    (Var 5 s)
-                                    [(()
+                                (Var 5 __gpu_accumulator)
+                                (IntegerBinOp
+                                    (Var 5 __gpu_accumulator)
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                ()
+                                .false.
+                                .false.
+                                .false.
+                                .false.
+                            )]
+                            []
+                        )
+                        (Assignment
+                            (Var 5 __gpu_iteration)
+                            (IntegerBinOp
+                                (Var 5 __gpu_iteration)
+                                Add
+                                (Var 5 __gpu_stride)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (Var 5 __gpu_iteration)
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 i__dc)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
                                     (IntegerBinOp
-                                        (Var 5 __gpu_slot)
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_0)
+                                                    Sub
+                                                    (Var 5 __loop_start_0)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_0)
+                                                Sub
+                                                (Var 5 __loop_start_0)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
                                         (Integer 4)
                                         ()
                                     )
-                                    ())]
                                     (Integer 4)
-                                    ColMajor
                                     ()
-                                    .false.
                                 )
-                                (IntegerConstant 0 (Integer 4) Decimal)
+                                Add
+                                (Var 5 __loop_start_0)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_0)
+                                        Sub
+                                        (Var 5 __loop_start_0)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 j__dc)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_1)
+                                                    Sub
+                                                    (Var 5 __loop_start_1)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_1)
+                                                Sub
+                                                (Var 5 __loop_start_1)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (Var 5 __loop_start_1)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_1)
+                                        Sub
+                                        (Var 5 __loop_start_1)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 k__dc)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Add
+                                (Var 5 __loop_start_2)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (If
+                            ()
+                            (LogicalBinOp
+                                (LogicalBinOp
+                                    (IntegerCompare
+                                        (Var 5 i__dc)
+                                        Eq
+                                        (Var 5 n)
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    And
+                                    (IntegerCompare
+                                        (Var 5 j__dc)
+                                        Eq
+                                        (Var 5 n)
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    (Logical 4)
+                                    ()
+                                )
+                                And
+                                (IntegerCompare
+                                    (Var 5 k__dc)
+                                    Eq
+                                    (Var 5 n)
+                                    (Logical 4)
+                                    ()
+                                )
+                                (Logical 4)
+                                ()
+                            )
+                            [(Assignment
+                                (Var 5 __gpu_accumulator)
+                                (IntegerBinOp
+                                    (Var 5 __gpu_accumulator)
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                ()
+                                .false.
+                                .false.
+                                .false.
+                                .false.
+                            )]
+                            []
+                        )
+                        (Assignment
+                            (Var 5 __gpu_iteration)
+                            (IntegerBinOp
+                                (Var 5 __gpu_iteration)
+                                Add
+                                (Var 5 __gpu_stride)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (Var 5 __gpu_iteration)
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 i__dc)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_0)
+                                                    Sub
+                                                    (Var 5 __loop_start_0)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_0)
+                                                Sub
+                                                (Var 5 __loop_start_0)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (Var 5 __loop_start_0)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_0)
+                                        Sub
+                                        (Var 5 __loop_start_0)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 j__dc)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_1)
+                                                    Sub
+                                                    (Var 5 __loop_start_1)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_1)
+                                                Sub
+                                                (Var 5 __loop_start_1)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (Var 5 __loop_start_1)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_1)
+                                        Sub
+                                        (Var 5 __loop_start_1)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 k__dc)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Add
+                                (Var 5 __loop_start_2)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (If
+                            ()
+                            (LogicalBinOp
+                                (LogicalBinOp
+                                    (IntegerCompare
+                                        (Var 5 i__dc)
+                                        Eq
+                                        (Var 5 n)
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    And
+                                    (IntegerCompare
+                                        (Var 5 j__dc)
+                                        Eq
+                                        (Var 5 n)
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    (Logical 4)
+                                    ()
+                                )
+                                And
+                                (IntegerCompare
+                                    (Var 5 k__dc)
+                                    Eq
+                                    (Var 5 n)
+                                    (Logical 4)
+                                    ()
+                                )
+                                (Logical 4)
+                                ()
+                            )
+                            [(Assignment
+                                (Var 5 __gpu_accumulator)
+                                (IntegerBinOp
+                                    (Var 5 __gpu_accumulator)
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                ()
+                                .false.
+                                .false.
+                                .false.
+                                .false.
+                            )]
+                            []
+                        )
+                        (Assignment
+                            (Var 5 __gpu_iteration)
+                            (IntegerBinOp
+                                (Var 5 __gpu_iteration)
+                                Add
+                                (Var 5 __gpu_stride)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (Var 5 __gpu_iteration)
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 i__dc)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_0)
+                                                    Sub
+                                                    (Var 5 __loop_start_0)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_0)
+                                                Sub
+                                                (Var 5 __loop_start_0)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (Var 5 __loop_start_0)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_0)
+                                        Sub
+                                        (Var 5 __loop_start_0)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 j__dc)
+                            (IntegerBinOp
+                                (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_1)
+                                                    Sub
+                                                    (Var 5 __loop_start_1)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Mul
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_1)
+                                                Sub
+                                                (Var 5 __loop_start_1)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (Integer 4)
+                                    ()
+                                )
+                                Add
+                                (Var 5 __loop_start_1)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_1)
+                                        Sub
+                                        (Var 5 __loop_start_1)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 k__dc)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Add
+                                (Var 5 __loop_start_2)
+                                (Integer 4)
+                                ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (If
+                            ()
+                            (LogicalBinOp
+                                (LogicalBinOp
+                                    (IntegerCompare
+                                        (Var 5 i__dc)
+                                        Eq
+                                        (Var 5 n)
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    And
+                                    (IntegerCompare
+                                        (Var 5 j__dc)
+                                        Eq
+                                        (Var 5 n)
+                                        (Logical 4)
+                                        ()
+                                    )
+                                    (Logical 4)
+                                    ()
+                                )
+                                And
+                                (IntegerCompare
+                                    (Var 5 k__dc)
+                                    Eq
+                                    (Var 5 n)
+                                    (Logical 4)
+                                    ()
+                                )
+                                (Logical 4)
+                                ()
+                            )
+                            [(Assignment
+                                (Var 5 __gpu_accumulator)
+                                (IntegerBinOp
+                                    (Var 5 __gpu_accumulator)
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
                                 ()
                                 .false.
                                 .false.
@@ -915,18 +1961,10 @@
                         )]
                         []
                     )
-                    (Assignment
-                        (Var 5 __gpu_accumulator)
-                        (IntegerConstant 0 (Integer 4) Decimal)
+                    (DoLoop
                         ()
-                        .false.
-                        .false.
-                        .false.
-                        .false.
-                    )
-                    (If
-                        ()
-                        (IntegerCompare
+                        ((Var 5 __gpu_iteration)
+                        (IntegerBinOp
                             (IntegerBinOp
                                 (IntegerBinOp
                                     (GpuBlockIndex
@@ -952,15 +1990,7 @@
                                 (Integer 4)
                                 ()
                             )
-                            Lt
-                            (Var 5 __gpu_stride)
-                            (Logical 4)
-                            ()
-                        )
-                        [(DoLoop
-                            ()
-                            ((Var 5 __gpu_group)
-                            (IntegerConstant 0 (Integer 4) Decimal)
+                            Add
                             (IntegerBinOp
                                 (IntegerBinOp
                                     (IntegerBinOp
@@ -1005,1101 +2035,77 @@
                                     (Integer 4)
                                     ()
                                 )
-                                Sub
-                                (IntegerConstant 1 (Integer 4) Decimal)
+                                Mul
+                                (IntegerBinOp
+                                    (IntegerConstant 4 (Integer 4) Decimal)
+                                    Mul
+                                    (Var 5 __gpu_stride)
+                                    (Integer 4)
+                                    ()
+                                )
                                 (Integer 4)
                                 ()
                             )
-                            (IntegerConstant 1 (Integer 4) Decimal))
-                            [(Assignment
-                                (Var 5 __gpu_iteration)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (GpuBlockIndex
-                                                0
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (GpuBlockSize
-                                                0
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (GpuThreadIndex
-                                            0
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (IntegerBinOp
-                                        (Var 5 __gpu_group)
-                                        Mul
-                                        (IntegerBinOp
-                                            (IntegerConstant 4 (Integer 4) Decimal)
-                                            Mul
-                                            (Var 5 __gpu_stride)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (Var 5 __gpu_iteration)
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 i__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_0)
-                                                        Sub
-                                                        (Var 5 __loop_start_0)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_0)
-                                                    Sub
-                                                    (Var 5 __loop_start_0)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_0)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __loop_end_0)
-                                            Sub
-                                            (Var 5 __loop_start_0)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 j__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_1)
-                                                        Sub
-                                                        (Var 5 __loop_start_1)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_1)
-                                                    Sub
-                                                    (Var 5 __loop_start_1)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_1)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __loop_end_1)
-                                            Sub
-                                            (Var 5 __loop_start_1)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 k__dc)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Add
-                                    (Var 5 __loop_start_2)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (If
-                                ()
-                                (LogicalBinOp
-                                    (LogicalBinOp
-                                        (IntegerCompare
-                                            (Var 5 i__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        And
-                                        (IntegerCompare
-                                            (Var 5 j__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        (Logical 4)
-                                        ()
-                                    )
-                                    And
-                                    (IntegerCompare
-                                        (Var 5 k__dc)
-                                        Eq
-                                        (Var 5 n)
-                                        (Logical 4)
-                                        ()
-                                    )
-                                    (Logical 4)
-                                    ()
-                                )
-                                [(Assignment
-                                    (Var 5 __gpu_accumulator)
-                                    (IntegerBinOp
-                                        (Var 5 __gpu_accumulator)
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    .false.
-                                )]
-                                []
-                            )
-                            (Assignment
-                                (Var 5 __gpu_iteration)
-                                (IntegerBinOp
-                                    (Var 5 __gpu_iteration)
-                                    Add
-                                    (Var 5 __gpu_stride)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (Var 5 __gpu_iteration)
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 i__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_0)
-                                                        Sub
-                                                        (Var 5 __loop_start_0)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_0)
-                                                    Sub
-                                                    (Var 5 __loop_start_0)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_0)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __loop_end_0)
-                                            Sub
-                                            (Var 5 __loop_start_0)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 j__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_1)
-                                                        Sub
-                                                        (Var 5 __loop_start_1)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_1)
-                                                    Sub
-                                                    (Var 5 __loop_start_1)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_1)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __loop_end_1)
-                                            Sub
-                                            (Var 5 __loop_start_1)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 k__dc)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Add
-                                    (Var 5 __loop_start_2)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (If
-                                ()
-                                (LogicalBinOp
-                                    (LogicalBinOp
-                                        (IntegerCompare
-                                            (Var 5 i__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        And
-                                        (IntegerCompare
-                                            (Var 5 j__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        (Logical 4)
-                                        ()
-                                    )
-                                    And
-                                    (IntegerCompare
-                                        (Var 5 k__dc)
-                                        Eq
-                                        (Var 5 n)
-                                        (Logical 4)
-                                        ()
-                                    )
-                                    (Logical 4)
-                                    ()
-                                )
-                                [(Assignment
-                                    (Var 5 __gpu_accumulator)
-                                    (IntegerBinOp
-                                        (Var 5 __gpu_accumulator)
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    .false.
-                                )]
-                                []
-                            )
-                            (Assignment
-                                (Var 5 __gpu_iteration)
-                                (IntegerBinOp
-                                    (Var 5 __gpu_iteration)
-                                    Add
-                                    (Var 5 __gpu_stride)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (Var 5 __gpu_iteration)
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 i__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_0)
-                                                        Sub
-                                                        (Var 5 __loop_start_0)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_0)
-                                                    Sub
-                                                    (Var 5 __loop_start_0)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_0)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __loop_end_0)
-                                            Sub
-                                            (Var 5 __loop_start_0)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 j__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_1)
-                                                        Sub
-                                                        (Var 5 __loop_start_1)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_1)
-                                                    Sub
-                                                    (Var 5 __loop_start_1)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_1)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __loop_end_1)
-                                            Sub
-                                            (Var 5 __loop_start_1)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 k__dc)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Add
-                                    (Var 5 __loop_start_2)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (If
-                                ()
-                                (LogicalBinOp
-                                    (LogicalBinOp
-                                        (IntegerCompare
-                                            (Var 5 i__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        And
-                                        (IntegerCompare
-                                            (Var 5 j__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        (Logical 4)
-                                        ()
-                                    )
-                                    And
-                                    (IntegerCompare
-                                        (Var 5 k__dc)
-                                        Eq
-                                        (Var 5 n)
-                                        (Logical 4)
-                                        ()
-                                    )
-                                    (Logical 4)
-                                    ()
-                                )
-                                [(Assignment
-                                    (Var 5 __gpu_accumulator)
-                                    (IntegerBinOp
-                                        (Var 5 __gpu_accumulator)
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    .false.
-                                )]
-                                []
-                            )
-                            (Assignment
-                                (Var 5 __gpu_iteration)
-                                (IntegerBinOp
-                                    (Var 5 __gpu_iteration)
-                                    Add
-                                    (Var 5 __gpu_stride)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (Var 5 __gpu_iteration)
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 i__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_0)
-                                                        Sub
-                                                        (Var 5 __loop_start_0)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_0)
-                                                    Sub
-                                                    (Var 5 __loop_start_0)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_0)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __loop_end_0)
-                                            Sub
-                                            (Var 5 __loop_start_0)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 j__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_1)
-                                                        Sub
-                                                        (Var 5 __loop_start_1)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_1)
-                                                    Sub
-                                                    (Var 5 __loop_start_1)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_1)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __loop_end_1)
-                                            Sub
-                                            (Var 5 __loop_start_1)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 k__dc)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Add
-                                    (Var 5 __loop_start_2)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (If
-                                ()
-                                (LogicalBinOp
-                                    (LogicalBinOp
-                                        (IntegerCompare
-                                            (Var 5 i__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        And
-                                        (IntegerCompare
-                                            (Var 5 j__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        (Logical 4)
-                                        ()
-                                    )
-                                    And
-                                    (IntegerCompare
-                                        (Var 5 k__dc)
-                                        Eq
-                                        (Var 5 n)
-                                        (Logical 4)
-                                        ()
-                                    )
-                                    (Logical 4)
-                                    ()
-                                )
-                                [(Assignment
-                                    (Var 5 __gpu_accumulator)
-                                    (IntegerBinOp
-                                        (Var 5 __gpu_accumulator)
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    .false.
-                                )]
-                                []
-                            )]
-                            []
-                        )
-                        (DoLoop
+                            (Integer 4)
                             ()
-                            ((Var 5 __gpu_iteration)
+                        )
+                        (IntegerBinOp
+                            (Var 5 __gpu_iterations)
+                            Sub
+                            (IntegerConstant 1 (Integer 4) Decimal)
+                            (Integer 4)
+                            ()
+                        )
+                        (Var 5 __gpu_stride))
+                        [(Assignment
+                            (Var 5 __flat_idx)
+                            (Var 5 __gpu_iteration)
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 i__dc)
                             (IntegerBinOp
                                 (IntegerBinOp
+                                    (Var 5 __flat_idx)
+                                    Sub
                                     (IntegerBinOp
-                                        (GpuBlockIndex
-                                            0
+                                        (IntegerBinOp
+                                            (Var 5 __flat_idx)
+                                            Div
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (Var 5 __loop_end_0)
+                                                    Sub
+                                                    (Var 5 __loop_start_0)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
                                             (Integer 4)
                                             ()
                                         )
                                         Mul
-                                        (GpuBlockSize
-                                            0
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_0)
+                                                Sub
+                                                (Var 5 __loop_start_0)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
                                             (Integer 4)
                                             ()
                                         )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (GpuThreadIndex
-                                        0
                                         (Integer 4)
                                         ()
                                     )
@@ -2107,192 +2113,53 @@
                                     ()
                                 )
                                 Add
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (Var 5 __gpu_iterations)
-                                            Sub
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (GpuBlockIndex
-                                                        0
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Mul
-                                                    (GpuBlockSize
-                                                        0
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (GpuThreadIndex
-                                                    0
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Div
-                                        (IntegerBinOp
-                                            (IntegerConstant 4 (Integer 4) Decimal)
-                                            Mul
-                                            (Var 5 __gpu_stride)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Mul
-                                    (IntegerBinOp
-                                        (IntegerConstant 4 (Integer 4) Decimal)
-                                        Mul
-                                        (Var 5 __gpu_stride)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
+                                (Var 5 __loop_start_0)
                                 (Integer 4)
                                 ()
                             )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
                             (IntegerBinOp
-                                (Var 5 __gpu_iterations)
-                                Sub
-                                (IntegerConstant 1 (Integer 4) Decimal)
-                                (Integer 4)
-                                ()
-                            )
-                            (Var 5 __gpu_stride))
-                            [(Assignment
                                 (Var 5 __flat_idx)
-                                (Var 5 __gpu_iteration)
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 i__dc)
+                                Div
                                 (IntegerBinOp
                                     (IntegerBinOp
-                                        (Var 5 __flat_idx)
+                                        (Var 5 __loop_end_0)
                                         Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_0)
-                                                        Sub
-                                                        (Var 5 __loop_start_0)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (Var 5 __loop_end_0)
-                                                    Sub
-                                                    (Var 5 __loop_start_0)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
+                                        (Var 5 __loop_start_0)
                                         (Integer 4)
                                         ()
                                     )
                                     Add
-                                    (Var 5 __loop_start_0)
+                                    (IntegerConstant 1 (Integer 4) Decimal)
                                     (Integer 4)
                                     ()
                                 )
+                                (Integer 4)
                                 ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
                             )
-                            (Assignment
-                                (Var 5 __flat_idx)
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 j__dc)
+                            (IntegerBinOp
                                 (IntegerBinOp
                                     (Var 5 __flat_idx)
-                                    Div
+                                    Sub
                                     (IntegerBinOp
                                         (IntegerBinOp
-                                            (Var 5 __loop_end_0)
-                                            Sub
-                                            (Var 5 __loop_start_0)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 j__dc)
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (Var 5 __flat_idx)
-                                        Sub
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (Var 5 __flat_idx)
-                                                Div
-                                                (IntegerBinOp
-                                                    (IntegerBinOp
-                                                        (Var 5 __loop_end_1)
-                                                        Sub
-                                                        (Var 5 __loop_start_1)
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Add
-                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
+                                            (Var 5 __flat_idx)
+                                            Div
                                             (IntegerBinOp
                                                 (IntegerBinOp
                                                     (Var 5 __loop_end_1)
@@ -2309,87 +2176,93 @@
                                             (Integer 4)
                                             ()
                                         )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (Var 5 __loop_start_1)
-                                    (Integer 4)
-                                    ()
-                                )
-                                ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
-                            )
-                            (Assignment
-                                (Var 5 __flat_idx)
-                                (IntegerBinOp
-                                    (Var 5 __flat_idx)
-                                    Div
-                                    (IntegerBinOp
+                                        Mul
                                         (IntegerBinOp
-                                            (Var 5 __loop_end_1)
-                                            Sub
-                                            (Var 5 __loop_start_1)
+                                            (IntegerBinOp
+                                                (Var 5 __loop_end_1)
+                                                Sub
+                                                (Var 5 __loop_start_1)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
                                             (Integer 4)
                                             ()
                                         )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
                                         (Integer 4)
                                         ()
                                     )
                                     (Integer 4)
                                     ()
                                 )
+                                Add
+                                (Var 5 __loop_start_1)
+                                (Integer 4)
                                 ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
                             )
-                            (Assignment
-                                (Var 5 k__dc)
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 __flat_idx)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Div
                                 (IntegerBinOp
-                                    (Var 5 __flat_idx)
+                                    (IntegerBinOp
+                                        (Var 5 __loop_end_1)
+                                        Sub
+                                        (Var 5 __loop_start_1)
+                                        (Integer 4)
+                                        ()
+                                    )
                                     Add
-                                    (Var 5 __loop_start_2)
+                                    (IntegerConstant 1 (Integer 4) Decimal)
                                     (Integer 4)
                                     ()
                                 )
+                                (Integer 4)
                                 ()
-                                .false.
-                                .false.
-                                .false.
-                                .false.
                             )
-                            (If
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (Assignment
+                            (Var 5 k__dc)
+                            (IntegerBinOp
+                                (Var 5 __flat_idx)
+                                Add
+                                (Var 5 __loop_start_2)
+                                (Integer 4)
                                 ()
+                            )
+                            ()
+                            .false.
+                            .false.
+                            .false.
+                            .false.
+                        )
+                        (If
+                            ()
+                            (LogicalBinOp
                                 (LogicalBinOp
-                                    (LogicalBinOp
-                                        (IntegerCompare
-                                            (Var 5 i__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
-                                        And
-                                        (IntegerCompare
-                                            (Var 5 j__dc)
-                                            Eq
-                                            (Var 5 n)
-                                            (Logical 4)
-                                            ()
-                                        )
+                                    (IntegerCompare
+                                        (Var 5 i__dc)
+                                        Eq
+                                        (Var 5 n)
                                         (Logical 4)
                                         ()
                                     )
                                     And
                                     (IntegerCompare
-                                        (Var 5 k__dc)
+                                        (Var 5 j__dc)
                                         Eq
                                         (Var 5 n)
                                         (Logical 4)
@@ -2398,154 +2271,54 @@
                                     (Logical 4)
                                     ()
                                 )
-                                [(Assignment
-                                    (Var 5 __gpu_accumulator)
-                                    (IntegerBinOp
-                                        (Var 5 __gpu_accumulator)
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
+                                And
+                                (IntegerCompare
+                                    (Var 5 k__dc)
+                                    Eq
+                                    (Var 5 n)
+                                    (Logical 4)
                                     ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    .false.
-                                )]
-                                []
+                                )
+                                (Logical 4)
+                                ()
+                            )
+                            [(Assignment
+                                (Var 5 __gpu_accumulator)
+                                (IntegerBinOp
+                                    (Var 5 __gpu_accumulator)
+                                    Add
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    (Integer 4)
+                                    ()
+                                )
+                                ()
+                                .false.
+                                .false.
+                                .false.
+                                .false.
                             )]
                             []
                         )]
                         []
                     )
                     (Assignment
-                        (Var 5 __gpu_accumulator)
-                        (GpuLaneReduce
-                            (Var 5 __gpu_accumulator)
-                            ReduceAdd
-                            0
+                        (ArrayItem
+                            (Var 5 s)
+                            [(()
+                            (IntegerBinOp
+                                (Var 5 __gpu_slot)
+                                Add
+                                (IntegerConstant 1 (Integer 4) Decimal)
+                                (Integer 4)
+                                ()
+                            )
+                            ())]
                             (Integer 4)
+                            ColMajor
                             ()
+                            .false.
                         )
-                        ()
-                        .false.
-                        .false.
-                        .false.
-                        .false.
-                    )
-                    (If
-                        ()
-                        (LogicalBinOp
-                            (IntegerCompare
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (GpuBlockIndex
-                                                0
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Mul
-                                            (GpuBlockSize
-                                                0
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Add
-                                        (GpuThreadIndex
-                                            0
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Sub
-                                    (IntegerBinOp
-                                        (IntegerBinOp
-                                            (IntegerBinOp
-                                                (IntegerBinOp
-                                                    (GpuBlockIndex
-                                                        0
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    Mul
-                                                    (GpuBlockSize
-                                                        0
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (GpuThreadIndex
-                                                    0
-                                                    (Integer 4)
-                                                    ()
-                                                )
-                                                (Integer 4)
-                                                ()
-                                            )
-                                            Div
-                                            (IntegerConstant 32 (Integer 4) Decimal)
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Mul
-                                        (IntegerConstant 32 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                Eq
-                                (IntegerConstant 0 (Integer 4) Decimal)
-                                (Logical 4)
-                                ()
-                            )
-                            And
-                            (IntegerCompare
-                                (IntegerBinOp
-                                    (IntegerBinOp
-                                        (GpuBlockIndex
-                                            0
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        Mul
-                                        (GpuBlockSize
-                                            0
-                                            (Integer 4)
-                                            ()
-                                        )
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    Add
-                                    (GpuThreadIndex
-                                        0
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    (Integer 4)
-                                    ()
-                                )
-                                Lt
-                                (Var 5 __gpu_stride)
-                                (Logical 4)
-                                ()
-                            )
-                            (Logical 4)
-                            ()
-                        )
-                        [(Assignment
+                        (IntegerBinOp
                             (ArrayItem
                                 (Var 5 s)
                                 [(()
@@ -2562,35 +2335,16 @@
                                 ()
                                 .false.
                             )
-                            (IntegerBinOp
-                                (ArrayItem
-                                    (Var 5 s)
-                                    [(()
-                                    (IntegerBinOp
-                                        (Var 5 __gpu_slot)
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        (Integer 4)
-                                        ()
-                                    )
-                                    ())]
-                                    (Integer 4)
-                                    ColMajor
-                                    ()
-                                    .false.
-                                )
-                                Add
-                                (Var 5 __gpu_accumulator)
-                                (Integer 4)
-                                ()
-                            )
+                            Add
+                            (Var 5 __gpu_accumulator)
+                            (Integer 4)
                             ()
-                            .false.
-                            .false.
-                            .false.
-                            .false.
-                        )]
-                        []
+                        )
+                        ()
+                        .false.
+                        .false.
+                        .false.
+                        .false.
                     )]
                     ()
                     Public
@@ -2901,32 +2655,6 @@
                                 (Variable
                                     2
                                     __gpu_reduction_slots
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (Integer 8)
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            __gpu_reduction_warps:
-                                (Variable
-                                    2
-                                    __gpu_reduction_warps
                                     []
                                     Local
                                     ()
@@ -3626,7 +3354,7 @@
                                 (IntegerCompare
                                     (Var 2 __gpu_iteration_count)
                                     Gt
-                                    (IntegerConstant 262144 (Integer 8) Decimal)
+                                    (IntegerConstant 65536 (Integer 8) Decimal)
                                     (Logical 4)
                                     ()
                                 )
@@ -3641,7 +3369,7 @@
                                 (Logical 4)
                                 ()
                             )
-                            (IntegerConstant 262144 (Integer 8) Decimal)
+                            (IntegerConstant 65536 (Integer 8) Decimal)
                             (Var 2 __gpu_iteration_count)
                             (Integer 8)
                             ()
@@ -4203,33 +3931,12 @@
                                 (IntegerCompare
                                     (Var 2 __gpu_reduction_slots)
                                     Gt
-                                    (IntegerConstant 262144 (Integer 8) Decimal)
+                                    (IntegerConstant 65536 (Integer 8) Decimal)
                                     (Logical 4)
                                     ()
                                 )
-                                (IntegerConstant 262144 (Integer 8) Decimal)
+                                (IntegerConstant 65536 (Integer 8) Decimal)
                                 (Var 2 __gpu_reduction_slots)
-                                (Integer 8)
-                                ()
-                            )
-                            ()
-                            .false.
-                            .false.
-                            .false.
-                            .false.
-                        )
-                        (Assignment
-                            (Var 2 __gpu_reduction_warps)
-                            (IntegerBinOp
-                                (IntegerBinOp
-                                    (Var 2 __gpu_reduction_slots)
-                                    Add
-                                    (IntegerConstant 31 (Integer 8) Decimal)
-                                    (Integer 8)
-                                    ()
-                                )
-                                Div
-                                (IntegerConstant 32 (Integer 8) Decimal)
                                 (Integer 8)
                                 ()
                             )
@@ -4249,7 +3956,7 @@
                         (Allocate
                             [((Var 2 __gpu_red_s)
                             [((IntegerConstant 1 (Integer 8) Decimal)
-                            (Var 2 __gpu_reduction_warps))]
+                            (Var 2 __gpu_reduction_slots))]
                             []
                             ()
                             ()
@@ -4313,7 +4020,7 @@
                             ()
                             ((Var 2 __gpu_fold_i)
                             (IntegerConstant 1 (Integer 8) Decimal)
-                            (Var 2 __gpu_reduction_warps)
+                            (Var 2 __gpu_reduction_slots)
                             (IntegerConstant 1 (Integer 8) Decimal))
                             [(Assignment
                                 (Var 2 s)

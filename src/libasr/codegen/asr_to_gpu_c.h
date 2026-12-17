@@ -5000,7 +5000,7 @@ public:
     // multiplies, 2 takes the smaller, 3 the larger) in `type`: what a
     // thread that contributes nothing hands over. The extremes are the
     // largest finite values, as a reduction of a scalar starts from
-    // (gpu_reduction_identity).
+    // (parallel_reduction_identity).
     std::string reduce_identity(ASR::ttype_t *type, int op) {
         int kind = ASRUtils::extract_kind_from_ttype_t(type);
         std::string t = gpu_type(type);

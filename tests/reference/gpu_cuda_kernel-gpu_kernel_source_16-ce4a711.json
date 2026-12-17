@@ -2,11 +2,11 @@
     "basename": "gpu_cuda_kernel-gpu_kernel_source_16-ce4a711",
     "cmd": "lfortran --no-color --gpu=cuda --show-gpu-kernel-source {infile}",
     "infile": "tests/../integration_tests/gpu_kernel_source_16.f90",
-    "infile_hash": "aede8dcc14c79ba45cbbb2144a62c69e47d34bb8e86f294a824b2a02",
+    "infile_hash": "d495dc1ad849c5aef970caa0a3e96881dbccfcb86b9b14bed9059765",
     "outfile": null,
     "outfile_hash": null,
     "stdout": "gpu_cuda_kernel-gpu_kernel_source_16-ce4a711.stdout",
-    "stdout_hash": "6aea6dfd160f135f94bf5bb361a5e2020cebc966d9ae574cd6975fb7",
+    "stdout_hash": "22f440c3f8fefff0971b8600d8f1e92b6c336cdd4cac7195d7910e16",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0

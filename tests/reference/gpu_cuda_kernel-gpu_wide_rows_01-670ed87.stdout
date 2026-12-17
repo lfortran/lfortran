@@ -164,7 +164,21 @@ __device__ inline int _lcompilers_shiftl_i32_gpu_59(int x, int y) {
 
 __device__ inline float bf_gpu_27(int16_t v) {
     float bf{};
-    bf = __int_as_float(((int)(_lcompilers_shiftl_i32_gpu_59(((int)v), 16))));
+    int _lcompilers_shiftl_i32_result;
+    {
+        int _lcompilers_shiftl_i32_1;
+        int x_1;
+        int y_1;
+        x_1 = ((int)v);
+        y_1 = 16;
+        if ((((int)y_1) >= 32)) {
+            _lcompilers_shiftl_i32_1 = 0;
+        } else {
+            _lcompilers_shiftl_i32_1 = (x_1 << ((int)y_1));
+        }
+        _lcompilers_shiftl_i32_result = _lcompilers_shiftl_i32_1;
+    }
+    bf = __int_as_float(((int)(_lcompilers_shiftl_i32_result)));
     return bf;
 }
 
@@ -516,7 +530,21 @@ __device__ inline int _lcompilers_shiftl_i321_gpu_61(int x, int y) {
 
 __device__ inline float bf_gpu_48(int16_t v) {
     float bf{};
-    bf = __int_as_float(((int)(_lcompilers_shiftl_i321_gpu_61(((int)v), 16))));
+    int _lcompilers_shiftl_i321_result;
+    {
+        int _lcompilers_shiftl_i321_1;
+        int x_1;
+        int y_1;
+        x_1 = ((int)v);
+        y_1 = 16;
+        if ((((int)y_1) >= 32)) {
+            _lcompilers_shiftl_i321_1 = 0;
+        } else {
+            _lcompilers_shiftl_i321_1 = (x_1 << ((int)y_1));
+        }
+        _lcompilers_shiftl_i321_result = _lcompilers_shiftl_i321_1;
+    }
+    bf = __int_as_float(((int)(_lcompilers_shiftl_i321_result)));
     return bf;
 }
 

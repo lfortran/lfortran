@@ -253,17 +253,27 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_31gpu_
                         float __quantize_chunk_a3;
                         float __quantize_chunk_amax;
                         float __quantize_chunk_inv;
+                        int _lcompilers_ior_i32_result;
                         __quantize_chunk_a0 = x[((int)((((4 * j__dc) - 3) + (((int)__lb_x_0) - 1))) - (__lb_x_0))];
                         __quantize_chunk_a1 = x[((int)((((4 * j__dc) - 2) + (((int)__lb_x_0) - 1))) - (__lb_x_0))];
                         __quantize_chunk_a2 = x[((int)((((4 * j__dc) - 1) + (((int)__lb_x_0) - 1))) - (__lb_x_0))];
                         __quantize_chunk_a3 = x[((int)(((4 * j__dc) + (((int)__lb_x_0) - 1))) - (__lb_x_0))];
                         __quantize_chunk_amax = max(max(abs(__quantize_chunk_a0), abs(__quantize_chunk_a1)), max(abs(__quantize_chunk_a2), abs(__quantize_chunk_a3)));
-                        sx[((int)((j__dc + (((int)__lb_sx_0) - 1))) - (__lb_sx_0))] = (__quantize_chunk_amax /   1.27000000000000000e+02f);
+                        sx[((int)((j__dc + (((int)__lb_sx_0) - 1))) - (__lb_sx_0))] = (__quantize_chunk_amax *   7.87401574803149595e-03f);
                         __quantize_chunk_inv =   0.00000000000000000e+00f;
                         if ((__quantize_chunk_amax >   0.00000000000000000e+00f)) {
                             __quantize_chunk_inv = (  1.27000000000000000e+02f / __quantize_chunk_amax);
                         }
-                        xw[((int)((j__dc + (((int)__lb_xw_0) - 1))) - (__lb_xw_0))] = _lcompilers_ior_i32_gpu_38(_lcompilers_ior_i321_gpu_39(_lcompilers_iand_i32_gpu_40(((int)(__quantize_chunk_a0 * __quantize_chunk_inv)), 255), _lcompilers_ishft_i32_gpu_42(_lcompilers_iand_i321_gpu_43(((int)(__quantize_chunk_a1 * __quantize_chunk_inv)), 255), 8)), _lcompilers_ior_i322_gpu_45(_lcompilers_ishft_i321_gpu_46(_lcompilers_iand_i322_gpu_47(((int)(__quantize_chunk_a2 * __quantize_chunk_inv)), 255), 16), _lcompilers_ishft_i322_gpu_49(_lcompilers_iand_i323_gpu_50(((int)(__quantize_chunk_a3 * __quantize_chunk_inv)), 255), 24)));
+                        {
+                            int _lcompilers_ior_i32_1;
+                            int x_1;
+                            int y_1;
+                            x_1 = _lcompilers_ior_i321_gpu_39(_lcompilers_iand_i32_gpu_40(((int)(__quantize_chunk_a0 * __quantize_chunk_inv)), 255), _lcompilers_ishft_i32_gpu_42(_lcompilers_iand_i321_gpu_43(((int)(__quantize_chunk_a1 * __quantize_chunk_inv)), 255), 8));
+                            y_1 = _lcompilers_ior_i322_gpu_45(_lcompilers_ishft_i321_gpu_46(_lcompilers_iand_i322_gpu_47(((int)(__quantize_chunk_a2 * __quantize_chunk_inv)), 255), 16), _lcompilers_ishft_i322_gpu_49(_lcompilers_iand_i323_gpu_50(((int)(__quantize_chunk_a3 * __quantize_chunk_inv)), 255), 24));
+                            _lcompilers_ior_i32_1 = (x_1 | y_1);
+                            _lcompilers_ior_i32_result = _lcompilers_ior_i32_1;
+                        }
+                        xw[((int)((j__dc + (((int)__lb_xw_0) - 1))) - (__lb_xw_0))] = _lcompilers_ior_i32_result;
                     }
                     {
                         float __scaled_r;
@@ -313,17 +323,27 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_31gpu_
                         float __quantize_chunk_a3;
                         float __quantize_chunk_amax;
                         float __quantize_chunk_inv;
+                        int _lcompilers_ior_i32_result;
                         __quantize_chunk_a0 = x[((int)((((4 * j__dc) - 3) + (((int)__lb_x_0) - 1))) - (__lb_x_0))];
                         __quantize_chunk_a1 = x[((int)((((4 * j__dc) - 2) + (((int)__lb_x_0) - 1))) - (__lb_x_0))];
                         __quantize_chunk_a2 = x[((int)((((4 * j__dc) - 1) + (((int)__lb_x_0) - 1))) - (__lb_x_0))];
                         __quantize_chunk_a3 = x[((int)(((4 * j__dc) + (((int)__lb_x_0) - 1))) - (__lb_x_0))];
                         __quantize_chunk_amax = max(max(abs(__quantize_chunk_a0), abs(__quantize_chunk_a1)), max(abs(__quantize_chunk_a2), abs(__quantize_chunk_a3)));
-                        sx[((int)((j__dc + (((int)__lb_sx_0) - 1))) - (__lb_sx_0))] = (__quantize_chunk_amax /   1.27000000000000000e+02f);
+                        sx[((int)((j__dc + (((int)__lb_sx_0) - 1))) - (__lb_sx_0))] = (__quantize_chunk_amax *   7.87401574803149595e-03f);
                         __quantize_chunk_inv =   0.00000000000000000e+00f;
                         if ((__quantize_chunk_amax >   0.00000000000000000e+00f)) {
                             __quantize_chunk_inv = (  1.27000000000000000e+02f / __quantize_chunk_amax);
                         }
-                        xw[((int)((j__dc + (((int)__lb_xw_0) - 1))) - (__lb_xw_0))] = _lcompilers_ior_i32_gpu_38(_lcompilers_ior_i321_gpu_39(_lcompilers_iand_i32_gpu_40(((int)(__quantize_chunk_a0 * __quantize_chunk_inv)), 255), _lcompilers_ishft_i32_gpu_42(_lcompilers_iand_i321_gpu_43(((int)(__quantize_chunk_a1 * __quantize_chunk_inv)), 255), 8)), _lcompilers_ior_i322_gpu_45(_lcompilers_ishft_i321_gpu_46(_lcompilers_iand_i322_gpu_47(((int)(__quantize_chunk_a2 * __quantize_chunk_inv)), 255), 16), _lcompilers_ishft_i322_gpu_49(_lcompilers_iand_i323_gpu_50(((int)(__quantize_chunk_a3 * __quantize_chunk_inv)), 255), 24)));
+                        {
+                            int _lcompilers_ior_i32_1;
+                            int x_1;
+                            int y_1;
+                            x_1 = _lcompilers_ior_i321_gpu_39(_lcompilers_iand_i32_gpu_40(((int)(__quantize_chunk_a0 * __quantize_chunk_inv)), 255), _lcompilers_ishft_i32_gpu_42(_lcompilers_iand_i321_gpu_43(((int)(__quantize_chunk_a1 * __quantize_chunk_inv)), 255), 8));
+                            y_1 = _lcompilers_ior_i322_gpu_45(_lcompilers_ishft_i321_gpu_46(_lcompilers_iand_i322_gpu_47(((int)(__quantize_chunk_a2 * __quantize_chunk_inv)), 255), 16), _lcompilers_ishft_i322_gpu_49(_lcompilers_iand_i323_gpu_50(((int)(__quantize_chunk_a3 * __quantize_chunk_inv)), 255), 24));
+                            _lcompilers_ior_i32_1 = (x_1 | y_1);
+                            _lcompilers_ior_i32_result = _lcompilers_ior_i32_1;
+                        }
+                        xw[((int)((j__dc + (((int)__lb_xw_0) - 1))) - (__lb_xw_0))] = _lcompilers_ior_i32_result;
                     }
                     {
                         float __scaled_r;

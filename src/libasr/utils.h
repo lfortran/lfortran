@@ -180,6 +180,13 @@ struct PassOptions {
     bool assume_no_runtime_errors() const {
         return fast && !fast_safe;
     }
+
+    // Whether floating-point arithmetic may be reassociated and approximated
+    // (LLVM's `fast` flags): --fast without --fast-safe or --no-fast-math.
+    // A pass may then regroup a sum that the source computes in order.
+    bool fast_math() const {
+        return assume_no_runtime_errors() && !no_fast_math;
+    }
 };
 
 // A `-D` or `-U` command line option of the C preprocessor

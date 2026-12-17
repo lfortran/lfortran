@@ -10,8 +10,10 @@
 #include <libasr/asr_utils.h>
 #include <libasr/exception.h>
 #include <libasr/codegen/gpu_utils.h>
+#include <libasr/pass/gpu_decline.h>
 #include <libasr/pass/gpu_procedure_implementation.h>
 #include <libasr/pass/parallel_canonicalize.h>
+#include <libasr/pass/parallel_locality.h>
 #include <libasr/pass/pass_utils.h>
 
 namespace LCompilers {
@@ -261,123 +263,6 @@ public:
 bool is_single_assignment_binding(ASR::symbol_t *sym,
         ASR::stmt_t **body, size_t n_body);
 
-// The dummy argument the `i`-th actual argument of a call is associated
-// with, or, for `i` equal to the number of actual arguments, the passed
-// object of a type-bound call; for a type-bound call, of the procedure
-// the binding names. Nullptr when it is not known, or when the object of
-// a NOPASS binding is asked for, which is not passed (`not_passed`).
-ASR::Variable_t *gpu_call_dummy(const ASR::SubroutineCall_t &x, size_t i,
-    bool *not_passed = nullptr);
-ASR::Variable_t *gpu_call_dummy(const ASR::FunctionCall_t &x, size_t i,
-    bool *not_passed = nullptr);
-
-// Whether the passed object of a type-bound call is also one of its actual
-// arguments, as it is once the call has been resolved: it is then not
-// looked at a second time.
-bool gpu_call_object_is_argument(const ASR::SubroutineCall_t &x);
-
-// Whether the procedure a call names may define its `i`-th actual argument
-// (see gpu_call_dummy): the dummy argument it is associated with is not
-// `intent(in)` and not passed by value, or is not known.
-bool gpu_call_may_define(const ASR::SubroutineCall_t &x, size_t i);
-
-// Whether the procedure a call names defines its `i`-th actual argument
-// whole: the dummy argument it is associated with is `intent(out)`.
-bool gpu_call_defines(const ASR::SubroutineCall_t &x, size_t i);
-
-// The scalar variable whose own storage a designator that is defined
-// defines: `k`, `y`, `y%k`, `y%a%x` or `y%c(i)` for a component `c` that is
-// neither allocatable nor a pointer. Nullptr for anything else: an array
-// variable, or a part of an allocatable or pointer array or component,
-// which is not stored in the variable.
-ASR::symbol_t *gpu_defined_variable(ASR::expr_t *designator);
-
-// Collects local variables used in do concurrent body that are NOT
-// arrays and NOT the loop variables — these are per-thread temporaries
-class GpuLocalVarCollector :
-        public ASRUtils::BlockBodyWalkVisitor<GpuLocalVarCollector> {
-public:
-    // What the body assigns.
-    std::set<std::string> &assigned_vars;
-    std::set<std::string> &inner_loop_vars;
-    std::set<SymbolTable*> enclosing_scopes;
-    // What the body passes to a procedure that may define it, or may
-    // leave it alone, and does not also assign. An `intent(out)` actual
-    // argument counts here too: the call may not run in every iteration.
-    std::set<std::string> may_define;
-
-    GpuLocalVarCollector(std::set<std::string> &av,
-        std::set<std::string> &ilv,
-        const std::set<SymbolTable*> &scopes = {})
-        : assigned_vars(av), inner_loop_vars(ilv), enclosing_scopes(scopes) {}
-
-    // A variable the body defines (into `defined`), unless it is a local
-    // of a BLOCK or ASSOCIATE in the body.
-    void note(ASR::symbol_t *sym) { note(sym, assigned_vars); }
-    void note(ASR::symbol_t *sym, std::set<std::string> &defined) {
-        if (sym == nullptr || ASR::is_a<ASR::Variable_t>(*sym) == false) {
-            if (sym != nullptr && ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
-                defined.insert(ASRUtils::symbol_name(sym));
-            }
-            return;
-        }
-        ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
-        if (var->m_parent_symtab->asr_owner) {
-            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
-                var->m_parent_symtab->asr_owner);
-            if ((ASR::is_a<ASR::Block_t>(*owner) ||
-                    ASR::is_a<ASR::AssociateBlock_t>(*owner)) &&
-                    enclosing_scopes.find(var->m_parent_symtab)
-                        == enclosing_scopes.end()) {
-                return;
-            }
-        }
-        defined.insert(ASRUtils::symbol_name(sym));
-    }
-
-    void visit_Assignment(const ASR::Assignment_t &x) {
-        note(gpu_defined_variable(x.m_target));
-        ASR::BaseWalkVisitor<GpuLocalVarCollector>::visit_Assignment(x);
-    }
-
-    // An actual argument the procedure may define.
-    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-        for (size_t i = 0; i < x.n_args; i++) {
-            if (x.m_args[i].m_value && gpu_call_may_define(x, i)) {
-                note(gpu_defined_variable(x.m_args[i].m_value), may_define);
-            }
-        }
-        if (x.m_dt && !gpu_call_object_is_argument(x)
-                && gpu_call_may_define(x, x.n_args)) {
-            note(gpu_defined_variable(x.m_dt), may_define);
-        }
-        ASR::BaseWalkVisitor<GpuLocalVarCollector>::visit_SubroutineCall(x);
-    }
-
-    void visit_DoLoop(const ASR::DoLoop_t &x) {
-        // DoLoop loop variables are local temporaries
-        if (x.m_head.m_v && ASR::is_a<ASR::Var_t>(*x.m_head.m_v)) {
-            ASR::Var_t *v = ASR::down_cast<ASR::Var_t>(x.m_head.m_v);
-            std::string name = ASRUtils::symbol_name(v->m_v);
-            assigned_vars.insert(name);
-            inner_loop_vars.insert(name);
-        }
-        ASR::BaseWalkVisitor<GpuLocalVarCollector>::visit_DoLoop(x);
-    }
-
-    void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
-        for (size_t i = 0; i < x.n_head; i++) {
-            if (x.m_head[i].m_v && ASR::is_a<ASR::Var_t>(*x.m_head[i].m_v)) {
-                ASR::Var_t *v = ASR::down_cast<ASR::Var_t>(x.m_head[i].m_v);
-                std::string name = ASRUtils::symbol_name(v->m_v);
-                assigned_vars.insert(name);
-                inner_loop_vars.insert(name);
-            }
-        }
-        ASR::BaseWalkVisitor<GpuLocalVarCollector>::visit_DoConcurrentLoop(x);
-    }
-};
-
 // Collects all Function symbols referenced by FunctionCall/SubroutineCall
 // nodes in the loop body so they can be imported into the kernel, and the
 // routines named as actual arguments, which whoever receives them calls.
@@ -478,10 +363,15 @@ public:
     static void run(const std::set<ASR::OMPRegion_t*> &loops) {
         for (ASR::OMPRegion_t *region : loops) {
             region->m_exec_target = ASR::exec_targetType::ExecSerial;
-            // What a launch need not copy in means nothing without one.
+            // What a launch need not copy in means nothing without one,
+            // and the iterations, run in order on the variables
+            // themselves, leave in each variable what the last one to
+            // define it stored: nothing is stored back.
             size_t n = 0;
             for (size_t i = 0; i < region->n_clauses; i++) {
-                if (!ASR::is_a<ASR::OMPOverwrite_t>(*region->m_clauses[i])) {
+                if (!ASR::is_a<ASR::OMPOverwrite_t>(*region->m_clauses[i])
+                        && !ASR::is_a<ASR::OMPLiveOut_t>(
+                            *region->m_clauses[i])) {
                     region->m_clauses[n++] = region->m_clauses[i];
                 }
             }
@@ -511,11 +401,14 @@ ASR::expr_t* gpu_liveout_slot(Allocator &al, const Location &loc,
 
 // Puts the value of the private copy each thread of a kernel keeps of a
 // variable whose value is kept after the loop back where it is shared,
-// after the statements that define the copy or a part of it: only the
-// part an assignment or the actual argument of a call defines is put
-// back, so that what other iterations define of the variable is left
-// alone, and after a call only the scalars it changed, unless the dummy
-// argument is `intent(out)`. `entries` are the assignments that give each copy its value on
+// after the statements that define the copy or a part of it, as
+// parallel_stmt_definitions says (the one place the locality pass reads
+// too) -- an assignment, a call, a DO loop whose index it is, a function
+// reference that may define an actual argument: only the part the
+// statement defines is put back, so that what other iterations define of
+// the variable is left alone, and after a statement that may leave it as
+// it was (a call, unless the dummy argument is `intent(out)`) only the
+// scalars it changed. `entries` are the assignments that give each copy its value on
 // entry, from where the value is shared, which is where it is put back.
 //
 // A definition in a loop of a statement of the kernel body would put the
@@ -533,8 +426,14 @@ public:
 
     void run(ASR::Function_t &kernel);
 
-    void visit_Assignment(const ASR::Assignment_t &x);
-    void visit_SubroutineCall(const ASR::SubroutineCall_t &x);
+    void visit_stmt(const ASR::stmt_t &x);
+    // A statement that is a part of another one is not in a statement
+    // list; what it defines is put back after the statement it is a part
+    // of.
+    void visit_Assignment(const ASR::Assignment_t &) {}
+    void visit_FileRead(const ASR::FileRead_t &) {}
+    void visit_FileWrite(const ASR::FileWrite_t &) {}
+    void visit_ForAllSingle(const ASR::ForAllSingle_t &) {}
     void visit_DoLoop(const ASR::DoLoop_t &x);
     void visit_WhileLoop(const ASR::WhileLoop_t &x);
     void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x);
@@ -571,6 +470,37 @@ private:
 bool gpu_no_kernel_local_struct(SymbolTable *scope,
     const std::string &name, ASR::ttype_t *type);
 
+// Whether a thread can hold a copy of its own of a variable whose
+// elements are of type `elem` (gpu_offload_privatize.cpp).
+bool gpu_private_element_type(ASR::ttype_t *elem);
+
+// Whether every ASSOCIATE in `stmts` is one the kernel inlines once the
+// statements are a BLOCK's (rewrite_loop_body_for_kernel): a statement of
+// that BLOCK or of a BLOCK it reaches through BLOCKs (`in_block`), or one
+// directly in such an ASSOCIATE. Any other one would reach the kernel
+// whole, and an array the kernel makes local to each thread would not be
+// replaced in it.
+bool gpu_associates_inlined(ASR::stmt_t **stmts, size_t n_stmts,
+    bool in_block);
+
+// Why no thread can hold a copy of its own of the array `v` of a parallel
+// loop in `scope` whose body is `body`, or None: its elements are not of a
+// type a thread holds as a local (gpu_private_element_type), it is a
+// coarray, an ASSOCIATE around the loop names it
+// (parallel_named_by_associates), or the body has an ASSOCIATE the kernel
+// does not inline (gpu_associates_inlined). The one question both the
+// locality pass, which then keeps such an array shared, and the device,
+// which declines an array of LOCAL locality the source gave it, ask.
+GpuDeclineReason gpu_private_array_decline(const ASR::Variable_t &v,
+    ASR::stmt_t **body, size_t n_body, SymbolTable *scope,
+    const std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map);
+
+// Whether the one-element buffer that carries the value of a LiveOut scalar
+// of intrinsic type back to the host (plan_liveouts) can hold one of type
+// `type`: not a pointer or an allocatable, and of integer, real or logical
+// type.
+bool gpu_liveout_scalar_carried(ASR::ttype_t *type);
+
 // Whether `name`, of type `type`, is a derived-type variable that each
 // thread can keep a private copy of whole: not polymorphic, allocatable or
 // a pointer, of a type without allocatable or pointer parts, and small
@@ -578,8 +508,8 @@ bool gpu_no_kernel_local_struct(SymbolTable *scope,
 bool gpu_struct_privately_copyable(SymbolTable *scope, const std::string &name,
     ASR::ttype_t *type);
 
-// Where a kernel keeps a variable that a parallel loop assigns (`assigned`)
-// or passes to a procedure that may define it.
+// Where a kernel keeps a variable that a parallel loop defines or may
+// define.
 enum class GpuLocality {
     // A local of the kernel, which starts undefined in every thread.
     KernelLocal,
@@ -587,85 +517,37 @@ enum class GpuLocality {
     KernelArgument,
     // A kernel argument of which each thread keeps private copies of the
     // parts the loop defines, taken on entry, and puts back what it defines
-    // of them when `live` (plan_liveouts in gpu_offload_liveout.cpp).
+    // of them when the variable is LiveOut (plan_liveouts in
+    // gpu_offload_liveout.cpp).
     PrivateCopies,
 };
 
-// The one place that decides it. The invariant: a variable the loop
-// assigns is a kernel local iff its value is not kept after the loop
-// (`live`), it is not an array, and either every assignment to it assigns
-// it whole, or the first statement of the loop body that names it assigns
-// it whole, so that every iteration defines all of it first -- or, for a
-// derived-type value no thread can copy whole and the kernel can hold as a
-// local, every assignment assigns it whole or a component of it whole
-// (`y%k = ...`, `y%c = ...`); the components such a local leaves
-// undefined are then undefined, as before this pass kept anything after the
-// loop. A derived-type value the loop otherwise defines in parts
-// (`y%c(i)`, `y%in%k`), in parts at all when each thread can copy it
-// whole, or that the kernel cannot hold as a local
-// (gpu_no_kernel_local_struct) gets private copies of those parts, taken
-// from the kernel argument; so does one each thread can copy whole that a
-// procedure may define. Anything else is a kernel argument: a variable
-// only a procedure may define keeps its value.
+// The kernel representation of a scalar of class `cls`
+// (parallel_locality.h): the one place that decides it. A LiveOut variable
+// gets private copies, stored back. A Private one is a kernel local, which
+// for a derived type needs every iteration to define all of it first --
+// every assignment assigns it whole, or the first statement of the loop
+// body that names it does -- or, for a value no thread can copy whole and
+// the kernel can hold as a local, every assignment to assign it whole or a
+// component of it whole (`y%k = ...`, `y%c = ...`); the components such a
+// local leaves undefined are then undefined. A Private derived-type value
+// the loop otherwise defines in parts (`y%c(i)`, `y%in%k`), in parts at all
+// when each thread can copy it whole, or that the kernel cannot hold as a
+// local (gpu_no_kernel_local_struct) gets private copies of those parts,
+// taken from the kernel argument. A FirstPrivate scalar of intrinsic type
+// is the kernel argument, passed by value, which each thread may assign as
+// its own; a FirstPrivate derived-type value is copied whole by each thread
+// where it can be, else the parts the loop assigns are, and it is the
+// kernel argument otherwise -- except a pointer, allocatable or polymorphic
+// one the loop assigns, which has no copies of its parts and is kept as a
+// Private one is. A Shared variable, and an array, is the kernel argument.
 GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
-    ASR::ttype_t *type, bool live, bool assigned, ASR::stmt_t **body,
+    ASR::ttype_t *type, ParallelClass cls, ASR::stmt_t **body,
     size_t n_body);
 
 // Collects StructInstanceMember references to allocatable array members
 // in the loop body. Used to decompose struct-typed kernel
 // parameters into separate flat array buffers for Metal.
-// Collects all variable names referenced in a set of statements, except
-// in the parallel loop `skip`. Used to determine which variables are live
-// after that loop.
-class PostLoopVarCollector :
-        public ASRUtils::BlockBodyWalkVisitor<PostLoopVarCollector> {
-public:
-    std::set<std::string> &referenced_vars;
-    const ASR::OMPRegion_t *skip;
-    PostLoopVarCollector(std::set<std::string> &rv,
-        const ASR::OMPRegion_t *skip_ = nullptr)
-        : referenced_vars(rv), skip(skip_) {}
-    void visit_Var(const ASR::Var_t &x) {
-        referenced_vars.insert(ASRUtils::symbol_name(x.m_v));
-    }
-    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
-        if (&x == skip) return;
-        ASR::BaseWalkVisitor<PostLoopVarCollector>::visit_OMPRegion(x);
-    }
-};
-
-// The names of the variables that may be referenced once the parallel
-// loop `loop` has run: by a statement of the procedure (or main program)
-// that holds it -- the statements after it, in the statement list that
-// holds it and in each construct around it, and every other statement of
-// a loop around it, which can run again -- or by a procedure it contains,
-// which a later statement may call. When the procedure has a GO TO, which
-// can run any statement again, `everything` is set instead.
-std::set<std::string> gpu_names_referenced_after_loop(
-    const ASR::OMPRegion_t &loop, SymbolTable *scope, bool &everything);
-
-// Whether the value a parallel loop in `scope` gives the variable `sym`
-// can be read once the procedure (or main program) holding the loop has
-// returned, or by another procedure: it is a dummy argument or the
-// function result, it is saved, or it belongs to a module or to a host
-// procedure.
-bool gpu_visible_outside_procedure(ASR::symbol_t *sym, SymbolTable *scope);
-
-// Collects the symbols targeted by Var nodes in a set of statements,
-// including the bodies of nested Block and AssociateBlock scopes. Used to
-// decide whether a scope is still needed after its associate aliases have
-// been inlined.
-class VarSymbolCollector :
-        public ASRUtils::BlockBodyWalkVisitor<VarSymbolCollector> {
-public:
-    std::set<ASR::symbol_t*> &referenced_syms;
-    VarSymbolCollector(std::set<ASR::symbol_t*> &rs) : referenced_syms(rs) {}
-
-    void visit_Var(const ASR::Var_t &x) {
-        referenced_syms.insert(x.m_v);
-    }
-};
-
 class GpuAllocStructMemberCollector :
     public ASRUtils::BlockBodyWalkVisitor<GpuAllocStructMemberCollector> {
 public:

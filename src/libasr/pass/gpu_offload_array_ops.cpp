@@ -3157,6 +3157,39 @@ void GpuOffloadVisitor::inline_elemental_array_var_in_body(ASR::stmt_t** &body,
             asgn->m_target, loop_vars, loc);
         ASR::expr_t *rhs_item = elementize_array_expr(
             asgn->m_value, loop_vars, loc);
+        // F2023 10.2.1.3: the value is evaluated before any element is
+        // defined. A scalar spread over the array that reads the array
+        // (`t = ubound(t(t(1):4), 1)`) is computed once, ahead of the
+        // loop, not again after the first elements have changed.
+        if (ASR::is_a<ASR::ArrayBroadcast_t>(*asgn->m_value)) {
+            ASR::expr_t *scalar = ASR::down_cast<ASR::ArrayBroadcast_t>(
+                asgn->m_value)->m_array;
+            ASR::symbol_t *target_sym = designator_symbol(asgn->m_target);
+            struct Names : public ASR::BaseWalkVisitor<Names> {
+                ASR::symbol_t *target = nullptr;
+                bool found = false;
+                void visit_Var(const ASR::Var_t &x) {
+                    if (ASRUtils::symbol_get_past_external(x.m_v)
+                            == target) {
+                        found = true;
+                    }
+                }
+            } names;
+            names.target = target_sym;
+            names.visit_expr(*scalar);
+            if (target_sym && names.found
+                    && !ASRUtils::is_array(ASRUtils::expr_type(scalar))) {
+                ASR::symbol_t *value = gpu_new_variable(al, loc, var_scope,
+                    var_scope->get_unique_name("__gpu_bc_value"),
+                    ASRUtils::duplicate_type(al,
+                        ASRUtils::expr_type(scalar)));
+                rhs_item = ASRUtils::EXPR(ASR::make_Var_t(al, loc, value));
+                new_body.push_back(al, ASRUtils::STMT(
+                    ASR::make_Assignment_t(al, loc,
+                        ASRUtils::EXPR(ASR::make_Var_t(al, loc, value)),
+                        scalar, nullptr, false, false, false, false)));
+            }
+        }
 
         Vec<ASR::stmt_t*> innermost_body;
         innermost_body.reserve(al, 1);

@@ -26,6 +26,7 @@ omp_clause
   | OMPTargetRequested()
   | OMPCriticalName(identifier name)
   | OMPOverwrite(expr array, expr condition)
+  | OMPLiveOut(expr* vars)
 ```
 
 ### Arguments
@@ -59,6 +60,10 @@ the same name.
 [OMPOverwrite](OMPOverwrite.md) is never written by the source: a loop
 transformation records with it which arrays the loop it rewrote assigns whole
 before reading them.
+[OMPLiveOut](OMPLiveOut.md) is never written by the source either: the pass
+that decides where each variable of a parallel loop lives records with it
+the variables each thread keeps a copy of, whose values an iteration stores
+back.
 
 A clause that is not written is simply absent from the list; there is no
 default clause node.

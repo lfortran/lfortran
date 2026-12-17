@@ -357,12 +357,12 @@ public:
 
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         for (size_t i = 0; i < x.n_args; i++) {
-            if (x.m_args[i].m_value && gpu_call_may_define(x, i)) {
+            if (x.m_args[i].m_value && parallel_call_may_define(x, i)) {
                 note_definition(x.m_args[i].m_value, x.base.base.loc, true);
             }
         }
-        if (x.m_dt && !gpu_call_object_is_argument(x)
-                && gpu_call_may_define(x, x.n_args)) {
+        if (x.m_dt && !parallel_call_object_is_argument(x)
+                && parallel_call_may_define(x, x.n_args)) {
             note_definition(x.m_dt, x.base.base.loc, true);
         }
         ASR::BaseWalkVisitor<GpuStructParts>::visit_SubroutineCall(x);
@@ -419,14 +419,14 @@ public:
 
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         for (size_t i = 0; i < x.n_args; i++) {
-            check(x.m_args[i].m_value, gpu_call_dummy(x, i));
+            check(x.m_args[i].m_value, parallel_call_dummy(x, i));
         }
         ASR::BaseWalkVisitor<GpuOptionalPassedOn>::visit_SubroutineCall(x);
     }
 
     void visit_FunctionCall(const ASR::FunctionCall_t &x) {
         for (size_t i = 0; i < x.n_args; i++) {
-            check(x.m_args[i].m_value, gpu_call_dummy(x, i));
+            check(x.m_args[i].m_value, parallel_call_dummy(x, i));
         }
         ASR::BaseWalkVisitor<GpuOptionalPassedOn>::visit_FunctionCall(x);
     }
@@ -481,6 +481,10 @@ public:
 
 } // namespace
 
+bool gpu_liveout_scalar_carried(ASR::ttype_t *type) {
+    return gpu_liveout_scalar_unsupported(type).empty();
+}
+
 bool gpu_struct_privately_copyable(SymbolTable *scope, const std::string &name,
         ASR::ttype_t *type) {
     if (ASRUtils::is_array(type) || ASRUtils::is_class_type(type)
@@ -498,107 +502,38 @@ bool gpu_struct_privately_copyable(SymbolTable *scope, const std::string &name,
         && gpu_struct_bytes(struct_sym) <= gpu_private_struct_limit;
 }
 
-namespace {
-
-// How the assignments of the loop body define the variable `v`: whether
-// any does, whether all define it whole, and whether all define it whole
-// or define a component of it whole (`y = ...`, `y%k = ...`, `y%c = ...`,
-// not `y%c(i) = ...` or `y%in%k = ...`).
-class GpuAssignmentsOf
-        : public ASRUtils::BlockBodyWalkVisitor<GpuAssignmentsOf> {
-public:
-    ASR::symbol_t *v;
-    bool any = false, all_whole = true, all_whole_or_component = true;
-    GpuAssignmentsOf(ASR::symbol_t *v_) : v(v_) {}
-    void visit_Assignment(const ASR::Assignment_t &x) {
-        ASR::expr_t *target = x.m_target;
-        while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*target)) {
-            target = ASR::down_cast<ASR::ArrayPhysicalCast_t>(target)->m_arg;
-        }
-        ASR::expr_t *root = target;
-        while (true) {
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*root)) {
-                root = ASR::down_cast<ASR::StructInstanceMember_t>(root)->m_v;
-            } else if (ASR::is_a<ASR::ArrayItem_t>(*root)) {
-                root = ASR::down_cast<ASR::ArrayItem_t>(root)->m_v;
-            } else if (ASR::is_a<ASR::ArraySection_t>(*root)) {
-                root = ASR::down_cast<ASR::ArraySection_t>(root)->m_v;
-            } else {
-                break;
-            }
-        }
-        if (ASR::is_a<ASR::Var_t>(*root) && ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(root)->m_v) == v) {
-            any = true;
-            bool whole = ASR::is_a<ASR::Var_t>(*target);
-            all_whole = all_whole && whole;
-            all_whole_or_component = all_whole_or_component && (whole
-                || (ASR::is_a<ASR::StructInstanceMember_t>(*target)
-                    && ASR::is_a<ASR::Var_t>(*ASR::down_cast<
-                        ASR::StructInstanceMember_t>(target)->m_v)));
-        }
-        ASR::BaseWalkVisitor<GpuAssignmentsOf>::visit_Assignment(x);
-    }
-};
-
-// Whether the statements walked name the variable `v`.
-class GpuNamesVariable
-        : public ASRUtils::BlockBodyWalkVisitor<GpuNamesVariable> {
-public:
-    ASR::symbol_t *v;
-    bool found = false;
-    GpuNamesVariable(ASR::symbol_t *v_) : v(v_) {}
-    void visit_Var(const ASR::Var_t &x) {
-        if (ASRUtils::symbol_get_past_external(x.m_v) == v) found = true;
-    }
-};
-
-// Whether the first statement of the loop body that names `v` assigns it
-// whole, from a value that does not name it: every iteration then defines
-// all of it before anything else references it.
-bool gpu_assigned_whole_first(ASR::symbol_t *v, ASR::stmt_t **body,
-        size_t n_body) {
-    for (size_t i = 0; i < n_body; i++) {
-        if (ASR::is_a<ASR::Assignment_t>(*body[i])) {
-            ASR::Assignment_t *a = ASR::down_cast<ASR::Assignment_t>(body[i]);
-            if (ASR::is_a<ASR::Var_t>(*a->m_target)
-                    && ASRUtils::symbol_get_past_external(
-                        ASR::down_cast<ASR::Var_t>(a->m_target)->m_v) == v) {
-                GpuNamesVariable value(v);
-                value.visit_expr(*a->m_value);
-                return !value.found;
-            }
-        }
-        GpuNamesVariable names(v);
-        names.visit_stmt(*body[i]);
-        if (names.found) return false;
-    }
-    return false;
-}
-
-} // namespace
-
 GpuLocality gpu_locality(SymbolTable *scope, const std::string &name,
-        ASR::ttype_t *type, bool live, bool assigned, ASR::stmt_t **body,
+        ASR::ttype_t *type, ParallelClass cls, ASR::stmt_t **body,
         size_t n_body) {
-    if (live) return GpuLocality::PrivateCopies;
+    if (cls == ParallelClass::Shared) return GpuLocality::KernelArgument;
+    if (cls == ParallelClass::LiveOut) return GpuLocality::PrivateCopies;
     if (ASRUtils::is_array(type)) return GpuLocality::KernelArgument;
     if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type))) {
-        return assigned ? GpuLocality::KernelLocal
+        return cls == ParallelClass::Private ? GpuLocality::KernelLocal
             : GpuLocality::KernelArgument;
     }
     bool copyable = gpu_struct_privately_copyable(scope, name, type);
-    if (!assigned) {
-        // Only passed to procedures that may define it.
-        return copyable ? GpuLocality::PrivateCopies
-            : GpuLocality::KernelArgument;
-    }
     ASR::symbol_t *sym = scope->resolve_symbol(name);
     sym = sym ? ASRUtils::symbol_get_past_external(sym) : nullptr;
-    GpuAssignmentsOf assignments(sym);
+    ParallelAssignmentsOf assignments(sym);
     for (size_t i = 0; i < n_body; i++) assignments.visit_stmt(*body[i]);
+    if (cls == ParallelClass::FirstPrivate) {
+        // Each thread starts from the value on entry: a copy of its own
+        // where it can hold one, else copies of the parts the loop assigns,
+        // taken from the variable, which is otherwise used in place.
+        if (!copyable && !assignments.any) return GpuLocality::KernelArgument;
+        // A pointer, allocatable or polymorphic variable has no copies of
+        // its parts (plan_liveouts). It is kept as the device kept every
+        // derived-type temporary of an iteration before the locality of
+        // the loop was decided: as a Private one, the kernel local each
+        // iteration assigns whole or by components first included.
+        if (copyable || (!ASRUtils::is_class_type(type)
+                && !ASRUtils::is_allocatable_or_pointer(type))) {
+            return GpuLocality::PrivateCopies;
+        }
+    }
     if (assignments.all_whole
-            || gpu_assigned_whole_first(sym, body, n_body)) {
+            || parallel_assigned_whole_first(sym, body, n_body)) {
         return GpuLocality::KernelLocal;
     }
     if (copyable || gpu_no_kernel_local_struct(scope, name, type)) {
@@ -811,7 +746,7 @@ bool GpuOffloadVisitor::plan_liveouts(const Location &loc,
                     // a copy than as the kernel local it would be if its
                     // value were not kept: no size limit applies to it.
                     bool whole = p.empty()
-                        && gpu_assigned_whole_first(v, body, n_body);
+                        && parallel_assigned_whole_first(v, body, n_body);
                     if (p.empty() && !whole) {
                         whole = true;
                         for (auto &d : parts.definitions) {
