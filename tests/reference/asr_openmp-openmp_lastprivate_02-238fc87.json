@@ -1,0 +1,13 @@
+{
+    "basename": "asr_openmp-openmp_lastprivate_02-238fc87",
+    "cmd": "lfortran --show-asr --no-color --openmp {infile} -o {outfile}",
+    "infile": "tests/errors/openmp_lastprivate_02.f90",
+    "infile_hash": "9504c05f42d69b30c5f11c6c01d74de81cbd060d15cdf36f0ed33b47",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr_openmp-openmp_lastprivate_02-238fc87.stderr",
+    "stderr_hash": "f2a99f24dbd4662f03e05c90be9b01e09e2f92a830116c0e42b17205",
+    "returncode": 2
+}

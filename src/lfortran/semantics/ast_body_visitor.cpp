@@ -15305,7 +15305,18 @@ public:
             size_t lparen = clause.find('(');
             size_t rparen = clause.rfind(')');
             std::string clause_name = trim_omp_ws(clause.substr(0, lparen));
-            if (clause_name == "private" || clause_name == "reduction" || clause_name == "shared" || clause_name == "firstprivate" || clause_name == "collapse" || clause_name == "num_teams" || clause_name == "thread_limit" || clause_name == "schedule" || clause_name == "num_threads" || clause_name == "map" || clause_name == "device") {
+            if (clause_name == "lastprivate") {
+                std::string construct = to_lower(x.m_construct_name);
+                if (construct != "do" && construct != "do simd"
+                        && construct != "parallel do"
+                        && construct != "parallel do simd") {
+                    diag.add(Diagnostic(
+                        "the clause lastprivate is not supported for " + construct,
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+            }
+            if (clause_name == "private" || clause_name == "lastprivate" || clause_name == "reduction" || clause_name == "shared" || clause_name == "firstprivate" || clause_name == "collapse" || clause_name == "num_teams" || clause_name == "thread_limit" || clause_name == "schedule" || clause_name == "num_threads" || clause_name == "map" || clause_name == "device") {
                 if (lparen == std::string::npos || rparen == std::string::npos
                         || rparen < lparen || !trim_omp_ws(clause.substr(rparen + 1)).empty()) {
                     diag.add(Diagnostic("missing parenthesized argument in OpenMP `" + clause_name + "` clause",
@@ -15472,6 +15483,9 @@ public:
                 } else if (clause_name == "firstprivate") {
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                         ASR::make_OMPFirstPrivate_t(al, loc, vars.p, vars.n)));
+                } else if (clause_name == "lastprivate") {
+                    clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                        ASR::make_OMPLastPrivate_t(al, loc, vars.p, vars.n)));
                 } else if (clause_name == "map") {
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                         ASR::make_OMPMap_t(al, loc, map_type, vars.p, vars.n)));

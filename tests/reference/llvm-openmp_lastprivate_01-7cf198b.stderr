@@ -1,0 +1,5 @@
+ASR pass error: lastprivate variable 'a' of a parallel do construct is not supported yet
+ --> tests/errors/openmp_lastprivate_01.f90:6:1
+  |
+6 | !$omp parallel do lastprivate(a)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only an integer, real, complex or logical scalar is supported here
