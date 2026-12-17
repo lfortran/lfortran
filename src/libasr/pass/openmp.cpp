@@ -5480,7 +5480,8 @@ class ParallelRegionVisitor :
             // The enclosing parallel region lowers the private clauses of a
             // combined `parallel do`. The iteration variables of the
             // partitioned loops are assigned by name below, and are private
-            // to the thread already.
+            // to the thread already, unless the region shares them for a
+            // lastprivate clause (see make_lastprivate_copies).
             if (x.m_region == ASR::omp_region_typeType::Do) {
                 std::set<std::string> loop_variables;
                 for (auto &head : heads) {
@@ -5505,6 +5506,27 @@ class ParallelRegionVisitor :
                 if (!make_lastprivate_copies(x, heads, private_copies, copy_in,
                         needs_barrier, lastprivates)) {
                     return;
+                }
+                // The parallel region shares the variables that lastprivate
+                // clauses of its loops name (see
+                // worksharing_lastprivate_names), and one of them may be the
+                // iteration variable of this loop without being listed here.
+                // The iteration variable of a worksharing loop is private to
+                // the loop anyway, so it gets storage of its own.
+                for (auto &head : heads) {
+                    std::string name = ASRUtils::symbol_name(
+                        ASR::down_cast<ASR::Var_t>(head.m_v)->m_v);
+                    ASR::symbol_t* sym = current_scope->resolve_symbol(name);
+                    if (sym == nullptr || private_copies.count(sym)
+                            || !is_shared_by_enclosing_region(sym, name)) {
+                        continue;
+                    }
+                    ASR::expr_t* copy = b.Variable(current_scope,
+                        current_scope->get_unique_name(name + "_private"),
+                        ASRUtils::type_get_past_pointer(ASRUtils::symbol_type(sym)),
+                        ASR::intentType::Local);
+                    private_copies[sym] = copy;
+                    head.m_v = copy;
                 }
                 for (ASR::stmt_t* stmt : copy_in) {
                     nested_lowered_body.push_back(stmt);

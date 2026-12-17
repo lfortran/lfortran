@@ -26,6 +26,8 @@ real :: r
 logical :: flag
 complex :: z
 integer :: a(n)
+integer, parameter :: nbig = 100000
+integer :: b(nbig)
 
 ! The issue's reproducer: a combined parallel do and a do inside a
 ! parallel region.
@@ -144,25 +146,24 @@ end do
 if (j /= n + 1) error stop 12
 
 ! A variable that is firstprivate too starts from the original value in
-! every thread.
+! every thread, and only the last iteration changes it.
 first_last = 5
 !$omp parallel do firstprivate(first_last) lastprivate(first_last) num_threads(4)
 do i = 1, n
-    first_last = first_last + i
+    if (i == n) first_last = 2*first_last
 end do
 !$omp end parallel do
-if (first_last < 5 + n) error stop 13
-if (first_last > 5 + n*(n + 1)/2) error stop 14
+if (first_last /= 10) error stop 13
 
 first_last = 5
 !$omp parallel num_threads(4)
 !$omp do firstprivate(first_last) lastprivate(first_last) schedule(static, 1)
 do i = 1, n
-    first_last = first_last + 1
+    if (i == n) first_last = 3*first_last
 end do
 !$omp end do
 !$omp end parallel
-if (first_last < 6) error stop 15
+if (first_last /= 15) error stop 15
 
 ! Other types.
 r = -1.0
@@ -210,6 +211,25 @@ end block
 !$omp end parallel
 if (i /= n + 1) error stop 21
 if (any(a /= [(2*k, k = 1, n)])) error stop 22
+
+! A later worksharing loop of the region over the same iteration variable
+! still gives every thread a variable of its own, so it leaves the original
+! as the lastprivate clause did (or, without OpenMP, as the sequential loop
+! does).
+i = -1
+!$omp parallel num_threads(4)
+!$omp do lastprivate(i)
+do i = 1, 8
+end do
+!$omp end do
+!$omp do
+do i = 1, nbig
+    b(i) = i
+end do
+!$omp end do
+!$omp end parallel
+if (i /= 9 .and. i /= nbig + 1) error stop 23
+if (any(b /= [(k, k = 1, nbig)])) error stop 24
 
 print *, "ok"
 end program
