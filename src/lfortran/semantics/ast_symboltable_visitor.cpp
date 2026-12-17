@@ -804,6 +804,8 @@ public:
                     if ( !compiler_options.continue_compilation ) throw e;
                 }
             }
+            resolve_omp_threadprivate_vars(global_declarations.data(),
+                global_declarations.size());
         }
         // The operator interfaces of external procedures that are not
         // followed by a module or a main program.
@@ -1237,6 +1239,7 @@ public:
                 if ( !compiler_options.continue_compilation ) throw e;
             }
         }
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         // Update access of use-associated ExternalSymbol entries based on the
         // final dflt_access (set by private/public statements processed above).
         // use statements are processed before private/public, so ExternalSymbols
@@ -1816,6 +1819,7 @@ public:
             throw SemanticAbort();
         }
         handle_save();
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         finalize_interfaces();
         try {
             add_assignment_procedures();
@@ -3082,6 +3086,7 @@ public:
             to_lower(x.m_name), diag, compiler_options);
         tmp = complete_instantiation_procedure(tmp, parent_scope, x.base);
         handle_save();
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         parent_scope->add_or_overwrite_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(tmp));
 
         // Self referencing procedure declarations
@@ -4098,6 +4103,7 @@ public:
         }
         tmp = complete_instantiation_procedure(tmp, parent_scope, x.base);
         handle_save();
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         parent_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(tmp));
 
         // Self referencing procedure declarations
@@ -4963,6 +4969,7 @@ public:
         // otherwise, so their objects are checked here.
         complete_common_blocks(x.m_items, x.n_items);
         report_untyped_attribute_symbols();
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         for (size_t i=0; i<x.n_items; i++) {
             if (!is_equivalence_declaration(x.m_items[i])) continue;
             AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(x.m_items[i]);

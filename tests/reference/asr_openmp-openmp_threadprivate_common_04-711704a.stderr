@@ -1,0 +1,5 @@
+semantic error: malformed `!$omp threadprivate(...)` directive: a common block must be named as `/name/`
+ --> tests/errors/openmp_threadprivate_common_04.f90:7:5
+  |
+7 |     !$omp threadprivate(//)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^ 

@@ -1,0 +1,5 @@
+semantic error: common block /otc_other/ is not declared by a COMMON statement of this scoping unit
+ --> tests/errors/openmp_threadprivate_common_02.f90:7:5
+  |
+7 |     !$omp threadprivate(/otc_other/)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

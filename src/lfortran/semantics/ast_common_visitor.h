@@ -3731,11 +3731,21 @@ public:
                 throw SemanticAbort();
             }
             if (name.find('/') != std::string::npos) {
-                diag.add(Diagnostic(
-                    "`!$omp threadprivate(...)` common blocks are not "
-                    "supported yet",
-                    Level::Error, Stage::Semantic, { Label("", {loc}) }));
-                throw SemanticAbort();
+                // A common block is named between slashes, `/name/`; it is
+                // listed as such.
+                std::string block_name = name.size() >= 2 &&
+                    name.front() == '/' && name.back() == '/'
+                    ? trim_omp_directive_part(name.substr(1, name.size() - 2))
+                    : "";
+                if (block_name == "" ||
+                        block_name.find('/') != std::string::npos) {
+                    diag.add(Diagnostic(
+                        "malformed `!$omp threadprivate(...)` directive: "
+                        "a common block must be named as `/name/`",
+                        Level::Error, Stage::Semantic, { Label("", {loc}) }));
+                    throw SemanticAbort();
+                }
+                name = "/" + block_name + "/";
             }
             names.push_back(LCompilers::to_lower(name));
             if (comma == std::string::npos) break;
@@ -3743,48 +3753,147 @@ public:
         }
     }
 
+    // OpenMP: a variable of a common block is threadprivate only as part of
+    // its block, named as `/name/`.
+    static std::string threadprivate_common_object_message(const std::string &name) {
+        return "variable `" + name + "` of a common block cannot be named in "
+            "`!$omp threadprivate(...)`: name its common block as `/name/` "
+            "instead";
+    }
+
+    // A variable named in a threadprivate directive, resolved once the
+    // specification part of its scoping unit has been processed.
+    struct PendingThreadprivateVar {
+        SymbolTable *scope;
+        std::string name;
+        Location loc;
+    };
+    std::vector<PendingThreadprivateVar> pending_omp_threadprivate_vars;
+
     void mark_omp_threadprivate_vars(const std::string &text, const Location &loc) {
         std::vector<std::string> names;
         parse_omp_threadprivate_vars(text, loc, names);
         for (const std::string &name: names) {
+            if (name.front() == '/') {
+                // Each thread has its own copy of the storage of the common
+                // block, which a COMMON statement of the current scoping unit
+                // declares (complete_common_blocks reports one that does not).
+                get_or_create_common_block(name.substr(1, name.size() - 2),
+                    loc)->m_storage = ASR::storage_typeType::Threadprivate;
+                continue;
+            }
+            // Whether the variable has the save attribute is known only once
+            // the SAVE, COMMON and DATA statements of the unit are seen,
+            // which may follow the directive.
+            pending_omp_threadprivate_vars.push_back({current_scope, name, loc});
+        }
+    }
+
+    // Adds the name of the variable that a DATA statement object `object`
+    // (a variable, an array element or section, a structure component or
+    // an implied DO) gives an initial value to `names`.
+    static void collect_data_object_names(const AST::expr_t &object,
+            std::set<std::string> &names) {
+        if (AST::is_a<AST::DataImpliedDo_t>(object)) {
+            const AST::DataImpliedDo_t *d =
+                AST::down_cast<AST::DataImpliedDo_t>(&object);
+            for (size_t i = 0; i < d->n_object_list; i++) {
+                collect_data_object_names(*d->m_object_list[i], names);
+            }
+        } else if (AST::is_a<AST::Name_t>(object)) {
+            const AST::Name_t *n = AST::down_cast<AST::Name_t>(&object);
+            names.insert(to_lower(n->n_member > 0 ? n->m_member[0].m_name
+                : n->m_id));
+        } else if (AST::is_a<AST::FuncCallOrArray_t>(object)) {
+            const AST::FuncCallOrArray_t *f =
+                AST::down_cast<AST::FuncCallOrArray_t>(&object);
+            names.insert(to_lower(f->n_member > 0 ? f->m_member[0].m_name
+                : f->m_func));
+        }
+    }
+
+    // OpenMP requires a variable named in a threadprivate directive to have
+    // the save attribute: a module variable, a variable of a main program
+    // (both saved implicitly), or a variable saved explicitly, by a SAVE
+    // statement, or by its initialization in a declaration or a DATA
+    // statement. The directive is resolved here, after the specification
+    // part of the scoping unit (`items`) has been processed, so that the
+    // order of these statements does not matter and a bare SAVE statement
+    // does not turn a threadprivate variable back into a saved one.
+    void resolve_omp_threadprivate_vars(AST::decl_stmt_t **items,
+            size_t n_items) {
+        std::vector<PendingThreadprivateVar> vars;
+        std::vector<PendingThreadprivateVar> others;
+        for (PendingThreadprivateVar &p: pending_omp_threadprivate_vars) {
+            (p.scope == current_scope ? vars : others).push_back(p);
+        }
+        if (vars.empty()) return;
+        pending_omp_threadprivate_vars = others;
+        std::set<std::string> data_objects;
+        bool data_objects_collected = false;
+        auto report = [&](const std::string &message, const Location &loc) {
+            diag.add(Diagnostic(message, Level::Error, Stage::Semantic,
+                { Label("", {loc}) }));
+            if (!compiler_options.continue_compilation) throw SemanticAbort();
+        };
+        for (const PendingThreadprivateVar &p: vars) {
+            const std::string &name = p.name;
             ASR::symbol_t *sym = current_scope->resolve_symbol(name);
             if (!sym) {
-                diag.add(Diagnostic(
-                    "symbol `" + name + "` named in `!$omp threadprivate(...)` "
-                    "is not declared in this scope",
-                    Level::Error, Stage::Semantic, { Label("", {loc}) }));
-                throw SemanticAbort();
+                report("symbol `" + name + "` named in "
+                    "`!$omp threadprivate(...)` is not declared in this scope",
+                    p.loc);
+                continue;
             }
             ASR::symbol_t *resolved = ASRUtils::symbol_get_past_external(sym);
             if (!ASR::is_a<ASR::Variable_t>(*resolved)) {
-                diag.add(Diagnostic(
-                    "symbol `" + name + "` named in `!$omp threadprivate(...)` "
-                    "is not a variable",
-                    Level::Error, Stage::Semantic, { Label("", {loc}) }));
-                throw SemanticAbort();
+                report("symbol `" + name + "` named in "
+                    "`!$omp threadprivate(...)` is not a variable", p.loc);
+                continue;
             }
             ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(resolved);
             if (var->m_storage == ASR::storage_typeType::Parameter) {
-                diag.add(Diagnostic(
-                    "symbol `" + name + "` named in `!$omp threadprivate(...)` "
-                    "cannot have the parameter attribute",
-                    Level::Error, Stage::Semantic, { Label("", {loc}) }));
-                throw SemanticAbort();
-            }
-            ASR::symbol_t *owner = ASRUtils::get_asr_owner(resolved);
-            if (owner == nullptr || !ASR::is_a<ASR::Module_t>(*owner)) {
-                diag.add(Diagnostic(
-                    "symbol `" + name + "` named in `!$omp threadprivate(...)` "
-                    "must be a module variable",
-                    Level::Error, Stage::Semantic, { Label("", {loc}) }));
-                throw SemanticAbort();
+                report("symbol `" + name + "` named in "
+                    "`!$omp threadprivate(...)` cannot have the parameter "
+                    "attribute", p.loc);
+                continue;
             }
             if (var->m_common_block != nullptr) {
-                diag.add(Diagnostic(
-                    "`!$omp threadprivate(...)` common block variables are "
-                    "not supported yet",
-                    Level::Error, Stage::Semantic, { Label("", {loc}) }));
-                throw SemanticAbort();
+                report(threadprivate_common_object_message(name), p.loc);
+                continue;
+            }
+            ASR::symbol_t *owner = ASRUtils::get_asr_owner(resolved);
+            bool is_saved = var->m_storage == ASR::storage_typeType::Save ||
+                var->m_storage == ASR::storage_typeType::Threadprivate ||
+                (owner != nullptr && (ASR::is_a<ASR::Module_t>(*owner) ||
+                    ASR::is_a<ASR::Program_t>(*owner)));
+            if (!is_saved && var->m_parent_symtab == current_scope &&
+                    var->m_intent == ASR::intentType::Local) {
+                // DATA statements are processed with the executable
+                // statements, after this.
+                if (!data_objects_collected) {
+                    for (size_t i = 0; i < n_items; i++) {
+                        if (!AST::is_a<AST::DataStmt_t>(*items[i])) continue;
+                        AST::DataStmt_t *d =
+                            AST::down_cast<AST::DataStmt_t>(items[i]);
+                        for (size_t j = 0; j < d->n_items; j++) {
+                            AST::DataStmtSet_t *set =
+                                AST::down_cast<AST::DataStmtSet_t>(d->m_items[j]);
+                            for (size_t k = 0; k < set->n_object; k++) {
+                                collect_data_object_names(*set->m_object[k],
+                                    data_objects);
+                            }
+                        }
+                    }
+                    data_objects_collected = true;
+                }
+                is_saved = data_objects.find(name) != data_objects.end();
+            }
+            if (!is_saved) {
+                report("symbol `" + name + "` named in "
+                    "`!$omp threadprivate(...)` must be a module variable or "
+                    "have the save attribute", p.loc);
+                continue;
             }
             var->m_storage = ASR::storage_typeType::Threadprivate;
         }
@@ -5854,7 +5963,8 @@ public:
         if (!v) return false;
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
         return is_data_saved_local_owner(owner)
-            && v->m_storage == ASR::storage_typeType::Save
+            && (v->m_storage == ASR::storage_typeType::Save
+                || v->m_storage == ASR::storage_typeType::Threadprivate)
             && v->m_symbolic_value != nullptr && v->m_common_block == nullptr;
     }
 
@@ -8287,10 +8397,6 @@ public:
         if (v.m_abi == ASR::abiType::BindC || v.m_bindc_name != nullptr) {
             reject("variable '" + name + "' with the BIND attribute cannot "
                 "be in a common block");
-        }
-        if (v.m_storage == ASR::storage_typeType::Threadprivate) {
-            reject("threadprivate variable '" + name + "' in a common block "
-                "is not supported yet");
         }
         if (ASRUtils::is_pointer(v.m_type)) {
             return;
@@ -11480,9 +11586,16 @@ public:
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrSave) {
                                     if (s.m_sym == AST::symbolType::Slash) {
-                                        get_or_create_common_block(sym,
-                                            x.m_syms[i].loc)->m_storage =
+                                        // The storage of a threadprivate
+                                        // block is saved already.
+                                        ASR::CommonBlock_t *block =
+                                            get_or_create_common_block(sym,
+                                                x.m_syms[i].loc);
+                                        if (block->m_storage !=
+                                                ASR::storage_typeType::Threadprivate) {
+                                            block->m_storage =
                                                 ASR::storage_typeType::Save;
+                                        }
                                         continue;
                                     }
                                     ASR::symbol_t* sym_ = current_scope->get_symbol(sym);

@@ -1,0 +1,5 @@
+ASR verify pass error [asr.verify.common_block.storage]: CommonBlock 'common~blk' must have Default, Save or Threadprivate storage
+  --> tests/asr/verify/common_block_parameter_storage.asr:58:27
+   |
+58 |             "common~blk" (CommonBlock
+   |                           ^^^^^^^^^^^ failed here
