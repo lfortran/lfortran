@@ -635,12 +635,76 @@ static ASR::expr_t* make_shared_descriptor_member_expr(Allocator &al,
         ASRUtils::symbol_type(member_sym), nullptr));
 }
 
+// The symbol in `current_scope` that names `component`, a procedure pointer
+// component called by code moved into `current_scope`. It refers to the
+// component of the derived type that `import_struct_declaration` makes
+// visible there.
+static ASR::symbol_t* import_procedure_component(Allocator &al,
+        OpenMPOutlineState &copies, SymbolTable* current_scope,
+        SymbolTable* outermost_scope, ASR::symbol_t* component) {
+    ASR::symbol_t* member = ASRUtils::symbol_get_past_external(component);
+    ASR::symbol_t* owner = ASRUtils::get_asr_owner(member);
+    LCOMPILERS_ASSERT(owner != nullptr && ASR::is_a<ASR::Struct_t>(*owner));
+    ASR::symbol_t* struct_decl = import_struct_declaration(al, copies,
+        current_scope, owner);
+    if (copies.failed || struct_decl == nullptr) return nullptr;
+    ASR::symbol_t* struct_def = ASRUtils::symbol_get_past_external(struct_decl);
+    bool copied = struct_def != owner;
+    if (copied) {
+        member = ASR::down_cast<ASR::Struct_t>(struct_def)->m_symtab->get_symbol(
+            ASRUtils::symbol_name(member));
+        LCOMPILERS_ASSERT(member != nullptr);
+    }
+    std::string name = ASRUtils::symbol_name(component);
+    ASR::symbol_t* sym = resolve_symbol_within(current_scope, outermost_scope, name);
+    if (sym != nullptr && ASRUtils::symbol_get_past_external(sym) == member) {
+        return sym;
+    }
+    if (current_scope->get_symbol(name) != nullptr) {
+        name = current_scope->get_unique_name(name, false);
+    }
+    char* module_name = ASR::down_cast<ASR::Struct_t>(struct_def)->m_name;
+    char** scope_names = nullptr;
+    size_t n_scope_names = 0;
+    ASR::accessType access = ASR::accessType::Public;
+    if (ASR::is_a<ASR::ExternalSymbol_t>(*component)) {
+        ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(component);
+        access = ext->m_access;
+        if (!copied) {
+            module_name = ext->m_module_name;
+            scope_names = ext->m_scope_names;
+            n_scope_names = ext->n_scope_names;
+        }
+    }
+    sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
+        component->base.loc, current_scope, s2c(al, name), member,
+        module_name, scope_names, n_scope_names,
+        ASRUtils::symbol_name(member), access));
+    current_scope->add_symbol(name, sym);
+    return sym;
+}
+
 template <typename T>
 static void import_call_target(Allocator &al, OpenMPOutlineState &copies,
         SymbolTable* current_scope, SymbolTable* outermost_scope, const T &x) {
     if (copies.failed) return;
     T* x_copy = const_cast<T*>(&x);
     ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
+    if (ASR::is_a<ASR::Variable_t>(*target) && x.m_dt != nullptr) {
+        // A call through a procedure pointer component of `x.m_dt`.
+        ASR::symbol_t* component = import_procedure_component(al, copies,
+            current_scope, outermost_scope, x.m_name);
+        if (copies.failed) return;
+        LCOMPILERS_ASSERT(component != nullptr);
+        x_copy->m_name = component;
+        if (x_copy->m_original_name) {
+            ASR::symbol_t* original = import_procedure_declaration(al, copies,
+                current_scope, x_copy->m_original_name);
+            if (copies.failed) return;
+            x_copy->m_original_name = original ? original : component;
+        }
+        return;
+    }
     if (ASR::is_a<ASR::Variable_t>(*target)) {
         // A call through a procedure variable, which is either declared in
         // the visited scopes or is a module-scope procedure pointer.
@@ -1581,11 +1645,17 @@ class InvolvedSymbolsCollector:
             return;
         }
 
-        // A call through a procedure variable involves the variable.
+        // A call through a procedure variable involves the variable. A call
+        // through a procedure pointer component (`x.m_dt` set, e.g. `h%g`)
+        // involves only the objects `x.m_dt` refers to (`h`), which the walk
+        // visits; the component is not a variable of the region.
         template <typename T>
         void visit_procedure_variable_call(const T &x) {
             ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
             if (ASR::is_a<ASR::Variable_t>(*target)) {
+                if (x.m_dt != nullptr) {
+                    return;
+                }
                 visit_Var(*ASR::down_cast<ASR::Var_t>(ASRUtils::EXPR(
                     ASR::make_Var_t(al, x.base.base.loc, x.m_name))));
             } else if (ASR::is_a<ASR::Function_t>(*target)) {
