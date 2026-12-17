@@ -3,9 +3,14 @@ implicit none
 type :: t
     integer :: i = 0
 end type
+type :: holder
+    real, pointer :: p(:, :, :) => null()
+end type
 real(8), allocatable :: q1(:), q2(:, :), qa(:, :)
 type(t), allocatable :: tq(:, :)
 integer, allocatable, save :: iq(:, :, :)
+type(holder), save :: hinit = holder(null())
+type(holder) :: hdef
 contains
     subroutine alloc(a, r)
     real(8), allocatable, intent(inout) :: a(..)
@@ -33,6 +38,17 @@ contains
     select rank (a)
     rank (3)
         r = 3
+    rank default
+        r = -1
+    end select
+    end function
+
+    integer function rank_p(a) result(r)
+    real, pointer, intent(inout) :: a(..)
+    if (associated(a)) error stop
+    select rank (a)
+    rank (3)
+        r = rank(a)
     rank default
         r = -1
     end select
@@ -69,5 +85,7 @@ if (any(shape(l2) /= [2, 4])) error stop
 
 if (rank_t(tq) /= 2) error stop
 if (rank_i(iq) /= 3) error stop
+if (rank_p(hinit%p) /= 3) error stop
+if (rank_p(hdef%p) /= 3) error stop
 print *, "ok"
 end program

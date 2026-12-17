@@ -8369,8 +8369,9 @@ public:
     // array descriptor, and that pointer is never null: an unassociated pointer
     // points at a valid descriptor whose data pointer is null, because every
     // reader of it dereferences the descriptor pointer unconditionally. Static
-    // data cannot run the usual runtime descriptor setup, so it gets a zeroed
-    // companion descriptor global instead. This is the single place that builds
+    // data cannot run the usual runtime descriptor setup, so it gets a null
+    // companion descriptor global instead: no data, zero bounds, and the
+    // declared rank of `array_type`. This is the single place that builds
     // one; `desc_type` is the descriptor structure type of the array. The
     // descriptor is mutable storage, so exactly one object may point at the
     // result; see `create_single_use_null_array_descriptor_global` below for
