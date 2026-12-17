@@ -13121,11 +13121,17 @@ ASR::symbol_t* import_struct_instance_member(Allocator& al,
                        *ASR::down_cast<ASR::symbol_t>(struct_t_import_scope->asr_owner)) ||
                     ASRUtils::is_device_kernel(
                        ASR::down_cast<ASR::symbol_t>(struct_t_import_scope->asr_owner)))) {
-            struct_t_import_scope = struct_t_import_scope->parent;
-            if (struct_t_import_scope->asr_owner != nullptr
-                && !ASR::is_a<ASR::symbol_t>(*struct_t_import_scope->asr_owner)) {
+            // Outside a module the import stays in the outermost procedure
+            // or program. A symbol in the global scope is visible from the
+            // modules of the same file too, and their module files could not
+            // reference it.
+            SymbolTable* parent = struct_t_import_scope->parent;
+            if (parent == nullptr || parent->parent == nullptr
+                || (parent->asr_owner != nullptr
+                    && !ASR::is_a<ASR::symbol_t>(*parent->asr_owner))) {
                 break;
             }
+            struct_t_import_scope = parent;
         }
         LCOMPILERS_ASSERT(struct_t_import_scope != nullptr);
 
