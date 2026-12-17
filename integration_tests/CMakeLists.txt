@@ -9283,6 +9283,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     RUN(NAME complex10_arith_01 LABELS gfortran llvm)
     RUN(NAME complex10_array_01 LABELS gfortran llvm)
     RUN(NAME complex10_intrinsic_math_01 LABELS gfortran llvm)
+    RUN(NAME complex10_intrinsic_math_02 LABELS gfortran llvm)
     RUN(NAME complex10_io_01 LABELS gfortran llvm)
     RUN(NAME complex10_module_01 LABELS gfortran llvm EXTRAFILES complex10_module_01_mod.f90)
     RUN(NAME complex10_args_01 LABELS gfortran llvm)

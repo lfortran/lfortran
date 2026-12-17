@@ -8026,6 +8026,285 @@ static void c80_put_parts(struct _lfortran_complex_80 *p, long double re,
     store_real10_storage(&p->im, im);
 }
 
+// Some C libraries lack C99 long double complex functions: FreeBSD's libm,
+// for example, has no ccosl, csinl or ctanl. CMake defines
+// LFORTRAN_HAVE_<FUNCTION> for every one that the C library provides. The
+// c80_<function> routines below call it then, and otherwise compute the
+// result from real long double functions.
+
+static inline long double complex c80_cmplx(long double re, long double im) {
+    // Not CMPLXL: its definition above does not keep signed zeros.
+    union { long double complex z; long double part[2]; } u;
+    u.part[0] = re;
+    u.part[1] = im;
+    return u.z;
+}
+
+static inline long double complex c80_cexp_fallback(long double x,
+        long double y) {
+    long double e = expl(x);
+    if (y == 0) return c80_cmplx(e, y);
+    return c80_cmplx(e * cosl(y), e * sinl(y));
+}
+
+static inline long double complex c80_clog_fallback(long double x,
+        long double y) {
+    long double ax = fabsl(x), ay = fabsl(y), h = hypotl(x, y), re;
+    if (h > 0.7L && h < 1.4L) {
+        // log|z| near |z| = 1, without the cancellation of log(h)
+        if (ax < ay) {
+            long double t = ax;
+            ax = ay;
+            ay = t;
+        }
+        re = 0.5L * log1pl((ax - 1) * (ax + 1) + ay * ay);
+    } else {
+        re = logl(h);
+    }
+    return c80_cmplx(re, atan2l(y, x));
+}
+
+static inline long double complex c80_csqrt_fallback(long double x,
+        long double y) {
+    long double t;
+    if (x == 0 && y == 0) return c80_cmplx(0, y);
+    t = sqrtl(0.5L * fabsl(x) + 0.5L * hypotl(x, y));
+    if (x >= 0) return c80_cmplx(t, y / (2 * t));
+    return c80_cmplx(fabsl(y) / (2 * t), copysignl(t, y));
+}
+
+static inline long double complex c80_csinh_fallback(long double x,
+        long double y) {
+    return c80_cmplx(sinhl(x) * cosl(y), coshl(x) * sinl(y));
+}
+
+static inline long double complex c80_ccosh_fallback(long double x,
+        long double y) {
+    return c80_cmplx(coshl(x) * cosl(y), sinhl(x) * sinl(y));
+}
+
+static inline long double complex c80_ctanh_fallback(long double x,
+        long double y) {
+    long double t, b, s, rho, d;
+    if (fabsl(x) > 0.35L * (LDBL_MANT_DIG + 2)) {
+        // tanh(x) rounds to +-1 and the imaginary part
+        // sin(2y) / (cosh(2x) + cos(2y)) to 2 sin(2y) exp(-2|x|).
+        return c80_cmplx(copysignl(1, x),
+            4 * sinl(y) * cosl(y) * expl(-2 * fabsl(x)));
+    }
+    // Kahan, "Branch cuts for complex elementary functions" (1987)
+    t = tanl(y);
+    b = 1 + t * t;
+    s = sinhl(x);
+    rho = sqrtl(1 + s * s);
+    d = 1 + b * s * s;
+    return c80_cmplx(b * s * rho / d, t / d);
+}
+
+// For x, y >= 0, the real parts of asin(x + iy) and acos(x + iy) and the
+// imaginary part of asin(x + iy), following Hull, Fairgrieve and Tang,
+// "Implementing the complex arcsine and arccosine functions using exception
+// handling", ACM TOMS 23 (1997) 299-335, without the rescaling of arguments
+// near the limits of the exponent range.
+static inline void c80_asin_acos_parts(long double x, long double y,
+        long double *asin_re, long double *acos_re, long double *im) {
+    long double r = hypotl(x + 1, y), s = hypotl(x - 1, y);
+    long double a = 0.5L * (r + s), b = x / a, yy = y * y, am1, d;
+    if (a <= 1.5L) {
+        if (x < 1) {
+            am1 = 0.5L * (yy / (r + (x + 1)) + yy / (s + (1 - x)));
+        } else {
+            am1 = 0.5L * (yy / (r + (x + 1)) + (s + (x - 1)));
+        }
+        *im = log1pl(am1 + sqrtl(am1 * (a + 1)));
+    } else {
+        *im = logl(a + sqrtl((a - 1) * (a + 1)));
+    }
+    if (b <= 0.6417L) {
+        *asin_re = asinl(b);
+        *acos_re = acosl(b);
+    } else if (x <= 1) {
+        d = sqrtl(0.5L * (a + x) * (yy / (r + (x + 1)) + (s + (1 - x))));
+        *asin_re = atanl(x / d);
+        *acos_re = atanl(d / x);
+    } else {
+        d = y * sqrtl(0.5L * ((a + x) / (r + (x + 1))
+            + (a + x) / (s + (x - 1))));
+        *asin_re = atanl(x / d);
+        *acos_re = atanl(d / x);
+    }
+}
+
+static inline long double complex c80_casin_fallback(long double x,
+        long double y) {
+    long double re, acos_re, im;
+    c80_asin_acos_parts(fabsl(x), fabsl(y), &re, &acos_re, &im);
+    return c80_cmplx(copysignl(re, x), copysignl(im, y));
+}
+
+static inline long double complex c80_cacos_fallback(long double x,
+        long double y) {
+    long double asin_re, re, im;
+    c80_asin_acos_parts(fabsl(x), fabsl(y), &asin_re, &re, &im);
+    if (x < 0) re = 3.14159265358979323846264338327950288L - re;
+    return c80_cmplx(re, -copysignl(im, y));
+}
+
+static inline long double complex c80_catanh_fallback(long double x,
+        long double y) {
+    long double ax = fabsl(x), ay = fabsl(y);
+    long double re = 0.25L * log1pl(4 * ax / ((1 - ax) * (1 - ax) + ay * ay));
+    long double im = 0.5L * atan2l(2 * ay, (1 - ax) * (1 + ax) - ay * ay);
+    return c80_cmplx(copysignl(re, x), copysignl(im, y));
+}
+
+// The trigonometric functions from the hyperbolic ones and the reverse:
+// f(x + iy) = -i g(-y + ix) for (f, g) = (sin, sinh), (tan, tanh),
+// (asinh, asin), (atan, atanh), and cos(x + iy) = cosh(-y + ix).
+static inline long double complex c80_mul_minus_i(long double complex w) {
+    return c80_cmplx(cimagl(w), -creall(w));
+}
+
+static long double complex c80_csqrt(long double complex z) {
+#ifdef LFORTRAN_HAVE_CSQRTL
+    return csqrtl(z);
+#else
+    return c80_csqrt_fallback(creall(z), cimagl(z));
+#endif
+}
+
+static long double complex c80_cexp(long double complex z) {
+#ifdef LFORTRAN_HAVE_CEXPL
+    return cexpl(z);
+#else
+    return c80_cexp_fallback(creall(z), cimagl(z));
+#endif
+}
+
+static long double complex c80_clog(long double complex z) {
+#ifdef LFORTRAN_HAVE_CLOGL
+    return clogl(z);
+#else
+    return c80_clog_fallback(creall(z), cimagl(z));
+#endif
+}
+
+static long double complex c80_cpow(long double complex a,
+        long double complex b) {
+#ifdef LFORTRAN_HAVE_CPOWL
+    return cpowl(a, b);
+#else
+    long double br = creall(b), bi = cimagl(b), lr, li;
+    long double complex l;
+    if (creall(a) == 0 && cimagl(a) == 0) {
+        if (br == 0 && bi == 0) return c80_cmplx(1, 0);
+        if (br > 0) return c80_cmplx(0, 0);
+    }
+    l = c80_clog(a);
+    lr = creall(l);
+    li = cimagl(l);
+    return c80_cexp(c80_cmplx(br * lr - bi * li, br * li + bi * lr));
+#endif
+}
+
+static long double complex c80_csin(long double complex z) {
+#ifdef LFORTRAN_HAVE_CSINL
+    return csinl(z);
+#else
+    return c80_mul_minus_i(c80_csinh_fallback(-cimagl(z), creall(z)));
+#endif
+}
+
+static long double complex c80_ccos(long double complex z) {
+#ifdef LFORTRAN_HAVE_CCOSL
+    return ccosl(z);
+#else
+    return c80_ccosh_fallback(-cimagl(z), creall(z));
+#endif
+}
+
+static long double complex c80_ctan(long double complex z) {
+#ifdef LFORTRAN_HAVE_CTANL
+    return ctanl(z);
+#else
+    return c80_mul_minus_i(c80_ctanh_fallback(-cimagl(z), creall(z)));
+#endif
+}
+
+static long double complex c80_csinh(long double complex z) {
+#ifdef LFORTRAN_HAVE_CSINHL
+    return csinhl(z);
+#else
+    return c80_csinh_fallback(creall(z), cimagl(z));
+#endif
+}
+
+static long double complex c80_ccosh(long double complex z) {
+#ifdef LFORTRAN_HAVE_CCOSHL
+    return ccoshl(z);
+#else
+    return c80_ccosh_fallback(creall(z), cimagl(z));
+#endif
+}
+
+static long double complex c80_ctanh(long double complex z) {
+#ifdef LFORTRAN_HAVE_CTANHL
+    return ctanhl(z);
+#else
+    return c80_ctanh_fallback(creall(z), cimagl(z));
+#endif
+}
+
+static long double complex c80_casin(long double complex z) {
+#ifdef LFORTRAN_HAVE_CASINL
+    return casinl(z);
+#else
+    return c80_casin_fallback(creall(z), cimagl(z));
+#endif
+}
+
+static long double complex c80_cacos(long double complex z) {
+#ifdef LFORTRAN_HAVE_CACOSL
+    return cacosl(z);
+#else
+    return c80_cacos_fallback(creall(z), cimagl(z));
+#endif
+}
+
+static long double complex c80_catan(long double complex z) {
+#ifdef LFORTRAN_HAVE_CATANL
+    return catanl(z);
+#else
+    return c80_mul_minus_i(c80_catanh_fallback(-cimagl(z), creall(z)));
+#endif
+}
+
+static long double complex c80_casinh(long double complex z) {
+#ifdef LFORTRAN_HAVE_CASINHL
+    return casinhl(z);
+#else
+    return c80_mul_minus_i(c80_casin_fallback(-cimagl(z), creall(z)));
+#endif
+}
+
+static long double complex c80_cacosh(long double complex z) {
+#ifdef LFORTRAN_HAVE_CACOSHL
+    return cacoshl(z);
+#else
+    // acosh(z) = +-i acos(z), the sign giving a nonnegative real part
+    long double complex w = c80_cacos_fallback(creall(z), cimagl(z));
+    return c80_cmplx(fabsl(cimagl(w)), copysignl(creall(w), cimagl(z)));
+#endif
+}
+
+static long double complex c80_catanh(long double complex z) {
+#ifdef LFORTRAN_HAVE_CATANHL
+    return catanhl(z);
+#else
+    return c80_catanh_fallback(creall(z), cimagl(z));
+#endif
+}
+
 LFORTRAN_API void _lfortran_complex_add_80(struct _lfortran_complex_80* a,
         struct _lfortran_complex_80* b, struct _lfortran_complex_80 *result)
 {
@@ -8068,7 +8347,7 @@ LFORTRAN_API void _lfortran_complex_div_80(struct _lfortran_complex_80* a,
 LFORTRAN_API void _lfortran_complex_pow_80(struct _lfortran_complex_80* a,
         struct _lfortran_complex_80* b, struct _lfortran_complex_80 *result)
 {
-    c80_put(result, cpowl(c80_get(a), c80_get(b)));
+    c80_put(result, c80_cpow(c80_get(a), c80_get(b)));
 }
 
 // The same algorithm as for the lower precisions.
@@ -8117,35 +8396,35 @@ LFORTRAN_API void _lfortran_c80_phase(struct _lfortran_complex_80 *x,
 }
 
 LFORTRAN_API void _lfortran_c80_sqrt(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, csqrtl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_csqrt(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_exp(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, cexpl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_cexp(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_log(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, clogl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_clog(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_sin(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, csinl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_csin(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_cos(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, ccosl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_ccos(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_tan(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, ctanl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_ctan(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_sinh(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, csinhl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_csinh(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_cosh(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, ccoshl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_ccosh(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_tanh(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, ctanhl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_ctanh(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_asin(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, casinl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_casin(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_acos(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, cacosl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_cacos(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_atan(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, catanl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_catan(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_asinh(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, casinhl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_casinh(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_acosh(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, cacoshl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_cacosh(c80_get(x))); }
 LFORTRAN_API void _lfortran_c80_atanh(struct _lfortran_complex_80 *x,
-        struct _lfortran_complex_80 *result) { c80_put(result, catanhl(c80_get(x))); }
+        struct _lfortran_complex_80 *result) { c80_put(result, c80_catanh(c80_get(x))); }
 
 #endif
 
