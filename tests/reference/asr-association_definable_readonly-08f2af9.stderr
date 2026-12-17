@@ -1,0 +1,5 @@
+ASR verify pass error [asr.verify.association.definable]: A data association must preserve its selector's nondefinability
+  --> tests/asr/verify/association_definable_readonly.asr:42:30
+   |
+42 |                         "a" (Variable
+   |                              ^^^^^^^^ failed here
