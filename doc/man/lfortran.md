@@ -88,6 +88,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--march TEXT`: Generate code for the selected instruction-set architecture (`native` for the host)
 - `--mcpu TEXT`: Generate and tune code for the selected CPU (`native` for the host)
 - `--mtune TEXT`: Tune code for the selected CPU without changing the instruction set (`native` for the host)
+- `--mcmodel TEXT`: Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`)
 - `--print-targets`: Print the registered targets
 - `--implicit-typing`: Allow implicit typing
 - `--implicit-interface`: Allow implicit interface
