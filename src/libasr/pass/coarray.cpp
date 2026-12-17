@@ -4409,6 +4409,16 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         // one) is a descriptor array now, which a cast of it must start from.
         void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t *x) {
             ASR::BaseExprReplacer<CoarrayPrifReplacer>::replace_ArrayPhysicalCast(x);
+            ASR::symbol_t *sym = nullptr;
+            if (ASR::is_a<ASR::Var_t>(*x->m_arg)) {
+                sym = ASR::down_cast<ASR::Var_t>(x->m_arg)->m_v;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*x->m_arg)) {
+                sym = ASR::down_cast<ASR::StructInstanceMember_t>(x->m_arg)->m_m;
+            }
+            if (sym == nullptr ||
+                    !prif.original_types.count(ASRUtils::symbol_get_past_external(sym))) {
+                return;
+            }
             ASR::ttype_t *arg_type = ASRUtils::expr_type(x->m_arg);
             if (!ASRUtils::is_pointer(arg_type) || !ASRUtils::is_array(arg_type)) return;
             ASR::array_physical_typeType old = ASRUtils::extract_physical_type(arg_type);
