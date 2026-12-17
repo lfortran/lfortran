@@ -1744,6 +1744,12 @@ class CaffeineTests(unittest.TestCase):
                 self.assertTrue(any(call["command"] == "cmake" for call in calls))
                 self.assertFalse((self.directory / "OpenCoarrays").exists())
 
+    def test_unregistered_image_counts_default_to_four(self):
+        del self.env["CAF_IMAGES"]
+        result, calls = self.run_caffeine()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_capability_coverage(calls, default_images="4")
+
     def test_macos_still_runs_unit_and_capability_tests_without_opencoarrays(self):
         # The environment's CC and CXX (Xcode's Clang in pixi.toml) are kept.
         cc, cxx = str(self.bin / "clang"), str(self.bin / "clang++")
