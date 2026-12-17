@@ -3993,6 +3993,8 @@ RUN(NAME derived_type_c_funptr_array_01 LABELS gfortran llvm)
 RUN(NAME derived_type_c_ptr_array_ctor_01 LABELS gfortran llvm)
 RUN(NAME multi_file_member_access_01 LABELS gfortran llvm llvm_single_invocation EXTRAFILES multi_file_member_access_01_mod.f90)
 RUN(NAME multi_file_member_access_02 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_member_access_02_mod.f90)
+RUN(NAME multi_file_module_variable_01 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_01_mod.f90 multi_file_module_variable_01_sub.f90) # an external procedure uses modules of another file that the main program does not use (#20612)
+RUN(NAME multi_file_module_variable_02 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_02_mod.f90 multi_file_module_variable_02_submod.f90 multi_file_module_variable_02_sub.f90) # the same, with the module procedures implemented in a submodule of another file
 RUN(NAME type_bound_generic_member_access_01 LABELS gfortran llvm)
 RUN(NAME type_bound_generic_member_access_02 LABELS gfortran llvm)
 RUN(NAME type_bound_generic_member_access_03 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)

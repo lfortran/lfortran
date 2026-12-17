@@ -2179,7 +2179,10 @@ static inline void set_function_result_lbounds_to_one(Allocator& al,
     }
 }
 
-void mark_modules_as_external(const LCompilers::ASR::TranslationUnit_t &u);
+// Marks the modules of `u` as defined in another object file, except the
+// ones named in `defined_here`
+void mark_modules_as_external(const LCompilers::ASR::TranslationUnit_t &u,
+    const std::set<std::string> &defined_here = {});
 
 // Returns a string as long as `string_type` with every character equal to
 // `fill`, or nullptr when that length is not known at compile time.
