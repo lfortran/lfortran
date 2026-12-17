@@ -16052,15 +16052,14 @@ ASR::expr_t* struct_base_lending_shape(ASR::ArrayItem_t* x) {
     }
     // The chain has to bottom out in an array variable or an array component
     // of a scalar, or in a section of one, as in `w(2:4)%u(1)`: a section is
-    // an array in its own right, whose shape the reference takes. An element
-    // underneath is a scalar. A section with a vector subscript is not
-    // supported here and is left alone.
+    // an array in its own right, whose shape the reference takes. So is a
+    // selection with a vector subscript, as in `w(idx)%u(1)` or
+    // `w(idx, 2:3)%u(1)`. An element underneath is a scalar.
+    if( is_vector_subscripted_selection(root) ) {
+        return base;
+    }
     if( ASR::is_a<ASR::ArraySection_t>(*root) ) {
-        ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(root);
-        if( is_array_indexed_with_array_indices(section) ) {
-            return nullptr;
-        }
-        root = section->m_v;
+        root = ASR::down_cast<ASR::ArraySection_t>(root)->m_v;
     }
     if( ASR::is_a<ASR::ArrayItem_t>(*root) ) {
         // The chain bottoms out in an element selection of its own, as in
@@ -16085,6 +16084,28 @@ ASR::expr_t* struct_base_lending_shape(ASR::ArrayItem_t* x) {
         return nullptr;
     }
     return base;
+}
+
+ASR::expr_t** vector_subscripted_struct_base(ASR::expr_t** expr_address) {
+    ASR::expr_t** address = expr_address;
+    while( true ) {
+        ASR::expr_t* expr = *address;
+        if( ASR::is_a<ASR::StructInstanceMember_t>(*expr) ) {
+            address = &ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+            continue;
+        }
+        if( address != expr_address && is_vector_subscripted_selection(expr) ) {
+            return address;
+        }
+        // Past the element selection of `w(idx)%u(2)`, which is shaped
+        // like the array below it.
+        if( !ASR::is_a<ASR::ArrayItem_t>(*expr) ||
+            struct_base_lending_shape(
+                ASR::down_cast<ASR::ArrayItem_t>(expr)) == nullptr ) {
+            return nullptr;
+        }
+        address = &ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v;
+    }
 }
 
 ASR::ttype_t* create_array_type_with_empty_dims(Allocator& al,

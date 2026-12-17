@@ -5768,6 +5768,17 @@ static inline bool is_array_indexed_with_array_indices(T* x) {
     return is_array_indexed_with_array_indices(x->m_args, x->n_args);
 }
 
+// Whether `x` is a section or an element selection with a vector subscript,
+// as in `w(idx)` or `w(idx, 1:2)`.
+static inline bool is_vector_subscripted_selection(ASR::expr_t* x) {
+    return (ASR::is_a<ASR::ArraySection_t>(*x) &&
+            is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(x))) ||
+        (ASR::is_a<ASR::ArrayItem_t>(*x) &&
+            is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArrayItem_t>(x)));
+}
+
 // The part of nonzero rank of a chain of components, as in `w%nest` with `w`
 // an array, or `s%w` with `s` a scalar and `w` an array component: walk down
 // the chain for as long as the parent of a component is itself an array. What
@@ -5798,8 +5809,22 @@ static inline ASR::expr_t* get_struct_member_chain_array_part(ASR::expr_t* expr)
 // an array variable (of any kind: fixed size, `allocatable`, `pointer`,
 // assumed-shape), in an array component of a scalar, as in `s%w%u(1)`, or in
 // a section of either, as in `w(2:4)%u(1)`. The array passes bind such a
-// section to a pointer, or copy it, before they index it.
+// section to a pointer, or copy it, before they index it. With a vector
+// subscript, as in `w(idx)%u(1)`, they copy it or index it as `w(idx(i))`.
 ASR::expr_t* struct_base_lending_shape(ASR::ArrayItem_t* x);
+
+// The address of the array with a vector subscript below the components of
+// `w(idx)%u`, `w(idx)%u(2)` or `w(idx, 1:2)%u`, which gives the reference its
+// shape, or nullptr when there is none. The array passes index it element by
+// element, as `w(idx(i))`, and select the components out of each element.
+ASR::expr_t** vector_subscripted_struct_base(ASR::expr_t** expr_address);
+
+// The array with a vector subscript below the components of `x`, as found by
+// the function above, or nullptr.
+static inline ASR::expr_t* get_vector_subscripted_struct_base(ASR::expr_t* x) {
+    ASR::expr_t** base = vector_subscripted_struct_base(&x);
+    return base != nullptr ? *base : nullptr;
+}
 
 ASR::ttype_t* create_array_type_with_empty_dims(Allocator& al,
     size_t value_n_dims, ASR::ttype_t* value_type);

@@ -6632,3 +6632,22 @@ contains
         end do
     end subroutine
 end module
+
+module cc1_vector_subscript_component_bounds_m
+contains
+    subroutine cc1_vector_subscript_component_bounds()
+        ! A constant index of a component selected through a vector subscript
+        ! is checked against the bounds of the component
+        type :: cc1_vscb_u
+            integer :: v(3)
+        end type
+        type :: cc1_vscb_t
+            type(cc1_vscb_u) :: b(2)
+            type(cc1_vscb_u) :: c(-1:1)
+        end type
+        type(cc1_vscb_t) :: a(3)
+        integer :: r(3)
+        r = a([1, 2, 3])%b(3)%v(1)  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+        r = a([1, 2, 3])%c(2)%v(1)  ! {Error} Array index 2 is out of bounds (-1 to 1) in dimension 1
+    end subroutine
+end module

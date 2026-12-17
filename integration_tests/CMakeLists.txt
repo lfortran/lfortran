@@ -9477,6 +9477,10 @@ RUN(NAME derived_types_array_broadcast_01 LABELS gfortran llvm)
 RUN(NAME derived_types_allocatable_comp_int_index_01 LABELS gfortran llvm)
 
 RUN(NAME derived_types_vector_subscript_03 LABELS gfortran llvm)
+RUN(NAME derived_types_vector_subscript_04 LABELS gfortran llvm)
+RUN(NAME derived_types_vector_subscript_05 LABELS gfortran llvm)
+RUN(NAME derived_types_vector_subscript_06 LABELS gfortran llvm)
+RUN(NAME derived_types_vector_subscript_07 LABELS gfortran llvm)
 RUN(NAME derived_types_array_section_member_01 LABELS gfortran llvm)
 
 RUN(NAME allocate_source_poly_to_mono_01 LABELS gfortran llvm)
