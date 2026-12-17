@@ -15,7 +15,7 @@ see the documentation in that script for details and motivation.
 %locations
 %glr-parser
 %expect    192 // shift/reduce conflicts
-%expect-rr 192 // reduce/reduce conflicts
+%expect-rr 215 // reduce/reduce conflicts
 
 // Uncomment this to get verbose error messages
 //%define parse.error verbose
@@ -1443,12 +1443,16 @@ var_decl
         LLOC(@$, @4); $$ = VAR_DECL1b($2, $4, TRIVIA_AFTER($5, @$), @$); }
     | TK_LABEL var_type var_sym_decl_list sep {
         LLOC(@$, @3); $$ = VAR_DECL1c($2, $3, TRIVIA_AFTER($4, @$), @$); }
+    | TK_LABEL var_type "," var_sym_decl_list sep {
+        LLOC(@$, @4); $$ = fn_VAR_DECL1d(p.m_a, $2, $4, TRIVIA_AFTER($5, @$), @$, p.diag); }
     | var_type var_modifier_list "::" var_sym_decl_list sep {
         LLOC(@$, @4); $$ = VAR_DECL1a($1, $2, $4, TRIVIA_AFTER($5, @$), @$); }
     | var_type "::" var_sym_decl_list sep {
         LLOC(@$, @3); $$ = VAR_DECL1b($1, $3, TRIVIA_AFTER($4, @$), @$); }
     | var_type var_sym_decl_list sep {
         LLOC(@$, @2); $$ = VAR_DECL1c($1, $2, TRIVIA_AFTER($3, @$), @$); }
+    | var_type "," var_sym_decl_list sep {
+        LLOC(@$, @3); $$ = fn_VAR_DECL1d(p.m_a, $1, $3, TRIVIA_AFTER($4, @$), @$, p.diag); }
     | var_modifier sep {
         LLOC(@$, @1); $$ = VAR_DECL2($1, TRIVIA_AFTER($2, @$), @$); }
     | var_modifier var_sym_decl_list sep {

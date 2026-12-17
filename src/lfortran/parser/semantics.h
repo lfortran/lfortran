@@ -594,6 +594,33 @@ ast_t* fn_VAR_DECL1c(Allocator &al,
 #define VAR_DECL1c(vartype, varsym, trivia, l) \
     fn_VAR_DECL1c(p.m_a, vartype, varsym, trivia, l, p.diag)
 
+// `CHARACTER*len, name-list` (F2023 R723: char-selector is `* char-length
+// [,]`): the comma is permitted only after a `*` length selector and only
+// when the declaration has no `::`.
+ast_t* fn_VAR_DECL1d(Allocator &al,
+    ast_t *vartype, const Vec<var_sym_t> &varsym, ast_t *trivia,
+            Location l, LCompilers::diag::Diagnostics &diagnostics) {
+    bool star_length = false;
+    decl_attribute_t *attr = down_cast<decl_attribute_t>(vartype);
+    if (is_a<AttrType_t>(*attr)) {
+        AttrType_t *t = down_cast<AttrType_t>(attr);
+        if (t->m_type == decl_typeType::TypeCharacter) {
+            // `*(*)` is stored as a symbol; `*n` and `*(expr)` as a kind item
+            // that, unlike `(n)`, starts where the type starts.
+            star_length = t->m_sym == symbolType::DoubleAsterisk ||
+                (t->n_kind == 1 && t->m_kind[0].m_id == nullptr &&
+                 t->m_kind[0].loc.first == t->base.base.loc.first);
+        }
+    }
+    if (!star_length) {
+        diagnostics.add(LCompilers::diag::Diagnostic(
+            "a comma after the type is only allowed after a character length selector `*len`; use `::` to separate attributes",
+            LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser,
+            {LCompilers::diag::Label("", {vartype->loc})}));
+    }
+    return fn_VAR_DECL1c(al, vartype, varsym, trivia, l, diagnostics);
+}
+
 decl_attribute_t** VAR_DECL2b(Allocator &al,
             ast_t *xattr0) {
     decl_attribute_t** a = al.allocate<decl_attribute_t*>(1);
