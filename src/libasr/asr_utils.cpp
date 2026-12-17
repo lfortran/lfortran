@@ -13719,6 +13719,11 @@ bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v) 
         if( ASR::is_a<ASR::Pointer_t>(*argi->m_type) ) {
             return false;
         }
+        // A coarray dummy is reached on other images through the storage of
+        // its actual argument, which must not be replaced by a copy.
+        if( argi->n_codims > 0 ) {
+            continue;
+        }
 
         // The following if check determines whether the i-th argument
         // can be called by just passing the data pointer and

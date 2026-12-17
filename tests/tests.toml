@@ -7168,10 +7168,6 @@ asr = true
 options = "--coarray=true"
 
 [[test]]
-filename = "errors/coarray_component_01.f90"
-asr = true
-
-[[test]]
 filename = "errors/atomic_01.f90"
 asr = true
 

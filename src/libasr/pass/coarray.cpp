@@ -647,8 +647,7 @@ class PRIFInterface {
                 ASR::symbol_t *hsym_use = get_symbol_in_scope(orig_scope, current_scope, hsym_orig, loc);
                 return ASRUtils::EXPR(ASR::make_Var_t(al, loc, hsym_use));
             }
-            throw LCompilersException(
-                "make_prif_handle_expr not yet implemented for non-Var_t expressions");
+            return coarray_handle_of(loc, base_expr);
         }
 
         ASR::expr_t* get_handle_base_expr(ASR::expr_t *expr) {
@@ -2615,6 +2614,9 @@ class PRIFInterface {
             // Applied once the loop below is done: taking a symbol out of
             // `scope` while iterating it would invalidate the iterator.
             std::vector<HoistedPointer> hoists;
+            // The hidden handle dummies of the coarray dummies of the
+            // procedure that owns `scope`, appended once the loop is done.
+            std::vector<std::pair<size_t, ASR::symbol_t*>> hidden;
 
             for (auto &item : scope->get_scope()) {
                 ASR::symbol_t *sym = item.second;
@@ -2624,6 +2626,12 @@ class PRIFInterface {
                 
                 // If it's already a Pointer, it might have been processed by a previous pass
                 if (ASRUtils::is_pointer(var->m_type)) continue;
+                if (coarray_companions.count(sym)) continue;
+
+                if (ASRUtils::is_arg_dummy(var->m_intent)) {
+                    declare_coarray_dummy(scope, sym, var, loc, hidden);
+                    continue;
+                }
 
                 std::string vname = var->m_name;
                 bool is_save = has_save_attribute(var);
@@ -2747,6 +2755,14 @@ class PRIFInterface {
             }
 
             for (const HoistedPointer &h : hoists) hoist_saved_pointer(h);
+            if (!hidden.empty()) {
+                ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(
+                    ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+                if (!functions_with_coarray_dummies_done.count(fn)) {
+                    functions_with_coarray_dummies_done.insert(fn);
+                    append_hidden_handle_args(fn, hidden);
+                }
+            }
         }
 
         // The lcobounds and ucobounds arrays PRIF takes for the codimensions
@@ -2903,18 +2919,17 @@ class PRIFInterface {
         void make_deallocate_coarray_stmts(const Location &loc, ASR::expr_t *expr,
                                            ASR::expr_t *stat, ASR::expr_t *errmsg,
                                            Vec<ASR::stmt_t*> &new_body) {
-            ASR::symbol_t *sym = nullptr;
-            if (expr->type == ASR::exprType::Var) {
-                sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
-            }
-            LCOMPILERS_ASSERT(sym && ASR::is_a<ASR::Variable_t>(*sym));
-            LCOMPILERS_ASSERT(ASR::down_cast<ASR::Variable_t>(sym)->n_codims > 0 && ASRUtils::is_allocatable(original_types[sym]));
-
             ASR::symbol_t *dealloc_sub = get_or_create_prif_deallocate_coarray_sub(loc);
-            
-            auto companions = get_coarray_companions(sym);
-            ASR::symbol_t *hsym_orig = companions.first;
-            ASR::expr_t *hexpr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, hsym_orig));
+            ASR::expr_t *hexpr = nullptr;
+            if (expr->type == ASR::exprType::Var) {
+                ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
+                LCOMPILERS_ASSERT(sym && ASR::is_a<ASR::Variable_t>(*sym));
+                LCOMPILERS_ASSERT(ASR::down_cast<ASR::Variable_t>(sym)->n_codims > 0 && ASRUtils::is_allocatable(original_types[sym]));
+                auto companions = get_coarray_companions(sym);
+                hexpr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, companions.first));
+            } else {
+                hexpr = coarray_handle_of(loc, expr);
+            }
 
             ASR::expr_t *errmsg_alloc = nullptr;
             select_errmsg_arg(errmsg, errmsg_alloc);
@@ -3077,6 +3092,7 @@ class PRIFInterface {
 
         void make_scope_exit_dealloc_stmts(const Location &loc,
                 SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            make_dummy_alias_destroy_stmts(loc, scope, out);
             std::vector<ASR::symbol_t*> syms;
             collect_scope_exit_coarrays(scope, syms);
             for (ASR::symbol_t *sym : syms) {
@@ -3107,6 +3123,8 @@ class PRIFInterface {
                 if (ASRUtils::is_allocatable(orig_type)) continue;
 
                 if (has_save_attribute(var)) continue;
+                // A coarray dummy is associated with its actual argument.
+                if (ASRUtils::is_arg_dummy(var->m_intent)) continue;
 
                 // Nothing is left for this pass to do here. A coarray that is
                 // neither allocatable nor saved has no storage to refer to, and
@@ -3479,6 +3497,861 @@ class PRIFInterface {
             return ASRUtils::STMT(ASR::make_SubroutineCall_t(
                 al, loc, wrapper, nullptr,
                 args.p, args.n, nullptr, false));
+        }
+
+        // ---------------------------------------------------------------
+        // Coindexed objects in general: coarray dummy arguments, coarray
+        // components, and array sections. A coindexed designator is lowered
+        // to a remote transfer described by its coarray's handle, the byte
+        // offset of its first element from the start of the coarray's
+        // storage, and, for an array, the extent and the byte stride of each
+        // dimension. The storage of a coarray has the same layout on every
+        // image, so the offset and the strides computed from the local
+        // designator describe the remote one as well.
+        // ---------------------------------------------------------------
+
+        // The hidden handle arguments appended to a procedure with coarray
+        // dummies, in the order of the dummies: (position of the dummy in
+        // the procedure's arguments, handle dummy).
+        std::map<ASR::Function_t*, std::vector<std::pair<size_t, ASR::symbol_t*>>> hidden_handle_args;
+        std::set<ASR::Function_t*> functions_with_coarray_dummies_done;
+        // A nonallocatable coarray dummy -> its alias: a local handle,
+        // created on entry from the handle of its actual argument's coarray,
+        // with the dummy's own cobounds and the dummy's storage as its data.
+        struct DummyAlias {
+            ASR::symbol_t *source = nullptr;  // the hidden handle dummy
+            ASR::symbol_t *alias = nullptr;
+            // For an assumed-shape dummy, which may be associated with a
+            // noncontiguous actual argument: the local integer(8) holding
+            // the byte stride of each dimension. Empty for a contiguous one.
+            std::vector<ASR::symbol_t*> strides;
+        };
+        std::map<ASR::symbol_t*, DummyAlias> dummy_aliases;
+        // A pointer associated with a subobject of a coarray -> that
+        // subobject. An array section passed to a coarray dummy is passed
+        // through such a pointer (see array_struct_temporary).
+        std::map<ASR::symbol_t*, ASR::expr_t*> coarray_pointer_targets;
+        // An allocatable coarray component -> its hidden handle component.
+        std::map<ASR::symbol_t*, ASR::symbol_t*> component_handles;
+        std::set<ASR::Struct_t*> structs_done;
+
+        ASR::ttype_t* i64_type(const Location &loc) {
+            return ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+        }
+
+        ASR::ttype_t* i64_array_type(const Location &loc) {
+            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+            ASR::dimension_t d; d.loc = loc; d.m_start = nullptr; d.m_length = nullptr;
+            dims.push_back(al, d);
+            return ASRUtils::make_Array_t_util(al, loc, i64_type(loc), dims.p, dims.n);
+        }
+
+        // The address held by the C pointer `cptr` as an integer(8).
+        ASR::expr_t* cptr_to_int(const Location &loc, ASR::expr_t *cptr) {
+            ASR::ttype_t *u64 = ASRUtils::TYPE(ASR::make_UnsignedInteger_t(al, loc, 8));
+            ASR::expr_t *u = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, cptr,
+                ASR::cast_kindType::CPtrToUnsignedInteger, u64, nullptr, nullptr));
+            return ASRUtils::EXPR(ASR::make_Cast_t(al, loc, u,
+                ASR::cast_kindType::UnsignedIntegerToInteger, i64_type(loc), nullptr, nullptr));
+        }
+
+        // The address of `e`, a variable or a subobject of one, as an
+        // integer(8). An array is taken through a descriptor, as by C_LOC.
+        ASR::expr_t* address_of(const Location &loc, ASR::expr_t *e) {
+            ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(e));
+            if (ASRUtils::is_array(t)) {
+                size_t rank = ASRUtils::extract_n_dims_from_ttype(t);
+                Vec<ASR::dimension_t> dims; dims.reserve(al, rank);
+                for (size_t i = 0; i < rank; i++) {
+                    ASR::dimension_t d; d.loc = loc; d.m_start = nullptr; d.m_length = nullptr;
+                    dims.push_back(al, d);
+                }
+                t = ASRUtils::make_Array_t_util(al, loc, ASRUtils::type_get_past_array(t),
+                    dims.p, dims.n, ASR::abiType::Source, false,
+                    ASR::array_physical_typeType::DescriptorArray);
+            }
+            ASR::ttype_t *cptr_type = ASRUtils::TYPE(ASR::make_CPtr_t(al, loc,
+                ASR::cptr_kindType::CPtrUnspecified));
+            ASR::expr_t *ptr = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, e,
+                ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, t)), nullptr));
+            return cptr_to_int(loc, ASRUtils::EXPR(ASR::make_PointerToCPtr_t(al, loc, ptr,
+                cptr_type, nullptr)));
+        }
+
+        // `e`, an integer(8) expression, or a new local of `scope` that a
+        // statement added to `out` assigns its value to, so that it is
+        // evaluated once however often the result is used.
+        ASR::expr_t* evaluate_once(const Location &loc, ASR::expr_t *e,
+                SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            if (ASR::is_a<ASR::Var_t>(*e) || ASRUtils::is_value_constant(e)) return e;
+            ASR::symbol_t *sym = declare_variable(scope, loc, "__caf_subscript",
+                i64_type(loc), ASR::intentType::Local, nullptr, ASR::abiType::Source,
+                ASR::accessType::Public, ASR::presenceType::Required, false);
+            ASR::expr_t *v = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+            out.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
+                v, e, nullptr, false, false)));
+            return v;
+        }
+
+        // A rank-1 integer(8) array constructor of `elems`, passed to an
+        // assumed-shape dummy.
+        ASR::expr_t* i64_array_arg(const Location &loc, const std::vector<ASR::expr_t*> &elems) {
+            ASRUtils::ASRBuilder b(al, loc);
+            Vec<ASR::dimension_t> arr_d; arr_d.reserve(al, 1);
+            ASR::dimension_t ad; ad.loc = loc;
+            ad.m_start = b.i32(1);
+            ad.m_length = b.i32(static_cast<int64_t>(elems.size()));
+            arr_d.push_back(al, ad);
+            ASR::ttype_t *t = ASRUtils::make_Array_t_util(al, loc, i64_type(loc), arr_d.p, arr_d.n);
+            return ASRUtils::cast_to_descriptor(al, b.ArrayConstant(elems, i64_type(loc), false, t));
+        }
+
+        // subroutine prif_local_data_pointer(coarray_handle, local_data) bind(C)
+        ASR::symbol_t* get_or_create_prif_local_data_pointer_sub(const Location &loc) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = "prif_local_data_pointer";
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
+                return existing;
+            }
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
+            ASR::expr_t *handle = make_struct_var(fn_symtab, loc, "coarray_handle",
+                handle_struct, ASR::intentType::In, ASR::presenceType::Required, true);
+            ASR::expr_t *local_data = b.Variable(fn_symtab, "local_data", b.CPtr(),
+                ASR::intentType::Out, nullptr, ASR::abiType::BindC, false);
+            Vec<ASR::expr_t*> args; args.reserve(al, 2);
+            args.push_back(al, handle);
+            args.push_back(al, local_data);
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
+                args.p, args.n, nullptr, 0, nullptr,
+                ASR::abiType::BindC, ASR::accessType::Public,
+                ASR::deftypeType::Interface, s2c(al, sym_name),
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
+        // subroutine prif_get_strided / prif_put_strided(image_num,
+        //     coarray_handle, offset, remote_stride, current_image_buffer,
+        //     current_image_stride, element_size, extent, stat, errmsg,
+        //     errmsg_alloc)
+        ASR::symbol_t* get_or_create_prif_strided_sub(const Location &loc, bool is_put) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = get_mangled_name("prif",
+                is_put ? "prif_put_strided" : "prif_get_strided");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
+                return existing;
+            }
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
+            Vec<ASR::expr_t*> args; args.reserve(al, 11);
+            args.push_back(al, b.Variable(fn_symtab, "image_num", int32,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            args.push_back(al, make_struct_var(fn_symtab, loc, "coarray_handle",
+                handle_struct, ASR::intentType::In, ASR::presenceType::Required, false));
+            args.push_back(al, b.Variable(fn_symtab, "offset", int64,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            args.push_back(al, b.Variable(fn_symtab, "remote_stride", i64_array_type(loc),
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            args.push_back(al, b.Variable(fn_symtab, "current_image_buffer", b.CPtr(),
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            args.push_back(al, b.Variable(fn_symtab, "current_image_stride", i64_array_type(loc),
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            args.push_back(al, b.Variable(fn_symtab, "element_size", int64,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            args.push_back(al, b.Variable(fn_symtab, "extent", i64_array_type(loc),
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            declare_prif_status_args(fn_symtab, loc, args);
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
+                args.p, args.n, nullptr, 0, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::Interface, s2c(al, sym_name),
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
+        // The coarray component a StructInstanceMember selects, or null.
+        ASR::symbol_t* coarray_component_of(ASR::expr_t *e) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            if (!ASR::is_a<ASR::StructInstanceMember_t>(*e)) return nullptr;
+            ASR::symbol_t *m = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_m);
+            return component_handles.count(m) ? m : nullptr;
+        }
+
+        // A coarray variable (or dummy) that `e` names, or null.
+        ASR::symbol_t* coarray_variable_of(ASR::expr_t *e) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            if (!ASR::is_a<ASR::Var_t>(*e)) return nullptr;
+            ASR::symbol_t *s = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(e)->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*s)) return nullptr;
+            return ASR::down_cast<ASR::Variable_t>(s)->n_codims > 0 ? s : nullptr;
+        }
+
+        // The handle of the coarray that the (non-coindexed) designator
+        // `e`, a whole coarray, a coarray component, or a subobject of
+        // either, belongs to.
+        ASR::expr_t* coarray_handle_of(const Location &loc, ASR::expr_t *e) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            while (ASR::is_a<ASR::ArraySection_t>(*e) || ASR::is_a<ASR::ArrayItem_t>(*e)) {
+                e = ASRUtils::get_past_array_physical_cast(ASR::is_a<ASR::ArraySection_t>(*e)
+                    ? ASR::down_cast<ASR::ArraySection_t>(e)->m_v
+                    : ASR::down_cast<ASR::ArrayItem_t>(e)->m_v);
+            }
+            if (ASR::symbol_t *comp = coarray_component_of(e)) {
+                ASR::StructInstanceMember_t *sim = ASR::down_cast<ASR::StructInstanceMember_t>(e);
+                ASR::symbol_t *hmem = component_handles[comp];
+                ASR::symbol_t *hmem_use = hmem;
+                // The handle is named like the component is: from the scope
+                // that names the component through an external symbol.
+                if (ASR::is_a<ASR::ExternalSymbol_t>(*sim->m_m)) {
+                    SymbolTable *use_scope = ASRUtils::symbol_parent_symtab(sim->m_m);
+                    if (ASR::symbol_t *imported = ASRUtils::import_struct_instance_member(
+                            al, hmem, use_scope)) {
+                        hmem_use = imported;
+                    }
+                }
+                ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
+                return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, sim->m_v,
+                    hmem_use, ASRUtils::make_StructType_t_util(al, loc, handle_struct, true), nullptr));
+            }
+            if (ASR::is_a<ASR::Var_t>(*e)) {
+                auto it = coarray_pointer_targets.find(ASR::down_cast<ASR::Var_t>(e)->m_v);
+                if (it != coarray_pointer_targets.end()) {
+                    return coarray_handle_of(loc, it->second);
+                }
+                return make_prif_handle_expr(loc, e);
+            }
+            throw LCompilersException("coarray lowering: unsupported coarray designator");
+        }
+
+        // The size in bytes of one element of the coarray `base`.
+        ASR::expr_t* element_size_of(const Location &loc, ASR::expr_t *base) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *t = ASRUtils::type_get_past_array(ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(base)));
+            if (ASR::is_a<ASR::String_t>(*t)) {
+                ASR::String_t *st = ASR::down_cast<ASR::String_t>(t);
+                int64_t len = 0;
+                if (st->m_len && ASRUtils::extract_value(st->m_len, len)) {
+                    return b.i64(len * st->m_kind);
+                }
+                return b.Mul(b.i2i_t(b.StringLen(base), i64_type(loc)), b.i64(st->m_kind));
+            }
+            return get_size_in_bytes_expr(loc, t);
+        }
+
+        struct RemoteRef {
+            ASR::expr_t *handle = nullptr;
+            ASR::expr_t *base = nullptr;       // the local coarray (or component)
+            ASR::expr_t *offset = nullptr;     // integer(8) bytes
+            ASR::expr_t *elem_size = nullptr;  // integer(8) bytes
+            ASR::ttype_t *elem_type = nullptr; // scalar type of an element
+            std::vector<ASR::expr_t*> extents; // integer(8), one per transferred dim
+            std::vector<ASR::expr_t*> strides; // integer(8) bytes
+        };
+
+        // The remote designator `designator`. Its subscripts are evaluated
+        // once, by statements added to `out` that declare locals of `scope`.
+        RemoteRef analyze_coindexed(const Location &loc, ASR::expr_t *designator,
+                SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *i64 = i64_type(loc);
+            RemoteRef r;
+            ASR::expr_t *d = ASRUtils::get_past_array_physical_cast(designator);
+            ASR::array_index_t *args = nullptr;
+            size_t n_args = 0;
+            bool selected = false;
+            if (ASR::is_a<ASR::ArraySection_t>(*d)) {
+                ASR::ArraySection_t *s = ASR::down_cast<ASR::ArraySection_t>(d);
+                args = s->m_args; n_args = s->n_args; d = ASRUtils::get_past_array_physical_cast(s->m_v); selected = true;
+            } else if (ASR::is_a<ASR::ArrayItem_t>(*d)) {
+                ASR::ArrayItem_t *s = ASR::down_cast<ASR::ArrayItem_t>(d);
+                args = s->m_args; n_args = s->n_args; d = ASRUtils::get_past_array_physical_cast(s->m_v); selected = true;
+            }
+            r.base = d;
+            r.handle = coarray_handle_of(loc, d);
+            r.elem_type = ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(d)));
+            r.elem_size = element_size_of(loc, d);
+            // The data of the alias of a nonallocatable coarray dummy is the
+            // dummy's storage.
+            r.offset = b.i64(0);
+            const std::vector<ASR::symbol_t*> *dummy_strides = nullptr;
+            if (ASR::symbol_t *v = coarray_variable_of(d)) {
+                auto it = dummy_aliases.find(v);
+                if (it != dummy_aliases.end() && !it->second.strides.empty()) {
+                    dummy_strides = &it->second.strides;
+                }
+            }
+            auto once = [&](ASR::expr_t *e) { return evaluate_once(loc, e, scope, out); };
+            ASR::ttype_t *base_type = ASRUtils::expr_type(d);
+            if (!ASRUtils::is_array(base_type)) {
+                return r;
+            }
+            int rank = ASRUtils::extract_n_dims_from_ttype(base_type);
+            LCOMPILERS_ASSERT(!selected || (int)n_args == rank);
+            ASR::ttype_t *i32 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::expr_t *memstride = b.i64(1);
+            for (int i = 0; i < rank; i++) {
+                ASR::expr_t *dim = b.i32(i + 1);
+                ASR::expr_t *dimstride = dummy_strides
+                    ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, (*dummy_strides)[i]))
+                    : b.Mul(memstride, r.elem_size);
+                ASR::expr_t *lb = b.i2i_t(ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
+                    i32, ASR::arrayboundType::LBound, nullptr)), i64);
+                ASR::expr_t *ub = b.i2i_t(ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
+                    i32, ASR::arrayboundType::UBound, nullptr)), i64);
+                ASR::expr_t *size = b.i2i_t(ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, d,
+                    dim, i32, nullptr)), i64);
+                if (!selected) {
+                    r.extents.push_back(size);
+                    r.strides.push_back(dimstride);
+                } else {
+                    ASR::array_index_t &a = args[i];
+                    bool scalar = a.m_left == nullptr && a.m_step == nullptr && a.m_right != nullptr;
+                    if (scalar) {
+                        if (ASRUtils::is_array(ASRUtils::expr_type(a.m_right))) {
+                            throw LCompilersException(
+                                "coarray lowering: vector subscripts of a coindexed object are not supported yet");
+                        }
+                        ASR::expr_t *idx = once(b.i2i_t(a.m_right, i64));
+                        r.offset = b.Add(r.offset, b.Mul(b.Sub(idx, lb), dimstride));
+                    } else {
+                        ASR::expr_t *l = a.m_left ? once(b.i2i_t(a.m_left, i64)) : lb;
+                        ASR::expr_t *u = a.m_right ? once(b.i2i_t(a.m_right, i64)) : ub;
+                        ASR::expr_t *s = a.m_step ? once(b.i2i_t(a.m_step, i64)) : b.i64(1);
+                        ASR::expr_t *extent = once(b.Max(b.Div(b.Add(b.Sub(u, l), s), s), b.i64(0)));
+                        r.extents.push_back(extent);
+                        r.strides.push_back(b.Mul(s, dimstride));
+                        r.offset = b.Add(r.offset, b.Mul(b.Sub(l, lb), dimstride));
+                    }
+                }
+                memstride = b.Mul(memstride, size);
+            }
+            return r;
+        }
+
+        // The index, in the initial team, of the image the cosubscripts
+        // select, computed into a new local of `scope`.
+        ASR::expr_t* emit_image_num(const Location &loc, ASR::expr_t *handle,
+                ASR::coarray_index_t *coindices, size_t n_coindices,
+                SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            ASRUtils::ASRBuilder b(al, loc);
+            std::vector<ASR::expr_t*> sub;
+            for (size_t i = 0; i < n_coindices; i++) {
+                LCOMPILERS_ASSERT(coindices[i].m_index);
+                sub.push_back(b.i2i_t(coindices[i].m_index, i64_type(loc)));
+            }
+            ASR::symbol_t *img_sym = declare_variable(scope, loc, "__caf_image", int32,
+                ASR::intentType::Local, nullptr, ASR::abiType::Source,
+                ASR::accessType::Public, ASR::presenceType::Required, false);
+            ASR::expr_t *img = ASRUtils::EXPR(ASR::make_Var_t(al, loc, img_sym));
+            Vec<ASR::call_arg_t> args; args.reserve(al, 4);
+            ASR::call_arg_t a; a.loc = loc;
+            a.m_value = handle; args.push_back(al, a);
+            a.m_value = i64_array_arg(loc, sub); args.push_back(al, a);
+            a.m_value = img; args.push_back(al, a);
+            a.m_value = nullptr; args.push_back(al, a);
+            out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                get_or_create_prif_initial_team_index_subroutine(loc), nullptr,
+                args.p, args.n, nullptr, false)));
+            return img;
+        }
+
+        // A local temporary of `scope` that holds the value of the remote
+        // designator `r`: a scalar, or an allocatable array of the
+        // transferred extents. It is (re)allocated by the statements added
+        // to `out`.
+        ASR::expr_t* make_transfer_buffer(const Location &loc, const RemoteRef &r,
+                SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *elem = r.elem_type;
+            ASR::expr_t *len_expr = nullptr;
+            bool deferred_len = false;
+            if (ASR::is_a<ASR::String_t>(*elem)) {
+                ASR::String_t *st = ASR::down_cast<ASR::String_t>(elem);
+                int64_t len = 0;
+                if (!(st->m_len && ASRUtils::extract_value(st->m_len, len))) {
+                    deferred_len = true;
+                    len_expr = b.StringLen(r.base);
+                    elem = ASRUtils::TYPE(ASR::make_String_t(al, loc, st->m_kind, nullptr,
+                        ASR::string_length_kindType::DeferredLength,
+                        ASR::string_physical_typeType::DescriptorString));
+                }
+            }
+            ASR::symbol_t *type_decl = nullptr;
+            if (ASR::is_a<ASR::StructType_t>(*elem)) {
+                type_decl = ASRUtils::get_struct_sym_from_struct_expr(r.base);
+            }
+            size_t rank = r.extents.size();
+            ASR::ttype_t *t = elem;
+            if (rank > 0) {
+                Vec<ASR::dimension_t> dims; dims.reserve(al, rank);
+                for (size_t i = 0; i < rank; i++) {
+                    ASR::dimension_t d; d.loc = loc; d.m_start = nullptr; d.m_length = nullptr;
+                    dims.push_back(al, d);
+                }
+                t = ASRUtils::make_Array_t_util(al, loc, elem, dims.p, dims.n,
+                    ASR::abiType::Source, false, ASR::array_physical_typeType::DescriptorArray);
+            }
+            if (rank > 0 || deferred_len) {
+                t = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc, t));
+            }
+            ASR::symbol_t *sym = declare_variable(scope, loc, "__caf_buffer", t,
+                ASR::intentType::Local, type_decl, ASR::abiType::Source,
+                ASR::accessType::Public, ASR::presenceType::Required, false);
+            ASR::expr_t *v = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+            if (rank > 0 || deferred_len) {
+                Vec<ASR::expr_t*> dv; dv.reserve(al, 1); dv.push_back(al, v);
+                out.push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(al, loc,
+                    dv.p, dv.n)));
+                Vec<ASR::dimension_t> dims; dims.reserve(al, rank);
+                for (size_t i = 0; i < rank; i++) {
+                    ASR::dimension_t d; d.loc = loc; d.m_start = b.i32(1);
+                    d.m_length = b.i2i_t(r.extents[i], int32);
+                    dims.push_back(al, d);
+                }
+                out.push_back(al, b.Allocate(v, dims.p, dims.n, len_expr));
+            }
+            return v;
+        }
+
+        // The statement that transfers `r` from or to `buffer` on image `img`.
+        ASR::stmt_t* make_transfer_call(const Location &loc, bool is_put,
+                const RemoteRef &r, ASR::expr_t *img, ASR::expr_t *buffer) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::expr_t *buf = make_cptr_from_expr(loc, buffer);
+            Vec<ASR::call_arg_t> args; args.reserve(al, 11);
+            ASR::call_arg_t a; a.loc = loc;
+            if (r.extents.empty()) {
+                ASR::symbol_t *sub = get_or_create_prif_get_subroutine(loc,
+                    is_put ? "prif_put" : "prif_get");
+                a.m_value = img; args.push_back(al, a);
+                a.m_value = r.handle; args.push_back(al, a);
+                a.m_value = r.offset; args.push_back(al, a);
+                a.m_value = buf; args.push_back(al, a);
+                a.m_value = r.elem_size; args.push_back(al, a);
+                for (int k = 0; k < 3; k++) { a.m_value = nullptr; args.push_back(al, a); }
+                return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc, sub, nullptr,
+                    args.p, args.n, nullptr, false));
+            }
+            std::vector<ASR::expr_t*> local_strides;
+            ASR::expr_t *ls = r.elem_size;
+            for (size_t i = 0; i < r.extents.size(); i++) {
+                local_strides.push_back(ls);
+                ls = b.Mul(ls, r.extents[i]);
+            }
+            a.m_value = img; args.push_back(al, a);
+            a.m_value = r.handle; args.push_back(al, a);
+            a.m_value = r.offset; args.push_back(al, a);
+            a.m_value = i64_array_arg(loc, r.strides); args.push_back(al, a);
+            a.m_value = buf; args.push_back(al, a);
+            a.m_value = i64_array_arg(loc, local_strides); args.push_back(al, a);
+            a.m_value = r.elem_size; args.push_back(al, a);
+            a.m_value = i64_array_arg(loc, r.extents); args.push_back(al, a);
+            for (int k = 0; k < 3; k++) { a.m_value = nullptr; args.push_back(al, a); }
+            ASR::stmt_t *call = ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                get_or_create_prif_strided_sub(loc, is_put), nullptr,
+                args.p, args.n, nullptr, false));
+            // Nothing is transferred for an empty section, and the address
+            // of its first element may not even be one of the array's.
+            ASR::expr_t *nonempty = nullptr;
+            for (ASR::expr_t *e : r.extents) {
+                ASR::expr_t *t = b.Gt(e, b.i64(0));
+                nonempty = nonempty ? b.And(nonempty, t) : t;
+            }
+            return b.If(nonempty, {call}, {});
+        }
+
+        // The value of the coindexed object `x`, read into a temporary by
+        // statements added to `out`.
+        ASR::expr_t* lower_coindexed_read(ASR::CoarrayRef_t *x, SymbolTable *scope,
+                Vec<ASR::stmt_t*> &out) {
+            const Location &loc = x->base.base.loc;
+            RemoteRef r = analyze_coindexed(loc, x->m_var, scope, out);
+            ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
+                x->n_coindices, scope, out);
+            ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, out);
+            out.push_back(al, make_transfer_call(loc, false, r, img, buffer));
+            return buffer;
+        }
+
+        // `x = value` for the coindexed object `x`.
+        void lower_coindexed_write(const Location &loc, ASR::CoarrayRef_t *x,
+                ASR::expr_t *value, SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            RemoteRef r = analyze_coindexed(loc, x->m_var, scope, out);
+            ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
+                x->n_coindices, scope, out);
+            ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, out);
+            out.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
+                buffer, value, nullptr, false, false)));
+            out.push_back(al, make_transfer_call(loc, true, r, img, buffer));
+        }
+
+        // Whether the old element-wise lowering (a wrapper function call)
+        // handles the coindexed object `x`: a scalar element of a coarray
+        // variable that is not a nonallocatable coarray dummy.
+        bool is_simple_coindexed(ASR::CoarrayRef_t *x) {
+            if (ASRUtils::is_array(x->m_type)) return false;
+            ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(x->m_type);
+            if (ASR::is_a<ASR::String_t>(*t) || ASR::is_a<ASR::StructType_t>(*t)) return false;
+            ASR::expr_t *d = ASRUtils::get_past_array_physical_cast(x->m_var);
+            if (ASR::is_a<ASR::ArrayItem_t>(*d)) d = ASRUtils::get_past_array_physical_cast(ASR::down_cast<ASR::ArrayItem_t>(d)->m_v);
+            ASR::symbol_t *v = coarray_variable_of(d);
+            return v && !dummy_aliases.count(v);
+        }
+
+        // Records `ptr => target` when `target` is a subobject of a coarray.
+        void record_coarray_pointer(ASR::expr_t *ptr, ASR::expr_t *target) {
+            if (!ASR::is_a<ASR::Var_t>(*ptr)) return;
+            ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(target);
+            while (ASR::is_a<ASR::ArraySection_t>(*e) || ASR::is_a<ASR::ArrayItem_t>(*e)) {
+                e = ASRUtils::get_past_array_physical_cast(ASR::is_a<ASR::ArraySection_t>(*e)
+                    ? ASR::down_cast<ASR::ArraySection_t>(e)->m_v
+                    : ASR::down_cast<ASR::ArrayItem_t>(e)->m_v);
+            }
+            if (coarray_variable_of(e) || coarray_component_of(e)) {
+                coarray_pointer_targets[ASR::down_cast<ASR::Var_t>(ptr)->m_v] = target;
+            }
+        }
+
+        // Whether `e` is a coarray (a variable or a component) whose storage
+        // this pass manages.
+        bool is_lowered_coarray(ASR::expr_t *e) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            if (coarray_component_of(e)) return true;
+            ASR::symbol_t *v = coarray_variable_of(e);
+            return v && ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(v)->m_type) &&
+                original_types.count(v) && ASRUtils::is_allocatable(original_types[v]);
+        }
+
+        // A coarray dummy gets a hidden dummy, the handle of the coarray its
+        // actual argument belongs to, appended to the procedure's arguments
+        // (F2023 15.5.2.9: the actual argument of a coarray dummy is a
+        // coarray or a subobject of one, never a coindexed object); it is
+        // optional when the dummy is. An allocatable coarray dummy is a
+        // pointer to the coarray's storage, like any allocatable coarray,
+        // and its handle is updated by an ALLOCATE or DEALLOCATE of the
+        // dummy. A nonallocatable one keeps its type, and is reached through
+        // an alias of that handle, created on entry: the dummy has its own
+        // cobounds, and its actual argument may be a subobject.
+        void declare_coarray_dummy(SymbolTable *scope, ASR::symbol_t *sym,
+                ASR::Variable_t *var, const Location &loc,
+                std::vector<std::pair<size_t, ASR::symbol_t*>> &hidden) {
+            ASR::Function_t *fn = nullptr;
+            if (scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) {
+                ASR::symbol_t *o = ASR::down_cast<ASR::symbol_t>(scope->asr_owner);
+                if (ASR::is_a<ASR::Function_t>(*o)) fn = ASR::down_cast<ASR::Function_t>(o);
+            }
+            if (fn == nullptr) {
+                throw LCompilersException("coarray lowering: a coarray dummy outside a procedure");
+            }
+            size_t idx = fn->n_args;
+            for (size_t i = 0; i < fn->n_args; i++) {
+                if (ASR::is_a<ASR::Var_t>(*fn->m_args[i]) &&
+                        ASR::down_cast<ASR::Var_t>(fn->m_args[i])->m_v == sym) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx == fn->n_args) {
+                throw LCompilersException("coarray lowering: coarray dummy not found in its procedure's arguments");
+            }
+            std::string vname = var->m_name;
+            bool alloc = ASRUtils::is_allocatable(var->m_type);
+            ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
+            ASR::ttype_t *ht = ASRUtils::make_StructType_t_util(al, loc, handle_struct, true);
+            ASR::symbol_t *handle_sym = declare_variable(scope, loc,
+                vname + "__coarray_handle", ht,
+                alloc ? ASR::intentType::InOut : ASR::intentType::In, handle_struct,
+                ASR::abiType::Source, ASR::accessType::Public,
+                var->m_presence, false);
+            original_types[sym] = var->m_type;
+            if (alloc) {
+                ASRUtils::ASRBuilder b(al, loc);
+                ASR::symbol_t *data_sym = declare_variable(scope, loc,
+                    vname + "__coarray_data", b.CPtr(), ASR::intentType::Local, nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false);
+                var->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
+                    get_type_compatible_with_pointer(loc, var->m_type)));
+                coarray_companions[sym] = {handle_sym, data_sym};
+            } else {
+                DummyAlias &da = dummy_aliases[sym];
+                da.source = handle_sym;
+                da.alias = declare_variable(scope, loc, vname + "__coarray_alias", ht,
+                    ASR::intentType::Local, handle_struct, ASR::abiType::Source,
+                    ASR::accessType::Public, ASR::presenceType::Required, false);
+                if (ASRUtils::is_array(var->m_type) && ASRUtils::extract_physical_type(
+                        var->m_type) == ASR::array_physical_typeType::DescriptorArray) {
+                    size_t rank = ASRUtils::extract_n_dims_from_ttype(var->m_type);
+                    for (size_t i = 0; i < rank; i++) {
+                        da.strides.push_back(declare_variable(scope, loc,
+                            vname + "__coarray_stride", i64_type(loc), ASR::intentType::Local,
+                            nullptr, ASR::abiType::Source, ASR::accessType::Public,
+                            ASR::presenceType::Required, false));
+                    }
+                }
+                // Everything that names the dummy's handle uses the alias.
+                coarray_companions[sym] = {da.alias, handle_sym};
+            }
+            hidden.push_back({idx, handle_sym});
+        }
+
+        void append_hidden_handle_args(ASR::Function_t *fn,
+                std::vector<std::pair<size_t, ASR::symbol_t*>> &hidden) {
+            std::sort(hidden.begin(), hidden.end(),
+                [](const std::pair<size_t, ASR::symbol_t*> &a,
+                   const std::pair<size_t, ASR::symbol_t*> &b) { return a.first < b.first; });
+            Vec<ASR::expr_t*> args; args.reserve(al, fn->n_args + hidden.size());
+            for (size_t i = 0; i < fn->n_args; i++) args.push_back(al, fn->m_args[i]);
+            ASR::FunctionType_t *ft = ASR::down_cast<ASR::FunctionType_t>(fn->m_function_signature);
+            Vec<ASR::ttype_t*> types; types.reserve(al, ft->n_arg_types + hidden.size());
+            for (size_t i = 0; i < ft->n_arg_types; i++) types.push_back(al, ft->m_arg_types[i]);
+            for (auto &h : hidden) {
+                args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, fn->base.base.loc, h.second)));
+                types.push_back(al, ASRUtils::symbol_type(h.second));
+            }
+            fn->m_args = args.p; fn->n_args = args.size();
+            ft->m_arg_types = types.p; ft->n_arg_types = types.size();
+            hidden_handle_args[fn] = hidden;
+        }
+
+        // The procedure a call invokes, or the interface of the procedure
+        // pointer or procedure component it invokes through.
+        static ASR::Function_t* called_function(ASR::symbol_t *s) {
+            s = ASRUtils::symbol_get_past_external(s);
+            if (ASR::is_a<ASR::StructMethodDeclaration_t>(*s)) {
+                s = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::StructMethodDeclaration_t>(s)->m_proc);
+            } else if (ASR::is_a<ASR::Variable_t>(*s) &&
+                    ASR::down_cast<ASR::Variable_t>(s)->m_type_declaration) {
+                s = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Variable_t>(s)->m_type_declaration);
+            }
+            return ASR::is_a<ASR::Function_t>(*s) ? ASR::down_cast<ASR::Function_t>(s) : nullptr;
+        }
+
+        // The arguments of a call of `callee`, with the handles of the actual
+        // arguments of its coarray dummies appended.
+        bool append_hidden_call_args(const Location &loc, ASR::symbol_t *callee,
+                ASR::call_arg_t *&m_args, size_t &n_args) {
+            ASR::Function_t *fn = called_function(callee);
+            if (fn == nullptr) return false;
+            auto it = hidden_handle_args.find(fn);
+            if (it == hidden_handle_args.end()) return false;
+            size_t n_orig = fn->n_args - it->second.size();
+            // A call is visited again after its arguments were appended.
+            if (n_args == fn->n_args) return false;
+            LCOMPILERS_ASSERT(n_args == n_orig);
+            Vec<ASR::call_arg_t> args; args.reserve(al, n_args + it->second.size());
+            for (size_t i = 0; i < n_args; i++) args.push_back(al, m_args[i]);
+            for (auto &h : it->second) {
+                ASR::expr_t *actual = m_args[h.first].m_value;
+                ASR::call_arg_t a; a.loc = loc;
+                a.m_value = actual ? coarray_handle_of(loc, actual) : nullptr;
+                args.push_back(al, a);
+            }
+            m_args = args.p; n_args = args.size();
+            return true;
+        }
+
+        // IF (PRESENT(dummy)) body
+        ASR::stmt_t* if_present(const Location &loc, ASR::symbol_t *dummy,
+                Vec<ASR::stmt_t*> &body) {
+            ASRUtils::ASRBuilder b(al, loc);
+            Vec<ASR::expr_t*> present_args; present_args.reserve(al, 1);
+            present_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, dummy)));
+            ASR::expr_t *is_present = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
+                al, loc, static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Present),
+                present_args.p, present_args.n, 0,
+                ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+            return ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr, is_present,
+                body.p, body.n, nullptr, 0));
+        }
+
+        // Adds `body`, about the coarray dummy `dummy`, to `out`: guarded by
+        // the dummy's presence when it is optional.
+        void append_for_dummy(const Location &loc, ASR::symbol_t *dummy,
+                Vec<ASR::stmt_t*> &body, Vec<ASR::stmt_t*> &out) {
+            if (ASR::down_cast<ASR::Variable_t>(dummy)->m_presence ==
+                    ASR::presenceType::Optional) {
+                out.push_back(al, if_present(loc, dummy, body));
+                return;
+            }
+            for (size_t i = 0; i < body.size(); i++) out.push_back(al, body[i]);
+        }
+
+        // On entry to `fn`: the alias of each nonallocatable coarray dummy,
+        // with the dummy's cobounds and the dummy's storage as its data, and
+        // the byte strides of an assumed-shape one.
+        void make_dummy_alias_stmts(const Location &loc, ASR::Function_t *fn,
+                Vec<ASR::stmt_t*> &out) {
+            ASRUtils::ASRBuilder b(al, loc);
+            for (auto &item : fn->m_symtab->get_scope()) {
+                auto it = dummy_aliases.find(item.second);
+                if (it == dummy_aliases.end()) continue;
+                const DummyAlias &da = it->second;
+                ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
+                ASR::expr_t *dummy = ASRUtils::EXPR(ASR::make_Var_t(al, loc, item.second));
+                ASR::expr_t *source = ASRUtils::EXPR(ASR::make_Var_t(al, loc, da.source));
+                Vec<ASR::stmt_t*> body; body.reserve(al, 3);
+                ASR::symbol_t *base_sym = declare_variable(fn->m_symtab, loc, "__caf_base",
+                    b.CPtr(), ASR::intentType::Local, nullptr, ASR::abiType::Source,
+                    ASR::accessType::Public, ASR::presenceType::Required, false);
+                ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, base_sym));
+                Vec<ASR::call_arg_t> args; args.reserve(al, 2);
+                ASR::call_arg_t a; a.loc = loc;
+                a.m_value = source; args.push_back(al, a);
+                a.m_value = base; args.push_back(al, a);
+                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                    get_or_create_prif_local_data_pointer_sub(loc), nullptr,
+                    args.p, args.n, nullptr, false)));
+                ASR::expr_t *lcobounds = nullptr;
+                ASR::expr_t *ucobounds = nullptr;
+                make_cobounds_arrays(loc, var->m_codims, var->n_codims, i64_type(loc),
+                    lcobounds, ucobounds);
+                Vec<ASR::call_arg_t> cargs; cargs.reserve(al, 5);
+                a.m_value = source; cargs.push_back(al, a);
+                a.m_value = ASRUtils::cast_to_descriptor(al, lcobounds); cargs.push_back(al, a);
+                a.m_value = ASRUtils::cast_to_descriptor(al, ucobounds); cargs.push_back(al, a);
+                a.m_value = b.Sub(address_of(loc, dummy), cptr_to_int(loc, base));
+                cargs.push_back(al, a);
+                a.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, da.alias));
+                cargs.push_back(al, a);
+                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                    get_or_create_prif_alias_create_sub(loc), nullptr,
+                    cargs.p, cargs.n, nullptr, false)));
+                // The byte stride of dimension `i` is the distance between
+                // the first element and the next one along `i`, if any.
+                std::vector<ASR::expr_t*> first;
+                for (size_t i = 0; i < da.strides.size(); i++) {
+                    first.push_back(b.ArrayLBound(dummy, i + 1, 8));
+                }
+                for (size_t i = 0; i < da.strides.size(); i++) {
+                    std::vector<ASR::expr_t*> next = first;
+                    next[i] = b.Add(first[i], b.i64(1));
+                    ASR::expr_t *stride = ASRUtils::EXPR(ASR::make_Var_t(al, loc, da.strides[i]));
+                    ASR::expr_t *extent = b.i2i_t(b.ArraySize(dummy, b.i32(i + 1),
+                        int32), i64_type(loc));
+                    body.push_back(al, b.If(b.Gt(extent, b.i64(1)), {
+                        b.Assignment(stride, b.Sub(
+                            address_of(loc, b.ArrayItem_01(dummy, next)),
+                            address_of(loc, b.ArrayItem_01(dummy, first))))
+                    }, {
+                        b.Assignment(stride, b.i64(0))
+                    }));
+                }
+                append_for_dummy(loc, item.second, body, out);
+            }
+        }
+
+        // On exit from the procedure that owns `scope`: destroy the alias of
+        // each of its nonallocatable coarray dummies.
+        void make_dummy_alias_destroy_stmts(const Location &loc, SymbolTable *scope,
+                Vec<ASR::stmt_t*> &out) {
+            for (auto &item : scope->get_scope()) {
+                auto it = dummy_aliases.find(item.second);
+                if (it == dummy_aliases.end()) continue;
+                Vec<ASR::call_arg_t> args; args.reserve(al, 1);
+                ASR::call_arg_t a; a.loc = loc;
+                a.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, it->second.alias));
+                args.push_back(al, a);
+                Vec<ASR::stmt_t*> body; body.reserve(al, 1);
+                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                    get_or_create_prif_alias_destroy_sub(loc), nullptr,
+                    args.p, args.n, nullptr, false)));
+                append_for_dummy(loc, item.second, body, out);
+            }
+        }
+
+        // An allocatable coarray component becomes a pointer to the
+        // coarray's storage, and its handle a hidden component of the type,
+        // appended to its components. Every translation unit that uses the
+        // type does the same, so they all agree on its layout, which comes
+        // from the components of the type (its interned signature, shared
+        // by every entity of the type, is left alone).
+        void declare_coarray_components(ASR::Struct_t *st) {
+            if (structs_done.count(st)) return;
+            structs_done.insert(st);
+            std::vector<std::string> coarray_members;
+            for (size_t i = 0; i < st->n_members; i++) {
+                ASR::symbol_t *m = st->m_symtab->get_symbol(st->m_members[i]);
+                if (m && ASR::is_a<ASR::Variable_t>(*m) &&
+                        ASR::down_cast<ASR::Variable_t>(m)->n_codims > 0) {
+                    coarray_members.push_back(st->m_members[i]);
+                }
+            }
+            if (coarray_members.empty()) return;
+            const Location &loc = st->base.base.loc;
+            ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
+            ASR::ttype_t *ht = ASRUtils::make_StructType_t_util(al, loc, handle_struct, true);
+            Vec<char*> members; members.reserve(al, st->n_members + coarray_members.size());
+            for (size_t i = 0; i < st->n_members; i++) members.push_back(al, st->m_members[i]);
+            for (const std::string &name : coarray_members) {
+                ASR::symbol_t *m = st->m_symtab->get_symbol(name);
+                ASR::Variable_t *mv = ASR::down_cast<ASR::Variable_t>(m);
+                if (!ASRUtils::is_allocatable(mv->m_type)) {
+                    throw LCompilersException("coarray lowering: a coarray component must be allocatable");
+                }
+                original_types[m] = mv->m_type;
+                ASR::ttype_t *ptr_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
+                    get_type_compatible_with_pointer(loc, mv->m_type)));
+                mv->m_type = ptr_type;
+                mv->m_symbolic_value = ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                    al, loc, ptr_type, nullptr));
+                mv->m_value = mv->m_symbolic_value;
+                std::string hname = st->m_symtab->get_unique_name(name + "__coarray_handle", false);
+                ASR::symbol_t *hsym = declare_variable(st->m_symtab, loc, hname, ht,
+                    ASR::intentType::Local, handle_struct, ASR::abiType::Source,
+                    mv->m_access, ASR::presenceType::Required, false);
+                members.push_back(al, s2c(al, hname));
+                component_handles[m] = hsym;
+            }
+            st->m_members = members.p; st->n_members = members.size();
+        }
+
+        // ALLOCATE of an allocatable coarray component.
+        void make_allocate_component_coarray_stmts(const Location &loc, ASR::expr_t *expr,
+                SymbolTable *scope, ASR::dimension_t *dims, size_t n_dims,
+                ASR::codimension_t *codims, size_t n_codims,
+                ASR::expr_t *stat, ASR::expr_t *errmsg,
+                Vec<ASR::stmt_t*> &new_body, ASR::expr_t *source) {
+            ASR::symbol_t *comp = coarray_component_of(expr);
+            LCOMPILERS_ASSERT(comp);
+            ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(comp);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::symbol_t *data_sym = declare_variable(scope, loc, "__caf_data", b.CPtr(),
+                ASR::intentType::Local, nullptr, ASR::abiType::Source,
+                ASR::accessType::Public, ASR::presenceType::Required, false);
+            ASR::expr_t *dexpr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, data_sym));
+            ASR::expr_t *hexpr = coarray_handle_of(loc, expr);
+            ASR::expr_t *sz = get_dynamic_total_size_in_bytes_expr(loc, var, dims, n_dims, source);
+            emit_allocate_call(var, codims, n_codims, hexpr, dexpr,
+                get_or_create_prif_allocate_coarray_sub(loc),
+                get_or_create_prif_coarray_handle_struct(loc), i64_type(loc), loc,
+                new_body, sz, stat, errmsg);
+            ASR::dimension_t *var_dims = nullptr;
+            size_t n_array_dims = ASRUtils::extract_dimensions_from_ttype(var->m_type, var_dims);
+            ASR::expr_t *shape_expr = nullptr;
+            ASR::expr_t *lbound_expr = nullptr;
+            if (n_array_dims > 0) {
+                shape_expr = create_shape_expr_from_dims(loc, dims, n_array_dims, source);
+                lbound_expr = create_lbound_expr_from_dims(loc, dims, n_array_dims);
+            }
+            Vec<ASR::stmt_t*> cfp_body; cfp_body.reserve(al, 1);
+            cfp_body.push_back(al, ASRUtils::STMT(ASR::make_CPtrToPointer_t(al, loc,
+                dexpr, expr, shape_expr, lbound_expr)));
+            append_unless_error(loc, stat, true, cfp_body, new_body);
         }
 
         // Call a wrapper function around the PRIF query subroutine `sub`
@@ -4430,11 +5303,47 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
             x->m_old = old;
         }
 
+        // Where the statements that a coindexed read needs are added, before
+        // the statement being lowered; null where none can be added.
+        Vec<ASR::stmt_t*> *pending = nullptr;
+
+        // Lowers the subscripts and cosubscripts of `x`, which may
+        // reference THIS_IMAGE() and the like.
+        void replace_coarray_ref_subscripts(ASR::CoarrayRef_t *x) {
+            ASR::expr_t **saved = current_expr;
+            ASR::BaseExprReplacer<CoarrayPrifReplacer>::replace_CoarrayRef(x);
+            for (size_t i = 0; i < x->n_coindices; i++) {
+                if (x->m_coindices[i].m_index == nullptr) continue;
+                current_expr = &(x->m_coindices[i].m_index);
+                replace_expr(x->m_coindices[i].m_index);
+            }
+            current_expr = saved;
+        }
+
         void replace_CoarrayRef(ASR::CoarrayRef_t *x) {
-            ASR::expr_t *call = prif.make_prif_get_call(
-                x->base.base.loc, x->m_var, x->m_coindices,
-                x->n_coindices, x->m_type);
-            *current_expr = call;
+            replace_coarray_ref_subscripts(x);
+            if (prif.is_simple_coindexed(x)) {
+                *current_expr = prif.make_prif_get_call(
+                    x->base.base.loc, x->m_var, x->m_coindices,
+                    x->n_coindices, x->m_type);
+                return;
+            }
+            if (pending == nullptr) {
+                throw LCompilersException("coarray lowering: this coindexed object "
+                    "is not supported in this context yet");
+            }
+            *current_expr = prif.lower_coindexed_read(x, current_scope, *pending);
+        }
+
+        void replace_IntrinsicImpureFunction(ASR::IntrinsicImpureFunction_t *x) {
+            if (x->m_impure_intrinsic_id == static_cast<int64_t>(
+                        ASRUtils::IntrinsicImpureFunctions::Allocated) &&
+                    x->n_args == 1 && prif.is_lowered_coarray(x->m_args[0])) {
+                *current_expr = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al,
+                    x->base.base.loc, x->m_args[0], nullptr, x->m_type, nullptr));
+                return;
+            }
+            ASR::BaseExprReplacer<CoarrayPrifReplacer>::replace_IntrinsicImpureFunction(x);
         }
 
         void replace_IntrinsicElementalFunction(ASR::IntrinsicElementalFunction_t *x) {
@@ -4688,6 +5597,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             current_func = &xx;
             Vec<ASR::stmt_t*> entry; entry.reserve(replacer.al, 1);
             replacer.prif.make_scope_entry_nullify_stmts(xx.base.base.loc, xx.m_symtab, entry);
+            replacer.prif.make_dummy_alias_stmts(xx.base.base.loc, &xx, entry);
             if (entry.size() > 0) {
                 Vec<ASR::stmt_t*> nb; nb.reserve(replacer.al, xx.n_body + entry.size());
                 for (size_t i = 0; i < entry.size(); i++) nb.push_back(replacer.al, entry[i]);
@@ -4893,18 +5803,30 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     ASR::Assignment_t *a = ASR::down_cast<ASR::Assignment_t>(m_body[i]);
                     if (a->m_target && ASR::is_a<ASR::CoarrayRef_t>(*a->m_target)) {
                         ASR::expr_t **current_expr_copy_1 = current_expr;
+                        Vec<ASR::stmt_t*> *pending_copy = replacer.pending;
+                        replacer.pending = &body;
                         current_expr = &(a->m_value);
                         call_replacer();
                         current_expr = current_expr_copy_1;
+                        replacer.pending = pending_copy;
                         if (a->m_value && visit_expr_after_replacement) {
                             visit_expr(*a->m_value);
                         }
 
                         ASR::CoarrayRef_t *coarray_ref = ASR::down_cast<ASR::CoarrayRef_t>(a->m_target);
-                        ASR::stmt_t *put_call = replacer.prif.make_prif_put_call(
-                            a->base.base.loc, coarray_ref->m_var, coarray_ref->m_coindices,
-                            coarray_ref->n_coindices, a->m_value);
-                        body.push_back(replacer.al, put_call);
+                        replacer.current_scope = current_scope;
+                        replacer.pending = &body;
+                        replacer.replace_coarray_ref_subscripts(coarray_ref);
+                        replacer.pending = pending_copy;
+                        if (replacer.prif.is_simple_coindexed(coarray_ref)) {
+                            ASR::stmt_t *put_call = replacer.prif.make_prif_put_call(
+                                a->base.base.loc, coarray_ref->m_var, coarray_ref->m_coindices,
+                                coarray_ref->n_coindices, a->m_value);
+                            body.push_back(replacer.al, put_call);
+                        } else {
+                            replacer.prif.lower_coindexed_write(a->base.base.loc, coarray_ref,
+                                a->m_value, current_scope, body);
+                        }
                     }
                     else {
                         body.push_back(replacer.al, m_body[i]);
@@ -4923,6 +5845,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 is_coarray_allocate = true;
                                 break;
                             }
+                        }
+                        if (replacer.prif.coarray_component_of(x->m_args[j].m_a)) {
+                            is_coarray_allocate = true;
+                            break;
                         }
                     }
                     if (is_coarray_allocate) {
@@ -4943,6 +5869,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                             bool scalar_init = x->m_source && !ASRUtils::is_array(arg_type) &&
                                 !ASR::is_a<ASR::StructType_t>(*arg_type);
                             bool is_co = false;
+                            bool is_component = replacer.prif.coarray_component_of(a) != nullptr;
                             if (a->type == ASR::exprType::Var) {
                                 ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(a)->m_v;
                                 if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
@@ -4951,14 +5878,25 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                     }
                                 }
                             }
+                            if (is_component) {
+                                is_co = true;
+                                if (scalar_init) can_move_init = false;
+                                scalar_init = false;
+                            }
                             if (is_co) {
                                 ASR::dimension_t *dims = x->m_args[j].m_dims;
                                 size_t n_dims = x->m_args[j].n_dims;
                                 ASR::codimension_t *codims = x->m_args[j].m_codims;
                                 size_t n_codims = x->m_args[j].n_codims;
                                 Vec<ASR::stmt_t*> alloc_body; alloc_body.reserve(replacer.al, 4);
-                                replacer.prif.make_allocate_coarray_stmts(
-                                    x->base.base.loc, a, dims, n_dims, codims, n_codims, x->m_stat, x->m_errmsg, alloc_body, x->m_source);
+                                if (is_component) {
+                                    replacer.prif.make_allocate_component_coarray_stmts(
+                                        x->base.base.loc, a, current_scope, dims, n_dims, codims, n_codims,
+                                        x->m_stat, x->m_errmsg, alloc_body, x->m_source);
+                                } else {
+                                    replacer.prif.make_allocate_coarray_stmts(
+                                        x->base.base.loc, a, dims, n_dims, codims, n_codims, x->m_stat, x->m_errmsg, alloc_body, x->m_source);
+                                }
                                 // The Allocate is replaced, so the array_op
                                 // pass does not copy SOURCE= into the new
                                 // elements of an array: copy it here. The
@@ -5066,6 +6004,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 break;
                             }
                         }
+                        if (replacer.prif.coarray_component_of(x->m_vars[j])) {
+                            is_coarray_deallocate = true;
+                            break;
+                        }
                     }
                     if (is_coarray_deallocate) {
                         Vec<ASR::expr_t*> non_coarray_vars;
@@ -5082,6 +6024,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                     }
                                 }
                             }
+                            if (replacer.prif.coarray_component_of(a)) is_co = true;
                             if (is_co) {
                                 Vec<ASR::stmt_t*> obj_body; obj_body.reserve(replacer.al, 2);
                                 replacer.prif.make_checked_deallocate_coarray_stmts(
@@ -5112,11 +6055,73 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     body.push_back(replacer.al, m_body[i]);
                 }
             }
-            m_body = body.p;
-            n_body = body.n;
-            for (size_t i=0; i<n_body; i++) {
-                visit_stmt(*m_body[i]);
+            Vec<ASR::stmt_t*> *pending_copy = replacer.pending;
+            Vec<ASR::stmt_t*> lowered; lowered.reserve(replacer.al, body.n);
+            for (size_t i=0; i<body.n; i++) {
+                Vec<ASR::stmt_t*> pending; pending.reserve(replacer.al, 0);
+                replacer.pending = &pending;
+                visit_stmt(*body[i]);
+                for (size_t j = 0; j < pending.size(); j++) {
+                    lowered.push_back(replacer.al, pending[j]);
+                }
+                lowered.push_back(replacer.al, body[i]);
             }
+            replacer.pending = pending_copy;
+            m_body = lowered.p;
+            n_body = lowered.n;
+        }
+
+        // The condition is evaluated before every iteration, so what it
+        // needs cannot be placed before the loop:
+        //     do while (c)            do while (.true.)
+        //         body         ->         <what c needs>
+        //     end do                      if (.not. c) exit
+        //                                 body
+        //                             end do
+        void visit_WhileLoop(const ASR::WhileLoop_t &x) {
+            ASR::WhileLoop_t &xx = const_cast<ASR::WhileLoop_t&>(x);
+            Vec<ASR::stmt_t*> *pending_copy = replacer.pending;
+            Vec<ASR::stmt_t*> test_stmts; test_stmts.reserve(replacer.al, 0);
+            replacer.pending = &test_stmts;
+            ASR::expr_t **current_expr_copy = current_expr;
+            current_expr = &(xx.m_test);
+            call_replacer();
+            current_expr = current_expr_copy;
+            if (xx.m_test) visit_expr(*xx.m_test);
+            replacer.pending = pending_copy;
+            transform_stmts(xx.m_body, xx.n_body);
+            transform_stmts(xx.m_orelse, xx.n_orelse);
+            if (test_stmts.size() == 0) return;
+            const Location &loc = xx.m_test->base.loc;
+            ASRUtils::ASRBuilder b(replacer.al, loc);
+            Vec<ASR::stmt_t*> body; body.reserve(replacer.al, test_stmts.size() + 1 + xx.n_body);
+            for (size_t i = 0; i < test_stmts.size(); i++) body.push_back(replacer.al, test_stmts[i]);
+            body.push_back(replacer.al, b.If(b.Not(xx.m_test), {
+                ASRUtils::STMT(ASR::make_Exit_t(replacer.al, loc, xx.m_name))
+            }, {}));
+            for (size_t i = 0; i < xx.n_body; i++) body.push_back(replacer.al, xx.m_body[i]);
+            xx.m_body = body.p;
+            xx.n_body = body.size();
+            xx.m_test = b.bool_t(true, ASRUtils::expr_type(xx.m_test));
+        }
+
+        void visit_Associate(const ASR::Associate_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_Associate(x);
+            replacer.prif.record_coarray_pointer(x.m_target, x.m_value);
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_SubroutineCall(x);
+            ASR::SubroutineCall_t &xx = const_cast<ASR::SubroutineCall_t&>(x);
+            replacer.prif.append_hidden_call_args(x.base.base.loc, xx.m_name,
+                xx.m_args, xx.n_args);
+        }
+
+        void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_FunctionCall(x);
+            ASR::FunctionCall_t &xx = const_cast<ASR::FunctionCall_t&>(x);
+            replacer.prif.append_hidden_call_args(x.base.base.loc, xx.m_name,
+                xx.m_args, xx.n_args);
         }
 };
 
@@ -5166,9 +6171,31 @@ class CoarrayCompanionVisitor : public ASR::BaseWalkVisitor<CoarrayCompanionVisi
             ASR::BaseWalkVisitor<CoarrayCompanionVisitor>::visit_Block(x);
         }
 
+        void visit_Struct(const ASR::Struct_t &x) {
+            prif.declare_coarray_components(const_cast<ASR::Struct_t*>(&x));
+            ASR::BaseWalkVisitor<CoarrayCompanionVisitor>::visit_Struct(x);
+        }
+
         void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
             prif.declare_coarray_association_companions(x);
             ASR::BaseWalkVisitor<CoarrayCompanionVisitor>::visit_ChangeTeam(x);
+        }
+};
+
+// An allocatable coarray component became a pointer: so do the references
+// to it.
+class CoarrayComponentRetypeVisitor : public ASR::BaseWalkVisitor<CoarrayComponentRetypeVisitor> {
+    public:
+        PRIFInterface &prif;
+
+        CoarrayComponentRetypeVisitor(PRIFInterface &prif_) : prif(prif_) {}
+
+        void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
+            ASR::StructInstanceMember_t &xx = const_cast<ASR::StructInstanceMember_t&>(x);
+            if (ASR::symbol_t *m = prif.coarray_component_of(&xx.base)) {
+                xx.m_type = ASR::down_cast<ASR::Variable_t>(m)->m_type;
+            }
+            ASR::BaseWalkVisitor<CoarrayComponentRetypeVisitor>::visit_StructInstanceMember(x);
         }
 };
 
@@ -5282,6 +6309,9 @@ void pass_replace_coarray(Allocator &al, ASR::TranslationUnit_t &unit,
         // Phase 1: Declare coarray companion variables
         CoarrayCompanionVisitor comp_v(prif);
         comp_v.visit_TranslationUnit(unit);
+
+        CoarrayComponentRetypeVisitor retype_v(prif);
+        retype_v.visit_TranslationUnit(unit);
 
         // Phase 2: Create allocation calls for coarrays
         CoarrayInitVisitor init_v(al, prif);
