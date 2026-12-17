@@ -8014,6 +8014,12 @@ pass = "coarray"
 options = "--coarray=true"
 
 [[test]]
+filename = "coarray_collectives_02.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
 filename = "coarray_operations_01.f90"
 fortran = true
 pass = "coarray"

@@ -4794,53 +4794,49 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                             x->base.base.loc, is_define, ASR::down_cast<ASR::CoarrayRef_t>(atom),
                             value, stat));
                     } else if (intrinsic_name == "CoSum") {
-                        ASR::expr_t *a = nullptr;
-                        ASR::expr_t *result_image = nullptr;
-                        ASR::expr_t *stat = nullptr;
-                        ASR::expr_t *errmsg = nullptr;
-                        if (x->n_args >= 1) a = x->m_args[0];
-                        if (x->n_args >= 2) result_image = x->m_args[1];
-                        if (x->n_args >= 3) stat = x->m_args[2];
-                        if (x->n_args >= 4) errmsg = x->m_args[3];
+                        ASR::expr_t *a = x->m_args[0];
+                        ASR::expr_t *result_image = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::IMAGE_BIT);
+                        ASR::expr_t *stat = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::STAT_BIT);
+                        ASR::expr_t *errmsg = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::ERRMSG_BIT);
                         
                         body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
                             x->base.base.loc, "prif_co_sum", a, result_image, stat, errmsg));
                     } 
                     else if (intrinsic_name == "CoMax") {
-                        ASR::expr_t *a = nullptr;
-                        ASR::expr_t *result_image = nullptr;
-                        ASR::expr_t *stat = nullptr;
-                        ASR::expr_t *errmsg = nullptr;
-                        if (x->n_args >= 1) a = x->m_args[0];
-                        if (x->n_args >= 2) result_image = x->m_args[1];
-                        if (x->n_args >= 3) stat = x->m_args[2];
-                        if (x->n_args >= 4) errmsg = x->m_args[3];
+                        ASR::expr_t *a = x->m_args[0];
+                        ASR::expr_t *result_image = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::IMAGE_BIT);
+                        ASR::expr_t *stat = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::STAT_BIT);
+                        ASR::expr_t *errmsg = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::ERRMSG_BIT);
                         
                         body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
                             x->base.base.loc, "prif_co_max", a, result_image, stat, errmsg));
                     }
                     else if (intrinsic_name == "CoMin") {
-                        ASR::expr_t *a = nullptr;
-                        ASR::expr_t *result_image = nullptr;
-                        ASR::expr_t *stat = nullptr;
-                        ASR::expr_t *errmsg = nullptr;
-                        if (x->n_args >= 1) a = x->m_args[0];
-                        if (x->n_args >= 2) result_image = x->m_args[1];
-                        if (x->n_args >= 3) stat = x->m_args[2];
-                        if (x->n_args >= 4) errmsg = x->m_args[3];
+                        ASR::expr_t *a = x->m_args[0];
+                        ASR::expr_t *result_image = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::IMAGE_BIT);
+                        ASR::expr_t *stat = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::STAT_BIT);
+                        ASR::expr_t *errmsg = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::ERRMSG_BIT);
                              
                         body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
                             x->base.base.loc, "prif_co_min", a, result_image, stat, errmsg));
                     }
                     else if (intrinsic_name == "CoBroadcast") {
-                        ASR::expr_t *a = nullptr;
-                        ASR::expr_t *source_image = nullptr;
-                        ASR::expr_t *stat = nullptr;
-                        ASR::expr_t *errmsg = nullptr;
-                        if (x->n_args >= 1) a = x->m_args[0];
-                        if (x->n_args >= 2) source_image = x->m_args[1];
-                        if (x->n_args >= 3) stat = x->m_args[2];
-                        if (x->n_args >= 4) errmsg = x->m_args[3];
+                        ASR::expr_t *a = x->m_args[0];
+                        ASR::expr_t *source_image = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::IMAGE_BIT);
+                        ASR::expr_t *stat = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::STAT_BIT);
+                        ASR::expr_t *errmsg = ASRUtils::Collective::get_arg(*x,
+                            ASRUtils::Collective::ERRMSG_BIT);
 
                         LCOMPILERS_ASSERT(a != nullptr);
 

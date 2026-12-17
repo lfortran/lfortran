@@ -81,7 +81,7 @@
                         CoSum
                         [(Var 2 val)
                         (IntegerConstant 1 (Integer 4) Decimal)]
-                        0
+                        1
                     )
                     (If
                         ()

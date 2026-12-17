@@ -2388,6 +2388,88 @@ namespace Exit {
 
 } // namespace Exit
 
+/*
+    The collective subroutines co_sum, co_max, co_min (a [, result_image,
+    stat, errmsg]) and co_broadcast (a, source_image [, stat, errmsg]) store
+    only their present arguments, in signature order. The bits of
+    `overload_id` record which optional arguments those are, so that a
+    keyword argument such as `co_sum(a, stat=s)` is not taken for the
+    argument in its position, here `result_image`.
+*/
+namespace Collective {
+
+    constexpr int64_t IMAGE_BIT  = 1 << 0; // result_image or source_image
+    constexpr int64_t STAT_BIT   = 1 << 1;
+    constexpr int64_t ERRMSG_BIT = 1 << 2;
+    constexpr int64_t ALL_BITS   = IMAGE_BIT | STAT_BIT | ERRMSG_BIT;
+
+    // `args` holds a, the image, stat and errmsg, with nullptr for absent
+    // optional arguments
+    static inline ASR::asr_t* make(Allocator& al, const Location& loc,
+            IntrinsicImpureSubroutines id, Vec<ASR::expr_t*>& args) {
+        constexpr int64_t bits[] = {IMAGE_BIT, STAT_BIT, ERRMSG_BIT};
+        LCOMPILERS_ASSERT(args.size() >= 1 && args.size() <= 4);
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, args.size());
+        m_args.push_back(al, args[0]);
+        int64_t overload_id = 0;
+        for (size_t i = 1; i < args.size(); i++) {
+            if (args[i]) {
+                overload_id |= bits[i - 1];
+                m_args.push_back(al, args[i]);
+            }
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(id), m_args.p, m_args.n, overload_id);
+    }
+
+    static inline size_t n_args(int64_t overload_id) {
+        return 1 + ((overload_id & IMAGE_BIT) != 0) + ((overload_id & STAT_BIT) != 0)
+            + ((overload_id & ERRMSG_BIT) != 0);
+    }
+
+    // The index in the stored arguments of the optional argument `bit`,
+    // or -1 if it is absent
+    static inline int arg_index(int64_t overload_id, int64_t bit) {
+        if (!(overload_id & bit)) {
+            return -1;
+        }
+        return static_cast<int>(n_args(overload_id & (bit - 1)));
+    }
+
+    static inline ASR::expr_t* get_arg(const ASR::IntrinsicImpureSubroutine_t& x,
+            int64_t bit) {
+        int i = arg_index(x.m_overload_id, bit);
+        return i < 0 ? nullptr : x.m_args[i];
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            const std::string& name, bool image_required,
+            diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl((x.m_overload_id & ~ALL_BITS) == 0
+            && x.n_args == n_args(x.m_overload_id),
+            "Unexpected arguments of " + name + ": overload_id "
+            + std::to_string(x.m_overload_id) + " does not match "
+            + std::to_string(x.n_args) + " arguments",
+            x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(!image_required || (x.m_overload_id & IMAGE_BIT),
+            name + " requires the source_image argument",
+            x.base.base.loc, diagnostics);
+        if ((x.m_overload_id & ~ALL_BITS) != 0 || x.n_args != n_args(x.m_overload_id)) {
+            return;
+        }
+        ASR::expr_t* stat = get_arg(x, STAT_BIT);
+        ASRUtils::require_impl(!stat || (ASRUtils::is_integer(*ASRUtils::expr_type(stat))
+            && !ASRUtils::is_array(ASRUtils::expr_type(stat))),
+            "The stat argument of " + name + " must be a scalar integer",
+            x.base.base.loc, diagnostics);
+        ASR::expr_t* errmsg = get_arg(x, ERRMSG_BIT);
+        ASRUtils::require_impl(!errmsg || ASRUtils::is_character(*ASRUtils::expr_type(errmsg)),
+            "The errmsg argument of " + name + " must be of character type",
+            x.base.base.loc, diagnostics);
+    }
+
+} // namespace Collective
+
 namespace CoSum {
 
     static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x, diag::Diagnostics& diagnostics) {
@@ -2399,6 +2481,7 @@ namespace CoSum {
             ASRUtils::is_complex(*ASRUtils::expr_type(x.m_args[0])),
             "First argument must be of integer, real, or complex type",
             x.base.base.loc, diagnostics);
+        Collective::verify_args(x, "co_sum", false, diagnostics);
     }
 
     static inline ASR::asr_t* create_CoSum(Allocator& al, const Location& loc,
@@ -2413,16 +2496,7 @@ namespace CoSum {
                 {diag::Label("must be integer, real or complex type", { args[0]->base.loc })}));
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
-        m_args.push_back(al, args[0]);
-        for (size_t i = 1; i < args.size(); i++) {
-            if (args[i]) {
-                m_args.push_back(al, args[i]);
-            }
-        }
-        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::CoSum),
-            m_args.p, m_args.n, 0);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoSum, args);
     }
 
     static inline ASR::stmt_t* instantiate_CoSum(Allocator &al, const Location &loc,
@@ -2591,6 +2665,7 @@ namespace CoMax {
             ASRUtils::is_character(*ASRUtils::expr_type(x.m_args[0])) ,
             "First argument must be of integer, real or character type",
             x.base.base.loc, diagnostics);
+        Collective::verify_args(x, "co_max", false, diagnostics);
     }
 
     static inline ASR::asr_t* create_CoMax(Allocator& al, const Location& loc,
@@ -2604,16 +2679,7 @@ namespace CoMax {
                 {diag::Label("must be integer, real or character type", { args[0]->base.loc })}));
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
-        m_args.push_back(al, args[0]);
-        for (size_t i = 1; i < args.size(); i++) {
-            if (args[i]) {
-                m_args.push_back(al, args[i]);
-            }
-        }
-        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::CoMax),
-            m_args.p, m_args.n, 0);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoMax, args);
     }
 
      static inline ASR::stmt_t* instantiate_CoMax(Allocator &al, const Location &loc,
@@ -2665,6 +2731,7 @@ namespace CoMin {
             ASRUtils::is_character(*ASRUtils::expr_type(x.m_args[0])) ,
             "First argument must be of integer, real or character type",
             x.base.base.loc, diagnostics);
+        Collective::verify_args(x, "co_min", false, diagnostics);
     }
 
     static inline ASR::asr_t* create_CoMin(Allocator& al, const Location& loc,
@@ -2678,16 +2745,7 @@ namespace CoMin {
                 {diag::Label("must be integer, real or character type", { args[0]->base.loc })}));
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
-        m_args.push_back(al, args[0]);
-        for (size_t i = 1; i < args.size(); i++) {
-            if (args[i]) {
-                m_args.push_back(al, args[i]);
-            }
-        }
-        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::CoMin),
-            m_args.p, m_args.n, 0);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoMin, args);
     }
 
      static inline ASR::stmt_t* instantiate_CoMin(Allocator &al, const Location &loc,
@@ -2777,6 +2835,7 @@ namespace CoBroadcast {
             is_static_pod_type(ASRUtils::expr_type(x.m_args[0])),
             "First argument must be of integer, real, complex, character, logical or static derived type",
             x.base.base.loc, diagnostics);
+        Collective::verify_args(x, "co_broadcast", true, diagnostics);
     }
 
     static inline ASR::asr_t* create_CoBroadcast(Allocator& al, const Location& loc,
@@ -2791,16 +2850,7 @@ namespace CoBroadcast {
                 {diag::Label("must currently be integer, real, complex, character, logical or static derived type; other types are not yet supported", { args[0]->base.loc })}));
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
-        m_args.push_back(al, args[0]);
-        for (size_t i = 1; i < args.size(); i++) {
-            if (args[i]) {
-                m_args.push_back(al, args[i]);
-            }
-        }
-        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::CoBroadcast),
-            m_args.p, m_args.n, 0);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoBroadcast, args);
     }
 
     static inline ASR::stmt_t* instantiate_CoBroadcast(Allocator &al, const Location &loc,
