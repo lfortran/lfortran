@@ -129,12 +129,16 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
   User-declared allocatables and allocatable or pointer function results retain
   their allocation semantics.
 
-Of the pairs `--style-suggestions` and `--no-style-suggestions`,
-`--implicit-typing` and `--no-implicit-typing`, `--implicit-argument-casting`
-and `--no-implicit-argument-casting`, and `--realloc-lhs-arrays` and
-`--no-realloc-lhs-arrays`, the last one given wins, also over the preset of
-`--std`. Of `--pic` and `--pie`, the last one given selects the relocation
-model. `--cpp` and `--no-cpp` cannot be given together.
+A boolean option such as `--pic` can also be given a value, as in
+`--pic=false`: `true` or `false` (also `1` or `0`, `yes` or `no`, `on` or
+`off`). Every value given is checked. Of the pairs `--style-suggestions` and
+`--no-style-suggestions`, `--implicit-typing` and `--no-implicit-typing`,
+`--implicit-argument-casting` and `--no-implicit-argument-casting`, and
+`--realloc-lhs-arrays` and `--no-realloc-lhs-arrays`, and of the values of
+`--separate-compilation`, the last one given wins, also over the preset of
+`--std`; `--no-implicit-typing=false` is `--implicit-typing`. A deprecated
+spelling counts as its replacement. Of `--pic` and `--pie`, the last one given
+selects the relocation model. `--cpp` and `--no-cpp` cannot be given together.
 
 # DEPRECATED OPTIONS
 
