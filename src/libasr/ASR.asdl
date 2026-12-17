@@ -513,6 +513,7 @@ omp_clause
   | OMPIndependent()
   | OMPTargetRequested()
   | OMPCriticalName(identifier name)
+  | OMPProcBind(proc_bind_kind kind)
   -- When `condition` holds on entry to a parallel region assigned to the
   -- device, its iterations together assign every element of `array` before
   -- any of them reads it: what the host holds there need not reach the
@@ -526,5 +527,8 @@ map_type
     
 schedule_type
     = Static | Dynamic | Guided | Auto | Runtime
+
+proc_bind_kind
+    = ProcBindPrimary | ProcBindClose | ProcBindSpread
 
 }
