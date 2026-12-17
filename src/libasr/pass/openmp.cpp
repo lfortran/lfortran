@@ -1561,6 +1561,10 @@ class InvolvedSymbolsCollector:
         // Named constants used in the region. They are not data passed to
         // the region; its procedure declares them with their values.
         std::map<std::string, ASR::symbol_t*> named_constants;
+        // Threadprivate module variables used in the region. They are not
+        // data passed to the region: its procedure refers to them directly,
+        // so that every thread accesses its own copy.
+        std::map<std::string, ASR::symbol_t*> threadprivate_vars;
         InvolvedSymbolsCollector(Allocator& al_, std::map<std::string, std::pair<ASR::ttype_t*, ASR::expr_t*>> &symbols) :
             al(al_), symbols(symbols) {}
 
@@ -1611,6 +1615,22 @@ class InvolvedSymbolsCollector:
             return true;
         }
 
+        // Records `sym` if it is a threadprivate module variable, see
+        // `threadprivate_vars`.
+        bool add_threadprivate_var(ASR::symbol_t* sym) {
+            ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
+            if (!ASR::is_a<ASR::Variable_t>(*target) || ASR::down_cast<ASR::Variable_t>(
+                    target)->m_storage != ASR::storage_typeType::Threadprivate) {
+                return false;
+            }
+            ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
+            if (owner == nullptr || !ASR::is_a<ASR::Module_t>(*owner)) {
+                return false;
+            }
+            threadprivate_vars[ASRUtils::symbol_name(sym)] = sym;
+            return true;
+        }
+
         void visit_Allocate(const ASR::Allocate_t &x) {
             for (size_t i = 0; i < x.n_args; i++) {
                 record_mutated_descriptor_var(x.m_args[i].m_a);
@@ -1643,7 +1663,7 @@ class InvolvedSymbolsCollector:
                 // is moved to (see import_procedure_declaration).
                 return;
             }
-            if (add_named_constant(x.m_v)) {
+            if (add_named_constant(x.m_v) || add_threadprivate_var(x.m_v)) {
                 return;
             }
             ASR::ttype_t* type = ASRUtils::symbol_type(x.m_v);
@@ -1710,7 +1730,8 @@ class InvolvedSymbolsCollector:
 
         void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
             if (x.m_var && ASR::is_a<ASR::Var_t>(*x.m_var) &&
-                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_var)->m_v)) {
+                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_var)->m_v) &&
+                    !add_threadprivate_var(ASR::down_cast<ASR::Var_t>(x.m_var)->m_v)) {
                 ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(x.m_var);
                 std::string key = ASRUtils::symbol_name(var->m_v);
                 variable_accessibility[key] = ASR::omp_clauseType::OMPPrivate;
@@ -1739,7 +1760,8 @@ class InvolvedSymbolsCollector:
         void visit_do_loop_head(const ASR::do_loop_head_t &x) {
             ASR::Var_t* var;
             if (ASR::is_a<ASR::Var_t>(*x.m_v) &&
-                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_v)->m_v)) {
+                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_v)->m_v) &&
+                    !add_threadprivate_var(ASR::down_cast<ASR::Var_t>(x.m_v)->m_v)) {
                 var = ASR::down_cast<ASR::Var_t>(x.m_v);
                 std::string key = ASRUtils::symbol_name(var->m_v);
                 if(symbols.find(key) != symbols.end()) {
@@ -2022,11 +2044,12 @@ class ParallelRegionVisitor :
         }
 
         // Declares the named constants used in region `x` in `current_scope`,
-        // the scope of the region's procedure, with their values. The scope
+        // the scope of the region's procedure, with their values, and imports
+        // the threadprivate module variables used in `x` there. The scope
         // already has symbols of its own, such as the imported iso_c_binding
-        // and omp_lib entities and the `data` argument: a constant whose name
-        // is taken by another entity is declared under a new name, to which
-        // the references of the region are renamed.
+        // and omp_lib entities and the `data` argument: a constant or variable
+        // whose name is taken by another entity is declared under a new name,
+        // to which the references of the region are renamed.
         void declare_named_constants(const Location &loc, const ASR::OMPRegion_t &x,
                 InvolvedSymbolsCollector* c) {
             std::map<ASR::symbol_t*, ASR::symbol_t*> renamed;
@@ -2063,6 +2086,13 @@ class ParallelRegionVisitor :
                 current_scope->add_symbol(name, decl);
                 if (name != it.first) {
                     renamed[sym] = decl;
+                }
+            }
+            for (auto &it : c->threadprivate_vars) {
+                ASR::symbol_t* decl = import_module_variable(al, current_scope, it.second);
+                LCOMPILERS_ASSERT(decl != nullptr);
+                if (ASRUtils::symbol_name(decl) != it.first) {
+                    renamed[it.second] = decl;
                 }
             }
             if (!renamed.empty()) {
