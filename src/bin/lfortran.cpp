@@ -1264,10 +1264,11 @@ int handle_mlir(const std::string &infile,
 struct SourceModules {
     // The modules and submodules the file declares, each with the module it
     // belongs to (a submodule's root ancestor, a module itself), and the
-    // binding names of their bind(c) procedures, each with that module; both
-    // are empty for a file with a main program, which is never compiled again
+    // names of the global symbols the object file defining them defines for
+    // their variables and procedures, each with that module; both are empty
+    // for a file with a main program, which is never compiled again
     std::map<std::string, std::string> declared;
-    std::map<std::string, std::string> bindc_procedures;
+    std::vector<std::pair<std::string, std::string>> symbols;
     // When not empty, the file is compiled again, and its object file defines
     // these modules and no others
     std::set<std::string> define;
@@ -1284,7 +1285,8 @@ struct SourceObject {
 #ifdef HAVE_LFORTRAN_LLVM
 
 static void collect_declared_modules(
-        const LCompilers::ASR::TranslationUnit_t &asr, SourceModules &modules)
+        const LCompilers::ASR::TranslationUnit_t &asr,
+        const CompilerOptions &compiler_options, SourceModules &modules)
 {
     using namespace LCompilers;
     if (ASRUtils::main_program_present(asr)) return;
@@ -1304,34 +1306,24 @@ static void collect_declared_modules(
         }
         modules.declared[m->m_name] = root->m_name;
         for (auto &member : m->m_symtab->get_scope()) {
-            if (!ASR::is_a<ASR::Function_t>(*member.second)) continue;
-            ASR::FunctionType_t *type = ASRUtils::get_FunctionType(
-                ASR::down_cast<ASR::Function_t>(member.second));
-            if (type->m_abi == ASR::abiType::BindC && type->m_bindc_name
-                    && type->m_deftype == ASR::deftypeType::Implementation) {
-                modules.bindc_procedures[type->m_bindc_name] = root->m_name;
-            }
+            std::string name = llvm_module_member_name(*m, *member.second,
+                compiler_options);
+            if (!name.empty()) modules.symbols.push_back({name, root->m_name});
         }
     }
 }
 
-// Adds the global symbols that the object file `path` defines to `defined`,
-// and those it refers to without defining them, apart from weak references,
-// to `undefined`, without the underscore Mach-O puts before every name. Adds
-// nothing if `path` is not an object file.
-static void read_object_symbols(const std::string &path,
-        std::set<std::string> &defined, std::set<std::string> &undefined)
+// Adds the global symbols that `object` defines to `defined` and, unless
+// `undefined` is null, those it refers to without defining them, apart from
+// weak references, to `*undefined`, without the underscore that Mach-O and
+// 32-bit x86 COFF put before C names
+static void read_object_symbols(const llvm::object::ObjectFile &object,
+        std::set<std::string> &defined, std::set<std::string> *undefined)
 {
     using llvm::object::SymbolRef;
-    auto binary = llvm::object::createBinary(path);
-    if (!binary) {
-        llvm::consumeError(binary.takeError());
-        return;
-    }
-    auto *object = llvm::dyn_cast<llvm::object::ObjectFile>(
-        binary->getBinary());
-    if (!object) return;
-    for (const SymbolRef &symbol : object->symbols()) {
+    bool underscore = object.isMachO()
+        || (object.isCOFF() && object.getArch() == llvm::Triple::x86);
+    for (const SymbolRef &symbol : object.symbols()) {
 #if LLVM_VERSION_MAJOR >= 11
         llvm::Expected<uint32_t> flags_or_err = symbol.getFlags();
         if (!flags_or_err) {
@@ -1352,14 +1344,48 @@ static void read_object_symbols(const std::string &path,
             continue;
         }
         std::string name = name_or_err->str();
-        if (object->isMachO() && !name.empty() && name[0] == '_') {
+        if (underscore && !name.empty() && name[0] == '_') {
             name.erase(0, 1);
         }
         if (!(flags & SymbolRef::SF_Undefined)) {
             defined.insert(name);
-        } else if (!(flags & SymbolRef::SF_Weak)) {
-            undefined.insert(name);
+        } else if (undefined && !(flags & SymbolRef::SF_Weak)) {
+            undefined->insert(name);
         }
+    }
+}
+
+// The same for the linker input `path`: an object file, or an archive, whose
+// members count only for the symbols they define, as the linker takes in only
+// the members that define a symbol it needs. Adds nothing for other inputs
+// (shared libraries without a symbol table, LLVM bitcode): their definitions
+// are not known, so a symbol only they define is taken as missing.
+static void read_object_symbols(const std::string &path,
+        std::set<std::string> &defined, std::set<std::string> &undefined)
+{
+    auto binary = llvm::object::createBinary(path);
+    if (!binary) {
+        llvm::consumeError(binary.takeError());
+        return;
+    }
+    if (auto *object = llvm::dyn_cast<llvm::object::ObjectFile>(
+            binary->getBinary())) {
+        read_object_symbols(*object, defined, &undefined);
+    } else if (auto *archive = llvm::dyn_cast<llvm::object::Archive>(
+            binary->getBinary())) {
+        llvm::Error err = llvm::Error::success();
+        for (auto &child : archive->children(err)) {
+            auto member = child.getAsBinary();
+            if (!member) {
+                llvm::consumeError(member.takeError());
+                continue;
+            }
+            if (auto *object = llvm::dyn_cast<llvm::object::ObjectFile>(
+                    member->get())) {
+                read_object_symbols(*object, defined, nullptr);
+            }
+        }
+        llvm::consumeError(std::move(err));
     }
 }
 
@@ -1501,7 +1527,7 @@ int compile_src_to_object_file(const std::string &infile,
     }
 
     if (modules != nullptr && !compiled_again) {
-        collect_declared_modules(*asr, *modules);
+        collect_declared_modules(*asr, compiler_options, *modules);
     }
 
     if (!compiled_again
@@ -1593,19 +1619,29 @@ int compile_llvm_to_object_file(const std::string& infile,
 
 // Without separate compilation, the object file of the main program defines
 // the modules the main program uses, and the other object files define none.
-// So while an object file refers to a global symbol of a module declared in a
-// source file without a main program, and no object file defines it, that
-// file is compiled again, and its object file defines the module and its
-// submodules as well. The LLVM backend names the symbols only the object file
-// of a module defines `__module_<module>_...` (a separate module procedure
-// after the module its submodule extends), or a bind(c) procedure by its
-// binding name. A build whose object files define every such symbol they
-// refer to is not changed.
+// So while an object file refers to the symbol of a variable or procedure of
+// a module declared in a source file without a main program (named exactly
+// as `llvm_module_member_name` gives it), and no object file or archive of
+// the command line defines it, that file is compiled again, and its object
+// file defines the module and its submodules as well. A build whose object
+// files and archives define every such symbol they refer to is not changed;
+// libraries given with -l are not read.
 static int define_missing_modules(std::vector<SourceObject> &source_objects,
         const std::vector<std::string> &object_files,
         CompilerOptions &compiler_options, LCompilers::PassManager &lpm)
 {
     if (source_objects.empty()) return 0;
+    // Each symbol with its module; a symbol two modules would define is left
+    // out, as it cannot tell which one is needed
+    std::map<std::string, std::string> symbol_module;
+    std::set<std::string> ambiguous;
+    for (const auto &so : source_objects) {
+        for (const auto &symbol : so.modules.symbols) {
+            auto it = symbol_module.insert(symbol).first;
+            if (it->second != symbol.second) ambiguous.insert(symbol.first);
+        }
+    }
+    for (const auto &name : ambiguous) symbol_module.erase(name);
     std::vector<std::set<std::string>> defined(object_files.size());
     std::vector<std::set<std::string>> undefined(object_files.size());
     for (size_t i = 0; i < object_files.size(); i++) {
@@ -1617,23 +1653,13 @@ static int define_missing_modules(std::vector<SourceObject> &source_objects,
         for (const auto &symbols : defined) {
             all_defined.insert(symbols.begin(), symbols.end());
         }
-        // The modules the symbols that no object file defines belong to
+        // The modules the symbols that nothing defines belong to
         std::set<std::string> missing;
         for (const auto &symbols : undefined) {
             for (const auto &name : symbols) {
                 if (all_defined.find(name) != all_defined.end()) continue;
-                for (const auto &so : source_objects) {
-                    auto bindc = so.modules.bindc_procedures.find(name);
-                    if (bindc != so.modules.bindc_procedures.end()) {
-                        missing.insert(bindc->second);
-                    }
-                    for (const auto &m : so.modules.declared) {
-                        if (LCompilers::startswith(name,
-                                "__module_" + m.first + "_")) {
-                            missing.insert(m.second);
-                        }
-                    }
-                }
+                auto it = symbol_module.find(name);
+                if (it != symbol_module.end()) missing.insert(it->second);
             }
         }
         changed = false;

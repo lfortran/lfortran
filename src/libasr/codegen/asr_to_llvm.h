@@ -18,6 +18,13 @@ namespace LCompilers {
             const std::string &infile,
             LocationManager &lm);
 
+    // The name of the global symbol for the variable or procedure `member`
+    // of module `m` in the object file that defines `m`, as `visit_Module`
+    // of the LLVM backend names it; empty if the backend emits no global of
+    // its own for `member` there (a named constant, an interface)
+    std::string llvm_module_member_name(const ASR::Module_t &m,
+        const ASR::symbol_t &member, const CompilerOptions &compiler_options);
+
 } // namespace LCompilers
 
 #endif // LFORTRAN_ASR_TO_LLVM_H

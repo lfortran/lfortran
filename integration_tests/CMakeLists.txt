@@ -4049,6 +4049,8 @@ RUN(NAME multi_file_module_variable_06 LABELS gfortran llvm_single_invocation EX
 RUN(NAME multi_file_module_variable_07 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_07_mod.f90) # a file holds a module and external procedures that use it, and the main program does not use it (#17795)
 RUN(NAME multi_file_module_variable_08 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_08_util.f90 multi_file_module_variable_08_mod.f90 multi_file_module_variable_08_sub.f90) # an external procedure refers to a module only through size and kind, evaluated at compile time
 RUN(NAME multi_file_module_variable_09 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_09_mod.f90 multi_file_module_variable_09_sub.f90) # an external procedure uses an initialized BIND(C) variable of a module the main program does not use
+RUN(NAME multi_file_module_variable_10 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_10_m.f90 multi_file_module_variable_10_m_b.f90 multi_file_module_variable_10_sub.f90) # an external procedure uses a module the main program does not use, whose name extends the name of a module the main program uses
+RUN(NAME multi_file_module_variable_11 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_11_mod.f90 multi_file_module_variable_11_sub.f90) # an external procedure calls BIND(C) procedures, with and without a binding name, of a module the main program does not use
 RUN(NAME type_bound_generic_member_access_01 LABELS gfortran llvm)
 RUN(NAME type_bound_generic_member_access_02 LABELS gfortran llvm)
 RUN(NAME type_bound_generic_member_access_03 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
