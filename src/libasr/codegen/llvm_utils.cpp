@@ -1216,19 +1216,7 @@ namespace LCompilers {
                     if (arg_m_abi == ASR::abiType::BindC
                             && arg_m_value_attr) {
                         if (a_kind == 4) {
-                            if (compiler_options.platform == Platform::Windows) {
-                                // type_fx2 is i64
-                                llvm::Type* type_fx2 = llvm::Type::getInt64Ty(context);
-                                type = type_fx2;
-                            } else if (compiler_options.platform == Platform::macOS_ARM) {
-                                // type_fx2 is [2 x float]
-                                llvm::Type* type_fx2 = llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
-                                type = type_fx2;
-                            } else {
-                                // type_fx2 is <2 x float>
-                                llvm::Type* type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-                                type = type_fx2;
-                            }
+                            type = get_c_complex4_arg_type();
                         } else {
                             LCOMPILERS_ASSERT(a_kind == 8 || a_kind == 10 || a_kind == 16)
                             if (compiler_options.platform == Platform::Windows) {
@@ -1492,6 +1480,29 @@ namespace LCompilers {
             default:
                 return CStructABI::Other;
         }
+    }
+
+    LLVMUtils::CComplex4ABI LLVMUtils::get_c_complex4_abi() {
+        if (compiler_options.platform == Platform::Windows) {
+            return CComplex4ABI::Int64;
+        }
+        if (get_c_struct_abi() == CStructABI::AArch64) {
+            // A homogeneous floating-point aggregate, in two registers
+            return CComplex4ABI::HFA;
+        }
+        return CComplex4ABI::Vector;
+    }
+
+    llvm::Type* LLVMUtils::get_c_complex4_arg_type() {
+        switch (get_c_complex4_abi()) {
+            case CComplex4ABI::Int64:
+                return llvm::Type::getInt64Ty(context);
+            case CComplex4ABI::HFA:
+                return llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
+            case CComplex4ABI::Vector:
+                break;
+        }
+        return FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
     }
 
     static uint64_t abi_type_align(const llvm::DataLayout& dl, llvm::Type* t) {
@@ -1888,15 +1899,12 @@ namespace LCompilers {
 
     llvm::Type* LLVMUtils::get_complex_return_type(int a_kind) {
         if (a_kind == 4) {
-            if (compiler_options.platform == Platform::Windows) {
-                // i64
-                return llvm::Type::getInt64Ty(context);
-            } else if (compiler_options.platform == Platform::macOS_ARM) {
+            if (get_c_complex4_abi() == CComplex4ABI::HFA) {
                 // {float, float}
                 return getComplexType(a_kind);
             }
-            // <2 x float>
-            return FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
+            // i64 or <2 x float>, as the argument
+            return get_c_complex4_arg_type();
         }
         LCOMPILERS_ASSERT(a_kind == 8 || a_kind == 10 || a_kind == 16)
         if (a_kind == 8 && compiler_options.platform == Platform::Windows) {
@@ -2085,34 +2093,18 @@ namespace LCompilers {
             ASR::ttype_t* return_var_type0) {
         LCOMPILERS_ASSERT(ASR::is_a<ASR::Complex_t>(*return_var_type0));
         int a_kind = checked_integer_cast<int>(ASR::down_cast<ASR::Complex_t>(return_var_type0)->m_kind);
-        if (a_kind != 4) {
+        if (a_kind != 4 || get_c_complex4_abi() == CComplex4ABI::HFA) {
+            // already {float, float}
             return tmp;
         }
-        if (compiler_options.platform == Platform::Windows) {
-            // tmp is i64, have to convert to {float, float}
-            // i64
-            llvm::Type* type_fx2 = llvm::Type::getInt64Ty(context);
-            // Convert i64 to i64*
-            llvm::AllocaInst *p_fx2 = CreateAlloca(type_fx2, nullptr, "complex_ret_tmp");
-            builder->CreateStore(tmp, p_fx2);
-            // Convert i64* to {float,float}* using bitcast
-            tmp = builder->CreateBitCast(p_fx2, complex_type_4->getPointerTo());
-            // Convert {float,float}* to {float,float}
-            tmp = CreateLoad2(complex_type_4, tmp);
-        } else if (compiler_options.platform == Platform::macOS_ARM) {
-            // pass - already {float, float}
-        } else {
-            // tmp is <2 x float>, convert to {float, float}
-            // <2 x float>
-            llvm::Type* type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-            // Convert <2 x float> to <2 x float>*
-            llvm::AllocaInst *p_fx2 = CreateAlloca(type_fx2, nullptr, "complex_ret_tmp");
-            builder->CreateStore(tmp, p_fx2);
-            // Convert <2 x float>* to {float,float}* using bitcast
-            tmp = builder->CreateBitCast(p_fx2, complex_type_4->getPointerTo());
-            // Convert {float,float}* to {float,float}
-            tmp = CreateLoad2(complex_type_4, tmp);
-        }
+        // tmp is i64 or <2 x float>, have to convert to {float, float}
+        llvm::Type* type_fx2 = get_complex_return_type(a_kind);
+        llvm::AllocaInst *p_fx2 = CreateAlloca(type_fx2, nullptr, "complex_ret_tmp");
+        builder->CreateStore(tmp, p_fx2);
+        // Convert the pointer to {float,float}* using bitcast
+        tmp = builder->CreateBitCast(p_fx2, complex_type_4->getPointerTo());
+        // Convert {float,float}* to {float,float}
+        tmp = CreateLoad2(complex_type_4, tmp);
         return tmp;
     }
 

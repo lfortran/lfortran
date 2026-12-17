@@ -1016,6 +1016,19 @@ class ASRToLLVMVisitor;
             };
             CStructABI get_c_struct_abi();
 
+            // How the C ABI passes and returns a complex(4) value: by the
+            // target, except on Windows, which the platform decides
+            enum class CComplex4ABI {
+                Vector, // <2 x float>: x86-64 System V and other targets
+                Int64,  // i64: Windows
+                HFA,    // {float, float} result, [2 x float] argument: AArch64
+            };
+            CComplex4ABI get_c_complex4_abi();
+
+            // The type a C function receives a complex(4) value passed by
+            // value as
+            llvm::Type* get_c_complex4_arg_type();
+
             // The parameter type a C function receives the structure `st`
             // passed by value as, by the C ABI of the target: a type the
             // structure is coerced to if it is passed in registers, or a
