@@ -567,6 +567,16 @@ TEST_CASE("LLVM code model selection") {
         for (const auto &entry : valid) {
             CompilerOptions co;
             co.code_model = entry.first;
+#if LLVM_VERSION_MAJOR < 11
+            if (entry.first == LCompilers::CodeModel::Medium
+                    && llvm::Triple(LCompilers::resolve_llvm_target_config(
+                        CompilerOptions()).triple).getArch()
+                        == llvm::Triple::x86_64) {
+                CHECK_THROWS_AS(LCompilers::resolve_llvm_target_config(co),
+                    LCompilers::LCompilersException);
+                continue;
+            }
+#endif
             LCompilers::LLVMEvaluator evaluator(co);
             CHECK(evaluator.get_target_machine().getCodeModel()
                 == entry.second);
@@ -578,9 +588,16 @@ TEST_CASE("LLVM code model selection") {
         CompilerOptions x86_medium;
         x86_medium.target = "x86_64-unknown-linux-gnu";
         x86_medium.code_model = LCompilers::CodeModel::Medium;
+#if LLVM_VERSION_MAJOR < 11
+        // LLVM 7-10 crash compiling x86-64 position independent code under
+        // the medium model.
+        CHECK_THROWS_AS(LCompilers::resolve_llvm_target_config(x86_medium),
+            LCompilers::LCompilersException);
+#else
         LCompilers::LLVMEvaluator evaluator(x86_medium);
         CHECK(evaluator.get_target_machine().getCodeModel()
             == llvm::CodeModel::Medium);
+#endif
 
         CompilerOptions x86_tiny;
         x86_tiny.target = "x86_64-unknown-linux-gnu";
