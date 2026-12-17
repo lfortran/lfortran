@@ -1,0 +1,5 @@
+semantic error: the clause proc_bind is not supported for do
+ --> tests/errors/openmp_proc_bind_02.f90:5:1
+  |
+5 | !$omp do proc_bind(close)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^ 

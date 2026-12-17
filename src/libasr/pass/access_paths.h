@@ -565,6 +565,17 @@ public:
     }
 };
 
+// Whether this translation unit has the body of `fn`. A procedure another
+// object file defines (ExternalUndefined) has none here when its module file
+// omits it (separate compilation) or loading the module stripped it: its
+// empty body is not what it does, as for an interface.
+inline bool body_known(ASR::Function_t *fn) {
+    ASR::FunctionType_t *type = ASRUtils::get_FunctionType(fn);
+    return type->m_deftype == ASR::deftypeType::Implementation
+        && !(type->m_abi == ASR::abiType::ExternalUndefined
+            && fn->n_body == 0);
+}
+
 // Whether a call to `fn` may act outside the program. A pure procedure
 // cannot do input/output, and neither can one whose body has none, nor a
 // `stop`, nor a call that may. A procedure without a body may.
@@ -574,7 +585,7 @@ inline bool acts_outside(ASR::Function_t *fn,
     if (type->m_pure || type->m_elemental) return false;
     auto it = memo.find(fn);
     if (it != memo.end()) return it->second;
-    if (type->m_deftype != ASR::deftypeType::Implementation) {
+    if (!body_known(fn)) {
         memo[fn] = true;
         return true;
     }
@@ -651,8 +662,7 @@ public:
 inline DummyUse dummy_use(ASR::Function_t *fn, size_t i) {
     DummyUse use;
     use.whole = true;
-    if (ASRUtils::get_FunctionType(fn)->m_deftype
-            != ASR::deftypeType::Implementation
+    if (!body_known(fn)
             || i >= fn->n_args || !ASR::is_a<ASR::Var_t>(*fn->m_args[i])) {
         return use;
     }
@@ -1018,9 +1028,7 @@ private:
     }
 
     bool summarize(ASR::Function_t *fn, Summary &s) {
-        ASR::FunctionType_t *type = ASRUtils::get_FunctionType(fn);
-        if (type->m_deftype != ASR::deftypeType::Implementation
-                || fn->m_gpu != nullptr) {
+        if (!body_known(fn) || fn->m_gpu != nullptr) {
             return false;
         }
         std::map<ASR::symbol_t*, size_t> dummies;

@@ -1,0 +1,5 @@
+semantic error: duplicate proc_bind clause in openmp directive
+ --> tests/errors/openmp_proc_bind_03.f90:4:1
+  |
+4 | !$omp parallel proc_bind(close) proc_bind(spread)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

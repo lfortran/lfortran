@@ -101,6 +101,14 @@ filename = "asr/verify/variable_assumed_size_descriptor.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/association_storage_pointer_type.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/association_definable_readonly.asr"
+asr = true
+
+[[test]]
 filename = "subroutine1.f90"
 tokens = true
 ast_indent = true
@@ -7247,6 +7255,23 @@ asr_openmp = true
 [[test]]
 filename = "errors/openmp_if_07.f90"
 asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_proc_bind_01.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_proc_bind_02.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_proc_bind_03.f90"
+asr_openmp = true
+
+[[test]]
+filename = "../integration_tests/openmp_proc_bind_clause_02.f90"
+llvm = true
+options = "--openmp"
 
 [[test]]
 filename = "errors/openmp_if_08.f90"

@@ -2846,6 +2846,7 @@ class ASRToLLVMVisitor;
 
         /// Check if the nature of the variable can't be finalized
         static bool not_finalizable_variable(ASR::Variable_t* const v){
+            if (v->m_storage == ASR::storage_typeType::Association) return true;
             // The storage of a common block outlives every scope that
             // declares the block, and a HostAssociated variable denotes a
             // variable of the host, which the host owns.

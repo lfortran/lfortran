@@ -1,3 +1,4 @@
+#include <functional>
 #include <iomanip>
 #include <sstream>
 #include <unordered_set>
@@ -65,6 +66,7 @@ public:
 
     void visit_Struct(const ASR::Struct_t &x) {
         if (x.m_parent) mark_symbol(x.m_parent);
+        if (x.m_kind_template) mark_symbol(x.m_kind_template);
         for (size_t i = 0; i < x.n_dependencies; i++) {
             if (ASR::symbol_t *dep = target_symtab->get_symbol(x.m_dependencies[i])) {
                 mark_symbol(dep);
@@ -118,6 +120,25 @@ void prune_dead_function_locals(ASR::Function_t *fn) {
     }
     collector.visit_ttype(*fn->m_function_signature);
 
+    std::function<void(ASR::Block_t*)> strip_block = [&](ASR::Block_t *blk) {
+        blk->m_body = nullptr;
+        blk->n_body = 0;
+        std::vector<std::string> to_erase_in_block;
+        for (const auto &bkv : blk->m_symtab->get_scope()) {
+            ASR::symbol_t *bs = bkv.second;
+            if (ASR::is_a<ASR::Block_t>(*bs)) {
+                strip_block(ASR::down_cast<ASR::Block_t>(bs));
+            } else if (ASR::is_a<ASR::AssociateBlock_t>(*bs) ||
+                    (ASR::is_a<ASR::Variable_t>(*bs) &&
+                     ASR::down_cast<ASR::Variable_t>(bs)->m_common_block == nullptr)) {
+                to_erase_in_block.push_back(bkv.first);
+            }
+        }
+        for (const std::string &name : to_erase_in_block) {
+            blk->m_symtab->erase_symbol(name);
+        }
+    };
+
     // Strip block bodies first, and mark any symbols referenced by preserved
     // local declarations (types, generics, method declarations, blocks) so
     // their ExternalSymbols (e.g. Struct::m_parent) are not erased.
@@ -125,14 +146,8 @@ void prune_dead_function_locals(ASR::Function_t *fn) {
         ASR::symbol_t *s = kv.second;
         if (ASR::is_a<ASR::Block_t>(*s)) {
             ASR::Block_t *blk = ASR::down_cast<ASR::Block_t>(s);
-            blk->m_body = nullptr;
-            blk->n_body = 0;
+            strip_block(blk);
             collector.visit_Block(*blk);
-        } else if (ASR::is_a<ASR::AssociateBlock_t>(*s)) {
-            ASR::AssociateBlock_t *blk = ASR::down_cast<ASR::AssociateBlock_t>(s);
-            blk->m_body = nullptr;
-            blk->n_body = 0;
-            collector.visit_AssociateBlock(*blk);
         } else if (ASR::is_a<ASR::Struct_t>(*s)) {
             collector.visit_Struct(*ASR::down_cast<ASR::Struct_t>(s));
         } else if (ASR::is_a<ASR::Enum_t>(*s)) {
@@ -163,7 +178,6 @@ void prune_dead_function_locals(ASR::Function_t *fn) {
         // referenced by module-level ExternalSymbols), and common-block
         // variables.
         if (ASR::is_a<ASR::Block_t>(*s)
-                || ASR::is_a<ASR::AssociateBlock_t>(*s)
                 || ASR::is_a<ASR::Struct_t>(*s)
                 || ASR::is_a<ASR::Enum_t>(*s)
                 || ASR::is_a<ASR::Union_t>(*s)
