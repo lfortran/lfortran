@@ -1615,15 +1615,23 @@ class InvolvedSymbolsCollector:
             return true;
         }
 
-        // Records `sym` if it is a threadprivate module variable, see
+        // Records `sym` if it is a threadprivate module variable, or a
+        // variable of a threadprivate common block of a module, see
         // `threadprivate_vars`. A threadprivate variable of the translation
         // unit (see make_threadprivate_variables_global) is visible in the
         // region's procedure as it is, so it is not recorded, but it is not
         // data passed to the region either.
         bool add_threadprivate_var(ASR::symbol_t* sym) {
             ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
-            if (!ASR::is_a<ASR::Variable_t>(*target) || ASR::down_cast<ASR::Variable_t>(
-                    target)->m_storage != ASR::storage_typeType::Threadprivate) {
+            if (!ASR::is_a<ASR::Variable_t>(*target)) {
+                return false;
+            }
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(target);
+            bool threadprivate = v->m_common_block != nullptr
+                ? ASR::down_cast<ASR::CommonBlock_t>(v->m_common_block)->m_storage
+                    == ASR::storage_typeType::Threadprivate
+                : v->m_storage == ASR::storage_typeType::Threadprivate;
+            if (!threadprivate) {
                 return false;
             }
             if (ASRUtils::is_tu_scope(ASRUtils::symbol_parent_symtab(target))) {
@@ -8672,12 +8680,15 @@ public:
 // here into the translation unit, under a new name, as a private global. The
 // procedures outlined from the parallel regions of its scope are in the
 // translation unit too, so they refer to it directly, and each thread then
-// uses its own copy there as well.
+// uses its own copy there as well. A view of a threadprivate common block of
+// such a scope is moved with all of its variables in the same way; its
+// storage is the thread-local global of the block either way.
 static void make_threadprivate_variables_global(Allocator &al,
         OpenMPOutlineState &copies, SymbolTable* tu_scope, SymbolTable* scope) {
     bool is_global_scope = scope == tu_scope ||
         ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
     std::vector<ASR::Variable_t*> variables;
+    std::vector<ASR::CommonBlock_t*> blocks;
     std::vector<SymbolTable*> nested_scopes;
     for (auto &item : scope->get_scope()) {
         ASR::symbol_t* sym = item.second;
@@ -8686,6 +8697,20 @@ static void make_threadprivate_variables_global(Allocator &al,
             if (v->m_storage == ASR::storage_typeType::Threadprivate &&
                     !is_global_scope) {
                 variables.push_back(v);
+            }
+        } else if (ASR::is_a<ASR::CommonBlock_t>(*sym)) {
+            ASR::CommonBlock_t* block = ASR::down_cast<ASR::CommonBlock_t>(sym);
+            if (block->m_storage == ASR::storage_typeType::Threadprivate &&
+                    !is_global_scope) {
+                blocks.push_back(block);
+                for (size_t i = 0; i < block->n_members; i++) {
+                    variables.push_back(ASR::down_cast<ASR::Variable_t>(
+                        block->m_members[i]));
+                }
+                for (size_t i = 0; i < block->n_associations; i++) {
+                    variables.push_back(ASR::down_cast<ASR::Variable_t>(
+                        block->m_associations[i].m_variable));
+                }
             }
         } else if (ASR::is_a<ASR::Module_t>(*sym) ||
                 ASR::is_a<ASR::Program_t>(*sym) ||
@@ -8732,6 +8757,15 @@ static void make_threadprivate_variables_global(Allocator &al,
             v->m_type_declaration = import_struct_declaration(al, copies,
                 tu_scope, v->m_type_declaration);
         }
+    }
+    for (ASR::CommonBlock_t* block : blocks) {
+        std::string owner = ASRUtils::symbol_name(ASRUtils::get_asr_owner(&block->base));
+        std::string name = tu_scope->get_unique_name(std::string(block->m_name)
+            + "~" + owner, false);
+        scope->erase_symbol(block->m_name);
+        block->m_name = s2c(al, name);
+        block->m_parent_symtab = tu_scope;
+        tu_scope->add_symbol(name, &block->base);
     }
 }
 

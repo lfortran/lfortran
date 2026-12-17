@@ -42,7 +42,9 @@ lifetime and declaration initializer, and is preserved in module files. The
 into the translation unit as a private global, so that the procedures it
 outlines from parallel regions refer to it directly. LLVM emits thread-local
 globals, including imported declarations. The C and C++ backends report this
-storage as unsupported. Common block variables are not supported yet.
+storage as unsupported. A common block is threadprivate through the storage
+of its [CommonBlock](../symbol_nodes/CommonBlock.md) view, while its variables
+keep `Default` or `Save` storage.
 
 `Association` separates the reference representation of a SELECT TYPE associate
 name from source POINTER and ALLOCATABLE attributes. Its type has neither

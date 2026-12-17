@@ -471,9 +471,10 @@ public:
             "asr.verify.common_block.abi",
             view + " must have the Source or the BindC ABI");
         require_id(x.m_storage == ASR::storage_typeType::Default ||
-                x.m_storage == ASR::storage_typeType::Save,
+                x.m_storage == ASR::storage_typeType::Save ||
+                x.m_storage == ASR::storage_typeType::Threadprivate,
             "asr.verify.common_block.storage",
-            view + " must have Default or Save storage");
+            view + " must have Default, Save or Threadprivate storage");
         require_id(x.n_members > 0,
             "asr.verify.common_block.members",
             view + " must have at least one member");

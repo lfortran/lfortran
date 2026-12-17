@@ -7181,6 +7181,10 @@ filename = "errors/openmp_threadprivate_common_01.f90"
 asr_openmp = true
 
 [[test]]
+filename = "errors/openmp_threadprivate_common_02.f90"
+asr_openmp = true
+
+[[test]]
 filename = "errors/openmp_threadprivate_save_01.f90"
 asr_openmp = true
 
@@ -8614,7 +8618,7 @@ filename = "asr/verify/common_block_abi.asr"
 asr = true
 
 [[test]]
-filename = "asr/verify/common_block_threadprivate_storage.asr"
+filename = "asr/verify/common_block_parameter_storage.asr"
 asr = true
 
 [[test]]

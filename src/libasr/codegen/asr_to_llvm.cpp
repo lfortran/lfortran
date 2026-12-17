@@ -9111,6 +9111,15 @@ public:
                     llvm::GlobalValue::ExternalLinkage, nullptr, link_name);
             }
             storage->setAlignment(llvm::MaybeAlign(alignment));
+            // Each thread has its own copy of the storage of a threadprivate
+            // block, which every view of it in a conforming program declares.
+            bool threadprivate = std::any_of(item.second.begin(),
+                item.second.end(), [](ASR::CommonBlock_t *block) {
+                    return block->m_storage == ASR::storage_typeType::Threadprivate;
+                });
+            if (threadprivate) {
+                storage->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
+            }
             llvm::Constant *base = llvm::ConstantExpr::getBitCast(storage,
                 i8->getPointerTo());
             for (const CommonViewLayout &layout : layouts) {
@@ -9119,6 +9128,16 @@ public:
                     llvm::Constant *address = llvm::ConstantExpr::getGetElementPtr(
                         i8, base, llvm::ConstantInt::get(i64, placed.second));
                     uint64_t h = get_hash((ASR::asr_t*)v);
+                    if (threadprivate && ((ASRUtils::is_character(*v->m_type) &&
+                            !ASRUtils::is_pointer(v->m_type)) ||
+                            is_common_array_pointer(v))) {
+                        // These are used through a global that refers to the
+                        // storage, which cannot refer to the copy of each
+                        // thread.
+                        throw CodeGenError("a character variable or an array "
+                            "pointer in a threadprivate common block is not "
+                            "supported yet", v->base.base.loc);
+                    }
                     if (ASRUtils::is_character(*v->m_type) &&
                             !ASRUtils::is_pointer(v->m_type)) {
                         // A character variable, scalar or array, is used
