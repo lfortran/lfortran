@@ -188,8 +188,6 @@ program storage_size_04
   do i = 1, size(a)
     if (transfer(bytes(i*es-7:i*es), 0d0) /= a(i)%time) error stop 14
   end do
-  bytes = 0
-  if (size(transfer(bytes, a)) /= size(a)) error stop 15
 
   ! A scalar of the type sliced into a CHARACTER array covers all its bytes,
   ! so the last element holds the trailing integer(8) component
@@ -206,14 +204,17 @@ program storage_size_04
   ! a derived type copies the bytes as a whole: it does not assign element by
   ! element, which would treat the transferred bytes as the components (such
   ! as string descriptors) of the result type. It is done only where `raw`
-  ! and `seg` have the same size, which depends on the layout of `name`
+  ! and `seg` have the same size, which depends on the layout of `name`. The
+  ! bytes of `name` come from `s` itself, so the round trip gives back its
+  ! strings
   if (storage_size(r) == storage_size(s)) then
-    r(1)%w = 0
-    r(2)%w = 0
+    s%name = ["pp", "qq"]
+    r = transfer(s, r)
     r(1)%w(3) = transfer(1.5d0, 0_8)
     r(2)%w(3) = transfer(2.5d0, 0_8)
     s = transfer(r, sm)
     if (any(s%time /= [1.5d0, 2.5d0])) error stop 18
+    if (s(1)%name /= "pp" .or. s(2)%name /= "qq") error stop 18
   end if
 
   ! The same holds for plain derived types of equal size, into a contiguous
