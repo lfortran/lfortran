@@ -1293,18 +1293,12 @@ static void collect_declared_modules(
                 || ASRUtils::is_header_only_runtime_module(*m)) {
             continue;
         }
-        ASR::Module_t *root = m;
-        while (root->m_parent_module) {
-            ASR::symbol_t *parent
-                = asr.m_symtab->get_symbol(root->m_parent_module);
-            if (!parent || !ASR::is_a<ASR::Module_t>(*parent)) break;
-            root = ASR::down_cast<ASR::Module_t>(parent);
-        }
-        modules.declared[m->m_name] = root->m_name;
+        std::string root = module_root_name(*m);
+        modules.declared[m->m_name] = root;
         for (auto &member : m->m_symtab->get_scope()) {
             std::string name = llvm_module_member_name(*m, *member.second,
                 compiler_options);
-            if (!name.empty()) modules.symbols.push_back({name, root->m_name});
+            if (!name.empty()) modules.symbols.push_back({name, root});
         }
     }
 }
