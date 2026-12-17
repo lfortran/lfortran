@@ -4188,42 +4188,87 @@ bool may_read_target_storage(ASR::expr_t* x, ASR::symbol_t* root,
 // whose elements are reached only through `root` (see
 // get_unaliased_assignment_root). A dummy argument is checked by the caller
 // through its actual; a module variable, an associate name or a pointer that
-// the body reads is not, including through the functions it calls.
+// the body reads is not, including through the functions and subroutines it
+// calls and the BLOCK and ASSOCIATE constructs it contains. A procedure
+// whose body is not known, such as one declared by an interface, a dummy
+// procedure or a type-bound procedure, may read anything.
+bool function_may_read_target(ASR::Function_t* fn, ASR::symbol_t* root,
+        ASR::symbol_t* component, std::set<ASR::Function_t*>& visiting);
+
+bool statements_may_read_target(ASR::stmt_t** body, size_t n_body,
+        ASR::symbol_t* root, ASR::symbol_t* component,
+        std::set<ASR::Function_t*>& visiting) {
+    for (size_t i = 0; i < n_body; i++) {
+        TargetStorageReadFinder finder(root, component);
+        finder.visit_stmt(*body[i]);
+        if (finder.found) {
+            return true;
+        }
+    }
+    // The procedures and the bodies of the BLOCK and ASSOCIATE constructs
+    // that the statements reach, which the walk above does not enter
+    class Reached: public ASR::BaseWalkVisitor<Reached> {
+    public:
+        std::vector<ASR::symbol_t*> procedures;
+        std::vector<ASR::symbol_t*> blocks;
+        void visit_ttype(const ASR::ttype_t& /*x*/) {}
+        void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+            procedures.push_back(x.m_name);
+            ASR::BaseWalkVisitor<Reached>::visit_FunctionCall(x);
+        }
+        void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
+            procedures.push_back(x.m_name);
+            ASR::BaseWalkVisitor<Reached>::visit_SubroutineCall(x);
+        }
+        void visit_BlockCall(const ASR::BlockCall_t& x) {
+            blocks.push_back(x.m_m);
+        }
+        void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t& x) {
+            blocks.push_back(x.m_m);
+        }
+    } reached;
+    for (size_t i = 0; i < n_body; i++) {
+        reached.visit_stmt(*body[i]);
+    }
+    for (ASR::symbol_t* block: reached.blocks) {
+        block = ASRUtils::symbol_get_past_external(block);
+        if (ASR::is_a<ASR::Block_t>(*block)) {
+            ASR::Block_t* b = ASR::down_cast<ASR::Block_t>(block);
+            if (statements_may_read_target(b->m_body, b->n_body, root,
+                    component, visiting)) {
+                return true;
+            }
+        } else if (ASR::is_a<ASR::AssociateBlock_t>(*block)) {
+            ASR::AssociateBlock_t* b = ASR::down_cast<ASR::AssociateBlock_t>(block);
+            if (statements_may_read_target(b->m_body, b->n_body, root,
+                    component, visiting)) {
+                return true;
+            }
+        } else {
+            return true;
+        }
+    }
+    for (ASR::symbol_t* procedure: reached.procedures) {
+        procedure = ASRUtils::symbol_get_past_external(procedure);
+        if (!ASR::is_a<ASR::Function_t>(*procedure) ||
+                function_may_read_target(
+                    ASR::down_cast<ASR::Function_t>(procedure), root,
+                    component, visiting)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool function_may_read_target(ASR::Function_t* fn, ASR::symbol_t* root,
         ASR::symbol_t* component, std::set<ASR::Function_t*>& visiting) {
-    if (!visiting.insert(fn).second) {
+    if (ASRUtils::get_FunctionType(fn)->m_deftype ==
+            ASR::deftypeType::Interface ||
+            !visiting.insert(fn).second) {
         return true;
     }
-    bool reads = false;
-    for (size_t i = 0; i < fn->n_body && !reads; i++) {
-        TargetStorageReadFinder finder(root, component);
-        finder.visit_stmt(*fn->m_body[i]);
-        reads = finder.found;
-    }
-    if (!reads) {
-        class Callees: public ASR::BaseWalkVisitor<Callees> {
-        public:
-            std::vector<ASR::FunctionCall_t*> calls;
-            void visit_ttype(const ASR::ttype_t& /*x*/) {}
-            void visit_FunctionCall(const ASR::FunctionCall_t& x) {
-                calls.push_back(const_cast<ASR::FunctionCall_t*>(&x));
-                ASR::BaseWalkVisitor<Callees>::visit_FunctionCall(x);
-            }
-        } callees;
-        for (size_t i = 0; i < fn->n_body; i++) {
-            callees.visit_stmt(*fn->m_body[i]);
-        }
-        for (ASR::FunctionCall_t* call: callees.calls) {
-            ASR::symbol_t* symbol = ASRUtils::symbol_get_past_external(call->m_name);
-            if (!ASR::is_a<ASR::Function_t>(*symbol) ||
-                    function_may_read_target(
-                        ASR::down_cast<ASR::Function_t>(symbol), root,
-                        component, visiting)) {
-                reads = true;
-                break;
-            }
-        }
-    }
+    bool reads = statements_may_read_target(fn->m_body, fn->n_body, root,
+        component, visiting);
     visiting.erase(fn);
     return reads;
 }
