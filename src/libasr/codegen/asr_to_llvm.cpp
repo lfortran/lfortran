@@ -33154,6 +33154,19 @@ public:
                     ASRUtils::expr_value(actual) == nullptr;
                 this->visit_expr_wrapper(actual);
                 tmp = convert_cptr_call_arg(tmp, actual_is_reference, *orig_arg);
+            } else if (orig_arg && x_abi != ASR::abiType::BindC
+                    && ASR::is_a<ASR::PointerNullConstant_t>(*x.m_args[i].m_value)
+                    && ASRUtils::is_allocatable_or_pointer(orig_arg->m_type)
+                    && ASRUtils::is_string_only(orig_arg->m_type)
+                    && ASRUtils::is_descriptorString(orig_arg->m_type)) {
+                // A disassociated character pointer (or an unallocated
+                // character allocatable) is a string descriptor with a null
+                // data pointer, as after `nullify`; the dummy receives the
+                // address of such a temporary descriptor.
+                llvm::Type* desc_type = llvm_utils->get_StringType(orig_arg->m_type);
+                llvm::AllocaInst *target = get_call_arg_alloca(desc_type);
+                builder->CreateStore(llvm::Constant::getNullValue(desc_type), target);
+                tmp = target;
             } else {
                 ASR::ttype_t* arg_type = expr_type(x.m_args[i].m_value);
                 if (ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value)) {
