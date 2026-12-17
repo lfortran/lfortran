@@ -185,6 +185,7 @@ opencoarrays_unsupported+=" coarrays_61"  # same reason as coarrays_55 (INITIAL_
 opencoarrays_unsupported+=" coarrays_62"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1); gfortran 13.4 compiles FORM TEAM, CHANGE TEAM and END TEAM with -fcoarray=single to exit(0), so the program stops with status 0 before any check runs
 opencoarrays_unsupported+=" coarrays_64"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1), here with a coarray association list
 opencoarrays_unsupported+=" coarrays_65" # Invalid implementation of FORM TEAM(NEW_INDEX=)
+opencoarrays_unsupported+=" coarrays_93" # OpenCoarrays does not implement most atomic operations with MPI < 3
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then
