@@ -6091,13 +6091,15 @@ ASR::asr_t* make_Cmpop_util(Allocator &al, const Location& loc, ASR::cmpopType c
     }
 }
 
-void mark_modules_as_external(const LCompilers::ASR::TranslationUnit_t &u)
+void mark_modules_as_external(const LCompilers::ASR::TranslationUnit_t &u,
+    const std::set<std::string> &defined_here)
 {
     Allocator al(4*1024);
     for (auto &item : u.m_symtab->get_scope()) {
         if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*item.second)) {
             LCompilers::ASR::Module_t *m = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(item.second);
-            if (!is_header_only_runtime_module(*m)) {
+            if (!is_header_only_runtime_module(*m)
+                    && defined_here.find(m->m_name) == defined_here.end()) {
                 m->m_symtab->mark_all_variables_external(al);
             }
         }

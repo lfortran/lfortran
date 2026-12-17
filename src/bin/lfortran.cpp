@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <random>
 #include <vector>
@@ -1258,6 +1259,51 @@ int handle_mlir(const std::string &infile,
 }
 #endif // HAVE_LFORTRAN_MLIR
 
+// Which modules the object file of a source file compiled for an executable
+// defines. Without separate compilation, the object of the main program
+// defines the modules it uses, and the other objects define none: the
+// procedures outside of modules and BLOCK DATA only refer to them.
+struct ModuleObjectInfo {
+    // The modules and submodules declared in the source file, each with the
+    // module it belongs to (a submodule's root ancestor, a module itself)
+    std::map<std::string, std::string> own;
+    // The modules the object file defines
+    std::set<std::string> defined;
+    // The modules the object file refers to without defining them
+    std::set<std::string> referenced;
+};
+
+static void collect_module_object_info(
+        const LCompilers::ASR::TranslationUnit_t &asr, bool defines_modules,
+        bool refers_to_modules, ModuleObjectInfo &info)
+{
+    for (auto &item : asr.m_symtab->get_scope()) {
+        if (!LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*item.second)) {
+            continue;
+        }
+        LCompilers::ASR::Module_t *m
+            = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(item.second);
+        if (LCompilers::ASRUtils::is_header_only_runtime_module(*m)) continue;
+        if (!m->m_loaded_from_mod) {
+            LCompilers::ASR::Module_t *root = m;
+            while (root->m_parent_module) {
+                LCompilers::ASR::symbol_t *parent
+                    = asr.m_symtab->get_symbol(root->m_parent_module);
+                if (!parent || !LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*parent)) {
+                    break;
+                }
+                root = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(parent);
+            }
+            info.own[m->m_name] = root->m_name;
+        }
+        if (defines_modules) {
+            info.defined.insert(m->m_name);
+        } else if (refers_to_modules) {
+            info.referenced.insert(m->m_name);
+        }
+    }
+}
+
 #ifdef HAVE_LFORTRAN_LLVM
 
 int emit_llvm(const std::string &infile, LCompilers::PassManager& pass_manager,
@@ -1321,6 +1367,10 @@ int emit_asm(const std::string &infile, LCompilers::PassManager& pass_manager,
     }
 }
 
+// `module_info` receives what the object file defines; with
+// `define_modules`, the object file defines the modules it names (and no
+// others) and the file is compiled again, so its .mod files are not written
+// and only its errors are reported.
 int compile_src_to_object_file(const std::string &infile,
         const std::string &outfile,
         bool time_report,
@@ -1329,7 +1379,9 @@ int compile_src_to_object_file(const std::string &infile,
         LCompilers::PassManager& lpm,
         bool arg_c,
         bool *found_main,
-        bool from_asr=false)
+        bool from_asr=false,
+        ModuleObjectInfo *module_info=nullptr,
+        const std::set<std::string> *define_modules=nullptr)
 {
     int64_t time_file_read=0;
     int64_t time_src_to_asr=0;
@@ -1370,7 +1422,9 @@ int compile_src_to_object_file(const std::string &infile,
     lcompilers_unique_ID_separate_compilation = compiler_options.separate_compilation ? LCOMPILERS_UNIQUE_ID : "";
 
     time_src_to_asr = std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
-    std::cerr << diagnostics.render(lm, compiler_options);
+    if (define_modules == nullptr || diagnostics.has_error()) {
+        std::cerr << diagnostics.render(lm, compiler_options);
+    }
     // With --continue-compilation, the ASR is returned despite errors; no
     // .mod or object file may be written from it.
     if (result.ok && !diagnostics.has_error()) {
@@ -1381,7 +1435,7 @@ int compile_src_to_object_file(const std::string &infile,
     }
 
     // Save .mod files generated from Fortran source.
-    if (!from_asr) {
+    if (!from_asr && define_modules == nullptr) {
         t1 = std::chrono::high_resolution_clock::now();
         int err = save_mod_files(*asr, compiler_options, lm);
         t2 = std::chrono::high_resolution_clock::now();
@@ -1389,7 +1443,8 @@ int compile_src_to_object_file(const std::string &infile,
         if (err) return err;
     }
 
-    if (!(compiler_options.separate_compilation || compiler_options.generate_code_for_global_procedures)
+    if (define_modules == nullptr
+        && !(compiler_options.separate_compilation || compiler_options.generate_code_for_global_procedures)
         && !LCompilers::ASRUtils::main_program_present(*asr)
         && !LCompilers::ASRUtils::global_function_present(*asr)
         && !LCompilers::ASRUtils::block_data_present(*asr)) {
@@ -1405,6 +1460,9 @@ int compile_src_to_object_file(const std::string &infile,
         }
         // Create an empty object file (things will be actually
         // compiled and linked when the main program is present):
+        if (module_info) {
+            collect_module_object_info(*asr, false, false, *module_info);
+        }
         LCompilers::LLVMEvaluator e(compiler_options);
         e.create_empty_object_file(outfile);
         return 0;
@@ -1416,11 +1474,27 @@ int compile_src_to_object_file(const std::string &infile,
     // if compiler_options.generate_code_for_global_procedures is true, then mark all modules as external
     // so that they are not compiled again; the same holds for the modules
     // that a BLOCK DATA program unit uses
-    if (!LCompilers::ASRUtils::main_program_present(*asr) && arg_c
+    bool modules_external = !LCompilers::ASRUtils::main_program_present(*asr) && arg_c
             && (compiler_options.generate_code_for_global_procedures
                 || LCompilers::ASRUtils::block_data_present(*asr))
-            && !compiler_options.separate_compilation) {
+            && !compiler_options.separate_compilation;
+    if (define_modules != nullptr) {
+        LCompilers::ASRUtils::mark_modules_as_external(*asr, *define_modules);
+    } else if (modules_external) {
         LCompilers::ASRUtils::mark_modules_as_external(*asr);
+    }
+    if (module_info) {
+        // The procedures outside of modules and BLOCK DATA refer to the
+        // modules marked as external; a file of modules only refers to none
+        bool refers_to_modules = false;
+        for (auto &item : asr->m_symtab->get_scope()) {
+            if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*item.second)
+                    || LCompilers::ASR::is_a<LCompilers::ASR::BlockData_t>(*item.second)) {
+                refers_to_modules = true;
+            }
+        }
+        collect_module_object_info(*asr, !modules_external,
+            refers_to_modules, *module_info);
     }
 
     diagnostics.diagnostics.clear();
@@ -1428,7 +1502,9 @@ int compile_src_to_object_file(const std::string &infile,
         LCompilers::compile_asr_to_object(
             *asr, infile, outfile, assembly, compiler_options, lpm,
             fe, lm, diagnostics);
-    std::cerr << diagnostics.render(lm, compiler_options);
+    if (define_modules == nullptr || diagnostics.has_error()) {
+        std::cerr << diagnostics.render(lm, compiler_options);
+    }
     if (!pipeline_result.ok) {
         return pipeline_result.status;
     }
@@ -3587,8 +3663,18 @@ int main_app(int argc, char *argv[]) {
     bool found_main = false;
     bool any_fortran_src = false;
     bool any_asr_src = false;
+    // The Fortran source files compiled with the LLVM backend, with the
+    // index of their object file and the modules it defines
+    struct SourceObject {
+        std::string source;
+        size_t object_index;
+        ModuleObjectInfo modules;
+    };
+    std::vector<SourceObject> source_objects;
     for (const auto &arg_file : opts.arg_files) {
         int err = 0;
+        ModuleObjectInfo module_info;
+        bool collected_module_info = false;
         // The object of a source file goes to the temporary directory, which
         // is removed with it after the link
         auto temp_object_file = [&]() {
@@ -3622,7 +3708,9 @@ int main_app(int argc, char *argv[]) {
             if (backend == Backend::llvm) {
 #ifdef HAVE_LFORTRAN_LLVM
                 err = compile_src_to_object_file(arg_file, tmp_o, compiler_options.time_report, false,
-                    compiler_options, lfortran_pass_manager, true, &found_main);
+                    compiler_options, lfortran_pass_manager, true, &found_main,
+                    false, &module_info);
+                collected_module_info = true;
 #else
                 std::cerr << "Compiling Fortran files to object files requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
                 return 1;
@@ -3671,9 +3759,54 @@ int main_app(int argc, char *argv[]) {
         }
         if (err && !compiler_options.continue_compilation) return err;
         err_ = err;
-        if (!err) object_files.push_back(tmp_o);
+        if (!err) {
+            if (collected_module_info) {
+                source_objects.push_back({arg_file, object_files.size(),
+                    module_info});
+            }
+            object_files.push_back(tmp_o);
+        }
         file_objects.push_back(err ? "" : tmp_o);
     }
+#ifdef HAVE_LFORTRAN_LLVM
+    if (err_ == 0 && found_main && !compiler_options.separate_compilation) {
+        // A module that procedures outside of the main program use, but the
+        // object of the main program does not define (because the main
+        // program does not use it), is defined by the object of its own
+        // source file, compiled again for it; so are its submodules.
+        std::set<std::string> defined;
+        for (const auto &so : source_objects) {
+            defined.insert(so.modules.defined.begin(), so.modules.defined.end());
+        }
+        std::set<std::string> undefined;
+        for (const auto &so : source_objects) {
+            for (const auto &name : so.modules.referenced) {
+                if (defined.find(name) == defined.end()) undefined.insert(name);
+            }
+        }
+        // Compiling a file again is left out of the time report
+        bool time_report = compiler_options.time_report;
+        compiler_options.time_report = false;
+        compiler_options.po.time_report = false;
+        for (const auto &so : source_objects) {
+            std::set<std::string> define_modules;
+            for (const auto &own : so.modules.own) {
+                if (undefined.find(own.first) != undefined.end()
+                        || undefined.find(own.second) != undefined.end()) {
+                    define_modules.insert(own.first);
+                }
+            }
+            if (define_modules.empty()) continue;
+            int err = compile_src_to_object_file(so.source,
+                object_files[so.object_index], false,
+                false, compiler_options, lfortran_pass_manager, true, nullptr,
+                false, nullptr, &define_modules);
+            if (err) return err;
+        }
+        compiler_options.time_report = time_report;
+        compiler_options.po.time_report = time_report;
+    }
+#endif
     if (object_files.size() == 0) {
         return err_;
     } else {
