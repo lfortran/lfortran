@@ -9112,3 +9112,8 @@ semantics_only_cc = true
 [[test]]
 filename = "errors/array_to_scalar_dummy_01.f90"
 semantics_only_cc = true
+
+# A comma after the type is allowed only after a CHARACTER*len selector.
+[[test]]
+filename = "errors/character_len_comma_01.f90"
+ast = true
