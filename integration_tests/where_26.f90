@@ -1,8 +1,25 @@
-program where_26
+module where_26_mod
 implicit none
-integer :: a(3), c(3), d(3), dst(4)
-real :: f(4), g(4), h(4), e(3), r(3)
-logical :: m(4), k(4), m3(3)
+real :: hm(2)
+contains
+    real function total()
+        total = sum(hm)
+    end function
+
+    elemental real function ratio(x)
+        real, intent(in) :: x
+        ratio = x / hm(2)
+    end function
+end module
+
+program where_26
+use where_26_mod
+implicit none
+integer :: a(3), c(3), d(3), dst(4), i
+real :: f(4), g(4), h(4), e(3), r(3), s(2)
+real, target :: t(8)
+real, pointer :: p1(:), p2(:)
+logical :: m(4), k(4), m3(3), m7(7)
 
 ! A vector subscript that is an array assigned before (#15596)
 a = [1, 2, 3]
@@ -111,4 +128,69 @@ end where
 print *, r
 if (any(r /= 7.0)) error stop
 if (any(e /= 1.0)) error stop
+
+! Through an associate name
+m = .true.
+f = [1, 2, 3, 4]
+g = 0
+associate (q => f)
+    where (m)
+        f = 7
+        g = q(4:1:-1) + 1
+    end where
+end associate
+print *, g
+if (any(g /= 8.0)) error stop
+
+f = [1, 2, 3, 4]
+g = 0
+associate (q => f(4:1:-1))
+    where (m)
+        q = 7
+        g = f
+    end where
+end associate
+print *, g
+if (any(g /= 7.0)) error stop
+
+! Through pointers
+t(1:4) = [1, 2, 3, 4]
+g = 0
+p1 => t(4:1:-1)
+where (m)
+    t(1:4) = 7
+    g = p1
+end where
+print *, g
+if (any(g /= 7.0)) error stop
+
+t = [(real(i), i = 1, 8)]
+p1 => t(1:7)
+p2 => t(2:8)
+m7 = [.true., .true., .false., .true., .true., .true., .true.]
+where (m7)
+    p2 = 0
+    p2 = p1
+end where
+print *, t
+if (any(t /= [1.0, 1.0, 0.0, 4.0, 4.0, 0.0, 0.0, 0.0])) error stop
+
+! Functions reading an array assigned before
+hm = 1
+s = 0
+where (m(1:2))
+    hm = 3
+    s = hm / total()
+end where
+print *, s
+if (any(s /= 0.5)) error stop
+
+hm = 1
+s = 0
+where (m(1:2))
+    hm = 3
+    s = ratio(hm)
+end where
+print *, s
+if (any(s /= 1.0)) error stop
 end program
