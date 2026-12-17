@@ -4060,9 +4060,12 @@ RUN(NAME mcmodel_01 LABELS gfortran llvm EXTRA_ARGS --mcmodel=small GFORTRAN_ARG
 # crashes on it.
 execute_process(COMMAND "${CMAKE_Fortran_COMPILER}" --version
     OUTPUT_VARIABLE mcmodel_fc_version ERROR_QUIET)
-string(REGEX MATCH "LLVM: ([0-9]+)" mcmodel_fc_llvm "${mcmodel_fc_version}")
+set(mcmodel_fc_llvm_major "")
+if (mcmodel_fc_version MATCHES "LLVM: ([0-9]+)")
+    set(mcmodel_fc_llvm_major "${CMAKE_MATCH_1}")
+endif()
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64"
-        AND (NOT mcmodel_fc_llvm OR CMAKE_MATCH_1 GREATER 10))
+        AND (mcmodel_fc_llvm_major STREQUAL "" OR mcmodel_fc_llvm_major GREATER 10))
     RUN(NAME mcmodel_02 LABELS gfortran llvm EXTRA_ARGS --mcmodel=medium GFORTRAN_ARGS -mcmodel=medium)
     RUN(NAME mcmodel_03 LABELS gfortran llvm EXTRAFILES mcmodel_03_sub.f90 mcmodel_03_data.f90 EXTRA_ARGS --mcmodel=medium GFORTRAN_ARGS -mcmodel=medium)
 endif()
