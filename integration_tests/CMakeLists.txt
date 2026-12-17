@@ -2991,6 +2991,7 @@ RUN(NAME bindc_iso_fb_15 LABELS gfortran llvm EXTRAFILES bindc_iso_fb_15c.c) # a
 RUN(NAME bindc_iso_fb_16 LABELS gfortran llvm EXTRAFILES bindc_iso_fb_16c.c) # CFI_attribute_other for a nonallocatable nonpointer dummy
 RUN(NAME bindc_iso_fb_17 LABELS gfortran llvm EXTRAFILES bindc_iso_fb_17c.c) # the version member of a C descriptor equals CFI_VERSION (#17318)
 RUN(NAME bindc_iso_fb_lbound_zero_01 LABELS gfortran llvm EXTRAFILES bindc_iso_fb_lbound_zero_01c.c) # dim[i].lower_bound == 0 for a nonallocatable nonpointer bind(C) dummy
+RUN(NAME bindc_iso_fb_select_part_01 LABELS gfortran llvm EXTRAFILES bindc_iso_fb_select_part_01c.c) # CFI_select_part ignores elem_len for a noncharacter part (#20458)
 RUN(NAME bindc_cfi_alloc_copyback_03 LABELS llvm EXTRAFILES bindc_cfi_alloc_copyback_03c.c)
 RUN(NAME bindc_cfi_alloc_copyback_04 LABELS gfortran llvm EXTRAFILES bindc_cfi_alloc_copyback_04c.c)
 RUN(NAME bindc_cfi_alloc_copyback_05 LABELS gfortran llvm EXTRAFILES bindc_cfi_alloc_copyback_05c.c)
