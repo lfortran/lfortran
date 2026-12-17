@@ -66,6 +66,21 @@ module storage_size_04_m
     integer(8) :: y
   end type
 
+  type :: alloc_t
+    integer, allocatable :: x(:)
+    integer :: k
+  end type
+
+  type :: nest_t
+    type(alloc_t) :: in
+    integer :: k
+  end type
+
+  type :: ptr_t
+    integer, pointer :: p(:) => null()
+    integer :: k
+  end type
+
 contains
 
   integer function stride(p, q)
@@ -73,6 +88,27 @@ contains
     type(c_ptr), intent(in) :: p, q
     stride = int(transfer(q, 0_c_intptr_t) - transfer(p, 0_c_intptr_t))
   end function
+
+  ! A TRANSFER between arrays of a type with an array pointer component does
+  ! not make the result share the source's array descriptors
+  subroutine transfer_pointer_components()
+    type(ptr_t) :: pa(3), pb(3)
+    integer, target, save :: buf(2, 3)
+    integer :: i
+    do i = 1, 3
+      buf(:, i) = i
+      pa(i)%p => buf(:, i)
+      pa(i)%k = 10*i
+    end do
+    pb = transfer(pa, pb)
+    nullify(pa(1)%p)
+    pa(2)%p => buf(:, 3)
+    do i = 1, 3
+      if (pb(i)%k /= 10*i) error stop 33
+      if (.not. associated(pb(i)%p)) error stop 34
+      if (any(pb(i)%p /= i)) error stop 35
+    end do
+  end subroutine
 
 end module
 
@@ -96,6 +132,8 @@ program storage_size_04
   type(pl) :: p(3)
   type(pl2) :: q(4)
   type(pl2), allocatable :: qa(:)
+  type(alloc_t) :: ua(3), ub(3)
+  type(nest_t) :: na(2), nb(2)
   integer(int8), allocatable :: bytes(:)
   character(len=8), allocatable :: chunks(:)
   integer :: n, es, i
@@ -210,6 +248,32 @@ program storage_size_04
   if (size(transfer(str, s)) /= 2) error stop 29
   s = transfer(str, s)
   if (any(s%time /= a(1:2)%time)) error stop 30
+
+  ! Nor does it share the buffers of allocatable components, also inside a
+  ! nested component: the source can deallocate them afterwards
+  do i = 1, 3
+    allocate(ua(i)%x(2))
+    ua(i)%x = i
+    ua(i)%k = 10*i
+  end do
+  ub = transfer(ua, ub)
+  do i = 1, 3
+    if (ub(i)%k /= 10*i) error stop 31
+  end do
+  deallocate(ua(1)%x)
+  do i = 1, 2
+    allocate(na(i)%in%x(2))
+    na(i)%in%x = i
+    na(i)%in%k = i
+    na(i)%k = 2*i
+  end do
+  nb = transfer(na, nb)
+  do i = 1, 2
+    if (nb(i)%k /= 2*i .or. nb(i)%in%k /= i) error stop 32
+  end do
+  deallocate(na(1)%in%x)
+  call transfer_pointer_components()
+  call transfer_pointer_components()
 
   print *, "ok"
 end program

@@ -3975,6 +3975,70 @@ bool struct_has_character_member(ASR::Struct_t* struct_type) {
     return false;
 }
 
+// `seen` guards against a malformed cyclic type or parent chain, and skips
+// a type already found not to own storage.
+static bool struct_has_owning_component_util(ASR::Struct_t* struct_type,
+        std::set<ASR::Struct_t*>& seen) {
+    while (struct_type != nullptr) {
+        if (!seen.insert(struct_type).second) {
+            return false;
+        }
+        for (size_t i = 0; i < struct_type->n_members; i++) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                struct_type->m_symtab->get_symbol(struct_type->m_members[i]));
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+                continue;
+            }
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+            ASR::ttype_t* member_type = var->m_type;
+            // An array pointer component points to an array descriptor that
+            // the entity owns.
+            if (ASRUtils::is_allocatable(member_type) ||
+                    (ASRUtils::is_pointer(member_type) &&
+                        ASRUtils::is_array(member_type)) ||
+                    ASRUtils::is_class_type(
+                        ASRUtils::extract_type(member_type))) {
+                return true;
+            }
+            if (ASRUtils::is_character(*member_type)) {
+                if (!is_inline_character_struct_member(
+                        struct_type, member_type)) {
+                    return true;
+                }
+                continue;
+            }
+            if (ASRUtils::is_pointer(member_type) ||
+                    var->m_type_declaration == nullptr ||
+                    !ASR::is_a<ASR::StructType_t>(
+                        *ASRUtils::type_get_past_array(member_type))) {
+                continue;
+            }
+            ASR::symbol_t* nested = ASRUtils::symbol_get_past_external(
+                var->m_type_declaration);
+            if (!ASR::is_a<ASR::Struct_t>(*nested) ||
+                    struct_has_owning_component_util(
+                        ASR::down_cast<ASR::Struct_t>(nested), seen)) {
+                return true;
+            }
+        }
+        if (struct_type->m_parent == nullptr) {
+            break;
+        }
+        ASR::symbol_t* parent = ASRUtils::symbol_get_past_external(
+            struct_type->m_parent);
+        if (!ASR::is_a<ASR::Struct_t>(*parent)) {
+            return true;
+        }
+        struct_type = ASR::down_cast<ASR::Struct_t>(parent);
+    }
+    return false;
+}
+
+bool struct_has_owning_component(ASR::Struct_t* struct_type) {
+    std::set<ASR::Struct_t*> seen;
+    return struct_has_owning_component_util(struct_type, seen);
+}
+
 bool is_finalizable_function_result(ASR::ttype_t* type,
         ASR::symbol_t* struct_sym) {
     if (type == nullptr || ASRUtils::is_array(type) ||

@@ -3100,7 +3100,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             ASRUtils::is_allocatable(target_type);
     }
 
-    bool is_struct_with_character_member(ASR::expr_t* expr) {
+    bool is_struct_with_owning_component(ASR::expr_t* expr) {
         if (!ASR::is_a<ASR::StructType_t>(
                 *ASRUtils::extract_type(ASRUtils::expr_type(expr)))) {
             return false;
@@ -3110,7 +3110,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         if (struct_sym == nullptr || !ASR::is_a<ASR::Struct_t>(*struct_sym)) {
             return true;
         }
-        return ASRUtils::struct_has_character_member(
+        return ASRUtils::struct_has_owning_component(
             ASR::down_cast<ASR::Struct_t>(struct_sym));
     }
 
@@ -4143,9 +4143,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             // deep-copies components such as string descriptors, whose
             // transferred bytes need not be valid pointers. Leave the
             // whole-array BitCast for the LLVM backend to lower as a memcpy.
-            // A derived-type source with character components keeps the
-            // element-wise copy: its bytes hold the string descriptors it
-            // owns, which a memcpy would alias instead of copying.
+            // A derived-type source with components that own storage (string
+            // descriptors, allocatable, array pointer or polymorphic
+            // components) keeps the element-wise copy: a memcpy would make
+            // the result share that storage, which is then freed twice.
             if (ASRUtils::is_array(bc->m_type) &&
                 !ASRUtils::is_string_only(src_type)) {
                 int64_t src_size =
@@ -4154,7 +4155,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                     ASRUtils::get_expr_element_byte_size(bc->m_mold);
                 if (src_size != res_size || (ASR::is_a<ASR::StructType_t>(
                         *ASRUtils::extract_type(bc->m_type)) &&
-                        !is_struct_with_character_member(bc->m_source) &&
+                        !is_struct_with_owning_component(bc->m_source) &&
                         is_contiguous_bitcast_target(x.m_target))) {
                     pass_result.push_back(al,
                         const_cast<ASR::stmt_t*>(&(x.base)));

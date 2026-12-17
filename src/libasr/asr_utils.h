@@ -211,6 +211,13 @@ bool struct_needs_finalization(ASR::symbol_t* struct_sym);
 // the scope that declares the parameter owns that storage.
 bool struct_has_character_member(ASR::Struct_t* struct_type);
 
+// Whether an entity of the derived type `struct_type` owns storage outside
+// its own bytes, so that a bytewise copy of it would share that storage: the
+// type, a type it extends, or a nonpointer component of derived type has an
+// allocatable, array pointer or polymorphic component, or a character
+// component that is not stored inline (see is_inline_character_struct_member).
+bool struct_has_owning_component(ASR::Struct_t* struct_type);
+
 // Whether a function result of type `type`, declared by `struct_sym`, is one
 // that F2018 7.5.6.3 p5 finalizes after the statement that references the
 // function: a nonpointer, nonallocatable, nonpolymorphic scalar of a derived
