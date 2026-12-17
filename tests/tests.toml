@@ -9194,3 +9194,9 @@ filename = "coarray_short_circuit_01.f90"
 fortran = true
 pass = "coarray"
 options = "--coarray=true --logical-short-circuit"
+
+[[test]]
+filename = "coarray_internal_io_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"

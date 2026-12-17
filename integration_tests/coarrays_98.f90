@@ -1,7 +1,9 @@
 ! Coindexed objects that a statement defines other than as the target of
-! an assignment: input items, and actual arguments of procedures and
-! intrinsic subroutines that define them. Each is read, defined, and
-! written back to the other image.
+! an assignment: actual arguments of procedures and intrinsic subroutines
+! that define them. Each is read, defined, and written back to the other
+! image. (Input items are checked by the reference test
+! coarray_internal_io_01: a READ here would make CI treat this test as
+! depending on files.)
 module coarrays_98_m
     implicit none
 contains
@@ -21,13 +23,11 @@ contains
         take = 1
     end function
 
-    subroutine read_into_dummy(x)
+    subroutine define_in_dummy(x)
         integer :: x(:)[*]
-        character(len=20) :: str
         integer :: n
         n = num_images()
-        str = "11 22"
-        if (this_image() == 1) read(str, *) x(1:2)[n]
+        if (this_image() == 1) call set_out(x(1:2)[n])
     end subroutine
 end module
 
@@ -36,7 +36,6 @@ program coarrays_98
     implicit none
     integer :: a(6)[*], b(4)[*], s[*], i, n, j
     real :: r(4)[*]
-    character(len=20) :: str
     n = num_images()
     a = [(10*i, i = 1, 6)]
     b = -1
@@ -44,10 +43,6 @@ program coarrays_98
     r = -1.0
     sync all
     if (this_image() == 1) then
-        str = "31 32"
-        read(str, *) a(3:4)[n]
-        str = "7"
-        read(str, *) s[n]
         call random_number(r(1:2)[n])
         call set_out(a(5:6)[n])
         call add_one(s[n])
@@ -55,13 +50,13 @@ program coarrays_98
         if (j /= 1) error stop 1
     end if
     sync all
-    call read_into_dummy(b)
+    call define_in_dummy(b)
     sync all
     if (this_image() == n) then
-        if (any(a /= [10, 20, 31, 32, 70, 80])) error stop 2
-        if (s /= 8) error stop 3
+        if (any(a /= [10, 20, 30, 40, 70, 80])) error stop 2
+        if (s /= 1) error stop 3
         if (any(r(1:2) < 0.0) .or. any(r(3:4) /= -1.0)) error stop 4
-        if (any(b /= [11, 22, -1, 5])) error stop 5
+        if (any(b /= [70, 80, -1, 5])) error stop 5
     end if
     sync all
     if (this_image() == 1) print *, "ok"
