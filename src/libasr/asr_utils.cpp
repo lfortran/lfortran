@@ -2948,7 +2948,19 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
             ASR::Variable_t *v_variable_s = ASR::down_cast<ASR::Variable_t>(v);
             ASR::expr_t* parameter_value = v_variable_s->m_value ?
                 v_variable_s->m_value : v_variable_s->m_symbolic_value;
-            if (value == nullptr) {
+            // The component of the named constant's initializer is the value
+            // of the component of the whole constant, and of any element or
+            // section of it of known size if the initializer broadcasts one
+            // value to every element. Otherwise an element or section selected
+            // by a variable subscript is not a constant: its component must be
+            // read from the selected element(s), not taken from the whole
+            // constant.
+            bool value_is_initializer_component = ASR::is_a<ASR::Var_t>(*ASRUtils::EXPR(v_var))
+                || (parameter_value != nullptr
+                    && ASR::is_a<ASR::ArrayBroadcast_t>(*parameter_value)
+                    && (!ASRUtils::is_array(member_type)
+                        || ASRUtils::is_fixed_size_array(member_type)));
+            if (value == nullptr && value_is_initializer_component) {
                 ASR::expr_t* init_value = get_struct_member_value_from_constant_array(
                     al, loc, parameter_value, member, member_type);
                 if (init_value != nullptr) {
