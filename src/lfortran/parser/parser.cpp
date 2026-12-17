@@ -923,7 +923,7 @@ void copy_label(std::string &out, const std::string &s, size_t &pos)
 
 // Reports an unterminated character literal whose opening quote is at `loc`.
 // `col` is the column where parse_string stopped, `line_length` is the
-// fixed-form line length (see `past_line_length`).
+// fixed-form line length (see `past_line_length`), 0 in free form.
 void report_unterminated_literal(diag::Diagnostics &diagnostics,
                                  const Location &loc, int col,
                                  int line_length)
@@ -1130,7 +1130,7 @@ bool process_include(std::string& out, const std::string& s,
         loc.first = source_offset(out.size());
         loc.last = source_offset(out.size());
         report_unterminated_literal(diagnostics, loc, col,
-            fixed_form_line_length);
+            fixed_form ? fixed_form_line_length : 0);
         return false;
     }
     include_filename = include_filename.substr(1, include_filename.size() - 2);

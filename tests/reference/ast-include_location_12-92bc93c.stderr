@@ -1,0 +1,5 @@
+tokenizer error: unterminated character literal
+ --> tests/errors/include_location_12.f90:4:9
+  |
+4 | include 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.inc
+  |         ^ not closed before the end of the line

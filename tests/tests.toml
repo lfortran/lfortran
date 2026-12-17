@@ -8146,6 +8146,10 @@ filename = "errors/include_location_11.f90"
 ast = true
 
 [[test]]
+filename = "errors/include_location_12.f90"
+ast = true
+
+[[test]]
 filename = "coarray_teams_01.f90"
 fortran = true
 pass = "coarray"
