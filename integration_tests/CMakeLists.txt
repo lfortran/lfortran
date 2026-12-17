@@ -3117,6 +3117,7 @@ RUN(NAME where_26 LABELS gfortran llvm)
 RUN(NAME where_27 LABELS gfortran llvm)
 RUN(NAME where_28 LABELS gfortran llvm)
 RUN(NAME where_29 LABELS llvm)
+RUN(NAME where_30 LABELS gfortran llvm)
 
 RUN(NAME forallloop_01 LABELS gfortran)
 RUN(NAME forall_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
