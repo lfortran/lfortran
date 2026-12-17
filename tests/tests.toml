@@ -8833,6 +8833,11 @@ semantics_only_cc = true
 options = "--std=f23"
 
 [[test]]
+filename = "errors/array_component_element_f23_01.f90"
+asr = true
+options = "--std=f23"
+
+[[test]]
 filename = "warnings/structure_constructor_01.f90"
 semantics_only_cc = true
 
