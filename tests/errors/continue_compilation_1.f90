@@ -6704,3 +6704,47 @@ subroutine cc1_out_of_bounds_constant_subscripts()
         integer, parameter :: kb = a(5)  ! {Error} Array index 5 is out of bounds (1 to 2) in dimension 1
     end block
 end subroutine
+
+module cc1_slash_init_repeat_m
+    integer, parameter :: cc1_rep = 2
+    ! The warning's location is the whole declarator, not just the count
+    integer cc1_rep_arr(cc1_rep) /cc1_rep*6/
+    enum, bind(c)
+        enumerator :: cc1_rep_red /cc1_rep*5/  ! {Error} Enumerator must be initialized with an integer expression
+    end enum
+end module
+
+module cc1_slash_init_hint_m
+    ! The hint is the declaration in modern syntax, with its own type spec
+    integer, parameter :: cc1_hint_n = 3
+    real cc1_hint_x /1.0/
+    integer cc1_hint_lst(3) /1, 2, 3/
+    integer cc1_hint_lit(5) /2*1, 3*2/
+    integer cc1_hint_mix(5) /2*1, cc1_hint_n*2/
+    character(len=3) cc1_hint_c /'abc'/
+    character(len=2) cc1_hint_cr(4) /cc1_hint_n*'ab', 'xy'/
+    integer(8) cc1_hint_i8 /12345678901_8/, cc1_hint_i8a(3) /3*7/
+    integer cc1_hint_i /1/, cc1_hint_j(2) /2*0/
+    ! No hint: a `spread` of `integer(4)` values would not convert them
+    integer(8) cc1_hint_i8m(5) /2*1, cc1_hint_n*2/
+end module
+
+module cc1_slash_init_hint_t_m
+    type :: cc1_hint_pt
+        integer :: v
+    end type
+    type :: cc1_hint_tk(k)
+        integer, kind :: k = 4
+        integer(k) :: v
+    end type
+end module
+
+module cc1_slash_init_hint_2_m
+    use cc1_slash_init_hint_t_m, only: cc1_hint_q => cc1_hint_pt, cc1_hint_tk
+    ! The type is named as in this scope; no hint for a parameterized one
+    type(cc1_hint_q) cc1_hint_xr /cc1_hint_q(7)/, cc1_hint_xa(2) /2*cc1_hint_q(3)/
+    type(cc1_hint_tk(8)) cc1_hint_pdt /cc1_hint_tk(8)(5)/
+    ! The diagnostics of a value are reported once, by the initializer
+    real cc1_hint_ovf(2) /1e999, 1.0/
+    integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+end module
