@@ -9404,8 +9404,6 @@ private:
         return may_access(x, target);
     }
 
-public:
-
     // Whether the array assignment `x` in a WHERE construct is evaluated in
     // place: its value accesses its target only at the element being
     // assigned, and its target, without a vector subscript, is reached only
@@ -9419,12 +9417,10 @@ public:
                 ASRUtils::is_simd_array(x.m_value) ) {
             return false;
         }
-        if( (ASR::is_a<ASR::ArrayItem_t>(*x.m_target) &&
-                ASRUtils::is_array_indexed_with_array_indices(
-                    ASR::down_cast<ASR::ArrayItem_t>(x.m_target))) ||
-            (ASR::is_a<ASR::ArraySection_t>(*x.m_target) &&
-                ASRUtils::is_array_indexed_with_array_indices(
-                    ASR::down_cast<ASR::ArraySection_t>(x.m_target))) ) {
+        ASR::array_index_t* m_args = nullptr;
+        size_t n_args = 0;
+        ASRUtils::extract_indices(x.m_target, m_args, n_args);
+        if( ASRUtils::is_array_indexed_with_array_indices(m_args, n_args) ) {
             return false;
         }
         ASR::expr_t* var = ASRUtils::extract_array_variable(x.m_target);
@@ -9432,8 +9428,6 @@ public:
             is_unaliased_variable(ASR::down_cast<ASR::Var_t>(var)->m_v) &&
             !may_access_other_elements(x.m_value, x.m_target);
     }
-
-private:
 
     void find_assignments_in_place(ASR::stmt_t** stmts, size_t n) {
         for( size_t i = 0; i < n; i++ ) {
