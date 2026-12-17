@@ -1851,10 +1851,13 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
             bool same_mask_rank = mask_arg_idx == -1 ||
                 ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(f->m_args[mask_arg_idx])) ==
                 ASRUtils::extract_n_dims_from_ttype(arg_types[mask_arg_idx]);
+            bool same_mask_kind = mask_arg_idx == -1 ||
+                ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(f->m_args[mask_arg_idx])) ==
+                ASRUtils::extract_kind_from_ttype_t(arg_types[mask_arg_idx]);
             bool same_dim_kind = !(overload_id == id_array_dim || overload_id == id_array_dim_mask) ||
                 ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(f->m_args[1])) ==
                 ASRUtils::extract_kind_from_ttype_t(arg_types[1]);
-            if (same_allocatable_type && same_mask_rank && same_dim_kind && ASRUtils::types_equal(ASRUtils::expr_type(f->m_args[0]),
+            if (same_allocatable_type && same_mask_rank && same_mask_kind && same_dim_kind && ASRUtils::types_equal(ASRUtils::expr_type(f->m_args[0]),
                     arg_type, f->m_args[0], new_args[0].m_value) && orig_array_rank == rank) {
                 return builder.Call(s, new_args, return_type, nullptr);
             } else {
@@ -1878,9 +1881,10 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
         fill_func_arg("dim", dim_type)
     }
     if( overload_id == id_array_mask || overload_id == id_array_dim_mask ) {
-        // `mask` may also be a scalar (conformable with any array)
-        int mask_rank = ASRUtils::extract_n_dims_from_ttype(
-            arg_types[overload_id == id_array_dim_mask ? 2 : 1]);
+        // `mask` may also be a scalar (conformable with any array), and of
+        // any logical kind
+        ASR::ttype_t* mask_arg_type = arg_types[overload_id == id_array_dim_mask ? 2 : 1];
+        int mask_rank = ASRUtils::extract_n_dims_from_ttype(mask_arg_type);
         Vec<ASR::dimension_t> mask_dims;
         mask_dims.reserve(al, rank);
         for( int i = 0; i < mask_rank; i++ ) {
@@ -1891,7 +1895,7 @@ static inline ASR::expr_t* instantiate_ArrIntrinsic(Allocator &al,
             mask_dims.push_back(al, mask_dim);
         }
         ASR::ttype_t* mask_type = ASRUtils::TYPE(ASR::make_Logical_t(
-            al, arg_type->base.loc, 4));
+            al, arg_type->base.loc, ASRUtils::extract_kind_from_ttype_t(mask_arg_type)));
         if( mask_dims.size() > 0 ) {
             mask_type = ASRUtils::make_Array_t_util(al, arg_type->base.loc,
                 mask_type, mask_dims.p, mask_dims.size());
@@ -2334,6 +2338,9 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
         al, arg_types[2], ASR::array_physical_typeType::DescriptorArray, true));
     fill_func_arg("kind", arg_types[3]);
     fill_func_arg("back", arg_types[4]);
+    // `mask` and `back` may be of any logical kind
+    ASR::ttype_t *mask_logical = extract_type(arg_types[2]);
+    ASR::ttype_t *back_logical = extract_type(arg_types[4]);
     ASR::expr_t *result = nullptr;
     int n_dims = extract_n_dims_from_ttype(arg_types[0]);
     ASR::ttype_t *type = extract_type(return_type);
@@ -2370,7 +2377,7 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
                     // Cast i to result type if needed when assigning to result
                     ASR::expr_t *i_result = (result_kind != index_kind) ? b.i2i_t(i, type) : i;
                     body.push_back(al, b.DoLoop(i, b.GetLBound(args[0], 1, index_kind), b.GetUBound(args[0], 1, index_kind), {
-                        b.If(b.Eq(maskval, b.bool_t(1, logical)), {
+                        b.If(b.Eq(maskval, b.bool_t(1, mask_logical)), {
                             b.Assignment(result, i_result),
                             b.Exit()
                         }, {})
@@ -2381,7 +2388,7 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
                     if (result_kind != index_kind) {
                         lb = b.i2i_t(lb, type);
                     }
-                    body.push_back(al, b.If(b.Eq(args[2], b.bool_t(1, logical)), {
+                    body.push_back(al, b.If(b.Eq(args[2], b.bool_t(1, mask_logical)), {
                         b.Assignment(result, lb)
                     }, {}));
                 }
@@ -2412,27 +2419,27 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
                 ASR::expr_t *array_ref_02 = ArrayItem_02(args[0], result_idx);
                 if (overload_id == 1) {
                     if (static_cast<int64_t>(IntrinsicArrayFunctions::MaxLoc) == static_cast<int64_t>(intrinsic_func_id)) {
-                        comparison_body.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, logical)), {
-                            b.If(b.And(b.GtE(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, logical))), if_body, {})}
+                        comparison_body.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, back_logical)), {
+                            b.If(b.And(b.GtE(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, mask_logical))), if_body, {})}
                         , {
-                            b.If(b.And(b.Gt(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, logical))), if_body, {})
+                            b.If(b.And(b.Gt(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, mask_logical))), if_body, {})
                         }));
                     } else {
-                        comparison_body.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, logical)), {
-                            b.If(b.And(b.LtE(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, logical))), if_body, {})}
+                        comparison_body.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, back_logical)), {
+                            b.If(b.And(b.LtE(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, mask_logical))), if_body, {})}
                         , {
-                            b.If(b.And(b.Lt(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, logical))), if_body, {})
+                            b.If(b.And(b.Lt(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, mask_logical))), if_body, {})
                         }));
                     }
                 } else {
                     if (static_cast<int64_t>(IntrinsicArrayFunctions::MaxLoc) == static_cast<int64_t>(intrinsic_func_id)) {
-                        comparison_body.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, logical)), {
+                        comparison_body.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, back_logical)), {
                             b.If(b.GtE(array_ref_01, array_ref_02), if_body, {})
                         }, {
                             b.If(b.Gt(array_ref_01, array_ref_02), if_body, {})
                         }));
                     } else {
-                        comparison_body.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, logical)), {
+                        comparison_body.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, back_logical)), {
                             b.If(b.LtE(array_ref_01, array_ref_02), if_body, {})
                         }, {
                             b.If(b.Lt(array_ref_01, array_ref_02), if_body, {})
@@ -2481,27 +2488,27 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
                 
                 if (overload_id == 3) {
                     if (static_cast<int64_t>(IntrinsicArrayFunctions::MaxLoc) == static_cast<int64_t>(intrinsic_func_id)) {
-                        comparison_body_dim.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, logical)), {
-                            b.If(b.And(b.GtE(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, logical))), {b.Assignment(result_ref, res_idx)}, {})}
+                        comparison_body_dim.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, back_logical)), {
+                            b.If(b.And(b.GtE(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, mask_logical))), {b.Assignment(result_ref, res_idx)}, {})}
                         , {
-                            b.If(b.And(b.Gt(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, logical))), {b.Assignment(result_ref, res_idx)}, {})
+                            b.If(b.And(b.Gt(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, mask_logical))), {b.Assignment(result_ref, res_idx)}, {})
                         }));
                     } else {
-                        comparison_body_dim.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, logical)), {
-                            b.If(b.And(b.LtE(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, logical))), {b.Assignment(result_ref, res_idx)}, {})}
+                        comparison_body_dim.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, back_logical)), {
+                            b.If(b.And(b.LtE(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, mask_logical))), {b.Assignment(result_ref, res_idx)}, {})}
                         , {
-                            b.If(b.And(b.Lt(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, logical))), {b.Assignment(result_ref, res_idx)}, {})
+                            b.If(b.And(b.Lt(array_ref_01, array_ref_02), b.Eq(mask_val, b.bool_t(1, mask_logical))), {b.Assignment(result_ref, res_idx)}, {})
                         }));
                     }
                 } else {
                     if (static_cast<int64_t>(IntrinsicArrayFunctions::MaxLoc) == static_cast<int64_t>(intrinsic_func_id)) {
-                        comparison_body_dim.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, logical)), {
+                        comparison_body_dim.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, back_logical)), {
                             b.If(b.GtE(array_ref_01, array_ref_02), {b.Assignment(result_ref, res_idx)}, {})
                         }, {
                             b.If(b.Gt(array_ref_01, array_ref_02), {b.Assignment(result_ref, res_idx)}, {})
                         }));
                     } else {
-                        comparison_body_dim.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, logical)), {
+                        comparison_body_dim.push_back(al, b.If(b.Eq(args[4], b.bool_t(1, back_logical)), {
                             b.If(b.LtE(array_ref_01, array_ref_02), {b.Assignment(result_ref, res_idx)}, {})
                         }, {
                             b.If(b.Lt(array_ref_01, array_ref_02), {b.Assignment(result_ref, res_idx)}, {})
@@ -2511,7 +2518,7 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
                 std::vector<ASR::stmt_t*> guard_stmts_dim(comparison_body_dim.p, comparison_body_dim.p + comparison_body_dim.size());
                 if (overload_id == 3) {
                     doloop_body.push_back(al, b.If(b.NotEq(result_check, b.i_t(0, type)), guard_stmts_dim, {
-                        b.If(b.Eq(mask_val, b.bool_t(1, logical)), {
+                        b.If(b.Eq(mask_val, b.bool_t(1, mask_logical)), {
                             b.Assignment(result_ref, res_idx)
                         }, {})
                     }));
@@ -6133,6 +6140,11 @@ namespace FindLoc {
     ASR::expr_t* dim = args[2];
     ASR::expr_t *mask = args[3];
     ASR::expr_t *back = args[5];
+    // `mask` and `back` may be of any logical kind: combine them with the
+    // comparisons in the default one
+    auto default_logical = [&](ASR::expr_t *x) {
+        return CastingUtil::perform_casting(x, logical, al, loc);
+    };
     // `value` has the type and kind in which the elements are compared
     // (see create_FindLoc): convert each element to it
     ASR::ttypeType cmp_type;
@@ -6167,7 +6179,7 @@ namespace FindLoc {
                         }
                         mask_elem = ArrayItem_02(mask, mask_idx);
                     }
-                    found = b.And(found, mask_elem);
+                    found = b.And(found, default_logical(mask_elem));
                 }
                 std::vector<ASR::stmt_t*> if_body;
                 if_body.reserve(array_rank + 1);
@@ -6206,11 +6218,11 @@ namespace FindLoc {
                 }
                 ASR::expr_t *found = b.Eq(element(ArrayItem_02(array, idx_vars)), value);
                 if (overload_id == 3) {
-                    found = b.And(found, ASRUtils::is_array(expr_type(mask))
-                        ? ArrayItem_02(mask, idx_vars) : mask);
+                    found = b.And(found, default_logical(ASRUtils::is_array(expr_type(mask))
+                        ? ArrayItem_02(mask, idx_vars) : mask));
                 }
                 doloop_body.push_back(al, b.If(b.And(found,
-                    b.Or(back, b.Eq(result_ref, b.i_t(0, type)))), {
+                    b.Or(default_logical(back), b.Eq(result_ref, b.i_t(0, type)))), {
                     b.Assignment(result_ref, position)
                 }, {}));
             }, index_kind, &branch_dim);
@@ -7572,9 +7584,12 @@ namespace Parity {
             arg_values.push_back(al, ASRUtils::expr_value(dim_));
         }
 
+        // The result has the kind of `mask`
+        ASR::ttype_t* mask_logical = ASRUtils::TYPE(ASR::make_Logical_t(al, loc,
+            ASRUtils::extract_kind_from_ttype_t(mask_type)));
         ASR::ttype_t* return_type = nullptr;
         if( overload_id == id_mask ) {
-            return_type = logical;
+            return_type = mask_logical;
         } else if( overload_id == id_mask_dim ) {
             Vec<ASR::dimension_t> dims;
             size_t n_dims = ASRUtils::extract_n_dims_from_ttype(mask_type);
@@ -7587,7 +7602,7 @@ namespace Parity {
                 dims.push_back(al, dim);
             }
             return_type = ASRUtils::make_Array_t_util(al, loc,
-                logical, dims.p, dims.n, ASR::abiType::Source,
+                mask_logical, dims.p, dims.n, ASR::abiType::Source,
                 false);
         }
         value = eval_Parity(al, loc, return_type, arg_values, diag);
@@ -7672,7 +7687,7 @@ namespace Parity {
                 res_idx.push_back(declare("i_" + std::to_string(i), int32, Local));
             }
             ASR::expr_t* j = declare("j", int32, Local);
-            ASR::expr_t* c = declare("c", logical, Local);
+            ASR::expr_t* c = declare("c", extract_type(return_type), Local);
 
             auto generate_parity_dim_loop = [&](int dim_val) -> ASR::stmt_t* {
                 std::vector<ASR::expr_t*> idx; bool dim_found = false;
