@@ -122,6 +122,27 @@ namespace LCompilers::CommandLineInterface {
         return result;
     }
 
+    // The value of the boolean option `name` given as `name=value`, or
+    // "true" if it is given alone
+    static bool parse_flag_value(const std::string &name,
+            const std::string &value) {
+        std::string v = to_lower(value);
+        if (v == "true" || v == "1" || v == "yes" || v == "on") return true;
+        if (v == "false" || v == "0" || v == "no" || v == "off") return false;
+        if (value.empty()) {
+            throw lc::LCompilersException("error: missing value in '" + name
+                + "='");
+        }
+        throw lc::LCompilersException("error: invalid value '" + value
+            + "' in '" + name + "=" + value + "'; use true or false");
+    }
+
+    // `--name` for the value "true", otherwise `--name=value`
+    static std::string flag_spelling(const std::string &name,
+            const std::string &value) {
+        return value == "true" ? name : name + "=" + value;
+    }
+
     static std::string group_key(const std::string &group_name) {
         std::string key;
         for (char c : group_name) {
@@ -540,6 +561,7 @@ namespace LCompilers::CommandLineInterface {
         bool pic = false;
         bool pie = false;
         bool generate_object_code = false;
+        bool separate_compilation = false;
         std::string fpe_traps_str;
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
@@ -703,17 +725,17 @@ namespace LCompilers::CommandLineInterface {
         // Backend and code generation-related flags
         app.add_option("--backend", opts.arg_backend, "Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir, lean)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--openmp", compiler_options.openmp, "Enable openmp")->group(group_backend_codegen_options);
-        app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library (overrides LFORTRAN_OPENMP_LIB_DIR)")->capture_default_str()->group(group_backend_codegen_options);
+        CLI::Option *openmp_lib_dir_option = app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library (overrides LFORTRAN_OPENMP_LIB_DIR)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
-        app.add_flag("--separate-compilation", compiler_options.separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
+        CLI::Option *separate_compilation_option = app.add_flag("--separate-compilation", separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
         CLI::Option *pic_option = app.add_flag("--pic", pic, "Generate position independent code, as for a shared library")->group(group_backend_codegen_options);
         CLI::Option *pie_option = app.add_flag("--pie", pie, "Generate position independent code for an executable; it does not select a position independent executable link (use --linker-arg=-pie)")->group(group_backend_codegen_options);
         CLI::Option *linker_arg_option = app.add_option("--linker-arg", linker_arg_args,
             "Pass ARG to the linker, in command line order with the files and libraries; repeat it for each argument")->allow_extra_args(false)->type_name("ARG")->group(group_backend_codegen_options);
         app.add_flag("--static", opts.static_link, "Create a static executable")->group(group_backend_codegen_options);
         app.add_flag("--shared", opts.shared_link, "Create a shared executable")->group(group_backend_codegen_options);
-        app.add_flag("--linker", opts.linker, "Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. clang and gcc select an external compiler driver")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_flag("--linker-path", opts.linker_path, "Use the linker from this path")->capture_default_str()->group(group_backend_codegen_options);
+        CLI::Option *linker_option = app.add_flag("--linker", opts.linker, "Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. clang and gcc select an external compiler driver")->capture_default_str()->group(group_backend_codegen_options);
+        CLI::Option *linker_path_option = app.add_flag("--linker-path", opts.linker_path, "Use the linker from this path")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--linker-crt", opts.linker_crt, "C runtime startup and builtins for the built-in Linux LLD linker: lfortran (default, bundled or installed compiler-rt with GCC fallback), gcc, or compiler-rt")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--sysroot", opts.sysroot, "Use a third-party sysroot directory for C runtime startup files and libraries when linking with the built-in LLD linker")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--target", compiler_options.target, "Generate code for the given target")->capture_default_str()->group(group_backend_codegen_options);
@@ -808,8 +830,24 @@ namespace LCompilers::CommandLineInterface {
                 throw lc::LCompilersException("error: unsupported option '"
                     + name + "' with a separate argument");
             }
-            if (!startswith(name, "--") || !occurrence.has_value
-                    || !occurrence.value.empty()) {
+            if (!startswith(name, "--") || !occurrence.has_value) {
+                continue;
+            }
+            // CLI11 converts only the last value of a flag and takes any
+            // number as true; every value of a boolean flag must be one
+            const CLI::Option *option = app.get_option_no_throw(name);
+            if (option != nullptr && option->get_items_expected_max() == 0
+                    && option != app.get_help_ptr()
+                    && option != warnings_option
+                    && option != no_warnings_option
+                    && option != warnings_as_errors_option
+                    && option != no_warnings_as_errors_option
+                    && option != openmp_lib_dir_option
+                    && option != linker_option
+                    && option != linker_path_option) {
+                parse_flag_value(name, occurrence.value);
+            }
+            if (!occurrence.value.empty()) {
                 continue;
             }
             const std::string token = name + "=";
@@ -821,11 +859,8 @@ namespace LCompilers::CommandLineInterface {
                         "name in '" + token + "'; see '--help=warnings'");
                 }
             }
-            // CLI11 accepts an empty attached value unless it is last, and
-            // takes an empty value of a flag as the flag itself
-            const CLI::Option *option = app.get_option_no_throw(name);
-            if (option != nullptr && (option->get_items_expected_min() > 0
-                    || option == pic_option || option == pie_option)) {
+            // CLI11 accepts an empty attached value unless it is last
+            if (option != nullptr && option->get_items_expected_min() > 0) {
                 throw lc::LCompilersException("error: missing value in '"
                     + token + "'");
             }
@@ -863,6 +898,23 @@ namespace LCompilers::CommandLineInterface {
             }
             return value;
         };
+        // The value of this occurrence of a boolean flag; its variable has
+        // only the last value of all the spellings that share it
+        auto flag_value = [&](const CLI::Option *option) {
+            return parse_flag_value("--" + option->get_single_name(),
+                next_value(option, option->results()));
+        };
+        // The use of the temporary spelling `option` just read by
+        // `flag_value`, whose replacement `new_name` takes the same value
+        auto deprecated_flag = [&](const CLI::Option *option,
+                const std::string &new_name, bool default_enabled) {
+            const std::string name = "--" + option->get_single_name();
+            const std::string &value
+                = option->results()[value_index[option] - 1];
+            add_deprecated_use(deprecated_uses, name, replacement_message(
+                flag_spelling(name, value), flag_spelling(new_name, value)),
+                default_enabled);
+        };
         auto add_linker_arg = [&](const std::string &arg) {
             opts.linker_args.push_back(arg);
             opts.link_inputs.push_back({LinkInput::Kind::LinkerArg, arg});
@@ -873,6 +925,7 @@ namespace LCompilers::CommandLineInterface {
         int implicit_argument_casting_state = 0;
         int realloc_lhs_state = 0;
         int style_suggestions_state = 0;
+        int separate_compilation_state = 0;
         int default_integer_kind = 0;
         int default_real_kind = 0;
         lc::RelocationModel relocation = lc::RelocationModel::Default;
@@ -1062,56 +1115,46 @@ namespace LCompilers::CommandLineInterface {
                 // A false value turns off its own mode only, if selected
                 lc::RelocationModel mode = option == pic_option
                     ? lc::RelocationModel::PIC : lc::RelocationModel::PIE;
-                if (CLI::detail::to_flag_value(next_value(option,
-                        option->results())) > 0) {
+                if (flag_value(option)) {
                     relocation = mode;
                 } else if (relocation == mode) {
                     relocation = lc::RelocationModel::Default;
                 }
             } else if (option == implicit_typing_option) {
-                implicit_typing_state = implicit_typing ? 1 : -1;
+                implicit_typing_state = flag_value(option) ? 1 : -1;
             } else if (option == no_implicit_typing_option
                     || option == disable_implicit_typing_option) {
-                implicit_typing_state = no_implicit_typing ? -1 : 1;
+                implicit_typing_state = flag_value(option) ? -1 : 1;
                 if (option == disable_implicit_typing_option) {
-                    add_deprecated_use(deprecated_uses,
-                        "--disable-implicit-typing", replacement_message(
-                            "--disable-implicit-typing", "--no-implicit-typing"),
-                        false);
+                    deprecated_flag(option, "--no-implicit-typing", false);
                 }
             } else if (option == implicit_argument_casting_option) {
-                implicit_argument_casting_state = implicit_argument_casting ? 1 : -1;
+                implicit_argument_casting_state = flag_value(option) ? 1 : -1;
             } else if (option == no_implicit_argument_casting_option
                     || option == disable_implicit_argument_casting_option) {
-                implicit_argument_casting_state = no_implicit_argument_casting ? -1 : 1;
+                implicit_argument_casting_state = flag_value(option) ? -1 : 1;
                 if (option == disable_implicit_argument_casting_option) {
-                    add_deprecated_use(deprecated_uses,
-                        "--disable-implicit-argument-casting",
-                        replacement_message("--disable-implicit-argument-casting",
-                            "--no-implicit-argument-casting"), true);
+                    deprecated_flag(option, "--no-implicit-argument-casting",
+                        true);
                 }
             } else if (option == realloc_lhs_option) {
-                realloc_lhs_state = realloc_lhs ? 1 : -1;
+                realloc_lhs_state = flag_value(option) ? 1 : -1;
             } else if (option == no_realloc_lhs_option
                     || option == disable_realloc_lhs_option) {
-                realloc_lhs_state = no_realloc_lhs ? -1 : 1;
+                realloc_lhs_state = flag_value(option) ? -1 : 1;
                 if (option == disable_realloc_lhs_option) {
-                    add_deprecated_use(deprecated_uses,
-                        "--disable-realloc-lhs-arrays", replacement_message(
-                            "--disable-realloc-lhs-arrays",
-                            "--no-realloc-lhs-arrays"), true);
+                    deprecated_flag(option, "--no-realloc-lhs-arrays", true);
                 }
             } else if (option == style_suggestions_option) {
-                style_suggestions_state = style_suggestions ? 1 : -1;
+                style_suggestions_state = flag_value(option) ? 1 : -1;
             } else if (option == no_style_suggestions_option) {
-                style_suggestions_state = no_style_suggestions ? -1 : 1;
-            } else if (option == legacy_generate_object_code) {
-                if (generate_object_code) {
-                    compiler_options.separate_compilation = true;
+                style_suggestions_state = flag_value(option) ? -1 : 1;
+            } else if (option == separate_compilation_option
+                    || option == legacy_generate_object_code) {
+                separate_compilation_state = flag_value(option) ? 1 : -1;
+                if (option == legacy_generate_object_code) {
+                    deprecated_flag(option, "--separate-compilation", true);
                 }
-                add_deprecated_use(deprecated_uses, "--generate-object-code",
-                    replacement_message("--generate-object-code",
-                        "--separate-compilation"), true);
             }
         }
 
@@ -1233,6 +1276,10 @@ namespace LCompilers::CommandLineInterface {
         }
         if (realloc_lhs_state != 0) {
             compiler_options.po.realloc_lhs_arrays = realloc_lhs_state > 0;
+        }
+        if (separate_compilation_state != 0) {
+            compiler_options.separate_compilation
+                = separate_compilation_state > 0;
         }
 
         if (compiler_options.po.fast && compiler_options.po.fast_safe) {

@@ -442,6 +442,116 @@ TEST_CASE("Old and new spellings feed the same settings")
         .compiler_options.separate_compilation);
 }
 
+TEST_CASE("Boolean options take the last explicit value across spellings")
+{
+    struct Pair {
+        const char *canonical;
+        const char *old;
+        bool (*value)(const LFortranCommandLineOpts &);
+    };
+    const Pair pairs[] = {
+        {"--no-implicit-typing", "--disable-implicit-typing",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.implicit_typing; }},
+        {"--no-implicit-argument-casting", "--disable-implicit-argument-casting",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.implicit_argument_casting; }},
+        {"--no-realloc-lhs-arrays", "--disable-realloc-lhs-arrays",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.po.realloc_lhs_arrays; }},
+    };
+    for (const Pair &p : pairs) {
+        std::string canonical_false = std::string(p.canonical) + "=false";
+        std::string old_false = std::string(p.old) + "=false";
+        for (const char *first : {p.canonical, p.old}) {
+            CAPTURE(first);
+            // A final explicit false of the negative option allows it
+            CHECK(p.value(parse_ok({"--std=f23", first,
+                canonical_false.c_str(), "input.f90"})));
+            CHECK(!p.value(parse_ok({"--std=f23",
+                canonical_false.c_str(), first, "input.f90"})));
+        }
+        for (const std::string &first : {canonical_false, old_false}) {
+            CAPTURE(first);
+            CHECK(!p.value(parse_ok({"--std=f23",
+                first.c_str(), p.canonical, "input.f90"})));
+            CHECK(!p.value(parse_ok({"--std=f23",
+                first.c_str(), p.old, "input.f90"})));
+            CHECK(p.value(parse_ok({"--std=f23", p.old,
+                first.c_str(), "input.f90"})));
+        }
+    }
+
+    auto separate = [](std::vector<const char *> argv) {
+        argv.push_back("input.f90");
+        return parse_ok(argv).compiler_options.separate_compilation;
+    };
+    CHECK(!separate({"--generate-object-code", "--separate-compilation=false"}));
+    CHECK(!separate({"--separate-compilation", "--generate-object-code=0"}));
+    CHECK(!separate({"--separate-compilation", "--separate-compilation=no"}));
+    CHECK(separate({"--separate-compilation=false", "--generate-object-code"}));
+    CHECK(separate({"--generate-object-code=0", "--separate-compilation"}));
+    // An explicit setting overrides the `--std=legacy` preset in either order
+    CHECK(!separate({"--std=legacy", "--separate-compilation=false"}));
+    CHECK(!separate({"--generate-object-code=false", "--std=legacy"}));
+    CHECK(separate({"--std=legacy"}));
+
+    // The replacement keeps an explicit value
+    auto hint = parse_ok({"--warnings=deprecated-option",
+        "--disable-implicit-typing=false", "--generate-object-code=0",
+        "input.f90"});
+    REQUIRE(hint.option_warnings.size() == 2);
+    CHECK(hint.option_warnings[0] == "warning: "
+        "'--disable-implicit-typing=false' is deprecated; use "
+        "'--no-implicit-typing=false' instead [--warnings=deprecated-option]");
+    CHECK(hint.option_warnings[1] == "warning: "
+        "'--generate-object-code=0' is deprecated; use "
+        "'--separate-compilation=0' instead [--warnings=deprecated-option]");
+}
+
+TEST_CASE("Every value of a boolean option is validated")
+{
+    for (const char *name : {"--implicit-typing", "--no-implicit-typing",
+            "--disable-implicit-typing", "--implicit-argument-casting",
+            "--no-implicit-argument-casting",
+            "--disable-implicit-argument-casting", "--realloc-lhs-arrays",
+            "--no-realloc-lhs-arrays", "--disable-realloc-lhs-arrays",
+            "--style-suggestions", "--no-style-suggestions",
+            "--separate-compilation", "--generate-object-code", "--pic",
+            "--pie", "--fixed-form", "--fast"}) {
+        CAPTURE(name);
+        for (const char *value : {"bogus", "1junk", "0junk", "2"}) {
+            std::string option = std::string(name) + "=" + value;
+            std::string message = "error: invalid value '"
+                + std::string(value) + "' in '" + option
+                + "'; use true or false";
+            CAPTURE(value);
+            // Wherever it is, and whatever follows
+            CHECK(parse_error({option.c_str(), "-c", "input.f90"}) == message);
+            CHECK(parse_error({option.c_str(), name, "-c", "input.f90"})
+                == message);
+            CHECK(parse_error({name, option.c_str(), "-c", "input.f90"})
+                == message);
+        }
+        std::string empty = std::string(name) + "=";
+        CHECK(parse_error({empty.c_str(), name, "-c", "input.f90"})
+            == "error: missing value in '" + empty + "'");
+        for (const char *value : {"true", "false", "1", "0", "yes", "no",
+                "on", "off", "TRUE", "False"}) {
+            std::string option = std::string(name) + "=" + value;
+            CAPTURE(value);
+            parse_ok({option.c_str(), "-c", "input.f90"});
+        }
+    }
+    using LCompilers::RelocationModel;
+    CHECK(parse_ok({"--pie", "--pic=off", "input.f90"}).compiler_options
+        .relocation_model == RelocationModel::PIE);
+    CHECK(parse_ok({"--pie=yes", "input.f90"}).compiler_options
+        .relocation_model == RelocationModel::PIE);
+    // Options that take a string are not boolean
+    CHECK(parse_ok({"--linker=gcc", "input.f90"}).linker == "gcc");
+}
+
 TEST_CASE("Linker inputs keep their command line order")
 {
     auto parser = parse_ok({"-Wl,--whole-archive", "a.o", "-L", "lib",
