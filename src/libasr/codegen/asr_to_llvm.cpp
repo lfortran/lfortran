@@ -8377,7 +8377,16 @@ public:
     // what that rules out.
     llvm::GlobalVariable* create_null_array_descriptor_global(
             llvm::Type* desc_type, const std::string& name, ASR::ttype_t* array_type) {
-        llvm::Constant* init = llvm::ConstantAggregateZero::get(desc_type);
+        // The rank is part of the descriptor even before allocation or
+        // association: an assumed-rank dummy reads it from here.
+        llvm::StructType* desc_struct = llvm::cast<llvm::StructType>(desc_type);
+        std::vector<llvm::Constant*> fields;
+        for (unsigned i = 0; i < desc_struct->getNumElements(); i++) {
+            fields.push_back(llvm::Constant::getNullValue(desc_struct->getElementType(i)));
+        }
+        fields[LLVMArrUtils::SimpleCMODescriptor::FIELD_RANK] = llvm::ConstantInt::get(
+            desc_struct->getElementType(LLVMArrUtils::SimpleCMODescriptor::FIELD_RANK),
+            ASRUtils::extract_n_dims_from_ttype(array_type));
         if (ASRUtils::is_character(*array_type)) {
             // A character array descriptor owns its string descriptor from the start.
             ASR::String_t* str = ASRUtils::get_string_type(array_type);
@@ -8391,16 +8400,11 @@ public:
                     llvm::ConstantPointerNull::get(llvm_utils->i8_ptr),
                     llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), len)}),
                 name + "_str_desc");
-            llvm::StructType* desc_struct = llvm::cast<llvm::StructType>(desc_type);
-            std::vector<llvm::Constant*> fields;
-            for (unsigned i = 0; i < desc_struct->getNumElements(); i++) {
-                fields.push_back(llvm::Constant::getNullValue(desc_struct->getElementType(i)));
-            }
             fields[0] = llvm::ConstantExpr::getBitCast(str_desc, desc_struct->getElementType(0));
-            init = llvm::ConstantStruct::get(desc_struct, fields);
         }
         return new llvm::GlobalVariable(*module, desc_type, false,
-            llvm::GlobalVariable::InternalLinkage, init, name);
+            llvm::GlobalVariable::InternalLinkage,
+            llvm::ConstantStruct::get(desc_struct, fields), name);
     }
 
     // The same, for a `null()` value of type `array_type` appearing inside a
