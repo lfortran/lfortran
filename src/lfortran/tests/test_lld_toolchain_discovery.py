@@ -1152,14 +1152,17 @@ def check_gcc_s_script(lfortran, cwd, src):
     directory.mkdir()
     (directory / "libgcc_s.so").write_text(
         "/* GNU ld script */\nGROUP ( libgcc_s.so.1 -lgcc )\n")
-    exe = directory / "test"
-    p = run_cmd([lfortran, "--no-color", src, f"-L{directory}", "-o", exe], cwd, env={})
-    if p.returncode:
-        failures.append(f"link with a libgcc_s.so script in -L failed:\n{p.stdout}")
-    else:
+    for crt in [[], ["--linker-crt=compiler-rt"]]:
+        name = " ".join(crt) or "default"
+        exe = directory / f"test_{len(crt)}"
+        p = run_cmd([lfortran, "--no-color", *crt, src, f"-L{directory}", "-o", exe],
+                    cwd, env={})
+        if p.returncode:
+            failures.append(f"link ({name}) with a libgcc_s.so script in -L failed:\n{p.stdout}")
+            continue
         r = run_cmd([exe], cwd, env={})
         if r.returncode or "hello from lld" not in r.stdout:
-            failures.append(f"link with a libgcc_s.so script in -L: run failed:\n{r.stdout}")
+            failures.append(f"link ({name}) with a libgcc_s.so script in -L: run failed:\n{r.stdout}")
     return failures
 
 

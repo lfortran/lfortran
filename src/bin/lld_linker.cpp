@@ -963,6 +963,17 @@ bool gcc_s_is_linkable(const std::vector<std::string> &dirs) {
     return false;
 }
 
+// Links libgcc_s: `-lgcc_s` when it can be resolved in `dirs`, otherwise
+// the runtime libgcc_s.so.1 itself.
+void add_gcc_s(ArgList &args, const std::vector<std::string> &dirs,
+        const std::string &runtime_libgcc_s) {
+    if (gcc_s_is_linkable(dirs) || runtime_libgcc_s.empty()) {
+        add_lib_if_present(args, dirs, "gcc_s", false, runtime_libgcc_s);
+    } else {
+        args.add(runtime_libgcc_s);
+    }
+}
+
 int invoke_elf_link(const std::vector<const char *> &arguments) {
 #if LLVM_VERSION_MAJOR >= 17
     const ::lld::DriverDef drivers[] = {
@@ -1495,11 +1506,7 @@ int link_elf(
         add_lib_if_present(args, dirs, "mvec", false, tc.runtime_libmvec);
         add_lib_if_present(args, dirs, "pthread", false, tc.runtime_libpthread);
         add_lib_if_present(args, dirs, "dl", false, tc.runtime_libdl);
-        if (gcc_s_is_linkable(dirs) || tc.runtime_libgcc_s.empty()) {
-            add_lib_if_present(args, dirs, "gcc_s", false, tc.runtime_libgcc_s);
-        } else {
-            args.add(tc.runtime_libgcc_s);
-        }
+        add_gcc_s(args, dirs, tc.runtime_libgcc_s);
         args.add("--no-as-needed");
         args.add("--start-group");
         add_lib_if_present(args, dirs, "c", false, tc.runtime_libc);
@@ -1528,7 +1535,7 @@ int link_elf(
             // A toolchain libgcc_s.so script can pull in -lgcc. Prefer the
             // runtime DSO over such scripts, but not over a user library.
             args.add("--as-needed");
-            add_lib_if_present(args, dirs, "gcc_s", false, tc.runtime_libgcc_s);
+            add_gcc_s(args, dirs, tc.runtime_libgcc_s);
             args.add("--no-as-needed");
             args.add("-lc");
             args.add(tc.builtins_lib);
