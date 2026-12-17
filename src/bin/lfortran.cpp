@@ -1269,139 +1269,289 @@ struct ModuleObjectInfo {
     std::map<std::string, std::string> own;
     // The modules the object file defines
     std::set<std::string> defined;
-    // The modules whose code or data the object file needs without defining
-    // them
+    // The modules whose code or data the code of the object file refers to
+    // without defining them
     std::set<std::string> referenced;
     // For each module the file declares, the other modules whose code or
-    // data the module's own code needs
+    // data the module's own code refers to
     std::map<std::string, std::set<std::string>> needs;
+};
+
+// A Fortran source file compiled with the LLVM backend, with the index of its
+// object file and the modules that object defines
+struct SourceObject {
+    std::string source;
+    size_t object_index;
+    ModuleObjectInfo modules;
 };
 
 #ifdef HAVE_LFORTRAN_LLVM
 
-// Whether a reference to `sym`, a symbol of a module, needs the module's code
-// or data. A named constant is folded, and an interface, an enumerator or a
-// derived type without procedures generates nothing; a procedure, a variable
-// or anything else (such as a generic procedure) is counted as needed.
-static bool needs_module_definition(const LCompilers::ASR::symbol_t *sym,
-        std::set<const LCompilers::ASR::symbol_t*> &seen_types)
-{
-    using namespace LCompilers;
-    sym = ASRUtils::symbol_get_past_external(const_cast<ASR::symbol_t*>(sym));
-    // A component or a binding of a derived type needs what the type needs
-    ASR::asr_t *owner = ASRUtils::symbol_parent_symtab(sym)->asr_owner;
-    if (owner && ASR::is_a<ASR::symbol_t>(*owner)
-            && ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
-        sym = ASR::down_cast<ASR::symbol_t>(owner);
-    }
-    switch (sym->type) {
-        case ASR::symbolType::Variable: {
-            return ASR::down_cast<ASR::Variable_t>(sym)->m_storage
-                != ASR::storage_typeType::Parameter;
-        }
-        case ASR::symbolType::Function: {
-            ASR::FunctionType_t *type = ASRUtils::get_FunctionType(
-                ASR::down_cast<ASR::Function_t>(sym));
-            return type->m_deftype != ASR::deftypeType::Interface
-                || type->m_module;
-        }
-        case ASR::symbolType::Enum: {
-            return false;
-        }
-        case ASR::symbolType::Struct: {
-            // Type-bound procedures, finalizers and procedure components
-            // (with their default targets) refer to procedures, also through
-            // a parent type or the type of a component
-            if (!seen_types.insert(sym).second) return false;
-            ASR::Struct_t *t = ASR::down_cast<ASR::Struct_t>(sym);
-            if (t->n_member_functions > 0) return true;
-            if (t->m_parent && needs_module_definition(t->m_parent, seen_types)) {
-                return true;
-            }
-            for (auto &item : t->m_symtab->get_scope()) {
-                if (!ASR::is_a<ASR::Variable_t>(*item.second)) return true;
-                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
-                if (ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_array(
-                        ASRUtils::type_get_past_allocatable_pointer(v->m_type)))) {
-                    return true;
-                }
-                if (v->m_type_declaration
-                        && needs_module_definition(v->m_type_declaration, seen_types)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        default: {
-            return true;
-        }
-    }
-}
+namespace module_references {
 
-// Adds to `needed` the modules, other than `self`, whose code or data the
-// symbols that `symtab` and its nested scopes use from modules need
-static void collect_needed_modules(const LCompilers::SymbolTable *symtab,
-        const std::string &self, std::set<std::string> &needed)
-{
-    using namespace LCompilers;
-    for (auto &item : symtab->get_scope()) {
-        if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
-            ASR::symbol_t *target = ASRUtils::symbol_get_past_external(item.second);
-            ASR::Module_t *m = ASRUtils::get_sym_module(target);
-            std::set<const ASR::symbol_t*> seen_types;
-            if (m && self != m->m_name
-                    && !ASRUtils::is_header_only_runtime_module(*m)
-                    && needed.find(m->m_name) == needed.end()
-                    && needs_module_definition(target, seen_types)) {
-                needed.insert(m->m_name);
-            }
-            continue;
+using namespace LCompilers;
+
+// Collects the modules, other than `self`, whose code or data the walked code
+// refers to. Only references count, not the symbols that a `use` makes
+// accessible: a named constant is folded, an interface or a derived type
+// generates nothing by itself, and a call of a generic procedure, an operator
+// or a type-bound procedure names the specific procedure it calls.
+class ModuleReferenceVisitor
+    : public ASR::BaseWalkVisitor<ModuleReferenceVisitor> {
+public:
+    ModuleReferenceVisitor(const std::string &self,
+            std::set<std::string> &referenced)
+        : self(self), referenced(referenced) {}
+
+    // An interface body generates no code
+    void visit_Function(const ASR::Function_t &x) {
+        if (ASRUtils::get_FunctionType(x)->m_deftype
+                == ASR::deftypeType::Interface) {
+            return;
         }
-        const SymbolTable *nested = ASRUtils::symbol_symtab(item.second);
-        if (nested) collect_needed_modules(nested, self, needed);
+        BaseWalkVisitor::visit_Function(x);
     }
-}
+
+    void visit_Variable(const ASR::Variable_t &x) {
+        if (x.m_type_declaration) {
+            refer_to_type(x.m_type_declaration,
+                ASRUtils::is_class_type(x.m_type));
+        }
+        BaseWalkVisitor::visit_Variable(x);
+    }
+
+    void visit_Namelist(const ASR::Namelist_t &x) {
+        for (size_t i = 0; i < x.n_var_list; i++) {
+            refer_to(x.m_var_list[i]);
+        }
+    }
+
+    // The procedures a type the code defines binds are in its vtable
+    void visit_StructMethodDeclaration(const ASR::StructMethodDeclaration_t &x) {
+        refer_to(x.m_proc);
+    }
+
+    void visit_Var(const ASR::Var_t &x) {
+        refer_to(x.m_v);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        refer_to(x.m_name);
+        BaseWalkVisitor::visit_FunctionCall(x);
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        refer_to(x.m_name);
+        BaseWalkVisitor::visit_SubroutineCall(x);
+    }
+
+    void visit_StructConstructor(const ASR::StructConstructor_t &x) {
+        refer_to_type(x.m_dt_sym, false);
+        BaseWalkVisitor::visit_StructConstructor(x);
+    }
+
+    void visit_StructConstant(const ASR::StructConstant_t &x) {
+        refer_to_type(x.m_dt_sym, false);
+        BaseWalkVisitor::visit_StructConstant(x);
+    }
+
+    void visit_alloc_arg(const ASR::alloc_arg_t &x) {
+        if (x.m_sym_subclass) refer_to_type(x.m_sym_subclass, true);
+        BaseWalkVisitor::visit_alloc_arg(x);
+    }
+
+    void visit_TypeStmtName(const ASR::TypeStmtName_t &x) {
+        refer_to_type(x.m_sym, true);
+        BaseWalkVisitor::visit_TypeStmtName(x);
+    }
+
+    void visit_ClassStmt(const ASR::ClassStmt_t &x) {
+        refer_to_type(x.m_sym, true);
+        BaseWalkVisitor::visit_ClassStmt(x);
+    }
+
+    void visit_FileRead(const ASR::FileRead_t &x) {
+        if (x.m_nml) refer_to(x.m_nml);
+        BaseWalkVisitor::visit_FileRead(x);
+    }
+
+    void visit_FileWrite(const ASR::FileWrite_t &x) {
+        if (x.m_nml) refer_to(x.m_nml);
+        BaseWalkVisitor::visit_FileWrite(x);
+    }
+
+    void visit_dtio_binding(const ASR::dtio_binding_t &x) {
+        refer_to(x.m_procedure);
+        if (x.m_callback) refer_to(x.m_callback);
+        BaseWalkVisitor::visit_dtio_binding(x);
+    }
+
+private:
+    std::string self;
+    std::set<std::string> &referenced;
+    std::set<std::pair<ASR::symbol_t*, bool>> seen_types;
+
+    // A variable, a procedure or a procedure pointer of a module needs the
+    // module's code or data, unless it is a named constant or an interface
+    // that no module procedure implements
+    void refer_to(ASR::symbol_t *sym) {
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (sym == nullptr) return;
+        switch (sym->type) {
+            case ASR::symbolType::StructMethodDeclaration: {
+                refer_to(ASR::down_cast<ASR::StructMethodDeclaration_t>(sym)->m_proc);
+                return;
+            }
+            case ASR::symbolType::Namelist: {
+                visit_Namelist(*ASR::down_cast<ASR::Namelist_t>(sym));
+                return;
+            }
+            case ASR::symbolType::Variable: {
+                // A component is part of the derived-type object it is
+                // accessed through
+                ASR::asr_t *owner = ASRUtils::symbol_parent_symtab(sym)->asr_owner;
+                if (ASR::down_cast<ASR::Variable_t>(sym)->m_storage
+                            == ASR::storage_typeType::Parameter
+                        || (owner && ASR::is_a<ASR::symbol_t>(*owner)
+                            && ASR::is_a<ASR::Struct_t>(
+                                *ASR::down_cast<ASR::symbol_t>(owner)))) {
+                    return;
+                }
+                break;
+            }
+            case ASR::symbolType::Function: {
+                ASR::FunctionType_t *type = ASRUtils::get_FunctionType(
+                    ASR::down_cast<ASR::Function_t>(sym));
+                if (type->m_deftype == ASR::deftypeType::Interface
+                        && !type->m_module) {
+                    return;
+                }
+                break;
+            }
+            default: {
+                return;
+            }
+        }
+        ASR::Module_t *m = ASRUtils::get_sym_module(sym);
+        if (m && self != m->m_name
+                && !ASRUtils::is_header_only_runtime_module(*m)) {
+            referenced.insert(m->m_name);
+        }
+    }
+
+    // An object of a derived type refers to its finalizers and to the default
+    // targets of its procedure-pointer components, also through its parent
+    // type and the types of its components; a polymorphic one also refers to
+    // the type-bound procedures in its vtable
+    void refer_to_type(ASR::symbol_t *sym, bool polymorphic) {
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (sym == nullptr || !ASR::is_a<ASR::Struct_t>(*sym)
+                || !seen_types.insert({sym, polymorphic}).second) {
+            return;
+        }
+        ASR::Struct_t *t = ASR::down_cast<ASR::Struct_t>(sym);
+        SymbolTable *scope = ASRUtils::symbol_parent_symtab(sym);
+        for (size_t i = 0; i < t->n_member_functions; i++) {
+            ASR::symbol_t *final_proc
+                = scope->resolve_symbol(t->m_member_functions[i]);
+            if (final_proc) refer_to(final_proc);
+        }
+        if (t->m_parent) refer_to_type(t->m_parent, polymorphic);
+        for (auto &item : t->m_symtab->get_scope()) {
+            if (polymorphic
+                    && ASR::is_a<ASR::StructMethodDeclaration_t>(*item.second)) {
+                refer_to(item.second);
+            }
+            if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+            if (v->m_symbolic_value) visit_expr(*v->m_symbolic_value);
+            if (v->m_type_declaration) {
+                refer_to_type(v->m_type_declaration, false);
+            }
+        }
+    }
+};
+
+} // namespace module_references
 
 // Called before the modules the object file does not define are marked as
 // external; with `refers_to_modules`, the procedures outside of modules and
-// BLOCK DATA are compiled and refer to the modules they need
+// BLOCK DATA are compiled and refer to the modules their code uses
 static void collect_module_object_info(
         const LCompilers::ASR::TranslationUnit_t &asr, bool defines_modules,
         bool refers_to_modules, ModuleObjectInfo &info)
 {
+    using namespace LCompilers;
+    using module_references::ModuleReferenceVisitor;
     for (auto &item : asr.m_symtab->get_scope()) {
-        if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*item.second)
-                || LCompilers::ASR::is_a<LCompilers::ASR::BlockData_t>(*item.second)) {
+        if (ASR::is_a<ASR::Function_t>(*item.second)
+                || ASR::is_a<ASR::BlockData_t>(*item.second)) {
             if (!defines_modules && refers_to_modules) {
-                collect_needed_modules(
-                    LCompilers::ASRUtils::symbol_symtab(item.second), "",
-                    info.referenced);
+                ModuleReferenceVisitor v("", info.referenced);
+                v.visit_symbol(*item.second);
             }
             continue;
         }
-        if (!LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*item.second)) {
-            continue;
-        }
-        LCompilers::ASR::Module_t *m
-            = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(item.second);
-        if (LCompilers::ASRUtils::is_header_only_runtime_module(*m)) continue;
+        if (!ASR::is_a<ASR::Module_t>(*item.second)) continue;
+        ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
+        if (ASRUtils::is_header_only_runtime_module(*m)) continue;
         if (!m->m_loaded_from_mod) {
-            LCompilers::ASR::Module_t *root = m;
+            ASR::Module_t *root = m;
             while (root->m_parent_module) {
-                LCompilers::ASR::symbol_t *parent
+                ASR::symbol_t *parent
                     = asr.m_symtab->get_symbol(root->m_parent_module);
-                if (!parent || !LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*parent)) {
-                    break;
-                }
-                root = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(parent);
+                if (!parent || !ASR::is_a<ASR::Module_t>(*parent)) break;
+                root = ASR::down_cast<ASR::Module_t>(parent);
             }
             info.own[m->m_name] = root->m_name;
-            collect_needed_modules(m->m_symtab, m->m_name, info.needs[m->m_name]);
+            ModuleReferenceVisitor v(m->m_name, info.needs[m->m_name]);
+            v.visit_symbol(*item.second);
         }
         if (defines_modules) {
             info.defined.insert(m->m_name);
         }
     }
+}
+
+// For each source object, the modules declared in its file that its object
+// file must define as well: those whose code or data some object refers to
+// but no object defines, with their submodules, and then, until nothing
+// changes, those that the code of a module defined this way refers to.
+static std::vector<std::set<std::string>> modules_to_define(
+        const std::vector<SourceObject> &source_objects)
+{
+    std::set<std::string> defined;
+    for (const auto &so : source_objects) {
+        defined.insert(so.modules.defined.begin(), so.modules.defined.end());
+    }
+    std::set<std::string> undefined;
+    for (const auto &so : source_objects) {
+        for (const auto &name : so.modules.referenced) {
+            if (defined.find(name) == defined.end()) undefined.insert(name);
+        }
+    }
+    std::vector<std::set<std::string>> to_define(source_objects.size());
+    bool changed = !undefined.empty();
+    while (changed) {
+        changed = false;
+        for (size_t i = 0; i < source_objects.size(); i++) {
+            const ModuleObjectInfo &modules = source_objects[i].modules;
+            for (const auto &own : modules.own) {
+                if ((undefined.find(own.first) == undefined.end()
+                        && undefined.find(own.second) == undefined.end())
+                        || !to_define[i].insert(own.first).second) {
+                    continue;
+                }
+                changed = true;
+                for (const auto &name : modules.needs.at(own.first)) {
+                    if (defined.find(name) == defined.end()) {
+                        undefined.insert(name);
+                    }
+                }
+            }
+        }
+    }
+    return to_define;
 }
 
 int emit_llvm(const std::string &infile, LCompilers::PassManager& pass_manager,
@@ -1466,10 +1616,10 @@ int emit_asm(const std::string &infile, LCompilers::PassManager& pass_manager,
 }
 
 // `module_info` receives the modules the file declares, those its object
-// file defines, and those whose code or data it or a declared module needs;
-// with `define_modules`, the object file defines the modules it names (and no
-// others) and the file is compiled again, so its .mod files are not written
-// and only its errors are reported.
+// file defines, and those whose code or data its code or a declared module
+// refers to; with `define_modules`, the object file defines the modules it
+// names (and no others) and the file is compiled again, so its .mod files are
+// not written and only its errors are reported.
 int compile_src_to_object_file(const std::string &infile,
         const std::string &outfile,
         bool time_report,
@@ -3752,13 +3902,7 @@ int main_app(int argc, char *argv[]) {
     bool found_main = false;
     bool any_fortran_src = false;
     bool any_asr_src = false;
-    // The Fortran source files compiled with the LLVM backend, with the
-    // index of their object file and the modules it defines
-    struct SourceObject {
-        std::string source;
-        size_t object_index;
-        ModuleObjectInfo modules;
-    };
+    // The Fortran source files compiled with the LLVM backend
     std::vector<SourceObject> source_objects;
     for (const auto &arg_file : opts.arg_files) {
         int err = 0;
@@ -3860,55 +4004,23 @@ int main_app(int argc, char *argv[]) {
 #ifdef HAVE_LFORTRAN_LLVM
     if (err_ == 0 && found_main && !compiler_options.separate_compilation) {
         // A module whose code or data procedures outside of the main program
-        // need, but that the object of the main program does not define
+        // refer to, but that the object of the main program does not define
         // (because the main program does not use it), is defined by the
         // object of its own source file, compiled again for it; so are its
-        // submodules.
-        std::set<std::string> defined;
-        for (const auto &so : source_objects) {
-            defined.insert(so.modules.defined.begin(), so.modules.defined.end());
-        }
-        std::set<std::string> undefined;
-        for (const auto &so : source_objects) {
-            for (const auto &name : so.modules.referenced) {
-                if (defined.find(name) == defined.end()) undefined.insert(name);
-            }
-        }
-        // The code of a module defined this way can need other modules (such
-        // as those its submodules use), so those not defined yet are defined
-        // as well, until nothing changes
-        std::vector<std::set<std::string>> modules_to_define(source_objects.size());
-        bool changed = !undefined.empty();
-        while (changed) {
-            changed = false;
-            for (size_t i = 0; i < source_objects.size(); i++) {
-                const ModuleObjectInfo &modules = source_objects[i].modules;
-                for (const auto &own : modules.own) {
-                    if ((undefined.find(own.first) == undefined.end()
-                            && undefined.find(own.second) == undefined.end())
-                            || !modules_to_define[i].insert(own.first).second) {
-                        continue;
-                    }
-                    changed = true;
-                    for (const auto &name : modules.needs.at(own.first)) {
-                        if (defined.find(name) == defined.end()) {
-                            undefined.insert(name);
-                        }
-                    }
-                }
-            }
-        }
+        // submodules and the modules their code refers to.
+        std::vector<std::set<std::string>> to_define
+            = modules_to_define(source_objects);
         // Compiling a file again is left out of the time report
         bool time_report = compiler_options.time_report;
         compiler_options.time_report = false;
         compiler_options.po.time_report = false;
         for (size_t i = 0; i < source_objects.size(); i++) {
-            if (modules_to_define[i].empty()) continue;
+            if (to_define[i].empty()) continue;
             const SourceObject &so = source_objects[i];
             int err = compile_src_to_object_file(so.source,
                 object_files[so.object_index], false,
                 false, compiler_options, lfortran_pass_manager, true, nullptr,
-                false, nullptr, &modules_to_define[i]);
+                false, nullptr, &to_define[i]);
             if (err) return err;
         }
         compiler_options.time_report = time_report;

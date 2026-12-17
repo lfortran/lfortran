@@ -1,6 +1,7 @@
 ! Several source files on one command line: the main program uses a variable
-! of a module; an external subroutine uses only a constant of a second module,
-! whose procedure calls a procedure of the first module (#20612)
+! of a module; an external subroutine uses all of a second module but refers
+! only to its constant, and the procedure of the second module calls a
+! procedure of the first module (#20612)
 program multi_file_module_variable_05
     use multi_file_module_variable_05_util, only: counter
     implicit none
