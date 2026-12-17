@@ -179,6 +179,7 @@ struct ImpliedDoLoopNotEvaluated {};
 // integer(1), integer(2) or integer(8) loop are collected as default
 // integers and read back with their own kind (#16808), so such a loop is
 // left to be evaluated only as before rather than to silently wrong values.
+// A zero-size item, e.g. `v(3:2)`, leaves such a loop unevaluated, as before.
 static inline bool implied_do_loop_evaluates_arrays(ASR::ttype_t* type) {
     ASR::ttype_t* element_type = type == nullptr ? nullptr : ASRUtils::extract_type(type);
     if (element_type == nullptr || !ASRUtils::is_integer(*element_type)) {
@@ -649,7 +650,7 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
                 || !ASRUtils::is_array_constant_element_type(element_type)) {
             throw ImpliedDoLoopNotEvaluated();
         }
-        // The data of the array constant is read with its element type
+        // Each element must be a constant of the array's type class
         for (size_t i = 0; i < elements.size(); i++) {
             if (ASRUtils::extract_type(ASRUtils::expr_type(elements[i]))->type
                     != element_type->type) {
@@ -30144,6 +30145,13 @@ public:
                     int64_t n_elements = ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(idl->m_values[i]));
                     if (n_elements < 0) {
                         // The size depends on the loop variables, e.g. `v(1:k)`
+                        idl_not_evaluated = true;
+                        continue;
+                    }
+                    if (n_elements == 0 && !implied_do_loop_evaluates_arrays(idl->m_type)) {
+                        // A zero-size item would let the other items of an
+                        // integer(1), integer(2) or integer(8) loop be folded
+                        // to wrong values (#16808); leave the loop unevaluated
                         idl_not_evaluated = true;
                         continue;
                     }
