@@ -9610,12 +9610,15 @@ private:
 
     // Whether `expr` designates a whole array: an array variable or an
     // array component of a scalar structure designated by variables and
-    // components alone, such as `f`, `a%x` or `a%in%x`. Read by
-    // elementwise operations, it is read element by element and is not
-    // evaluated into a temporary first.
+    // components alone, such as `f`, `a%x` or `a%in%x`, that elementwise
+    // operations read element by element rather than evaluate into a
+    // temporary first (see is_vectorise_able). So a component that a pointer
+    // may reach, such as `ts%x` of a TARGET or `ps%x` of a POINTER
+    // structure, or `h%p%x` through a pointer component, is not one.
     static bool is_whole_array_designator(ASR::expr_t* expr) {
         expr = ASRUtils::get_past_array_physical_cast(expr);
-        if( !ASRUtils::is_array(ASRUtils::expr_type(expr)) ) {
+        if( !ASRUtils::is_array(ASRUtils::expr_type(expr)) ||
+                !is_vectorise_able(expr) ) {
             return false;
         }
         while( ASR::is_a<ASR::StructInstanceMember_t>(*expr) ) {
