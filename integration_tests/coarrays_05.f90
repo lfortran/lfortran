@@ -1,6 +1,6 @@
 program coarrays_05
     implicit none
-    ! run with 2 images
+    ! run with 2 or more images
     integer :: x[*]
     integer :: i = 1
     integer :: y(2) = [20, 42]

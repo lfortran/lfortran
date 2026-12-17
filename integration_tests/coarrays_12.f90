@@ -5,5 +5,5 @@ program coarrays_12
 
     call co_min(x)
 
-    if (x /= 1) error stop ! run with 2 images
+    if (x /= 1) error stop
 end program coarrays_12

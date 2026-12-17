@@ -1,4 +1,4 @@
-! run with 2 images
+! run with 2 or more images
 program coarrays_24
     integer :: a(3)[*] = 2
     if (this_image() == 2) then
