@@ -5874,6 +5874,16 @@ public:
             return false;
         }
         ASR::ttype_t* array_type = ASRUtils::expr_type(array);
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*array)) {
+            // The type of a component of an array subscripted with a vector,
+            // as in `a([1, 2])%b`, has the shape of the base, but the
+            // subscripts select elements of the component `b` itself.
+            ASR::StructInstanceMember_t* sim =
+                ASR::down_cast<ASR::StructInstanceMember_t>(array);
+            if (ASRUtils::is_array(ASRUtils::expr_type(sim->m_v))) {
+                array_type = ASRUtils::symbol_type(sim->m_m);
+            }
+        }
         ASR::ttype_t* arr_type = ASRUtils::type_get_past_pointer(
             ASRUtils::type_get_past_allocatable(array_type));
         ASR::dimension_t* m_dims = nullptr;
