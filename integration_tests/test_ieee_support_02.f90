@@ -1,0 +1,32 @@
+program test_ieee_support_02
+    ! The ieee_support_* inquiries of ieee_arithmetic accept a real(16)
+    ! argument, and the reference without X stays true (#20689).
+    use, intrinsic :: ieee_arithmetic
+    implicit none
+    integer, parameter :: qp = 16
+    real(qp) :: x, a(3)
+
+    x = 1.0_qp
+    a = 1.0_qp
+
+    if (.not. ieee_support_standard(x)) error stop
+    if (.not. ieee_support_standard(1.0_qp)) error stop
+    if (.not. ieee_support_standard(a(2))) error stop
+    if (.not. ieee_support_standard(a)) error stop
+    if (.not. ieee_support_sqrt(a)) error stop
+    if (.not. ieee_support_denormal(x)) error stop
+    if (.not. ieee_support_divide(x)) error stop
+    if (.not. ieee_support_sqrt(x)) error stop
+    if (.not. ieee_support_io(x)) error stop
+    if (.not. ieee_support_rounding(ieee_nearest, x)) error stop
+    if (.not. ieee_support_rounding(ieee_to_zero, x)) error stop
+    if (.not. ieee_support_standard(x=x)) error stop
+    if (.not. ieee_support_rounding(round_value=ieee_up, x=x)) error stop
+
+    if (.not. ieee_support_standard()) error stop
+    if (.not. ieee_support_denormal()) error stop
+    if (.not. ieee_support_divide()) error stop
+    if (.not. ieee_support_sqrt()) error stop
+    if (.not. ieee_support_io()) error stop
+    if (.not. ieee_support_rounding(ieee_nearest)) error stop
+end program

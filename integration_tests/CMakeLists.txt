@@ -5140,6 +5140,7 @@ RUN(NAME test_ieee_unordered LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FA
 RUN(NAME test_ieee_support LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
 RUN(NAME test_ieee_support_array LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME test_ieee_support_array_02 LABELS gfortran llvm)
+RUN(NAME test_ieee_support_02 LABELS gfortran llvm) # real(16) ieee_support_* inquiries (#20689)
 RUN(NAME test_ieee_infnan LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
 RUN(NAME test_format_inf_nan LABELS gfortran llvm)
 RUN(NAME test_ieee_underflow_mode LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -9350,6 +9351,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     RUN(NAME real10_out_of_range_degrees_powi_fold_01 LABELS gfortran llvm)
     RUN(NAME real10_rank2_constant_kind_conversion_01 LABELS gfortran llvm)
     RUN(NAME real10_ieee_value_01 LABELS gfortran llvm NO_FAST_MATH)
+    RUN(NAME real10_ieee_support_01 LABELS gfortran llvm) # real(10) ieee_support_* inquiries (#20689)
     # sngl of a real(10) or real(16) scalar constant under -fdefault-real-8
     RUN(NAME default_real_8_11 LABELS gfortran llvm
         EXTRA_ARGS -fdefault-real-8
@@ -9372,6 +9374,7 @@ elseif (APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
     RUN(NAME real80_literal_01 LABELS llvm)
     RUN(NAME real80_print_01 LABELS llvm)
     RUN(NAME real10_ieee_value_01 LABELS llvm NO_FAST_MATH)
+    RUN(NAME real10_ieee_support_01 LABELS llvm) # real(10) ieee_support_* inquiries (#20689)
     RUN(NAME real10_module_01 LABELS llvm NO_FAST_MATH
         EXTRAFILES real10_module_01_mod.f90) # real(10) scalar constants in mod file (#20681)
     RUN(NAME real10_module_02 LABELS llvm NO_FAST_MATH
