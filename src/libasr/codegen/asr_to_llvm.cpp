@@ -37791,6 +37791,52 @@ llvm::Value* LLVMUtils::get_descriptor_array_size(llvm::Value* array_ptr, llvm::
     return arr_api->get_array_size(array_llvm_type, array_ptr, nullptr, 8);
 }
 
+std::string llvm_module_member_name(const ASR::Module_t &m,
+        const ASR::symbol_t &member, const CompilerOptions &compiler_options)
+{
+    // The prefix `visit_Module` sets before it emits the member
+    std::string prefix = ASRUtils::cell_prefix(m.m_symtab) + "__module_"
+        + std::string(m.m_name) + "_";
+    if (ASR::is_a<ASR::Variable_t>(member)) {
+        // As `visit_Variable` names it
+        const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(&member);
+        if (v->m_storage == ASR::storage_typeType::Parameter) return "";
+        if (v->m_abi == ASR::abiType::BindC && v->m_bindc_name
+                && v->m_bindc_name[0] != '\0') {
+            return v->m_bindc_name;
+        }
+        if (v->m_abi == ASR::abiType::BindC && !v->m_bindc_name) {
+            return v->m_name;
+        }
+        return prefix + v->m_name;
+    }
+    if (!ASR::is_a<ASR::Function_t>(member)) return "";
+    const ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(&member);
+    ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(f);
+    if (ftype->m_deftype != ASR::deftypeType::Implementation) return "";
+    std::string sym_name = f->m_name;
+    if (sym_name == "main") {
+        sym_name = "_xx_lcompilers_changed_main_xx";
+    }
+    if (m.m_parent_module && ftype->m_module) {
+        // A separate module procedure is named after the root module
+        std::string root_module = m.m_parent_module;
+        SymbolTable *tu_symtab = m.m_symtab->parent;
+        ASR::symbol_t *parent_sym = tu_symtab
+            ? tu_symtab->get_symbol(root_module) : nullptr;
+        while (parent_sym && ASR::is_a<ASR::Module_t>(*parent_sym)) {
+            ASR::Module_t *parent_mod = ASR::down_cast<ASR::Module_t>(parent_sym);
+            if (!parent_mod->m_parent_module) break;
+            root_module = parent_mod->m_parent_module;
+            parent_sym = tu_symtab->get_symbol(root_module);
+        }
+        prefix = ASRUtils::cell_prefix(m.m_symtab) + "__module_" + root_module
+            + "_";
+    }
+    return compute_llvm_function_name(sym_name, ftype, compiler_options,
+        prefix, nullptr);
+}
+
 Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,
         diag::Diagnostics &diagnostics,
         llvm::LLVMContext &context,
