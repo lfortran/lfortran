@@ -822,21 +822,23 @@ struct ArgList {
     }
 };
 
-// `-W` stores the text after `-W`. `-Wl,-rpath,/dir` is therefore `l,-rpath,/dir`.
-// Other `-W` values are compiler warnings (`-Wno-unused`). Clang accepts them
-// on a link line and ignores them. LLD would try to open them as input files.
-std::vector<std::string> forwarded_linker_args(const std::vector<std::string> &flags) {
+using LCompilers::LinkInput;
+
+// The link inputs as linker arguments, in command line order
+std::vector<std::string> ordered_linker_args(const std::vector<LinkInput> &inputs) {
     std::vector<std::string> args;
-    for (const std::string &flag : flags) {
-        if (flag.rfind("l,", 0) != 0) {
-            continue;
-        }
-        std::stringstream stream(flag.substr(2));
-        std::string part;
-        while (std::getline(stream, part, ',')) {
-            if (!part.empty()) {
-                args.push_back(part);
-            }
+    for (const LinkInput &input : inputs) {
+        switch (input.kind) {
+            case LinkInput::Kind::LibraryDir:
+                args.push_back("-L" + input.value);
+                break;
+            case LinkInput::Kind::Library:
+                args.push_back("-l" + input.value);
+                break;
+            case LinkInput::Kind::File:
+            case LinkInput::Kind::LinkerArg:
+                args.push_back(input.value);
+                break;
         }
     }
     return args;
@@ -851,15 +853,36 @@ struct ElfLinkerOptions {
     bool pie = false;
 };
 
-ElfLinkerOptions resolve_elf_linker_options(const std::vector<std::string> &flags,
-        const std::vector<std::string> &lib_dirs, const std::string &sysroot,
-        bool allow_pie, std::string &error) {
+// The arguments for the link inputs, in command line order. The linker
+// arguments that select PIE or a sysroot are applied here instead. The
+// library directories of -L come before forwarded ones when searching for
+// the sysroot and runtime libraries.
+ElfLinkerOptions resolve_elf_linker_options(const std::vector<LinkInput> &inputs,
+        const std::string &sysroot, bool allow_pie, std::string &error) {
     ElfLinkerOptions options;
-    options.library_dirs = lib_dirs;
     options.sysroot = strip_trailing_slashes(sysroot);
-    const auto forwarded = forwarded_linker_args(flags);
+    const auto forwarded = ordered_linker_args(inputs);
+    std::vector<std::string> forwarded_dirs;
+    // A split linker option takes its operand from the next linker argument
+    auto has_operand = [&](size_t i) {
+        return i + 1 < forwarded.size()
+            && inputs[i + 1].kind == LinkInput::Kind::LinkerArg;
+    };
     for (size_t i = 0; i < forwarded.size(); i++) {
         const std::string &flag = forwarded[i];
+        if (inputs[i].kind == LinkInput::Kind::File) {
+            options.args.push_back(flag);
+            continue;
+        }
+        if (inputs[i].kind == LinkInput::Kind::Library) {
+            options.args.push_back(flag);
+            continue;
+        }
+        if (inputs[i].kind == LinkInput::Kind::LibraryDir) {
+            options.library_dirs.push_back(inputs[i].value);
+            options.args.push_back(flag);
+            continue;
+        }
         if (flag == "--") {
             options.args.insert(options.args.end(), forwarded.begin() + i, forwarded.end());
             break;
@@ -876,7 +899,7 @@ ElfLinkerOptions resolve_elf_linker_options(const std::vector<std::string> &flag
                 || flag == "-dynamic-linker" || flag == "--version-script"
                 || flag == "--defsym" || flag == "--wrap") {
             options.args.push_back(flag);
-            if (i + 1 < forwarded.size()) {
+            if (has_operand(i)) {
                 options.args.push_back(forwarded[++i]);
             }
             continue;
@@ -905,15 +928,15 @@ ElfLinkerOptions resolve_elf_linker_options(const std::vector<std::string> &flag
             continue;
         }
         if (flag == "-L" || value == flag) {
-            value = i + 1 < forwarded.size() ? llvm::StringRef(forwarded[++i]) : llvm::StringRef();
+            value = has_operand(i) ? llvm::StringRef(forwarded[++i]) : llvm::StringRef();
         }
         if (value.empty()) {
             error = "missing path for forwarded linker option '" + flag + "'";
             return options;
         }
         if (library_path) {
-            options.library_dirs.push_back(value.str());
-            options.args.push_back("-L" + options.library_dirs.back());
+            forwarded_dirs.push_back(value.str());
+            options.args.push_back("-L" + forwarded_dirs.back());
         } else {
             std::string root = strip_trailing_slashes(value.str());
             if (options.sysroot.empty()) {
@@ -924,6 +947,8 @@ ElfLinkerOptions resolve_elf_linker_options(const std::vector<std::string> &flag
             }
         }
     }
+    options.library_dirs.insert(options.library_dirs.end(),
+        forwarded_dirs.begin(), forwarded_dirs.end());
     return options;
 }
 
@@ -1279,15 +1304,12 @@ ElfToolchain resolve_elf_toolchain(
 }
 
 int link_elf(
-        const std::vector<std::string> &object_files,
+        const std::vector<LinkInput> &inputs,
         const std::vector<std::string> &extra_objects,
         const std::string &outfile,
         const std::string &runtime_library_dir,
         const std::string &runtime_lib,
         bool static_executable, bool shared_executable, bool verbose,
-        const std::vector<std::string> &lib_dirs,
-        const std::vector<std::string> &libraries,
-        const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple,
@@ -1295,11 +1317,11 @@ int link_elf(
         const std::string &explicit_sysroot) {
     // Clang, the previous default driver, links a normal executable as
     // non-PIE. A PIE link rejects objects compiled without -fPIC, which is
-    // how C files beside the Fortran are usually built. -Wl,-pie still
+    // how C files beside the Fortran are usually built. --linker-arg=-pie still
     // selects a position-independent executable.
     std::string error;
-    const ElfLinkerOptions link_opts = resolve_elf_linker_options(linker_flags,
-        lib_dirs, explicit_sysroot, !static_executable && !shared_executable, error);
+    const ElfLinkerOptions link_opts = resolve_elf_linker_options(inputs,
+        explicit_sysroot, !static_executable && !shared_executable, error);
     if (!error.empty()) {
         std::cerr << error << std::endl;
         return 10;
@@ -1357,20 +1379,15 @@ int link_elf(
     if (!tc.crtbegin.empty()) {
         args.add(tc.crtbegin);
     }
-    for (const std::string &object : object_files) {
-        args.add(object);
+    // The objects, libraries and linker arguments in command line order, so
+    // that options such as --whole-archive apply to the inputs they precede
+    for (const std::string &arg : link_opts.args) {
+        args.add(arg);
     }
     for (const std::string &object : extra_objects) {
         args.add(object);
     }
 
-    for (const std::string &dir : lib_dirs) {
-        args.add("-L" + dir);
-    }
-
-    for (const std::string &library : libraries) {
-        args.add("-l" + library);
-    }
     if (!static_executable) {
         args.add("-rpath");
         args.add(runtime_library_dir);
@@ -1400,9 +1417,6 @@ int link_elf(
             args.add("-rpath-link");
             args.add(dir);
         }
-    }
-    for (const std::string &flag : link_opts.args) {
-        args.add(flag);
     }
     // Mirror LLD's -L=/dir expansion for both archive and DSO probes.
     std::vector<std::string> dirs = link_opts.library_dirs;
@@ -1656,15 +1670,12 @@ int invoke_macho_link(const std::vector<const char *> &arguments) {
 }
 
 int link_macho(
-        const std::vector<std::string> &object_files,
+        const std::vector<LinkInput> &inputs,
         const std::vector<std::string> &extra_objects,
         const std::string &outfile,
         const std::string &runtime_library_dir,
         const std::string &runtime_lib,
         bool shared_executable, bool verbose,
-        const std::vector<std::string> &lib_dirs,
-        const std::vector<std::string> &libraries,
-        const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple) {
@@ -1707,14 +1718,13 @@ int link_macho(
     }
     args.add("-o");
     args.add(outfile);
-    for (const std::string &object : object_files) {
-        args.add(object);
+    // The objects, libraries and linker arguments in command line order.
+    // ld64 searches each -l in all -L directories, wherever they are given.
+    for (const std::string &arg : ordered_linker_args(inputs)) {
+        args.add(arg);
     }
     for (const std::string &object : extra_objects) {
         args.add(object);
-    }
-    for (const std::string &dir : lib_dirs) {
-        args.add("-L" + dir);
     }
     if (openmp && !openmp_lib_dir.empty()) {
         args.add("-L" + openmp_lib_dir);
@@ -1723,14 +1733,8 @@ int link_macho(
     if (is_dir("/usr/local/lib")) {
         args.add("-L/usr/local/lib");
     }
-    for (const std::string &library : libraries) {
-        args.add("-l" + library);
-    }
     args.add("-rpath");
     args.add(runtime_library_dir);
-    for (const std::string &flag : forwarded_linker_args(linker_flags)) {
-        args.add(flag);
-    }
     args.add("-l" + runtime_lib);
     args.add("-lm");
     if (openmp) {
@@ -1784,15 +1788,12 @@ bool lld_selected(const std::string &triple, const std::string &host_triple,
 }
 
 int link_with_lld(
-        const std::vector<std::string> &object_files,
+        const std::vector<LinkInput> &inputs,
         const std::vector<std::string> &extra_objects,
         const std::string &outfile,
         const std::string &runtime_library_dir,
         const std::string &runtime_lib,
         bool static_executable, bool shared_executable, bool verbose,
-        const std::vector<std::string> &lib_dirs,
-        const std::vector<std::string> &libraries,
-        const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple,
@@ -1812,15 +1813,14 @@ int link_with_lld(
             << std::endl;
         return 10;
     }
-    return link_macho(object_files, extra_objects, outfile,
+    return link_macho(inputs, extra_objects, outfile,
         runtime_library_dir, runtime_lib, shared_executable, verbose,
-        lib_dirs, libraries, linker_flags, extra_libs, openmp_lib_dir,
-        openmp, triple);
+        extra_libs, openmp_lib_dir, openmp, triple);
 #else
-    return link_elf(object_files, extra_objects, outfile,
+    return link_elf(inputs, extra_objects, outfile,
         runtime_library_dir, runtime_lib, static_executable,
-        shared_executable, verbose, lib_dirs, libraries, linker_flags,
-        extra_libs, openmp_lib_dir, openmp, triple, linker_crt, sysroot);
+        shared_executable, verbose, extra_libs, openmp_lib_dir, openmp,
+        triple, linker_crt, sysroot);
 #endif
 }
 

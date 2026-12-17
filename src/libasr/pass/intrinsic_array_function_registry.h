@@ -2355,7 +2355,7 @@ static inline ASR::expr_t *instantiate_MaxMinLoc(Allocator &al,
     Vec<ASR::stmt_t*> doloop_body;
     int result_kind = extract_kind_from_ttype_t(type);
     // Determine index_kind from array dimension type (matches descriptor index type)
-    // When -fdefault-integer-8 is used, dimensions are i64, otherwise i32
+    // When --default-integer-kind=8 is used, dimensions are i64, otherwise i32
     ASR::dimension_t* m_dims = nullptr;
     extract_dimensions_from_ttype(arg_types[0], m_dims);
     int index_kind = 4; // default to i32

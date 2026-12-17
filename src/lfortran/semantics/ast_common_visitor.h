@@ -15706,7 +15706,8 @@ public:
                         diag.semantic_warning_label(
                             "Assuming implicit save attribute for variable declaration",
                             {x.m_syms[i].loc},
-                            "help: add explicit save attribute or parameter attribute or initialize in a separate statement"
+                            "help: add explicit save attribute or parameter attribute or initialize in a separate statement",
+                            WarningName::ImplicitSave
                         );
                     }
                 }
@@ -27078,7 +27079,7 @@ public:
                     ASR::ttype_t *arg_type = ASRUtils::extract_type(ASRUtils::expr_type(args[i]));
                     int kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
                     // "real4" in intrinsic_mapping is the default real kind
-                    // (tables 16.2 and 16.3), which -fdefault-real-8 sets to 8.
+                    // (tables 16.2 and 16.3), which --default-real-kind=8 sets to 8.
                     int required_kind = compiler_options.po.default_real_kind;
                     if (!is_real(*arg_type) || kind != required_kind) {
                         diag.add(Diagnostic("Argument " + std::to_string(i + 1) + " of " + intrinsic_name +
@@ -34640,7 +34641,7 @@ public:
         ASR::expr_t *im_value = ASRUtils::expr_value(im);
         ASR::ttype_t *im_type = ASRUtils::expr_type(im);
         // A real part supplies its own kind. Two integers use the default
-        // real kind, which -fdefault-integer-8 does not change.
+        // real kind, which --default-integer-kind=8 does not change.
         int complex_kind = complex_kind_from_parts(re_type, im_type);
         ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Complex_t(al, x.base.base.loc,
                 complex_kind));

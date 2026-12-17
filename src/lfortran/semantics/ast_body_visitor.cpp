@@ -55,7 +55,7 @@ private:
 
     // The Fortran standard allows the stop code to be a default integer,
     // but the runtime ABI expects a 32-bit (kind=4) integer. When
-    // -fdefault-integer-8 is active, integer literals become kind=8.
+    // --default-integer-kind=8 is active, integer literals become kind=8.
     // This helper inserts an explicit Cast to kind=4 when needed.
     ASR::expr_t* cast_stop_code_to_int32(ASR::expr_t* code,
                                          const Location& loc) {

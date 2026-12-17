@@ -1,4 +1,4 @@
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
  --> tests/errors/openmp_simd_04.f90:8:12
   |
 8 | integer :: w(2) = 0

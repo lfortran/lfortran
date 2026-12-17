@@ -2149,17 +2149,46 @@ static bool check_external_linker_options(const std::string &linker_crt,
     return false;
 }
 
-// infile is an object file
+// The link inputs as arguments of a compiler driver run by system(), in
+// command line order. A linker argument with a comma cannot follow -Wl,
+// which splits at commas.
+std::string driver_link_args(const std::vector<LCompilers::LinkInput> &inputs,
+    bool files_only=false)
+{
+    std::string cmd;
+    for (const LCompilers::LinkInput &input : inputs) {
+        switch (input.kind) {
+            case LCompilers::LinkInput::Kind::File:
+                cmd += " " + quote_path(input.value);
+                break;
+            case LCompilers::LinkInput::Kind::LibraryDir:
+                if (!files_only) cmd += " " + quote_path("-L" + input.value);
+                break;
+            case LCompilers::LinkInput::Kind::Library:
+                if (!files_only) cmd += " " + quote_path("-l" + input.value);
+                break;
+            case LCompilers::LinkInput::Kind::LinkerArg:
+                if (input.value.find(',') == std::string::npos) {
+                    cmd += " " + quote_path("-Wl," + input.value);
+                } else {
+                    cmd += " -Xlinker " + quote_path(input.value);
+                }
+                break;
+        }
+    }
+    return cmd;
+}
+
+// The `File` inputs are objects, archives or other files for the linker,
+// in command line order with the libraries and linker arguments
 // outfile will become the executable
-int link_executable(const std::vector<std::string> &infiles,
+int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
     const std::string &outfile,
     bool time_report,
     const std::string &runtime_library_dir, Backend backend,
     bool static_executable, bool shared_executable,
     std::string linker, std::string linker_path, bool kokkos,
-    bool verbose, const std::vector<std::string> &lib_dirs,
-    const std::vector<std::string> &libraries,
-    const std::vector<std::string> &linker_flags,
+    bool verbose,
     const std::vector<std::string> &emscripten_settings,
     CompilerOptions &compiler_options,
     const std::string &linker_crt,
@@ -2238,23 +2267,17 @@ int link_executable(const std::vector<std::string> &infiles,
 
     size_t dot_index = outfile.find_last_of(".");
     std::string file_name = outfile.substr(0, dot_index);
-    std::string extra_linker_flags;
-    if (!linker_flags.empty()) {
-        for (auto &s: linker_flags) {
-            extra_linker_flags += " -W" + s;
+    std::vector<std::string> infiles, lib_dirs, libraries;
+    for (const LCompilers::LinkInput &input : inputs) {
+        if (input.kind == LCompilers::LinkInput::Kind::File) {
+            infiles.push_back(input.value);
+        } else if (input.kind == LCompilers::LinkInput::Kind::LibraryDir) {
+            lib_dirs.push_back(input.value);
+        } else if (input.kind == LCompilers::LinkInput::Kind::Library) {
+            libraries.push_back(input.value);
         }
     }
-    std::string extra_library_flags;
-    if (!lib_dirs.empty()) {
-        for (auto &s: lib_dirs) {
-            extra_library_flags += " -L" + s;
-        }
-    }
-    if (!libraries.empty()) {
-        for (auto &s: libraries) {
-            extra_library_flags += " -l" + s;
-        }
-    }
+    const std::string ordered_link_args = driver_link_args(inputs);
     if(static_executable && shared_executable) {
         std::cout << "Cannot use static_executable and shared_executable together" << std::endl;
         return 10;
@@ -2318,11 +2341,13 @@ int link_executable(const std::vector<std::string> &infiles,
                 std::cerr << "Unsupported target: " << t << std::endl;
                 return 10;
             }
-            for (auto &s : infiles) {
-                compile_cmd += quote_path(s) + " ";
-            }
+            compile_cmd += driver_link_args(inputs, true) + " ";
             compile_cmd += runtime_library_dir + "/" + runtime_lib;
-            compile_cmd +=  extra_linker_flags;
+            for (const LCompilers::LinkInput &input : inputs) {
+                if (input.kind == LCompilers::LinkInput::Kind::LinkerArg) {
+                    compile_cmd += driver_link_args({input});
+                }
+            }
         } else {
             std::string CC{""};
             std::string base_path = "\"" + runtime_library_dir + "\"";
@@ -2368,18 +2393,9 @@ int link_executable(const std::vector<std::string> &infiles,
             if (shared_executable) {
                 options += " -shared ";
             }
-            compile_cmd = CC + options + " -o " + outfile + " ";
-            for (auto &s : infiles) {
-                compile_cmd += quote_path(s) + " ";
-            }
-            if(!extra_library_flags.empty()) {
-                compile_cmd += extra_library_flags + " ";
-            }
+            compile_cmd = CC + options + " -o " + outfile + ordered_link_args;
             compile_cmd += " -L"
                 + base_path + " -Wl,-rpath," + base_path;
-            if (!extra_linker_flags.empty()) {
-                compile_cmd += extra_linker_flags;
-            }
             compile_cmd += " -l" + runtime_lib + " -lm";
             lld_runtime_lib = runtime_lib;
             if (compiler_options.openmp) {
@@ -2610,31 +2626,25 @@ int link_executable(const std::vector<std::string> &infiles,
                     compile_cmd = device_cc
                         + (static_library_search && !hip
                             ? " -Xcompiler=-static" : "")
-                        + " -o " + outfile + " ";
-                    for (auto &s : infiles) {
-                        compile_cmd += quote_path(s) + " ";
+                        + " -o " + outfile;
+                    // The linker arguments: the HIP driver takes them as
+                    // clang does, nvcc as -Xlinker. Without them an -rpath
+                    // the program asked for was lost, and a program could
+                    // load another build of a library than the one it was
+                    // linked against.
+                    for (const LCompilers::LinkInput &input : inputs) {
+                        if (!hip && input.kind
+                                == LCompilers::LinkInput::Kind::LinkerArg) {
+                            compile_cmd += " -Xlinker " + quote_path(input.value);
+                        } else {
+                            compile_cmd += driver_link_args({input});
+                        }
                     }
                     for (auto &cuda_kernel_obj : cuda_kernel_objs) {
-                        compile_cmd += quote_path(cuda_kernel_obj) + " ";
+                        compile_cmd += " " + quote_path(cuda_kernel_obj);
                     }
                     for (auto &cuda_runtime_obj : cuda_runtime_objs) {
-                        compile_cmd += quote_path(cuda_runtime_obj) + " ";
-                    }
-                    compile_cmd += extra_library_flags;
-                    // The linker options given with -Wl: the HIP driver takes
-                    // them as they are, nvcc as -Xlinker (each a list of
-                    // options separated by commas, as after -Wl,). Without
-                    // them an -rpath the program asked for was lost, and a
-                    // program could load another build of a library than the
-                    // one it was linked against.
-                    for (auto &s : linker_flags) {
-                        if (hip) {
-                            compile_cmd += " -W" + s;
-                        } else if (s.rfind("l,", 0) == 0) {
-                            compile_cmd += " -Xlinker " + s.substr(2);
-                        } else {
-                            compile_cmd += " -Xcompiler -W" + s;
-                        }
+                        compile_cmd += " " + quote_path(cuda_runtime_obj);
                     }
                     compile_cmd += " -L" + base_path
                         + " -Xlinker -rpath -Xlinker " + base_path
@@ -2685,10 +2695,10 @@ int link_executable(const std::vector<std::string> &infiles,
         int err = 0;
         if (use_lld) {
 #ifdef HAVE_LFORTRAN_LLD
-            err = link_with_lld(infiles, lld_extra_objects, outfile,
+            err = link_with_lld(inputs, lld_extra_objects, outfile,
                 runtime_library_dir, lld_runtime_lib, static_executable,
-                shared_executable, verbose, lib_dirs, libraries, linker_flags,
-                lld_extra_libs, resolved_openmp_lib_dir,
+                shared_executable, verbose, lld_extra_libs,
+                resolved_openmp_lib_dir,
                 compiler_options.openmp, t, linker_crt, sysroot);
 #else
             err = 1;
@@ -2755,20 +2765,11 @@ int link_executable(const std::vector<std::string> &infiles,
 #endif
     } else if (backend == Backend::c) {
         std::string CC = get_c_compiler("gcc");
-        std::string cmd = CC + " -o " + outfile + " ";
+        std::string cmd = CC + " -o " + outfile + ordered_link_args;
         std::string base_path = "\"" + runtime_library_dir + "\"";
         std::string runtime_lib = "lfortran_runtime";
-        for (auto &s : infiles) {
-            cmd += quote_path(s) + " ";
-        }
-        if(!extra_library_flags.empty()) {
-            cmd += extra_library_flags + " ";
-        }
         cmd += " -L" + base_path
             + " -Wl,-rpath," + base_path;
-        if (!extra_linker_flags.empty()) {
-            cmd += extra_linker_flags;
-        }
         cmd += " -l" + runtime_lib + " -lm";
         if (verbose) {
             std::cout << cmd << std::endl;
@@ -2800,17 +2801,8 @@ int link_executable(const std::vector<std::string> &infiles,
         if (static_executable) {
             runtime_lib = "lfortran_runtime_static";
         }
-        std::string cmd = CXX + options + " -o " + outfile + " ";
-        for (auto &s : infiles) {
-            cmd += quote_path(s) + " ";
-        }
-        if(!extra_library_flags.empty()) {
-            cmd += extra_library_flags + " ";
-        }
+        std::string cmd = CXX + options + " -o " + outfile + ordered_link_args;
         cmd += " -L" + base_path + " -Wl,-rpath," + base_path;
-        if (!extra_linker_flags.empty()) {
-            cmd += extra_linker_flags;
-        }
         cmd += " -l" + runtime_lib + " " + post_options + " -lm";
         if (verbose) {
             std::cout << cmd << std::endl;
@@ -2830,15 +2822,9 @@ int link_executable(const std::vector<std::string> &infiles,
     } else if (backend == Backend::wasm) {
         // do nothing
     } else if (backend == Backend::fortran) {
-        std::string cmd = "gfortran -o " + outfile + " ";
+        std::string cmd = "gfortran -o " + outfile + ordered_link_args;
         std::string base_path = "\"" + runtime_library_dir + "\"";
         std::string runtime_lib = "lfortran_runtime";
-        for (auto &s : infiles) {
-            cmd += quote_path(s) + " ";
-        }
-        if(!extra_library_flags.empty()) {
-            cmd += extra_library_flags + " ";
-        }
         cmd += " -L" + base_path
             + " -Wl,-rpath," + base_path;
         cmd += " -l" + runtime_lib + " -lm";
@@ -3065,6 +3051,9 @@ int main_app(int argc, char *argv[]) {
         std::cerr << e.what() << std::endl;
         return 1;
     }
+    for (const std::string &warning : parser.opts.option_warnings) {
+        std::cerr << warning << std::endl;
+    }
 
     CLI::App &fmt = *parser.fmt;
     CLI::App &kernel = *parser.kernel;
@@ -3130,9 +3119,35 @@ int main_app(int argc, char *argv[]) {
     bool has_code_model = compiler_options.code_model
             != LCompilers::CodeModel::Default;
     if (has_cpu_selection && !uses_llvm_target) {
-        std::cerr << "`--march`, `--mcpu`, and `--mtune` require an LLVM-based backend"
+        std::cerr << "`--arch`, `--cpu`, and `--tune` require an LLVM-based backend"
                   << std::endl;
         return 1;
+    }
+    if (uses_llvm_target) {
+        // The last value of each option wins, but every value must be valid
+        // for the target
+        struct TargetValues {
+            const std::vector<std::string> &values;
+            std::string CompilerOptions::*field;
+        };
+        for (const TargetValues &option : {
+                TargetValues{opts.arch_values, &CompilerOptions::march},
+                TargetValues{opts.cpu_values, &CompilerOptions::mcpu},
+                TargetValues{opts.tune_values, &CompilerOptions::mtune}}) {
+            for (size_t i = 0; i + 1 < option.values.size(); i++) {
+                CompilerOptions candidate = compiler_options;
+                candidate.march.clear();
+                candidate.mcpu.clear();
+                candidate.mtune.clear();
+                candidate.*option.field = option.values[i];
+                try {
+                    LCompilers::resolve_llvm_target_config(candidate);
+                } catch (const LCompilers::LCompilersException &e) {
+                    std::cerr << e.msg() << std::endl;
+                    return 1;
+                }
+            }
+        }
     }
     if (uses_llvm_target && (!compiler_options.target.empty()
             || has_cpu_selection || has_code_model || compiler_options.po.fast)) {
@@ -3145,7 +3160,7 @@ int main_app(int argc, char *argv[]) {
     }
 #else
     if (compiler_options.code_model != LCompilers::CodeModel::Default) {
-        std::cerr << "`--mcmodel` requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`."
+        std::cerr << "`--code-model` requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`."
                   << std::endl;
         return 1;
     }
@@ -3532,6 +3547,8 @@ int main_app(int argc, char *argv[]) {
 
     int err_ = 0;
     std::vector<std::string> object_files;
+    // The object for each input file, empty if there is none
+    std::vector<std::string> file_objects;
     bool found_main = false;
     bool any_fortran_src = false;
     bool any_asr_src = false;
@@ -3615,6 +3632,7 @@ int main_app(int argc, char *argv[]) {
         if (err && !compiler_options.continue_compilation) return err;
         err_ = err;
         if (!err) object_files.push_back(tmp_o);
+        file_objects.push_back(err ? "" : tmp_o);
     }
     if (object_files.size() == 0) {
         return err_;
@@ -3627,10 +3645,31 @@ int main_app(int argc, char *argv[]) {
                 "library, use the `-c` option." << std::endl;
             return 1;
         }
-        int status_code = err_ + link_executable(object_files, outfile, compiler_options.time_report, runtime_library_dir,
+        // The objects take the places of their input files among the
+        // libraries and linker arguments
+        std::vector<LCompilers::LinkInput> link_inputs;
+        size_t file_index = 0;
+        for (const LCompilers::LinkInput &input : opts.link_inputs) {
+            if (input.kind != LCompilers::LinkInput::Kind::File) {
+                link_inputs.push_back(input);
+            } else if (file_index < file_objects.size()) {
+                if (!file_objects[file_index].empty()) {
+                    link_inputs.push_back({input.kind,
+                        file_objects[file_index]});
+                }
+                file_index++;
+            }
+        }
+        for (; file_index < file_objects.size(); file_index++) {
+            if (!file_objects[file_index].empty()) {
+                link_inputs.push_back({LCompilers::LinkInput::Kind::File,
+                    file_objects[file_index]});
+            }
+        }
+        int status_code = err_ + link_executable(link_inputs, outfile, compiler_options.time_report, runtime_library_dir,
                 backend, opts.static_link, opts.shared_link, opts.linker, opts.linker_path, true,
-                opts.arg_v, opts.arg_L, opts.arg_l, opts.linker_flags,
-                opts.emscripten_settings, compiler_options, opts.linker_crt, opts.sysroot);
+                opts.arg_v, opts.emscripten_settings, compiler_options,
+                opts.linker_crt, opts.sysroot);
         auto end_time = std::chrono::high_resolution_clock::now();
         if (compiler_options.time_report) {
             int64_t total_time = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time).count();

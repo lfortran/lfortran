@@ -1842,6 +1842,11 @@ Result<std::unique_ptr<LLVMModule>> FortranEvaluator::get_llvm3(
         LCOMPILERS_ASSERT(diagnostics.has_error())
         return res.error;
     }
+    // Warnings of the ASR passes and the code generation
+    if (diagnostics.apply_warning_controls(
+            compiler_options.warning_controls) > 0) {
+        return Error();
+    }
 
     if (compiler_options.po.fast) {
 #ifndef __EMSCRIPTEN__

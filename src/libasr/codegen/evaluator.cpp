@@ -97,7 +97,7 @@
 #        include <llvm/Support/AArch64TargetParser.h>
 #    endif
 #endif
-// `X86TargetParser.h` was only introduced in LLVM 11, so `--march` cannot be
+// `X86TargetParser.h` was only introduced in LLVM 11, so `--arch` cannot be
 // resolved for x86 targets when building against an older LLVM.
 #if defined(HAVE_TARGET_X86) && LLVM_VERSION_MAJOR >= 11
 #    define LFORTRAN_HAVE_X86_TARGET_PARSER 1
@@ -368,7 +368,7 @@ void validate_cpu(const llvm::Target &target, const llvm::Triple &triple,
     }
 }
 
-// Resolve `native` for `--mcpu` / `--mtune`. LLVM reports "generic" when it
+// Resolve `native` for `--cpu` / `--tune`. LLVM reports "generic" when it
 // cannot identify the host, and may name a CPU that this LLVM's code generator
 // does not accept; falling back to "generic" keeps `--fast` and
 // `<option>=native` working on such hosts instead of failing the compilation.
@@ -401,7 +401,7 @@ std::vector<std::string> get_aarch64_arch_features(
     llvm::SmallVector<llvm::StringRef, 8> parts;
     llvm::StringRef(march).split(parts, '+', -1, false);
     if (parts.empty()) {
-        throw LCompilersException("missing architecture in `--march`");
+        throw LCompilersException("missing architecture in `--arch`");
     }
 
 #if LLVM_VERSION_MAJOR >= 18
@@ -410,14 +410,14 @@ std::vector<std::string> get_aarch64_arch_features(
     if (!arch) {
         throw LCompilersException("unsupported architecture '" + march
             + "' for target '" + triple.str()
-            + "'; use `--mcpu` for processor names");
+            + "'; use `--cpu` for processor names");
     }
     llvm::AArch64::ExtensionSet extensions;
     extensions.addArchDefaults(*arch);
     for (size_t i = 1; i < parts.size(); i++) {
         if (!extensions.parseModifier(parts[i])) {
             throw LCompilersException("unsupported architecture extension '"
-                + parts[i].str() + "' in `--march=" + march + "`");
+                + parts[i].str() + "' in `--arch=" + march + "`");
         }
     }
     return get_aarch64_extension_features(extensions);
@@ -428,7 +428,7 @@ std::vector<std::string> get_aarch64_arch_features(
     if (!arch_info) {
         throw LCompilersException("unsupported architecture '" + march
             + "' for target '" + triple.str()
-            + "'; use `--mcpu` for processor names");
+            + "'; use `--cpu` for processor names");
     }
     std::vector<llvm::StringRef> parsed_features = {
         arch_info->ArchFeature
@@ -441,7 +441,7 @@ std::vector<std::string> get_aarch64_arch_features(
     if (arch.Name == "invalid") {
         throw LCompilersException("unsupported architecture '" + march
             + "' for target '" + triple.str()
-            + "'; use `--mcpu` for processor names");
+            + "'; use `--cpu` for processor names");
     }
     std::vector<llvm::StringRef> parsed_features = {
         arch.ArchFeature
@@ -453,7 +453,7 @@ std::vector<std::string> get_aarch64_arch_features(
     if (arch == llvm::AArch64::ArchKind::INVALID) {
         throw LCompilersException("unsupported architecture '" + march
             + "' for target '" + triple.str()
-            + "'; use `--mcpu` for processor names");
+            + "'; use `--cpu` for processor names");
     }
     std::vector<llvm::StringRef> parsed_features;
     llvm::AArch64::getArchFeatures(arch, parsed_features);
@@ -472,7 +472,7 @@ std::vector<std::string> get_aarch64_arch_features(
             = llvm::AArch64::getArchExtFeature(extension);
         if (feature.empty()) {
             throw LCompilersException("unsupported architecture extension '"
-                + parts[i].str() + "' in `--march=" + march + "`");
+                + parts[i].str() + "' in `--arch=" + march + "`");
         }
         std::string feature_string = feature.str();
         if (disable) {
@@ -488,7 +488,7 @@ std::vector<std::string> get_aarch64_arch_features(
 #endif
 #else
     (void)march;
-    throw LCompilersException("`--march` is not supported for target '"
+    throw LCompilersException("`--arch` is not supported for target '"
         + triple.str() + "' by this LFortran build");
 #endif
 }
@@ -521,7 +521,7 @@ std::vector<std::string> get_x86_arch_features(
     return features;
 #else
     (void)march;
-    throw LCompilersException("`--march` is not supported for target '"
+    throw LCompilersException("`--arch` is not supported for target '"
         + triple.str() + "' by this LFortran build");
 #endif
 }
@@ -531,7 +531,7 @@ std::vector<std::string> get_arch_features(
     const LLVMTargetConfig &config)
 {
     if (march == "native") {
-        std::string host_cpu = get_host_cpu("--march", config);
+        std::string host_cpu = get_host_cpu("--arch", config);
         std::vector<std::string> features;
         // LLVM reports "generic" when it cannot identify the host, and a CPU
         // newer than this LLVM release is not in its architecture tables
@@ -563,7 +563,7 @@ std::vector<std::string> get_arch_features(
             || triple.getArch() == llvm::Triple::x86_64) {
         return get_x86_arch_features(march, triple);
     }
-    throw LCompilersException("`--march` is not supported for target '"
+    throw LCompilersException("`--arch` is not supported for target '"
         + triple.str() + "'");
 }
 
@@ -777,6 +777,29 @@ void LLVMTargetConfig::apply_target_attributes(llvm::Module &module) const
         module.setLargeDataThreshold(x86_64_large_data_threshold);
     }
 #endif
+    // Native code uses the PIC relocation model in every case (WebAssembly
+    // stays static, see `create_target_machine`). Like clang's `-fPIC` and
+    // `-fPIE`, `--pic` and `--pie` record the PIC or PIE level, and `--pie`
+    // lets the code reach its own definitions directly instead of through
+    // the global offset table, because an executable cannot interpose them.
+    if (relocation != RelocationModel::Default
+            && !is_wasm_triple(llvm::Triple(triple))) {
+        if (!module.getModuleFlag("PIC Level")) {
+            module.setPICLevel(llvm::PICLevel::BigPIC);
+        }
+        if (relocation == RelocationModel::PIE) {
+            if (!module.getModuleFlag("PIE Level")) {
+                module.setPIELevel(llvm::PIELevel::Large);
+            }
+            for (llvm::GlobalValue &value : module.global_values()) {
+                if (!value.isDeclarationForLinker()
+                        && !value.isInterposable()
+                        && !value.hasExternalWeakLinkage()) {
+                    value.setDSOLocal(true);
+                }
+            }
+        }
+    }
     for (llvm::Function &function: module) {
         if (function.isDeclaration()) {
             continue;
@@ -900,6 +923,7 @@ LLVMTargetConfig resolve_llvm_target_config(
     config.fast_math = compiler_options.po.assume_no_runtime_errors()
         && !compiler_options.po.no_fast_math;
     config.code_model = compiler_options.code_model;
+    config.relocation = compiler_options.relocation_model;
     config.triple = compiler_options.target.empty()
         ? apply_macos_deployment_target(llvm::sys::getDefaultTargetTriple())
         : llvm::Triple::normalize(compiler_options.target);
@@ -924,9 +948,9 @@ LLVMTargetConfig resolve_llvm_target_config(
     std::string resolved_cpu;
     if (!mcpu.empty()) {
         resolved_cpu = mcpu == "native"
-            ? resolve_native_cpu(*target, triple, "--mcpu", config)
+            ? resolve_native_cpu(*target, triple, "--cpu", config)
             : mcpu;
-        validate_cpu(*target, triple, resolved_cpu, "--mcpu");
+        validate_cpu(*target, triple, resolved_cpu, "--cpu");
     }
 
     if (!march.empty()) {
@@ -944,9 +968,9 @@ LLVMTargetConfig resolve_llvm_target_config(
 
     if (!mtune.empty()) {
         config.tune_cpu = mtune == "native"
-            ? resolve_native_cpu(*target, triple, "--mtune", config)
+            ? resolve_native_cpu(*target, triple, "--tune", config)
             : mtune;
-        validate_cpu(*target, triple, config.tune_cpu, "--mtune");
+        validate_cpu(*target, triple, config.tune_cpu, "--tune");
     }
 
 #if LLVM_VERSION_MAJOR < 10

@@ -1500,6 +1500,8 @@ def check_forwarded_sysroot(lfortran, cwd, src, root):
         ("split_sysroot", [f"-Wl,--sysroot,{root},-rpath,--sysroot=/lf_linker_rpath"],
          "-rpath --sysroot=/lf_linker_rpath"),
         ("direct_L_first", [f"-Wl,-L{alternate}", f"-L{root}"], ""),
+        ("linker_arg_L", ["--linker-arg=-L", f"--linker-arg={root}"], ""),
+        ("linker_arg_direct_L_first", [f"--linker-arg=-L{alternate}", f"-L{root}"], ""),
         ("same_sysroot", [f"--sysroot={root}", f"-Wl,--sysroot={alternate}"], ""),
     ]
     for label, flags, expected in cases:
@@ -1676,6 +1678,8 @@ def check_diagnostics(lfortran, cwd, src):
         (["-Wl,--sysroot=/nonexistent_lfortran_sysroot_xyz"], "sysroot directory does not exist"),
         (["-Wl,--sysroot="], "missing path for forwarded linker option"),
         (["-Wl,-L"], "missing path for forwarded linker option"),
+        # The operand of a forwarded option is never a file or library input
+        (["--linker-arg=-L"], "missing path for forwarded linker option"),
     ):
         p = run_cmd([lfortran, "--no-color", *flags, src, "-o", os.path.join(cwd, "bad_forwarded")],
                     cwd, env={})

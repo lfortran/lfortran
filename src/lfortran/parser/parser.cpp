@@ -552,7 +552,7 @@ bool is_fixed_form_include(const unsigned char *pos)
 
 // Only used in fixed-form. Returns true if column `col` is past the end of
 // the line: text after column `line_length` is ignored, and a `line_length`
-// of 0 means that the whole line is used (`-ffixed-line-length-none`).
+// of 0 means that the whole line is used (`--fixed-line-length=none`).
 bool past_line_length(int col, int line_length)
 {
     return line_length > 0 && col > line_length;

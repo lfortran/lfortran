@@ -1,4 +1,4 @@
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
   --> tests/program4.f90:30:13
    |
 30 |     real :: saved1 = 2.0

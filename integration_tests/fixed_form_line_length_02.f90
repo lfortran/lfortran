@@ -1,4 +1,4 @@
-c     Fixed-form lines of any length, -ffixed-line-length-none
+c     Fixed-form lines of any length, --fixed-line-length=none
       program fixed_form_line_length_02
       integer i
       character(len=200) s
