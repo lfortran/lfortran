@@ -7584,9 +7584,12 @@ namespace Parity {
             arg_values.push_back(al, ASRUtils::expr_value(dim_));
         }
 
+        // The result has the kind of `mask`
+        ASR::ttype_t* mask_logical = ASRUtils::TYPE(ASR::make_Logical_t(al, loc,
+            ASRUtils::extract_kind_from_ttype_t(mask_type)));
         ASR::ttype_t* return_type = nullptr;
         if( overload_id == id_mask ) {
-            return_type = logical;
+            return_type = mask_logical;
         } else if( overload_id == id_mask_dim ) {
             Vec<ASR::dimension_t> dims;
             size_t n_dims = ASRUtils::extract_n_dims_from_ttype(mask_type);
@@ -7599,7 +7602,7 @@ namespace Parity {
                 dims.push_back(al, dim);
             }
             return_type = ASRUtils::make_Array_t_util(al, loc,
-                logical, dims.p, dims.n, ASR::abiType::Source,
+                mask_logical, dims.p, dims.n, ASR::abiType::Source,
                 false);
         }
         value = eval_Parity(al, loc, return_type, arg_values, diag);
@@ -7684,7 +7687,7 @@ namespace Parity {
                 res_idx.push_back(declare("i_" + std::to_string(i), int32, Local));
             }
             ASR::expr_t* j = declare("j", int32, Local);
-            ASR::expr_t* c = declare("c", logical, Local);
+            ASR::expr_t* c = declare("c", extract_type(return_type), Local);
 
             auto generate_parity_dim_loop = [&](int dim_val) -> ASR::stmt_t* {
                 std::vector<ASR::expr_t*> idx; bool dim_found = false;
