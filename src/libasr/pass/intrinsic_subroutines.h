@@ -2388,59 +2388,152 @@ namespace Exit {
 
 } // namespace Exit
 
-namespace CoSum {
+/*
+    The collective subroutines co_sum, co_max, co_min (a [, result_image,
+    stat, errmsg]) and co_broadcast (a, source_image [, stat, errmsg]) store
+    only their present arguments, in signature order. The bits of
+    `overload_id` record which optional arguments those are, so that a
+    keyword argument such as `co_sum(a, stat=s)` is not taken for the
+    argument in its position, here `result_image`.
+*/
+namespace Collective {
 
-    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x, diag::Diagnostics& diagnostics) {
-        ASRUtils::require_impl(x.n_args >= 1 && x.n_args <= 4,
-            "Unexpected number of args, co_sum takes 1 to 4 arguments, found " + std::to_string(x.n_args),
-            x.base.base.loc, diagnostics);
-        ASRUtils::require_impl(ASRUtils::is_integer(*ASRUtils::expr_type(x.m_args[0])) ||
-            ASRUtils::is_real(*ASRUtils::expr_type(x.m_args[0])) ||
-            ASRUtils::is_complex(*ASRUtils::expr_type(x.m_args[0])),
-            "First argument must be of integer, real, or complex type",
-            x.base.base.loc, diagnostics);
+    constexpr int64_t IMAGE_BIT  = 1 << 0; // result_image or source_image
+    constexpr int64_t STAT_BIT   = 1 << 1;
+    constexpr int64_t ERRMSG_BIT = 1 << 2;
+    constexpr int64_t ALL_BITS   = IMAGE_BIT | STAT_BIT | ERRMSG_BIT;
+
+    // STAT must be a scalar integer variable and ERRMSG a scalar default
+    // character variable, both definable. Reports an error and returns false
+    // otherwise.
+    static inline bool check_stat_errmsg(const std::string& name, ASR::expr_t* arg,
+            bool is_stat, diag::Diagnostics& diag) {
+        if (!arg) {
+            return true;
+        }
+        const std::string arg_name = is_stat ? "stat" : "errmsg";
+        const std::string expected = is_stat ? "scalar integer"
+            : "scalar default character";
+        ASR::ttype_t* type = ASRUtils::expr_type(arg);
+        bool type_ok = !ASRUtils::is_array(type) && (is_stat ? ASRUtils::is_integer(*type)
+            : (ASRUtils::is_character(*type)
+                && ASRUtils::extract_kind_from_ttype_t(type) == 1));
+        if (!type_ok) {
+            diag.add(diag::Diagnostic(
+                "`" + arg_name + "` argument of `" + name + "` must be a " + expected
+                    + " variable, but got "
+                    + ASRUtils::type_to_str_fortran_symbol(type, nullptr, true),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("must be a " + expected + " variable", {arg->base.loc})}));
+            return false;
+        }
+        if (!GetCwd::definable_output(arg)) {
+            diag.add(diag::Diagnostic(
+                "`" + arg_name + "` argument of `" + name + "` must be a definable variable",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("not a definable variable", {arg->base.loc})}));
+            return false;
+        }
+        return true;
     }
 
-    static inline ASR::asr_t* create_CoSum(Allocator& al, const Location& loc,
+    // `args` holds a, the image, stat and errmsg, with nullptr for absent
+    // optional arguments
+    static inline ASR::asr_t* make(Allocator& al, const Location& loc,
+            IntrinsicImpureSubroutines id, const std::string& name,
             Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
-        ASR::ttype_t* arg_type = ASRUtils::expr_type(args[0]);
-        if (!ASRUtils::is_integer(*arg_type) && !ASRUtils::is_real(*arg_type)
-                && !ASRUtils::is_complex(*arg_type)) {
-            diag.add(diag::Diagnostic(
-                "`a` argument of `co_sum` must be of integer, real or complex type, but got " +
-                    ASRUtils::type_to_str_fortran_expr(arg_type, args[0]),
-                diag::Level::Error, diag::Stage::Semantic,
-                {diag::Label("must be integer, real or complex type", { args[0]->base.loc })}));
+        constexpr int64_t bits[] = {IMAGE_BIT, STAT_BIT, ERRMSG_BIT};
+        LCOMPILERS_ASSERT(args.size() >= 1 && args.size() <= 4);
+        if (!check_stat_errmsg(name, args.size() > 2 ? args[2] : nullptr, true, diag)
+                || !check_stat_errmsg(name, args.size() > 3 ? args[3] : nullptr, false,
+                    diag)) {
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, args.size());
         m_args.push_back(al, args[0]);
+        int64_t overload_id = 0;
         for (size_t i = 1; i < args.size(); i++) {
             if (args[i]) {
+                overload_id |= bits[i - 1];
                 m_args.push_back(al, args[i]);
             }
         }
         return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::CoSum),
-            m_args.p, m_args.n, 0);
+            static_cast<int64_t>(id), m_args.p, m_args.n, overload_id);
     }
 
-    static inline ASR::stmt_t* instantiate_CoSum(Allocator &al, const Location &loc,
-            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        // co_sum is a no-op in single-image (non-coarray) mode
-        const std::string new_name = "_lcompilers_co_sum_"
-            + std::to_string(arg_types.n);
-        declare_basic_variables(new_name);
-        fill_func_arg_sub("a", arg_types[0], InOut);
-        if (arg_types.n >= 2) {
-            fill_func_arg_sub("result_image", arg_types[1], In);
+    static inline size_t n_args(int64_t overload_id) {
+        return 1 + ((overload_id & IMAGE_BIT) != 0) + ((overload_id & STAT_BIT) != 0)
+            + ((overload_id & ERRMSG_BIT) != 0);
+    }
+
+    // The index in the stored arguments of the optional argument `bit`,
+    // or -1 if it is absent
+    static inline int arg_index(int64_t overload_id, int64_t bit) {
+        if (!(overload_id & bit)) {
+            return -1;
         }
-        if (arg_types.n >= 3) {
-            fill_func_arg_sub("stat", arg_types[2], In);
+        return static_cast<int>(n_args(overload_id & (bit - 1)));
+    }
+
+    static inline ASR::expr_t* get_arg(const ASR::IntrinsicImpureSubroutine_t& x,
+            int64_t bit) {
+        int i = arg_index(x.m_overload_id, bit);
+        return i < 0 ? nullptr : x.m_args[i];
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            const std::string& name, bool image_required,
+            diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl((x.m_overload_id & ~ALL_BITS) == 0
+            && x.n_args == n_args(x.m_overload_id),
+            "Unexpected arguments of " + name + ": overload_id "
+            + std::to_string(x.m_overload_id) + " does not match "
+            + std::to_string(x.n_args) + " arguments",
+            x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(!image_required || (x.m_overload_id & IMAGE_BIT),
+            name + " requires the source_image argument",
+            x.base.base.loc, diagnostics);
+        if ((x.m_overload_id & ~ALL_BITS) != 0 || x.n_args != n_args(x.m_overload_id)) {
+            return;
         }
-        if (arg_types.n >= 4) {
-            fill_func_arg_sub("errmsg", arg_types[3], In);
+        ASR::expr_t* stat = get_arg(x, STAT_BIT);
+        ASRUtils::require_impl(!stat || (ASRUtils::is_integer(*ASRUtils::expr_type(stat))
+            && !ASRUtils::is_array(ASRUtils::expr_type(stat))),
+            "The stat argument of " + name + " must be a scalar integer",
+            x.base.base.loc, diagnostics);
+        ASR::expr_t* errmsg = get_arg(x, ERRMSG_BIT);
+        ASRUtils::require_impl(!errmsg || ASRUtils::is_character(*ASRUtils::expr_type(errmsg)),
+            "The errmsg argument of " + name + " must be of character type",
+            x.base.base.loc, diagnostics);
+    }
+
+    /*
+        On a single image a collective subroutine always succeeds and leaves
+        `a` unchanged. It assigns zero to STAT, if present, and does not
+        change ERRMSG.
+    */
+    static inline ASR::stmt_t* instantiate(Allocator &al, const Location &loc,
+            SymbolTable *scope, const std::string &name, const std::string &image_name,
+            Vec<ASR::ttype_t*>& arg_types, Vec<ASR::call_arg_t>& new_args,
+            int64_t overload_id, ASR::symbol_t *a_type_decl) {
+        declare_basic_variables("_lcompilers_" + name + "_" + std::to_string(overload_id));
+        args.push_back(al, b.Variable(fn_symtab, "a", arg_types[0],
+            ASR::intentType::InOut, a_type_decl));
+        int i = arg_index(overload_id, IMAGE_BIT);
+        if (i >= 0) {
+            fill_func_arg_sub(image_name, arg_types[i], In);
+        }
+        i = arg_index(overload_id, STAT_BIT);
+        if (i >= 0) {
+            ASR::expr_t *stat = declare("stat", arg_types[i], Out);
+            args.push_back(al, stat);
+            body.push_back(al, b.Assignment(stat, b.i_t(0,
+                ASRUtils::type_get_past_allocatable_pointer(arg_types[i]))));
+        }
+        i = arg_index(overload_id, ERRMSG_BIT);
+        if (i >= 0) {
+            fill_func_arg_sub("errmsg", arg_types[i], In);
         }
 
         ASR::symbol_t *fn_sym = make_ASR_Function_t(
@@ -2456,6 +2549,45 @@ namespace CoSum {
         );
         scope->add_symbol(fn_name, fn_sym);
         return b.SubroutineCall(fn_sym, new_args);
+    }
+
+} // namespace Collective
+
+namespace CoSum {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x, diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 1 && x.n_args <= 4,
+            "Unexpected number of args, co_sum takes 1 to 4 arguments, found " + std::to_string(x.n_args),
+            x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(ASRUtils::is_integer(*ASRUtils::expr_type(x.m_args[0])) ||
+            ASRUtils::is_real(*ASRUtils::expr_type(x.m_args[0])) ||
+            ASRUtils::is_complex(*ASRUtils::expr_type(x.m_args[0])),
+            "First argument must be of integer, real, or complex type",
+            x.base.base.loc, diagnostics);
+        Collective::verify_args(x, "co_sum", false, diagnostics);
+    }
+
+    static inline ASR::asr_t* create_CoSum(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        ASR::ttype_t* arg_type = ASRUtils::expr_type(args[0]);
+        if (!ASRUtils::is_integer(*arg_type) && !ASRUtils::is_real(*arg_type)
+                && !ASRUtils::is_complex(*arg_type)) {
+            diag.add(diag::Diagnostic(
+                "`a` argument of `co_sum` must be of integer, real or complex type, but got " +
+                    ASRUtils::type_to_str_fortran_expr(arg_type, args[0]),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("must be integer, real or complex type", { args[0]->base.loc })}));
+            return nullptr;
+        }
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoSum, "co_sum",
+            args, diag);
+    }
+
+    static inline ASR::stmt_t* instantiate_CoSum(Allocator &al, const Location &loc,
+            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
+        return Collective::instantiate(al, loc, scope, "co_sum", "result_image",
+            arg_types, new_args, overload_id, nullptr);
     }
 
 } // namespace CoSum
@@ -2591,6 +2723,7 @@ namespace CoMax {
             ASRUtils::is_character(*ASRUtils::expr_type(x.m_args[0])) ,
             "First argument must be of integer, real or character type",
             x.base.base.loc, diagnostics);
+        Collective::verify_args(x, "co_max", false, diagnostics);
     }
 
     static inline ASR::asr_t* create_CoMax(Allocator& al, const Location& loc,
@@ -2604,48 +2737,15 @@ namespace CoMax {
                 {diag::Label("must be integer, real or character type", { args[0]->base.loc })}));
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
-        m_args.push_back(al, args[0]);
-        for (size_t i = 1; i < args.size(); i++) {
-            if (args[i]) {
-                m_args.push_back(al, args[i]);
-            }
-        }
-        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::CoMax),
-            m_args.p, m_args.n, 0);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoMax, "co_max",
+            args, diag);
     }
 
      static inline ASR::stmt_t* instantiate_CoMax(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        const std::string new_name = "_lcompilers_co_max_"
-            + std::to_string(arg_types.n);
-        declare_basic_variables(new_name);
-        fill_func_arg_sub("a", arg_types[0], InOut);
-        if (arg_types.n >= 2) {
-            fill_func_arg_sub("result_image", arg_types[1], In);
-        }
-        if (arg_types.n >= 3) {
-            fill_func_arg_sub("stat", arg_types[2], In);
-        }
-        if (arg_types.n >= 4) {
-            fill_func_arg_sub("errmsg", arg_types[3], In);
-        }
-
-        ASR::symbol_t *fn_sym = make_ASR_Function_t(
-            s2c(al, fn_name),
-            fn_symtab,
-            dep,
-            args,
-            body,
-            nullptr,
-            ASR::abiType::Source,
-            ASR::deftypeType::Implementation,
-            nullptr
-        );
-        scope->add_symbol(fn_name, fn_sym);
-        return b.SubroutineCall(fn_sym, new_args);
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
+        return Collective::instantiate(al, loc, scope, "co_max", "result_image",
+            arg_types, new_args, overload_id, nullptr);
     }
 
 }
@@ -2665,6 +2765,7 @@ namespace CoMin {
             ASRUtils::is_character(*ASRUtils::expr_type(x.m_args[0])) ,
             "First argument must be of integer, real or character type",
             x.base.base.loc, diagnostics);
+        Collective::verify_args(x, "co_min", false, diagnostics);
     }
 
     static inline ASR::asr_t* create_CoMin(Allocator& al, const Location& loc,
@@ -2678,48 +2779,15 @@ namespace CoMin {
                 {diag::Label("must be integer, real or character type", { args[0]->base.loc })}));
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
-        m_args.push_back(al, args[0]);
-        for (size_t i = 1; i < args.size(); i++) {
-            if (args[i]) {
-                m_args.push_back(al, args[i]);
-            }
-        }
-        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::CoMin),
-            m_args.p, m_args.n, 0);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoMin, "co_min",
+            args, diag);
     }
 
      static inline ASR::stmt_t* instantiate_CoMin(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        const std::string new_name = "_lcompilers_co_min_"
-            + std::to_string(arg_types.n);
-        declare_basic_variables(new_name);
-        fill_func_arg_sub("a", arg_types[0], InOut);
-        if (arg_types.n >= 2) {
-            fill_func_arg_sub("result_image", arg_types[1], In);
-        }
-        if (arg_types.n >= 3) {
-            fill_func_arg_sub("stat", arg_types[2], In);
-        }
-        if (arg_types.n >= 4) {
-            fill_func_arg_sub("errmsg", arg_types[3], In);
-        }
-
-        ASR::symbol_t *fn_sym = make_ASR_Function_t(
-            s2c(al, fn_name),
-            fn_symtab,
-            dep,
-            args,
-            body,
-            nullptr,
-            ASR::abiType::Source,
-            ASR::deftypeType::Implementation,
-            nullptr
-        );
-        scope->add_symbol(fn_name, fn_sym);
-        return b.SubroutineCall(fn_sym, new_args);
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
+        return Collective::instantiate(al, loc, scope, "co_min", "result_image",
+            arg_types, new_args, overload_id, nullptr);
     }
 
 }
@@ -2777,6 +2845,7 @@ namespace CoBroadcast {
             is_static_pod_type(ASRUtils::expr_type(x.m_args[0])),
             "First argument must be of integer, real, complex, character, logical or static derived type",
             x.base.base.loc, diagnostics);
+        Collective::verify_args(x, "co_broadcast", true, diagnostics);
     }
 
     static inline ASR::asr_t* create_CoBroadcast(Allocator& al, const Location& loc,
@@ -2791,24 +2860,13 @@ namespace CoBroadcast {
                 {diag::Label("must currently be integer, real, complex, character, logical or static derived type; other types are not yet supported", { args[0]->base.loc })}));
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 1);
-        m_args.push_back(al, args[0]);
-        for (size_t i = 1; i < args.size(); i++) {
-            if (args[i]) {
-                m_args.push_back(al, args[i]);
-            }
-        }
-        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::CoBroadcast),
-            m_args.p, m_args.n, 0);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoBroadcast, "co_broadcast",
+            args, diag);
     }
 
     static inline ASR::stmt_t* instantiate_CoBroadcast(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        const std::string new_name = "_lcompilers_co_broadcast_"
-            + std::to_string(arg_types.n);
-        declare_basic_variables(new_name);
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
         ASR::symbol_t *type_decl = nullptr;
         ASR::expr_t *target_expr = new_args[0].m_value;
         if (ASR::is_a<ASR::ArrayItem_t>(*target_expr)) {
@@ -2819,30 +2877,8 @@ namespace CoBroadcast {
                 ASR::down_cast<ASR::Var_t>(target_expr)->m_v);
             type_decl = orig_var->m_type_declaration;
         }
-        auto arg_a = b.Variable(fn_symtab, "a", arg_types[0], ASR::intentType::InOut, type_decl);
-        args.push_back(al, arg_a);
-        LCOMPILERS_ASSERT(arg_types.n >= 2);
-        fill_func_arg_sub("source_image", arg_types[1], In);
-        if (arg_types.n >= 3) {
-            fill_func_arg_sub("stat", arg_types[2], In);
-        }
-        if (arg_types.n >= 4) {
-            fill_func_arg_sub("errmsg", arg_types[3], In);
-        }
-
-        ASR::symbol_t *fn_sym = make_ASR_Function_t(
-            s2c(al, fn_name),
-            fn_symtab,
-            dep,
-            args,
-            body,
-            nullptr,
-            ASR::abiType::Source,
-            ASR::deftypeType::Implementation,
-            nullptr
-        );
-        scope->add_symbol(fn_name, fn_sym);
-        return b.SubroutineCall(fn_sym, new_args);
+        return Collective::instantiate(al, loc, scope, "co_broadcast", "source_image",
+            arg_types, new_args, overload_id, type_decl);
     }
 
 }

@@ -3086,9 +3086,35 @@ public:
             }
         }
         out += "(";
+        std::vector<std::string> keywords(x.n_args);
+        switch (x.m_sub_intrinsic_id) {
+            case static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::CoSum):
+            case static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::CoMax):
+            case static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::CoMin):
+            case static_cast<int64_t>(ASRUtils::IntrinsicImpureSubroutines::CoBroadcast): {
+                // Absent optional arguments are not stored, so name the
+                // present ones
+                bool broadcast = x.m_sub_intrinsic_id == static_cast<int64_t>(
+                    ASRUtils::IntrinsicImpureSubroutines::CoBroadcast);
+                std::vector<std::pair<int64_t, std::string>> optional_args = {
+                    {ASRUtils::Collective::IMAGE_BIT,
+                        broadcast ? "source_image" : "result_image"},
+                    {ASRUtils::Collective::STAT_BIT, "stat"},
+                    {ASRUtils::Collective::ERRMSG_BIT, "errmsg"}};
+                for (auto &arg : optional_args) {
+                    int i = ASRUtils::Collective::arg_index(x.m_overload_id, arg.first);
+                    if (i >= 0 && static_cast<size_t>(i) < x.n_args) {
+                        keywords[i] = arg.second + "=";
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+        }
         for (size_t i = 0; i < x.n_args; i ++) {
             visit_expr(*x.m_args[i]);
-            out += src;
+            out += keywords[i] + src;
             if (i < x.n_args-1) out += ", ";
         }
         out += ")\n";
