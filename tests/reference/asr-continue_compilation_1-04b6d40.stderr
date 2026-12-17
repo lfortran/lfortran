@@ -7991,6 +7991,42 @@ semantic error: the associate name `y` is neither allocatable nor a pointer, so 
 6567 |             deallocate(y)
      |                        ^ 
 
+semantic error: `stat` argument of `co_sum` must be a scalar integer variable, but got real(4)
+    --> tests/errors/continue_compilation_1.f90:6578:33
+     |
+6578 |     call co_sum(cc1_cse_i, stat=cc1_cse_x)
+     |                                 ^^^^^^^^^ must be a scalar integer variable
+
+semantic error: `stat` argument of `co_max` must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6579:31
+     |
+6579 |     call co_max(cc1_cse_i, 1, 5)
+     |                               ^ not a definable variable
+
+semantic error: `stat` argument of `co_min` must be a scalar integer variable, but got integer(4)[:]
+    --> tests/errors/continue_compilation_1.f90:6580:33
+     |
+6580 |     call co_min(cc1_cse_i, stat=cc1_cse_arr)
+     |                                 ^^^^^^^^^^^ must be a scalar integer variable
+
+semantic error: `stat` argument of `co_sum` must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6581:33
+     |
+6581 |     call co_sum(cc1_cse_i, stat=cc1_cse_in)
+     |                                 ^^^^^^^^^^ not a definable variable
+
+semantic error: `errmsg` argument of `co_sum` must be a scalar default character variable, but got integer(4)
+    --> tests/errors/continue_compilation_1.f90:6582:35
+     |
+6582 |     call co_sum(cc1_cse_i, errmsg=cc1_cse_i)
+     |                                   ^^^^^^^^^ must be a scalar default character variable
+
+semantic error: `errmsg` argument of `co_broadcast` must be a definable variable
+    --> tests/errors/continue_compilation_1.f90:6583:44
+     |
+6583 |     call co_broadcast(cc1_cse_i, 1, errmsg="message")
+     |                                            ^^^^^^^^^ not a definable variable
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

@@ -2403,12 +2403,52 @@ namespace Collective {
     constexpr int64_t ERRMSG_BIT = 1 << 2;
     constexpr int64_t ALL_BITS   = IMAGE_BIT | STAT_BIT | ERRMSG_BIT;
 
+    // STAT must be a scalar integer variable and ERRMSG a scalar default
+    // character variable, both definable. Reports an error and returns false
+    // otherwise.
+    static inline bool check_stat_errmsg(const std::string& name, ASR::expr_t* arg,
+            bool is_stat, diag::Diagnostics& diag) {
+        if (!arg) {
+            return true;
+        }
+        const std::string arg_name = is_stat ? "stat" : "errmsg";
+        const std::string expected = is_stat ? "scalar integer"
+            : "scalar default character";
+        ASR::ttype_t* type = ASRUtils::expr_type(arg);
+        bool type_ok = !ASRUtils::is_array(type) && (is_stat ? ASRUtils::is_integer(*type)
+            : (ASRUtils::is_character(*type)
+                && ASRUtils::extract_kind_from_ttype_t(type) == 1));
+        if (!type_ok) {
+            diag.add(diag::Diagnostic(
+                "`" + arg_name + "` argument of `" + name + "` must be a " + expected
+                    + " variable, but got "
+                    + ASRUtils::type_to_str_fortran_symbol(type, nullptr, true),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("must be a " + expected + " variable", {arg->base.loc})}));
+            return false;
+        }
+        if (!GetCwd::definable_output(arg)) {
+            diag.add(diag::Diagnostic(
+                "`" + arg_name + "` argument of `" + name + "` must be a definable variable",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("not a definable variable", {arg->base.loc})}));
+            return false;
+        }
+        return true;
+    }
+
     // `args` holds a, the image, stat and errmsg, with nullptr for absent
     // optional arguments
     static inline ASR::asr_t* make(Allocator& al, const Location& loc,
-            IntrinsicImpureSubroutines id, Vec<ASR::expr_t*>& args) {
+            IntrinsicImpureSubroutines id, const std::string& name,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
         constexpr int64_t bits[] = {IMAGE_BIT, STAT_BIT, ERRMSG_BIT};
         LCOMPILERS_ASSERT(args.size() >= 1 && args.size() <= 4);
+        if (!check_stat_errmsg(name, args.size() > 2 ? args[2] : nullptr, true, diag)
+                || !check_stat_errmsg(name, args.size() > 3 ? args[3] : nullptr, false,
+                    diag)) {
+            return nullptr;
+        }
         Vec<ASR::expr_t*> m_args; m_args.reserve(al, args.size());
         m_args.push_back(al, args[0]);
         int64_t overload_id = 0;
@@ -2539,7 +2579,8 @@ namespace CoSum {
                 {diag::Label("must be integer, real or complex type", { args[0]->base.loc })}));
             return nullptr;
         }
-        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoSum, args);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoSum, "co_sum",
+            args, diag);
     }
 
     static inline ASR::stmt_t* instantiate_CoSum(Allocator &al, const Location &loc,
@@ -2696,7 +2737,8 @@ namespace CoMax {
                 {diag::Label("must be integer, real or character type", { args[0]->base.loc })}));
             return nullptr;
         }
-        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoMax, args);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoMax, "co_max",
+            args, diag);
     }
 
      static inline ASR::stmt_t* instantiate_CoMax(Allocator &al, const Location &loc,
@@ -2737,7 +2779,8 @@ namespace CoMin {
                 {diag::Label("must be integer, real or character type", { args[0]->base.loc })}));
             return nullptr;
         }
-        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoMin, args);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoMin, "co_min",
+            args, diag);
     }
 
      static inline ASR::stmt_t* instantiate_CoMin(Allocator &al, const Location &loc,
@@ -2817,7 +2860,8 @@ namespace CoBroadcast {
                 {diag::Label("must currently be integer, real, complex, character, logical or static derived type; other types are not yet supported", { args[0]->base.loc })}));
             return nullptr;
         }
-        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoBroadcast, args);
+        return Collective::make(al, loc, IntrinsicImpureSubroutines::CoBroadcast, "co_broadcast",
+            args, diag);
     }
 
     static inline ASR::stmt_t* instantiate_CoBroadcast(Allocator &al, const Location &loc,

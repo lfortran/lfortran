@@ -6568,3 +6568,17 @@ contains
         end associate
     end subroutine
 end module
+
+! STAT of a collective subroutine must be a definable scalar integer variable
+! and ERRMSG a definable scalar default character variable
+subroutine cc1_collective_stat_errmsg(cc1_cse_in)
+    integer, intent(in) :: cc1_cse_in
+    integer :: cc1_cse_i, cc1_cse_arr(2)
+    real :: cc1_cse_x
+    call co_sum(cc1_cse_i, stat=cc1_cse_x)
+    call co_max(cc1_cse_i, 1, 5)
+    call co_min(cc1_cse_i, stat=cc1_cse_arr)
+    call co_sum(cc1_cse_i, stat=cc1_cse_in)
+    call co_sum(cc1_cse_i, errmsg=cc1_cse_i)
+    call co_broadcast(cc1_cse_i, 1, errmsg="message")
+end subroutine cc1_collective_stat_errmsg
