@@ -6130,8 +6130,14 @@ public:
 
             bool target_is_sub = (target_func_type->m_return_var_type == nullptr);
             bool value_is_sub = (value_func_type->m_return_var_type == nullptr);
-            
-            if (target_is_sub != value_is_sub && !implicit_iface) {
+            // An `external` procedure with no interface has the implicit type
+            // of its name, but it can still be a subroutine; it is cast to
+            // the pointer's interface below.
+            bool value_may_be_sub = target_is_sub &&
+                ASRUtils::is_opaque_procedure_type(value_type);
+
+            if (target_is_sub != value_is_sub && !implicit_iface &&
+                    !value_may_be_sub) {
                 std::string value_name = "";
                 if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*value) || 
                     ASR::is_a<ASR::IntrinsicImpureFunction_t>(*value)) {
