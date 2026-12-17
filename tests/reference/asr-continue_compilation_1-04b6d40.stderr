@@ -8045,6 +8045,64 @@ semantic error: Array index 2 is out of bounds (-1 to 1) in dimension 1
 6651 |         r = a([1, 2, 3])%c(2)%v(1)  ! {Error} Array index 2 is out of bounds (-1 to 1) in dimension 1
      |             ^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: pointer assignment target `idx` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6674:15
+     |
+6674 |         dd => idx  ! {Error} pointer assignment target `idx` is a named constant, not a variable
+     |               ^^^ a pointer assignment target must have the target or pointer attribute
+     |
+6670 |         integer, parameter :: idx(4) = [1, 2, 3, 4]
+     |                               ~~~~~~~~~~~~~~~~~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `idx` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6675:15
+     |
+6675 |         dd => idx(2:4)  ! {Error} pointer assignment target `idx` is a named constant, not a variable
+     |               ^^^^^^^^ a pointer assignment target must have the target or pointer attribute
+     |
+6670 |         integer, parameter :: idx(4) = [1, 2, 3, 4]
+     |                               ~~~~~~~~~~~~~~~~~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `c` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6676:14
+     |
+6676 |         p => c  ! {Error} pointer assignment target `c` is a named constant, not a variable
+     |              ^ a pointer assignment target must have the target or pointer attribute
+     |
+6669 |         integer, parameter :: c = 5, k = 2
+     |                               ~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `tp` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6677:14
+     |
+6677 |         p => tp%a  ! {Error} pointer assignment target `tp` is a named constant, not a variable
+     |              ^^^^ a pointer assignment target must have the target or pointer attribute
+     |
+6671 |         type(cc1_pac_t), parameter :: tp = cc1_pac_t(7)
+     |                                       ~~~~~~~~~~~~~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `cc1_pac_renamed` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6678:14
+     |
+6678 |         p => cc1_pac_renamed  ! {Error} pointer assignment target `cc1_pac_renamed` is a named constant, not a variable
+     |              ^^^^^^^^^^^^^^^ a pointer assignment target must have the target or pointer attribute
+     |
+6656 |     integer, parameter :: cc1_pac_mc = 3
+     |                           ~~~~~~~~~~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `a` is associated with a constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6680:19
+     |
+6680 |             dd => a  ! {Error} pointer assignment target `a` is associated with a constant, not a variable
+     |                   ^ a pointer assignment target must have the target or pointer attribute
+     |
+6679 |            associate (a => idx)
+     |            ~~~~~~~~~~~~~~~~~~~~...
+...
+     |
+6681 |            end associate
+     | ...~~~~~~~~~~~~~~~~~~~~~ associated with constant selector
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

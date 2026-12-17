@@ -346,6 +346,47 @@ public:
         return false;
     }
 
+    // A named constant, or a subobject of one, is not a variable, so it
+    // cannot be the data target of a pointer assignment (F2023 C1028).
+    // Neither is an associate name of a constant selector (F2023 11.1.3.3).
+    // Returns whether it reported an error.
+    bool check_pointer_assignment_to_constant(ASR::expr_t* value) {
+        if (designator_traverses_pointer(value, false)) {
+            return false;
+        }
+        ASR::symbol_t* sym = extract_assignment_base_symbol(value);
+        if (!sym) {
+            return false;
+        }
+        ASR::symbol_t* base_sym = ASRUtils::symbol_get_past_external(sym);
+        if (!ASR::is_a<ASR::Variable_t>(*base_sym)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(base_sym);
+        std::string message, constant_label;
+        if (v->m_storage == ASR::storage_typeType::Parameter) {
+            message = "is a named constant";
+            constant_label = "declared as a named constant here";
+        } else if (non_definable_associate_variables.count(sym) ||
+                non_definable_associate_variables.count(base_sym)) {
+            message = "is associated with a constant";
+            constant_label = "associated with constant selector";
+        } else {
+            return false;
+        }
+        diag.add(diag::Diagnostic(
+            "pointer assignment target `"
+                + std::string(ASRUtils::symbol_name(sym)) + "` " + message
+                + ", not a variable",
+            diag::Level::Error, diag::Stage::Semantic, {
+                diag::Label("a pointer assignment target must have the "
+                    "target or pointer attribute", {value->base.loc}),
+                diag::Label(constant_label, {v->base.base.loc}, false),
+            }));
+        if (!compiler_options.continue_compilation) throw SemanticAbort();
+        return true;
+    }
+
     // Checks that depend only on the target of an assignment, not its value.
     void check_assignment_target(ASR::expr_t* target,
             const Location& assignment_loc) {
@@ -6054,8 +6095,12 @@ public:
                         {value->base.loc})}));
             throw SemanticAbort();
         }
-        is_invalid = check_procedure_component_of_constant(value,
-            "a pointer assignment target") || is_invalid;
+        bool is_invalid_value = check_procedure_component_of_constant(value,
+            "a pointer assignment target");
+        if (!is_invalid_value) {
+            is_invalid_value = check_pointer_assignment_to_constant(value);
+        }
+        is_invalid = is_invalid_value || is_invalid;
         // With --continue-compilation, drop the reported statement.
         if (is_invalid) {
             throw SemanticAbort();
