@@ -24283,13 +24283,12 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
         }
         internal_free(token);
 
-        // Check for null value immediately after '=' (before reading next token)
-        char *peek = line_ptr;
-        while (peek && *peek && (*peek == ' ' || *peek == '\t')) {
-            peek++;
-        }
-        bool is_null_value = (!peek || !*peek || *peek == '\n' || *peek == '\r' ||
-                              *peek == '\0' || *peek == '/' || *peek == '&' || *peek == ',');
+        // The end of a record acts as a blank, so the values may start on
+        // a later record. The value is null if '=' is followed by a value
+        // separator, the end of the group or the next name-value subsequence.
+        skip_whitespace_nml(reader, &line_buf, &line_ptr, &line_len, &read_len);
+        bool is_null_value = (!line_ptr || *line_ptr == '/' || *line_ptr == '&' ||
+                              *line_ptr == ',' || peek_next_is_assignment(line_ptr));
 
         if (is_null_value) {
             continue;
