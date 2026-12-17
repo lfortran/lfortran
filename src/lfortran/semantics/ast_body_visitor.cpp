@@ -7975,6 +7975,16 @@ public:
     }
 
     void visit_Return(const AST::Return_t& x) {
+        if (std::any_of(enclosing_loops.begin(), enclosing_loops.end(),
+                [](const std::pair<std::string, bool> &loop) {
+                    return loop.second; })) {
+            // C1140 (F2023): no RETURN within a DO CONCURRENT construct
+            diag.add(Diagnostic("`return` statement is not allowed in a `do concurrent` loop",
+                                Level::Error,
+                                Stage::Semantic,
+                                { Label("", { x.base.base.loc }) }));
+            throw SemanticAbort();
+        }
         if (x.m_value) {
             // RETURN n — alternate return: assign n to __lfortran_alt_ret, then return
             ASR::symbol_t *alt_ret_sym = current_scope->resolve_symbol("__lfortran_alt_ret");
