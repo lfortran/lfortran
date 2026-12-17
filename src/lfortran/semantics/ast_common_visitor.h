@@ -24581,7 +24581,15 @@ public:
 
         ASR::ttype_t* a_type = ASRUtils::TYPE(ASR::make_Logical_t(
                                             al, x.base.base.loc, compiler_options.po.default_integer_kind));
-        return ASR::make_ArrayIsContiguous_t(al, x.base.base.loc, array, a_type, nullptr);
+        ASR::expr_t* value = nullptr;
+        if (ASR::is_a<ASR::ComplexRe_t>(*array) || ASR::is_a<ASR::ComplexIm_t>(*array)) {
+            // The real or imaginary part of a complex array is a stride-2
+            // view of it. For zero or one element the result is processor
+            // dependent; like GFortran, return .false. there as well.
+            value = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
+                al, x.base.base.loc, false, a_type));
+        }
+        return ASR::make_ArrayIsContiguous_t(al, x.base.base.loc, array, a_type, value);
     }
 
     ASR::asr_t* create_unsigned_const(const AST::FuncCallOrArray_t& x) {
