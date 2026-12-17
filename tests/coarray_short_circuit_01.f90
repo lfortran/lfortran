@@ -1,6 +1,6 @@
-! Under --logical-short-circuit, the reference to peek in the right operand
-! of .and. stays in the expression, so it happens only when me > 1, and its
-! coindexed actual argument is only read.
+! Under --logical-short-circuit, the reference to peek and the coindexed
+! read in the right operands of .and. stay in the expression, so they happen
+! only when me > 1, and the coindexed actual argument of peek is only read.
 module coarray_short_circuit_01_m
     implicit none
 contains
@@ -18,4 +18,5 @@ program coarray_short_circuit_01
     x = 10*me
     sync all
     if (me > 1 .and. peek(x[me-1]) > 0) print *, x
+    if (me > 1 .and. x[me-1] > 0) print *, x[me-1]
 end program

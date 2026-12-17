@@ -28,6 +28,10 @@ else
 end if
 call __module_prif_prif_form_team(int(1, kind=8), team)
 change_team_block : associate ()
+    integer(4) :: __caf_buffer
+    integer(4) :: __caf_buffer1
+    integer(4) :: __caf_image
+    integer(4) :: __caf_image1
     integer(4), pointer :: b
     type(prif_coarray_handle) :: b__coarray_handle
     integer(4), pointer :: z
@@ -39,8 +43,12 @@ change_team_block : associate ()
     call __module_prif_prif_alias_create(__cac_y__coarray_handle, [int(1, kind=8)], [integer(8) :: ], 0_8,&
          z__coarray_handle)
     z => y
-    b = lcompilers_prif_get_integer(4)(b__coarray_handle, [int(1, kind=8), int(1, kind=8)], int(0, kind=8))
-    z = lcompilers_prif_get_integer(4)(z__coarray_handle, [int(1, kind=8)], int(0, kind=8))
+    call __module_prif_prif_initial_team_index(b__coarray_handle, [int(1, kind=8), int(1, kind=8)], __caf_image)
+    call __module_prif_prif_get(__caf_image, b__coarray_handle, 0_8, c_loc(__caf_buffer), 4_8)
+    b = __caf_buffer
+    call __module_prif_prif_initial_team_index(z__coarray_handle, [int(1, kind=8)], __caf_image1)
+    call __module_prif_prif_get(__caf_image1, z__coarray_handle, 0_8, c_loc(__caf_buffer1), 4_8)
+    z = __caf_buffer1
     call __module_prif_prif_alias_destroy(b__coarray_handle)
     call __module_prif_prif_alias_destroy(z__coarray_handle)
     call __module_prif_prif_end_team()
@@ -173,15 +181,6 @@ interface
         integer(4), intent(out), optional :: stat
     end subroutine __module_prif_prif_sync_all
 end interface
-
-integer(4) function lcompilers_prif_get_integer(4)(coarray_handle, sub, offset) result(result)
-    type(prif_coarray_handle), intent(in) :: coarray_handle
-    integer(4) :: image_num
-    integer(8), intent(in), value :: offset
-    integer(8), dimension(:), intent(in), value :: sub
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_get(image_num, coarray_handle, offset, c_loc(result), 4_8)
-end function lcompilers_prif_get_integer(4)
 
 interface
     subroutine prif_coarray_cleanup_interface(handle) bind(c)

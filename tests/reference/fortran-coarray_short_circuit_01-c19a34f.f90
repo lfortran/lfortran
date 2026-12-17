@@ -24,6 +24,8 @@ end type prif_coarray_handle
 program coarray_short_circuit_01
 use coarray_short_circuit_01_m, only: peek
 implicit none
+integer(4) :: __caf_buffer
+integer(4) :: __caf_image
 integer(4) :: me
 integer(4) :: stat
 integer(4), pointer :: x
@@ -35,6 +37,12 @@ call __module_prif_prif_sync_all()
 if (me > 1 .and. peek(lcompilers_prif_get_integer(4)(__cac_x__coarray_handle, [int(me - 1, kind=8)], int(0,&
          kind=8))) > 0) then
     print *, x
+end if
+if (me > 1 .and. lcompilers_prif_get_integer(4)(__cac_x__coarray_handle, [int(me - 1, kind=8)], int(0,&
+         kind=8)) > 0) then
+    call __module_prif_prif_initial_team_index(__cac_x__coarray_handle, [int(me - 1, kind=8)], __caf_image)
+    call __module_prif_prif_get(__caf_image, __cac_x__coarray_handle, 0_8, c_loc(__caf_buffer), 4_8)
+    print *, __caf_buffer
 end if
 call __module_prif_prif_stop(.false.)
 

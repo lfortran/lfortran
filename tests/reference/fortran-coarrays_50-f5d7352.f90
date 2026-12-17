@@ -27,12 +27,17 @@ subroutine mod_bump(v)
 end subroutine mod_bump
 
 subroutine mod_remote(v)
+    integer(4) :: __caf_buffer
+    integer(4) :: __caf_image
     integer(4), intent(out) :: v
     __module_coarrays_50_m_mod_remote_i__coarray_ptr = __module_coarrays_50_m_mod_remote_i__coarray_ptr + lcompilers_pri&
         f_this_image()
     call __module_prif_prif_sync_all()
-    v = lcompilers_prif_get_integer(4)(__module_coarrays_50_m_mod_remote_i__coarray_handle, [int(1, kind=8)], int(0,&
-         kind=8))
+    call __module_prif_prif_initial_team_index(__module_coarrays_50_m_mod_remote_i__coarray_handle, [int(1, kind=8)],&
+         __caf_image)
+    call __module_prif_prif_get(__caf_image, __module_coarrays_50_m_mod_remote_i__coarray_handle, 0_8,&
+         c_loc(__caf_buffer), 4_8)
+    v = __caf_buffer
 end subroutine mod_remote
 
 end module coarrays_50_m
@@ -117,10 +122,14 @@ subroutine int_bump(v)
 end subroutine int_bump
 
 subroutine int_remote(v)
+    integer(4) :: __caf_buffer
+    integer(4) :: __caf_image
     integer(4), intent(out) :: v
     __cac_i__coarray_ptr1 = __cac_i__coarray_ptr1 + lcompilers_prif_this_image()
     call __module_prif_prif_sync_all()
-    v = lcompilers_prif_get_integer(4)(__cac_i__coarray_handle1, [int(1, kind=8)], int(0, kind=8))
+    call __module_prif_prif_initial_team_index(__cac_i__coarray_handle1, [int(1, kind=8)], __caf_image)
+    call __module_prif_prif_get(__caf_image, __cac_i__coarray_handle1, 0_8, c_loc(__caf_buffer), 4_8)
+    v = __caf_buffer
 end subroutine int_remote
 
 interface
@@ -197,15 +206,6 @@ interface
         integer(4), intent(out) :: this_image
     end subroutine __module_prif_prif_this_image_no_coarray
 end interface
-
-integer(4) function lcompilers_prif_get_integer(4)(coarray_handle, sub, offset) result(result)
-    type(prif_coarray_handle), intent(in) :: coarray_handle
-    integer(4) :: image_num
-    integer(8), intent(in), value :: offset
-    integer(8), dimension(:), intent(in), value :: sub
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_get(image_num, coarray_handle, offset, c_loc(result), 4_8)
-end function lcompilers_prif_get_integer(4)
 
 integer(4) function lcompilers_prif_this_image()
     call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
