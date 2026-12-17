@@ -26111,10 +26111,13 @@ public:
                     source_bytes, struct_bytes);
                 llvm::Value* result = llvm_utils->CreateAlloca(
                     struct_llvm_type, nullptr, "bitcast_struct_result");
-                builder->CreateStore(llvm::Constant::getNullValue(struct_llvm_type), result);
                 llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
+                llvm::Value* result_i8 = builder->CreateBitCast(result, i8_ptr_type);
+                builder->CreateMemSet(result_i8,
+                    llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                    struct_bytes, llvm::MaybeAlign());
                 builder->CreateMemCpy(
-                    builder->CreateBitCast(result, i8_ptr_type), llvm::MaybeAlign(1),
+                    result_i8, llvm::MaybeAlign(1),
                     builder->CreateBitCast(source_ptr, i8_ptr_type), llvm::MaybeAlign(1),
                     copy_bytes);
                 tmp = result;
