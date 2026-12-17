@@ -25545,6 +25545,14 @@ public:
         llvm::Type* des_complex_type_ = llvm_utils->get_type_from_ttype_t_util(
             t.m_arg, ASRUtils::type_get_past_allocatable_pointer(
                 ASRUtils::expr_type(t.m_arg)), module.get());
+        // An allocatable or pointer array component holds the address of its
+        // descriptor in its field, and selecting the member yields the
+        // address of that field, so load it to reach the descriptor.
+        if( ASR::is_a<ASR::StructInstanceMember_t>(*t.m_arg) &&
+            LLVM::is_llvm_pointer(*ASRUtils::expr_type(t.m_arg)) ) {
+            des_complex_arr = llvm_utils->CreateLoad2(
+                des_complex_type_->getPointerTo(), des_complex_arr);
+        }
         ASR::ttype_t* arg_ttype = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(t.m_arg));
         bool arg_is_fixed_size = ASRUtils::extract_physical_type(arg_ttype) ==
