@@ -12,8 +12,10 @@ contains
     subroutine work(early)
         logical, intent(in) :: early
         integer, allocatable :: a(:)[:]
+        integer :: tmp
         allocate(a(262144)[*])
-        a = this_image()
+        tmp = this_image() ! workaround #20960
+        a = tmp
         if (a(1) /= this_image()) error stop 1
         if (early) return
         a = 0
