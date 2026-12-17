@@ -4042,6 +4042,8 @@ RUN(NAME multi_file_member_access_01 LABELS gfortran llvm llvm_single_invocation
 RUN(NAME multi_file_member_access_02 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_member_access_02_mod.f90)
 RUN(NAME multi_file_module_variable_01 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_01_mod.f90 multi_file_module_variable_01_sub.f90) # an external procedure uses modules of another file that the main program does not use (#20612)
 RUN(NAME multi_file_module_variable_02 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_02_mod.f90 multi_file_module_variable_02_submod.f90 multi_file_module_variable_02_sub.f90) # the same, with the module procedures implemented in a submodule of another file
+RUN(NAME multi_file_module_variable_03 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_03_dep.f90 multi_file_module_variable_03_mod.f90 multi_file_module_variable_03_submod.f90 multi_file_module_variable_03_sub.f90) # an external procedure uses only a constant of such a module, whose submodule uses a module nothing else uses
+RUN(NAME multi_file_module_variable_04 LABELS gfortran llvm_single_invocation EXTRAFILES multi_file_module_variable_04_dep.f90 multi_file_module_variable_04_mod.f90 multi_file_module_variable_04_submod.f90 multi_file_module_variable_04_sub.f90) # an external procedure calls a submodule procedure that uses modules nothing else uses
 RUN(NAME type_bound_generic_member_access_01 LABELS gfortran llvm)
 RUN(NAME type_bound_generic_member_access_02 LABELS gfortran llvm)
 RUN(NAME type_bound_generic_member_access_03 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
