@@ -59,3 +59,31 @@ subroutine sub_defined(x)
     real :: x
     x = 1
 end subroutine
+
+subroutine function_associated_with_subroutine_pointer(x)
+    implicit none
+    interface
+        subroutine sub_iface(y)
+            real :: y
+        end subroutine
+    end interface
+    real :: x
+    real, external :: fun_ptr_target
+    procedure(sub_iface), pointer :: ps
+    x = fun_ptr_target(1.0)
+    ps => fun_ptr_target
+end subroutine
+
+subroutine subroutine_pointer_target_called_as_function(x)
+    implicit none
+    interface
+        subroutine sub_iface(y)
+            real :: y
+        end subroutine
+    end interface
+    real :: x
+    real, external :: sub_ptr_target
+    procedure(sub_iface), pointer :: ps
+    ps => sub_ptr_target
+    x = sub_ptr_target(1.0)
+end subroutine

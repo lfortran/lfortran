@@ -6140,8 +6140,24 @@ public:
 
             bool target_is_sub = (target_func_type->m_return_var_type == nullptr);
             bool value_is_sub = (value_func_type->m_return_var_type == nullptr);
-            
-            if (target_is_sub != value_is_sub && !implicit_iface) {
+            // A procedure with an implicit interface (an `external` or dummy
+            // procedure, or a procedure pointer with an implicit interface)
+            // is accepted as the target of a subroutine pointer even when it
+            // has a type, implicit or declared, and is cast to the pointer's
+            // interface below. The association counts as a subroutine
+            // reference, so a procedure also referenced as a function is
+            // rejected.
+            bool value_may_be_sub = target_is_sub &&
+                ASRUtils::is_opaque_procedure_type(value_type);
+            if (value_may_be_sub && !value_is_sub && !implicit_iface &&
+                    ASR::is_a<ASR::Var_t>(*value)) {
+                ASR::symbol_t* value_sym = ASR::down_cast<ASR::Var_t>(value)->m_v;
+                check_implicit_procedure_kind(value->base.loc,
+                    ASRUtils::symbol_name(value_sym), value_sym, false);
+            }
+
+            if (target_is_sub != value_is_sub && !implicit_iface &&
+                    !value_may_be_sub) {
                 std::string value_name = "";
                 if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*value) || 
                     ASR::is_a<ASR::IntrinsicImpureFunction_t>(*value)) {
