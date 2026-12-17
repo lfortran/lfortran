@@ -1016,6 +1016,19 @@ class ASRToLLVMVisitor;
             };
             CStructABI get_c_struct_abi();
 
+            // How the C ABI passes and returns a complex(4) value: by the
+            // target, except on Windows, which the platform decides
+            enum class CComplex4ABI {
+                Vector, // <2 x float>: x86-64 System V and other targets
+                Int64,  // i64: Windows
+                HFA,    // {float, float} result, [2 x float] argument: AArch64
+            };
+            CComplex4ABI get_c_complex4_abi();
+
+            // The type a C function receives a complex(4) value passed by
+            // value as
+            llvm::Type* get_c_complex4_arg_type();
+
             // The parameter type a C function receives the structure `st`
             // passed by value as, by the C ABI of the target: a type the
             // structure is coerced to if it is passed in registers, or a
@@ -2846,6 +2859,7 @@ class ASRToLLVMVisitor;
 
         /// Check if the nature of the variable can't be finalized
         static bool not_finalizable_variable(ASR::Variable_t* const v){
+            if (v->m_storage == ASR::storage_typeType::Association) return true;
             // The storage of a common block outlives every scope that
             // declares the block, and a HostAssociated variable denotes a
             // variable of the host, which the host owns.
@@ -3409,7 +3423,8 @@ class ASRToLLVMVisitor;
          *        the variables are then not finalized (F2018 7.5.6.4), only
          *        their memory is freed.
          */
-        void finalize_symtab(SymbolTable* symtab, const bool call_final_subroutines = true){
+        void finalize_symtab(SymbolTable* symtab, const bool call_final_subroutines = true,
+                const std::set<const ASR::Variable_t*>* skip_vars = nullptr){
             LCOMPILERS_ASSERT(!non_deallocatable_construct(symtab->asr_owner))
             auto const finalize_str = std::string("FINALIZE_SYMTABLE_") + 
                                       std::string(ASRUtils::symbol_name(ASR::down_cast<ASR::symbol_t>(symtab->asr_owner)));
@@ -3421,7 +3436,11 @@ class ASRToLLVMVisitor;
                 for(auto &str_sym_pair : MAP){
                     ASR::symbol_t* const sym = str_sym_pair.second;
                     if (is_variable(sym)){
-                        finalize_variable(ASR::down_cast<ASR::Variable_t>(sym));
+                        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                        if (skip_vars && skip_vars->count(v) > 0) {
+                            continue;
+                        }
+                        finalize_variable(v);
                     }
                 }
             });
@@ -3705,6 +3724,7 @@ class ASRToLLVMVisitor;
             std::map<ASR::symbol_t*, llvm::Constant*> newclass2vtab;
             std::map<ASR::symbol_t*, llvm::Constant*> newclass2typeinfo;   // Contains type-info object pointer for each struct
             std::map<ASR::symbol_t*, llvm::Function*> newclass2copyfn;   // Contains the `_copy_<owner>_<type>` function for each struct
+            std::map<ASR::symbol_t*, llvm::Function*> newclass2definedcopyfn;   // Contains the `_copy_defined_<owner>_<type>` function (or `_copy_`) for each struct
             std::map<std::string, llvm::Constant*> intrinsic_type_info;   // Contains type-info object pointer for each intrincic type and kind
             std::map<std::string, llvm::Constant*> intrinsic_type_vtab;
             std::map<std::string, llvm::Type*> intrinsic_type_vtabtype;
@@ -3717,6 +3737,8 @@ class ASRToLLVMVisitor;
     
             llvm::Constant* get_pointer_to_method(ASR::symbol_t* struct_sym, llvm::Module* module);
             llvm::Function* get_struct_copy_function(ASR::symbol_t* struct_sym, llvm::Module* module);
+            llvm::Function* get_struct_defined_copy_function(ASR::symbol_t* struct_sym, llvm::Module* module);
+            llvm::Value* get_vtable_copy_fn(llvm::Value* vptr, bool use_defined_assignment);
             llvm::Function* get_Upoly_finalize_fn(ASR::Struct_t* struct_sym, llvm::Value* upoly_ptr);
             void store_class_vptr(ASR::symbol_t* struct_sym, llvm::Value* ptr, llvm::Module* module);
             void store_class_struct(ASR::Struct_t* class_sym, llvm::Value* class_ptr, llvm::Value* struct_ptr);
@@ -3752,10 +3774,12 @@ class ASRToLLVMVisitor;
             void fill_allocate_struct_body(ASR::symbol_t* struct_sym, llvm::Function* func, llvm::Module* module);
 
             llvm::Function* define_struct_copy_function(ASR::symbol_t* struct_sym,
-                                                        llvm::Module* module);
+                                                        llvm::Module* module,
+                                                        bool use_defined_assignment = false);
             void fill_struct_copy_body(ASR::symbol_t* struct_sym,
                                     llvm::Function* func,
-                                    llvm::Module* module);
+                                    llvm::Module* module,
+                                    bool use_defined_assignment = false);
             
             llvm::Function* define_intrinsic_type_copy_function(ASR::ttype_t* type, llvm::Module* module); 
 

@@ -45,6 +45,8 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(Chdir)
         INTRINSIC_SUBROUTINE_NAME_CASE(Etime)
         INTRINSIC_SUBROUTINE_NAME_CASE(Tokenize)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicDefine)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicRef)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }
@@ -113,6 +115,10 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&Etime::instantiate_EtimeSubroutine, &Etime::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Tokenize),
             {&Tokenize::instantiate_Tokenize, &Tokenize::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicDefine),
+            {&AtomicDefine::instantiate_AtomicDefine, &AtomicDefine::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicRef),
+            {&AtomicRef::instantiate_AtomicRef, &AtomicRef::verify_args}},
         };
         return intrinsic_subroutine_by_id_db;
     }
@@ -150,6 +156,8 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"co_broadcast", &CoBroadcast::create_CoBroadcast},
                 {"exit", &Exit::create_Exit},
                 {"tokenize", &Tokenize::create_Tokenize},
+                {"atomic_define", &AtomicDefine::create_AtomicDefine},
+                {"atomic_ref", &AtomicRef::create_AtomicRef},
         };
         return intrinsic_subroutine_by_name_db;
     }

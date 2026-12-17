@@ -2499,15 +2499,15 @@ semantic error: equivalence between two common block variables is not allowed
      |                                       ^ both variables are in a common block
 
 semantic error: Type bound procedure 'f' of 'child_add_val' overriding the binding of the same name in 'base_ref', argument 2 'x', must agree with 'x' on the VALUE attribute
-    --> tests/errors/continue_compilation_1.f90:6480:9
+    --> tests/errors/continue_compilation_1.f90:6517:9
      |
-6480 |         procedure :: f => child_add_val_f  ! {Error} Type bound procedure 'f' of 'child_add_val' overriding the binding of the same name in 'base_ref', argument 2 'x', must agree with 'x' on the VALUE attribute
+6517 |         procedure :: f => child_add_val_f  ! {Error} Type bound procedure 'f' of 'child_add_val' overriding the binding of the same name in 'base_ref', argument 2 'x', must agree with 'x' on the VALUE attribute
      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: Type bound procedure 'f' of 'child_drop_val' overriding the binding of the same name in 'base_val', argument 2 'x', must agree with 'x' on the VALUE attribute
-    --> tests/errors/continue_compilation_1.f90:6488:9
+    --> tests/errors/continue_compilation_1.f90:6525:9
      |
-6488 |         procedure :: f => child_drop_val_f  ! {Error} Type bound procedure 'f' of 'child_drop_val' overriding the binding of the same name in 'base_val', argument 2 'x', must agree with 'x' on the VALUE attribute
+6525 |         procedure :: f => child_drop_val_f  ! {Error} Type bound procedure 'f' of 'child_drop_val' overriding the binding of the same name in 'base_val', argument 2 'x', must agree with 'x' on the VALUE attribute
      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: Restriction type mismatch with provided function argument
@@ -7577,371 +7577,473 @@ semantic error: no specific procedure of the generic 'ieee_logb' matches the arg
 6299 |     print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
      |              ^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6318:9
+semantic error: `return` statement is not allowed in a `change team` construct
+    --> tests/errors/continue_compilation_1.f90:6309:9
      |
-6318 |         an = 1
+6309 |         return  ! {Error} `return` statement is not allowed in a `change team` construct
+     |         ^^^^^^ 
+
+semantic error: `exit` from a construct outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6313:13
+     |
+6313 |             exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+     |             ^^^^^^^^^^^^^^^^^ 
+
+semantic error: `cycle` of a loop outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6318:13
+     |
+6318 |             cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
+     |             ^^^^^ 
+
+semantic error: branch to label 10 outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6322:9
+     |
+6322 |         go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
+     |         ^^^^^^^^ 
+
+semantic error: branch to label 40 outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6330:9
+     |
+6330 |         go to 40  ! {Error} branch to label 40 outside of a `change team` construct is not allowed
+     |         ^^^^^^^^ 
+
+semantic error: `exit` from a construct outside of a `change team` construct is not allowed
+    --> tests/errors/continue_compilation_1.f90:6334:13
+     |
+6334 |             exit cc1_ct_named  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+     |             ^^^^^^^^^^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:6355:9
+     |
+6355 |         an = 1
      |         ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6319:9
+    --> tests/errors/continue_compilation_1.f90:6356:9
      |
-6319 |         ax = 2
+6356 |         ax = 2
      |         ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6320:9
+    --> tests/errors/continue_compilation_1.f90:6357:9
      |
-6320 |         ab%n = 3
+6357 |         ab%n = 3
      |         ^^^^ 
 
 semantic error: iolength in inquire must be a definable variable
-    --> tests/errors/continue_compilation_1.f90:6321:26
+    --> tests/errors/continue_compilation_1.f90:6358:26
      |
-6321 |         inquire(iolength=an) 7
+6358 |         inquire(iolength=an) 7
      |                          ^^ 
 
 semantic error: number in inquire must be a definable variable
-    --> tests/errors/continue_compilation_1.f90:6322:33
+    --> tests/errors/continue_compilation_1.f90:6359:33
      |
-6322 |         inquire(unit=20, number=an)
+6359 |         inquire(unit=20, number=an)
      |                                 ^^ 
 
 semantic error: opened in inquire must be a definable variable
-    --> tests/errors/continue_compilation_1.f90:6323:33
+    --> tests/errors/continue_compilation_1.f90:6360:33
      |
-6323 |         inquire(unit=20, opened=af)
+6360 |         inquire(unit=20, opened=af)
      |                                 ^^ 
 
 semantic error: name in inquire must be a definable variable
-    --> tests/errors/continue_compilation_1.f90:6324:31
+    --> tests/errors/continue_compilation_1.f90:6361:31
      |
-6324 |         inquire(unit=20, name=as)
+6361 |         inquire(unit=20, name=as)
      |                               ^^ 
 
 semantic error: name in inquire must be a definable variable
-    --> tests/errors/continue_compilation_1.f90:6325:31
+    --> tests/errors/continue_compilation_1.f90:6362:31
      |
-6325 |         inquire(unit=20, name=as(1:10))
+6362 |         inquire(unit=20, name=as(1:10))
      |                               ^^^^^^^^ 
 
 semantic error: iomsg in inquire must be a definable variable
-    --> tests/errors/continue_compilation_1.f90:6326:32
+    --> tests/errors/continue_compilation_1.f90:6363:32
      |
-6326 |         inquire(unit=20, iomsg=as)
+6363 |         inquire(unit=20, iomsg=as)
      |                                ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6327:22
+    --> tests/errors/continue_compilation_1.f90:6364:22
      |
-6327 |         open(newunit=an, status="scratch")
+6364 |         open(newunit=an, status="scratch")
      |                      ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6328:30
+    --> tests/errors/continue_compilation_1.f90:6365:30
      |
-6328 |         open(unit=20, iostat=an)
+6365 |         open(unit=20, iostat=an)
      |                              ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6329:29
+    --> tests/errors/continue_compilation_1.f90:6366:29
      |
-6329 |         open(unit=20, iomsg=as)
+6366 |         open(unit=20, iomsg=as)
      |                             ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6330:26
+    --> tests/errors/continue_compilation_1.f90:6367:26
      |
-6330 |         close(20, iostat=an)
+6367 |         close(20, iostat=an)
      |                          ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6331:25
+    --> tests/errors/continue_compilation_1.f90:6368:25
      |
-6331 |         close(20, iomsg=as)
+6368 |         close(20, iomsg=as)
      |                         ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6332:27
+    --> tests/errors/continue_compilation_1.f90:6369:27
      |
-6332 |         rewind(20, iostat=an)
+6369 |         rewind(20, iostat=an)
      |                           ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6333:26
+    --> tests/errors/continue_compilation_1.f90:6370:26
      |
-6333 |         rewind(20, iomsg=as)
+6370 |         rewind(20, iomsg=as)
      |                          ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6334:30
+    --> tests/errors/continue_compilation_1.f90:6371:30
      |
-6334 |         backspace(20, iostat=an)
+6371 |         backspace(20, iostat=an)
      |                              ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6335:29
+    --> tests/errors/continue_compilation_1.f90:6372:29
      |
-6335 |         backspace(20, iomsg=as)
+6372 |         backspace(20, iomsg=as)
      |                             ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6336:28
+    --> tests/errors/continue_compilation_1.f90:6373:28
      |
-6336 |         endfile(20, iostat=an)
+6373 |         endfile(20, iostat=an)
      |                            ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6337:27
+    --> tests/errors/continue_compilation_1.f90:6374:27
      |
-6337 |         endfile(20, iomsg=as)
+6374 |         endfile(20, iomsg=as)
      |                           ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6338:26
+    --> tests/errors/continue_compilation_1.f90:6375:26
      |
-6338 |         flush(20, iostat=an)
+6375 |         flush(20, iostat=an)
      |                          ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6339:25
+    --> tests/errors/continue_compilation_1.f90:6376:25
      |
-6339 |         flush(20, iomsg=as)
+6376 |         flush(20, iomsg=as)
      |                         ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6340:45
+    --> tests/errors/continue_compilation_1.f90:6377:45
      |
-6340 |         read(20, "(i1)", advance="no", size=an) item
+6377 |         read(20, "(i1)", advance="no", size=an) item
      |                                             ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6341:28
+    --> tests/errors/continue_compilation_1.f90:6378:28
      |
-6341 |         read(20, *, iostat=an) item
+6378 |         read(20, *, iostat=an) item
      |                            ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6342:27
+    --> tests/errors/continue_compilation_1.f90:6379:27
      |
-6342 |         read(20, *, iomsg=as) item
+6379 |         read(20, *, iomsg=as) item
      |                           ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6343:21
+    --> tests/errors/continue_compilation_1.f90:6380:21
      |
-6343 |         read(20, *) an
+6380 |         read(20, *) an
      |                     ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6344:29
+    --> tests/errors/continue_compilation_1.f90:6381:29
      |
-6344 |         write(20, *, iostat=an) item
+6381 |         write(20, *, iostat=an) item
      |                             ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6345:28
+    --> tests/errors/continue_compilation_1.f90:6382:28
      |
-6345 |         write(20, *, iomsg=as) item
+6382 |         write(20, *, iomsg=as) item
      |                            ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6346:15
+    --> tests/errors/continue_compilation_1.f90:6383:15
      |
-6346 |         write(as(1:10), "(i1)") item
+6383 |         write(as(1:10), "(i1)") item
      |               ^^^^^^^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6347:22
+    --> tests/errors/continue_compilation_1.f90:6384:22
      |
-6347 |         write(20, *) (item, an=1,2)
+6384 |         write(20, *) (item, an=1,2)
      |                      ^^^^^^^^^^^^^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6348:32
+    --> tests/errors/continue_compilation_1.f90:6385:32
      |
-6348 |         inquire(iolength=item) (item, an=1,2)
+6385 |         inquire(iolength=item) (item, an=1,2)
      |                                ^^^^^^^^^^^^^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6349:18
+    --> tests/errors/continue_compilation_1.f90:6386:18
      |
-6349 |         print *, (item, an=1,2)
+6386 |         print *, (item, an=1,2)
      |                  ^^^^^^^^^^^^^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6360:9
+    --> tests/errors/continue_compilation_1.f90:6397:9
      |
-6360 |         e = 1
+6397 |         e = 1
      |         ^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6361:9
+    --> tests/errors/continue_compilation_1.f90:6398:9
      |
-6361 |         p = 2
+6398 |         p = 2
      |         ^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6362:9
+    --> tests/errors/continue_compilation_1.f90:6399:9
      |
-6362 |         v = 0
+6399 |         v = 0
      |         ^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6363:21
+    --> tests/errors/continue_compilation_1.f90:6400:21
      |
-6363 |         read(20, *) e
+6400 |         read(20, *) e
      |                     ^ 
 
 semantic error: iolength in inquire must be a definable variable
-    --> tests/errors/continue_compilation_1.f90:6364:26
+    --> tests/errors/continue_compilation_1.f90:6401:26
      |
-6364 |         inquire(iolength=p) 7
+6401 |         inquire(iolength=p) 7
      |                          ^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6365:21
+    --> tests/errors/continue_compilation_1.f90:6402:21
      |
-6365 |         read(20, *) ac
+6402 |         read(20, *) ac
      |                     ^^ 
 
 semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
-    --> tests/errors/continue_compilation_1.f90:6366:22
+    --> tests/errors/continue_compilation_1.f90:6403:22
      |
-6366 |         open(newunit=ac, status="scratch")
+6403 |         open(newunit=ac, status="scratch")
      |                      ^^ 
 
 semantic error: type mismatch in pointer assignment, the types must be compatible
-    --> tests/errors/continue_compilation_1.f90:6379:5
+    --> tests/errors/continue_compilation_1.f90:6416:5
      |
-6379 |     p3 => t3  ! {Error} type mismatch (character(len=3) and character(len=3, kind=4))
+6416 |     p3 => t3  ! {Error} type mismatch (character(len=3) and character(len=3, kind=4))
      |     ^^    ^^ type mismatch (character(len=3) and character(len=3, kind=4))
 
 semantic error: type mismatch in pointer assignment, the types must be compatible
-    --> tests/errors/continue_compilation_1.f90:6380:5
+    --> tests/errors/continue_compilation_1.f90:6417:5
      |
-6380 |     pd => tn  ! {Error} type mismatch (character(len=:) and character(kind=4))
+6417 |     pd => tn  ! {Error} type mismatch (character(len=:) and character(kind=4))
      |     ^^    ^^ type mismatch (character(len=:) and character(kind=4))
 
 semantic error: type mismatch in pointer assignment, the types must be compatible
-    --> tests/errors/continue_compilation_1.f90:6381:5
+    --> tests/errors/continue_compilation_1.f90:6418:5
      |
-6381 |     pd => ta  ! {Error} type mismatch (character(len=:) and character(len=*, kind=4))
+6418 |     pd => ta  ! {Error} type mismatch (character(len=:) and character(len=*, kind=4))
      |     ^^    ^^ type mismatch (character(len=:) and character(len=*, kind=4))
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6402:24
+    --> tests/errors/continue_compilation_1.f90:6439:24
      |
-6402 |     call cc1_pd_inout((x))  ! {Error} Non-variable expression in variable definition context
+6439 |     call cc1_pd_inout((x))  ! {Error} Non-variable expression in variable definition context
      |                        ^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6403:22
+    --> tests/errors/continue_compilation_1.f90:6440:22
      |
-6403 |     call cc1_pd_out((x))  ! {Error} Non-variable expression in variable definition context
+6440 |     call cc1_pd_out((x))  ! {Error} Non-variable expression in variable definition context
      |                      ^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6404:20
+    --> tests/errors/continue_compilation_1.f90:6441:20
      |
-6404 |     y = cc1_pd_fn((x))  ! {Error} Non-variable expression in variable definition context
+6441 |     y = cc1_pd_fn((x))  ! {Error} Non-variable expression in variable definition context
      |                    ^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6405:24
+    --> tests/errors/continue_compilation_1.f90:6442:24
      |
-6405 |     call cc1_pd_inout((a(1)))  ! {Error} Non-variable expression in variable definition context
+6442 |     call cc1_pd_inout((a(1)))  ! {Error} Non-variable expression in variable definition context
      |                        ^^^^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6406:24
+    --> tests/errors/continue_compilation_1.f90:6443:24
      |
-6406 |     call cc1_pd_inout((o%v))  ! {Error} Non-variable expression in variable definition context
+6443 |     call cc1_pd_inout((o%v))  ! {Error} Non-variable expression in variable definition context
      |                        ^^^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6407:22
+    --> tests/errors/continue_compilation_1.f90:6444:22
      |
-6407 |     call cc1_pd_arr((a))  ! {Error} Non-variable expression in variable definition context
+6444 |     call cc1_pd_arr((a))  ! {Error} Non-variable expression in variable definition context
      |                      ^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6408:22
+    --> tests/errors/continue_compilation_1.f90:6445:22
      |
-6408 |     call cc1_pd_arr((a(1:2)))  ! {Error} Non-variable expression in variable definition context
+6445 |     call cc1_pd_arr((a(1:2)))  ! {Error} Non-variable expression in variable definition context
      |                      ^^^^^^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6409:22
+    --> tests/errors/continue_compilation_1.f90:6446:22
      |
-6409 |     call cc1_pd_str((s))  ! {Error} Non-variable expression in variable definition context
+6446 |     call cc1_pd_str((s))  ! {Error} Non-variable expression in variable definition context
      |                      ^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:6410:22
+    --> tests/errors/continue_compilation_1.f90:6447:22
      |
-6410 |     call cc1_pd_str((s(1:2)))  ! {Error} Non-variable expression in variable definition context
+6447 |     call cc1_pd_str((s(1:2)))  ! {Error} Non-variable expression in variable definition context
      |                      ^^^^^^ 
 
 semantic error: Type mismatch in assignment, the types must be compatible
-    --> tests/errors/continue_compilation_1.f90:6446:5
+    --> tests/errors/continue_compilation_1.f90:6483:5
      |
-6446 |     x = "bad_in_entry_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+6483 |     x = "bad_in_entry_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
      |     ^   ^^^^^^^^^^^^^^^^^^ type mismatch (integer and string)
 
 semantic error: Type mismatch in assignment, the types must be compatible
-    --> tests/errors/continue_compilation_1.f90:6453:5
+    --> tests/errors/continue_compilation_1.f90:6490:5
      |
-6453 |     y = "bad_in_following_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
+6490 |     y = "bad_in_following_sub"  ! {Error} Type mismatch in assignment, the types must be compatible
      |     ^   ^^^^^^^^^^^^^^^^^^^^^^ type mismatch (integer and string)
 
 semantic error: the first argument of 'cmplx' must be integer, real or complex
-    --> tests/errors/continue_compilation_1.f90:6460:14
+    --> tests/errors/continue_compilation_1.f90:6497:14
      |
-6460 |     print *, cmplx(c)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+6497 |     print *, cmplx(c)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
      |              ^^^^^^^^ 
 
 semantic error: the first argument of 'cmplx' must be integer, real or complex
-    --> tests/errors/continue_compilation_1.f90:6461:14
+    --> tests/errors/continue_compilation_1.f90:6498:14
      |
-6461 |     print *, cmplx(l)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
+6498 |     print *, cmplx(l)        ! {Error} the first argument of 'cmplx' must be integer, real or complex
      |              ^^^^^^^^ 
 
 semantic error: the first argument of 'cmplx' must be integer, real or complex
-    --> tests/errors/continue_compilation_1.f90:6462:14
+    --> tests/errors/continue_compilation_1.f90:6499:14
      |
-6462 |     print *, cmplx('a')      ! {Error} the first argument of 'cmplx' must be integer, real or complex
+6499 |     print *, cmplx('a')      ! {Error} the first argument of 'cmplx' must be integer, real or complex
      |              ^^^^^^^^^^ 
 
 semantic error: the first argument of 'cmplx' must be integer, real or complex
-    --> tests/errors/continue_compilation_1.f90:6463:14
+    --> tests/errors/continue_compilation_1.f90:6500:14
      |
-6463 |     print *, cmplx(.true.)   ! {Error} the first argument of 'cmplx' must be integer, real or complex
+6500 |     print *, cmplx(.true.)   ! {Error} the first argument of 'cmplx' must be integer, real or complex
      |              ^^^^^^^^^^^^^ 
 
 semantic error: the second argument of 'cmplx' must be integer or real
-    --> tests/errors/continue_compilation_1.f90:6464:14
+    --> tests/errors/continue_compilation_1.f90:6501:14
      |
-6464 |     print *, cmplx(1.0, c)   ! {Error} the second argument of 'cmplx' must be integer or real
+6501 |     print *, cmplx(1.0, c)   ! {Error} the second argument of 'cmplx' must be integer or real
      |              ^^^^^^^^^^^^^ 
 
 semantic error: the second argument of 'cmplx' must be integer or real
-    --> tests/errors/continue_compilation_1.f90:6465:14
+    --> tests/errors/continue_compilation_1.f90:6502:14
      |
-6465 |     print *, cmplx(1.0, l)   ! {Error} the second argument of 'cmplx' must be integer or real
+6502 |     print *, cmplx(1.0, l)   ! {Error} the second argument of 'cmplx' must be integer or real
      |              ^^^^^^^^^^^^^ 
 
 semantic error: the second argument of 'cmplx' must be integer or real
-    --> tests/errors/continue_compilation_1.f90:6466:14
+    --> tests/errors/continue_compilation_1.f90:6503:14
      |
-6466 |     print *, cmplx(1.0, 'b') ! {Error} the second argument of 'cmplx' must be integer or real
+6503 |     print *, cmplx(1.0, 'b') ! {Error} the second argument of 'cmplx' must be integer or real
      |              ^^^^^^^^^^^^^^^ 
 
 semantic error: the second argument of 'cmplx' must be integer or real
-    --> tests/errors/continue_compilation_1.f90:6467:14
+    --> tests/errors/continue_compilation_1.f90:6504:14
      |
-6467 |     print *, cmplx(1.0, z)   ! {Error} the second argument of 'cmplx' must be integer or real
+6504 |     print *, cmplx(1.0, z)   ! {Error} the second argument of 'cmplx' must be integer or real
      |              ^^^^^^^^^^^^^ 
+
+semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be allocated
+    --> tests/errors/continue_compilation_1.f90:6566:22
+     |
+6566 |             allocate(y(3))
+     |                      ^^^^ 
+
+semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be deallocated
+    --> tests/errors/continue_compilation_1.f90:6567:24
+     |
+6567 |             deallocate(y)
+     |                        ^ 
+
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6581:29
+     |
+6581 |                 if (i == 2) cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                             ^^^^^^^^^^^ 
+
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6583:21
+     |
+6583 |                     cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                     ^^^^^^^^^^^ 
+
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6590:29
+     |
+6590 |                 if (j == i) cycle dc  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                             ^^^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6611:25
+     |
+6611 |             if (i == 2) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                         ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6614:33
+     |
+6614 |                     if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                                 ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6618:29
+     |
+6618 |                 if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                             ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6631:25
+     |
+6631 |             if (i == 2) return 1  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                         ^^^^^^^^ 
+
+semantic error: Array index 3 is out of bounds (1 to 2) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6650:13
+     |
+6650 |         r = a([1, 2, 3])%b(3)%v(1)  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+     |             ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Array index 2 is out of bounds (-1 to 1) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6651:13
+     |
+6651 |         r = a([1, 2, 3])%c(2)%v(1)  ! {Error} Array index 2 is out of bounds (-1 to 1) in dimension 1
+     |             ^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
@@ -7968,3 +8070,16 @@ semantic error: branch to label 30 enters a BLOCK construct from outside it
      |
 4033 |            end block
      | ...~~~~~~~~~~~~~~~~~ label 30 is inside this BLOCK construct
+
+semantic error: branch to label 30 enters a CHANGE TEAM construct from outside it
+    --> tests/errors/continue_compilation_1.f90:6325:5
+     |
+6325 |     go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
+     |     ^^^^^^^^ 
+     |
+6326 |        change team (t)
+     |        ~~~~~~~~~~~~~~~...
+...
+     |
+6328 |        end team
+     | ...~~~~~~~~~~~~ label 30 is inside this CHANGE TEAM construct

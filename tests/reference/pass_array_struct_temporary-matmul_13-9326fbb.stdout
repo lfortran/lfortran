@@ -304,14 +304,12 @@
                                     ()
                                     ()
                                     Default
-                                    (Allocatable
-                                        (Array
-                                            (Logical 4)
-                                            [(()
-                                            ())]
-                                            DescriptorArray
-                                            Global
-                                        )
+                                    (Array
+                                        (Logical 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
                                     )
                                     ()
                                     Source
@@ -338,14 +336,12 @@
                                     ()
                                     ()
                                     Default
-                                    (Allocatable
-                                        (Array
-                                            (Logical 4)
-                                            [(()
-                                            ())]
-                                            DescriptorArray
-                                            Global
-                                        )
+                                    (Array
+                                        (Logical 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
                                     )
                                     ()
                                     Source
@@ -458,14 +454,12 @@
                                     ()
                                     ()
                                     Default
-                                    (Allocatable
-                                        (Array
-                                            (Real 4)
-                                            [(()
-                                            ())]
-                                            DescriptorArray
-                                            Global
-                                        )
+                                    (Array
+                                        (Real 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
                                     )
                                     ()
                                     Source
@@ -874,28 +868,6 @@
                         )]
                         []
                     )
-                    (ExplicitDeallocate
-                        [(Var 2 __libasr_created__intrinsic_array_function_Any)]
-                        ()
-                        ()
-                    )
-                    (Allocate
-                        [((Var 2 __libasr_created__intrinsic_array_function_Any)
-                        [((IntegerConstant 1 (Integer 4) Decimal)
-                        (ArraySize
-                            (Var 2 z)
-                            (IntegerConstant 1 (Integer 4) Decimal)
-                            (Integer 4)
-                            ()
-                        ))]
-                        []
-                        ()
-                        ()
-                        ())]
-                        ()
-                        ()
-                        ()
-                    )
                     (Assignment
                         (Var 2 __libasr_created__intrinsic_array_function_Any)
                         (RealCompare
@@ -1007,23 +979,6 @@
                         .false.
                         .false.
                     )
-                    (ExplicitDeallocate
-                        [(Var 2 __libasr_created_real_binop_right_)]
-                        ()
-                        ()
-                    )
-                    (Allocate
-                        [((Var 2 __libasr_created_real_binop_right_)
-                        [((IntegerConstant 1 (Integer 4) Decimal)
-                        (IntegerConstant 2 (Integer 4) Decimal))]
-                        []
-                        ()
-                        ()
-                        ())]
-                        ()
-                        ()
-                        ()
-                    )
                     (Associate
                         (Var 2 __libasr_created__array_section_pointer_)
                         (ArraySection
@@ -1075,28 +1030,6 @@
                         .false.
                         .false.
                         .false.
-                    )
-                    (ExplicitDeallocate
-                        [(Var 2 __libasr_created__intrinsic_array_function_Any1)]
-                        ()
-                        ()
-                    )
-                    (Allocate
-                        [((Var 2 __libasr_created__intrinsic_array_function_Any1)
-                        [((IntegerConstant 1 (Integer 4) Decimal)
-                        (ArraySize
-                            (Var 2 z)
-                            (IntegerConstant 1 (Integer 4) Decimal)
-                            (Integer 4)
-                            ()
-                        ))]
-                        []
-                        ()
-                        ()
-                        ())]
-                        ()
-                        ()
-                        ()
                     )
                     (Assignment
                         (Var 2 __libasr_created__intrinsic_array_function_Any1)

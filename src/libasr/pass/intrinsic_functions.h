@@ -685,7 +685,7 @@ create_unary_function(Trunc, trunc, trunc, true)
 create_unary_function(Gamma, tgamma, gamma, false)
 create_unary_function(LogGamma, lgamma, log_gamma, false)
 create_unary_function(Log10, log10, log10, true)
-create_unary_function(Erf, erf, erf, false)
+create_unary_function(Erf, erf, erf, true)
 
 namespace Erfc {
     static inline ASR::expr_t *eval_Erfc(Allocator &al, const Location &loc,
@@ -731,9 +731,9 @@ namespace Erfc {
             Vec<ASR::ttype_t*> &arg_types, ASR::ttype_t *return_type,
             Vec<ASR::call_arg_t> &new_args, int64_t overload_id,
             int index_kind) {
-        return UnaryIntrinsicFunction::instantiate_functions(al, loc, scope,
-            "erfc", arg_types[0], return_type, new_args, overload_id,
-            index_kind);
+        return UnaryIntrinsicFunction::instantiate_llvm_real_intrinsic_or_runtime(
+            al, loc, scope, IntrinsicElementalFunctions::Erfc, "erfc",
+            arg_types[0], return_type, new_args, overload_id, index_kind);
     }
 }
 
@@ -1991,7 +1991,7 @@ namespace Scale {
         int clamped_I = (value_I > 100000) ? 100000 : ((value_I < -100000) ? -100000 : static_cast<int>(value_I));
         ASRUtils::ASRBuilder b(al, loc);
         if (kind == 4) {
-            float result = std::ldexpf(static_cast<float>(value_X), clamped_I);
+            float result = std::ldexp(static_cast<float>(value_X), clamped_I);
             return b.f_t(result, arg_type);
         }
         double result = std::ldexp(value_X, clamped_I);
@@ -5135,7 +5135,7 @@ namespace Exponent {
                     std::numeric_limits<int32_t>::max(), arg_type, loc);
             }
             int exponent = 0;
-            std::frexpf(x, &exponent);
+            std::frexp(x, &exponent);
             return make_ConstantWithType(make_IntegerConstant_t, exponent, arg_type, loc);
         }
         else if (kind == 8) {
@@ -5273,7 +5273,7 @@ namespace Fraction {
                 return ASRUtils::make_RealConstant_util(al, loc, x, arg_type);
             }
             int exponent = 0;
-            float result = std::frexpf(x, &exponent);
+            float result = std::frexp(x, &exponent);
             return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
         }
         else if (kind == 8) {
@@ -5360,9 +5360,9 @@ namespace SetExponent {
                 return ASRUtils::make_RealConstant_util(al, loc, x, arg_type);
             }
             int exponent = 0;
-            float frac = std::frexpf(x, &exponent);
+            float frac = std::frexp(x, &exponent);
             int clamped_I = (I > 100000) ? 100000 : ((I < -100000) ? -100000 : static_cast<int>(I));
-            float result = std::ldexpf(frac, clamped_I);
+            float result = std::ldexp(frac, clamped_I);
             return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
         }
         else if (kind == 8) {
@@ -6619,8 +6619,8 @@ namespace Nearest {
         if (kind == 4) {
             float x = static_cast<float>(ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r);
             float result = 0.0;
-            if (s_is_pos) result = x + std::fabs(std::nextafterf(x, std::numeric_limits<float>::infinity()) - x);
-            else result = x - std::fabs(std::nextafterf(x, -std::numeric_limits<float>::infinity()) - x);
+            if (s_is_pos) result = x + std::fabs(std::nextafter(x, std::numeric_limits<float>::infinity()) - x);
+            else result = x - std::fabs(std::nextafter(x, -std::numeric_limits<float>::infinity()) - x);
             return ASRUtils::make_RealConstant_util(al, loc, result, t1);
         } else {
             double x = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
@@ -6776,10 +6776,10 @@ namespace Spacing {
             }
             int exponent = -126 + 24;
             if (x != 0.0f) {
-                std::frexpf(x, &exponent);
+                std::frexp(x, &exponent);
             }
             int power = std::max(exponent - 24, -126);
-            float result = std::ldexpf(1.0f, power);
+            float result = std::ldexp(1.0f, power);
             return ASRUtils::make_RealConstant_util(al, loc, result, t1);
         } else {
             double x = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
@@ -9401,16 +9401,17 @@ namespace Repeat {
     }
 
     static inline ASR::expr_t* instantiate_Repeat(Allocator &al, const Location &loc,
-            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t *return_type,
+            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t * /*return_type*/,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
-        auto func_name = "_lcompilers_optimization_repeat_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value)
-             + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
-        declare_basic_variables(func_name);
-        if (scope->get_symbol(func_name)) {
-            ASR::symbol_t *s = scope->get_symbol(func_name);
-            return b.Call(s, new_args, return_type, nullptr);
-        }
         int char_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
+        auto func_name = "_lcompilers_optimization_repeat_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value)
+             + "_" + std::to_string(char_kind) + "_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
+        if (ASR::symbol_t *s = scope->get_symbol(func_name)) {
+            ASRBuilder b(al, loc);
+            ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(s);
+            return b.Call(s, new_args, ASRUtils::duplicate_type(al, ASRUtils::expr_type(f->m_return_var)), nullptr);
+        }
+        declare_basic_variables(func_name);
         fill_func_arg("x", b.String(nullptr, ASR::string_length_kindType::AssumedLength,
             ASR::string_physical_typeType::DescriptorString, char_kind));
         fill_func_arg("y", arg_types[1]);

@@ -2346,6 +2346,15 @@ R"(    // Initialise Numpy
                 clauses += " num_threads(";
                 visit_expr(*c->m_num_threads);
                 clauses += src + ")";
+            } else if (ASR::is_a<ASR::OMPProcBind_t>(*clause)) {
+                ASR::OMPProcBind_t* c = ASR::down_cast<ASR::OMPProcBind_t>(clause);
+                if (c->m_kind == ASR::proc_bind_kindType::ProcBindPrimary) {
+                    clauses += " proc_bind(master)";
+                } else if (c->m_kind == ASR::proc_bind_kindType::ProcBindClose) {
+                    clauses += " proc_bind(close)";
+                } else {
+                    clauses += " proc_bind(spread)";
+                }
             } else if (ASR::is_a<ASR::OMPThreadLimit_t>(*clause)) {
                 ASR::OMPThreadLimit_t* c = ASR::down_cast<ASR::OMPThreadLimit_t>(clause);
                 clauses += " thread_limit(";
@@ -2385,6 +2394,10 @@ R"(    // Initialise Numpy
                     op += "max";
                 } else if(c->m_operator == ASR::reduction_opType::ReduceMIN) {
                     op += "min";
+                } else if(c->m_operator == ASR::reduction_opType::ReduceAND) {
+                    op += "&&";
+                } else if(c->m_operator == ASR::reduction_opType::ReduceOR) {
+                    op += "||";
                 } else {
                     throw CodeGenError("Unsupported OpenMP reduction operator: " +
                         std::to_string((int)c->m_operator));

@@ -339,6 +339,10 @@ public:
     }
 
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        if (pass_options.openmp && x.m_region == ASR::omp_region_typeType::Atomic) {
+            // Lock-free atomic update left by the OpenMP pass for the backend.
+            return;
+        }
         // A region that asserts its iterations are independent of one
         // another computes the same result whatever runs them, one thread
         // included, so unwrapping it is a lowering of the construct rather

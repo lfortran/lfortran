@@ -1,0 +1,13 @@
+{
+    "basename": "asr-select_type_non_polymorphic_selector-667e5ff",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/select_type_non_polymorphic_selector.asr",
+    "infile_hash": "651b23818c2ee67ff9d7be4305c40ef6fd249bb7488eae2af6231ecf",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-select_type_non_polymorphic_selector-667e5ff.stderr",
+    "stderr_hash": "7a6755588e482861828e87e0478c069ab23928d892bd0251eb84546f",
+    "returncode": 2
+}

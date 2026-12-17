@@ -2,16 +2,6 @@
     (SymbolTable
         1
         {
-            1_y:
-                (ExternalSymbol
-                    1
-                    1_y
-                    2 y
-                    derived_types_01_m_01
-                    []
-                    y
-                    Public
-                ),
             derived_types_01:
                 (Program
                     (SymbolTable
@@ -36,6 +26,16 @@
                                     [x]
                                     r
                                     Private
+                                ),
+                            1_y:
+                                (ExternalSymbol
+                                    8
+                                    1_y
+                                    2 y
+                                    derived_types_01_m_01
+                                    []
+                                    y
+                                    Public
                                 ),
                             1_y_d:
                                 (ExternalSymbol

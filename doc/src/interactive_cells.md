@@ -135,6 +135,11 @@ A cell containing a `program` unit is compiled into
 the program would be compiled and never run, and the cell would silently
 produce no output.
 
+A trailing `end`, `end program` or `endprogram` can also finish a cell of
+loose statements, such as `print *,huge(1.0); end`. The session stays open.
+If `end` or `endprogram` is a variable declared in this or an earlier cell,
+the bare name still evaluates to its value.
+
 ## Tests
 
 `src/lfortran/tests/test_llvm.cpp` holds the interactive tests. The shadowing

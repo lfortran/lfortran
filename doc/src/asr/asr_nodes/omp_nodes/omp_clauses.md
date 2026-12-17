@@ -25,6 +25,7 @@ omp_clause
   | OMPIndependent()
   | OMPTargetRequested()
   | OMPCriticalName(identifier name)
+  | OMPProcBind(proc_bind_kind kind)
   | OMPOverwrite(expr array, expr condition)
 ```
 
@@ -46,8 +47,9 @@ The data sharing clauses ([OMPPrivate](OMPPrivate.md),
 [OMPShared](OMPShared.md), [OMPFirstPrivate](OMPFirstPrivate.md),
 [OMPLastPrivate](OMPLastPrivate.md) and [OMPReduction](OMPReduction.md)) say
 what each thread sees. The rest control how the region runs
-([OMPNumThreads](OMPNumThreads.md), [OMPSchedule](OMPSchedule.md),
-[OMPCollapse](OMPCollapse.md), [OMPIf](OMPIf.md), [OMPNowait](OMPNowait.md))
+([OMPNumThreads](OMPNumThreads.md), [OMPProcBind](OMPProcBind.md),
+[OMPSchedule](OMPSchedule.md), [OMPCollapse](OMPCollapse.md), [OMPIf](OMPIf.md),
+[OMPNowait](OMPNowait.md))
 or where ([OMPDevice](OMPDevice.md), [OMPMap](OMPMap.md),
 [OMPNumTeams](OMPNumTeams.md), [OMPThreadLimit](OMPThreadLimit.md)).
 Two record what the source asserted rather than what it asked to be done:

@@ -1,0 +1,5 @@
+semantic error: symbol `counter` named in `!$omp threadprivate(...)` must be a module variable or have the save attribute
+ --> tests/errors/openmp_threadprivate_save_01.f90:6:5
+  |
+6 |     !$omp threadprivate(counter)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

@@ -22,7 +22,7 @@
 namespace LCompilers {
 
     static bool lazy_allocator_enabled(const CompilerOptions &options) {
-        return options.po.fast && !options.openmp && !options.po.coarray &&
+        return options.po.fast && !options.po.coarray &&
             !options.po.gpu_offload_metal && !options.po.gpu_offload_cuda;
     }
 
@@ -1216,19 +1216,7 @@ namespace LCompilers {
                     if (arg_m_abi == ASR::abiType::BindC
                             && arg_m_value_attr) {
                         if (a_kind == 4) {
-                            if (compiler_options.platform == Platform::Windows) {
-                                // type_fx2 is i64
-                                llvm::Type* type_fx2 = llvm::Type::getInt64Ty(context);
-                                type = type_fx2;
-                            } else if (compiler_options.platform == Platform::macOS_ARM) {
-                                // type_fx2 is [2 x float]
-                                llvm::Type* type_fx2 = llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
-                                type = type_fx2;
-                            } else {
-                                // type_fx2 is <2 x float>
-                                llvm::Type* type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-                                type = type_fx2;
-                            }
+                            type = get_c_complex4_arg_type();
                         } else {
                             LCOMPILERS_ASSERT(a_kind == 8 || a_kind == 10 || a_kind == 16)
                             if (compiler_options.platform == Platform::Windows) {
@@ -1492,6 +1480,29 @@ namespace LCompilers {
             default:
                 return CStructABI::Other;
         }
+    }
+
+    LLVMUtils::CComplex4ABI LLVMUtils::get_c_complex4_abi() {
+        if (compiler_options.platform == Platform::Windows) {
+            return CComplex4ABI::Int64;
+        }
+        if (get_c_struct_abi() == CStructABI::AArch64) {
+            // A homogeneous floating-point aggregate, in two registers
+            return CComplex4ABI::HFA;
+        }
+        return CComplex4ABI::Vector;
+    }
+
+    llvm::Type* LLVMUtils::get_c_complex4_arg_type() {
+        switch (get_c_complex4_abi()) {
+            case CComplex4ABI::Int64:
+                return llvm::Type::getInt64Ty(context);
+            case CComplex4ABI::HFA:
+                return llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
+            case CComplex4ABI::Vector:
+                break;
+        }
+        return FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
     }
 
     static uint64_t abi_type_align(const llvm::DataLayout& dl, llvm::Type* t) {
@@ -1888,15 +1899,12 @@ namespace LCompilers {
 
     llvm::Type* LLVMUtils::get_complex_return_type(int a_kind) {
         if (a_kind == 4) {
-            if (compiler_options.platform == Platform::Windows) {
-                // i64
-                return llvm::Type::getInt64Ty(context);
-            } else if (compiler_options.platform == Platform::macOS_ARM) {
+            if (get_c_complex4_abi() == CComplex4ABI::HFA) {
                 // {float, float}
                 return getComplexType(a_kind);
             }
-            // <2 x float>
-            return FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
+            // i64 or <2 x float>, as the argument
+            return get_c_complex4_arg_type();
         }
         LCOMPILERS_ASSERT(a_kind == 8 || a_kind == 10 || a_kind == 16)
         if (a_kind == 8 && compiler_options.platform == Platform::Windows) {
@@ -2085,34 +2093,18 @@ namespace LCompilers {
             ASR::ttype_t* return_var_type0) {
         LCOMPILERS_ASSERT(ASR::is_a<ASR::Complex_t>(*return_var_type0));
         int a_kind = checked_integer_cast<int>(ASR::down_cast<ASR::Complex_t>(return_var_type0)->m_kind);
-        if (a_kind != 4) {
+        if (a_kind != 4 || get_c_complex4_abi() == CComplex4ABI::HFA) {
+            // already {float, float}
             return tmp;
         }
-        if (compiler_options.platform == Platform::Windows) {
-            // tmp is i64, have to convert to {float, float}
-            // i64
-            llvm::Type* type_fx2 = llvm::Type::getInt64Ty(context);
-            // Convert i64 to i64*
-            llvm::AllocaInst *p_fx2 = CreateAlloca(type_fx2, nullptr, "complex_ret_tmp");
-            builder->CreateStore(tmp, p_fx2);
-            // Convert i64* to {float,float}* using bitcast
-            tmp = builder->CreateBitCast(p_fx2, complex_type_4->getPointerTo());
-            // Convert {float,float}* to {float,float}
-            tmp = CreateLoad2(complex_type_4, tmp);
-        } else if (compiler_options.platform == Platform::macOS_ARM) {
-            // pass - already {float, float}
-        } else {
-            // tmp is <2 x float>, convert to {float, float}
-            // <2 x float>
-            llvm::Type* type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-            // Convert <2 x float> to <2 x float>*
-            llvm::AllocaInst *p_fx2 = CreateAlloca(type_fx2, nullptr, "complex_ret_tmp");
-            builder->CreateStore(tmp, p_fx2);
-            // Convert <2 x float>* to {float,float}* using bitcast
-            tmp = builder->CreateBitCast(p_fx2, complex_type_4->getPointerTo());
-            // Convert {float,float}* to {float,float}
-            tmp = CreateLoad2(complex_type_4, tmp);
-        }
+        // tmp is i64 or <2 x float>, have to convert to {float, float}
+        llvm::Type* type_fx2 = get_complex_return_type(a_kind);
+        llvm::AllocaInst *p_fx2 = CreateAlloca(type_fx2, nullptr, "complex_ret_tmp");
+        builder->CreateStore(tmp, p_fx2);
+        // Convert the pointer to {float,float}* using bitcast
+        tmp = builder->CreateBitCast(p_fx2, complex_type_4->getPointerTo());
+        // Convert {float,float}* to {float,float}
+        tmp = CreateLoad2(complex_type_4, tmp);
         return tmp;
     }
 
@@ -4753,7 +4745,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         dest = ensure_array_descriptor_on_heap(src_expr, alloc_type->m_type, llvm_type, dest);
                         deepcopy(src_expr, src, dest,
                                 ASRUtils::type_get_past_allocatable(asr_dest_type), alloc_type->m_type,
-                                module, false, finalize_dest);
+                                module, use_defined_assignment, finalize_dest);
                     }
                 } else if(ASRUtils::is_string_only(alloc_type->m_type)){ //non-primitive type (vector)
                     lfortran_str_copy(dest, src,
@@ -4767,7 +4759,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     }
                     deepcopy(src_expr, src, dest,
                         ASRUtils::type_get_past_allocatable(asr_dest_type), alloc_type->m_type,
-                        module, false, finalize_dest);
+                        module, use_defined_assignment, finalize_dest);
                 } else if (ASRUtils::is_unlimited_polymorphic_type(src_expr)) {
                     src = CreateLoad2(llvm_type->getPointerTo(), src);
                     if (ASRUtils::is_allocatable(asr_dest_type)) {
@@ -4775,7 +4767,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     }
                     deepcopy(src_expr, src, dest,
                         ASRUtils::type_get_past_allocatable(asr_dest_type), alloc_type->m_type,
-                        module, false, finalize_dest);
+                        module, use_defined_assignment, finalize_dest);
                 } else {
                     LLVM::CreateStore(*builder, src, dest);
                 }
@@ -4821,7 +4813,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     src = CreateLoad2(target_llvm_type, src);
                     deepcopy(src_expr, src, dest,
                         ASRUtils::extract_type(asr_dest_type), asr_dest_type,
-                        module);
+                        module, use_defined_assignment, finalize_dest);
                 } else {
                     if (!ASRUtils::is_value_constant(src_expr) && ASRUtils::is_class_type(asr_dest_type)) {
                         if (ASRUtils::is_class_type(asr_src_type)) {
@@ -10553,6 +10545,26 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         return it->second;
     }
 
+    llvm::Function* LLVMStruct::get_struct_defined_copy_function(ASR::symbol_t* struct_sym, llvm::Module* module)
+    {
+        struct_sym = ASRUtils::symbol_get_past_external(struct_sym);
+        create_new_vtable_for_struct_type(struct_sym, module);
+        auto it = newclass2definedcopyfn.find(struct_sym);
+        LCOMPILERS_ASSERT_MSG(it != newclass2definedcopyfn.end(),
+            "no defined copy function for an unlimited polymorphic type");
+        return it->second;
+    }
+
+    llvm::Value* LLVMStruct::get_vtable_copy_fn(llvm::Value* vptr, bool use_defined_assignment)
+    {
+        llvm::FunctionType* fnTy = llvm_utils->struct_copy_functype;
+        auto* table = builder->CreateBitCast(vptr, llvm_utils->i8_ptr->getPointerTo());
+        int slot_offset = use_defined_assignment ? -2 : 0;
+        auto* entry = llvm_utils->CreateLoad2(llvm_utils->i8_ptr,
+            llvm_utils->create_ptr_gep2(llvm_utils->i8_ptr, table, slot_offset));
+        return builder->CreateBitCast(entry, fnTy->getPointerTo());
+    }
+
     llvm::Value* LLVMUtils::get_type_identifier_for_polymorphic_type(
             ASR::expr_t* arg, llvm::Value* arg_val, ASR::symbol_t* struct_sym,
             llvm::Module* module, int class_type_id) {
@@ -11001,7 +11013,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                                             llvm::GlobalValue::LinkOnceODRLinkage,
                                                             type_info_init,
                                                             type_info_name);
-        type_info_var->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+        // Metadata addresses are nominal identities used by SELECT TYPE.
         type_info_var->setAlignment(llvm::MaybeAlign(8));
 
         intrinsic_type_info.insert(
@@ -11017,7 +11029,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         llvm::Function* allocate_function = define_intrinsic_type_allocate_function(ttype, module);
         llvm::Function* finalize_function = finalizer_instnace.get_UPoly_finalize_fn(ttype, nullptr, true);
         llvm::Function* free_function = finalizer_instnace.get_UPoly_finalize_fn(ttype, nullptr, false);
-        slots.push_back(llvm::ConstantPointerNull::get(llvm_utils->i8_ptr));      // Reserved null ptr
+        slots.push_back(llvm::ConstantExpr::getBitCast(copy_function, llvm_utils->i8_ptr));      // Defined-assignment copy (same as copy for intrinsic types)
         slots.push_back(llvm::ConstantExpr::getBitCast(intrinsic_type_info.at(
             ASRUtils::intrinsic_type_to_str_with_kind(ttype, kind)), llvm_utils->i8_ptr));  // Type Info
         slots.push_back(llvm::ConstantExpr::getBitCast(copy_function, llvm_utils->i8_ptr));
@@ -11063,17 +11075,58 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         create_type_info_for_struct(struct_sym, module);
 
+        std::string gv_name = "_VTable_" + qualified_struct_name(struct_sym);
+        if (llvm::GlobalVariable *existing = module->getNamedGlobal(gv_name)) {
+            newclass2vtab[struct_sym] = existing;
+            newclass2vtabtype[struct_sym] = llvm::cast<llvm::StructType>(existing->getValueType());
+            for (const auto &entry : newclass2vtab) {
+                if (entry.first != struct_sym && entry.second == existing) {
+                    if (newclass2copyfn.count(entry.first)) {
+                        newclass2copyfn[struct_sym] = newclass2copyfn[entry.first];
+                    }
+                    if (struct_vtab_function_offset.count(entry.first)) {
+                        struct_vtab_function_offset[struct_sym] =
+                            struct_vtab_function_offset[entry.first];
+                    }
+                    break;
+                }
+            }
+            return;
+        }
+
         llvm::Type *i8Ty = llvm::Type::getInt8Ty(context);
         llvm::PointerType *i8PtrTy = llvm::PointerType::get(i8Ty, 0);
 
+        auto struct_may_use_defined_assignment = [](ASR::Struct_t* st) {
+            if (st->m_parent != nullptr) {
+                return true;
+            }
+            for (size_t i = 0; i < st->n_members; i++) {
+                ASR::symbol_t* m = st->m_symtab->get_symbol(st->m_members[i]);
+                if (m && ASR::is_a<ASR::Variable_t>(*m)) {
+                    ASR::ttype_t* mtype = ASRUtils::symbol_type(m);
+                    if (!ASRUtils::is_pointer(mtype) &&
+                            ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(mtype))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
         std::vector<llvm::Constant*> slots;
-        slots.push_back(llvm::ConstantPointerNull::get(i8PtrTy));      // Reserved null ptr
+        // create and add copy function
+        llvm::Function* copy_function = define_struct_copy_function(struct_sym, module, false);
+        newclass2copyfn[struct_sym] = copy_function;
+        bool need_defined_copy = struct_may_use_defined_assignment(struct_t);
+        llvm::Function* defined_copy_function = need_defined_copy
+            ? define_struct_copy_function(struct_sym, module, true)
+            : copy_function;
+        newclass2definedcopyfn[struct_sym] = defined_copy_function;
+        slots.push_back(llvm::ConstantExpr::getBitCast(
+            defined_copy_function, i8PtrTy));                                   // Defined-assignment copy (vptr[-2])
         slots.push_back(llvm::ConstantExpr::getBitCast(
             newclass2typeinfo.at(struct_sym), llvm_utils->i8_ptr));             // Type Info
-        
-        // create and add copy funciton
-        llvm::Function* copy_function = define_struct_copy_function(struct_sym, module);
-        newclass2copyfn[struct_sym] = copy_function;
         // std::cout<<"Getting pointer to method for struct: "<<ASRUtils::symbol_name(struct_sym)<<std::endl;
         llvm::Function* allocate_array_members_function = define_allocate_struct_function(struct_sym, module);
         llvm::Function* finalize_function = finalizer_instnace.get_UPoly_finalize_fn(struct_t, true);
@@ -11090,7 +11143,6 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         llvm::ArrayType *arrTy = llvm::ArrayType::get(i8PtrTy, slots.size());
         llvm::Constant *arrInit = llvm::ConstantArray::get(arrTy, slots);
-        std::string gv_name = "_VTable_" + qualified_struct_name(struct_sym);
         llvm::StructType *outerStructTy = llvm::StructType::get(context, { arrTy }, false);
         llvm::Constant *structInit = llvm::ConstantStruct::get(outerStructTy, arrInit);
 
@@ -11102,7 +11154,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         newclass2vtab[struct_sym] = gv;
         newclass2vtabtype[struct_sym] = outerStructTy;
         // populate copy function body after creating vtable
-        fill_struct_copy_body(struct_sym, copy_function, module);
+        fill_struct_copy_body(struct_sym, copy_function, module, false);
+        if (need_defined_copy) {
+            fill_struct_copy_body(struct_sym, defined_copy_function, module, true);
+        }
         fill_allocate_struct_body(struct_sym, allocate_array_members_function, module);
     }
 
@@ -11143,6 +11198,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(struct_sym));
         const std::string type_info_name = "_Type_Info_" + qualified_struct_name(struct_sym);
+        if (llvm::GlobalVariable *existing = module->getNamedGlobal(type_info_name)) {
+            newclass2typeinfo.insert(
+                std::pair(ASRUtils::symbol_get_past_external(struct_sym), existing));
+            return;
+        }
 
         std::vector<llvm::Type*> type_info_member_types = {
             llvm_utils->i8_ptr,
@@ -11193,7 +11253,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                                             llvm::GlobalValue::LinkOnceODRLinkage,
                                                             type_info_init,
                                                             type_info_name);
-        type_info_var->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+        // Metadata addresses are nominal identities used by SELECT TYPE.
         type_info_var->setAlignment(llvm::MaybeAlign(8));
 
         newclass2typeinfo.insert(
@@ -11289,12 +11349,13 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         }
     }
 
-    llvm::Function* LLVMStruct::define_struct_copy_function(ASR::symbol_t* struct_sym, llvm::Module* module) 
+    llvm::Function* LLVMStruct::define_struct_copy_function(ASR::symbol_t* struct_sym,
+            llvm::Module* module, bool use_defined_assignment) 
     {
         llvm::FunctionType *funcType = llvm_utils->struct_copy_functype;
 
         // Create the function in the module
-        std::string func_name = "_copy_";
+        std::string func_name = use_defined_assignment ? "_copy_defined_" : "_copy_";
         ASR::symbol_t *owner = ASRUtils::get_asr_owner(struct_sym);
         if (owner) {
             func_name += ASRUtils::symbol_name(owner) + std::string("_");
@@ -11309,7 +11370,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         return func;
     }
 
-    void LLVMStruct::fill_struct_copy_body(ASR::symbol_t* struct_sym, llvm::Function* func, llvm::Module* module) 
+    void LLVMStruct::fill_struct_copy_body(ASR::symbol_t* struct_sym, llvm::Function* func,
+            llvm::Module* module, bool use_defined_assignment) 
     {    
         Allocator al(1024);
         llvm::BasicBlock *savedBB = builder->GetInsertBlock();
@@ -11329,7 +11391,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         // and not finalized (F2018 7.5.6.3 p1).
         llvm_utils->deepcopy(ASRUtils::EXPR(ASR::make_Var_t(al, struct_sym->base.loc, struct_sym)), src, dst,
             ASRUtils::symbol_type(struct_sym), ASRUtils::symbol_type(struct_sym), module,
-            false, argsVec[2]);
+            use_defined_assignment, argsVec[2]);
         builder->CreateRetVoid();
 
         if (savedBB) {
@@ -11513,49 +11575,65 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     bool LLVMStruct::try_call_struct_defined_assignment(ASR::Struct_t* struct_t,
             llvm::Value* dest, llvm::Value* src, llvm::Module* module,
             bool value_is_class) {
-        ASR::symbol_t* matching_func_sym =
-            ASRUtils::resolve_struct_defined_assignment_proc(struct_t);
-        if (matching_func_sym == nullptr) {
+        auto assignment = ASRUtils::resolve_struct_defined_assignment(
+            struct_t, value_is_class);
+        if (assignment.procedure == nullptr) {
             return false;
         }
 
-        ASR::Function_t* func_t = ASR::down_cast<ASR::Function_t>(matching_func_sym);
-        // A deferred assignment's abstract interface declares no procedure.
-        // Calling it would reference a symbol that is never defined.
-        if (ASRUtils::is_abstract_interface(*func_t)) {
-            return false;
-        }
-        llvm::Function* assign_fn = nullptr;
-        // Prefer the already-emitted function from the codegen symbol table.
-        uint64_t fh = get_hash((ASR::asr_t*)matching_func_sym);
-        auto it = llvm_symtab_fn.find(fh);
-        if (it != llvm_symtab_fn.end()) {
-            assign_fn = it->second;
+        ASR::Function_t* func_t = assignment.procedure;
+        ASR::symbol_t* matching_func_sym = &func_t->base;
+        auto* assign_type = llvm_utils->get_function_type(*func_t, module);
+        llvm::Value* assign_fn = nullptr;
+        if (assignment.dispatch_binding) {
+            create_new_vtable_for_struct_type(&struct_t->base, module);
+            size_t pass_index = ASRUtils::get_pass_arg_index(
+                &assignment.dispatch_binding->base);
+            LCOMPILERS_ASSERT(pass_index < 2);
+            auto* receiver = pass_index == 0 ? dest : src;
+            auto* table = llvm_utils->CreateLoad2(llvm_utils->vptr_type,
+                llvm_utils->create_gep2(llvm_utils->getClassType(struct_t), receiver, 0));
+            auto offset = get_vtable_function_offset(
+                &struct_t->base, assignment.dispatch_binding);
+            auto* entry = llvm_utils->CreateLoad2(llvm_utils->i8_ptr,
+                llvm_utils->create_ptr_gep2(llvm_utils->i8_ptr,
+                    builder->CreateBitCast(table, llvm_utils->i8_ptr->getPointerTo()), offset));
+            assign_fn = builder->CreateBitCast(entry, assign_type->getPointerTo());
         } else {
-            // Fallback: declare by mangled name (e.g. assign not yet visited).
-            ASR::FunctionType_t* ftype =
-                ASR::down_cast<ASR::FunctionType_t>(func_t->m_function_signature);
-            std::string func_name;
-            if (ftype->m_abi == ASR::abiType::BindC) {
-                func_name = ftype->m_bindc_name ? ftype->m_bindc_name
-                    : std::string(ASRUtils::symbol_name(matching_func_sym));
+            // A deferred assignment's abstract interface declares no procedure.
+            // Calling it would reference a symbol that is never defined.
+            if (ASRUtils::is_abstract_interface(*func_t)) {
+                return false;
+            }
+            // Prefer the already-emitted function from the codegen symbol table.
+            uint64_t fh = get_hash((ASR::asr_t*)matching_func_sym);
+            auto it = llvm_symtab_fn.find(fh);
+            if (it != llvm_symtab_fn.end()) {
+                assign_fn = it->second;
             } else {
-                ASR::symbol_t* owner = ASRUtils::get_asr_owner(matching_func_sym);
-                if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
-                    func_name = "__module_" + std::string(ASRUtils::symbol_name(owner))
-                        + "_" + ASRUtils::symbol_name(matching_func_sym);
+                // Fallback: declare by mangled name (e.g. assign not yet visited).
+                ASR::FunctionType_t* ftype =
+                    ASR::down_cast<ASR::FunctionType_t>(func_t->m_function_signature);
+                std::string func_name;
+                if (ftype->m_abi == ASR::abiType::BindC) {
+                    func_name = ftype->m_bindc_name ? ftype->m_bindc_name
+                        : std::string(ASRUtils::symbol_name(matching_func_sym));
                 } else {
-                    func_name = std::string(ASRUtils::symbol_name(matching_func_sym));
+                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(matching_func_sym);
+                    if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
+                        func_name = "__module_" + std::string(ASRUtils::symbol_name(owner))
+                            + "_" + ASRUtils::symbol_name(matching_func_sym);
+                    } else {
+                        func_name = std::string(ASRUtils::symbol_name(matching_func_sym));
+                    }
                 }
+                assign_fn = module->getFunction(func_name);
+                if (!assign_fn) {
+                    assign_fn = llvm::Function::Create(assign_type,
+                        llvm::Function::ExternalLinkage, func_name, module);
+                }
+                llvm_symtab_fn[fh] = llvm::cast<llvm::Function>(assign_fn);
             }
-            assign_fn = module->getFunction(func_name);
-            if (!assign_fn) {
-                llvm::FunctionType* fntype =
-                    llvm_utils->get_function_type(*func_t, module);
-                assign_fn = llvm::Function::Create(fntype,
-                    llvm::Function::ExternalLinkage, func_name, module);
-            }
-            llvm_symtab_fn[fh] = assign_fn;
         }
 
         ASR::Variable_t* fn_lhs_var = ASRUtils::EXPR2VAR(func_t->m_args[0]);
@@ -11599,12 +11677,19 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         // Defined assignment runs inside the assignment statement. A poll in
         // the procedure must not abandon that statement.
         llvm_utils->emit_interrupt_defer(true);
-        builder->CreateCall(assign_fn, {
-            adjust_arg(dest, fn_lhs_is_class),
-            adjust_arg(src, fn_rhs_is_class)
+        builder->CreateCall(assign_type, assign_fn, {
+            builder->CreateBitCast(adjust_arg(dest, fn_lhs_is_class),
+                assign_type->getParamType(0)),
+            builder->CreateBitCast(adjust_arg(src, fn_rhs_is_class),
+                assign_type->getParamType(1))
         });
         llvm_utils->emit_interrupt_defer(false);
         return true;
+    }
+
+    static bool is_false_i1(llvm::Value* flag) {
+        auto* constant = llvm::dyn_cast<llvm::ConstantInt>(flag);
+        return constant && constant->isZero();
     }
 
     void LLVMStruct::struct_deepcopy(ASR::expr_t* src_expr, llvm::Value* src, ASR::ttype_t* src_ty,
@@ -11662,39 +11747,33 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
             bool reallocates_elements = ASRUtils::is_allocatable(src_expr) && !is_upoly
                 && !(is_src_class || is_dest_class);
+            llvm::Value* old_dest_data = nullptr;
+            llvm::Value* src_data_not_null = nullptr;
             if (reallocates_elements) {
-                // Check if src_data is not null before realloc operations
-                // (For upoly and class arrays, reallocation is handled in
-                // their dedicated deepcopy blocks below)
-                llvm::Value* src_data_not_null = builder->CreateICmpNE(
+                // Allocate a fresh zeroed buffer before the copy loop and defer
+                // destroying the old destination buffer until after the loop so
+                // `src_data` stays valid on self-assignment (`x = x`).
+                old_dest_data = dest_data;
+                llvm::Value* new_dest_data_slot = llvm_utils->CreateAlloca(
+                    *builder, llvm_data_type->getPointerTo());
+                builder->CreateStore(dest_data, new_dest_data_slot);
+                src_data_not_null = builder->CreateICmpNE(
                     src_data, llvm::Constant::getNullValue(src_data->getType()));
                 llvm_utils->create_if_else(src_data_not_null, [&]() {
                     uint64_t data_type_size = data_layout.getTypeAllocSize(llvm_data_type);
                     llvm::Value* total_memory = builder->CreateMul(num_elements,
                         llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, data_type_size)));
-                    // Finalize the old array and its nested allocatable members
-                    // before freeing the data buffer, not its freshly allocated replacement.
-                    ASR::ttype_t* arr_ty = ASRUtils::type_get_past_allocatable_pointer(src_ty);
-                    llvm_utils->create_if_else(builder->CreateIsNotNull(dest_data), [&]() {
-                        destroy_allocated_struct_array_data(
-                            dest, dest_data, arr_ty, struct_sym, finalize_dest);
-                    }, [](){});
-                    llvm_utils->arr_api->reset_is_allocated_flag(llvm_array_type, dest, llvm_data_type);
-                    llvm::Value* reloaded_dest_data = llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(),
-                                            llvm_utils->arr_api->get_pointer_to_data(llvm_array_type, dest));
-                    llvm::Value* reallocated_arr = LLVMArrUtils::lfortran_realloc(context, *module, *builder, reloaded_dest_data, total_memory);
-                    reloaded_dest_data = builder->CreateBitCast(
-                        reallocated_arr, llvm_data_type->getPointerTo());
-                    builder->CreateStore(reloaded_dest_data, llvm_utils->arr_api->get_pointer_to_data(llvm_array_type, dest));
-                    llvm::Value* offset_val = llvm_utils->arr_api->get_offset(llvm_array_type, dest, false);
-                    builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(64, 0)),
-                                            offset_val);
-                    llvm_utils->arr_api->update_folded_offset_dynamic(llvm_array_type, dest,
-                        llvm_utils->arr_api->get_rank(llvm_array_type, dest));
+                    llvm::Value* new_arr = LLVMArrUtils::lfortran_malloc(
+                        context, *module, *builder, total_memory);
+                    builder->CreateMemSet(new_arr,
+                        llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                        total_memory, llvm::MaybeAlign());
+                    builder->CreateStore(
+                        builder->CreateBitCast(new_arr, llvm_data_type->getPointerTo()),
+                        new_dest_data_slot);
                 }, [&]() {});
-                // Reload dest_data after reallocation since it may have changed
-                dest_data = llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(),
-                                llvm_utils->arr_api->get_pointer_to_data(llvm_array_type, dest));
+                dest_data = llvm_utils->CreateLoad2(
+                    llvm_data_type->getPointerTo(), new_dest_data_slot);
             }
 
             // Get Copy function (for non-unlimited polymorphic types)
@@ -11741,7 +11820,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         llvm::Type::getInt8Ty(context), src_w.data, byte_offset);
                     llvm::Value* dest_elem = builder->CreateGEP(
                         llvm::Type::getInt8Ty(context), dest_raw_data, byte_offset);
-                    builder->CreateCall(fnTy, src_w.copy_fn, {src_elem, dest_elem,
+                    llvm::Value* upoly_copy_fn = use_defined_assignment
+                        ? get_vtable_copy_fn(src_w.vptr, true)
+                        : src_w.copy_fn;
+                    builder->CreateCall(fnTy, upoly_copy_fn, {src_elem, dest_elem,
                         finalize_dest});
                     builder->CreateStore(
                         builder->CreateAdd(ui_val, llvm::ConstantInt::get(i64_ty, 1)), ui);
@@ -11813,7 +11895,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         llvm::Type::getInt8Ty(context), src_raw_data, byte_offset);
                     llvm::Value* dest_elem = builder->CreateGEP(
                         llvm::Type::getInt8Ty(context), dest_raw_data, byte_offset);
-                    builder->CreateCall(fnTy, fn, {src_elem, dest_elem,
+                    llvm::Value* class_copy_fn = use_defined_assignment
+                        ? get_vtable_copy_fn(src_vptr, true)
+                        : fn;
+                    builder->CreateCall(fnTy, class_copy_fn, {src_elem, dest_elem,
                         finalize_dest});
                     builder->CreateStore(
                         builder->CreateAdd(ui_val, llvm::ConstantInt::get(i64_ty, 1)), ui);
@@ -11871,7 +11956,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         // the type definition and never terminates for a
                         // type with an allocatable array component of its
                         // own type.
-                        builder->CreateCall(fnTy, copy_fn, {
+                        llvm::Function* elem_copy_fn = use_defined_assignment
+                            ? get_struct_defined_copy_function(&struct_sym->base, module)
+                            : copy_fn;
+                        builder->CreateCall(fnTy, elem_copy_fn, {
                             builder->CreateBitCast(src_elem_ptr, llvm_utils->i8_ptr),
                             builder->CreateBitCast(dest_elem_ptr, llvm_utils->i8_ptr),
                             elem_finalize_dest});
@@ -11882,7 +11970,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         // above, or through the vtable for class elements).
                         llvm_utils->deepcopy(src_expr, src_elem_ptr, dest_elem_ptr,
                             ASRUtils::extract_type(dest_ty), elem_type, module,
-                            false, elem_finalize_dest);
+                            use_defined_assignment, elem_finalize_dest);
                     }
                 }
 
@@ -11893,10 +11981,49 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             // end
             llvm_utils->start_new_block(loopEnd);
 
+            if (reallocates_elements) {
+                llvm_utils->create_if_else(src_data_not_null, [&]() {
+                    // Finalize and free the old array buffer now that the copy
+                    // loop has finished reading `src_data`, then install the
+                    // replacement buffer into `dest`.
+                    ASR::ttype_t* arr_ty = ASRUtils::type_get_past_allocatable_pointer(src_ty);
+                    llvm_utils->create_if_else(builder->CreateIsNotNull(old_dest_data), [&]() {
+                        destroy_allocated_struct_array_data(
+                            dest, old_dest_data, arr_ty, struct_sym, finalize_dest);
+                    }, [](){});
+                    llvm_utils->arr_api->reset_is_allocated_flag(llvm_array_type, dest, llvm_data_type);
+                    builder->CreateStore(dest_data,
+                        llvm_utils->arr_api->get_pointer_to_data(llvm_array_type, dest));
+                    llvm::Value* offset_val = llvm_utils->arr_api->get_offset(llvm_array_type, dest, false);
+                    builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(64, 0)),
+                                            offset_val);
+                    llvm_utils->arr_api->update_folded_offset_dynamic(llvm_array_type, dest,
+                        llvm_utils->arr_api->get_rank(llvm_array_type, dest));
+                }, [&]() {});
+            }
+
             if (is_descriptor_array) {
                 copy_dimension_descriptors(llvm_array_type, src, dest, module);
             }
         } else {
+            // F2023 7.5.6.3 finalizes the variable after expr is evaluated, so the
+            // value is first copied into storage that the variable's final
+            // subroutines cannot reach. Like other compiler copies, the snapshot is
+            // defined without defined assignment and released without finalization.
+            llvm::Value* value_snapshot = nullptr;
+            ASR::Struct_t* snapshot_struct = struct_sym;
+            if (!is_false_i1(finalize_dest) && !is_src_class && src->getType()->isPointerTy() &&
+                    !ASRUtils::is_unlimited_polymorphic_type(struct_sym) &&
+                    ASRUtils::struct_needs_finalization(&struct_sym->base)) {
+                llvm::Type* value_type = llvm_utils->getStructType(struct_sym, module);
+                value_snapshot = llvm_utils->CreateAlloca(value_type);
+                builder->CreateStore(llvm::Constant::getNullValue(value_type), value_snapshot);
+                allocate_struct_members(struct_sym, value_snapshot, struct_sym->m_struct_signature);
+                struct_deepcopy(src_expr, src, src_ty, src_ty,
+                    builder->CreateBitCast(value_snapshot, src->getType()), module, false,
+                    llvm::ConstantInt::getFalse(context));
+                src = builder->CreateBitCast(value_snapshot, src->getType());
+            }
             call_struct_finalize_fn_if(finalize_dest, dest, dest_ty,
                 ASR::down_cast<ASR::Struct_t>(
                     ASRUtils::symbol_get_past_external(
@@ -11947,7 +12074,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     dest_ptr = builder->CreateBitCast(dest_ptr, llvm_utils->i8_ptr);
                 }
 
-                builder->CreateCall(fnTy, fn, {src_ptr, dest_ptr, finalize_dest});
+                llvm::Value* poly_copy_fn = use_defined_assignment
+                    ? get_vtable_copy_fn(vptr, true)
+                    : fn;
+                builder->CreateCall(fnTy, poly_copy_fn, {src_ptr, dest_ptr, finalize_dest});
                 return ;
             }
 
@@ -12035,15 +12165,18 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         const bool is_allocatable_class =
                             ASRUtils::is_allocatable(member_type) &&
                             ASRUtils::is_class_type(ASRUtils::extract_type(member_type));
+                        const bool reallocate_allocatable_scalar =
+                            is_allocatable_class ||
+                            (ASRUtils::is_allocatable(member_type) && use_defined_assignment);
                         // The member is finalized with `dest`, unless it is an
                         // unallocated allocatable component (which the copy
-                        // allocates) or an allocatable `class` component (which
-                        // allocates a fresh replacement and finalizes/frees the
-                        // old object separately via its dynamic vtable).
+                        // allocates) or an allocatable component that allocates
+                        // a fresh replacement and finalizes/frees the old
+                        // object separately (F2018 10.2.1.3 p15).
                         llvm::Value* finalize_member = finalize_dest;
                         if (ASRUtils::is_allocatable(member_type)) {
                             dest_member = llvm_utils->CreateLoad2(mem_type, dest_member);
-                            if (is_allocatable_class) {
+                            if (reallocate_allocatable_scalar) {
                                 finalize_member = llvm::ConstantInt::getFalse(context);
                             } else {
                                 llvm::ConstantInt* finalize_dest_constant =
@@ -12090,6 +12223,25 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                     builder->CreateCall(fnTy, fn, {builder->CreateBitCast(
                                         new_dest_slot, llvm_utils->i8_ptr->getPointerTo())});
                                     new_dest_member = llvm_utils->CreateLoad2(struct_type->getPointerTo(), new_dest_slot);
+                                    dest_member = new_dest_member;
+                                } else if (reallocate_allocatable_scalar) {
+                                    // F2018 10.2.1.3 p15 & 20.6.5 (19): deallocate an
+                                    // existing allocatable component, allocate a fresh
+                                    // object with default initialization, then invoke
+                                    // defined assignment. Allocate the replacement first
+                                    // so `src_member` stays valid on self-assignment,
+                                    // then finalize and free `dest_member_copy` after.
+                                    llvm::DataLayout data_layout(module->getDataLayout());
+                                    int64_t type_size = data_layout.getTypeAllocSize(struct_type);
+                                    llvm::Value* malloc_size = llvm::ConstantInt::get(
+                                        llvm_utils->getIntType(4), llvm::APInt(32, type_size));
+                                    llvm::Value* malloc_ptr = LLVMArrUtils::lfortran_malloc(
+                                        context, *module, *builder, malloc_size);
+                                    builder->CreateMemSet(malloc_ptr, llvm::ConstantInt::get(
+                                        context, llvm::APInt(8, 0)), malloc_size, llvm::MaybeAlign());
+                                    malloc_ptr = builder->CreateBitCast(malloc_ptr, struct_type->getPointerTo());
+                                    allocate_struct_array_members(mem_struct_t, malloc_ptr, ASRUtils::symbol_type(mem_struct), false);
+                                    new_dest_member = malloc_ptr;
                                     dest_member = new_dest_member;
                                 } else {
                                     llvm::Value* is_unallocated = builder->CreateICmpEQ(
@@ -12149,15 +12301,14 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                     vtable_ptr = get_pointer_to_method(mem_struct, module);
                                     vtable_ptr = builder->CreateBitCast(vtable_ptr, fnPtrPtrTy);
                                 }
-                                fn = llvm_utils->create_ptr_gep2(fnPtrTy, vtable_ptr, 0);
-                                fn = llvm_utils->CreateLoad2(fnPtrTy, fn);
+                                fn = get_vtable_copy_fn(vtable_ptr, use_defined_assignment);
                                 src_member = builder->CreateBitCast(src_member, llvm_utils->i8_ptr);
                                 dest_member = builder->CreateBitCast(dest_member, llvm_utils->i8_ptr);
                                 builder->CreateCall(fnTy, fn, {src_member, dest_member,
                                     finalize_member});
                             }
 
-                            if (is_allocatable_class) {
+                            if (reallocate_allocatable_scalar) {
                                 finalizer_instnace.finalize_allocatable_component(
                                     dest_member_copy, member_type, mem_struct_t, finalize_dest);
                                 builder->CreateStore(new_dest_member, dest_member_orig);
@@ -12231,7 +12382,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                             }
                             llvm_utils->deepcopy(ASRUtils::EXPR(ASR::make_Var_t(al, mem_sym->base.loc, mem_sym)), src_member, dest_member,
                             member_type, member_type,
-                            module, false, finalize_dest);
+                            module, use_defined_assignment, finalize_dest);
                         }, [&]() {
                             if (is_alloc_scalar_intrinsic) {
                                 // The source component is unallocated, so the
@@ -12344,6 +12495,11 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 } else {
                     struct_sym = nullptr;
                 }
+            }
+            if (value_snapshot) {
+                builder->CreateCall(finalizer_instnace.get_UPoly_finalize_fn(
+                    snapshot_struct->m_struct_signature, snapshot_struct, false),
+                    {builder->CreateBitCast(value_snapshot, llvm_utils->i8_ptr)});
             }
         }
 

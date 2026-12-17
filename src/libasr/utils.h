@@ -196,6 +196,10 @@ struct CompilerOptions {
     PassOptions po;
 
     bool fixed_form = false;
+    // In fixed form, text after this column is ignored and a continued
+    // character literal is padded with blanks to it; 0 means the whole line
+    // is used, without padding (`-ffixed-line-length-N`, `-none`)
+    int fixed_form_line_length = 72;
     bool interactive = false;
     // Emit the polls that let an interactive cell be interrupted (set by
     // FortranEvaluator when it can interrupt cells; see

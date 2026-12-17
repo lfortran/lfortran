@@ -188,7 +188,7 @@ real(4), dimension(4) :: __libasr_created__subroutine_call_e_max
 integer(4), dimension(2, 2), parameter :: __libasr_created__subroutine_call_e_rank2 = reshape([0, 3, 8, 15], [2, 2])
 real(4), dimension(:), pointer :: __libasr_created__subroutine_call_e_sqrt
 real(4), dimension(4) :: __libasr_created_real_binop_left_
-real(4), dimension(:), allocatable :: __libasr_created_real_binop_left_1
+real(4), dimension(5) :: __libasr_created_real_binop_left_1
 real(4), dimension(4), parameter :: __libasr_created_real_binop_right_ = [-1.00000001e-01, 0.00000000e+00,&
          1.00000000e+00, 2.00000000e+00]
 real(4), dimension(4), parameter :: __libasr_created_real_binop_right_1 = [1.00000000e+00, 1.41421354e+00,&
@@ -465,8 +465,6 @@ a(3) = 2.00000000e+00
 a(4) = 3.00000000e+00
 a(5) = 4.00000000e+00
 a(6) = 5.00000000e+00
-deallocate(__libasr_created_real_binop_left_1)
-allocate(__libasr_created_real_binop_left_1((5 - 1)/1 + 1))
 __libasr_created__array_section_pointer_ => a(1:5)
 ! CheckBounds LHS = __libasr_created_real_binop_left_1, RHS = __libasr_created__array_section_pointer_, 
 __libasr_index_0_38 = lbound(__libasr_created__array_section_pointer_, 1)
@@ -475,7 +473,6 @@ do __libasr_index_0_37 = lbound(__libasr_created_real_binop_left_1, 1), ubound(_
         38)
     __libasr_index_0_38 = __libasr_index_0_38 + 1
 end do
-! CheckBounds LHS = a(2:6), RHS = __libasr_created_real_binop_left_1, 
 __libasr_index_0_40 = lbound(__libasr_created_real_binop_left_1, 1)
 do __libasr_index_0_39 = 2, 6
     a(__libasr_index_0_39) = Sqrt(__libasr_created_real_binop_left_1(__libasr_index_0_40) + 1.00000000e+00)

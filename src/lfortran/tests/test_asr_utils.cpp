@@ -1,3 +1,6 @@
+#include <filesystem>
+#include <fstream>
+
 #include <tests/doctest.h>
 
 #include <libasr/asr_utils.h>
@@ -156,4 +159,87 @@ TEST_CASE("make_StructType_t_util preserves is_cstruct for self-referential clas
     REQUIRE(ASR::is_a<ASR::StructType_t>(*polymorphic));
     CHECK(ASR::down_cast<ASR::StructType_t>(concrete)->m_is_cstruct == true);
     CHECK(ASR::down_cast<ASR::StructType_t>(polymorphic)->m_is_cstruct == false);
+}
+
+TEST_CASE("mark_all_variables_external preserves Struct::m_kind_template") {
+    Allocator al(16 * 1024);
+    Location loc{};
+    SymbolTable *global_scope = al.make_new<SymbolTable>(nullptr);
+    SymbolTable *pdt_mod_scope = al.make_new<SymbolTable>(global_scope);
+    SymbolTable *pdt_struct_scope = al.make_new<SymbolTable>(pdt_mod_scope);
+
+    ASR::symbol_t *pdt_tpl = ASR::down_cast<ASR::symbol_t>(
+        ASR::make_Struct_t(al, loc, pdt_struct_scope,
+            LCompilers::s2c(al, "box_t"), nullptr, nullptr, 0,
+            nullptr, 0, nullptr, 0,
+            ASR::abiType::Source, ASR::accessType::Public,
+            false, false, false, nullptr, 0, nullptr, nullptr,
+            nullptr, 0, nullptr));
+    ASR::down_cast<ASR::Struct_t>(pdt_tpl)->m_struct_signature =
+        ASRUtils::make_StructType_t_util(al, loc, pdt_tpl, true);
+    pdt_mod_scope->add_symbol("box_t", pdt_tpl);
+
+    SymbolTable *mod_scope = al.make_new<SymbolTable>(global_scope);
+    SymbolTable *fn_scope = al.make_new<SymbolTable>(mod_scope);
+
+    ASR::symbol_t *tpl_ext = ASR::down_cast<ASR::symbol_t>(
+        ASR::make_ExternalSymbol_t(al, loc, fn_scope,
+            LCompilers::s2c(al, "box_t"), pdt_tpl, LCompilers::s2c(al, "pdt_mod"),
+            nullptr, 0, LCompilers::s2c(al, "box_t"), ASR::accessType::Public));
+    fn_scope->add_symbol("box_t", tpl_ext);
+
+    SymbolTable *spec_scope = al.make_new<SymbolTable>(fn_scope);
+    ASR::symbol_t *spec_struct = ASR::down_cast<ASR::symbol_t>(
+        ASR::make_Struct_t(al, loc, spec_scope,
+            LCompilers::s2c(al, "box_t_8"), nullptr, nullptr, 0,
+            nullptr, 0, nullptr, 0,
+            ASR::abiType::Source, ASR::accessType::Public,
+            false, false, false, nullptr, 0, nullptr, nullptr,
+            nullptr, 0, tpl_ext));
+    ASR::down_cast<ASR::Struct_t>(spec_struct)->m_struct_signature =
+        ASRUtils::make_StructType_t_util(al, loc, spec_struct, true);
+    fn_scope->add_symbol("box_t_8", spec_struct);
+
+    ASR::ttype_t *fn_type = ASRUtils::TYPE(ASR::make_FunctionType_t(
+        al, loc, nullptr, 0, nullptr, ASR::abiType::Source,
+        ASR::deftypeType::Implementation, nullptr, false, false, false,
+        false, false, nullptr, 0, false, ASR::exec_spaceType::Host));
+    ASR::symbol_t *fn_sym = ASR::down_cast<ASR::symbol_t>(
+        ASR::make_Function_t(al, loc, fn_scope,
+            LCompilers::s2c(al, "f"), fn_type, nullptr, 0, nullptr, 0,
+            nullptr, 0, nullptr, ASR::accessType::Public,
+            false, false, nullptr, nullptr, nullptr));
+    mod_scope->add_symbol("f", fn_sym);
+
+    mod_scope->mark_all_variables_external(al, /*strip_bodies=*/true);
+
+    CHECK(fn_scope->get_symbol("box_t_8") == spec_struct);
+    CHECK(fn_scope->get_symbol("box_t") == tpl_ext);
+}
+
+TEST_CASE("modfile_exists rejects empty modfiles") {
+    std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "lfortran_test_modfile_exists";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+
+    // 0-byte placeholder .mod file must not be reported as an existing modfile.
+    {
+        std::ofstream empty_mod(tmp_dir / "iso_fortran_env.mod", std::ios::binary);
+        REQUIRE(empty_mod.good());
+    }
+    // Non-empty .mod file must be reported as existing.
+    {
+        std::ofstream nonempty_mod(tmp_dir / "nonempty_mod.mod", std::ios::binary);
+        nonempty_mod << "x";
+        REQUIRE(nonempty_mod.good());
+    }
+
+    LCompilers::PassOptions pass_options;
+    pass_options.include_dirs.push_back(tmp_dir);
+
+    CHECK_FALSE(ASRUtils::modfile_exists("iso_fortran_env", pass_options));
+    CHECK(ASRUtils::modfile_exists("nonempty_mod", pass_options));
+
+    std::filesystem::remove_all(tmp_dir);
 }

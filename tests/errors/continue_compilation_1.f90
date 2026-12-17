@@ -6299,6 +6299,43 @@ subroutine cc1_ieee_generic_no_specific()
     print *, ieee_logb(cc1_igns_x)  ! {Error} no specific procedure of the generic 'ieee_logb' matches the arguments
 end subroutine
 
+subroutine cc1_change_team_branches()
+    use iso_fortran_env, only: team_type
+    implicit none
+    type(team_type) :: t
+    integer :: i
+    form team (1, t)
+    change team (t)
+        return  ! {Error} `return` statement is not allowed in a `change team` construct
+    end team
+    cc1_ct_outer: do i = 1, 2
+        change team (t)
+            exit cc1_ct_outer  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+        end team
+    end do cc1_ct_outer
+    do i = 1, 2
+        change team (t)
+            cycle  ! {Error} `cycle` of a loop outside of a `change team` construct is not allowed
+        end team
+    end do
+    change team (t)
+        go to 10  ! {Error} branch to label 10 outside of a `change team` construct is not allowed
+    end team
+10  continue
+    go to 30  ! {Error} branch to label 30 enters a CHANGE TEAM construct from outside it
+    change team (t)
+30      continue
+    end team
+40  change team (t)
+        go to 40  ! {Error} branch to label 40 outside of a `change team` construct is not allowed
+    end team
+    cc1_ct_named: change team (t)
+        change team (t)
+            exit cc1_ct_named  ! {Error} `exit` from a construct outside of a `change team` construct is not allowed
+        end team
+    end team cc1_ct_named
+end subroutine cc1_change_team_branches
+
 ! Associate names with nondefinable selectors (INTENT(IN), expression,
 ! parenthesized, vector subscript, constant) cannot appear in variable
 ! definition contexts (assignment or I/O).
@@ -6517,4 +6554,100 @@ contains
         integer, intent(in), value :: x
         child_keep_val_f = x
     end function
+end module
+
+module cc1_associate_not_allocatable_m
+contains
+    subroutine cc1_associate_not_allocatable()
+        ! An associate name is not allocatable, even when its selector is
+        integer, allocatable :: x(:)
+        allocate(x(3))
+        associate (y => x)
+            allocate(y(3))
+            deallocate(y)
+        end associate
+    end subroutine
+end module
+
+! A CYCLE statement may not leave a DO CONCURRENT construct (F2023 C1139). It
+! may cycle the DO CONCURRENT construct itself or a loop nested in it.
+module cc1_cycle_do_concurrent_m
+contains
+    subroutine cc1_cycle_do_concurrent()
+        integer :: i, j, a(4)
+        a = 0
+        outer: do j = 1, 2
+            do concurrent (i = 1:4)
+                if (i == 2) cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+                do while (a(i) > 0)
+                    cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+                end do
+                a(i) = i
+            end do
+        end do outer
+        dc: do concurrent (i = 1:4)
+            do concurrent (j = 1:2)
+                if (j == i) cycle dc  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+            end do
+            inner: do j = 1, 2
+                if (j == i) cycle dc
+                if (j == 2) cycle inner
+            end do inner
+            block
+                if (i == 3) cycle
+            end block
+        end do dc
+    end subroutine
+end module
+
+! A RETURN statement may not appear within a DO CONCURRENT construct (F2023
+! C1140), also when nested in another construct inside it.
+module cc1_return_do_concurrent_m
+contains
+    subroutine cc1_return_do_concurrent(a)
+        integer, intent(inout) :: a(:)
+        integer :: i, j
+        do concurrent (i = 1:size(a))
+            if (i == 2) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+            do j = 1, 2
+                block
+                    if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+                end block
+            end do
+            do concurrent (j = 1:2)
+                if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+            end do
+            a(i) = i
+        end do
+        do i = 1, size(a)
+            if (a(i) == 0) return
+        end do
+        return
+    end subroutine
+    subroutine cc1_alternate_return_do_concurrent(n, *)
+        integer, intent(in) :: n
+        integer :: i
+        do concurrent (i = 1:n)
+            if (i == 2) return 1  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+        end do
+    end subroutine
+end module
+
+module cc1_vector_subscript_component_bounds_m
+contains
+    subroutine cc1_vector_subscript_component_bounds()
+        ! A constant index of a component selected through a vector subscript
+        ! is checked against the bounds of the component
+        type :: cc1_vscb_u
+            integer :: v(3)
+        end type
+        type :: cc1_vscb_t
+            type(cc1_vscb_u) :: b(2)
+            type(cc1_vscb_u) :: c(-1:1)
+        end type
+        type(cc1_vscb_t) :: a(3)
+        integer :: r(3)
+        r = a([1, 2, 3])%b(3)%v(1)  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+        r = a([1, 2, 3])%c(2)%v(1)  ! {Error} Array index 2 is out of bounds (-1 to 1) in dimension 1
+    end subroutine
 end module

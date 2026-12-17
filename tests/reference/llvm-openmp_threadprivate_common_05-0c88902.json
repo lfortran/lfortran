@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-openmp_threadprivate_common_05-0c88902",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/openmp_threadprivate_common_05.f90",
+    "infile_hash": "7ffdabecce0a7a917d671e167e0f4a47b18845e3df4abb8d58cf1f69",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-openmp_threadprivate_common_05-0c88902.stderr",
+    "stderr_hash": "2c459fd08218666df328b1e4048066833418b29927010fa01855e581",
+    "returncode": 1
+}

@@ -4,6 +4,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
 #include <libasr/pass/replace_array_op.h>
+#include <libasr/pass/array_struct_temporary.h>
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
@@ -165,6 +166,16 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
         // their whole-array arguments must not be replaced with element accesses.
     }
 
+    void replace_BitCast(ASR::BitCast_t* x) {
+        if( !ASRUtils::is_array(x->m_type) ) {
+            // A scalar-result BitCast (transfer with a scalar mold) reads its
+            // source as a whole to produce a single scalar; do not replace an
+            // array source with element accesses.
+            return ;
+        }
+        ASR::BaseExprReplacer<ArrayVarAddressReplacer>::replace_BitCast(x);
+    }
+
 };
 
 class ArrayVarAddressCollector: public ASR::CallReplacerOnExpressionsVisitor<ArrayVarAddressCollector> {
@@ -209,8 +220,9 @@ class ArrayVarAddressCollector: public ASR::CallReplacerOnExpressionsVisitor<Arr
 class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisitor> {
     public:
 
-    FixTypeVisitor(Allocator& al_) {
-        (void)al_;      // Explicitly mark the parameter as unused
+    Allocator& al;
+
+    FixTypeVisitor(Allocator& al_): al(al_) {
     }
 
     void visit_Cast(const ASR::Cast_t& x) {
@@ -340,10 +352,30 @@ class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisito
         if( !ASRUtils::is_array(x.m_type) ) {
             return ;
         }
-        if( !ASRUtils::is_array(ASRUtils::expr_type(x.m_v)) &&
-            !ASRUtils::is_array(ASRUtils::symbol_type(x.m_m)) ) {
-            ASR::StructInstanceMember_t& xx = const_cast<ASR::StructInstanceMember_t&>(x);
+        if( ASRUtils::is_array(ASRUtils::expr_type(x.m_v)) ) {
+            return ;
+        }
+        ASR::StructInstanceMember_t& xx = const_cast<ASR::StructInstanceMember_t&>(x);
+        ASR::ttype_t* member_type = ASRUtils::symbol_type(x.m_m);
+        if( !ASRUtils::is_array(member_type) ) {
             xx.m_type = ASRUtils::extract_type(x.m_type);
+            return ;
+        }
+        // An array component of a vector-subscripted base, `w(idx)%u` in
+        // `w(idx)%u(2)`, is typed with the shape of its base. Once the loop
+        // has indexed the base, the component is the declared array again.
+        // It has an explicit shape: a component to the right of a vector
+        // subscript cannot be allocatable or a pointer.
+        if( !ASRUtils::is_allocatable_or_pointer(x.m_type) &&
+            !ASRUtils::is_allocatable_or_pointer(member_type) &&
+            ASRUtils::is_fixed_size_array(member_type) ) {
+            ASR::dimension_t* m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                member_type, m_dims);
+            Vec<ASR::dimension_t> dims;
+            dims.from_pointer_n_copy(al, m_dims, n_dims);
+            xx.m_type = ASRUtils::duplicate_type(al, x.m_type, &dims,
+                ASRUtils::extract_physical_type(member_type), true);
         }
     }
 
@@ -785,7 +817,8 @@ public:
         }
 };
 
-// Replaces BitCast (transfer) nodes that return arrays with temporary variables
+// Replaces BitCast (transfer) nodes that return arrays, or read array sources
+// into scalar results, with temporary variables
 class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
     public:
 
@@ -799,18 +832,24 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
     }
 
     void replace_BitCast(ASR::BitCast_t* x) {
-        if( !ASRUtils::is_array(x->m_type) ) {
+        ASR::BaseExprReplacer<BitCastArrayReplacer>::replace_BitCast(x);
+        if( !ASRUtils::is_array(x->m_type) &&
+            !ASRUtils::is_array(ASRUtils::expr_type(x->m_source)) ) {
             return ;
         }
         // Create a temporary variable with the BitCast's result type
         const Location& loc = x->base.base.loc;
+        ASR::ttype_t* tmp_type = x->m_type;
+        if( !ASRUtils::is_array(tmp_type) ) {
+            tmp_type = normalize_string_temporary_type(al, loc, tmp_type, true);
+        }
         std::string tmp_name = current_scope->get_unique_name(
             "__libasr_bitcast_tmp_");
         ASR::symbol_t* tmp_sym = ASR::down_cast<ASR::symbol_t>(
             ASRUtils::make_Variable_t_util(
                 al, loc, current_scope, s2c(al, tmp_name), nullptr, 0,
                 ASR::intentType::Local, nullptr, nullptr,
-                ASR::storage_typeType::Default, x->m_type, nullptr,
+                ASR::storage_typeType::Default, tmp_type, nullptr,
                 ASR::abiType::Source, ASR::accessType::Public,
                 ASR::presenceType::Required, false));
         current_scope->add_symbol(tmp_name, tmp_sym);
@@ -820,7 +859,8 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
         ASR::expr_t* bitcast_expr = ASRUtils::EXPR((ASR::asr_t*)x);
         bc_stmts.push_back(al, ASRUtils::STMT(
             ASRUtils::make_Assignment_t_util(
-                al, loc, tmp_var, bitcast_expr, nullptr, false, false)));
+                al, loc, tmp_var, bitcast_expr, nullptr,
+                ASRUtils::is_allocatable(tmp_type), false)));
 
         // Replace the BitCast in the expression with the temporary
         *current_expr = tmp_var;
@@ -1191,7 +1231,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
     static bool can_reevaluate_subscript(ASR::expr_t* subscript) {
         return ASRUtils::is_value_constant(ASRUtils::expr_value(subscript)) ||
             ASR::is_a<ASR::Var_t>(*subscript) ||
-            PassUtils::is_reevaluable_integer_expr(subscript);
+            PassUtils::is_reevaluable_integer_expr(subscript, true, true);
     }
 
     // The reference to the element of the base array of `section` that
@@ -1684,6 +1724,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
     // The address of the array the loop indexes: `s` in `s%val` with `s` an array.
     ASR::expr_t** indexed_array_address(ASR::expr_t** expr_address) {
+        ASR::expr_t** vector_subscripted_base =
+            ASRUtils::vector_subscripted_struct_base(expr_address);
+        if( vector_subscripted_base != nullptr ) {
+            return vector_subscripted_base;
+        }
         ASR::expr_t* expr = *expr_address;
         if( !ASR::is_a<ASR::StructInstanceMember_t>(*expr) &&
             !(ASR::is_a<ASR::ArrayItem_t>(*expr) &&
@@ -1926,7 +1971,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                        const std::vector<ASR::expr_t*>* scalar_targets = nullptr,
                        const std::set<ASR::expr_t*>* conforming_operands = nullptr,
                        bool check_section_ends = false,
-                       ASR::stmt_t* next_stmt = nullptr) {
+                       ASR::stmt_t* next_stmt = nullptr,
+                       char* outer_loop_name = nullptr) {
         Vec<size_t> var_ranks;
         Vec<ASR::expr_t*> vars_expr;
         var_ranks.reserve(al, vars.size()); vars_expr.reserve(al, vars.size());
@@ -2064,13 +2110,15 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         }
         increment_index_variables(var2indices, var_with_maxrank, 0,
                                   do_loop_body, loc, &index2step);
-        ASR::stmt_t* do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, loc, nullptr,
+        size_t max_rank = var_ranks[var_with_maxrank];
+        ASR::stmt_t* do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, loc,
+            max_rank == 1 ? outer_loop_name : nullptr,
             do_loop_head, do_loop_body.p, do_loop_body.size(), nullptr, 0));
         parent_do_loop_body.push_back(al, do_loop);
         do_loop_body.from_pointer_n_copy(al, parent_do_loop_body.p, parent_do_loop_body.size());
         parent_do_loop_body.reserve(al, 1);
 
-        for( int64_t i = 1; i < static_cast<int64_t>(var_ranks[var_with_maxrank]); i++ ) {
+        for( int64_t i = 1; i < static_cast<int64_t>(max_rank); i++ ) {
             set_index_variables(var2indices, vars_expr, var_with_maxrank,
                                 i, parent_do_loop_body, loc);
             increment_index_variables(var2indices, var_with_maxrank, i,
@@ -2080,7 +2128,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             do_loop_head.m_v = var2indices[var_with_maxrank].p[i];
             get_loop_bounds(vars_expr[var_with_maxrank], i, do_loop_head.m_start,
                 do_loop_head.m_end, do_loop_head.m_increment);
-            ASR::stmt_t* do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, loc, nullptr,
+            ASR::stmt_t* do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, loc,
+                i == static_cast<int64_t>(max_rank) - 1 ? outer_loop_name : nullptr,
                 do_loop_head, do_loop_body.p, do_loop_body.size(), nullptr, 0));
             parent_do_loop_body.push_back(al, do_loop);
             do_loop_body.from_pointer_n_copy(al, parent_do_loop_body.p, parent_do_loop_body.size());
@@ -3521,68 +3570,104 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             nullptr, false, false)));
 
         ASRUtils::ExprStmtDuplicator duplicator(al);
-        ASR::Assignment_t* element_stmt = nullptr;
-        ASR::expr_t* element = array;
-        if (array && ASRUtils::ElementwiseReduction::accumulate_uses_element_twice(reduction)) {
-            std::string element_name = current_scope->get_unique_name("__libasr_reduction_element");
-            ASR::symbol_t* element_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
-                al, loc, current_scope, s2c(al, element_name), nullptr, 0, ASR::intentType::Local,
-                nullptr, nullptr, ASR::storage_typeType::Default,
-                ASRUtils::duplicate_type(al, reduction->m_type), nullptr,
-                ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
-            current_scope->add_symbol(element_name, element_sym);
-            element = ASRUtils::EXPR(ASR::make_Var_t(al, loc, element_sym));
-            element_stmt = ASR::down_cast2<ASR::Assignment_t>(ASRUtils::make_Assignment_t_util(
-                al, loc, element, duplicator.duplicate_expr(array), nullptr, false, false));
-        }
-
-        // The operation may use the element more than once (e.g. MaxVal), so
-        // it is built on a placeholder that each use then replaces with a
-        // copy of the element. The elements of both vectors of DotProduct
-        // have the type of the accumulator.
-        ASR::expr_t* placeholder = array ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)) : nullptr;
-        ASR::expr_t* placeholder_b = vector_b ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)) : nullptr;
-        ASR::expr_t* update = ASRUtils::ElementwiseReduction::accumulate(al, loc,
-            reduction, ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)), placeholder,
-            placeholder_b);
-        for (auto& [operand_placeholder, operand]: {std::make_pair(placeholder, element),
-                std::make_pair(placeholder_b, vector_b)}) {
-            if (operand) {
-                ReplacePlaceholder replace_placeholder(al, operand_placeholder, operand);
-                replace_placeholder.current_expr = &update;
-                replace_placeholder.replace_expr(update);
-            }
-        }
-        update = duplicator.duplicate_expr(update);
-        ASR::Assignment_t* update_stmt = ASR::down_cast2<ASR::Assignment_t>(
-            ASRUtils::make_Assignment_t_util(al, loc, acc, update, nullptr, false, false));
-        // The statement that reads the elements of the operands
-        ASR::Assignment_t* read_stmt = element_stmt ? element_stmt : update_stmt;
+        bool is_all = reduction->m_arr_intrinsic_id ==
+            static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::All);
+        bool is_any = reduction->m_arr_intrinsic_id ==
+            static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Any);
 
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);
         Vec<ASR::expr_t**> fix_type_args;
         fix_type_args.reserve(al, 2);
-        // array_struct_temporary leaves a section operand in place only
-        // when the loop can index it through its base array
-        ArrayVarAddressCollector update_collector(al, vars, true);
-        update_collector.current_expr = &read_stmt->m_value;
-        update_collector.call_replacer();
-        fix_type_args.push_back(al, &read_stmt->m_value);
+
+        ASR::Assignment_t* element_stmt = nullptr;
+        ASR::Assignment_t* update_stmt = nullptr;
+        ASR::Assignment_t* read_stmt = nullptr;
         ASR::If_t* mask_stmt = nullptr;
-        if (mask) {
+        ASR::If_t* short_circuit_stmt = nullptr;
+        char* outer_loop_name = nullptr;
+
+        if (is_all || is_any) {
+            std::string loop_name_str = current_scope->get_unique_name("__libasr_reduction_loop");
+            outer_loop_name = s2c(al, loop_name_str);
+            ASR::expr_t* test_expr = duplicator.duplicate_expr(array);
+            if (is_all) {
+                test_expr = ASRUtils::EXPR(ASR::make_LogicalNot_t(al, loc,
+                    test_expr, ASRUtils::duplicate_type(al, ASRUtils::expr_type(test_expr)),
+                    nullptr));
+            }
+            int kind = ASRUtils::extract_kind_from_ttype_t(reduction->m_type);
+            ASR::expr_t* stop_val = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
+                al, loc, !is_all, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, kind))));
             Vec<ASR::stmt_t*> body;
             body.reserve(al, 2);
-            if (element_stmt) {
-                body.push_back(al, &element_stmt->base);
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                al, loc, acc, stop_val, nullptr, false, false)));
+            body.push_back(al, ASRUtils::STMT(ASR::make_Exit_t(al, loc, outer_loop_name)));
+            short_circuit_stmt = ASR::down_cast2<ASR::If_t>(ASR::make_If_t(al, loc,
+                nullptr, test_expr, body.p, body.size(), nullptr, 0));
+            ArrayVarAddressCollector test_collector(al, vars, true);
+            test_collector.current_expr = &short_circuit_stmt->m_test;
+            test_collector.call_replacer();
+            fix_type_args.push_back(al, &short_circuit_stmt->m_test);
+        } else {
+            ASR::expr_t* element = array;
+            if (array && ASRUtils::ElementwiseReduction::accumulate_uses_element_twice(reduction)) {
+                std::string element_name = current_scope->get_unique_name("__libasr_reduction_element");
+                ASR::symbol_t* element_sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+                    al, loc, current_scope, s2c(al, element_name), nullptr, 0, ASR::intentType::Local,
+                    nullptr, nullptr, ASR::storage_typeType::Default,
+                    ASRUtils::duplicate_type(al, reduction->m_type), nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
+                current_scope->add_symbol(element_name, element_sym);
+                element = ASRUtils::EXPR(ASR::make_Var_t(al, loc, element_sym));
+                element_stmt = ASR::down_cast2<ASR::Assignment_t>(ASRUtils::make_Assignment_t_util(
+                    al, loc, element, duplicator.duplicate_expr(array), nullptr, false, false));
             }
-            body.push_back(al, &update_stmt->base);
-            mask_stmt = ASR::down_cast2<ASR::If_t>(ASR::make_If_t(al, loc, nullptr,
-                duplicator.duplicate_expr(mask), body.p, body.size(), nullptr, 0));
-            ArrayVarAddressCollector mask_collector(al, vars, true);
-            mask_collector.current_expr = &mask_stmt->m_test;
-            mask_collector.call_replacer();
-            fix_type_args.push_back(al, &mask_stmt->m_test);
+
+            // The operation may use the element more than once (e.g. MaxVal), so
+            // it is built on a placeholder that each use then replaces with a
+            // copy of the element. The elements of both vectors of DotProduct
+            // have the type of the accumulator.
+            ASR::expr_t* placeholder = array ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)) : nullptr;
+            ASR::expr_t* placeholder_b = vector_b ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)) : nullptr;
+            ASR::expr_t* update = ASRUtils::ElementwiseReduction::accumulate(al, loc,
+                reduction, ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)), placeholder,
+                placeholder_b);
+            for (auto& [operand_placeholder, operand]: {std::make_pair(placeholder, element),
+                    std::make_pair(placeholder_b, vector_b)}) {
+                if (operand) {
+                    ReplacePlaceholder replace_placeholder(al, operand_placeholder, operand);
+                    replace_placeholder.current_expr = &update;
+                    replace_placeholder.replace_expr(update);
+                }
+            }
+            update = duplicator.duplicate_expr(update);
+            update_stmt = ASR::down_cast2<ASR::Assignment_t>(
+                ASRUtils::make_Assignment_t_util(al, loc, acc, update, nullptr, false, false));
+            // The statement that reads the elements of the operands
+            read_stmt = element_stmt ? element_stmt : update_stmt;
+
+            // array_struct_temporary leaves a section operand in place only
+            // when the loop can index it through its base array
+            ArrayVarAddressCollector update_collector(al, vars, true);
+            update_collector.current_expr = &read_stmt->m_value;
+            update_collector.call_replacer();
+            fix_type_args.push_back(al, &read_stmt->m_value);
+            if (mask) {
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 2);
+                if (element_stmt) {
+                    body.push_back(al, &element_stmt->base);
+                }
+                body.push_back(al, &update_stmt->base);
+                mask_stmt = ASR::down_cast2<ASR::If_t>(ASR::make_If_t(al, loc, nullptr,
+                    duplicator.duplicate_expr(mask), body.p, body.size(), nullptr, 0));
+                ArrayVarAddressCollector mask_collector(al, vars, true);
+                mask_collector.current_expr = &mask_stmt->m_test;
+                mask_collector.call_replacer();
+                fix_type_args.push_back(al, &mask_stmt->m_test);
+            }
         }
         LCOMPILERS_ASSERT(vars.size() > 0);
 
@@ -3593,9 +3678,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             Vec<ASR::expr_t*> components;
             components.reserve(al, 2);
             CollectComponentsFromElementalExpr collect_components(al, components);
-            collect_components.visit_expr(*read_stmt->m_value);
-            if (mask_stmt) {
-                collect_components.visit_expr(*mask_stmt->m_test);
+            if (short_circuit_stmt) {
+                collect_components.visit_expr(*short_circuit_stmt->m_test);
+            } else {
+                collect_components.visit_expr(*read_stmt->m_value);
+                if (mask_stmt) {
+                    collect_components.visit_expr(*mask_stmt->m_test);
+                }
             }
             for (size_t i = 0; i < vars.size(); i++) {
                 if (ASR::is_a<ASR::ArraySection_t>(**vars[i])) {
@@ -3618,7 +3707,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
         }
 
-        if (mask_stmt) {
+        if (short_circuit_stmt) {
+            generate_loop(*short_circuit_stmt, vars, fix_type_args, loc, nullptr,
+                &conforming_operands, true, nullptr, outer_loop_name);
+        } else if (mask_stmt) {
             generate_loop(*mask_stmt, vars, fix_type_args, loc, nullptr,
                 &conforming_operands, true);
         } else if (element_stmt) {
@@ -3728,9 +3820,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             !ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value) ) {
             is_target_section_indexed_through_base = true;
         }
+        // `w(idx)%u = ...` is assigned through `w(idx(i))%u` in the same way.
         if( ( is_array_indexed_with_array_indices_check(xx.m_value) ) ||
             ( is_array_indexed_with_array_indices_check(xx.m_target) &&
-              !is_target_section_indexed_through_base ) ) {
+              !is_target_section_indexed_through_base ) ||
+            ASRUtils::vector_subscripted_struct_base(&xx.m_target) != nullptr ) {
             // For an allocatable LHS that needs (re)allocation, emit
             // an explicit ReAlloc using the value's per-dimension sizes
             // (computed from the vector subscripts / section bounds)
@@ -3766,8 +3860,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             return ;
         }
 
-        if( call_replace_on_expr(xx.m_value->type) ||
-            ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value) ) {
+        // An elemental defined assignment from an array constructor calls
+        // the overloaded subroutine for each element below; storing the
+        // constructor element by element would bypass the subroutine.
+        if( xx.m_overloaded == nullptr &&
+            (call_replace_on_expr(xx.m_value->type) ||
+             ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value)) ) {
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value)) {
                 ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(xx.m_value);
                 Vec<ASR::expr_t*> args;
@@ -3817,14 +3915,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             return ;
         }
 
-        // Pre-evaluate any BitCast (transfer) nodes with array results
-        // that are nested inside the value expression. BitCast is a
-        // whole-array operation and must not be expanded element-wise.
-        // We materialize them into temporaries before the loop so that
-        // the loop can index into the temporary instead.
-        // Skip when the value IS a BitCast directly — that case is
-        // handled specially below.
-        if (!ASR::is_a<ASR::BitCast_t>(*xx.m_value)) {
+        // Pre-evaluate any BitCast (transfer) nodes with array results, or
+        // with array sources producing scalar results, that are nested inside
+        // the value expression (or are a scalar-result BitCast broadcast to
+        // an array target). BitCast is a whole-array operation and must not
+        // be expanded element-wise; hoisting array-to-scalar BitCast out of
+        // the loop also avoids target/source aliasing (e.g. v = v + transfer(v, 1.0)).
+        // Skip when the value IS an array-result BitCast directly — that case
+        // is handled specially below.
+        if (!ASR::is_a<ASR::BitCast_t>(*xx.m_value) ||
+            !ASRUtils::is_array(ASRUtils::expr_type(xx.m_value))) {
             BitCastArrayVisitor bc_visitor(al);
             bc_visitor.set_scope(current_scope);
             bc_visitor.init_bc_stmts();
@@ -3833,24 +3933,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             // Lower each `tmp = BitCast(...)` assignment through visit_stmt
             // so it goes through the full array_op lowering (element-wise
             // loop expansion for char BitCast, memcpy for mismatched sizes, etc.)
-            Vec<ASR::stmt_t*>& bc_stmts = bc_visitor.get_bc_stmts();
-            for (size_t i = 0; i < bc_stmts.size(); i++) {
-                Vec<ASR::stmt_t*> saved_pass_result;
-                saved_pass_result.from_pointer_n_copy(al,
-                    pass_result.p, pass_result.size());
-                pass_result.n = 0;
-                pass_result.reserve(al, 1);
-                visit_stmt(*bc_stmts[i]);
-                if (pass_result.size() > 0) {
-                    for (size_t j = 0; j < pass_result.size(); j++) {
-                        saved_pass_result.push_back(al, pass_result[j]);
-                    }
-                } else {
-                    saved_pass_result.push_back(al, bc_stmts[i]);
-                }
-                pass_result.from_pointer_n_copy(al,
-                    saved_pass_result.p, saved_pass_result.size());
-            }
+            lower_bitcast_stmts(bc_visitor.get_bc_stmts());
         }
 
         Vec<ASR::expr_t**> vars;
@@ -4320,6 +4403,26 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         generate_loop(x, vars, fix_type_args, loc);
     }
 
+    void lower_bitcast_stmts(Vec<ASR::stmt_t*>& bc_stmts) {
+        for (size_t i = 0; i < bc_stmts.size(); i++) {
+            Vec<ASR::stmt_t*> saved_pass_result;
+            saved_pass_result.from_pointer_n_copy(al,
+                pass_result.p, pass_result.size());
+            pass_result.n = 0;
+            pass_result.reserve(al, 1);
+            visit_stmt(*bc_stmts[i]);
+            if (pass_result.size() > 0) {
+                for (size_t j = 0; j < pass_result.size(); j++) {
+                    saved_pass_result.push_back(al, pass_result[j]);
+                }
+            } else {
+                saved_pass_result.push_back(al, bc_stmts[i]);
+            }
+            pass_result.from_pointer_n_copy(al,
+                saved_pass_result.p, saved_pass_result.size());
+        }
+    }
+
     void visit_If(const ASR::If_t& x) {
         if( !ASRUtils::is_array(ASRUtils::expr_type(x.m_test)) ) {
             ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisitor>::visit_If(x);
@@ -4327,6 +4430,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         }
 
         const Location loc = x.base.base.loc;
+
+        BitCastArrayVisitor bc_visitor(al);
+        bc_visitor.set_scope(current_scope);
+        bc_visitor.init_bc_stmts();
+        bc_visitor.visit_If(x);
+        lower_bitcast_stmts(bc_visitor.get_bc_stmts());
 
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);

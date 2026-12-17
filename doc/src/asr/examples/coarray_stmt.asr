@@ -140,9 +140,11 @@
             :errmsg nil
           )
           (ChangeTeam
+            :name nil
             :team (Var
               :v (SymbolRef 1 "team")
             )
+            :coarray_associations []
             :stat nil
             :errmsg nil
             :body [

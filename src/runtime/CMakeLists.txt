@@ -42,10 +42,10 @@ endmacro(lfortran_compile_runtime)
 
 lfortran_compile_runtime(lfortran_intrinsic_iso_fortran_env pure)
 
-lfortran_compile_runtime(lfortran_intrinsic_ieee_arithmetic pure)
-add_dependencies(lfortran_intrinsic_ieee_arithmetic lfortran_intrinsic_iso_fortran_env)
-
 lfortran_compile_runtime(lfortran_intrinsic_ieee_exceptions pure)
+
+lfortran_compile_runtime(lfortran_intrinsic_ieee_arithmetic pure)
+add_dependencies(lfortran_intrinsic_ieee_arithmetic lfortran_intrinsic_iso_fortran_env lfortran_intrinsic_ieee_exceptions)
 
 lfortran_compile_runtime(lfortran_intrinsic_iso_c_binding pure)
 

@@ -1,4 +1,5 @@
 module lfortran_intrinsic_ieee_arithmetic
+    use ieee_exceptions
     implicit none
 
     type ieee_class_type
@@ -27,23 +28,6 @@ module lfortran_intrinsic_ieee_arithmetic
     type(ieee_round_type), parameter :: ieee_up = ieee_round_type(2)
     type(ieee_round_type), parameter :: ieee_down = ieee_round_type(3)
     type(ieee_round_type), parameter :: ieee_other = ieee_round_type(4)
-
-    ! IEEE exception flags
-    type ieee_flag_type
-        integer :: value
-    end type
-
-    type(ieee_flag_type), parameter :: ieee_invalid = ieee_flag_type(1)
-    type(ieee_flag_type), parameter :: ieee_overflow = ieee_flag_type(2)
-    type(ieee_flag_type), parameter :: ieee_divide_by_zero = ieee_flag_type(3)
-    type(ieee_flag_type), parameter :: ieee_underflow = ieee_flag_type(4)
-    type(ieee_flag_type), parameter :: ieee_inexact = ieee_flag_type(5)
-
-    ! IEEE status type (for saving/restoring exception state)
-    type ieee_status_type
-        private
-        integer :: flags(5)
-    end type
 
     interface ieee_class
         module procedure spieee_class, dpieee_class, qpieee_class, xpieee_class
@@ -97,6 +81,10 @@ module lfortran_intrinsic_ieee_arithmetic
         module procedure spieee_rem, dpieee_rem
     end interface
 
+    interface ieee_fma
+        module procedure spieee_fma, dpieee_fma, qpieee_fma, xpieee_fma
+    end interface
+
     interface ieee_support_inf
         module procedure spieee_support_inf, dpieee_support_inf, qpieee_support_inf, xpieee_support_inf
     end interface
@@ -140,27 +128,27 @@ module lfortran_intrinsic_ieee_arithmetic
     ! two specifics whose only real argument is optional would not be
     ! distinguishable (F2018 C1514).
     interface ieee_support_denormal
-        module procedure spieee_support_denormal, dpieee_support_denormal
+        module procedure spieee_support_denormal, dpieee_support_denormal, qpieee_support_denormal, xpieee_support_denormal
     end interface
 
     interface ieee_support_divide
-        module procedure spieee_support_divide, dpieee_support_divide
+        module procedure spieee_support_divide, dpieee_support_divide, qpieee_support_divide, xpieee_support_divide
     end interface
 
     interface ieee_support_sqrt
-        module procedure spieee_support_sqrt, dpieee_support_sqrt
+        module procedure spieee_support_sqrt, dpieee_support_sqrt, qpieee_support_sqrt, xpieee_support_sqrt
     end interface
 
     interface ieee_support_standard
-        module procedure spieee_support_standard, dpieee_support_standard
+        module procedure spieee_support_standard, dpieee_support_standard, qpieee_support_standard, xpieee_support_standard
     end interface
 
     interface ieee_support_io
-        module procedure spieee_support_io, dpieee_support_io
+        module procedure spieee_support_io, dpieee_support_io, qpieee_support_io, xpieee_support_io
     end interface
 
     interface ieee_support_rounding
-        module procedure spieee_support_rounding, dpieee_support_rounding
+        module procedure spieee_support_rounding, dpieee_support_rounding, qpieee_support_rounding, xpieee_support_rounding
     end interface
 
     contains
@@ -495,6 +483,32 @@ module lfortran_intrinsic_ieee_arithmetic
             end function
         end interface
         r = c_remainder(x, y)
+    end function
+
+    elemental function spieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real32
+        real(real32), intent(in) :: a, b, c
+        real(real32) :: r
+        interface
+            pure real(real32) function c_fmaf(a, b, c) bind(c, name="fmaf")
+                import :: real32
+                real(real32), intent(in), value :: a, b, c
+            end function
+        end interface
+        r = c_fmaf(a, b, c)
+    end function
+
+    elemental function dpieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real64
+        real(real64), intent(in) :: a, b, c
+        real(real64) :: r
+        interface
+            pure real(real64) function c_fma(a, b, c) bind(c, name="fma")
+                import :: real64
+                real(real64), intent(in), value :: a, b, c
+            end function
+        end interface
+        r = c_fma(a, b, c)
     end function
 
     elemental function spieee_support_inf(x) result(r)
@@ -857,39 +871,6 @@ module lfortran_intrinsic_ieee_arithmetic
     ! Exception Handling Functions (Subroutines)
     ! ========================================================================
 
-    ! IEEE_GET_FLAG
-    elemental subroutine ieee_get_flag(flag, flag_value)
-        type(ieee_flag_type), intent(in) :: flag
-        logical, intent(out) :: flag_value
-        ! TODO: Implement using C binding to get actual exception flags
-        ! For now, always return false (no exceptions)
-        flag_value = .false.
-    end subroutine
-
-    ! IEEE_SET_FLAG
-    elemental subroutine ieee_set_flag(flag, flag_value)
-        type(ieee_flag_type), intent(in) :: flag
-        logical, intent(in) :: flag_value
-        ! TODO: Implement using C binding to set exception flags
-        ! This requires calling feclearexcept() or feraiseexcept() from C
-    end subroutine
-
-    ! IEEE_GET_HALTING_MODE
-    elemental subroutine ieee_get_halting_mode(flag, halting)
-        type(ieee_flag_type), intent(in) :: flag
-        logical, intent(out) :: halting
-        ! TODO: Implement halting mode query
-        ! For now, return false (no halting on exceptions)
-        halting = .false.
-    end subroutine
-
-    ! IEEE_SET_HALTING_MODE
-    elemental subroutine ieee_set_halting_mode(flag, halting)
-        type(ieee_flag_type), intent(in) :: flag
-        logical, intent(in) :: halting
-        ! TODO: Implement halting mode setting
-    end subroutine
-
     ! IEEE_GET_UNDERFLOW_MODE
     subroutine ieee_get_underflow_mode(gradual)
         logical, intent(out) :: gradual
@@ -901,20 +882,6 @@ module lfortran_intrinsic_ieee_arithmetic
     subroutine ieee_set_underflow_mode(gradual)
         logical, intent(in) :: gradual
         ! TODO: Implement using C binding to set FTZ/DAZ mode
-    end subroutine
-
-    ! IEEE_GET_STATUS
-    subroutine ieee_get_status(status_value)
-        type(ieee_status_type), intent(out) :: status_value
-        ! TODO: Implement using C binding to save FPU status
-        ! For now, initialize to default state
-        status_value%flags = 0
-    end subroutine
-
-    ! IEEE_SET_STATUS
-    subroutine ieee_set_status(status_value)
-        type(ieee_status_type), intent(in) :: status_value
-        ! TODO: Implement using C binding to restore FPU status
     end subroutine
 
     ! IEEE_SUPPORT_FLAG
@@ -1115,6 +1082,18 @@ module lfortran_intrinsic_ieee_arithmetic
         r = abs(x) * sign(1.0_10, y)
     end function
 
+    elemental function xpieee_fma(a, b, c) result(r)
+        real(10), intent(in) :: a, b, c
+        real(10) :: r
+        interface
+            pure subroutine c_ieee_fma10(a, b, c, r) bind(c, name="_lfortran_ieee_fma10")
+                real(10), intent(in) :: a, b, c
+                real(10), intent(out) :: r
+            end subroutine
+        end interface
+        call c_ieee_fma10(a, b, c, r)
+    end function
+
     elemental function xpieee_support_datatype(x) result(r)
         real(10), intent(in) :: x
         logical :: r
@@ -1128,6 +1107,43 @@ module lfortran_intrinsic_ieee_arithmetic
     end function
 
     elemental function xpieee_support_nan(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_denormal(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_divide(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_sqrt(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_standard(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_io(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_rounding(round_value, x) result(r)
+        type(ieee_round_type), intent(in) :: round_value
         real(10), intent(in) :: x
         logical :: r
         r = .true.
@@ -1247,6 +1263,20 @@ module lfortran_intrinsic_ieee_arithmetic
         r = abs(x) * sign(1.0_real128, y)
     end function
 
+    elemental function qpieee_fma(a, b, c) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: a, b, c
+        real(real128) :: r
+        interface
+            pure subroutine c_ieee_fmaq(a, b, c, r) bind(c, name="_lfortran_ieee_fmaq")
+                import :: real128
+                real(real128), intent(in) :: a, b, c
+                real(real128), intent(out) :: r
+            end subroutine
+        end interface
+        call c_ieee_fmaq(a, b, c, r)
+    end function
+
     elemental function qpieee_support_datatype(x) result(r)
         use iso_fortran_env, only: real128
         real(real128), intent(in) :: x
@@ -1263,6 +1293,49 @@ module lfortran_intrinsic_ieee_arithmetic
 
     elemental function qpieee_support_nan(x) result(r)
         use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_denormal(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_divide(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_sqrt(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_standard(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_io(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_rounding(round_value, x) result(r)
+        use iso_fortran_env, only: real128
+        type(ieee_round_type), intent(in) :: round_value
         real(real128), intent(in) :: x
         logical :: r
         r = .true.

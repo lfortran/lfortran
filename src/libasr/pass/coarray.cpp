@@ -203,6 +203,164 @@ class PRIFInterface {
             return get_or_create_prif_get_subroutine(loc, "prif_put");
         }
 
+        // subroutine prif_atomic_define_int(image_num, coarray_handle, offset, value, stat)
+        // subroutine prif_atomic_ref_int(image_num, coarray_handle, offset, value, stat)
+        //     integer(c_int), intent(in) :: image_num
+        //     type(prif_coarray_handle), intent(in) :: coarray_handle
+        //     integer(c_size_t), intent(in) :: offset
+        //     integer(PRIF_ATOMIC_INT_KIND), intent(in) :: value  (intent(out) for ref)
+        //     integer(c_int), intent(out), optional :: stat
+        ASR::symbol_t* get_or_create_prif_atomic_access_int_sub(const Location &loc, bool is_define) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = get_mangled_name("prif",
+                is_define ? "prif_atomic_define_int" : "prif_atomic_ref_int");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
+                return existing;
+            }
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *i32 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::ttype_t *i64 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
+
+            ASR::symbol_t *image_num_sym = declare_variable(
+                fn_symtab, loc, "image_num", i32, ASR::intentType::In, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::presenceType::Required, false);
+            ASR::expr_t *image_num = ASRUtils::EXPR(ASR::make_Var_t(al, loc, image_num_sym));
+            ASR::expr_t *coarray_handle = make_struct_var(
+                fn_symtab, loc, "coarray_handle", handle_sym,
+                ASR::intentType::In, ASR::presenceType::Required, false);
+            ASR::expr_t *offset = b.Variable(fn_symtab, "offset", i64,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false);
+            ASR::expr_t *value = b.Variable(fn_symtab, "value", i64,
+                is_define ? ASR::intentType::In : ASR::intentType::Out,
+                nullptr, ASR::abiType::Source, false);
+            ASR::symbol_t *stat_sym = declare_variable(
+                fn_symtab, loc, "stat", i32, ASR::intentType::Out, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::presenceType::Optional, false);
+            ASR::expr_t *stat = ASRUtils::EXPR(ASR::make_Var_t(al, loc, stat_sym));
+
+            Vec<ASR::expr_t*> args; args.reserve(al, 5);
+            args.push_back(al, image_num);
+            args.push_back(al, coarray_handle);
+            args.push_back(al, offset);
+            args.push_back(al, value);
+            args.push_back(al, stat);
+
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
+                args.p, args.n, nullptr, 0, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::Interface,
+                s2c(al, sym_name),
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
+        // Wrapper that computes image_num from the cosubscripts and calls
+        // prif_atomic_define_int / prif_atomic_ref_int.
+        ASR::symbol_t* get_or_create_prif_atomic_access_wrapper(const Location &loc,
+                bool is_define, bool has_stat) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string symbol_name = std::string("lcompilers_prif_atomic_")
+                + (is_define ? "define" : "ref") + "_int" + (has_stat ? "_stat" : "");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(symbol_name)) {
+                return existing;
+            }
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
+
+            ASR::expr_t *coarray_handle = make_struct_var(
+                fn_symtab, loc, "coarray_handle", handle_sym,
+                ASR::intentType::In, ASR::presenceType::Required, false);
+            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+            ASR::dimension_t d; d.loc = loc; d.m_start = nullptr; d.m_length = nullptr;
+            dims.push_back(al, d);
+            ASR::ttype_t *i64_arr = ASRUtils::make_Array_t_util(al, loc, int64_type, dims.p, dims.n);
+            ASR::expr_t *sub = b.Variable(fn_symtab, "sub", i64_arr,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, true);
+            ASR::expr_t *offset = b.Variable(fn_symtab, "offset", int64_type,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, true);
+            ASR::expr_t *value = is_define
+                ? b.Variable(fn_symtab, "value", int64_type, ASR::intentType::In,
+                    nullptr, ASR::abiType::Source, true)
+                : b.Variable(fn_symtab, "value", int64_type, ASR::intentType::Out,
+                    nullptr, ASR::abiType::Source, false);
+            ASR::expr_t *stat = nullptr;
+            if (has_stat) {
+                stat = b.Variable(fn_symtab, "stat", int32_type, ASR::intentType::Out,
+                    nullptr, ASR::abiType::Source, false);
+            }
+
+            Vec<ASR::expr_t*> args; args.reserve(al, 5);
+            args.push_back(al, coarray_handle);
+            args.push_back(al, sub);
+            args.push_back(al, offset);
+            args.push_back(al, value);
+            if (stat) {
+                args.push_back(al, stat);
+            }
+
+            ASR::symbol_t *image_num_sym = declare_variable(
+                fn_symtab, loc, "image_num", int32_type, ASR::intentType::Local, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::presenceType::Required, false);
+            ASR::expr_t *image_num = ASRUtils::EXPR(ASR::make_Var_t(al, loc, image_num_sym));
+
+            ASR::symbol_t *prif_img_idx_sym = get_or_create_prif_initial_team_index_subroutine(loc);
+            Vec<ASR::call_arg_t> img_idx_args; img_idx_args.reserve(al, 4);
+            ASR::call_arg_t h_arg; h_arg.loc = loc; h_arg.m_value = coarray_handle;
+            ASR::call_arg_t s_arg; s_arg.loc = loc; s_arg.m_value = sub;
+            ASR::call_arg_t i_arg; i_arg.loc = loc; i_arg.m_value = image_num;
+            ASR::call_arg_t no_stat_arg; no_stat_arg.loc = loc; no_stat_arg.m_value = nullptr;
+            img_idx_args.push_back(al, h_arg);
+            img_idx_args.push_back(al, s_arg);
+            img_idx_args.push_back(al, i_arg);
+            img_idx_args.push_back(al, no_stat_arg);
+
+            ASR::symbol_t *prif_sym = get_or_create_prif_atomic_access_int_sub(loc, is_define);
+            Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 5);
+            ASR::call_arg_t image_arg; image_arg.loc = loc; image_arg.m_value = image_num;
+            ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
+            ASR::call_arg_t offset_arg; offset_arg.loc = loc; offset_arg.m_value = offset;
+            ASR::call_arg_t value_arg; value_arg.loc = loc; value_arg.m_value = value;
+            ASR::call_arg_t stat_arg; stat_arg.loc = loc; stat_arg.m_value = stat;
+            call_args.push_back(al, image_arg);
+            call_args.push_back(al, handle_arg);
+            call_args.push_back(al, offset_arg);
+            call_args.push_back(al, value_arg);
+            call_args.push_back(al, stat_arg);
+
+            Vec<ASR::stmt_t*> body; body.reserve(al, 2);
+            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                al, loc, prif_img_idx_sym, nullptr, img_idx_args.p, img_idx_args.n, nullptr, false)));
+            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                al, loc, prif_sym, nullptr, call_args.p, call_args.n, nullptr, false)));
+
+            Vec<char*> dep; dep.reserve(al, 2);
+            dep.push_back(al, s2c(al, get_mangled_name("prif", "prif_initial_team_index")));
+            dep.push_back(al, s2c(al, get_mangled_name("prif",
+                is_define ? "prif_atomic_define_int" : "prif_atomic_ref_int")));
+
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, symbol_name), dep.p, dep.n,
+                args.p, args.n, body.p, body.n, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::Implementation, nullptr,
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+
+            global_scope->add_symbol(symbol_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
         ASR::symbol_t* get_or_create_prif_initial_team_index_subroutine(const Location &loc) {
             SymbolTable *global_scope = unit.m_symtab;
             std::string sym_name = get_mangled_name("prif", "prif_initial_team_index");
@@ -1304,12 +1462,21 @@ class PRIFInterface {
         // kind is converted to integer(4), as an exit status cannot be wider.
         // F2023 requires a scalar default character or scalar integer.
         ASR::stmt_t* make_prif_error_stop_call(const Location &loc, ASR::expr_t *code) {
+            return make_prif_stop_like_call(loc, code, true);
+        }
+
+        // STOP becomes a call of prif_stop, for the same reason and with the
+        // same rules for the stop code as ERROR STOP above.
+        ASR::stmt_t* make_prif_stop_call(const Location &loc, ASR::expr_t *code) {
+            return make_prif_stop_like_call(loc, code, false);
+        }
+
+        ASR::stmt_t* make_prif_stop_like_call(const Location &loc, ASR::expr_t *code,
+                bool is_error_stop) {
             ASR::expr_t *sci = nullptr, *scc = nullptr;
             if (code) {
                 ASR::ttype_t *t = ASRUtils::expr_type(code);
-                if (ASRUtils::is_array(t)) {
-                    throw LCompilersException("ERROR STOP: the stop code must be a scalar");
-                }
+                LCOMPILERS_ASSERT(!ASRUtils::is_array(t));
                 if (ASRUtils::is_integer(*t)) {
                     if (ASRUtils::extract_kind_from_ttype_t(t) != 4) {
                         ASR::ttype_t *i4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
@@ -1319,15 +1486,14 @@ class PRIFInterface {
                         sci = code;
                     }
                 } else if (ASRUtils::is_string_only(t)) {
-                    if (ASRUtils::extract_kind_from_ttype_t(t) != 1) {
-                        throw LCompilersException("ERROR STOP: a character stop code must be of default kind");
-                    }
+                    LCOMPILERS_ASSERT(ASRUtils::extract_kind_from_ttype_t(t) == 1);
                     scc = code;
                 } else {
-                    throw LCompilersException("ERROR STOP: the stop code must be of type integer or character");
+                    LCOMPILERS_ASSERT_MSG(false, "the stop code must be an integer or a character");
                 }
             }
-            ASR::symbol_t *error_stop_sub = get_or_create_prif_error_stop_sub(loc);
+            ASR::symbol_t *stop_sub = is_error_stop ? get_or_create_prif_error_stop_sub(loc)
+                : get_or_create_prif_stop_sub(loc);
             Vec<ASR::call_arg_t> args; args.reserve(al, 3);
             ASR::call_arg_t quiet_arg; quiet_arg.loc = loc;
             quiet_arg.m_value = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
@@ -1338,7 +1504,7 @@ class PRIFInterface {
             args.push_back(al, sci_arg);
             args.push_back(al, scc_arg);
             return ASRUtils::STMT(ASR::make_SubroutineCall_t(
-                al, loc, error_stop_sub, nullptr, args.p, args.n, nullptr, false));
+                al, loc, stop_sub, nullptr, args.p, args.n, nullptr, false));
         }
 
         ASR::symbol_t* get_or_create_prif_stop_like_sub(const Location &loc, const std::string &prif_name) {
@@ -1487,6 +1653,166 @@ class PRIFInterface {
 
             return ASRUtils::STMT(ASR::make_SubroutineCall_t(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
+        }
+
+        // prif_alias_create(source_handle, alias_lcobounds, alias_ucobounds,
+        //                   data_pointer_offset, alias_handle)
+        ASR::symbol_t* get_or_create_prif_alias_create_sub(const Location &loc) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = get_mangled_name("prif", "prif_alias_create");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
+                return existing;
+            }
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
+            ASR::expr_t *source_handle = make_struct_var(fn_symtab, loc, "source_handle",
+                handle_struct, ASR::intentType::In, ASR::presenceType::Required, false);
+            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
+            ASR::dimension_t d; d.loc = loc; d.m_start = nullptr; d.m_length = nullptr;
+            dims.push_back(al, d);
+            ASR::ttype_t *i64_arr = ASRUtils::make_Array_t_util(al, loc, int64, dims.p, dims.n);
+            ASR::expr_t *alias_lcobounds = b.Variable(fn_symtab, "alias_lcobounds", i64_arr,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false);
+            ASR::expr_t *alias_ucobounds = b.Variable(fn_symtab, "alias_ucobounds", i64_arr,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false);
+            ASR::expr_t *data_pointer_offset = b.Variable(fn_symtab, "data_pointer_offset", int64,
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false);
+            ASR::expr_t *alias_handle = make_struct_var(fn_symtab, loc, "alias_handle",
+                handle_struct, ASR::intentType::Out, ASR::presenceType::Required, false);
+
+            Vec<ASR::expr_t*> args; args.reserve(al, 5);
+            args.push_back(al, source_handle);
+            args.push_back(al, alias_lcobounds);
+            args.push_back(al, alias_ucobounds);
+            args.push_back(al, data_pointer_offset);
+            args.push_back(al, alias_handle);
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
+                args.p, args.n, nullptr, 0, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::Interface,
+                s2c(al, sym_name),
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
+        // prif_alias_destroy(alias_handle)
+        ASR::symbol_t* get_or_create_prif_alias_destroy_sub(const Location &loc) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = get_mangled_name("prif", "prif_alias_destroy");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
+                return existing;
+            }
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
+            ASR::expr_t *alias_handle = make_struct_var(fn_symtab, loc, "alias_handle",
+                handle_struct, ASR::intentType::In, ASR::presenceType::Required, false);
+
+            Vec<ASR::expr_t*> args; args.reserve(al, 1);
+            args.push_back(al, alias_handle);
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
+                args.p, args.n, nullptr, 0, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::Interface,
+                s2c(al, sym_name),
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
+        // Declare the alias handle of each associate name of a CHANGE TEAM
+        // statement, and file it as the associate name's companion. This is
+        // done for every construct before any is lowered: a construct nested
+        // in another, whose selector is an associate name of the outer one,
+        // is in the outer one's scope, which is lowered before its body. The
+        // associate name has no storage of its own, so no data companion.
+        void declare_coarray_association_companions(const ASR::ChangeTeam_t &x) {
+            const Location &loc = x.base.base.loc;
+            ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
+            for (size_t i = 0; i < x.n_coarray_associations; i++) {
+                ASR::symbol_t *name_sym = ASR::down_cast<ASR::Var_t>(
+                    x.m_coarray_associations[i].m_associate_name)->m_v;
+                ASR::Variable_t *name_var = ASR::down_cast<ASR::Variable_t>(name_sym);
+                ASR::ttype_t *handle_type = ASRUtils::make_StructType_t_util(
+                    al, loc, handle_struct, true);
+                ASR::symbol_t *alias_handle_sym = declare_variable(
+                    ASRUtils::symbol_parent_symtab(name_sym), loc,
+                    std::string(name_var->m_name) + "__coarray_handle",
+                    handle_type, ASR::intentType::Local, handle_struct,
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false);
+                coarray_companions[name_sym] = {alias_handle_sym, nullptr};
+                original_types[name_sym] = name_var->m_type;
+            }
+        }
+
+        // Establish the coarray associations of a CHANGE TEAM statement, right
+        // after the team has changed, and end them right before it changes
+        // back. Each associate name gets an alias handle of its own cobounds
+        // for the selector's storage, which is the handle every coindexed
+        // reference to it and every cobound query of it uses, and it is
+        // pointer associated with the selector, through which every local
+        // reference to it goes.
+        void make_coarray_association_stmts(const Location &loc,
+                ASR::coarray_association_t *assocs, size_t n_assocs,
+                Vec<ASR::stmt_t*> &create_body, Vec<ASR::stmt_t*> &destroy_body) {
+            if (n_assocs == 0) return;
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::symbol_t *create_sub = get_or_create_prif_alias_create_sub(loc);
+            ASR::symbol_t *destroy_sub = get_or_create_prif_alias_destroy_sub(loc);
+            for (size_t i = 0; i < n_assocs; i++) {
+                ASR::expr_t *name_expr = assocs[i].m_associate_name;
+                ASR::expr_t *selector = assocs[i].m_selector;
+                ASR::symbol_t *name_sym = ASR::down_cast<ASR::Var_t>(name_expr)->m_v;
+                ASR::Variable_t *name_var = ASR::down_cast<ASR::Variable_t>(name_sym);
+                LCOMPILERS_ASSERT(name_var->n_codims > 0);
+                LCOMPILERS_ASSERT(ASRUtils::is_pointer(name_var->m_type));
+
+                ASR::symbol_t *alias_handle_sym = get_coarray_companions(name_sym).first;
+
+                ASR::expr_t *lcobounds = nullptr;
+                ASR::expr_t *ucobounds = nullptr;
+                make_cobounds_arrays(loc, name_var->m_codims, name_var->n_codims,
+                    int64, lcobounds, ucobounds);
+                ASR::expr_t *alias_handle = ASRUtils::EXPR(
+                    ASR::make_Var_t(al, loc, alias_handle_sym));
+
+                Vec<ASR::call_arg_t> create_args; create_args.reserve(al, 5);
+                ASR::call_arg_t a1; a1.loc = loc;
+                a1.m_value = make_prif_handle_expr(loc, selector);
+                // The cobounds are assumed-shape dummies of
+                // prif_alias_create, so they are passed by descriptor.
+                ASR::call_arg_t a2; a2.loc = loc;
+                a2.m_value = ASRUtils::cast_to_descriptor(al, lcobounds);
+                ASR::call_arg_t a3; a3.loc = loc;
+                a3.m_value = ASRUtils::cast_to_descriptor(al, ucobounds);
+                // The associate name is associated with the whole selector.
+                ASR::call_arg_t a4; a4.loc = loc; a4.m_value = b.i64(0);
+                ASR::call_arg_t a5; a5.loc = loc; a5.m_value = alias_handle;
+                create_args.push_back(al, a1);
+                create_args.push_back(al, a2);
+                create_args.push_back(al, a3);
+                create_args.push_back(al, a4);
+                create_args.push_back(al, a5);
+                create_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                    al, loc, create_sub, nullptr,
+                    create_args.p, create_args.n, nullptr, false)));
+                create_body.push_back(al, ASRUtils::STMT(ASR::make_Associate_t(
+                    al, loc, name_expr, selector,
+                    ASR::pointer_bounds_formType::NoPointerBounds)));
+
+                Vec<ASR::call_arg_t> destroy_args; destroy_args.reserve(al, 1);
+                ASR::call_arg_t d1; d1.loc = loc; d1.m_value = alias_handle;
+                destroy_args.push_back(al, d1);
+                destroy_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                    al, loc, destroy_sub, nullptr,
+                    destroy_args.p, destroy_args.n, nullptr, false)));
+            }
         }
 
         ASR::symbol_t* get_or_create_prif_get_team_sub(const Location &loc) {
@@ -2423,6 +2749,38 @@ class PRIFInterface {
             for (const HoistedPointer &h : hoists) hoist_saved_pointer(h);
         }
 
+        // The lcobounds and ucobounds arrays PRIF takes for the codimensions
+        // `codims`: integer(8) array constants, of `corank` and `corank - 1`
+        // elements. The cobounds are copied rather than shared: a call that
+        // takes them may land in another procedure (a startup initializer),
+        // and a later pass that rewrites a variable reference there must not
+        // rewrite the declaration's codimensions along with it.
+        void make_cobounds_arrays(const Location &loc, ASR::codimension_t *codims,
+                                  size_t corank, ASR::ttype_t *i64,
+                                  ASR::expr_t *&lcobounds, ASR::expr_t *&ucobounds) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            std::vector<ASR::expr_t*> lco_vec;
+            std::vector<ASR::expr_t*> uco_vec;
+            for (size_t ci = 0; ci < corank; ci++) {
+                ASR::expr_t *lb_expr = codims[ci].m_start;
+                ASR::expr_t *ub_expr = codims[ci].m_end;
+                if (lb_expr) {
+                    lco_vec.push_back(b.i2i_t(duplicator.duplicate_expr(lb_expr), i64));
+                } else {
+                    lco_vec.push_back(b.i64(1));
+                }
+                if (ci == corank - 1) {
+                    LCOMPILERS_ASSERT(ub_expr == nullptr);
+                } else {
+                    LCOMPILERS_ASSERT(ub_expr);
+                    uco_vec.push_back(b.i2i_t(duplicator.duplicate_expr(ub_expr), i64));
+                }
+            }
+            lcobounds = b.ArrayConstant(lco_vec, i64, false);
+            ucobounds = b.ArrayConstant(uco_vec, i64, false);
+        }
+
         void emit_allocate_call(ASR::Variable_t *var,
                                 ASR::codimension_t *codims, size_t n_codims,
                                 ASR::expr_t *hexpr, ASR::expr_t *dexpr,
@@ -2432,67 +2790,22 @@ class PRIFInterface {
                                 ASR::expr_t *custom_size = nullptr,
                                 ASR::expr_t *stat = nullptr,
                                 ASR::expr_t *errmsg = nullptr) {
-            ASRUtils::ASRBuilder b(al, loc);
             if (var->n_codims <= 0) {
                 throw LCompilersException("Coarray variable must have codimensions");
             }
             int64_t corank = var->n_codims;
-            Vec<ASR::expr_t*> lco_elems; lco_elems.reserve(al, corank);
-            Vec<ASR::expr_t*> uco_elems; uco_elems.reserve(al, corank > 1 ? corank - 1 : 0);
-            // The cobounds are copied rather than shared: the call may land
-            // in another procedure (a startup initializer), and a later pass
-            // that rewrites a variable reference there must not rewrite the
-            // declaration's codimensions along with it.
-            ASRUtils::ExprStmtDuplicator duplicator(al);
+            Vec<ASR::codimension_t> eff_codims; eff_codims.reserve(al, corank);
             for (int64_t ci = 0; ci < corank; ci++) {
-                ASR::expr_t *lb_expr = nullptr;
-                ASR::expr_t *ub_expr = nullptr;
-
                 if (n_codims > 0 && codims && ci < (int64_t)n_codims) {
-                    lb_expr = codims[ci].m_start;
-                    ub_expr = codims[ci].m_end;
-                } else if (ci < (int64_t)var->n_codims) {
-                    lb_expr = var->m_codims[ci].m_start;
-                    ub_expr = var->m_codims[ci].m_end;
-                }
-
-                if (lb_expr) {
-                    lco_elems.push_back(al,
-                        b.i2i_t(duplicator.duplicate_expr(lb_expr), i64));
+                    eff_codims.push_back(al, codims[ci]);
                 } else {
-                    lco_elems.push_back(al, b.i64(1));
-                }
-
-                if (ci == corank - 1) {
-                    LCOMPILERS_ASSERT(ub_expr == nullptr);
-                } else {
-                    LCOMPILERS_ASSERT(ub_expr);
-                    uco_elems.push_back(al,
-                        b.i2i_t(duplicator.duplicate_expr(ub_expr), i64));
+                    eff_codims.push_back(al, var->m_codims[ci]);
                 }
             }
-            
-            Vec<ASR::dimension_t> arr_d; arr_d.reserve(al, 1);
-            ASR::dimension_t ad; ad.loc = loc;
-            ad.m_start = b.i32(1);
-            ad.m_length = b.i32(static_cast<int64_t>(lco_elems.n));
-            arr_d.push_back(al, ad);
-            std::vector<ASR::expr_t*> lco_vec;
-            for (size_t i = 0; i < lco_elems.n; i++) {
-                lco_vec.push_back(lco_elems.p[i]);
-            }
-            ASR::expr_t *lcobounds_val = b.ArrayConstant(lco_vec, i64, false);
-            
-            Vec<ASR::dimension_t> arr_d0; arr_d0.reserve(al, 1);
-            ASR::dimension_t ad0; ad0.loc = loc;
-            ad0.m_start = b.i32(1);
-            ad0.m_length = b.i32(static_cast<int64_t>(uco_elems.n));
-            arr_d0.push_back(al, ad0);
-            std::vector<ASR::expr_t*> uco_vec;
-            for (size_t i = 0; i < uco_elems.n; i++) {
-                uco_vec.push_back(uco_elems.p[i]);
-            }
-            ASR::expr_t *ucobounds_val = b.ArrayConstant(uco_vec, i64, false);
+            ASR::expr_t *lcobounds_val = nullptr;
+            ASR::expr_t *ucobounds_val = nullptr;
+            make_cobounds_arrays(loc, eff_codims.p, eff_codims.n, i64,
+                lcobounds_val, ucobounds_val);
             ASR::expr_t *sz = custom_size ? custom_size : get_total_size_in_bytes_expr(loc, var);
             
             ASR::ttype_t *handle_type_fp = ASRUtils::make_StructType_t_util(
@@ -2581,7 +2894,10 @@ class PRIFInterface {
             ASR::expr_t *var_expr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
             ASR::stmt_t *cfp_stmt = ASRUtils::STMT(
                 ASR::make_CPtrToPointer_t(al, loc, dexpr, var_expr, shape_expr, lbound_expr));
-            new_body.push_back(al, cfp_stmt);
+            Vec<ASR::stmt_t*> cfp_body; cfp_body.reserve(al, 1);
+            cfp_body.push_back(al, cfp_stmt);
+            // With STAT=, the data pointer is undefined after a failed allocation.
+            append_unless_error(loc, stat, true, cfp_body, new_body);
         }
 
         void make_deallocate_coarray_stmts(const Location &loc, ASR::expr_t *expr,
@@ -2623,7 +2939,10 @@ class PRIFInterface {
             nullify_vars.push_back(al, expr);
             ASR::stmt_t *nullify_stmt = ASRUtils::STMT(ASR::make_Nullify_t(
                 al, loc, nullify_vars.p, nullify_vars.n));
-            new_body.push_back(al, nullify_stmt);
+            Vec<ASR::stmt_t*> nullify_body; nullify_body.reserve(al, 1);
+            nullify_body.push_back(al, nullify_stmt);
+            // With STAT=, the pointer is kept when the deallocation failed.
+            append_unless_error(loc, stat, true, nullify_body, new_body);
         }
 
         // The statements run when ALLOCATE or DEALLOCATE of an allocatable
@@ -2700,6 +3019,26 @@ class PRIFInterface {
             new_body.push_back(al, ASRUtils::STMT(ASR::make_If_t(
                 al, loc, nullptr, make_is_allocated_test(loc, expr),
                 then_body.p, then_body.n, alloc_body.p, alloc_body.n)));
+        }
+
+        // With STAT=, the statements of every object after the first one of an
+        // ALLOCATE or DEALLOCATE run only while STAT is still 0. So the error
+        // of an earlier object is never overwritten by the success of a later
+        // one: the statement stops at the first error.
+        void append_unless_error(const Location &loc, ASR::expr_t *stat,
+                bool not_first, Vec<ASR::stmt_t*> &stmts, Vec<ASR::stmt_t*> &body) {
+            if (!stat || !not_first) {
+                for (size_t k = 0; k < stmts.n; k++) body.push_back(al, stmts.p[k]);
+                return;
+            }
+            ASR::ttype_t *stat_type = ASRUtils::extract_type(ASRUtils::expr_type(stat));
+            ASR::expr_t *zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                al, loc, 0, stat_type));
+            ASR::ttype_t *bool_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+            ASR::expr_t *no_error = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
+                al, loc, stat, ASR::cmpopType::Eq, zero, bool_type, nullptr));
+            body.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                al, loc, nullptr, no_error, stmts.p, stmts.n, nullptr, 0)));
         }
 
         // A local allocatable coarray that is neither SAVE nor a dummy is
@@ -3033,6 +3372,54 @@ class PRIFInterface {
             return ASRUtils::EXPR(ASR::make_FunctionCall_t(
                 al, loc, wrapper, wrapper,
                 args.p, args.n, return_type, nullptr, nullptr));
+        }
+
+        // atomic_define(atom, value [, stat]) / atomic_ref(value, atom [, stat])
+        // with atom = a[...] a scalar coarray of type integer(atomic_int_kind).
+        ASR::stmt_t* make_prif_atomic_access_call(const Location &loc, bool is_define,
+                ASR::CoarrayRef_t *atom, ASR::expr_t *value, ASR::expr_t *stat) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+
+            std::vector<ASR::expr_t*> sub_vec;
+            for (size_t i = 0; i < atom->n_coindices; i++) {
+                LCOMPILERS_ASSERT(atom->m_coindices[i].m_index != nullptr);
+                sub_vec.push_back(b.i2i_t(atom->m_coindices[i].m_index, int64_type));
+            }
+            Vec<ASR::dimension_t> arr_d; arr_d.reserve(al, 1);
+            ASR::dimension_t ad; ad.loc = loc;
+            ad.m_start = b.i32(1);
+            ad.m_length = b.i32(static_cast<int64_t>(sub_vec.size()));
+            arr_d.push_back(al, ad);
+            ASR::ttype_t *sub_arr_t = ASRUtils::make_Array_t_util(al, loc, int64_type, arr_d.p, arr_d.n);
+            ASR::expr_t *sub = b.ArrayConstant(sub_vec, int64_type, false, sub_arr_t);
+
+            ASR::expr_t *handle_base = get_handle_base_expr(atom->m_var);
+            ASR::expr_t *coarray_handle = make_prif_handle_expr(loc, handle_base);
+            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, int64_type);
+            ASR::expr_t *offset = compute_offset_bytes(loc, atom->m_var, size_in_bytes);
+
+            if (is_define && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(value)) != 8) {
+                value = b.i2i_t(value, int64_type);
+            }
+            ASR::symbol_t *wrapper = get_or_create_prif_atomic_access_wrapper(
+                loc, is_define, stat != nullptr);
+
+            Vec<ASR::call_arg_t> args; args.reserve(al, 5);
+            ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
+            ASR::call_arg_t sub_arg; sub_arg.loc = loc; sub_arg.m_value = sub;
+            ASR::call_arg_t offset_arg; offset_arg.loc = loc; offset_arg.m_value = offset;
+            ASR::call_arg_t value_arg; value_arg.loc = loc; value_arg.m_value = value;
+            args.push_back(al, handle_arg);
+            args.push_back(al, sub_arg);
+            args.push_back(al, offset_arg);
+            args.push_back(al, value_arg);
+            if (stat) {
+                ASR::call_arg_t stat_arg; stat_arg.loc = loc; stat_arg.m_value = stat;
+                args.push_back(al, stat_arg);
+            }
+            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                al, loc, wrapper, nullptr, args.p, args.n, nullptr, false));
         }
 
         ASR::stmt_t* make_prif_put_call(const Location &loc,
@@ -4108,9 +4495,55 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         }
 };
 
+// Replaces each EXIT that names a CHANGE TEAM construct with a branch to
+// `label`, which the caller places at the end of the construct's body, so
+// that END TEAM still executes. The construct disappears when it is lowered
+// to PRIF calls, so the EXIT has nothing else to refer to.
+class ChangeTeamExitReplacer : public ASR::BaseStmtReplacer<ChangeTeamExitReplacer> {
+    public:
+        Allocator &al;
+        std::string name;
+        int64_t label;
+        bool used = false;
+
+        ChangeTeamExitReplacer(Allocator &al, const std::string &name,
+                int64_t label) : al{al}, name{name}, label{label} {}
+
+        void replace_body(ASR::stmt_t **m_body, size_t n_body) {
+            for (size_t i = 0; i < n_body; i++) {
+                ASR::stmt_t **saved = current_stmt;
+                current_stmt = &m_body[i];
+                replace_stmt(m_body[i]);
+                current_stmt = saved;
+            }
+        }
+
+        void replace_Exit(ASR::Exit_t *x) {
+            if (x->m_stmt_name && to_lower(x->m_stmt_name) == name) {
+                *current_stmt = ASRUtils::STMT(ASR::make_GoTo_t(al,
+                    x->base.base.loc, label, s2c(al, std::to_string(label))));
+                used = true;
+            }
+        }
+
+        void replace_BlockCall(ASR::BlockCall_t *x) {
+            ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(x->m_m);
+            replace_body(block->m_body, block->n_body);
+        }
+
+        void replace_AssociateBlockCall(ASR::AssociateBlockCall_t *x) {
+            ASR::AssociateBlock_t *block =
+                ASR::down_cast<ASR::AssociateBlock_t>(x->m_m);
+            replace_body(block->m_body, block->n_body);
+        }
+};
+
 class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor> {
     private:
         CoarrayPrifReplacer replacer;
+        // Labels made for the end of a named CHANGE TEAM construct. User
+        // labels have at most 5 digits, so these start above them.
+        int64_t next_change_team_exit_label = 100000;
         ASR::Function_t *current_func = nullptr;
 
         void emit_packed_co_broadcast(const Location &loc,
@@ -4278,6 +4711,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     ASR::SyncAll_t *x = ASR::down_cast<ASR::SyncAll_t>(m_body[i]);
                     body.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
                         x->base.base.loc, x->m_stat, x->m_errmsg));
+                } else if (m_body[i]->type == ASR::stmtType::Stop) {
+                    ASR::Stop_t *x = ASR::down_cast<ASR::Stop_t>(m_body[i]);
+                    body.push_back(replacer.al, replacer.prif.make_prif_stop_call(
+                        x->base.base.loc, x->m_code));
                 } else if (m_body[i]->type == ASR::stmtType::ErrorStop) {
                     ASR::ErrorStop_t *x = ASR::down_cast<ASR::ErrorStop_t>(m_body[i]);
                     ASR::stmt_t *call = replacer.prif.make_prif_error_stop_call(
@@ -4310,9 +4747,33 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     ASR::ChangeTeam_t *x = ASR::down_cast<ASR::ChangeTeam_t>(m_body[i]);
                     body.push_back(replacer.al, replacer.prif.make_prif_change_team_call(
                         x->base.base.loc, x->m_team, x->m_stat, x->m_errmsg));
+                    // The alias handles declared for the associations are
+                    // created before the body runs, and destroyed after it.
+                    Vec<ASR::stmt_t*> alias_destroy_stmts;
+                    alias_destroy_stmts.reserve(replacer.al, x->n_coarray_associations);
+                    replacer.prif.make_coarray_association_stmts(x->base.base.loc,
+                        x->m_coarray_associations, x->n_coarray_associations,
+                        body, alias_destroy_stmts);
                     transform_stmts(x->m_body, x->n_body);
+                    bool exit_label_used = false;
+                    int64_t exit_label = 0;
+                    if (x->m_name) {
+                        exit_label = next_change_team_exit_label++;
+                        ChangeTeamExitReplacer exits(replacer.al,
+                            to_lower(x->m_name), exit_label);
+                        exits.replace_body(x->m_body, x->n_body);
+                        exit_label_used = exits.used;
+                    }
                     for (size_t j = 0; j < x->n_body; j++) {
                         body.push_back(replacer.al, x->m_body[j]);
+                    }
+                    if (exit_label_used) {
+                        body.push_back(replacer.al, ASRUtils::STMT(
+                            ASR::make_GoToTarget_t(replacer.al, x->base.base.loc,
+                                exit_label, s2c(replacer.al, std::to_string(exit_label)))));
+                    }
+                    for (size_t j = 0; j < alias_destroy_stmts.n; j++) {
+                        body.push_back(replacer.al, alias_destroy_stmts[j]);
                     }
                     body.push_back(replacer.al, replacer.prif.make_prif_end_team_call(
                         x->base.base.loc, x->m_end_stat, x->m_end_errmsg));
@@ -4323,7 +4784,16 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                 } else if (m_body[i]->type == ASR::stmtType::IntrinsicImpureSubroutine) {
                     ASR::IntrinsicImpureSubroutine_t *x = ASR::down_cast<ASR::IntrinsicImpureSubroutine_t>(m_body[i]);
                     std::string intrinsic_name = ASRUtils::get_intrinsic_subroutine_name(x->m_sub_intrinsic_id);
-                    if (intrinsic_name == "CoSum") {
+                    if (intrinsic_name == "AtomicDefine" || intrinsic_name == "AtomicRef") {
+                        bool is_define = intrinsic_name == "AtomicDefine";
+                        ASR::expr_t *atom = x->m_args[is_define ? 0 : 1];
+                        ASR::expr_t *value = x->m_args[is_define ? 1 : 0];
+                        ASR::expr_t *stat = x->n_args >= 3 ? x->m_args[2] : nullptr;
+                        LCOMPILERS_ASSERT(ASR::is_a<ASR::CoarrayRef_t>(*atom));
+                        body.push_back(replacer.al, replacer.prif.make_prif_atomic_access_call(
+                            x->base.base.loc, is_define, ASR::down_cast<ASR::CoarrayRef_t>(atom),
+                            value, stat));
+                    } else if (intrinsic_name == "CoSum") {
                         ASR::expr_t *a = nullptr;
                         ASR::expr_t *result_image = nullptr;
                         ASR::expr_t *stat = nullptr;
@@ -4433,8 +4903,20 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     if (is_coarray_allocate) {
                         Vec<ASR::alloc_arg_t> non_coarray_args;
                         non_coarray_args.reserve(replacer.al, x->n_args);
+                        size_t n_done = 0;
+                        bool needs_sync = false;
+                        // The assignments that follow the ALLOCATE for a scalar SOURCE=
+                        // (one per scalar object, in order) that were moved into the
+                        // allocation of their object; and whether the next one can still
+                        // be matched by position.
+                        size_t k = 0;
+                        bool can_move_init = true;
                         for (size_t j = 0; j < x->n_args; j++) {
                             ASR::expr_t *a = x->m_args[j].m_a;
+                            ASR::ttype_t *arg_type = ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(a));
+                            bool scalar_init = x->m_source && !ASRUtils::is_array(arg_type) &&
+                                !ASR::is_a<ASR::StructType_t>(*arg_type);
                             bool is_co = false;
                             if (a->type == ASR::exprType::Var) {
                                 ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(a)->m_v;
@@ -4461,21 +4943,85 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                         ASRUtils::is_array(ASRUtils::expr_type(a))) {
                                     ASRUtils::ExprStmtDuplicator duplicator(replacer.al);
                                     ASR::expr_t *source_copy = duplicator.duplicate_expr(x->m_source);
-                                    alloc_body.push_back(replacer.al, ASRUtils::STMT(
+                                    Vec<ASR::stmt_t*> copy_body; copy_body.reserve(replacer.al, 1);
+                                    copy_body.push_back(replacer.al, ASRUtils::STMT(
                                         ASRUtils::make_Assignment_t_util(replacer.al,
                                             x->base.base.loc, a, source_copy, nullptr,
                                             false, false, true)));
+                                    // The images are synchronized once, after all the initializations of
+                                    // the statement (see below), and not once per object.
+                                    needs_sync = true;
+                                    replacer.prif.append_unless_error(x->base.base.loc,
+                                        x->m_stat, true, copy_body, alloc_body);
                                 }
-                            replacer.prif.make_checked_allocate_stmts(
-                                    x->base.base.loc, a, alloc_body, x->m_stat, x->m_errmsg, body);
+                                // A scalar SOURCE= is copied by an assignment that follows the
+                                // ALLOCATE. Move it next to the allocation of its object, so that
+                                // the object is initialized as soon as it is allocated.
+                                if (scalar_init && can_move_init) {
+                                    ASR::symbol_t *asym = ASR::down_cast<ASR::Var_t>(a)->m_v;
+                                    ASR::Assignment_t *asn = nullptr;
+                                    if (i + 1 + k < n_body &&
+                                            m_body[i + 1 + k]->type == ASR::stmtType::Assignment) {
+                                        asn = ASR::down_cast<ASR::Assignment_t>(m_body[i + 1 + k]);
+                                    }
+                                    if (asn && asn->m_target->type == ASR::exprType::Var &&
+                                            ASR::down_cast<ASR::Var_t>(asn->m_target)->m_v == asym) {
+                                        Vec<ASR::stmt_t*> copy_body; copy_body.reserve(replacer.al, 1);
+                                        copy_body.push_back(replacer.al, m_body[i + 1 + k]);
+                                        needs_sync = true;
+                                        replacer.prif.append_unless_error(x->base.base.loc,
+                                            x->m_stat, true, copy_body, alloc_body);
+                                        k++;
+                                    } else {
+                                        can_move_init = false;
+                                    }
+                                }
+                                Vec<ASR::stmt_t*> obj_body; obj_body.reserve(replacer.al, 2);
+                                replacer.prif.make_checked_allocate_stmts(
+                                    x->base.base.loc, a, alloc_body, x->m_stat, x->m_errmsg, obj_body);
+                                replacer.prif.append_unless_error(x->base.base.loc, x->m_stat,
+                                    n_done > 0, obj_body, body);
+                                n_done++;
                             } else {
                                 non_coarray_args.push_back(replacer.al, x->m_args[j]);
+                                // Its assignment comes before the ones of the later objects.
+                                if (scalar_init) can_move_init = false;
                             }
                         }
                         if (non_coarray_args.size() > 0) {
                             ASR::stmt_t *new_alloc = ASRUtils::STMT(ASR::make_Allocate_t(
                                 replacer.al, x->base.base.loc, non_coarray_args.p, non_coarray_args.size(), x->m_stat, x->m_errmsg, x->m_source));
-                            body.push_back(replacer.al, new_alloc);
+                            Vec<ASR::stmt_t*> rest; rest.reserve(replacer.al, 1);
+                            rest.push_back(replacer.al, new_alloc);
+                            replacer.prif.append_unless_error(x->base.base.loc, x->m_stat, true, rest, body);
+                        }
+
+                        // The assignments moved above are skipped here.
+                        i += k;
+                        // The images are synchronized once, after all the initializations.
+                        // It does not depend on stat: some objects may have been initialized
+                        // even if a later one failed. After an error (stat /= 0) the sync
+                        // gets no stat and errmsg, so that it keeps the first error.
+                        if (needs_sync) {
+                            Vec<ASR::stmt_t*> sync_ok; sync_ok.reserve(replacer.al, 1);
+                            sync_ok.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
+                                x->base.base.loc, x->m_stat, x->m_errmsg));
+                            Vec<ASR::stmt_t*> sync_stmts; sync_stmts.reserve(replacer.al, 1);
+                            replacer.prif.append_unless_error(x->base.base.loc, x->m_stat,
+                                true, sync_ok, sync_stmts);
+                            if (x->m_stat) {
+                                LCOMPILERS_ASSERT(sync_stmts.size() == 1 &&
+                                    sync_stmts[0]->type == ASR::stmtType::If);
+                                Vec<ASR::stmt_t*> sync_failed; sync_failed.reserve(replacer.al, 1);
+                                sync_failed.push_back(replacer.al, replacer.prif.make_prif_sync_all_call(
+                                    x->base.base.loc, nullptr, nullptr));
+                                ASR::If_t *if_sync = ASR::down_cast<ASR::If_t>(sync_stmts[0]);
+                                if_sync->m_orelse = sync_failed.p;
+                                if_sync->n_orelse = sync_failed.size();
+                            }
+                            for (size_t q = 0; q < sync_stmts.size(); q++) {
+                                body.push_back(replacer.al, sync_stmts[q]);
+                            }
                         }
                     } else {
                         body.push_back(replacer.al, m_body[i]);
@@ -4499,6 +5045,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     if (is_coarray_deallocate) {
                         Vec<ASR::expr_t*> non_coarray_vars;
                         non_coarray_vars.reserve(replacer.al, x->n_vars);
+                        size_t n_done = 0;
                         for (size_t j = 0; j < x->n_vars; j++) {
                             ASR::expr_t *a = x->m_vars[j];
                             bool is_co = false;
@@ -4511,8 +5058,12 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 }
                             }
                             if (is_co) {
+                                Vec<ASR::stmt_t*> obj_body; obj_body.reserve(replacer.al, 2);
                                 replacer.prif.make_checked_deallocate_coarray_stmts(
-                                    x->base.base.loc, a, x->m_stat, x->m_errmsg, body);
+                                    x->base.base.loc, a, x->m_stat, x->m_errmsg, obj_body);
+                                replacer.prif.append_unless_error(x->base.base.loc, x->m_stat,
+                                    n_done > 0, obj_body, body);
+                                n_done++;
                             } else {
                                 non_coarray_vars.push_back(replacer.al, a);
                             }
@@ -4520,7 +5071,9 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (non_coarray_vars.size() > 0) {
                             ASR::stmt_t *new_dealloc = ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
                                 replacer.al, x->base.base.loc, non_coarray_vars.p, non_coarray_vars.size(), x->m_stat, x->m_errmsg));
-                            body.push_back(replacer.al, new_dealloc);
+                            Vec<ASR::stmt_t*> rest; rest.reserve(replacer.al, 1);
+                            rest.push_back(replacer.al, new_dealloc);
+                            replacer.prif.append_unless_error(x->base.base.loc, x->m_stat, true, rest, body);
                         }
                     } else {
                         body.push_back(replacer.al, m_body[i]);
@@ -4586,6 +5139,11 @@ class CoarrayCompanionVisitor : public ASR::BaseWalkVisitor<CoarrayCompanionVisi
                 }
             }
             ASR::BaseWalkVisitor<CoarrayCompanionVisitor>::visit_Block(x);
+        }
+
+        void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
+            prif.declare_coarray_association_companions(x);
+            ASR::BaseWalkVisitor<CoarrayCompanionVisitor>::visit_ChangeTeam(x);
         }
 };
 

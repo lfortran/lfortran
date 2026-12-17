@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-openmp_lastprivate_01-7cf198b",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/openmp_lastprivate_01.f90",
+    "infile_hash": "8c989c36b71677c4bd7131a561b72bcf279ca6e7346eba3ac3c0e601",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-openmp_lastprivate_01-7cf198b.stderr",
+    "stderr_hash": "d40dda681bfdcbb8a3b0e1498d51057101cee782a4d9d3d75db6dcc4",
+    "returncode": 1
+}

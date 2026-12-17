@@ -50,6 +50,9 @@ Result<AST::TranslationUnit_t*> parse(Allocator &al,
     const CompilerOptions &co,
     uint32_t loc_offset=0);
 
+// The parser represents an implicit main program's terminator as a Name.
+bool is_program_end(const AST::Name_t *name);
+
 // Tokenizes the `input` and return a list of tokens
 Result<std::vector<int>> tokens(Allocator &al, const std::string &input,
         diag::Diagnostics &diagnostics,
@@ -69,10 +72,11 @@ void shift_diagnostics(diag::Diagnostics &diagnostics, size_t first,
 // With `openmp`, free-form `!$` conditional compilation lines are compiled.
 // `c_preprocessor` (`--cpp` was given) selects the warning for an ignored
 // directive line, also in a file read by Fortran INCLUDE, which the C
-// preprocessor does not read.
+// preprocessor does not read. In fixed form, text after column
+// `fixed_form_line_length` is ignored; 0 means the whole line is used.
 Result<std::string> prescan(const std::string &s, LocationManager &lm,
-        bool fixed_form, bool openmp, bool c_preprocessor,
-        std::vector<std::filesystem::path> &include_dirs,
+        bool fixed_form, int fixed_form_line_length, bool openmp,
+        bool c_preprocessor, std::vector<std::filesystem::path> &include_dirs,
         diag::Diagnostics &diagnostics);
 
 } // namespace LCompilers::LFortran

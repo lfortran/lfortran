@@ -222,9 +222,12 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
             ASR::symbol_t* asr_owner = ASRUtils::get_asr_owner(&(x.base));
             // A variable of a module, or a global an interactive cell declares
             // directly in its translation unit, is initialized statically:
-            // there is no body to put assignments into.
+            // there is no body to put assignments into. So is a threadprivate
+            // variable, which the openmp pass makes a global: the initial
+            // value of every thread's copy is static data.
             bool is_static_global = (asr_owner && ASR::is_a<ASR::Module_t>(*asr_owner))
-                || ASRUtils::is_tu_scope(x.m_parent_symtab);
+                || ASRUtils::is_tu_scope(x.m_parent_symtab)
+                || x.m_storage == ASR::storage_typeType::Threadprivate;
             ASR::expr_t* symbolic_value = x.m_symbolic_value;
             if( symbolic_value && ASR::is_a<ASR::Cast_t>(*symbolic_value) ) {
                 symbolic_value = ASR::down_cast<ASR::Cast_t>(symbolic_value)->m_arg;
@@ -238,6 +241,7 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
             bool can_lower_struct_array_broadcast = is_struct_array_broadcast &&
                 x.m_storage != ASR::storage_typeType::Parameter &&
                 x.m_storage != ASR::storage_typeType::Save &&
+                x.m_storage != ASR::storage_typeType::Threadprivate &&
                 !(asr_owner && ASR::is_a<ASR::Module_t>(*asr_owner));
             bool can_lower_intrinsic_array_broadcast = symbolic_value &&
                 ASR::is_a<ASR::ArrayBroadcast_t>(*symbolic_value) &&
