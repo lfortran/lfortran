@@ -1721,6 +1721,7 @@ RUN(NAME namelist_48 LABELS gfortran llvm) # real and complex D/d/Q/q and omitte
 RUN(NAME namelist_49 LABELS gfortran llvm)
 RUN(NAME namelist_50 LABELS gfortran llvm)
 RUN(NAME namelist_iomsg_01 LABELS gfortran llvm)
+RUN(NAME namelist_repeat_01 LABELS gfortran llvm) # r*c repeat counts with character constants (#20605)
 RUN(NAME nested_namelist_01 LABELS gfortran llvm)
 RUN(NAME nested_namelist_02 LABELS gfortran llvm)
 RUN(NAME nested_namelist_03 LABELS gfortran llvm)

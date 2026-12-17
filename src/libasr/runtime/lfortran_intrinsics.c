@@ -24103,6 +24103,16 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
         char value_str[256];
         int repeat_count = 1;
         if (parse_repeat_count(token, &repeat_count, value_str, sizeof(value_str))) {
+            // In r*c the constant c follows the '*' without blanks; a
+            // character constant c is read as a delimited string
+            if (value_str[0] == '\0' && *line_ptr &&
+                    (**line_ptr == '\'' || **line_ptr == '"')) {
+                char *constant = read_token_nml(reader, line_buf, line_ptr,
+                                                line_len, read_len);
+                strncpy(value_str, constant, sizeof(value_str) - 1);
+                value_str[sizeof(value_str) - 1] = '\0';
+                internal_free(constant);
+            }
             // Validate repeat count
             if (repeat_count <= 0) {
                 internal_free(token);
