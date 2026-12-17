@@ -31889,6 +31889,7 @@ public:
                 base = ASRUtils::EXPR(create_ArrayRef(loc, x.m_args, x.n_args,
                                        nullptr, 0, v_expr, v, f2));
             } else {
+                check_coindexed_array_has_subscripts(f2, var_name, loc);
                 ASR::ttype_t *type = ASRUtils::symbol_type(f2);
                 base = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, v_expr,
                     ASRUtils::import_struct_instance_member(al, v, current_scope),
@@ -31945,6 +31946,7 @@ public:
                     coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
             } else {
                 // x[k]
+                check_coindexed_array_has_subscripts(f2, var_name, loc);
                 ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
                 // A coindexed object is not a pointer, even when the coarray
                 // is the associate name of a coarray association of CHANGE
@@ -31954,6 +31956,23 @@ public:
                     coindices.p, coindices.n,
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
             }
+        }
+    }
+
+    // A coindexed array needs a section subscript list, as in a(:)[k]
+    // (F2018 C918).
+    void check_coindexed_array_has_subscripts(ASR::symbol_t *coarray,
+            const std::string &name, const Location &loc) {
+        ASR::ttype_t *type = ASRUtils::symbol_type(coarray);
+        if (ASRUtils::is_array(type)) {
+            size_t rank = ASRUtils::extract_n_dims_from_ttype(type);
+            std::string section = "(:";
+            for (size_t i = 1; i < rank; i++) section += ",:";
+            section += ")";
+            diag.add(Diagnostic(
+                "the coindexed array '" + name + "' needs a section subscript list "
+                "before its cosubscripts, such as '" + section + "'",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
         }
     }
 
