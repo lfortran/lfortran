@@ -231,6 +231,9 @@ public:
 
     // True when the innermost enclosing loop is a DO CONCURRENT construct
     bool in_do_concurrent = false;
+    // The enclosing loops, innermost last: the construct name (empty when
+    // the loop has none) and whether the loop is a DO CONCURRENT construct
+    std::vector<std::pair<std::string, bool>> enclosing_loops;
 
     // Marks the body of a loop as being inside a loop and restores the
     // previous state when the loop visitor exits, including when it exits
@@ -238,18 +241,25 @@ public:
     class LoopScope {
         bool &in_loop;
         bool &in_do_concurrent;
+        std::vector<std::pair<std::string, bool>> &enclosing_loops;
         bool saved_in_loop;
         bool saved_in_do_concurrent;
     public:
-        LoopScope(bool &in_loop_, bool &in_do_concurrent_, bool is_do_concurrent)
+        LoopScope(bool &in_loop_, bool &in_do_concurrent_,
+                std::vector<std::pair<std::string, bool>> &enclosing_loops_,
+                const char *name, bool is_do_concurrent)
                 : in_loop(in_loop_), in_do_concurrent(in_do_concurrent_),
+                  enclosing_loops(enclosing_loops_),
                   saved_in_loop(in_loop_), saved_in_do_concurrent(in_do_concurrent_) {
             in_loop = true;
             in_do_concurrent = is_do_concurrent;
+            enclosing_loops.push_back({name ? to_lower(name) : std::string(),
+                is_do_concurrent});
         }
         ~LoopScope() {
             in_loop = saved_in_loop;
             in_do_concurrent = saved_in_do_concurrent;
+            enclosing_loops.pop_back();
         }
         LoopScope(const LoopScope &) = delete;
         LoopScope &operator=(const LoopScope &) = delete;
@@ -13604,7 +13614,8 @@ public:
 
     void visit_WhileLoop(const AST::WhileLoop_t &x) {
         all_loops_blocks_nesting += 1;
-        LoopScope loop_scope(in_loop, in_do_concurrent, false);
+        LoopScope loop_scope(in_loop, in_do_concurrent, enclosing_loops,
+            x.m_stmt_name, false);
         // Statements the condition needs (e.g. associating the
         // procedure-pointer temporary of a call through an implicit
         // interface) must run before every evaluation of the condition.
@@ -13684,7 +13695,8 @@ public:
                 al, var_loc, x.m_var, nullptr, 0));
             infer_type_and_declare(name, x.m_start, start);
         }
-        LoopScope loop_scope(in_loop, in_do_concurrent, false);
+        LoopScope loop_scope(in_loop, in_do_concurrent, enclosing_loops,
+            loop_name, false);
         all_loops_blocks_nesting += 1;
         if (x.m_var) {
             const Location &var_loc = x.m_var_loc ? *x.m_var_loc : x.base.base.loc;
@@ -13886,7 +13898,8 @@ public:
 
     void visit_DoConcurrentLoop(const AST::DoConcurrentLoop_t &x) {
         all_loops_blocks_nesting += 1;
-        LoopScope loop_scope(in_loop, in_do_concurrent, true);
+        LoopScope loop_scope(in_loop, in_do_concurrent, enclosing_loops,
+            x.m_stmt_name, true);
         Vec<ASR::do_loop_head_t> heads;  // Create a vector of loop heads
         heads.reserve(al,x.n_control);
         AST::decl_attribute_t *current_type = nullptr;
@@ -14271,6 +14284,26 @@ public:
                                 Stage::Semantic,
                                 { Label("", { x.base.base.loc }) }));
             throw SemanticAbort();
+        }
+        if (x.m_stmt_name) {
+            // A CYCLE statement belongs to the loop it names; it may not
+            // leave a DO CONCURRENT construct nested in that loop (C1139).
+            std::string name = to_lower(x.m_stmt_name);
+            bool leaves_do_concurrent = false;
+            for (auto it = enclosing_loops.rbegin();
+                    it != enclosing_loops.rend(); ++it) {
+                if (it->first == name) {
+                    if (leaves_do_concurrent) {
+                        diag.add(Diagnostic("`cycle` statements cannot leave a `do concurrent` loop",
+                                            Level::Error,
+                                            Stage::Semantic,
+                                            { Label("", { x.base.base.loc }) }));
+                        throw SemanticAbort();
+                    }
+                    break;
+                }
+                leaves_do_concurrent = leaves_do_concurrent || it->second;
+            }
         }
         tmp = ASR::make_Cycle_t(al, x.base.base.loc, x.m_stmt_name);
     }

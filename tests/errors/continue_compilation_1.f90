@@ -6568,3 +6568,34 @@ contains
         end associate
     end subroutine
 end module
+
+! A CYCLE statement may not leave a DO CONCURRENT construct (F2023 C1139). It
+! may cycle the DO CONCURRENT construct itself or a loop nested in it.
+module cc1_cycle_do_concurrent_m
+contains
+    subroutine cc1_cycle_do_concurrent()
+        integer :: i, j, a(4)
+        a = 0
+        outer: do j = 1, 2
+            do concurrent (i = 1:4)
+                if (i == 2) cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+                do while (a(i) > 0)
+                    cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+                end do
+                a(i) = i
+            end do
+        end do outer
+        dc: do concurrent (i = 1:4)
+            do concurrent (j = 1:2)
+                if (j == i) cycle dc  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+            end do
+            inner: do j = 1, 2
+                if (j == i) cycle dc
+                if (j == 2) cycle inner
+            end do inner
+            block
+                if (i == 3) cycle
+            end block
+        end do dc
+    end subroutine
+end module

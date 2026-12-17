@@ -7991,6 +7991,24 @@ semantic error: the associate name `y` is neither allocatable nor a pointer, so 
 6567 |             deallocate(y)
      |                        ^ 
 
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6581:29
+     |
+6581 |                 if (i == 2) cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                             ^^^^^^^^^^^ 
+
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6583:21
+     |
+6583 |                     cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                     ^^^^^^^^^^^ 
+
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6590:29
+     |
+6590 |                 if (j == i) cycle dc  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                             ^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
