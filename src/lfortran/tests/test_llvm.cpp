@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <tuple>
 #include <vector>
 
 #include <lfortran/fortran_evaluator.h>
@@ -122,6 +123,52 @@ TEST_CASE("LLVM pointer GEP indices preserve signed offsets") {
         CHECK(index->getZExtValue() == static_cast<std::uint32_t>(offset));
     }
     builder.CreateRetVoid();
+}
+
+TEST_CASE("LLVM complex(4) C ABI follows the target triple") {
+    // How a complex(4) value is returned from a C function: in a vector on
+    // x86-64 System V, as a homogeneous floating-point aggregate in two
+    // registers on AArch64 (any OS) and in an i64 on Windows.
+    using LCompilers::Platform;
+    const std::vector<std::tuple<Platform, std::string, std::string>> targets = {
+        {Platform::Linux, "x86_64-unknown-linux-gnu", "<2 x float>"},
+        {Platform::macOS_Intel, "x86_64-apple-darwin", "<2 x float>"},
+        {Platform::macOS_ARM, "x86_64-apple-darwin", "<2 x float>"},
+        {Platform::FreeBSD, "x86_64-unknown-freebsd", "<2 x float>"},
+        {Platform::Linux, "wasm32-unknown-wasi", "<2 x float>"},
+        {Platform::Linux, "aarch64-unknown-linux-gnu", "%complex_4"},
+        {Platform::Linux, "aarch64_be-unknown-linux-gnu", "%complex_4"},
+        {Platform::Linux, "aarch64-linux-android", "%complex_4"},
+        {Platform::FreeBSD, "aarch64-unknown-freebsd", "%complex_4"},
+        {Platform::macOS_ARM, "arm64-apple-macosx14.0.0", "%complex_4"},
+        {Platform::macOS_ARM, "aarch64-apple-darwin", "%complex_4"},
+        {Platform::Windows, "x86_64-pc-windows-msvc", "i64"},
+        {Platform::Windows, "aarch64-pc-windows-msvc", "i64"},
+    };
+    for (auto &t : targets) {
+        INFO(std::get<1>(t));
+        llvm::LLVMContext context;
+        llvm::IRBuilder<> builder(context);
+        CompilerOptions options;
+        options.platform = std::get<0>(t);
+        options.target = std::get<1>(t);
+        std::string derived_name;
+        std::map<std::string, llvm::StructType*> derived_types, derived_contexts;
+        std::vector<std::string> struct_stack;
+        std::map<std::string, std::string> parents;
+        std::map<std::string, std::map<std::string, int>> members;
+        std::unordered_map<std::uint64_t,
+            std::unordered_map<std::string, llvm::Type*>> array_arguments;
+        std::map<std::string, std::pair<llvm::Type*, llvm::Type*>> function_arguments;
+        std::map<uint64_t, llvm::Value*> symbols;
+        LCompilers::LLVMUtils utils(context, &builder, derived_name, derived_types,
+            derived_contexts, struct_stack, parents, members, options, array_arguments,
+            function_arguments, symbols);
+        std::string type;
+        llvm::raw_string_ostream os(type);
+        utils.get_complex_return_type(4)->print(os, false, true);
+        CHECK(os.str() == std::get<2>(t));
+    }
 }
 
 TEST_CASE("JIT code sections share one reservation") {
@@ -5209,6 +5256,80 @@ TEST_CASE("FortranEvaluator Windows complex result ABI") {
         CHECK(r.result.c64.re == (swapped ? -2.5 : 1.25));
         CHECK(r.result.c64.im == (swapped ? 1.25 : -2.5));
     }
+}
+#endif
+
+#if defined(HAVE_TARGET_AARCH64) || defined(HAVE_TARGET_X86)
+static std::string complex4_c_abi_llvm(const std::string &target) {
+    // A complex(4) runtime function (exp) and a bind(c) function with a
+    // complex(4) value argument and result, defined and called from Fortran
+    const std::string source = R"(
+module complex4_c_abi_m
+    use iso_c_binding, only: c_float_complex
+    implicit none
+contains
+    function c4_twice(x) bind(c, name="c4_twice") result(r)
+        complex(c_float_complex), value :: x
+        complex(c_float_complex) :: r
+        r = 2 * x
+    end function
+end module
+
+program complex4_c_abi
+    use complex4_c_abi_m, only: c4_twice
+    implicit none
+    complex(4) :: z
+    z = cmplx(0.5, 0.25, 4)
+    print *, exp(z), c4_twice(z)
+end program
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    cu.platform = LCompilers::Platform::Linux;
+    cu.target = target;
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "complex4_c_abi.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    INFO(diagnostics.render2());
+    REQUIRE(llvm_res.ok);
+    return llvm_res.result;
+}
+#endif
+
+#ifdef HAVE_TARGET_AARCH64
+TEST_CASE("LLVM complex(4) values use the AArch64 C ABI on Linux") {
+    // AAPCS64 passes and returns `float _Complex` as a homogeneous
+    // floating-point aggregate in s0 and s1, as clang lowers it to
+    // `{ float, float } f([2 x float])`, not in the lanes of one vector.
+    std::string ir = complex4_c_abi_llvm("aarch64-unknown-linux-gnu");
+    CAPTURE(ir);
+    CHECK(ir.find("declare %complex_4 @_lfortran_cexp([2 x float])")
+        != std::string::npos);
+    CHECK(ir.find("define %complex_4 @c4_twice([2 x float] %x)")
+        != std::string::npos);
+    CHECK(ir.find("call %complex_4 @c4_twice([2 x float] ")
+        != std::string::npos);
+    CHECK(ir.find("<2 x float>") == std::string::npos);
+}
+#endif
+
+#ifdef HAVE_TARGET_X86
+TEST_CASE("LLVM complex(4) values use the x86-64 System V C ABI") {
+    std::string ir = complex4_c_abi_llvm("x86_64-unknown-linux-gnu");
+    CAPTURE(ir);
+    CHECK(ir.find("declare <2 x float> @_lfortran_cexp(<2 x float>)")
+        != std::string::npos);
+    CHECK(ir.find("define <2 x float> @c4_twice(<2 x float> %x)")
+        != std::string::npos);
+    CHECK(ir.find("call <2 x float> @c4_twice(<2 x float> ")
+        != std::string::npos);
 }
 #endif
 

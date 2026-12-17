@@ -2879,8 +2879,9 @@ public:
     * _lfortran_complex_mul
     */
     // Convert a complex value from vector type (e.g. <2 x float>) to struct type
-    // (e.g. {float, float}) if needed. BindC functions return complex as vectors
-    // on non-macOS ARM platforms, but we use struct types internally.
+    // (e.g. {float, float}) if needed. BindC functions return complex(4) as
+    // <2 x float> on x86-64 System V and other non-AArch64, non-Windows targets
+    // (see LLVMUtils::get_c_complex4_abi()), but we use struct types internally.
     llvm::Value* convert_complex_vector_to_struct(llvm::Value* val, llvm::Type* complex_type) {
         llvm::Type* val_type = val->getType();
         if (!llvm::isa<FIXED_VECTOR_TYPE>(val_type)) {
@@ -14074,10 +14075,12 @@ public:
                         llvm_sym = alloca_ptr;
                     }
                     // For bind(C) complex value parameters, the ABI type
-                    // (e.g. [2 x float] on macOS ARM, <2 x float> on Linux,
-                    // i64 on Windows) may differ from the internal complex
-                    // struct type (%complex_4). Convert via memory bitcast
-                    // so the rest of the codegen sees the expected type.
+                    // chosen by LLVMUtils::get_c_complex4_abi() from the
+                    // target triple (e.g. [2 x float] on AArch64, <2 x float>
+                    // on x86-64 System V, i64 on Windows) may differ from the
+                    // internal complex struct type (%complex_4). Convert via
+                    // memory bitcast so the rest of the codegen sees the
+                    // expected type.
                     if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::BindC &&
                         arg->m_value_attr &&
                         ASR::is_a<ASR::Complex_t>(*arg->m_type)) {
@@ -15838,25 +15841,17 @@ public:
                         arg_type,
                         module.get());
                     if (c_kind == 4) {
-                        if (compiler_options.platform == Platform::Windows) {
-                            // tmp is {float, float}*
-                            // type_fx2p is i64*
-                            llvm::Type* type_fx2p = llvm::Type::getInt64Ty(context)->getPointerTo();
-                            // Convert {float,float}* to i64* using bitcast
-                            tmp = builder->CreateBitCast(tmp, type_fx2p);
-                            // Then convert i64* -> i64
-                            tmp = llvm_utils->CreateLoad2(llvm::Type::getInt64Ty(context), tmp);
-                        } else if (compiler_options.platform == Platform::macOS_ARM) {
+                        if (llvm_utils->get_c_complex4_abi()
+                                == LLVMUtils::CComplex4ABI::HFA) {
                             // Pass by value
-
                             tmp = llvm_utils->CreateLoad2(complex_val_type, tmp);
                         } else {
                             // tmp is {float, float}*
-                            // type_fx2 is <2 x float>
-                            llvm::Type* type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-                            // Convert {float,float}* to <2 x float>* using bitcast
+                            // type_fx2 is i64 or <2 x float>
+                            llvm::Type* type_fx2 = llvm_utils->get_complex_return_type(c_kind);
+                            // Convert {float,float}* to type_fx2* using bitcast
                             tmp = builder->CreateBitCast(tmp, type_fx2->getPointerTo());
-                            // Then convert <2 x float>* -> <2 x float>
+                            // Then convert type_fx2* -> type_fx2
                             tmp = llvm_utils->CreateLoad2(type_fx2, tmp);
                         }
                     } else {
@@ -32618,17 +32613,8 @@ public:
         }
         int c_kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
         if (c_kind == 4) {
-            llvm::Type* type_fx2 = nullptr;
-            if (compiler_options.platform == Platform::Windows) {
-                // ptr is {float, float}*, type_fx2 is i64
-                type_fx2 = llvm::Type::getInt64Ty(context);
-            } else if (compiler_options.platform == Platform::macOS_ARM) {
-                // ptr is {float, float}*, type_fx2 is [2 x float]
-                type_fx2 = llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
-            } else {
-                // ptr is {float, float}*, type_fx2 is <2 x float>
-                type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-            }
+            // ptr is {float, float}*, type_fx2 is i64, [2 x float] or <2 x float>
+            llvm::Type* type_fx2 = llvm_utils->get_c_complex4_arg_type();
             llvm::Value* c32_as_abi_ptr = builder->CreateBitCast(ptr, type_fx2->getPointerTo());
             return llvm_utils->CreateLoad2(type_fx2, c32_as_abi_ptr);
         }
