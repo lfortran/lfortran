@@ -1143,6 +1143,17 @@ def check_implicit_libraries(lfortran, cwd, env, sysroot):
     return failures
 
 
+def host_has_c_startup():
+    # The host directories --linker-crt=compiler-rt searches for the C
+    # startup files when there is no sysroot.
+    dirs = glob.glob("/usr/lib/*-linux-gnu*") + glob.glob("/lib/*-linux-gnu*")
+    dirs += ["/usr/lib64", "/usr/lib", "/lib64", "/lib"]
+    return any(os.path.isfile(os.path.join(d, "crti.o"))
+               and (os.path.isfile(os.path.join(d, "Scrt1.o"))
+                    or os.path.isfile(os.path.join(d, "crt1.o")))
+               for d in dirs)
+
+
 def check_gcc_s_script(lfortran, cwd, src):
     # A GCC toolchain (a conda environment's lib, say) installs libgcc_s.so
     # as a linker script that also needs libgcc.a. A -L to such a directory
@@ -1152,7 +1163,13 @@ def check_gcc_s_script(lfortran, cwd, src):
     directory.mkdir()
     (directory / "libgcc_s.so").write_text(
         "/* GNU ld script */\nGROUP ( libgcc_s.so.1 -lgcc )\n")
-    for crt in [[], ["--linker-crt=compiler-rt"]]:
+    crts = [[]]
+    # Without a sysroot compiler-rt needs the host's C startup files, which a
+    # Pixi-only container does not have. A sysroot would not do: its GCC
+    # directory has the libgcc.a that hides a wrong -lgcc_s.
+    if host_has_c_startup():
+        crts.append(["--linker-crt=compiler-rt"])
+    for crt in crts:
         name = " ".join(crt) or "default"
         exe = directory / f"test_{len(crt)}"
         p = run_cmd([lfortran, "--no-color", *crt, src, f"-L{directory}", "-o", exe],
