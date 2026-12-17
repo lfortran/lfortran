@@ -8020,6 +8020,10 @@ pass = "coarray"
 options = "--coarray=true"
 
 [[test]]
+filename = "../integration_tests/intrinsics_531.f90"
+fortran = true
+
+[[test]]
 filename = "coarray_operations_01.f90"
 fortran = true
 pass = "coarray"

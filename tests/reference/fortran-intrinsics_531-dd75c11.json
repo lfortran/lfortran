@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-intrinsics_531-dd75c11",
+    "cmd": "lfortran --show-fortran --no-color {infile} -o {outfile}",
+    "infile": "tests/../integration_tests/intrinsics_531.f90",
+    "infile_hash": "99c98825057b373f95403b4e975bba0026e55073704102a825a56aaa",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-intrinsics_531-dd75c11.f90",
+    "stdout_hash": "2283d850fbfd74c840e9312e5c826fcc7798678694c3ce6f7528424b",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
