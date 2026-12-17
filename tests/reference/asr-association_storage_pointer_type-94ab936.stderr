@@ -1,0 +1,5 @@
+ASR verify pass error [asr.verify.association.storage]: A data association is a once-bound scalar construct local, not an owner or pointer
+  --> tests/asr/verify/association_storage_pointer_type.asr:38:24
+   |
+38 |                   "a" (Variable
+   |                        ^^^^^^^^ failed here

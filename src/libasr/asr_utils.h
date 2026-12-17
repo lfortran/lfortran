@@ -6132,6 +6132,11 @@ void order_select_type_guards(ASR::type_stmt_t **guards, size_t n);
 // cross-module inlining under `--fast`.
 bool is_eligible_for_available_externally_body(const ASR::Function_t &x);
 
+ASR::Variable_t *association_variable(ASR::expr_t *expr);
+ASR::expr_t *association_value(const ASR::Variable_t &variable);
+bool association_is_definable(ASR::expr_t *value);
+bool association_has_target(ASR::expr_t *value);
+
 } // namespace ASRUtils
 
 } // namespace LCompilers

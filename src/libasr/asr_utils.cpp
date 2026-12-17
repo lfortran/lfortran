@@ -17777,6 +17777,109 @@ bool is_eligible_for_available_externally_body(const ASR::Function_t &x) {
     return true;
 }
 
+ASR::Variable_t *association_variable(ASR::expr_t *expr) {
+    if (!expr) return nullptr;
+    switch (expr->type) {
+        case ASR::exprType::Var: {
+            auto *variable = get_variable_from_symbol(symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v));
+            return variable && variable->m_storage == ASR::storage_typeType::Association
+                ? variable : nullptr;
+        }
+        case ASR::exprType::StructInstanceMember:
+            return association_variable(ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v);
+        case ASR::exprType::ArrayItem:
+            return association_variable(ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v);
+        case ASR::exprType::ArraySection:
+            return association_variable(ASR::down_cast<ASR::ArraySection_t>(expr)->m_v);
+        case ASR::exprType::StringItem:
+            return association_variable(ASR::down_cast<ASR::StringItem_t>(expr)->m_arg);
+        case ASR::exprType::StringSection:
+            return association_variable(ASR::down_cast<ASR::StringSection_t>(expr)->m_arg);
+        case ASR::exprType::ArrayPhysicalCast:
+            return association_variable(ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+        case ASR::exprType::Cast:
+            return association_variable(ASR::down_cast<ASR::Cast_t>(expr)->m_arg);
+        case ASR::exprType::ComplexRe:
+            return association_variable(ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+        case ASR::exprType::ComplexIm:
+            return association_variable(ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+        default: return nullptr;
+    }
+}
+
+ASR::expr_t *association_value(const ASR::Variable_t &variable) {
+    auto *owner = variable.m_parent_symtab ? variable.m_parent_symtab->asr_owner : nullptr;
+    if (!owner || !ASR::is_a<ASR::symbol_t>(*owner)) return nullptr;
+    ASR::stmt_t **body = nullptr;
+    size_t n = 0;
+    auto *symbol = ASR::down_cast<ASR::symbol_t>(owner);
+    if (ASR::is_a<ASR::Block_t>(*symbol)) {
+        auto *block = ASR::down_cast<ASR::Block_t>(symbol);
+        body = block->m_body; n = block->n_body;
+    } else if (ASR::is_a<ASR::AssociateBlock_t>(*symbol)) {
+        auto *block = ASR::down_cast<ASR::AssociateBlock_t>(symbol);
+        body = block->m_body; n = block->n_body;
+    }
+    ASR::expr_t *value = nullptr;
+    for (size_t i = 0; i < n; i++) {
+        if (!ASR::is_a<ASR::Associate_t>(*body[i])) continue;
+        auto *binding = ASR::down_cast<ASR::Associate_t>(body[i]);
+        if (!binding->m_target || !ASR::is_a<ASR::Var_t>(*binding->m_target) ||
+                ASR::down_cast<ASR::Var_t>(binding->m_target)->m_v != &variable.base) continue;
+        if (value) return nullptr;
+        value = binding->m_value;
+    }
+    return value;
+}
+
+static ASR::expr_t *association_source(ASR::expr_t *value) {
+    if (ASR::is_a<ASR::Cast_t>(*value)) {
+        return ASR::down_cast<ASR::Cast_t>(value)->m_arg;
+    }
+    return nullptr;
+}
+
+bool association_is_definable(ASR::expr_t *value) {
+    if (!value) return false;
+    if (auto *source = association_source(value)) return association_is_definable(source);
+    if (ASR::is_a<ASR::StructInstanceMember_t>(*value)) {
+        auto *member = ASR::down_cast<ASR::StructInstanceMember_t>(value);
+        return is_pointer(expr_type(value)) || association_is_definable(member->m_v);
+    }
+    if (ASR::is_a<ASR::ArrayItem_t>(*value)) {
+        return association_is_definable(ASR::down_cast<ASR::ArrayItem_t>(value)->m_v);
+    }
+    if (ASR::is_a<ASR::ArraySection_t>(*value)) {
+        return association_is_definable(ASR::down_cast<ASR::ArraySection_t>(value)->m_v);
+    }
+    if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*value)) {
+        return association_is_definable(ASR::down_cast<ASR::ArrayPhysicalCast_t>(value)->m_arg);
+    }
+    if (auto *variable = association_variable(value)) {
+        return variable->m_intent != ASR::intentType::In;
+    }
+    if (!ASR::is_a<ASR::Var_t>(*value)) return false;
+    auto *variable = get_variable_from_symbol(symbol_get_past_external(
+        ASR::down_cast<ASR::Var_t>(value)->m_v));
+    return variable && variable->m_storage != ASR::storage_typeType::Parameter &&
+        (variable->m_intent != ASR::intentType::In || is_pointer(variable->m_type));
+}
+
+bool association_has_target(ASR::expr_t *value) {
+    if (!value) return false;
+    if (auto *source = association_source(value)) return association_has_target(source);
+    if (association_variable(value)) return is_valid_pointer_assignment_target(value);
+    if (ASR::is_a<ASR::StructInstanceMember_t>(*value) ||
+            ASR::is_a<ASR::ArrayItem_t>(*value)) {
+        return is_valid_pointer_assignment_target(value);
+    }
+    if (!ASR::is_a<ASR::Var_t>(*value)) return false;
+    auto *variable = get_variable_from_symbol(symbol_get_past_external(
+        ASR::down_cast<ASR::Var_t>(value)->m_v));
+    return variable && (variable->m_target_attr || is_pointer(variable->m_type));
+}
+
 } // namespace ASRUtils
 
 

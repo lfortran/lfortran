@@ -1,0 +1,13 @@
+{
+    "basename": "asr-association_definable_readonly-08f2af9",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/association_definable_readonly.asr",
+    "infile_hash": "8bd63af02674a7d69cb34da7bfc70161b8432b8e4b7e241e75a88765",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-association_definable_readonly-08f2af9.stderr",
+    "stderr_hash": "4925e7c6a3330e19c170112453b975dbdb6764cf92a887ac47bafee0",
+    "returncode": 2
+}
