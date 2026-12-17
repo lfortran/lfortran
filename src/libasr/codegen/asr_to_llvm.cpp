@@ -33187,6 +33187,16 @@ public:
                             // (VALUE dummies may omit intent(in)). String_t and StructType_t
                             // are handled below.
                             llvm::Type* load_type = llvm_utils->get_type_from_ttype_t_util(x.m_args[i].m_value, arg_type, module.get());
+                            if (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) &&
+                                    ASRUtils::expr_value(x.m_args[i].m_value)) {
+                                // A component with a compile-time value (one of
+                                // a named constant) is lowered as that value,
+                                // not as a reference to its storage: give the
+                                // value storage to pass it from.
+                                llvm::AllocaInst* target = get_call_arg_alloca(load_type);
+                                builder->CreateStore(tmp, target);
+                                tmp = target;
+                            }
                             if (ASR::is_a<ASR::Complex_t>(*arg_type)) {
                                 tmp = load_bindc_complex_value_arg(tmp, arg_type, load_type);
                             } else {
