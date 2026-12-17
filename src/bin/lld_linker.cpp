@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #ifndef __APPLE__
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <dlfcn.h>
@@ -21,6 +22,7 @@
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/Support/FileSystem.h>
+#include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/Path.h>
 #include <llvm/Support/raw_ostream.h>
 
@@ -937,6 +939,30 @@ void add_lib_if_present(ArgList &args, const std::vector<std::string> &dirs,
     }
 }
 
+// Whether `-lgcc_s` can be resolved in `dirs`. A GCC toolchain installs
+// libgcc_s.so as the linker script `GROUP ( libgcc_s.so.1 -lgcc )`, often
+// found in a user's -L directory such as a conda environment's lib, and
+// that script needs a libgcc.a which a link without GCC does not have.
+bool gcc_s_is_linkable(const std::vector<std::string> &dirs) {
+    for (const std::string &dir : dirs) {
+        std::string path = dir + "/libgcc_s.so";
+        if (!file_exists(path)) continue;
+        auto buffer = llvm::MemoryBuffer::getFile(path);
+        if (!buffer) return true;
+        llvm::StringRef text = (*buffer)->getBuffer();
+        if (text.startswith("\x7f" "ELF")) return true;
+        size_t pos = 0;
+        while ((pos = text.find("-lgcc", pos)) != llvm::StringRef::npos) {
+            pos += 5;
+            bool is_gcc = pos == text.size() || !(std::isalnum(
+                static_cast<unsigned char>(text[pos])) || text[pos] == '_');
+            if (is_gcc && !has_static_library(dirs, "gcc")) return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 int invoke_elf_link(const std::vector<const char *> &arguments) {
 #if LLVM_VERSION_MAJOR >= 17
     const ::lld::DriverDef drivers[] = {
@@ -1469,7 +1495,11 @@ int link_elf(
         add_lib_if_present(args, dirs, "mvec", false, tc.runtime_libmvec);
         add_lib_if_present(args, dirs, "pthread", false, tc.runtime_libpthread);
         add_lib_if_present(args, dirs, "dl", false, tc.runtime_libdl);
-        add_lib_if_present(args, dirs, "gcc_s", false, tc.runtime_libgcc_s);
+        if (gcc_s_is_linkable(dirs) || tc.runtime_libgcc_s.empty()) {
+            add_lib_if_present(args, dirs, "gcc_s", false, tc.runtime_libgcc_s);
+        } else {
+            args.add(tc.runtime_libgcc_s);
+        }
         args.add("--no-as-needed");
         args.add("--start-group");
         add_lib_if_present(args, dirs, "c", false, tc.runtime_libc);

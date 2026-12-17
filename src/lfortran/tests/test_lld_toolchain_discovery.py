@@ -1143,6 +1143,26 @@ def check_implicit_libraries(lfortran, cwd, env, sysroot):
     return failures
 
 
+def check_gcc_s_script(lfortran, cwd, src):
+    # A GCC toolchain (a conda environment's lib, say) installs libgcc_s.so
+    # as a linker script that also needs libgcc.a. A -L to such a directory
+    # must not break a link that has no libgcc.a.
+    failures = []
+    directory = Path(cwd) / "gcc_s_script"
+    directory.mkdir()
+    (directory / "libgcc_s.so").write_text(
+        "/* GNU ld script */\nGROUP ( libgcc_s.so.1 -lgcc )\n")
+    exe = directory / "test"
+    p = run_cmd([lfortran, "--no-color", src, f"-L{directory}", "-o", exe], cwd, env={})
+    if p.returncode:
+        failures.append(f"link with a libgcc_s.so script in -L failed:\n{p.stdout}")
+    else:
+        r = run_cmd([exe], cwd, env={})
+        if r.returncode or "hello from lld" not in r.stdout:
+            failures.append(f"link with a libgcc_s.so script in -L: run failed:\n{r.stdout}")
+    return failures
+
+
 def check_split_stack(lfortran, cwd, env, sysroot):
     gcc = shutil.which("gcc")
     if not gcc or os.uname().machine != "x86_64":
@@ -1651,6 +1671,7 @@ def main():
             "default self-sufficient (explicit -lm -lc)",
         )
         failures += check_host_without_access(lfortran, cwd, src, base_env())
+        failures += check_gcc_s_script(lfortran, cwd, src)
 
         failures += check_compiler_rt_layouts(lfortran, cwd, src)
         failures += check_bundled_library_search(lfortran, cwd, src)
