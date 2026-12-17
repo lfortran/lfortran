@@ -6682,3 +6682,25 @@ contains
         p => x(k)
     end subroutine
 end module
+
+! A constant subscript outside the bounds is a warning in an executable
+! statement, which may never be executed, but an error where the value is
+! needed at compile time (#20614).
+subroutine cc1_out_of_bounds_constant_subscripts()
+    implicit none
+    integer, parameter :: a(2) = [1, 2]
+    integer :: i, x(4)
+    data x(5) /1/  ! {Error} Array index 5 is out of bounds (1 to 4) in dimension 1
+    i = 1
+    select case (i)
+    case (a(3))  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+        i = 2
+    end select
+    select case (i)
+    case (a(0):5)  ! {Error} Array index 0 is out of bounds (1 to 2) in dimension 1
+        i = 3
+    end select
+    block
+        integer, parameter :: kb = a(5)  ! {Error} Array index 5 is out of bounds (1 to 2) in dimension 1
+    end block
+end subroutine

@@ -264,6 +264,24 @@ public:
         LoopScope(const LoopScope &) = delete;
         LoopScope &operator=(const LoopScope &) = delete;
     };
+
+    // Sets `in_executable_stmt` and restores its previous value on exit,
+    // including through a SemanticAbort.
+    class ExecutableStmtScope {
+        bool &in_executable_stmt;
+        bool saved;
+    public:
+        ExecutableStmtScope(bool &in_executable_stmt_, bool value)
+                : in_executable_stmt(in_executable_stmt_),
+                  saved(in_executable_stmt_) {
+            in_executable_stmt = value;
+        }
+        ~ExecutableStmtScope() {
+            in_executable_stmt = saved;
+        }
+        ExecutableStmtScope(const ExecutableStmtScope &) = delete;
+        ExecutableStmtScope &operator=(const ExecutableStmtScope &) = delete;
+    };
     int all_loops_blocks_nesting = 0;
     int pragma_nesting_level = 0;
     int pragma_nesting_level_2 = 0;
@@ -534,6 +552,9 @@ public:
     void visit_Block(const AST::Block_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
+        // The specification part of the BLOCK is not executable; its
+        // statements are, again, in transform_stmts.
+        ExecutableStmtScope specification_part_scope(in_executable_stmt, false);
         all_loops_blocks_nesting++;
         from_block = true;
         // A BLOCK is the only construct through which the body visitor adds to
@@ -744,6 +765,9 @@ public:
             // Visit the statement
             LCOMPILERS_ASSERT(current_body != nullptr)
             try {
+                // DATA initializes the objects it names, so they must exist
+                ExecutableStmtScope executable_stmt_scope(in_executable_stmt,
+                    m_body[i]->type != AST::decl_stmtType::DataStmt);
                 this->visit_decl_stmt(*m_body[i]);
             } catch (const SemanticAbort &a) {
                 if (!compiler_options.continue_compilation) {
@@ -8101,7 +8125,11 @@ public:
             if (AST::is_a<AST::CaseCondExpr_t>(*(Case_Stmt->m_test[i]))) {
                 AST::CaseCondExpr_t *condexpr
                     = AST::down_cast<AST::CaseCondExpr_t>(Case_Stmt->m_test[i]);
-                this->visit_expr(*condexpr->m_cond);
+                {
+                    // A case value is a constant expression
+                    ExecutableStmtScope case_value_scope(in_executable_stmt, false);
+                    this->visit_expr(*condexpr->m_cond);
+                }
                 ASR::expr_t* case_expr = ASRUtils::EXPR(tmp);
                 if (ASRUtils::is_array(ASRUtils::expr_type(case_expr))) {
                     diag.add(Diagnostic(
@@ -8118,6 +8146,9 @@ public:
                 AST::CaseCondRange_t *condrange
                     = AST::down_cast<AST::CaseCondRange_t>(Case_Stmt->m_test[i]);
                 ASR::expr_t *m_start = nullptr, *m_end = nullptr;
+                // The bounds are constant expressions; transform_stmts marks
+                // the statements of the case as executable again.
+                ExecutableStmtScope case_value_scope(in_executable_stmt, false);
                 if( condrange->m_start != nullptr ) {
                     this->visit_expr(*(condrange->m_start));
                     m_start = ASRUtils::EXPR(tmp);

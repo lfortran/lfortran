@@ -1,0 +1,5 @@
+runtime error: Runtime error: Array 'm' index out of bounds. Tried to access index 3 of dimension 1, but valid range is 1 to 2.
+  --> tests/errors/array_bounds_check_39.f90:10:40
+   |
+10 |         integer :: x(size([((j, j = 1, m(i, 1)), i = 1, 3)]))
+   |                                        ^^^^^^^

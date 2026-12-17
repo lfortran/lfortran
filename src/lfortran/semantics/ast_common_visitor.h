@@ -3104,6 +3104,10 @@ public:
     std::map<std::pair<SymbolTable*, std::string>,
              std::pair<std::string, std::vector<int64_t>>> m_pdt_pending_members;
     bool is_body_visitor = false;
+    // True while an executable statement other than DATA is visited, outside
+    // the specification part of a BLOCK construct in it. A reference there is
+    // evaluated only when the statement is executed.
+    bool in_executable_stmt = false;
     bool is_requirement = false;
     bool is_template = false;
     // True while a template or a templated procedure, or any scoping unit
@@ -5861,13 +5865,15 @@ public:
     }
 
     // Reports a constant subscript of `array` that lies outside the constant
-    // bounds of its dimension. Returns whether every subscript is known to be
-    // within the bounds: all are constants and the array is neither
-    // allocatable nor a pointer and has constant bounds, which are then those
-    // of its declaration. The last dimension of a legacy assumed-size dummy
-    // (see `is_legacy_assumed_size_dummy`) has no upper bound to check, and,
-    // as for an assumed-size array, its element references are not checked
-    // at run time.
+    // bounds of its dimension: an error, except in an executable statement,
+    // which may never be executed, where it is a warning. Returns whether
+    // every subscript is known to be within the bounds: all are constants and
+    // the array is neither allocatable nor a pointer and has constant bounds,
+    // which are then those of its declaration. The last dimension of a legacy
+    // assumed-size dummy (see `is_legacy_assumed_size_dummy`) has no upper
+    // bound to check, and, as for an assumed-size array, its element
+    // references are not checked at run time, unless a subscript is outside
+    // the bounds of another dimension.
     bool validate_fixed_size_array_index_bounds(ASR::expr_t* array,
             ASR::array_index_t* args, size_t n_args, const Location& loc) {
         if (_processing_common_block_object) {
@@ -5896,6 +5902,7 @@ public:
         if (legacy_assumed_size) {
             n_dims--;
         }
+        bool out_of_bounds = false;
         for (size_t i = 0; i < std::min(n_dims, n_args); i++) {
             if (args[i].m_left != nullptr || args[i].m_step != nullptr) {
                 in_bounds = false;
@@ -5925,13 +5932,22 @@ public:
                         ub_known = true;
                         int64_t ub = lb + len - 1;
                         if (idx < lb || idx > ub) {
+                            // The subscript only has to be within the bounds
+                            // when the reference is executed (F2023 9.5.3.1),
+                            // so a statement that is never executed is valid.
                             diag.add(Diagnostic(
                                 "Array index " + std::to_string(idx) +
                                 " is out of bounds (" + std::to_string(lb) +
                                 " to " + std::to_string(ub) +
                                 ") in dimension " + std::to_string(i + 1),
-                                Level::Error, Stage::Semantic, {Label("", {loc})}));
-                            throw SemanticAbort();
+                                in_executable_stmt ? Level::Warning : Level::Error,
+                                Stage::Semantic, {Label("", {loc})}));
+                            if (!in_executable_stmt) {
+                                throw SemanticAbort();
+                            }
+                            out_of_bounds = true;
+                            in_bounds = false;
+                            continue;
                         }
                     }
                 }
@@ -5939,6 +5955,9 @@ public:
             } else {
                 in_bounds = false;
             }
+        }
+        if (out_of_bounds) {
+            return false;
         }
         return legacy_assumed_size
             ? is_legacy_assumed_size_element(array, args, n_args) : in_bounds;

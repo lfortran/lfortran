@@ -2714,7 +2714,7 @@ semantic error: Format specifier in print statement must be of type default char
 326 |     print 1+2
     |           ^^^ 
 
-semantic error: Array index 10 is out of bounds (1 to 3) in dimension 1
+warning: Array index 10 is out of bounds (1 to 3) in dimension 1
    --> tests/errors/continue_compilation_1.f90:328:14
     |
 328 |     print *, a(10)
@@ -8033,13 +8033,13 @@ semantic error: `return` statement is not allowed in a `do concurrent` loop
 6631 |             if (i == 2) return 1  ! {Error} `return` statement is not allowed in a `do concurrent` loop
      |                         ^^^^^^^^ 
 
-semantic error: Array index 3 is out of bounds (1 to 2) in dimension 1
+warning: Array index 3 is out of bounds (1 to 2) in dimension 1
     --> tests/errors/continue_compilation_1.f90:6650:13
      |
 6650 |         r = a([1, 2, 3])%b(3)%v(1)  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
      |             ^^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Array index 2 is out of bounds (-1 to 1) in dimension 1
+warning: Array index 2 is out of bounds (-1 to 1) in dimension 1
     --> tests/errors/continue_compilation_1.f90:6651:13
      |
 6651 |         r = a([1, 2, 3])%c(2)%v(1)  ! {Error} Array index 2 is out of bounds (-1 to 1) in dimension 1
@@ -8102,6 +8102,30 @@ semantic error: pointer assignment target `a` is associated with a constant, not
      |
 6681 |            end associate
      | ...~~~~~~~~~~~~~~~~~~~~~ associated with constant selector
+
+semantic error: Array index 5 is out of bounds (1 to 4) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6693:10
+     |
+6693 |     data x(5) /1/  ! {Error} Array index 5 is out of bounds (1 to 4) in dimension 1
+     |          ^^^^ 
+
+semantic error: Array index 3 is out of bounds (1 to 2) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6696:11
+     |
+6696 |     case (a(3))  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+     |           ^^^^ 
+
+semantic error: Array index 0 is out of bounds (1 to 2) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6700:11
+     |
+6700 |     case (a(0):5)  ! {Error} Array index 0 is out of bounds (1 to 2) in dimension 1
+     |           ^^^^ 
+
+semantic error: Array index 5 is out of bounds (1 to 2) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6704:36
+     |
+6704 |         integer, parameter :: kb = a(5)  ! {Error} Array index 5 is out of bounds (1 to 2) in dimension 1
+     |                                    ^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

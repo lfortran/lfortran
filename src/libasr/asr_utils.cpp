@@ -14556,6 +14556,11 @@ ASR::expr_t* fold_ArrayItem_value(Allocator &al, ASR::expr_t* array,
             return nullptr;
         }
         int64_t index = idx_val - lower_bound;
+        // An element outside the bounds has no value, even when its flat
+        // position lies inside the array, as for `m(3, 1)` of an `m(2, 2)`.
+        if (index < 0 || index >= length) {
+            return nullptr;
+        }
         flat_index += index * stride;
         stride *= length;
     }
