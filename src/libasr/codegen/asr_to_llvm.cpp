@@ -25938,34 +25938,28 @@ public:
     // visit_BitCast evaluates it (the array descriptor or data pointer for an
     // array).
     llvm::Value* get_bitcast_source_bytes(ASR::expr_t* m_source, llvm::Value* source) {
-        llvm::Value* source_length = nullptr;
-        if (ASRUtils::is_character(*ASRUtils::expr_type(m_source))) {
-            source_length = get_string_length(m_source);
-            if (!source_length->getType()->isIntegerTy(64)) {
-                source_length = builder->CreateZExt(source_length, llvm::Type::getInt64Ty(context));
-            }
+        ASR::ttype_t* src_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(m_source));
+        llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+        llvm::Value* elem_bytes = nullptr;
+        if (ASRUtils::is_character(*src_type)) {
+            elem_bytes = builder->CreateZExtOrTrunc(get_string_length(m_source), i64_type);
         } else {
             llvm::DataLayout dl(module->getDataLayout());
-            if (ASRUtils::is_array(ASRUtils::expr_type(m_source))) {
-                ASR::ttype_t* src_arr_type = ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(m_source));
-                llvm::Type* llvm_src_type = llvm_utils->get_type_from_ttype_t_util(m_source, src_arr_type, module.get());
-                // The extents of an explicit-shape array are loaded values.
-                int64_t ptr_loads_copy = ptr_loads;
-                ptr_loads = 2;
-                llvm::Value* num_elems = llvm_utils->get_array_size(source, llvm_src_type, src_arr_type, this);
-                ptr_loads = ptr_loads_copy;
-                ASR::ttype_t* src_el_type = ASRUtils::extract_type(ASRUtils::expr_type(m_source));
-                llvm::Type* src_el_llvm = llvm_utils->get_type_from_ttype_t_util(m_source, src_el_type, module.get());
-                uint64_t el_sz = dl.getTypeAllocSize(src_el_llvm);
-                llvm::Value* elem_size = llvm::ConstantInt::get(num_elems->getType(), el_sz);
-                source_length = builder->CreateMul(num_elems, elem_size);
-            } else {
-                llvm::Type* src_type = llvm_utils->get_type_from_ttype_t_util(m_source, ASRUtils::expr_type(m_source), module.get());
-                uint64_t sz = dl.getTypeAllocSize(src_type);
-                source_length = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), sz);
-            }
+            llvm::Type* src_el_llvm = llvm_utils->get_type_from_ttype_t_util(
+                m_source, ASRUtils::extract_type(src_type), module.get());
+            elem_bytes = llvm::ConstantInt::get(i64_type, dl.getTypeAllocSize(src_el_llvm));
         }
-        return source_length;
+        if (!ASRUtils::is_array(src_type)) {
+            return elem_bytes;
+        }
+        llvm::Type* llvm_src_type = llvm_utils->get_type_from_ttype_t_util(m_source, src_type, module.get());
+        // The extents of an explicit-shape array are loaded values.
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 2;
+        llvm::Value* num_elems = llvm_utils->get_array_size(source, llvm_src_type, src_type, this);
+        ptr_loads = ptr_loads_copy;
+        return builder->CreateMul(builder->CreateSExtOrTrunc(num_elems, i64_type), elem_bytes);
     }
 
     void visit_BitCast(const ASR::BitCast_t& x) {
