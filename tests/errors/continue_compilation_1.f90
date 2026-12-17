@@ -6599,3 +6599,36 @@ contains
         end do dc
     end subroutine
 end module
+
+! A RETURN statement may not appear within a DO CONCURRENT construct (F2023
+! C1140), also when nested in another construct inside it.
+module cc1_return_do_concurrent_m
+contains
+    subroutine cc1_return_do_concurrent(a)
+        integer, intent(inout) :: a(:)
+        integer :: i, j
+        do concurrent (i = 1:size(a))
+            if (i == 2) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+            do j = 1, 2
+                block
+                    if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+                end block
+            end do
+            do concurrent (j = 1:2)
+                if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+            end do
+            a(i) = i
+        end do
+        do i = 1, size(a)
+            if (a(i) == 0) return
+        end do
+        return
+    end subroutine
+    subroutine cc1_alternate_return_do_concurrent(n, *)
+        integer, intent(in) :: n
+        integer :: i
+        do concurrent (i = 1:n)
+            if (i == 2) return 1  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+        end do
+    end subroutine
+end module

@@ -8009,6 +8009,30 @@ semantic error: `cycle` statements cannot leave a `do concurrent` loop
 6590 |                 if (j == i) cycle dc  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
      |                             ^^^^^^^^ 
 
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6611:25
+     |
+6611 |             if (i == 2) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                         ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6614:33
+     |
+6614 |                     if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                                 ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6618:29
+     |
+6618 |                 if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                             ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6631:25
+     |
+6631 |             if (i == 2) return 1  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                         ^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
