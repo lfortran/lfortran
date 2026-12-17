@@ -1569,6 +1569,39 @@ def check_self_contained_sysroot(lfortran, cwd, src, sysroot, real_prefix):
     return failures
 
 
+def check_foreign_runtime(lfortran, cwd, src, real_prefix, sysroot):
+    # Another LFortran's runtime, such as a distribution package in
+    # /usr/lib/<triple>, can sit in a directory the linker searches
+    # automatically. It must not replace the compiler's own runtime.
+    prefix = Path(cwd) / "foreign_runtime"
+    lib = prefix / "lib"
+    lib.mkdir(parents=True)
+    cases = [("default", [])]
+    if real_prefix and sysroot:
+        # Mirror the toolchain prefix so that a static link finds its libc.
+        for entry in Path(real_prefix).iterdir():
+            if entry.name != "lib":
+                (prefix / entry.name).symlink_to(entry)
+        for entry in Path(real_prefix, "lib").iterdir():
+            if not entry.name.startswith("liblfortran_runtime"):
+                (lib / entry.name).symlink_to(entry)
+        cases.append(("--static", ["--static"]))
+    (lib / "liblfortran_runtime.so").write_text("foreign shared runtime\n")
+    (lib / "liblfortran_runtime_static.a").write_text("foreign static runtime\n")
+    env = dict(base_env(), CONDA_PREFIX=str(prefix))
+    failures = []
+    for label, flags in cases:
+        exe = os.path.join(cwd, "foreign_runtime_" + label.replace("-", ""))
+        p = run_cmd([lfortran, "--no-color", "-v", *flags, src, "-o", exe], cwd, env=env)
+        if p.returncode:
+            failures.append(f"foreign runtime ({label}): link failed:\n{p.stdout}")
+            continue
+        r = run_cmd([exe, "runtime_ok"], cwd, env=env)
+        if r.returncode or "hello from lld" not in r.stdout:
+            failures.append(f"foreign runtime ({label}): run failed ({r.returncode}):\n{r.stdout}")
+    return failures
+
+
 def check_diagnostics(lfortran, cwd, src):
     failures = []
     # Invalid --linker-crt value
@@ -1666,6 +1699,7 @@ def main():
         failures += check_host_loader_symbols(lfortran, cwd, base_env())
         failures += check_nonshared_wrappers(lfortran, cwd, base_env())
         failures += check_glibc_libraries(lfortran, cwd, base_env())
+        failures += check_foreign_runtime(lfortran, cwd, src, real_prefix, sysroot)
 
         # Case 3: Diagnostics for invalid/unsupported options and malformed sysroots.
         failures += check_diagnostics(lfortran, cwd, src)
