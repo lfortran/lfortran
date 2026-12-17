@@ -8170,6 +8170,7 @@ RUN(NAME coarrays_95 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coarray dummies: 
 RUN(NAME coarrays_96 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed reads in conditions and target subscripts
 RUN(NAME coarrays_98 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed objects defined by READ and by procedures
 RUN(NAME coarrays_99 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # padded character puts; coarray components deallocated on return
+RUN(NAME coarrays_100 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # write-back of coindexed arguments of functions in IF, SELECT CASE, DO and DO WHILE heads
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

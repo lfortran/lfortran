@@ -5412,34 +5412,117 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         // statement defines are added, after it; null where none can be.
         Vec<ASR::stmt_t*> *post = nullptr;
 
+        // How a coindexed object that may be defined is written back.
+        enum class WriteBack {
+            // After the statement, which defines it: an input item, an
+            // internal file, or an actual argument of a subroutine.
+            AfterStatement,
+            // After the function reference whose actual argument it is,
+            // which must be moved before the statement for that: needed for
+            // an INTENT(OUT) or INTENT(INOUT) dummy.
+            AfterCall,
+            // The same, but only if the reference can be moved: for a dummy
+            // with no INTENT, which may or may not be defined.
+            AfterCallIfMovable,
+        };
+
         // The coindexed objects that the statement being lowered may define.
-        std::set<ASR::CoarrayRef_t*> defined_refs;
+        std::map<ASR::CoarrayRef_t*, WriteBack> defined_refs;
 
         // Records the coindexed objects among the actual arguments `args`
         // of a call of `callee` that the procedure may define: those whose
         // dummy is neither INTENT(IN) nor VALUE, or all of them when the
         // dummies are not known.
-        void mark_defined_args(ASR::symbol_t *callee, ASR::call_arg_t *args, size_t n_args) {
+        void mark_defined_args(ASR::symbol_t *callee, ASR::call_arg_t *args, size_t n_args,
+                bool is_function) {
             ASR::Function_t *fn = callee ? PRIFInterface::called_function(callee) : nullptr;
             for (size_t i = 0; i < n_args; i++) {
                 if (args[i].m_value == nullptr) continue;
                 ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(args[i].m_value);
                 if (!ASR::is_a<ASR::CoarrayRef_t>(*e)) continue;
+                bool explicit_intent = false;
                 if (fn && i < fn->n_args && ASR::is_a<ASR::Var_t>(*fn->m_args[i])) {
                     ASR::symbol_t *d = ASRUtils::symbol_get_past_external(
                         ASR::down_cast<ASR::Var_t>(fn->m_args[i])->m_v);
                     if (ASR::is_a<ASR::Variable_t>(*d)) {
                         ASR::Variable_t *dv = ASR::down_cast<ASR::Variable_t>(d);
                         if (dv->m_intent == ASR::intentType::In || dv->m_value_attr) continue;
+                        explicit_intent = dv->m_intent == ASR::intentType::Out ||
+                            dv->m_intent == ASR::intentType::InOut;
                     }
                 }
-                defined_refs.insert(ASR::down_cast<ASR::CoarrayRef_t>(e));
+                defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(e)] = !is_function
+                    ? WriteBack::AfterStatement
+                    : (explicit_intent ? WriteBack::AfterCall : WriteBack::AfterCallIfMovable);
             }
         }
 
+        // Whether a temporary can hold the value of a function reference of
+        // type `t`.
+        static bool is_movable_result(ASR::ttype_t *t) {
+            if (ASRUtils::is_array(t) || ASRUtils::is_allocatable(t) || ASRUtils::is_pointer(t)) {
+                return false;
+            }
+            if (ASR::is_a<ASR::String_t>(*t)) {
+                int64_t len = 0;
+                ASR::String_t *st = ASR::down_cast<ASR::String_t>(t);
+                return st->m_len && ASRUtils::extract_value(st->m_len, len);
+            }
+            return ASR::is_a<ASR::Integer_t>(*t) || ASR::is_a<ASR::Real_t>(*t) ||
+                ASR::is_a<ASR::Complex_t>(*t) || ASR::is_a<ASR::Logical_t>(*t);
+        }
+
+        // The coindexed actual arguments of `x` that it may define.
+        std::vector<ASR::CoarrayRef_t*> defined_args_of(ASR::FunctionCall_t *x) {
+            std::vector<ASR::CoarrayRef_t*> refs;
+            for (size_t i = 0; i < x->n_args; i++) {
+                if (x->m_args[i].m_value == nullptr) continue;
+                ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(x->m_args[i].m_value);
+                if (ASR::is_a<ASR::CoarrayRef_t>(*e) &&
+                        defined_refs.count(ASR::down_cast<ASR::CoarrayRef_t>(e))) {
+                    refs.push_back(ASR::down_cast<ASR::CoarrayRef_t>(e));
+                }
+            }
+            return refs;
+        }
+
+        // A function reference that may define a coindexed actual argument
+        // is evaluated into a temporary before the statement, and what it
+        // defined is written back right after it:
+        //     if (f(a(1)[n]) > 0) ...   ->   <read a(1)[n] into b>
+        //                                    r = f(b)
+        //                                    <write b back to a(1)[n]>
+        //                                    if (r > 0) ...
+        // Where it cannot be moved, an argument of a dummy with no INTENT is
+        // only read.
         void replace_FunctionCall(ASR::FunctionCall_t *x) {
-            mark_defined_args(x->m_name, x->m_args, x->n_args);
+            mark_defined_args(x->m_name, x->m_args, x->n_args, true);
+            std::vector<ASR::CoarrayRef_t*> refs = defined_args_of(x);
+            if (refs.empty() || pending == nullptr || !is_movable_result(x->m_type)) {
+                if (post != nullptr) {
+                    // In a statement with no nested body, writing back after
+                    // the statement is as good.
+                    for (ASR::CoarrayRef_t *r : refs) defined_refs[r] = WriteBack::AfterStatement;
+                }
+                ASR::BaseExprReplacer<CoarrayPrifReplacer>::replace_FunctionCall(x);
+                return;
+            }
+            for (ASR::CoarrayRef_t *r : refs) defined_refs[r] = WriteBack::AfterStatement;
+            ASR::expr_t **slot = current_expr;
+            Vec<ASR::stmt_t*> after; after.reserve(al, 1);
+            Vec<ASR::stmt_t*> *post_copy = post;
+            post = &after;
             ASR::BaseExprReplacer<CoarrayPrifReplacer>::replace_FunctionCall(x);
+            post = post_copy;
+            current_expr = slot;
+            const Location &loc = x->base.base.loc;
+            ASR::symbol_t *result = prif.declare_variable(current_scope, loc, "__caf_result",
+                x->m_type, ASR::intentType::Local, nullptr, ASR::abiType::Source,
+                ASR::accessType::Public, ASR::presenceType::Required, false);
+            pending->push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
+                ASRUtils::EXPR(ASR::make_Var_t(al, loc, result)), *slot, nullptr, false, false)));
+            for (size_t i = 0; i < after.size(); i++) pending->push_back(al, after[i]);
+            *slot = ASRUtils::EXPR(ASR::make_Var_t(al, loc, result));
         }
 
         // Lowers the subscripts and cosubscripts of `x`, which may
@@ -5457,14 +5540,18 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
 
         void replace_CoarrayRef(ASR::CoarrayRef_t *x) {
             replace_coarray_ref_subscripts(x);
-            if (defined_refs.count(x)) {
-                if (pending == nullptr || post == nullptr) {
+            auto defined = defined_refs.find(x);
+            if (defined != defined_refs.end()) {
+                if (defined->second == WriteBack::AfterStatement &&
+                        pending != nullptr && post != nullptr) {
+                    *current_expr = prif.lower_coindexed_update(x, current_scope,
+                        *pending, *post);
+                    return;
+                }
+                if (defined->second != WriteBack::AfterCallIfMovable) {
                     throw LCompilersException("coarray lowering: a coindexed object "
                         "that is defined here is not supported yet");
                 }
-                *current_expr = prif.lower_coindexed_update(x, current_scope,
-                    *pending, *post);
-                return;
             }
             if (prif.is_simple_coindexed(x)) {
                 *current_expr = prif.make_prif_get_call(
@@ -6209,7 +6296,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                 Vec<ASR::stmt_t*> pending; pending.reserve(replacer.al, 0);
                 Vec<ASR::stmt_t*> post; post.reserve(replacer.al, 0);
                 replacer.pending = &pending;
-                replacer.post = &post;
+                // What follows a statement with a nested body would run
+                // after that body, too late to write back what its head
+                // defined.
+                replacer.post = has_nested_body(body[i]) ? nullptr : &post;
                 visit_stmt(*body[i]);
                 for (size_t j = 0; j < pending.size(); j++) {
                     lowered.push_back(replacer.al, pending[j]);
@@ -6223,6 +6313,25 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             replacer.post = post_copy;
             m_body = lowered.p;
             n_body = lowered.n;
+        }
+
+        static bool has_nested_body(ASR::stmt_t *s) {
+            switch (s->type) {
+                case ASR::stmtType::If:
+                case ASR::stmtType::Select:
+                case ASR::stmtType::SelectType:
+                case ASR::stmtType::SelectRank:
+                case ASR::stmtType::DoLoop:
+                case ASR::stmtType::DoConcurrentLoop:
+                case ASR::stmtType::WhileLoop:
+                case ASR::stmtType::Where:
+                case ASR::stmtType::ForAllSingle:
+                case ASR::stmtType::AssociateBlockCall:
+                case ASR::stmtType::BlockCall:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         // The condition is evaluated before every iteration, so what it
@@ -6268,7 +6377,8 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             for (size_t i = 0; i < x.n_args; i++) {
                 if (x.m_args[i] && ASR::is_a<ASR::CoarrayRef_t>(*x.m_args[i]) &&
                         !ASRUtils::IntrinsicImpureSubroutineRegistry::is_intent_in_argument(x, i)) {
-                    replacer.defined_refs.insert(ASR::down_cast<ASR::CoarrayRef_t>(x.m_args[i]));
+                    replacer.defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(x.m_args[i])] =
+                        CoarrayPrifReplacer::WriteBack::AfterStatement;
                 }
             }
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_IntrinsicImpureSubroutine(x);
@@ -6279,10 +6389,23 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             for (size_t i = 0; i < x.n_values; i++) {
                 ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(x.m_values[i]);
                 if (ASR::is_a<ASR::CoarrayRef_t>(*e)) {
-                    replacer.defined_refs.insert(ASR::down_cast<ASR::CoarrayRef_t>(e));
+                    replacer.defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(e)] =
+                        CoarrayPrifReplacer::WriteBack::AfterStatement;
                 }
             }
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_FileRead(x);
+        }
+
+        // A coindexed internal file is defined by the WRITE statement.
+        void visit_FileWrite(const ASR::FileWrite_t &x) {
+            if (x.m_unit) {
+                ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(x.m_unit);
+                if (ASR::is_a<ASR::CoarrayRef_t>(*e)) {
+                    replacer.defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(e)] =
+                        CoarrayPrifReplacer::WriteBack::AfterStatement;
+                }
+            }
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_FileWrite(x);
         }
 
         void visit_Associate(const ASR::Associate_t &x) {
@@ -6291,7 +6414,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
         }
 
         void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-            replacer.mark_defined_args(x.m_name, x.m_args, x.n_args);
+            replacer.mark_defined_args(x.m_name, x.m_args, x.n_args, false);
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_SubroutineCall(x);
             ASR::SubroutineCall_t &xx = const_cast<ASR::SubroutineCall_t&>(x);
             replacer.prif.append_hidden_call_args(x.base.base.loc, xx.m_name,
