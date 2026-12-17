@@ -6651,3 +6651,34 @@ contains
         r = a([1, 2, 3])%c(2)%v(1)  ! {Error} Array index 2 is out of bounds (-1 to 1) in dimension 1
     end subroutine
 end module
+
+module cc1_pointer_assign_constant_c_m
+    integer, parameter :: cc1_pac_mc = 3
+end module
+
+! A named constant, or a subobject of one, is not a variable, so it cannot be
+! a pointer assignment target (F2023 C1028). Neither is an associate name of a
+! named constant. A named constant in a subscript of a target is fine.
+module cc1_pointer_assign_constant_m
+contains
+    subroutine cc1_pointer_assign_constant()
+        use cc1_pointer_assign_constant_c_m, only: cc1_pac_renamed => cc1_pac_mc
+        type :: cc1_pac_t
+            integer :: a
+        end type
+        integer, parameter :: c = 5, k = 2
+        integer, parameter :: idx(4) = [1, 2, 3, 4]
+        type(cc1_pac_t), parameter :: tp = cc1_pac_t(7)
+        integer, target :: x(4)
+        integer, pointer :: p, dd(:)
+        dd => idx  ! {Error} pointer assignment target `idx` is a named constant, not a variable
+        dd => idx(2:4)  ! {Error} pointer assignment target `idx` is a named constant, not a variable
+        p => c  ! {Error} pointer assignment target `c` is a named constant, not a variable
+        p => tp%a  ! {Error} pointer assignment target `tp` is a named constant, not a variable
+        p => cc1_pac_renamed  ! {Error} pointer assignment target `cc1_pac_renamed` is a named constant, not a variable
+        associate (a => idx)
+            dd => a  ! {Error} pointer assignment target `a` is associated with a constant, not a variable
+        end associate
+        p => x(k)
+    end subroutine
+end module
