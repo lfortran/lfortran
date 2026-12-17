@@ -9465,6 +9465,7 @@ RUN(NAME pointer_remap_struct_comp_01 LABELS gfortran llvm)
 
 RUN(NAME bindc_char_array_01 LABELS gfortran llvm)
 RUN(NAME bindc_source_value_01 LABELS gfortran llvm c fortran)
+RUN(NAME bindc_value_param_component_01 LABELS gfortran llvm)
 
 RUN(NAME derived_types_array_const_item_01 LABELS gfortran llvm)
 RUN(NAME derived_type_borrow_01 LABELS gfortran llvm fortran)
