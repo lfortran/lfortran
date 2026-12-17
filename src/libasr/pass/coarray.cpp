@@ -199,10 +199,6 @@ class PRIFInterface {
             return ASR::down_cast<ASR::symbol_t>(fn);
         }
 
-        ASR::symbol_t* get_or_create_prif_put_subroutine(const Location &loc) {
-            return get_or_create_prif_get_subroutine(loc, "prif_put");
-        }
-
         // subroutine prif_atomic_define_int(image_num, coarray_handle, offset, value, stat)
         // subroutine prif_atomic_ref_int(image_num, coarray_handle, offset, value, stat)
         //     integer(c_int), intent(in) :: image_num
@@ -510,110 +506,6 @@ class PRIFInterface {
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
                 al, loc, fn_symtab, s2c(al, symbol_name), dep.p, dep.n,
                 args.p, args.n, body.p, body.n, return_var,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::deftypeType::Implementation, nullptr,
-                false, false, false, false, false, nullptr, 0,
-                false, false, false, nullptr);
-
-            global_scope->add_symbol(symbol_name, ASR::down_cast<ASR::symbol_t>(fn));
-            return ASR::down_cast<ASR::symbol_t>(fn);
-        }
-
-        ASR::symbol_t* get_or_create_prif_put_wrapper(const Location &loc, ASR::ttype_t *value_type, ASR::expr_t *base_expr) {
-            SymbolTable *global_scope = unit.m_symtab;
-            std::string type_suffix = ASRUtils::type_to_str_with_kind(value_type, base_expr);
-            std::string symbol_name = "lcompilers_prif_put_" + type_suffix;
-
-            if (ASR::symbol_t *existing = global_scope->get_symbol(symbol_name)) {
-                return existing;
-            }
-
-            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
-            ASRUtils::ASRBuilder b(al, loc);
-
-            ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-            ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-            ASR::ttype_t *cptr_type = ASRUtils::TYPE(ASR::make_CPtr_t(al, loc, ASR::cptr_kindType::CPtrUnspecified));
-            ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
-
-            ASR::expr_t *coarray_handle = make_struct_var(
-                fn_symtab, loc, "coarray_handle", handle_sym,
-                ASR::intentType::In, ASR::presenceType::Required, false);
-
-            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
-            ASR::dimension_t d; d.loc = loc; d.m_start = nullptr; d.m_length = nullptr;
-            dims.push_back(al, d);
-            ASR::ttype_t *i64_arr = ASRUtils::make_Array_t_util(al, loc, int64_type, dims.p, dims.n);
-            ASR::expr_t *sub = b.Variable(fn_symtab, "sub", i64_arr,
-                                               ASR::intentType::In, nullptr,
-                                               ASR::abiType::Source, true);
-
-            ASR::expr_t *offset = b.Variable(fn_symtab, "offset", int64_type,
-                                             ASR::intentType::In, nullptr,
-                                             ASR::abiType::Source, true);
-            ASR::expr_t *value_var = b.Variable(fn_symtab, "value", value_type,
-                                                 ASR::intentType::In, nullptr,
-                                                 ASR::abiType::Source, true);
-
-            Vec<ASR::expr_t*> args; args.reserve(al, 4);
-            args.push_back(al, coarray_handle);
-            args.push_back(al, sub);
-            args.push_back(al, offset);
-            args.push_back(al, value_var);
-
-            ASR::expr_t *value_ptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(
-                al, loc,
-                ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, value_var,
-                    ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, ASRUtils::expr_type(value_var))), nullptr)),
-                cptr_type, nullptr));
-
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, value_type);
-            ASR::symbol_t *prif_sym = get_or_create_prif_put_subroutine(loc);
-
-            ASR::symbol_t *image_num_sym = declare_variable(
-                fn_symtab, loc, "image_num", int32_type, ASR::intentType::Local, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
-            ASR::expr_t *image_num = ASRUtils::EXPR(ASR::make_Var_t(al, loc, image_num_sym));
-
-            ASR::symbol_t *prif_img_idx_sym = get_or_create_prif_initial_team_index_subroutine(loc);
-            Vec<ASR::call_arg_t> img_idx_args; img_idx_args.reserve(al, 4);
-            ASR::call_arg_t h_arg; h_arg.loc = loc; h_arg.m_value = coarray_handle;
-            ASR::call_arg_t s_arg; s_arg.loc = loc; s_arg.m_value = sub;
-            ASR::call_arg_t i_arg; i_arg.loc = loc; i_arg.m_value = image_num;
-            ASR::call_arg_t stat_arg; stat_arg.loc = loc; stat_arg.m_value = nullptr;
-            img_idx_args.push_back(al, h_arg);
-            img_idx_args.push_back(al, s_arg);
-            img_idx_args.push_back(al, i_arg);
-            img_idx_args.push_back(al, stat_arg);
-
-            Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 5);
-
-            ASR::call_arg_t image_arg; image_arg.loc = loc; image_arg.m_value = image_num;
-            ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
-            ASR::call_arg_t offset_arg; offset_arg.loc = loc; offset_arg.m_value = offset;
-            ASR::call_arg_t buffer_arg; buffer_arg.loc = loc; buffer_arg.m_value = value_ptr;
-            ASR::call_arg_t size_arg; size_arg.loc = loc; size_arg.m_value = size_in_bytes;
-
-            call_args.push_back(al, image_arg);
-            call_args.push_back(al, handle_arg);
-            call_args.push_back(al, offset_arg);
-            call_args.push_back(al, buffer_arg);
-            call_args.push_back(al, size_arg);
-
-            Vec<ASR::stmt_t*> body; body.reserve(al, 2);
-            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
-                al, loc, prif_img_idx_sym, nullptr, img_idx_args.p, img_idx_args.n, nullptr, false)));
-            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
-                al, loc, prif_sym, nullptr, call_args.p, call_args.n, nullptr, false)));
-
-            Vec<char*> dep; dep.reserve(al, 2);
-            dep.push_back(al, s2c(al, get_mangled_name("prif", "prif_initial_team_index")));
-            dep.push_back(al, s2c(al, get_mangled_name("prif", "prif_put")));
-
-            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
-                al, loc, fn_symtab, s2c(al, symbol_name), dep.p, dep.n,
-                args.p, args.n, body.p, body.n, nullptr,
                 ASR::abiType::Source, ASR::accessType::Public,
                 ASR::deftypeType::Implementation, nullptr,
                 false, false, false, false, false, nullptr, 0,
@@ -3488,74 +3380,15 @@ class PRIFInterface {
                 al, loc, wrapper, nullptr, args.p, args.n, nullptr, false));
         }
 
-        ASR::stmt_t* make_prif_put_call(const Location &loc,
-                        ASR::expr_t *base_expr,
-                        ASR::coarray_index_t *coindices,
-                        size_t n_coindices,
-                        ASR::expr_t *value_expr) {
-            ASRUtils::ASRBuilder b(al, loc);
-            ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-
-            Vec<ASR::expr_t*> sub_elems; sub_elems.reserve(al, n_coindices == 0 ? 1 : n_coindices);
-            if (n_coindices == 0) {
-                LCOMPILERS_ASSERT(false);
-            } else {
-                for (size_t i = 0; i < n_coindices; i++) {
-                    if (coindices[i].m_index) {
-                        sub_elems.push_back(al, b.i2i_t(coindices[i].m_index, int64_type));
-                    } else {
-                        LCOMPILERS_ASSERT(false);
-                    }
-                }
-            }
-
-            Vec<ASR::dimension_t> arr_d; arr_d.reserve(al, 1);
-            ASR::dimension_t ad; ad.loc = loc;
-            ad.m_start = b.i32(1);
-            ad.m_length = b.i32(static_cast<int64_t>(sub_elems.n));
-            arr_d.push_back(al, ad);
-            ASR::ttype_t *sub_arr_t = ASRUtils::make_Array_t_util(al, loc, int64_type, arr_d.p, arr_d.n);
-            std::vector<ASR::expr_t*> sub_vec;
-            for (size_t i = 0; i < sub_elems.n; i++) {
-                sub_vec.push_back(sub_elems.p[i]);
-            }
-            ASR::expr_t *sub = b.ArrayConstant(sub_vec, int64_type, false, sub_arr_t);
-
-            ASR::expr_t *handle_base = get_handle_base_expr(base_expr);
-            ASR::expr_t *coarray_handle = make_prif_handle_expr(loc, handle_base);
-
-            ASR::ttype_t *value_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(value_expr));
-            ASR::symbol_t *wrapper = get_or_create_prif_put_wrapper(loc, value_type, base_expr);
-
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, value_type);
-            ASR::expr_t *offset = compute_offset_bytes(loc, base_expr, size_in_bytes);
-
-            Vec<ASR::call_arg_t> args;
-            args.reserve(al, 4);
-            ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
-            ASR::call_arg_t sub_arg; sub_arg.loc = loc; sub_arg.m_value = sub;
-            ASR::call_arg_t offset_arg; offset_arg.loc = loc; offset_arg.m_value = offset;
-            ASR::call_arg_t value_arg; value_arg.loc = loc; value_arg.m_value = value_expr;
-
-            args.push_back(al, handle_arg);
-            args.push_back(al, sub_arg);
-            args.push_back(al, offset_arg);
-            args.push_back(al, value_arg);
-
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
-                al, loc, wrapper, nullptr,
-                args.p, args.n, nullptr, false));
-        }
-
         // ---------------------------------------------------------------
-        // Coindexed objects in general: coarray dummy arguments, coarray
-        // components, and array sections. A coindexed designator is lowered
-        // to a remote transfer described by its coarray's handle, the byte
-        // offset of its first element from the start of the coarray's
-        // storage, and, for an array, the extent and the byte stride of each
-        // dimension. The storage of a coarray has the same layout on every
-        // image, so the offset and the strides computed from the local
-        // designator describe the remote one as well.
+        // Coindexed objects: elements, sections and whole arrays, of coarray
+        // variables, coarray dummy arguments and coarray components. A
+        // coindexed designator is lowered to a remote transfer described by
+        // its coarray's handle, the byte offset of its first element from the
+        // start of the coarray's storage, and, for an array, the extent and
+        // the byte stride of each dimension. The storage of a coarray has the
+        // same layout on every image, so the offset and the strides computed
+        // from the local designator describe the remote one as well.
         // ---------------------------------------------------------------
 
         // The hidden handle arguments appended to a procedure with coarray
@@ -4102,9 +3935,10 @@ class PRIFInterface {
             out.push_back(al, make_transfer_call(loc, true, r, img, buffer));
         }
 
-        // Whether the old element-wise lowering (a wrapper function call)
-        // handles the coindexed object `x`: a scalar element of a coarray
-        // variable that is not a nonallocatable coarray dummy.
+        // Whether the coindexed object `x` can also be read by an expression,
+        // a call of a generated function, for a context where the statements
+        // of the general lowering cannot be placed: a scalar element of a
+        // coarray variable that is not a nonallocatable coarray dummy.
         bool is_simple_coindexed(ASR::CoarrayRef_t *x) {
             if (ASRUtils::is_array(x->m_type)) return false;
             ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(x->m_type);
@@ -5581,7 +5415,11 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
                         "that is defined here is not supported yet");
                 }
             }
-            if (prif.is_simple_coindexed(x)) {
+            // Where no statement can be placed before the read, read a
+            // scalar element by an expression instead: a specification
+            // expression, or a right operand of a short-circuit operator.
+            if ((pending == nullptr || short_circuit_operands > 0) &&
+                    prif.is_simple_coindexed(x)) {
                 *current_expr = prif.make_prif_get_call(
                     x->base.base.loc, x->m_var, x->m_coindices,
                     x->n_coindices, x->m_type);
@@ -6080,15 +5918,8 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         replacer.pending = &body;
                         replacer.replace_coarray_ref_subscripts(coarray_ref);
                         replacer.pending = pending_copy;
-                        if (replacer.prif.is_simple_coindexed(coarray_ref)) {
-                            ASR::stmt_t *put_call = replacer.prif.make_prif_put_call(
-                                a->base.base.loc, coarray_ref->m_var, coarray_ref->m_coindices,
-                                coarray_ref->n_coindices, a->m_value);
-                            body.push_back(replacer.al, put_call);
-                        } else {
-                            replacer.prif.lower_coindexed_write(a->base.base.loc, coarray_ref,
-                                a->m_value, current_scope, body);
-                        }
+                        replacer.prif.lower_coindexed_write(a->base.base.loc, coarray_ref,
+                            a->m_value, current_scope, body);
                     }
                     else {
                         body.push_back(replacer.al, m_body[i]);

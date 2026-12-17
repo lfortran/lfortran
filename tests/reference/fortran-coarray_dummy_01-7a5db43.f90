@@ -56,12 +56,16 @@ subroutine get_put(x, s, img, x__coarray_handle, s__coarray_handle)
 end subroutine get_put
 
 subroutine put_alloc(y, img, y__coarray_handle)
+    integer(4) :: __caf_buffer
+    integer(4) :: __caf_image
     integer(4), intent(in) :: img
     integer(4), dimension(:), pointer, intent(inout) :: y
     type(c_ptr) :: y__coarray_data
     type(prif_coarray_handle), intent(inout) :: y__coarray_handle
-    call lcompilers_prif_put_integer(4)(y__coarray_handle, [int(img, kind=8)], (int(0, kind=8) + int(2 - lbound(y, 1),&
-         kind=8)*int(1, kind=8))*4_8, -y(1))
+    call __module_prif_prif_initial_team_index(y__coarray_handle, [int(img, kind=8)], __caf_image)
+    __caf_buffer = -y(1)
+    call __module_prif_prif_put(__caf_image, y__coarray_handle, 0_8 + (int(2, kind=8) - int(lbound(y, 1),&
+         kind=8))*1_8*4_8, c_loc(__caf_buffer), 4_8)
 end subroutine put_alloc
 
 end module coarray_dummy_01_m
@@ -261,16 +265,6 @@ end interface
 integer(4) function lcompilers_prif_num_images()
     call __module_prif_prif_num_images(lcompilers_prif_num_images)
 end function lcompilers_prif_num_images
-
-subroutine lcompilers_prif_put_integer(4)(coarray_handle, sub, offset, value)
-    type(prif_coarray_handle), intent(in) :: coarray_handle
-    integer(4) :: image_num
-    integer(8), intent(in), value :: offset
-    integer(8), dimension(:), intent(in), value :: sub
-    integer(4), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_put(image_num, coarray_handle, offset, c_loc(value), 4_8)
-end subroutine lcompilers_prif_put_integer(4)
 
 integer(4) function lcompilers_prif_this_image()
     call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
