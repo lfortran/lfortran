@@ -8838,6 +8838,21 @@ asr = true
 options = "--std=f23"
 
 [[test]]
+filename = "errors/sequence_element_kind_f23_01.f90"
+asr = true
+options = "--std=f23"
+
+[[test]]
+filename = "errors/sequence_element_implicit_f23_01.f90"
+asr = true
+options = "--std=f23"
+
+[[test]]
+filename = "errors/sequence_element_class_f23_01.f90"
+asr = true
+options = "--std=f23"
+
+[[test]]
 filename = "warnings/structure_constructor_01.f90"
 semantics_only_cc = true
 

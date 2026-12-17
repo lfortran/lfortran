@@ -1,0 +1,12 @@
+semantic error: Passing an element of an assumed-shape array to an array dummy argument is not allowed
+  --> tests/errors/sequence_element_implicit_f23_01.f90:15:12
+   |
+15 |     call s(b(2))
+   |            ^^^^ element of an assumed-shape array
+   |
+ 6 |    subroutine s(a)
+   |    ^^^^^^^^^^^^^^^...
+...
+   |
+10 |    end subroutine s
+   | ...^^^^^^^^^^^^^^^^ array dummy argument

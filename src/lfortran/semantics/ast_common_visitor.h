@@ -21733,8 +21733,8 @@ public:
     }
 
     // A scalar actual argument requires a scalar dummy argument. The only
-    // exception, an element sequence, needs --legacy-array-sections, so
-    // suggest it only where sequence association applies.
+    // exception, an element sequence, needs --legacy-array-sections or
+    // --std=f23, so suggest it only where sequence association applies.
     static void report_array_element_for_array_dummy(diag::Diagnostics &diag,
             ASR::expr_t *actual, ASR::expr_t *dummy) {
         ASR::ttype_t *dummy_type = ASRUtils::expr_type(dummy);
@@ -22175,6 +22175,10 @@ public:
                             ASRUtils::expr_type(array_expr));
                         ASR::ttype_t* expected_elem = ASRUtils::extract_type(
                             array_arg_idx[i]);
+                        if (!compiler_options.legacy_array_sections) {
+                            check_sequence_element_type(arg_expr, f->m_args[i],
+                                actual_elem, expected_elem);
+                        }
                         if (!ASRUtils::types_equal(actual_elem, expected_elem,
                                 arg_expr, f->m_args[i], true)) {
                             args_with_array_section.push_back(al, args[i]);
@@ -22262,6 +22266,48 @@ public:
             }
         }
         check_array_actual_for_scalar_dummy(v, f, args);
+    }
+
+    // An array element actual argument sequence associated with an array
+    // dummy argument must have the dummy's type and kind (F2018 15.5.2.4);
+    // only a character length may differ (character sequence association,
+    // 15.5.2.11). Reinterpreting the elements as another type or kind is a
+    // --legacy-array-sections extension, left to implicit argument casting.
+    // An assumed-type dummy accepts any type. An element sequence of a
+    // polymorphic dummy is not supported yet.
+    void check_sequence_element_type(ASR::expr_t *actual, ASR::expr_t *dummy,
+            ASR::ttype_t *actual_elem, ASR::ttype_t *dummy_elem) {
+        if (ASRUtils::is_assumed_type_dummy(dummy)) {
+            return;
+        }
+        if (ASRUtils::is_class_type(dummy_elem)) {
+            if (ASRUtils::can_pass_class_argument(dummy, actual)) {
+                diag.add(diag::Diagnostic(
+                    "Passing an array element to a polymorphic array dummy "
+                    "argument is not supported yet",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {actual->base.loc})
+                    }));
+                throw SemanticAbort();
+            }
+        } else if (ASRUtils::types_equal(actual_elem, dummy_elem, actual, dummy, true) ||
+                (ASR::is_a<ASR::String_t>(*actual_elem) &&
+                ASR::is_a<ASR::String_t>(*dummy_elem) &&
+                ASRUtils::extract_kind_from_ttype_t(actual_elem) ==
+                    ASRUtils::extract_kind_from_ttype_t(dummy_elem))) {
+            return;
+        }
+        std::string dummy_name = ASRUtils::symbol_name(
+            ASR::down_cast<ASR::Var_t>(dummy)->m_v);
+        diag.add(diag::Diagnostic(
+            "Type mismatch in argument `" + dummy_name + "`: expected `" +
+            ASRUtils::type_to_str_with_kind(ASRUtils::expr_type(dummy), dummy) +
+            "` but got `" +
+            ASRUtils::type_to_str_with_kind(ASRUtils::expr_type(actual), actual) + "`",
+            diag::Level::Error, diag::Stage::Semantic, {
+                diag::Label("", {actual->base.loc})
+            }));
+        throw SemanticAbort();
     }
 
     // `w%u(2)` with `w` an array is one element of the component taken from
