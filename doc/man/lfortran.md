@@ -28,8 +28,8 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `-U TEXT ...`: Undefine `<macro>`, including a predefined one; `-D` and `-U` options apply in command line order
 - `--version`: Display compiler version information
 - `-O LEVEL`: Optimization level `1`, `2` or `3`; omit it for the default. It is accepted and does not change the generated code yet (see `--fast`). `-O0`, `-Os`, `-Ofast` and other values are rejected
-- `--linker-arg=ARG`: Pass `ARG` to the linker, in command line order with the files, `-L` and `-l`; repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`
-- `--pic`: Generate position independent code, as for a shared library
+- `--linker-arg=ARG`: Pass `ARG` to the linker, in command line order with the files, `-L` and `-l`; repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`. A linker option that takes a separate operand, such as `-rpath` or `-L`, takes it from the next `--linker-arg`; without one it is an error
+- `--pic`: Generate position independent code, as for a shared library; `--pic=false` and `--pie=false` cancel an earlier `--pic` or `--pie`, respectively
 - `--pie`: Generate position independent code for an executable. It does not select a position independent executable link; use `--linker-arg=-pie` for that
 - `--default-integer-kind=KIND`: Kind of the default integer type (`4` or `8`); kind 8 also selects `--descriptor-index-64`
 - `--default-real-kind=KIND`: Kind of the default real type (`4` or `8`); double precision stays kind 8
@@ -98,7 +98,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--arch TEXT`: Generate code for the selected instruction-set architecture (`native` for the host)
 - `--cpu TEXT`: Generate and tune code for the selected CPU (`native` for the host); `--arch` and `--tune` override its parts
 - `--tune TEXT`: Tune code for the selected CPU without changing the instruction set (`native` for the host)
-- `--code-model TEXT`: Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`)
+- `--code-model TEXT`: Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`); every value given must be supported by the target, the last one is used
 - `--print-targets`: Print the registered targets
 - `--implicit-typing`: Allow implicit typing
 - `--no-implicit-typing`: Disable implicit typing
@@ -129,8 +129,12 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
   User-declared allocatables and allocatable or pointer function results retain
   their allocation semantics.
 
-Of each pair of opposite options, such as `--implicit-typing` and
-`--no-implicit-typing`, the last one given wins.
+Of the pairs `--style-suggestions` and `--no-style-suggestions`,
+`--implicit-typing` and `--no-implicit-typing`, `--implicit-argument-casting`
+and `--no-implicit-argument-casting`, and `--realloc-lhs-arrays` and
+`--no-realloc-lhs-arrays`, the last one given wins, also over the preset of
+`--std`. Of `--pic` and `--pie`, the last one given selects the relocation
+model. `--cpp` and `--no-cpp` cannot be given together.
 
 # DEPRECATED OPTIONS
 

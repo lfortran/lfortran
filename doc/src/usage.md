@@ -326,7 +326,7 @@ builtin macro values, not parser diagnostic remapping.
 * `-I <value>`, Include path for `include` statements
 * `-L <value>`, Library path for shared libraries
 * `-l <value>`, Link library naming a linkable shared library
-* `--linker-arg=<arg>`, Pass `<arg>` to the linker. Repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`. The files, `-L`, `-l` and `--linker-arg` reach the linker in command line order, so `--linker-arg=--whole-archive -lfoo --linker-arg=--no-whole-archive` applies to `foo` only
+* `--linker-arg=<arg>`, Pass `<arg>` to the linker. Repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`. The files, `-L`, `-l` and `--linker-arg` reach the linker in command line order, so `--linker-arg=--whole-archive -lfoo --linker-arg=--no-whole-archive` applies to `foo` only. A linker option that takes a separate operand, such as `-rpath` or `-L`, takes it from the next `--linker-arg`, never from a file or library; without one it is an error. A file after `--` stays a file for the linker even if its name starts with `-`
 
 ### Compiler feature selections
 
@@ -347,8 +347,8 @@ builtin macro values, not parser diagnostic remapping.
 * `--arch <value>`, Select the instruction-set architecture. Use `native` for the host ISA.
 * `--cpu <value>`, Select both the CPU instruction set and scheduling model. Use `native` for the host CPU. An explicit `--arch` or `--tune` overrides the corresponding part, in either order.
 * `--tune <value>`, Select the CPU scheduling model without changing the instruction set. Use `native` for the host CPU.
-* `--code-model <model>`, Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`; target-dependent, e.g. `--code-model=medium` on x86-64 for programs with more than 2 GB of static data).
-* `--pic`, Generate position independent code, as for a shared library.
+* `--code-model <model>`, Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`; target-dependent, e.g. `--code-model=medium` on x86-64 for programs with more than 2 GB of static data). Every value given must be supported by the target; the last one is used.
+* `--pic`, Generate position independent code, as for a shared library. `--pic=false` and `--pie=false` cancel an earlier `--pic` or `--pie`, respectively.
 * `--pie`, Generate position independent code for an executable. It does not select a position independent executable link; add `--linker-arg=-pie` for that. WebAssembly targets keep their static relocation model.
 * `--backend` flag is used to specify the target backend for code generation in LFortran. The supported backends are:
   
@@ -386,8 +386,12 @@ builtin macro values, not parser diagnostic remapping.
 A number of command-line options select various text outputs useful
 for debugging the compiler.  See `lfortran --help` for a list.
 
-Of each pair of opposite options, such as `--implicit-typing` and
-`--no-implicit-typing`, the last one given wins.
+Of the pairs `--style-suggestions` and `--no-style-suggestions`,
+`--implicit-typing` and `--no-implicit-typing`, `--implicit-argument-casting`
+and `--no-implicit-argument-casting`, and `--realloc-lhs-arrays` and
+`--no-realloc-lhs-arrays`, the last one given wins, also over the preset of
+`--std`. Of `--pic` and `--pie`, the last one given selects the relocation
+model. `--cpp` and `--no-cpp` cannot be given together.
 
 ### Warnings
 
@@ -455,7 +459,8 @@ producers use the replacement; the schedule is tracked in
 `--fixed-line-length=none`). The old spellings of these two options are
 rejected with the replacement. Other `-f`, `-m` and `-W` options, such as
 `-Wall` or `-Werror`, are rejected; use the warning options above and
-`--linker-arg`.
+`--linker-arg`. An empty argument in `-Wl,`, as in `-Wl,-rpath,,` or
+`-Wl,a,,b`, is rejected; pass it with `--linker-arg`.
 
 ## Examples
 
