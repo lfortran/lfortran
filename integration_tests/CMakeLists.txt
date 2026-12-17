@@ -4056,7 +4056,13 @@ RUN(NAME llvm_target_options_mcpu_01 FILE llvm_target_options_01 LABELS gfortran
 RUN(NAME llvm_target_options_march_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --march=native)
 RUN(NAME llvm_target_options_mtune_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --mtune=native)
 RUN(NAME mcmodel_01 LABELS gfortran llvm EXTRA_ARGS --mcmodel=small GFORTRAN_ARGS -mcmodel=small)
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+# LFortran rejects the x86-64 medium code model with LLVM 7-10, whose backend
+# crashes on it.
+execute_process(COMMAND "${CMAKE_Fortran_COMPILER}" --version
+    OUTPUT_VARIABLE mcmodel_fc_version ERROR_QUIET)
+string(REGEX MATCH "LLVM: ([0-9]+)" mcmodel_fc_llvm "${mcmodel_fc_version}")
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64"
+        AND (NOT mcmodel_fc_llvm OR CMAKE_MATCH_1 GREATER 10))
     RUN(NAME mcmodel_02 LABELS gfortran llvm EXTRA_ARGS --mcmodel=medium GFORTRAN_ARGS -mcmodel=medium)
     RUN(NAME mcmodel_03 LABELS gfortran llvm EXTRAFILES mcmodel_03_sub.f90 mcmodel_03_data.f90 EXTRA_ARGS --mcmodel=medium GFORTRAN_ARGS -mcmodel=medium)
 endif()

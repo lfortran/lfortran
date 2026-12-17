@@ -664,6 +664,17 @@ void validate_code_model(const llvm::Triple &triple, CodeModel code_model)
             throw LCompilersException("unsupported code model 'tiny' for target '"
                 + triple.str() + "'");
         }
+#if LLVM_VERSION_MAJOR < 11
+        // The x86-64 backend of LLVM 7-10 crashes lowering a constant pool
+        // load (e.g. a floating-point literal) in position independent code
+        // under the medium model.
+        if (code_model == CodeModel::Medium) {
+            throw LCompilersException(
+                "code model 'medium' is not supported for target '"
+                + triple.str() + "' by LLVM "
+                + std::to_string(LLVM_VERSION_MAJOR));
+        }
+#endif
         return;
     }
     if (code_model == CodeModel::Tiny || code_model == CodeModel::Kernel) {
