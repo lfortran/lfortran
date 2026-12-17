@@ -51,6 +51,7 @@ integer, parameter :: stat_stopped_image = 4
 integer, parameter :: stat_unlocked_failed_image = 5     ! F2018
 
 ! Atomic kinds (F2018)
+! Must match prif_atomic_int_kind in src/libasr/pass/intrinsic_subroutines.h
 integer, parameter :: atomic_int_kind = 8
 integer, parameter :: atomic_logical_kind = 8
 

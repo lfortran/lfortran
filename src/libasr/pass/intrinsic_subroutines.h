@@ -19,6 +19,12 @@ You can use helper macros and define your own helper macros to reduce
 the code size.
 */
 
+// PRIF_ATOMIC_INT_KIND: the kind of the integer atoms used by PRIF. PRIF does not
+// guarantee this value, but Caffeine uses 64-bit atomics. Every place in the
+// compiler that assumes it should use this constant, so they are easy to find.
+// The same value is in `atomic_int_kind` of lfortran_intrinsic_iso_fortran_env.f90.
+inline constexpr int prif_atomic_int_kind = 8;
+
 enum class IntrinsicImpureSubroutines : int64_t {
     RandomNumber,
     RandomInit,
@@ -48,6 +54,14 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Tokenize,
     AtomicDefine,
     AtomicRef,
+    AtomicAdd,
+    AtomicAnd,
+    AtomicOr,
+    AtomicXor,
+    AtomicFetchAdd,
+    AtomicFetchAnd,
+    AtomicFetchOr,
+    AtomicFetchXor,
     // ...
 };
 
@@ -2462,30 +2476,60 @@ namespace CoSum {
 
 namespace AtomicAccess {
 
-    // atomic_define(atom, value [, stat]) and atomic_ref(value, atom [, stat]).
+    static inline std::string subroutine_name(IntrinsicImpureSubroutines id) {
+        switch (id) {
+            case IntrinsicImpureSubroutines::AtomicDefine: return "atomic_define";
+            case IntrinsicImpureSubroutines::AtomicRef: return "atomic_ref";
+            case IntrinsicImpureSubroutines::AtomicAdd: return "atomic_add";
+            case IntrinsicImpureSubroutines::AtomicAnd: return "atomic_and";
+            case IntrinsicImpureSubroutines::AtomicOr: return "atomic_or";
+            case IntrinsicImpureSubroutines::AtomicXor: return "atomic_xor";
+            case IntrinsicImpureSubroutines::AtomicFetchAdd: return "atomic_fetch_add";
+            case IntrinsicImpureSubroutines::AtomicFetchAnd: return "atomic_fetch_and";
+            case IntrinsicImpureSubroutines::AtomicFetchOr: return "atomic_fetch_or";
+            case IntrinsicImpureSubroutines::AtomicFetchXor: return "atomic_fetch_xor";
+            default: return "atomic";
+        }
+    }
+
+    static inline bool is_fetch(IntrinsicImpureSubroutines id) {
+        return id == IntrinsicImpureSubroutines::AtomicFetchAdd
+            || id == IntrinsicImpureSubroutines::AtomicFetchAnd
+            || id == IntrinsicImpureSubroutines::AtomicFetchOr
+            || id == IntrinsicImpureSubroutines::AtomicFetchXor;
+    }
+
+    // atomic_define(atom, value [, stat]), atomic_ref(value, atom [, stat]),
+    // atomic_{add,and,or,xor}(atom, value [, stat]) and
+    // atomic_fetch_{add,and,or,xor}(atom, value, old [, stat]).
     // For now only a scalar coarray of type integer(atomic_int_kind), accessed
     // with a coindex (a[1]), is supported.
     static inline ASR::asr_t* create(Allocator& al, const Location& loc,
-            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag, bool is_define) {
-        const std::string name = is_define ? "atomic_define" : "atomic_ref";
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag, IntrinsicImpureSubroutines id) {
+        const std::string name = subroutine_name(id);
+        const bool is_ref = id == IntrinsicImpureSubroutines::AtomicRef;
+        const bool has_old = is_fetch(id);
+        const size_t n_req = has_old ? 3 : 2;
         auto report = [&](const std::string &msg, const Location &l) -> ASR::asr_t* {
             diag.add(diag::Diagnostic(msg, diag::Level::Error, diag::Stage::Semantic,
                 {diag::Label("", {l})}));
             return nullptr;
         };
-        if (args.size() < 2 || args.size() > 3 || args[0] == nullptr || args[1] == nullptr) {
-            return report("`" + name + "` takes 2 or 3 arguments", loc);
+        if (args.size() < n_req || args.size() > n_req + 1 || args[0] == nullptr
+                || args[1] == nullptr || (has_old && args[2] == nullptr)) {
+            return report("`" + name + "` takes " + std::to_string(n_req) + " or "
+                + std::to_string(n_req + 1) + " arguments", loc);
         }
-        ASR::expr_t *atom = args[is_define ? 0 : 1];
-        ASR::expr_t *value = args[is_define ? 1 : 0];
-        ASR::expr_t *stat = args.size() == 3 ? args[2] : nullptr;
+        ASR::expr_t *atom = args[is_ref ? 1 : 0];
+        ASR::expr_t *value = args[is_ref ? 0 : 1];
+        ASR::expr_t *stat = args.size() > n_req ? args[n_req] : nullptr;
         ASR::ttype_t *atom_type = ASRUtils::expr_type(atom);
         if (ASRUtils::is_logical(*atom_type)) {
             return report("`atom` argument of `" + name
                 + "` of logical type is not supported yet", atom->base.loc);
         }
         if (!ASRUtils::is_integer(*atom_type) || ASRUtils::is_array(atom_type)
-                || ASRUtils::extract_kind_from_ttype_t(atom_type) != 8) {
+                || ASRUtils::extract_kind_from_ttype_t(atom_type) != prif_atomic_int_kind) {
             return report("`atom` argument of `" + name
                 + "` must be a scalar of type `integer(atomic_int_kind)`", atom->base.loc);
         }
@@ -2503,9 +2547,17 @@ namespace AtomicAccess {
             return report("`value` argument of `" + name + "` must be a scalar integer",
                 value->base.loc);
         }
-        if (!is_define && ASRUtils::extract_kind_from_ttype_t(value_type) != 8) {
+        if (is_ref && ASRUtils::extract_kind_from_ttype_t(value_type) != prif_atomic_int_kind) {
             return report("`value` argument of `atomic_ref` must be of kind `atomic_int_kind`;"
                 " other kinds are not supported yet", value->base.loc);
+        }
+        if (has_old) {
+            ASR::ttype_t *old_type = ASRUtils::expr_type(args[2]);
+            if (!ASRUtils::is_integer(*old_type) || ASRUtils::is_array(old_type)
+                    || ASRUtils::extract_kind_from_ttype_t(old_type) != prif_atomic_int_kind) {
+                return report("`old` argument of `" + name
+                    + "` must be a scalar of type `integer(atomic_int_kind)`", args[2]->base.loc);
+            }
         }
         if (stat) {
             ASR::ttype_t *stat_type = ASRUtils::expr_type(stat);
@@ -2519,63 +2571,53 @@ namespace AtomicAccess {
                     stat->base.loc);
             }
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 3);
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 4);
         m_args.push_back(al, args[0]);
         m_args.push_back(al, args[1]);
+        if (has_old) {
+            m_args.push_back(al, args[2]);
+        }
         if (stat) {
             m_args.push_back(al, stat);
         }
         return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(is_define ? IntrinsicImpureSubroutines::AtomicDefine
-                                           : IntrinsicImpureSubroutines::AtomicRef),
-            m_args.p, m_args.n, 0);
+            static_cast<int64_t>(id), m_args.p, m_args.n, 0);
     }
 
 } // namespace AtomicAccess
 
-namespace AtomicDefine {
+#define ATOMIC_ACCESS_SUBROUTINE(Id, fname, nmin, nmax) \
+namespace Id { \
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x, \
+            diag::Diagnostics& diagnostics) { \
+        ASRUtils::require_impl(x.n_args >= nmin && x.n_args <= nmax, \
+            "Unexpected number of args, " fname " takes " #nmin " to " #nmax \
+            " arguments, found " + std::to_string(x.n_args), x.base.base.loc, diagnostics); \
+    } \
+    static inline ASR::asr_t* create_##Id(Allocator& al, const Location& loc, \
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) { \
+        return AtomicAccess::create(al, loc, args, diag, IntrinsicImpureSubroutines::Id); \
+    } \
+    static inline ASR::stmt_t* instantiate_##Id(Allocator &, const Location &, \
+            SymbolTable *, Vec<ASR::ttype_t*>&, \
+            Vec<ASR::call_arg_t>&, int64_t) { \
+        throw LCompilersException("`" fname "` is only supported with --coarray=true"); \
+    } \
+}
 
-    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
-            diag::Diagnostics& diagnostics) {
-        ASRUtils::require_impl(x.n_args >= 2 && x.n_args <= 3,
-            "Unexpected number of args, atomic_define takes 2 or 3 arguments, found "
-            + std::to_string(x.n_args), x.base.base.loc, diagnostics);
-    }
+ATOMIC_ACCESS_SUBROUTINE(AtomicDefine, "atomic_define", 2, 3)
+ATOMIC_ACCESS_SUBROUTINE(AtomicRef, "atomic_ref", 2, 3)
+ATOMIC_ACCESS_SUBROUTINE(AtomicAdd, "atomic_add", 2, 3)
+ATOMIC_ACCESS_SUBROUTINE(AtomicAnd, "atomic_and", 2, 3)
+ATOMIC_ACCESS_SUBROUTINE(AtomicOr, "atomic_or", 2, 3)
+ATOMIC_ACCESS_SUBROUTINE(AtomicXor, "atomic_xor", 2, 3)
+ATOMIC_ACCESS_SUBROUTINE(AtomicFetchAdd, "atomic_fetch_add", 3, 4)
+ATOMIC_ACCESS_SUBROUTINE(AtomicFetchAnd, "atomic_fetch_and", 3, 4)
+ATOMIC_ACCESS_SUBROUTINE(AtomicFetchOr, "atomic_fetch_or", 3, 4)
+ATOMIC_ACCESS_SUBROUTINE(AtomicFetchXor, "atomic_fetch_xor", 3, 4)
 
-    static inline ASR::asr_t* create_AtomicDefine(Allocator& al, const Location& loc,
-            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
-        return AtomicAccess::create(al, loc, args, diag, true);
-    }
+#undef ATOMIC_ACCESS_SUBROUTINE
 
-    static inline ASR::stmt_t* instantiate_AtomicDefine(Allocator &, const Location &,
-            SymbolTable *, Vec<ASR::ttype_t*>&,
-            Vec<ASR::call_arg_t>&, int64_t) {
-        throw LCompilersException("`atomic_define` is only supported with --coarray=true");
-    }
-
-} // namespace AtomicDefine
-
-namespace AtomicRef {
-
-    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
-            diag::Diagnostics& diagnostics) {
-        ASRUtils::require_impl(x.n_args >= 2 && x.n_args <= 3,
-            "Unexpected number of args, atomic_ref takes 2 or 3 arguments, found "
-            + std::to_string(x.n_args), x.base.base.loc, diagnostics);
-    }
-
-    static inline ASR::asr_t* create_AtomicRef(Allocator& al, const Location& loc,
-            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
-        return AtomicAccess::create(al, loc, args, diag, false);
-    }
-
-    static inline ASR::stmt_t* instantiate_AtomicRef(Allocator &, const Location &,
-            SymbolTable *, Vec<ASR::ttype_t*>&,
-            Vec<ASR::call_arg_t>&, int64_t) {
-        throw LCompilersException("`atomic_ref` is only supported with --coarray=true");
-    }
-
-} // namespace AtomicRef
 namespace CoMax {
     static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
              diag::Diagnostics& diagnostics) {

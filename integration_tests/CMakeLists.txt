@@ -8120,6 +8120,7 @@ RUN(NAME coarrays_78 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_64 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # change team coarray association list (#20649)
 RUN(NAME coarrays_80 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_90 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_93 EXTRA_ARGS --coarray=true)
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a
