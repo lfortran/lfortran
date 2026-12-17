@@ -84,6 +84,27 @@ public:
     }
 };
 
+// Returns true if `symtab`, or a procedure or block scope nested in it,
+// declares a derived type, enum or union. Module-level ExternalSymbols (e.g.
+// for components referenced in a procedure body) may point into such types.
+bool scope_declares_local_type(SymbolTable *symtab) {
+    for (const auto &kv : symtab->get_scope()) {
+        ASR::symbol_t *s = kv.second;
+        if (ASR::is_a<ASR::Struct_t>(*s)
+                || ASR::is_a<ASR::Enum_t>(*s)
+                || ASR::is_a<ASR::Union_t>(*s)) {
+            return true;
+        }
+        if ((ASR::is_a<ASR::Function_t>(*s)
+                    || ASR::is_a<ASR::Block_t>(*s)
+                    || ASR::is_a<ASR::AssociateBlock_t>(*s))
+                && scope_declares_local_type(ASRUtils::symbol_symtab(s))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void prune_dead_function_locals(ASR::Function_t *fn) {
     SymbolTable *symtab = fn->m_symtab;
     if (!symtab || symtab->get_scope().empty()) return;
@@ -122,6 +143,15 @@ void prune_dead_function_locals(ASR::Function_t *fn) {
             collector.visit_GenericProcedure(*ASR::down_cast<ASR::GenericProcedure_t>(s));
         } else if (ASR::is_a<ASR::StructMethodDeclaration_t>(*s)) {
             collector.visit_StructMethodDeclaration(*ASR::down_cast<ASR::StructMethodDeclaration_t>(s));
+        } else if (ASR::is_a<ASR::Function_t>(*s)
+                && scope_declares_local_type(ASR::down_cast<ASR::Function_t>(s)->m_symtab)) {
+            // Keep an internal procedure that declares local types (its own
+            // body is stripped when its scope is processed), together with
+            // the host symbols its interface and declarations refer to.
+            collector.mark_symbol(s);
+            for (const auto &nested : ASR::down_cast<ASR::Function_t>(s)->m_symtab->get_scope()) {
+                collector.visit_symbol(*nested.second);
+            }
         }
     }
 
