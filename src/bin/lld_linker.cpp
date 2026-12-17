@@ -1385,18 +1385,22 @@ int link_elf(
     for (const std::string &dir : tc.library_dirs) {
         args.add("-L" + dir);
     }
+    // The directories above can hold another LFortran's runtime, such as a
+    // distribution package in /usr/lib. Link this compiler's own runtime
+    // by path so that a library search cannot pick a different one.
+    const std::string runtime_path = runtime_library_dir + "/lib" + runtime_lib
+        + (static_executable ? ".a" : ".so");
     if (tc.explicit_sysroot_mode) {
         // An installed runtime can share its directory with host libraries.
         // Link only the LFortran runtime from that directory.
-        args.add(runtime_library_dir + "/lib" + runtime_lib
-            + (static_executable ? ".a" : ".so"));
+        args.add(runtime_path);
     } else {
         args.add("-L" + runtime_library_dir);
         if (tc.use_runtime_so_libc) {
             // Search the packaged soname aliases after user and system libraries.
             args.add("-L" + runtime_library_dir + "/crt/host-libs");
         }
-        args.add("-l" + runtime_lib);
+        args.add(file_exists(runtime_path) ? runtime_path : "-l" + runtime_lib);
     }
 
     if (openmp) {
