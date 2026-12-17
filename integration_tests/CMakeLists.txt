@@ -1720,6 +1720,7 @@ RUN(NAME namelist_47 LABELS gfortran llvm) # "value," at the end of a record, th
 RUN(NAME namelist_48 LABELS gfortran llvm) # real and complex D/d/Q/q and omitted-letter exponents in namelist READ (#18029)
 RUN(NAME namelist_49 LABELS gfortran llvm)
 RUN(NAME namelist_50 LABELS gfortran llvm)
+RUN(NAME namelist_51 LABELS gfortran llvm)
 RUN(NAME namelist_iomsg_01 LABELS gfortran llvm)
 RUN(NAME nested_namelist_01 LABELS gfortran llvm)
 RUN(NAME nested_namelist_02 LABELS gfortran llvm)
