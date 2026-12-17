@@ -16323,7 +16323,8 @@ bool is_side_effect_free_function(ASR::Function_t &fn,
                     if (scope == nullptr || (v->m_intent !=
                             ASR::intentType::Local && v->m_intent !=
                             ASR::intentType::ReturnVar) ||
-                            v->m_storage == ASR::storage_typeType::Save) {
+                            v->m_storage == ASR::storage_typeType::Save ||
+                            v->m_storage == ASR::storage_typeType::Threadprivate) {
                         free = false;
                     }
                 }

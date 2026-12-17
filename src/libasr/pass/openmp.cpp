@@ -1616,12 +1616,18 @@ class InvolvedSymbolsCollector:
         }
 
         // Records `sym` if it is a threadprivate module variable, see
-        // `threadprivate_vars`.
+        // `threadprivate_vars`. A threadprivate variable of the translation
+        // unit (see make_threadprivate_variables_global) is visible in the
+        // region's procedure as it is, so it is not recorded, but it is not
+        // data passed to the region either.
         bool add_threadprivate_var(ASR::symbol_t* sym) {
             ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
             if (!ASR::is_a<ASR::Variable_t>(*target) || ASR::down_cast<ASR::Variable_t>(
                     target)->m_storage != ASR::storage_typeType::Threadprivate) {
                 return false;
+            }
+            if (ASRUtils::is_tu_scope(ASRUtils::symbol_parent_symtab(target))) {
+                return true;
             }
             ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
             if (owner == nullptr || !ASR::is_a<ASR::Module_t>(*owner)) {
@@ -8660,10 +8666,82 @@ public:
     }
 };
 
+// A threadprivate variable has static storage, one instance of it for each
+// thread, which is a thread-local global. A variable of a module is a global
+// already. A saved variable of a procedure, a BLOCK or a main program is moved
+// here into the translation unit, under a new name, as a private global. The
+// procedures outlined from the parallel regions of its scope are in the
+// translation unit too, so they refer to it directly, and each thread then
+// uses its own copy there as well.
+static void make_threadprivate_variables_global(Allocator &al,
+        OpenMPOutlineState &copies, SymbolTable* tu_scope, SymbolTable* scope) {
+    bool is_global_scope = scope == tu_scope ||
+        ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+    std::vector<ASR::Variable_t*> variables;
+    std::vector<SymbolTable*> nested_scopes;
+    for (auto &item : scope->get_scope()) {
+        ASR::symbol_t* sym = item.second;
+        if (ASR::is_a<ASR::Variable_t>(*sym)) {
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+            if (v->m_storage == ASR::storage_typeType::Threadprivate &&
+                    !is_global_scope) {
+                variables.push_back(v);
+            }
+        } else if (ASR::is_a<ASR::Module_t>(*sym) ||
+                ASR::is_a<ASR::Program_t>(*sym) ||
+                ASR::is_a<ASR::Function_t>(*sym) ||
+                ASR::is_a<ASR::Block_t>(*sym) ||
+                ASR::is_a<ASR::AssociateBlock_t>(*sym)) {
+            nested_scopes.push_back(ASRUtils::symbol_symtab(sym));
+        }
+    }
+    for (SymbolTable* nested_scope : nested_scopes) {
+        make_threadprivate_variables_global(al, copies, tu_scope, nested_scope);
+        if (copies.failed) return;
+    }
+    for (ASR::Variable_t* v : variables) {
+        if (v->m_type_declaration != nullptr) {
+            // The global could only have a copy of a type declared outside
+            // a module, which is not the type of the scope's other variables.
+            ASR::symbol_t* type_owner = ASRUtils::get_asr_owner(
+                ASRUtils::symbol_get_past_external(v->m_type_declaration));
+            if (type_owner == nullptr || !ASR::is_a<ASR::Module_t>(*type_owner)) {
+                copies.failed = true;
+                copies.diagnostics.message_label(
+                    "threadprivate variable '" + std::string(v->m_name) +
+                    "' of a derived type that is not declared in a module "
+                    "is not supported yet", {v->base.base.loc}, "not supported yet",
+                    diag::Level::Error, diag::Stage::ASRPass);
+                return;
+            }
+        }
+        std::string owner = ASRUtils::symbol_name(ASRUtils::get_asr_owner(&v->base));
+        std::string name = tu_scope->get_unique_name("__lcompilers_threadprivate_"
+            + owner + "_" + std::string(v->m_name), false);
+        scope->erase_symbol(v->m_name);
+        v->m_name = s2c(al, name);
+        v->m_parent_symtab = tu_scope;
+        v->m_access = ASR::accessType::Private;
+        // A global is initialized with the folded value of its initializer,
+        // which refers to nothing out of the scope it is moved from.
+        if (v->m_value != nullptr) {
+            v->m_symbolic_value = v->m_value;
+        }
+        tu_scope->add_symbol(name, &v->base);
+        if (v->m_type_declaration != nullptr) {
+            v->m_type_declaration = import_struct_declaration(al, copies,
+                tu_scope, v->m_type_declaration);
+        }
+    }
+}
+
 void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
                             const PassOptions &pass_options) {
     if (pass_options.openmp) {
         LCOMPILERS_ASSERT(pass_options.diagnostics != nullptr);
+        OpenMPOutlineState copies(*pass_options.diagnostics);
+        make_threadprivate_variables_global(al, copies, unit.m_symtab, unit.m_symtab);
+        if (copies.failed) return;
         OMPInternalProcedureFinder finder(*pass_options.diagnostics);
         finder.visit_TranslationUnit(unit);
         if (finder.has_error) return;

@@ -17,7 +17,7 @@ storage_type = Default | Save | Parameter | Threadprivate | Association | Result
 | `Default` | storage lasting as long as the scope it is declared in. |
 | `Save` | the `save` attribute: the variable keeps its value between calls, so it is allocated statically. |
 | `Parameter` | a named constant. Its `value` is required and is substituted wherever the name is used, so it needs no storage at all. |
-| `Threadprivate` | a module variable with a separate persistent instance for each thread. |
+| `Threadprivate` | the `save` attribute with a separate persistent instance for each thread. |
 | `Association` | a scalar construct-local data alias, bound once by `Associate`; owns no payload or wrapper storage. |
 | `ResultArgument` | caller-provided storage for a function result lowered to an output dummy argument. |
 | `HostAssociated` | no storage of its own: the variable of the host that its `symbolic_value` designates. |
@@ -34,10 +34,15 @@ folded `value`: a named constant with no value could not be used in a constant
 expression.
 
 `Threadprivate` represents an OpenMP `threadprivate` directive processed with
-`--openmp`. Currently, only module variables are supported. It replaces the `Save` marker while
-retaining the module variable's lifetime and declaration initializer, and
-is preserved in module files. LLVM emits thread-local globals, including
-imported declarations. The C and C++ backends report this storage as unsupported.
+`--openmp`. It is given to a module variable, a variable of a main program or
+a variable with the `save` attribute (explicit or implied by its
+initialization). It replaces the `Save` marker while retaining the variable's
+lifetime and declaration initializer, and is preserved in module files. The
+`openmp` pass moves such a variable of a procedure, a BLOCK or a main program
+into the translation unit as a private global, so that the procedures it
+outlines from parallel regions refer to it directly. LLVM emits thread-local
+globals, including imported declarations. The C and C++ backends report this
+storage as unsupported. Common block variables are not supported yet.
 
 `Association` separates the reference representation of a SELECT TYPE associate
 name from source POINTER and ALLOCATABLE attributes. Its type has neither

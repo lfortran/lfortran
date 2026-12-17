@@ -3519,11 +3519,17 @@ public:
                     Level::Error, Stage::Semantic, { Label("", {loc}) }));
                 throw SemanticAbort();
             }
+            // OpenMP requires a variable with the save attribute: a module
+            // variable, a variable of a main program (both saved implicitly)
+            // or a variable saved explicitly or by its initialization.
             ASR::symbol_t *owner = ASRUtils::get_asr_owner(resolved);
-            if (owner == nullptr || !ASR::is_a<ASR::Module_t>(*owner)) {
+            bool is_saved = var->m_storage == ASR::storage_typeType::Save ||
+                (owner != nullptr && (ASR::is_a<ASR::Module_t>(*owner) ||
+                    ASR::is_a<ASR::Program_t>(*owner)));
+            if (!is_saved) {
                 diag.add(Diagnostic(
                     "symbol `" + name + "` named in `!$omp threadprivate(...)` "
-                    "must be a module variable",
+                    "must be a module variable or have the save attribute",
                     Level::Error, Stage::Semantic, { Label("", {loc}) }));
                 throw SemanticAbort();
             }
