@@ -7193,6 +7193,24 @@ filename = "errors/openmp_threadprivate_save_01.f90"
 asr_openmp = true
 
 [[test]]
+filename = "errors/openmp_threadprivate_common_03.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_threadprivate_common_04.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_threadprivate_common_05.f90"
+llvm = true
+options = "--openmp"
+
+[[test]]
+filename = "errors/openmp_threadprivate_type_01.f90"
+pass = "openmp"
+options = "--openmp"
+
+[[test]]
 filename = "errors/openmp_default_02.f90"
 asr_openmp = true
 
