@@ -3145,7 +3145,7 @@ int main_app(int argc, char *argv[]) {
     }
 #else
     if (compiler_options.code_model != LCompilers::CodeModel::Default) {
-        std::cerr << "`-mcmodel` requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`."
+        std::cerr << "`--mcmodel` requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`."
                   << std::endl;
         return 1;
     }

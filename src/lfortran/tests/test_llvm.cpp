@@ -386,7 +386,7 @@ TEST_CASE("LLVM code model selection") {
         = LCompilers::resolve_llvm_target_config(default_options);
     CHECK(default_config.code_model == LCompilers::CodeModel::Default);
 
-    // Leaving `-mcmodel` unset must leave generated LLVM IR unchanged (no
+    // Leaving `--mcmodel` unset must leave generated LLVM IR unchanged (no
     // `Code Model` module flag added).
     {
         llvm::LLVMContext context;

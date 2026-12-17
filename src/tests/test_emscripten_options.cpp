@@ -233,7 +233,7 @@ TEST_CASE("Unknown -Werror= and -Wno-error= warning names are rejected")
         "all", "extra", "no-unused", "error", "no-error"});
 }
 
-TEST_CASE("-mcmodel and --mcmodel options")
+TEST_CASE("--mcmodel option")
 {
     {
         const char *argv[] = {"lfortran", "input.f90"};
@@ -248,11 +248,6 @@ TEST_CASE("-mcmodel and --mcmodel options")
         LCompilers::CodeModel expected;
     };
     const Case cases[] = {
-        {"-mcmodel=tiny", LCompilers::CodeModel::Tiny},
-        {"-mcmodel=small", LCompilers::CodeModel::Small},
-        {"-mcmodel=kernel", LCompilers::CodeModel::Kernel},
-        {"-mcmodel=medium", LCompilers::CodeModel::Medium},
-        {"-mcmodel=large", LCompilers::CodeModel::Large},
         {"--mcmodel=tiny", LCompilers::CodeModel::Tiny},
         {"--mcmodel=small", LCompilers::CodeModel::Small},
         {"--mcmodel=kernel", LCompilers::CodeModel::Kernel},
@@ -277,7 +272,7 @@ TEST_CASE("-mcmodel and --mcmodel options")
     }
 
     {
-        const char *argv[] = {"lfortran", "-mcmodel=small", "--mcmodel=medium",
+        const char *argv[] = {"lfortran", "--mcmodel=small", "--mcmodel=medium",
             "input.f90"};
         LFortranCommandLineParser parser(4, argv);
         REQUIRE_NOTHROW(parser.parse());
@@ -286,21 +281,12 @@ TEST_CASE("-mcmodel and --mcmodel options")
     }
 
     {
-        const char *argv[] = {"lfortran", "--mcmodel=medium", "-mcmodel=small",
+        const char *argv[] = {"lfortran", "--mcmodel=medium", "--mcmodel=small",
             "input.f90"};
         LFortranCommandLineParser parser(4, argv);
         REQUIRE_NOTHROW(parser.parse());
         CHECK(parser.opts.compiler_options.code_model
             == LCompilers::CodeModel::Small);
-    }
-
-    {
-        const char *argv[] = {"lfortran", "-mcmodel=invalid", "input.f90"};
-        LFortranCommandLineParser parser(3, argv);
-        CHECK_THROWS_WITH_AS(parser.parse(),
-            "unsupported code model 'invalid'; valid values are: tiny, small, "
-            "kernel, medium, large",
-            LCompilers::LCompilersException);
     }
 
     {
@@ -313,37 +299,26 @@ TEST_CASE("-mcmodel and --mcmodel options")
     }
 
     {
-        const char *argv[] = {"lfortran", "-mcmodel=", "input.f90"};
-        LFortranCommandLineParser parser(3, argv);
+        const char *argv[] = {"lfortran", "--mcmodel", "", "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
         CHECK_THROWS_WITH_AS(parser.parse(),
-            "missing code model value in `-mcmodel=`; valid values are: tiny, "
+            "missing code model value in `--mcmodel`; valid values are: tiny, "
             "small, kernel, medium, large",
             LCompilers::LCompilersException);
     }
 
     {
-        const char *argv[] = {"lfortran", "-mcmodel", "input.f90"};
+        const char *argv[] = {"lfortran", "-mcmodel=small", "input.f90"};
         LFortranCommandLineParser parser(3, argv);
-        CHECK_THROWS_WITH_AS(parser.parse(),
-            "missing code model value in `-mcmodel=`; valid values are: tiny, "
-            "small, kernel, medium, large",
-            LCompilers::LCompilersException);
+        CHECK_THROWS_AS(parser.parse(), CLI::ExtrasError);
     }
 
     {
-        const char *argv[] = {"lfortran", "-munknown", "input.f90"};
-        LFortranCommandLineParser parser(3, argv);
-        CHECK_THROWS_WITH_AS(parser.parse(),
-            "the flag `-munknown` is not supported",
-            LCompilers::LCompilersException);
-    }
-
-    {
-        const char *argv[] = {"lfortran", "--backend=c", "-mcmodel=small",
+        const char *argv[] = {"lfortran", "--backend=c", "--mcmodel=small",
             "input.f90"};
         LFortranCommandLineParser parser(4, argv);
         CHECK_THROWS_WITH_AS(parser.parse(),
-            "`-mcmodel` requires an LLVM-based backend",
+            "`--mcmodel` requires an LLVM-based backend",
             LCompilers::LCompilersException);
     }
 }
