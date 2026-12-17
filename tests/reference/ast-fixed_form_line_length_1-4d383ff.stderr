@@ -1,0 +1,5 @@
+tokenizer error: unterminated character literal
+ --> tests/errors/fixed_form_line_length_1.f:4:16
+  |
+4 |       print *, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  |                ^ not closed by column 80 (text after column 80 is ignored in fixed-form)

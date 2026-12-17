@@ -1,0 +1,1 @@
+error: argument to '-ffixed-line-length-' should be a non-negative integer or 'none' in '-ffixed-line-length-abc'

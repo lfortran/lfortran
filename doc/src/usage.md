@@ -289,6 +289,7 @@ compilation options, output options, link options and so on.
 
 * `--fixed-form`, Parse the file assuming Fortran 66 format (6 spaces)
 * `--fixed-form-infer`, Use heuristics to infer if a file is in fixed form
+* `-ffixed-line-length-<n>`, Ignore text after column `<n>` (at least 7, default 72) of fixed-form lines; `-ffixed-line-length-none` (or `-ffixed-line-length-0`) uses the whole line
 
 ### Source code processing
 
