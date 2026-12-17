@@ -2468,6 +2468,49 @@ namespace Collective {
             x.base.base.loc, diagnostics);
     }
 
+    /*
+        On a single image a collective subroutine always succeeds and leaves
+        `a` unchanged. It assigns zero to STAT, if present, and does not
+        change ERRMSG.
+    */
+    static inline ASR::stmt_t* instantiate(Allocator &al, const Location &loc,
+            SymbolTable *scope, const std::string &name, const std::string &image_name,
+            Vec<ASR::ttype_t*>& arg_types, Vec<ASR::call_arg_t>& new_args,
+            int64_t overload_id, ASR::symbol_t *a_type_decl) {
+        declare_basic_variables("_lcompilers_" + name + "_" + std::to_string(overload_id));
+        args.push_back(al, b.Variable(fn_symtab, "a", arg_types[0],
+            ASR::intentType::InOut, a_type_decl));
+        int i = arg_index(overload_id, IMAGE_BIT);
+        if (i >= 0) {
+            fill_func_arg_sub(image_name, arg_types[i], In);
+        }
+        i = arg_index(overload_id, STAT_BIT);
+        if (i >= 0) {
+            ASR::expr_t *stat = declare("stat", arg_types[i], Out);
+            args.push_back(al, stat);
+            body.push_back(al, b.Assignment(stat, b.i_t(0,
+                ASRUtils::type_get_past_allocatable_pointer(arg_types[i]))));
+        }
+        i = arg_index(overload_id, ERRMSG_BIT);
+        if (i >= 0) {
+            fill_func_arg_sub("errmsg", arg_types[i], In);
+        }
+
+        ASR::symbol_t *fn_sym = make_ASR_Function_t(
+            s2c(al, fn_name),
+            fn_symtab,
+            dep,
+            args,
+            body,
+            nullptr,
+            ASR::abiType::Source,
+            ASR::deftypeType::Implementation,
+            nullptr
+        );
+        scope->add_symbol(fn_name, fn_sym);
+        return b.SubroutineCall(fn_sym, new_args);
+    }
+
 } // namespace Collective
 
 namespace CoSum {
@@ -2501,35 +2544,9 @@ namespace CoSum {
 
     static inline ASR::stmt_t* instantiate_CoSum(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        // co_sum is a no-op in single-image (non-coarray) mode
-        const std::string new_name = "_lcompilers_co_sum_"
-            + std::to_string(arg_types.n);
-        declare_basic_variables(new_name);
-        fill_func_arg_sub("a", arg_types[0], InOut);
-        if (arg_types.n >= 2) {
-            fill_func_arg_sub("result_image", arg_types[1], In);
-        }
-        if (arg_types.n >= 3) {
-            fill_func_arg_sub("stat", arg_types[2], In);
-        }
-        if (arg_types.n >= 4) {
-            fill_func_arg_sub("errmsg", arg_types[3], In);
-        }
-
-        ASR::symbol_t *fn_sym = make_ASR_Function_t(
-            s2c(al, fn_name),
-            fn_symtab,
-            dep,
-            args,
-            body,
-            nullptr,
-            ASR::abiType::Source,
-            ASR::deftypeType::Implementation,
-            nullptr
-        );
-        scope->add_symbol(fn_name, fn_sym);
-        return b.SubroutineCall(fn_sym, new_args);
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
+        return Collective::instantiate(al, loc, scope, "co_sum", "result_image",
+            arg_types, new_args, overload_id, nullptr);
     }
 
 } // namespace CoSum
@@ -2684,34 +2701,9 @@ namespace CoMax {
 
      static inline ASR::stmt_t* instantiate_CoMax(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        const std::string new_name = "_lcompilers_co_max_"
-            + std::to_string(arg_types.n);
-        declare_basic_variables(new_name);
-        fill_func_arg_sub("a", arg_types[0], InOut);
-        if (arg_types.n >= 2) {
-            fill_func_arg_sub("result_image", arg_types[1], In);
-        }
-        if (arg_types.n >= 3) {
-            fill_func_arg_sub("stat", arg_types[2], In);
-        }
-        if (arg_types.n >= 4) {
-            fill_func_arg_sub("errmsg", arg_types[3], In);
-        }
-
-        ASR::symbol_t *fn_sym = make_ASR_Function_t(
-            s2c(al, fn_name),
-            fn_symtab,
-            dep,
-            args,
-            body,
-            nullptr,
-            ASR::abiType::Source,
-            ASR::deftypeType::Implementation,
-            nullptr
-        );
-        scope->add_symbol(fn_name, fn_sym);
-        return b.SubroutineCall(fn_sym, new_args);
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
+        return Collective::instantiate(al, loc, scope, "co_max", "result_image",
+            arg_types, new_args, overload_id, nullptr);
     }
 
 }
@@ -2750,34 +2742,9 @@ namespace CoMin {
 
      static inline ASR::stmt_t* instantiate_CoMin(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        const std::string new_name = "_lcompilers_co_min_"
-            + std::to_string(arg_types.n);
-        declare_basic_variables(new_name);
-        fill_func_arg_sub("a", arg_types[0], InOut);
-        if (arg_types.n >= 2) {
-            fill_func_arg_sub("result_image", arg_types[1], In);
-        }
-        if (arg_types.n >= 3) {
-            fill_func_arg_sub("stat", arg_types[2], In);
-        }
-        if (arg_types.n >= 4) {
-            fill_func_arg_sub("errmsg", arg_types[3], In);
-        }
-
-        ASR::symbol_t *fn_sym = make_ASR_Function_t(
-            s2c(al, fn_name),
-            fn_symtab,
-            dep,
-            args,
-            body,
-            nullptr,
-            ASR::abiType::Source,
-            ASR::deftypeType::Implementation,
-            nullptr
-        );
-        scope->add_symbol(fn_name, fn_sym);
-        return b.SubroutineCall(fn_sym, new_args);
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
+        return Collective::instantiate(al, loc, scope, "co_min", "result_image",
+            arg_types, new_args, overload_id, nullptr);
     }
 
 }
@@ -2855,10 +2822,7 @@ namespace CoBroadcast {
 
     static inline ASR::stmt_t* instantiate_CoBroadcast(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        const std::string new_name = "_lcompilers_co_broadcast_"
-            + std::to_string(arg_types.n);
-        declare_basic_variables(new_name);
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
         ASR::symbol_t *type_decl = nullptr;
         ASR::expr_t *target_expr = new_args[0].m_value;
         if (ASR::is_a<ASR::ArrayItem_t>(*target_expr)) {
@@ -2869,30 +2833,8 @@ namespace CoBroadcast {
                 ASR::down_cast<ASR::Var_t>(target_expr)->m_v);
             type_decl = orig_var->m_type_declaration;
         }
-        auto arg_a = b.Variable(fn_symtab, "a", arg_types[0], ASR::intentType::InOut, type_decl);
-        args.push_back(al, arg_a);
-        LCOMPILERS_ASSERT(arg_types.n >= 2);
-        fill_func_arg_sub("source_image", arg_types[1], In);
-        if (arg_types.n >= 3) {
-            fill_func_arg_sub("stat", arg_types[2], In);
-        }
-        if (arg_types.n >= 4) {
-            fill_func_arg_sub("errmsg", arg_types[3], In);
-        }
-
-        ASR::symbol_t *fn_sym = make_ASR_Function_t(
-            s2c(al, fn_name),
-            fn_symtab,
-            dep,
-            args,
-            body,
-            nullptr,
-            ASR::abiType::Source,
-            ASR::deftypeType::Implementation,
-            nullptr
-        );
-        scope->add_symbol(fn_name, fn_sym);
-        return b.SubroutineCall(fn_sym, new_args);
+        return Collective::instantiate(al, loc, scope, "co_broadcast", "source_image",
+            arg_types, new_args, overload_id, type_decl);
     }
 
 }
