@@ -25490,15 +25490,13 @@ public:
                 int64_t result_size = 64; // Fallback for runtime-sized sources
                 ASR::expr_t* result_size_expr = nullptr;
                 if( src_bytes > 0 ) {
-                    ASR::ttype_t* mold_elem_type = ASRUtils::type_get_past_array(mold_type);
-                    int64_t mold_bytes = ASRUtils::get_type_byte_size(mold_elem_type);
+                    int64_t mold_bytes = ASRUtils::get_expr_element_byte_size(mold);
                     if( mold_bytes > 0 ) {
                         result_size = (src_bytes + mold_bytes - 1) / mold_bytes;
                     }
                 } else if( src_len_expr ) {
                     // For runtime-sized strings with known length expression, use it
-                    ASR::ttype_t* mold_elem_type = ASRUtils::type_get_past_array(mold_type);
-                    int64_t mold_bytes = ASRUtils::get_type_byte_size(mold_elem_type);
+                    int64_t mold_bytes = ASRUtils::get_expr_element_byte_size(mold);
                     if( mold_bytes > 0 ) {
                         // Calculate: ceiling(src_len_expr / mold_bytes)
                         // = (src_len_expr + mold_bytes - 1) / mold_bytes

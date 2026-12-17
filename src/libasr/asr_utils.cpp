@@ -11300,6 +11300,44 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type) {
     }
 }
 
+// Size and alignment of a character component of `struct_type`, matching the
+// member types LLVMUtils::getStructType gives it. A bind(C) or SEQUENCE type
+// stores it inline; otherwise it is a string descriptor {char*, int64}, which
+// for a fixed-size array of characters describes all the elements at once.
+// A pointer or allocatable array is a pointer to its array descriptor.
+static std::pair<int64_t, int64_t> compute_character_member_size_align(
+        ASR::Struct_t* struct_type, ASR::ttype_t* member_type) {
+    if (is_inline_character_struct_member(struct_type, member_type)) {
+        return {inline_character_storage_size(member_type), 1};
+    }
+    ASR::ttype_t* type = type_get_past_allocatable_pointer(member_type);
+    if (ASR::is_a<ASR::Array_t>(*type) && type != member_type) {
+        return compute_struct_member_size_align(member_type);
+    }
+    if (get_string_type(type)->m_physical_type !=
+            ASR::string_physical_typeType::DescriptorString) {
+        return {-1, -1};
+    }
+    // The data pointer and the length of the descriptor are 8 bytes each on
+    // the LP64 targets this layout assumes.
+    std::pair<int64_t, int64_t> descriptor = {16, 8};
+    if (!ASR::is_a<ASR::Array_t>(*type)) {
+        return descriptor;
+    }
+    switch (ASR::down_cast<ASR::Array_t>(type)->m_physical_type) {
+        case ASR::array_physical_typeType::PointerArray:
+        case ASR::array_physical_typeType::UnboundedPointerArray:
+            return descriptor;
+        case ASR::array_physical_typeType::FixedSizeArray: {
+            int64_t n_elem = get_fixed_size_of_array(type);
+            if (n_elem <= 0) return {-1, -1};
+            return {n_elem * descriptor.first, descriptor.second};
+        }
+        default:
+            return {-1, -1};
+    }
+}
+
 std::pair<int64_t, int64_t>
     compute_struct_type_size_align(ASR::Struct_t* struct_type) {
         int64_t offset = 0;
@@ -11331,7 +11369,10 @@ std::pair<int64_t, int64_t>
                 ? nullptr
                 : ASRUtils::symbol_get_past_external(member_var->m_type_declaration);
             std::pair<int64_t, int64_t> member_layout;
-            if (member_struct != nullptr && ASR::is_a<ASR::Struct_t>(*member_struct) &&
+            if (ASRUtils::is_character(*member_type)) {
+                member_layout = compute_character_member_size_align(
+                    struct_type, member_type);
+            } else if (member_struct != nullptr && ASR::is_a<ASR::Struct_t>(*member_struct) &&
                     !ASR::is_a<ASR::Pointer_t>(*member_type) &&
                     !ASR::is_a<ASR::Allocatable_t>(*member_type) &&
                     ASR::is_a<ASR::StructType_t>(*type_get_past_array(member_type))) {
@@ -11379,6 +11420,17 @@ int64_t get_struct_expr_byte_size(ASR::expr_t* expr) {
         (void)_align;
         return size;
     }
+
+int64_t get_expr_element_byte_size(ASR::expr_t* expr) {
+    ASR::ttype_t* elem_type = extract_type(expr_type(expr));
+    if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+        int64_t struct_bytes = get_struct_expr_byte_size(expr);
+        if (struct_bytes > 0) {
+            return struct_bytes;
+        }
+    }
+    return get_type_byte_size(elem_type);
+}
 
 int64_t get_type_byte_size(ASR::ttype_t* type) {
     if (type == nullptr) {

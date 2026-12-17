@@ -2824,6 +2824,10 @@ static inline std::pair<int64_t, int64_t> compute_struct_member_size_align(
 // Compute the byte size and alignment of an ASR type, matching the
 // LLVM struct layout rules used by LFortran's codegen on LP64 targets.
 // Returns {size_bytes, align_bytes}. Returns {-1, -1} on failure.
+// A derived type is laid out from its StructType alone, which omits inherited
+// components and does not say whether character components are stored
+// inline, so this assumes they are; use compute_struct_type_size_align or
+// get_expr_element_byte_size for the layout the backend generates.
 std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type);
 
     // Compute the LLVM layout for a declared derived type. StructType_t carries
@@ -2842,6 +2846,12 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type);
     int64_t get_struct_expr_byte_size(ASR::expr_t* expr);
 
 int64_t get_type_byte_size(ASR::ttype_t* type);
+
+// Byte size of one element of `expr` (of `expr` itself for a scalar), or -1
+// when it is not known at compile time. A derived type is laid out from its
+// declared type symbol (see get_struct_expr_byte_size): its type alone does
+// not say whether its character components are stored inline.
+int64_t get_expr_element_byte_size(ASR::expr_t* expr);
 
 inline int extract_n_dims_from_ttype(ASR::ttype_t *x) {
     ASR::dimension_t* m_dims_temp = nullptr;

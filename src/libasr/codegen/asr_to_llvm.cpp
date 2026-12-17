@@ -19117,10 +19117,10 @@ public:
                 ASRUtils::is_array(bc_tgt_type) &&
                 !ASRUtils::is_string_only(bc_src_type) &&
                 (ASRUtils::is_array(bc_src_type) ||
-                 ASRUtils::get_type_byte_size(ASRUtils::extract_type(bc_src_type)) !=
-                 ASRUtils::get_type_byte_size(ASRUtils::extract_type(bc_tgt_type)))) {
-                int64_t src_elem_size = ASRUtils::get_type_byte_size(
-                    ASRUtils::extract_type(bc_src_type));
+                 ASRUtils::get_expr_element_byte_size(bc->m_source) !=
+                 ASRUtils::get_expr_element_byte_size(x.m_target))) {
+                int64_t src_elem_size = ASRUtils::get_expr_element_byte_size(
+                    bc->m_source);
 
                 // Visit the source to get both the descriptor and data pointer
                 int64_t ptr_loads_copy = ptr_loads;
@@ -19237,8 +19237,8 @@ public:
                     // to get element count, then compute byte count.
                     ASR::ttype_t* bc_result_type = bc->m_type;
                     ASR::ttype_t* bc_result_unwrapped = ASRUtils::type_get_past_allocatable_pointer(bc_result_type);
-                    int64_t result_elem_size = ASRUtils::get_type_byte_size(
-                        ASRUtils::extract_type(bc_result_type));
+                    int64_t result_elem_size =
+                        ASRUtils::get_expr_element_byte_size(bc->m_mold);
                     bool emitted = false;
                     if (ASR::is_a<ASR::Array_t>(*bc_result_unwrapped)) {
                         ASR::Array_t* res_arr = ASR::down_cast<ASR::Array_t>(bc_result_unwrapped);
@@ -19260,8 +19260,8 @@ public:
                     }
                     if (!emitted) {
                         // Last resort: use target size if fixed
-                        int64_t tgt_elem_size = ASRUtils::get_type_byte_size(
-                            ASRUtils::extract_type(bc_tgt_type));
+                        int64_t tgt_elem_size =
+                            ASRUtils::get_expr_element_byte_size(x.m_target);
                         int64_t tgt_n = ASRUtils::get_fixed_size_of_array(bc_tgt_type);
                         if (tgt_n > 0) {
                             int64_t nbytes = tgt_elem_size * tgt_n;
