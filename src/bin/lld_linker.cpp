@@ -950,7 +950,7 @@ bool gcc_s_is_linkable(const std::vector<std::string> &dirs) {
         auto buffer = llvm::MemoryBuffer::getFile(path);
         if (!buffer) return true;
         llvm::StringRef text = (*buffer)->getBuffer();
-        if (text.startswith("\x7f" "ELF")) return true;
+        if (text.substr(0, 4) == "\x7f" "ELF") return true;
         size_t pos = 0;
         while ((pos = text.find("-lgcc", pos)) != llvm::StringRef::npos) {
             pos += 5;
