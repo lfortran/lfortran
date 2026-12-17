@@ -7169,6 +7169,10 @@ filename = "openmp1.f90"
 asr_openmp = true
 
 [[test]]
+filename = "openmp_threadprivate_program_01.f90"
+asr_openmp = true
+
+[[test]]
 filename = "errors/openmp_default_01.f90"
 asr_openmp = true
 

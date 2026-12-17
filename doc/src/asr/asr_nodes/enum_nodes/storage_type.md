@@ -35,8 +35,9 @@ expression.
 
 `Threadprivate` represents an OpenMP `threadprivate` directive processed with
 `--openmp`. It is given to a module variable, a variable of a main program or
-a variable with the `save` attribute (explicit or implied by its
-initialization). It replaces the `Save` marker while retaining the variable's
+a variable with the `save` attribute (from a SAVE attribute or statement, or
+implied by its initialization in a declaration or a DATA statement), once the
+specification part of its scoping unit has been processed. It replaces the `Save` marker while retaining the variable's
 lifetime and declaration initializer, and is preserved in module files. The
 `openmp` pass moves such a variable of a procedure, a BLOCK or a main program
 into the translation unit as a private global, so that the procedures it
