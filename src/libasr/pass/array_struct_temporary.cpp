@@ -9621,9 +9621,14 @@ private:
     // Whether the array assignment `x` in a WHERE construct is evaluated in
     // place: its value accesses its target only at the element being
     // assigned, and its target, without a vector subscript, is reached only
-    // through one variable, which nothing else may access. The other
-    // visitors then evaluate the elementwise operations of its value in the
-    // loop of the construct, rather than before it.
+    // through one variable, which nothing else may access, or is reached
+    // only through one variable without pointer indirection (see
+    // get_unaliased_assignment_root), such as `s%c`, `s%t(2)%c(1:3)` or a
+    // TARGET variable, which may_access_other_elements then checks for
+    // pointer references. The other visitors then evaluate the elementwise
+    // operations of its value in the loop of the construct, rather than
+    // before it. The value of an assignment to a vector subscript is
+    // evaluated into a temporary before the construct.
     static bool is_evaluated_in_place(const ASR::Assignment_t& x) {
         if( x.m_overloaded != nullptr || x.m_move_allocation ||
                 !ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ||
@@ -9638,8 +9643,10 @@ private:
             return false;
         }
         ASR::expr_t* var = ASRUtils::extract_array_variable(x.m_target);
-        return ASR::is_a<ASR::Var_t>(*var) &&
-            is_unaliased_variable(ASR::down_cast<ASR::Var_t>(var)->m_v) &&
+        ASR::symbol_t* component = nullptr;
+        return ((ASR::is_a<ASR::Var_t>(*var) &&
+                is_unaliased_variable(ASR::down_cast<ASR::Var_t>(var)->m_v)) ||
+                get_unaliased_assignment_root(x.m_target, component) != nullptr) &&
             !may_access_other_elements(x.m_value, x.m_target);
     }
 
