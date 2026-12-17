@@ -9183,3 +9183,8 @@ semantics_only_cc = true
 [[test]]
 filename = "errors/character_len_comma_01.f90"
 ast = true
+
+# A coindexed object as the target of an assignment in WHERE.
+[[test]]
+filename = "errors/coarray_where_01.f90"
+asr = true

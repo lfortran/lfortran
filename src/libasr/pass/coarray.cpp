@@ -3090,6 +3090,39 @@ class PRIFInterface {
                 al, loc, vars.p, vars.n)));
         }
 
+        // Deallocates the allocated allocatable coarray components of the
+        // derived-type object `obj`, and those of its nonallocatable,
+        // nonpointer derived-type components.
+        void make_component_coarray_dealloc_stmts(const Location &loc,
+                ASR::expr_t *obj, SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+            ASR::symbol_t *s = ASRUtils::get_struct_sym_from_struct_expr(obj);
+            if (s == nullptr) return;
+            s = ASRUtils::symbol_get_past_external(s);
+            while (s && ASR::is_a<ASR::Struct_t>(*s)) {
+                ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(s);
+                for (size_t i = 0; i < st->n_members; i++) {
+                    ASR::symbol_t *m = st->m_symtab->get_symbol(st->m_members[i]);
+                    if (m == nullptr || !ASR::is_a<ASR::Variable_t>(*m)) continue;
+                    ASR::Variable_t *mv = ASR::down_cast<ASR::Variable_t>(m);
+                    bool is_coarray = component_handles.count(m) > 0;
+                    if (!is_coarray && !ASR::is_a<ASR::StructType_t>(*mv->m_type)) continue;
+                    ASR::expr_t *member = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                        al, loc, obj, ASRUtils::import_struct_instance_member(al, m, scope),
+                        mv->m_type, nullptr));
+                    if (!is_coarray) {
+                        make_component_coarray_dealloc_stmts(loc, member, scope, out);
+                        continue;
+                    }
+                    Vec<ASR::stmt_t*> then_body; then_body.reserve(al, 2);
+                    make_deallocate_coarray_stmts(loc, member, nullptr, nullptr, then_body);
+                    out.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                        make_is_allocated_test(loc, member), then_body.p, then_body.n,
+                        nullptr, 0)));
+                }
+                s = st->m_parent ? ASRUtils::symbol_get_past_external(st->m_parent) : nullptr;
+            }
+        }
+
         void make_scope_exit_dealloc_stmts(const Location &loc,
                 SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
             make_dummy_alias_destroy_stmts(loc, scope, out);
@@ -3104,6 +3137,17 @@ class PRIFInterface {
                     al, loc, var_expr, nullptr, bool_type, nullptr));
                 out.push_back(al, ASRUtils::STMT(ASR::make_If_t(
                     al, loc, nullptr, test, then_body.p, then_body.n, nullptr, 0)));
+            }
+            // A local of a type with allocatable coarray components, which
+            // is a nonallocatable, nonpointer scalar (F2023 C826), has them
+            // deallocated as well (F2023 9.7.3.2).
+            for (auto &item : scope->get_scope()) {
+                if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+                ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (var->m_intent != ASR::intentType::Local || has_save_attribute(var) ||
+                        !ASR::is_a<ASR::StructType_t>(*var->m_type)) continue;
+                make_component_coarray_dealloc_stmts(loc,
+                    ASRUtils::EXPR(ASR::make_Var_t(al, loc, item.second)), scope, out);
             }
         }
 
@@ -3867,6 +3911,33 @@ class PRIFInterface {
             return img;
         }
 
+        // The length of the strings of the variable that the designator `e`
+        // is a subobject of, as declared, or null when it is deferred: a
+        // temporary of that length pads a shorter value assigned to it.
+        ASR::expr_t* declared_string_len(const Location &loc, ASR::expr_t *e) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            while (ASR::is_a<ASR::ArraySection_t>(*e) || ASR::is_a<ASR::ArrayItem_t>(*e)) {
+                e = ASRUtils::get_past_array_physical_cast(ASR::is_a<ASR::ArraySection_t>(*e)
+                    ? ASR::down_cast<ASR::ArraySection_t>(e)->m_v
+                    : ASR::down_cast<ASR::ArrayItem_t>(e)->m_v);
+            }
+            if (!ASR::is_a<ASR::Var_t>(*e)) return nullptr;
+            ASR::symbol_t *s = ASR::down_cast<ASR::Var_t>(e)->m_v;
+            if (!ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(s))) return nullptr;
+            ASR::ttype_t *t = ASRUtils::extract_type(ASRUtils::symbol_type(s));
+            if (!ASR::is_a<ASR::String_t>(*t)) return nullptr;
+            ASR::String_t *st = ASR::down_cast<ASR::String_t>(t);
+            if (st->m_len_kind == ASR::string_length_kindType::AssumedLength) {
+                ASRUtils::ASRBuilder b(al, loc);
+                return b.StringLen(ASRUtils::EXPR(ASR::make_Var_t(al, loc, s)));
+            }
+            if (st->m_len_kind == ASR::string_length_kindType::ExpressionLength && st->m_len) {
+                ASRUtils::ExprStmtDuplicator dup(al);
+                return dup.duplicate_expr(st->m_len);
+            }
+            return nullptr;
+        }
+
         // A local temporary of `scope` that holds the value of the remote
         // designator `r`: a scalar, or an allocatable array of the
         // transferred extents. It is (re)allocated by the statements added
@@ -3881,11 +3952,17 @@ class PRIFInterface {
                 ASR::String_t *st = ASR::down_cast<ASR::String_t>(elem);
                 int64_t len = 0;
                 if (!(st->m_len && ASRUtils::extract_value(st->m_len, len))) {
-                    deferred_len = true;
-                    len_expr = b.StringLen(r.base);
-                    elem = ASRUtils::TYPE(ASR::make_String_t(al, loc, st->m_kind, nullptr,
-                        ASR::string_length_kindType::DeferredLength,
-                        ASR::string_physical_typeType::DescriptorString));
+                    if (ASR::expr_t *declared = declared_string_len(loc, r.base)) {
+                        elem = ASRUtils::TYPE(ASR::make_String_t(al, loc, st->m_kind, declared,
+                            ASR::string_length_kindType::ExpressionLength,
+                            ASR::string_physical_typeType::DescriptorString));
+                    } else {
+                        deferred_len = true;
+                        len_expr = b.StringLen(r.base);
+                        elem = ASRUtils::TYPE(ASR::make_String_t(al, loc, st->m_kind, nullptr,
+                            ASR::string_length_kindType::DeferredLength,
+                            ASR::string_physical_typeType::DescriptorString));
+                    }
                 }
             }
             ASR::symbol_t *type_decl = nullptr;
@@ -3982,6 +4059,30 @@ class PRIFInterface {
                 x->n_coindices, scope, out);
             ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, out);
             out.push_back(al, make_transfer_call(loc, false, r, img, buffer));
+            return buffer;
+        }
+
+        // The coindexed object `x` where the statement may define it, as an
+        // input item or an actual argument whose dummy is not INTENT(IN): it
+        // is read into a temporary by statements added to `before`, and the
+        // temporary is written back by statements added to `after`.
+        ASR::expr_t* lower_coindexed_update(ASR::CoarrayRef_t *x, SymbolTable *scope,
+                Vec<ASR::stmt_t*> &before, Vec<ASR::stmt_t*> &after) {
+            const Location &loc = x->base.base.loc;
+            RemoteRef r = analyze_coindexed(loc, x->m_var, scope, before);
+            ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
+                x->n_coindices, scope, before);
+            ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, before);
+            before.push_back(al, make_transfer_call(loc, false, r, img, buffer));
+            ASRUtils::ExprStmtDuplicator dup(al);
+            RemoteRef w = r;
+            w.handle = dup.duplicate_expr(r.handle);
+            w.offset = dup.duplicate_expr(r.offset);
+            w.elem_size = dup.duplicate_expr(r.elem_size);
+            for (ASR::expr_t *&e : w.extents) e = dup.duplicate_expr(e);
+            for (ASR::expr_t *&e : w.strides) e = dup.duplicate_expr(e);
+            after.push_back(al, make_transfer_call(loc, true, w,
+                dup.duplicate_expr(img), dup.duplicate_expr(buffer)));
             return buffer;
         }
 
@@ -5307,6 +5408,40 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         // the statement being lowered; null where none can be added.
         Vec<ASR::stmt_t*> *pending = nullptr;
 
+        // Where the statements that write back a coindexed object the
+        // statement defines are added, after it; null where none can be.
+        Vec<ASR::stmt_t*> *post = nullptr;
+
+        // The coindexed objects that the statement being lowered may define.
+        std::set<ASR::CoarrayRef_t*> defined_refs;
+
+        // Records the coindexed objects among the actual arguments `args`
+        // of a call of `callee` that the procedure may define: those whose
+        // dummy is neither INTENT(IN) nor VALUE, or all of them when the
+        // dummies are not known.
+        void mark_defined_args(ASR::symbol_t *callee, ASR::call_arg_t *args, size_t n_args) {
+            ASR::Function_t *fn = callee ? PRIFInterface::called_function(callee) : nullptr;
+            for (size_t i = 0; i < n_args; i++) {
+                if (args[i].m_value == nullptr) continue;
+                ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(args[i].m_value);
+                if (!ASR::is_a<ASR::CoarrayRef_t>(*e)) continue;
+                if (fn && i < fn->n_args && ASR::is_a<ASR::Var_t>(*fn->m_args[i])) {
+                    ASR::symbol_t *d = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(fn->m_args[i])->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*d)) {
+                        ASR::Variable_t *dv = ASR::down_cast<ASR::Variable_t>(d);
+                        if (dv->m_intent == ASR::intentType::In || dv->m_value_attr) continue;
+                    }
+                }
+                defined_refs.insert(ASR::down_cast<ASR::CoarrayRef_t>(e));
+            }
+        }
+
+        void replace_FunctionCall(ASR::FunctionCall_t *x) {
+            mark_defined_args(x->m_name, x->m_args, x->n_args);
+            ASR::BaseExprReplacer<CoarrayPrifReplacer>::replace_FunctionCall(x);
+        }
+
         // Lowers the subscripts and cosubscripts of `x`, which may
         // reference THIS_IMAGE() and the like.
         void replace_coarray_ref_subscripts(ASR::CoarrayRef_t *x) {
@@ -5322,6 +5457,15 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
 
         void replace_CoarrayRef(ASR::CoarrayRef_t *x) {
             replace_coarray_ref_subscripts(x);
+            if (defined_refs.count(x)) {
+                if (pending == nullptr || post == nullptr) {
+                    throw LCompilersException("coarray lowering: a coindexed object "
+                        "that is defined here is not supported yet");
+                }
+                *current_expr = prif.lower_coindexed_update(x, current_scope,
+                    *pending, *post);
+                return;
+            }
             if (prif.is_simple_coindexed(x)) {
                 *current_expr = prif.make_prif_get_call(
                     x->base.base.loc, x->m_var, x->m_coindices,
@@ -5804,11 +5948,14 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     if (a->m_target && ASR::is_a<ASR::CoarrayRef_t>(*a->m_target)) {
                         ASR::expr_t **current_expr_copy_1 = current_expr;
                         Vec<ASR::stmt_t*> *pending_copy = replacer.pending;
+                        Vec<ASR::stmt_t*> *post_copy = replacer.post;
                         replacer.pending = &body;
+                        replacer.post = nullptr;
                         current_expr = &(a->m_value);
                         call_replacer();
                         current_expr = current_expr_copy_1;
                         replacer.pending = pending_copy;
+                        replacer.post = post_copy;
                         if (a->m_value && visit_expr_after_replacement) {
                             visit_expr(*a->m_value);
                         }
@@ -6056,17 +6203,24 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                 }
             }
             Vec<ASR::stmt_t*> *pending_copy = replacer.pending;
+            Vec<ASR::stmt_t*> *post_copy = replacer.post;
             Vec<ASR::stmt_t*> lowered; lowered.reserve(replacer.al, body.n);
             for (size_t i=0; i<body.n; i++) {
                 Vec<ASR::stmt_t*> pending; pending.reserve(replacer.al, 0);
+                Vec<ASR::stmt_t*> post; post.reserve(replacer.al, 0);
                 replacer.pending = &pending;
+                replacer.post = &post;
                 visit_stmt(*body[i]);
                 for (size_t j = 0; j < pending.size(); j++) {
                     lowered.push_back(replacer.al, pending[j]);
                 }
                 lowered.push_back(replacer.al, body[i]);
+                for (size_t j = 0; j < post.size(); j++) {
+                    lowered.push_back(replacer.al, post[j]);
+                }
             }
             replacer.pending = pending_copy;
+            replacer.post = post_copy;
             m_body = lowered.p;
             n_body = lowered.n;
         }
@@ -6083,12 +6237,15 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             Vec<ASR::stmt_t*> *pending_copy = replacer.pending;
             Vec<ASR::stmt_t*> test_stmts; test_stmts.reserve(replacer.al, 0);
             replacer.pending = &test_stmts;
+            Vec<ASR::stmt_t*> *post_copy = replacer.post;
+            replacer.post = nullptr;
             ASR::expr_t **current_expr_copy = current_expr;
             current_expr = &(xx.m_test);
             call_replacer();
             current_expr = current_expr_copy;
             if (xx.m_test) visit_expr(*xx.m_test);
             replacer.pending = pending_copy;
+            replacer.post = post_copy;
             transform_stmts(xx.m_body, xx.n_body);
             transform_stmts(xx.m_orelse, xx.n_orelse);
             if (test_stmts.size() == 0) return;
@@ -6105,12 +6262,36 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             xx.m_test = b.bool_t(true, ASRUtils::expr_type(xx.m_test));
         }
 
+        // An argument of an intrinsic subroutine may be defined by it (the
+        // HARVEST of RANDOM_NUMBER, say), so a coindexed one is written back.
+        void visit_IntrinsicImpureSubroutine(const ASR::IntrinsicImpureSubroutine_t &x) {
+            for (size_t i = 0; i < x.n_args; i++) {
+                if (x.m_args[i] && ASR::is_a<ASR::CoarrayRef_t>(*x.m_args[i]) &&
+                        !ASRUtils::IntrinsicImpureSubroutineRegistry::is_intent_in_argument(x, i)) {
+                    replacer.defined_refs.insert(ASR::down_cast<ASR::CoarrayRef_t>(x.m_args[i]));
+                }
+            }
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_IntrinsicImpureSubroutine(x);
+        }
+
+        // An input item is defined by the READ statement.
+        void visit_FileRead(const ASR::FileRead_t &x) {
+            for (size_t i = 0; i < x.n_values; i++) {
+                ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(x.m_values[i]);
+                if (ASR::is_a<ASR::CoarrayRef_t>(*e)) {
+                    replacer.defined_refs.insert(ASR::down_cast<ASR::CoarrayRef_t>(e));
+                }
+            }
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_FileRead(x);
+        }
+
         void visit_Associate(const ASR::Associate_t &x) {
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_Associate(x);
             replacer.prif.record_coarray_pointer(x.m_target, x.m_value);
         }
 
         void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            replacer.mark_defined_args(x.m_name, x.m_args, x.n_args);
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_SubroutineCall(x);
             ASR::SubroutineCall_t &xx = const_cast<ASR::SubroutineCall_t&>(x);
             replacer.prif.append_hidden_call_args(x.base.base.loc, xx.m_name,

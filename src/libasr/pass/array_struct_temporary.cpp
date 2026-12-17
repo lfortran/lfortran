@@ -6416,6 +6416,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             ASRUtils::get_intrinsic_subroutine_name(x.m_sub_intrinsic_id);
         Vec<ASR::expr_t*> x_m_args; x_m_args.reserve(al, x.n_args);
         for( size_t i = 0; i < x.n_args; i++ ) {
+            // The coarray pass reads a coindexed argument into a temporary,
+            // and writes it back when the intrinsic defines it.
+            if( ASR::is_a<ASR::CoarrayRef_t>(*x.m_args[i]) ) {
+                x_m_args.push_back(al, x.m_args[i]);
+                continue;
+            }
             // A strided designator, such as `w%y` or `a%u(1)`, is passed as a
             // contiguous copy, which is copied back when the intrinsic
             // defines the argument, as in `call random_number(a%u(1))`.
@@ -9731,11 +9737,14 @@ class VerifySimplifierASROutput:
     void check_for_var_if_array(ASR::expr_t* expr) {
         if ( is_temporary_needed(expr) && sections_read_in_place.count(expr) == 0 &&
                 assignment_sections_read_in_place.count(expr) == 0 ) {
+            // A coindexed object is read into a temporary, and written back,
+            // by the coarray pass.
             [[maybe_unused]] ASR::expr_t* stripped_expr = ASRUtils::get_past_array_physical_cast(expr);
             LCOMPILERS_ASSERT(
                 ASR::is_a<ASR::Var_t>(*stripped_expr) ||
                 ASR::is_a<ASR::StructInstanceMember_t>(*stripped_expr) ||
-                ASR::is_a<ASR::UnionInstanceMember_t>(*stripped_expr));
+                ASR::is_a<ASR::UnionInstanceMember_t>(*stripped_expr) ||
+                ASR::is_a<ASR::CoarrayRef_t>(*stripped_expr));
         }
     }
 

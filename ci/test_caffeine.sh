@@ -186,6 +186,8 @@ opencoarrays_unsupported+=" coarrays_62"  # like coarrays_34, needs CHANGE TEAM 
 opencoarrays_unsupported+=" coarrays_64"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1), here with a coarray association list
 opencoarrays_unsupported+=" coarrays_65" # Invalid implementation of FORM TEAM(NEW_INDEX=)
 opencoarrays_unsupported+=" coarrays_93"  # gfortran 13.4 ICEs (segfault in gimplify_arg) on a coindexed allocatable coarray component of a CLASS dummy, this%count[nb] = ...; gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_98"  # gfortran 13.4 rejects a coindexed input item ("Non-variable expression in variable definition context (item in READ)"); gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_99"  # gfortran 13.4 + OpenCoarrays put garbage into a character(len=*) coarray dummy section, d(1:2)[n] = ["p", "q"] (error stop 3)
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then
