@@ -104,6 +104,9 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> arch_values;
         std::vector<std::string> cpu_values;
         std::vector<std::string> tune_values;
+        // Every value of `--code-model` in command line order: each one is
+        // validated for the target, the last one is used
+        std::vector<CodeModel> code_model_values;
         std::vector<std::string> emscripten_settings;
         std::vector<std::string> O_flags;
         // Warnings about the command line itself (such as the temporary

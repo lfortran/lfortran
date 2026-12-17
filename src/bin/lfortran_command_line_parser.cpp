@@ -337,15 +337,34 @@ namespace LCompilers::CommandLineInterface {
         return true;
     }
 
-    // The arguments at which an option of the main command starts, in
-    // command line order: not the values that options take as separate
-    // arguments, not the options of a subcommand and nothing after `--`
-    static std::vector<std::string> main_option_tokens(CLI::App &app,
+    // An option of the main command as given on the command line
+    struct OptionOccurrence {
+        // `--name` or `-x`
+        std::string name;
+        // Whether the value is attached: after `=` for a long option, the
+        // rest of the argument for a short one that takes a value
+        bool has_value;
+        std::string value;
+    };
+
+    // The options of the main command in command line order, split like
+    // CLI11 does: a short option that takes a value ends a cluster such as
+    // `-co` and takes the rest of it, or else the next argument. Not the
+    // values taken as separate arguments, not the options of a subcommand
+    // and nothing after `--`.
+    static std::vector<OptionOccurrence> main_option_occurrences(CLI::App &app,
             const std::vector<std::string> &raw) {
-        std::vector<std::string> tokens;
+        std::vector<OptionOccurrence> occurrences;
         CLI::App *current = &app;
+        auto find_option = [&](const std::string &name) {
+            const CLI::Option *option = current->get_option_no_throw(name);
+            if (option == nullptr && current != &app) {
+                option = app.get_option_no_throw(name);
+            }
+            return option;
+        };
         for (size_t i = 0; i < raw.size(); i++) {
-            const std::string &arg = raw[i];
+            std::string arg = raw[i];
             if (arg == "--") break;
             if (arg.size() < 2 || arg[0] != '-') {
                 if (current == &app) {
@@ -356,23 +375,45 @@ namespace LCompilers::CommandLineInterface {
                 }
                 continue;
             }
-            if (current == &app) {
-                tokens.push_back(arg);
+            // The separate arguments that the last option of `arg` takes
+            size_t operands = 0;
+            while (arg.size() >= 2 && arg[0] == '-') {
+                OptionOccurrence occurrence;
+                std::string rest;
+                if (arg[1] == '-') {
+                    size_t equal = arg.find('=');
+                    occurrence.name = arg.substr(0, equal);
+                    occurrence.has_value = equal != std::string::npos;
+                    if (occurrence.has_value) {
+                        occurrence.value = arg.substr(equal + 1);
+                    }
+                } else {
+                    occurrence.name = arg.substr(0, 2);
+                    rest = arg.substr(2);
+                    occurrence.has_value = false;
+                }
+                const CLI::Option *option = find_option(occurrence.name);
+                bool takes_value = option != nullptr
+                    && option->get_items_expected_max() > 0;
+                if (!rest.empty() && takes_value) {
+                    occurrence.has_value = true;
+                    occurrence.value = rest;
+                    rest.clear();
+                }
+                if (current == &app) {
+                    occurrences.push_back(occurrence);
+                }
+                if (option == nullptr) break;
+                if (takes_value && !occurrence.has_value) {
+                    operands = option->get_items_expected_min();
+                }
+                // A flag in a cluster: the rest is parsed as `-<rest>`
+                if (rest.empty()) break;
+                arg = "-" + rest;
             }
-            bool is_long = arg[1] == '-';
-            if ((is_long && arg.find('=') != std::string::npos)
-                    || (!is_long && arg.size() > 2)) {
-                continue;
-            }
-            const CLI::Option *option = current->get_option_no_throw(arg);
-            if (option == nullptr && current != &app) {
-                option = app.get_option_no_throw(arg);
-            }
-            if (option != nullptr && option->get_items_expected_min() > 0) {
-                i += option->get_items_expected_min();
-            }
+            i += operands;
         }
-        return tokens;
+        return occurrences;
     }
 
     // A use of a temporary spelling of an option
@@ -760,27 +801,33 @@ namespace LCompilers::CommandLineInterface {
             raw_args.assign(args.rbegin(), args.rend());
         }
 
-        for (const std::string &token : main_option_tokens(app, raw_args)) {
-            if (token == "-f" || token == "-W") {
+        for (const OptionOccurrence &occurrence
+                : main_option_occurrences(app, raw_args)) {
+            const std::string &name = occurrence.name;
+            if ((name == "-f" || name == "-W") && !occurrence.has_value) {
                 throw lc::LCompilersException("error: unsupported option '"
-                    + token + "' with a separate argument");
+                    + name + "' with a separate argument");
             }
+            if (!startswith(name, "--") || !occurrence.has_value
+                    || !occurrence.value.empty()) {
+                continue;
+            }
+            const std::string token = name + "=";
             for (const CLI::Option *option : {warnings_option,
                     no_warnings_option, warnings_as_errors_option,
                     no_warnings_as_errors_option}) {
-                if (token == "--" + option->get_single_name() + "=") {
+                if (name == "--" + option->get_single_name()) {
                     throw lc::LCompilersException("error: missing warning "
                         "name in '" + token + "'; see '--help=warnings'");
                 }
             }
-            // CLI11 accepts an empty attached value unless it is last
-            if (startswith(token, "--") && endswith(token, "=")) {
-                const CLI::Option *option = app.get_option_no_throw(
-                    token.substr(0, token.size() - 1));
-                if (option != nullptr && option->get_items_expected_min() > 0) {
-                    throw lc::LCompilersException("error: missing value in '"
-                        + token + "'");
-                }
+            // CLI11 accepts an empty attached value unless it is last, and
+            // takes an empty value of a flag as the flag itself
+            const CLI::Option *option = app.get_option_no_throw(name);
+            if (option != nullptr && (option->get_items_expected_min() > 0
+                    || option == pic_option || option == pie_option)) {
+                throw lc::LCompilersException("error: missing value in '"
+                    + token + "'");
             }
         }
 
@@ -854,10 +901,15 @@ namespace LCompilers::CommandLineInterface {
                 std::string spelling = "-W" + value;
                 if (startswith(value, "l,") && value.size() > 2) {
                     std::string replacement;
-                    std::stringstream payload(value.substr(2));
-                    std::string arg;
-                    while (std::getline(payload, arg, ',')) {
-                        if (arg.empty()) continue;
+                    std::string payload = value.substr(2);
+                    if (payload.front() == ',' || payload.back() == ','
+                            || payload.find(",,") != std::string::npos) {
+                        throw lc::LCompilersException("error: empty linker "
+                            "argument in '" + spelling + "'; use "
+                            "'--linker-arg=ARG' for each argument");
+                    }
+                    for (const std::string &arg
+                            : string_split(payload, ",", false)) {
                         add_linker_arg(arg);
                         if (!replacement.empty()) replacement += " ";
                         replacement += "--linker-arg=" + arg;
@@ -989,6 +1041,7 @@ namespace LCompilers::CommandLineInterface {
                         "unsupported code model '" + value
                         + "'; valid values are: tiny, small, kernel, medium, large");
                 }
+                opts.code_model_values.push_back(compiler_options.code_model);
             } else if (option == mcmodel_option) {
                 const std::string &value = next_value(option, mcmodel_args);
                 throw lc::LCompilersException(value.empty()
@@ -1005,10 +1058,16 @@ namespace LCompilers::CommandLineInterface {
             } else if (option == default_real_kind_option) {
                 default_real_kind = parse_default_kind("--default-real-kind",
                     next_value(option, default_real_kind_args));
-            } else if (option == pic_option) {
-                relocation = lc::RelocationModel::PIC;
-            } else if (option == pie_option) {
-                relocation = lc::RelocationModel::PIE;
+            } else if (option == pic_option || option == pie_option) {
+                // A false value turns off its own mode only, if selected
+                lc::RelocationModel mode = option == pic_option
+                    ? lc::RelocationModel::PIC : lc::RelocationModel::PIE;
+                if (CLI::detail::to_flag_value(next_value(option,
+                        option->results())) > 0) {
+                    relocation = mode;
+                } else if (relocation == mode) {
+                    relocation = lc::RelocationModel::Default;
+                }
             } else if (option == implicit_typing_option) {
                 implicit_typing_state = implicit_typing ? 1 : -1;
             } else if (option == no_implicit_typing_option
@@ -1054,6 +1113,27 @@ namespace LCompilers::CommandLineInterface {
                     replacement_message("--generate-object-code",
                         "--separate-compilation"), true);
             }
+        }
+
+        // A forwarded linker option takes its operand from the next linker
+        // argument; otherwise the linker would take the next file or
+        // library instead
+        for (size_t i = 0; i < opts.link_inputs.size(); i++) {
+            const LinkInput &input = opts.link_inputs[i];
+            if (input.kind != LinkInput::Kind::LinkerArg) continue;
+            if (input.value == "--") break;
+            if (!lc::linker_option_takes_operand(input.value)
+                    && !lc::linker_path_option_takes_operand(input.value)) {
+                continue;
+            }
+            if (i + 1 < opts.link_inputs.size() && opts.link_inputs[i + 1].kind
+                    == LinkInput::Kind::LinkerArg) {
+                i++;
+                continue;
+            }
+            throw lc::LCompilersException("error: missing operand of linker "
+                "option '" + input.value + "'; pass it with another "
+                "'--linker-arg'");
         }
 
         // The last global --warnings or --no-warnings

@@ -405,6 +405,24 @@ TEST_CASE("Old and new spellings feed the same settings")
         .relocation_model == RelocationModel::PIE);
     CHECK(parse_ok({"-fPIE", "--pic", "input.f90"}).compiler_options
         .relocation_model == RelocationModel::PIC);
+    // A false value turns off only its own mode
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"--pie=false", "input.f90"}, {"--pie=0", "input.f90"},
+            {"--pie", "--pie=false", "input.f90"},
+            {"--pic", "--pic=no", "input.f90"}}) {
+        CHECK(parse_ok(argv).compiler_options.relocation_model
+            == RelocationModel::Default);
+    }
+    CHECK(parse_ok({"--pie", "--pic=false", "input.f90"}).compiler_options
+        .relocation_model == RelocationModel::PIE);
+    CHECK(parse_ok({"--pic", "--pie=false", "input.f90"}).compiler_options
+        .relocation_model == RelocationModel::PIC);
+    CHECK(parse_ok({"--pic", "--pie=true", "input.f90"}).compiler_options
+        .relocation_model == RelocationModel::PIE);
+    CHECK(parse_error({"--pie=", "input.f90"})
+        == "error: missing value in '--pie='");
+    CHECK(parse_error({"--pie", "--pic=", "input.f90"})
+        == "error: missing value in '--pic='");
 
     // Explicit settings override the `--std` preset in either order
     for (auto argv : std::vector<std::vector<const char *>>{
@@ -442,6 +460,60 @@ TEST_CASE("Linker inputs keep their command line order")
     }
     CHECK(parse_error({"--linker-arg=", "a.o"})
         == "error: missing value in '--linker-arg='");
+
+    // The operand of a linker option is the next linker argument, never a file
+    auto rpath = parse_ok({"--linker-arg=-rpath", "--linker-arg=a.o", "b.o"});
+    REQUIRE(rpath.link_inputs.size() == 3);
+    CHECK(rpath.link_inputs[1].kind == Kind::LinkerArg);
+    CHECK(rpath.link_inputs[2].kind == Kind::File);
+    CHECK(parse_ok({"-Wl,-L", "--linker-arg=lib", "a.o"}).link_inputs.size()
+        == 3);
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"--linker-arg=-rpath", "a.o"}, {"-Wl,-rpath", "a.o"},
+            {"a.o", "-Wl,-rpath"}, {"--linker-arg=-rpath", "-lm", "a.o"}}) {
+        CHECK(parse_error(argv) == "error: missing operand of linker option "
+            "'-rpath'; pass it with another '--linker-arg'");
+    }
+    CHECK(parse_error({"--linker-arg=-L", "a.o"}) == "error: missing operand "
+        "of linker option '-L'; pass it with another '--linker-arg'");
+    CHECK(parse_error({"--linker-arg=--sysroot", "a.o"}) == "error: missing "
+        "operand of linker option '--sysroot'; pass it with another "
+        "'--linker-arg'");
+    // Arguments after the linker's own `--` are not options
+    CHECK(parse_ok({"--linker-arg=--", "--linker-arg=-rpath", "a.o"})
+        .link_inputs.size() == 3);
+
+    // `-Wl,` cannot express an empty argument
+    for (const char *wl : {"-Wl,,", "-Wl,,--no-as-needed", "-Wl,-rpath,",
+            "-Wl,a,,b"}) {
+        CHECK(parse_error({wl, "a.o"}) == "error: empty linker argument in '"
+            + std::string(wl) + "'; use '--linker-arg=ARG' for each argument");
+    }
+}
+
+TEST_CASE("Option values and clustered short options end where CLI11 ends them")
+{
+    // The value of `-o` in a cluster is the next argument, whatever it is
+    for (const char *output : {"--warnings=", "--cpu=", "--linker-arg=", "-f",
+            "-W", "--"}) {
+        auto opts = parse_ok({"-co", output, "input.f90"});
+        CHECK(opts.arg_c);
+        CHECK(opts.compiler_options.arg_o == output);
+        CHECK(opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+    CHECK(parse_ok({"-c", "-o", "--warnings=", "input.f90"}).compiler_options.arg_o
+        == "--warnings=");
+    CHECK(parse_error({"-co", "--", "--warnings=", "input.f90"})
+        == "error: missing warning name in '--warnings='; see '--help=warnings'");
+    CHECK(parse_error({"-co", "kernel", "--warnings=", "input.f90"})
+        == "error: missing warning name in '--warnings='; see '--help=warnings'");
+    CHECK(parse_error({"-cf", "PIC", "input.f90"})
+        == "error: unsupported option '-f' with a separate argument");
+    CHECK(parse_error({"-cW", "l,-rpath,/opt", "input.f90"})
+        == "error: unsupported option '-W' with a separate argument");
+    // After `--` every argument is a file
+    auto files = parse_ok({"-c", "--", "--warnings=", "-fPIC"});
+    CHECK(files.arg_files == std::vector<std::string>{"--warnings=", "-fPIC"});
 }
 
 TEST_CASE("-O takes exactly one level from 1 to 3")
@@ -518,6 +590,9 @@ TEST_CASE("--code-model option")
         REQUIRE_NOTHROW(parser.parse());
         CHECK(parser.opts.compiler_options.code_model
             == LCompilers::CodeModel::Small);
+        // Every value is kept so that the driver validates each of them
+        CHECK(parser.opts.code_model_values == std::vector<LCompilers::CodeModel>{
+            LCompilers::CodeModel::Medium, LCompilers::CodeModel::Small});
     }
 
     {

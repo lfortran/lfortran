@@ -889,15 +889,7 @@ ElfLinkerOptions resolve_elf_linker_options(const std::vector<LinkInput> &inputs
         }
         // Skip the operands of common split linker options. For example,
         // -rpath can take a string beginning with -L or --sysroot=.
-        if (flag == "-rpath" || flag == "--rpath" || flag == "-rpath-link"
-                || flag == "--rpath-link" || flag == "-R" || flag == "-T"
-                || flag == "--script" || flag == "-l" || flag == "--library"
-                || flag == "-z" || flag == "-u" || flag == "--undefined"
-                || flag == "-soname" || flag == "--soname" || flag == "-h"
-                || flag == "-m" || flag == "-e" || flag == "--entry"
-                || flag == "-o" || flag == "--output" || flag == "--dynamic-linker"
-                || flag == "-dynamic-linker" || flag == "--version-script"
-                || flag == "--defsym" || flag == "--wrap") {
+        if (LCompilers::linker_option_takes_operand(flag)) {
             options.args.push_back(flag);
             if (has_operand(i)) {
                 options.args.push_back(forwarded[++i]);

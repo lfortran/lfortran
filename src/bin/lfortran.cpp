@@ -3148,6 +3148,19 @@ int main_app(int argc, char *argv[]) {
                 }
             }
         }
+        for (size_t i = 0; i + 1 < opts.code_model_values.size(); i++) {
+            CompilerOptions candidate = compiler_options;
+            candidate.march.clear();
+            candidate.mcpu.clear();
+            candidate.mtune.clear();
+            candidate.code_model = opts.code_model_values[i];
+            try {
+                LCompilers::resolve_llvm_target_config(candidate);
+            } catch (const LCompilers::LCompilersException &e) {
+                std::cerr << e.msg() << std::endl;
+                return 1;
+            }
+        }
     }
     if (uses_llvm_target && (!compiler_options.target.empty()
             || has_cpu_selection || has_code_model || compiler_options.po.fast)) {
@@ -3626,8 +3639,9 @@ int main_app(int argc, char *argv[]) {
             return 1;
 #endif
         } else {
-            // assume it's an object file
-            tmp_o = arg_file;
+            // assume it's an object file; a name that starts with `-` (given
+            // after `--`) would be an option of the linker
+            tmp_o = LCompilers::startswith(arg_file, "-") ? "./" + arg_file : arg_file;
         }
         if (err && !compiler_options.continue_compilation) return err;
         err_ = err;
