@@ -1105,6 +1105,7 @@ int dump_all_passes(const std::string &infile, CompilerOptions &compiler_options
         compiler_options.po.run_fun = "f";
         pass_manager.dump_all_passes(al, asr.result, compiler_options.po, diagnostics, lm);
         std::cerr << diagnostics.render(lm, compiler_options);
+        if (diagnostics.has_error()) return 1;
 
         if (compiler_options.gpu_backend == "metal") {
             LCompilers::diag::Diagnostics metal_diag;
@@ -3345,7 +3346,9 @@ int main_app(int argc, char *argv[]) {
 
     lfortran_pass_manager.parse_pass_arg(opts.arg_pass, opts.skip_pass);
     if (compiler_options.po.dump_fortran || compiler_options.po.dump_all_passes) {
-        dump_all_passes(opts.arg_file, compiler_options, lfortran_pass_manager);
+        int err = dump_all_passes(opts.arg_file, compiler_options,
+            lfortran_pass_manager);
+        if (err) return err;
     }
 
     if (opts.arg_E) {

@@ -183,19 +183,67 @@ def check_after_subcommand_terminator(lfortran, workdir, mod_file, extra):
         fail(cmd, p, "the ASR was written")
 
 
+# A program with the implicit-save warning
+IMPLICIT_SAVE_PROGRAM = """\
+program implicit_save_program
+implicit none
+print *, 1
+contains
+subroutine f()
+integer :: x = 5
+print *, x
+end subroutine
+end program
+"""
+
+
+def check_failed_pass_dump(lfortran, workdir, dump, action):
+    """A failed pass dump fails the command before its other action"""
+    for suppress in [False, True]:
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            name = "implicit_save_program.f90"
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(IMPLICIT_SAVE_PROGRAM)
+            sentinel = "sentinel\n"
+            with open(os.path.join(cwd, "out.f90"), "w") as f:
+                f.write(sentinel)
+            extra = ["--no-warnings=implicit-save"] if suppress else []
+            cmd, p = run(lfortran, cwd, [dump] + action + extra
+                         + ["--warnings-as-errors=implicit-save", name])
+            with open(os.path.join(cwd, "out.f90")) as f:
+                written = f.read() != sentinel
+            if suppress:
+                if p.returncode != 0:
+                    fail(cmd, p, "exit status %d" % p.returncode)
+                if not written and p.stdout == "":
+                    fail(cmd, p, "no output")
+                continue
+            if p.returncode == 0:
+                fail(cmd, p, "exit status 0 for a promoted warning")
+            if "[--warnings-as-errors=implicit-save]" not in p.stderr:
+                fail(cmd, p, "the promoted warning is not reported")
+            if p.stdout != "":
+                fail(cmd, p, "output was written to stdout")
+            if written:
+                fail(cmd, p, "out.f90 was rewritten")
+
+
 GPU_FALLBACK = "parallel loop runs on the CPU"
 
 
 def check_show_asr_pass_warning(lfortran, workdir, gpu_source, options,
-                                level):
-    """`--show-asr` reports the warnings of the ASR passes it runs"""
+                                level, action=None):
+    """`--show-asr` reports the warnings of the ASR passes it runs, as does
+    a pass dump before another `action`"""
+    if action is None:
+        action = ["--show-asr",
+                  "--pass=parallel_canonicalize,parallel_dispatch"]
     with tempfile.TemporaryDirectory(dir=workdir) as cwd:
         name = "gpu_metal_291.f90"
         with open(os.path.join(cwd, name), "w") as f:
             f.write(gpu_source)
         cmd, p = run(lfortran, cwd, options + ["--gpu=cuda",
-            "--gpu-allow-cpu-fallback", "--show-asr",
-            "--pass=parallel_canonicalize,parallel_dispatch", name])
+            "--gpu-allow-cpu-fallback"] + action + [name])
         count = p.stderr.count(GPU_FALLBACK)
         if level is None:
             if count != 0:
@@ -205,7 +253,7 @@ def check_show_asr_pass_warning(lfortran, workdir, gpu_source, options,
         if (p.returncode == 0) != (level != "error"):
             fail(cmd, p, "exit status %d" % p.returncode)
         if ("TranslationUnit" in p.stdout) != (level != "error"):
-            fail(cmd, p, "unexpected ASR output")
+            fail(cmd, p, "unexpected output")
 
 
 def main():
@@ -249,6 +297,9 @@ def main():
             (["--warnings-as-errors", "--no-warnings-as-errors"], "warning")]:
         check_show_asr_pass_warning(lfortran, args.workdir, gpu_source,
                                     options, level)
+        check_show_asr_pass_warning(lfortran, args.workdir, gpu_source,
+                                    options, level,
+                                    ["--dump-all-passes", "--show-ast"])
     # CLI11 takes `-1.f90` for a file, not an option
     for name in ["cpp_warning.f90", "-1.f90"]:
         for extra in ["--no-warnings", "--no-warnings-as-errors", "--help",
@@ -264,6 +315,11 @@ def main():
                   "--no-warnings-as-errors=", "--no-warnings-as-errors={}"]:
         check_after_subcommand_terminator(lfortran, args.workdir, mod_file,
                                           extra)
+
+    for dump in ["--dump-all-passes", "--dump-all-passes-fortran"]:
+        for action in [["--cpp", "-E", "-o", "out.f90"], ["--show-ast"],
+                       ["--show-prescan"], ["--show-tokens"]]:
+            check_failed_pass_dump(lfortran, args.workdir, dump, action)
 
     warning = (WARNING, SAVE + " [--warnings=implicit-save]")
     error = (ERROR, SAVE + " [--warnings-as-errors=implicit-save]")

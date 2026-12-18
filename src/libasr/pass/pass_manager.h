@@ -663,7 +663,8 @@ namespace LCompilers {
 
         void dump_all_passes(Allocator& al, ASR::TranslationUnit_t* asr,
                            PassOptions &pass_options,
-                           [[maybe_unused]] diag::Diagnostics &diagnostics, LocationManager &lm) {
+                           diag::Diagnostics &diagnostics, LocationManager &lm) {
+            pass_options.diagnostics = &diagnostics;
             string_lengths_added = false;
             std::vector<std::string> passes = default_passes(pass_options);
             size_t pass_cnt_asr_dump = 0, pass_cnt_fortran_dump = 0;
