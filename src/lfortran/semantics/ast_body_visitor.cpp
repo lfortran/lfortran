@@ -7389,6 +7389,7 @@ public:
             }
             if( new_arg.m_a ) {
                 check_not_associate_name(new_arg.m_a, "allocated");
+                check_association_definable(new_arg.m_a, /*pointer_association=*/true);
             }
             if( arg_type_spec_template && new_arg.m_a ) {
                 check_allocate_derived_type_spec(new_arg.m_a,
@@ -7413,9 +7414,11 @@ public:
             if( is_stat ) {
                 this->visit_expr(*(x.m_keywords[i].m_value));
                 stat = ASRUtils::EXPR(tmp);
+                check_association_definable(stat);
             } else if( is_errmsg ) {
                 this->visit_expr(*(x.m_keywords[i].m_value));
                 errmsg = ASRUtils::EXPR(tmp);
+                check_association_definable(errmsg);
             } else if( is_source ) {
                 source_cond = true;
                 this->visit_expr(*(x.m_keywords[i].m_value));
@@ -8017,6 +8020,7 @@ public:
                 check_for_deallocation(tmp_sym, tmp_expr->base.loc);
                 check_module_coarray_alloc(tmp_sym, tmp_expr->base.loc, "Deallocating");
             } else if( ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr) ) {
+                check_association_definable(tmp_expr, /*pointer_association=*/true);
                 const ASR::StructInstanceMember_t* tmp_struct_ref = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
                 ASR::symbol_t* tmp_member = tmp_struct_ref->m_m;
                 check_for_deallocation(tmp_member, tmp_expr->base.loc);
@@ -8039,6 +8043,7 @@ public:
             }
             this->visit_expr(*(x.m_keywords[i].m_value));
             ASR::expr_t* value = ASRUtils::EXPR(tmp);
+            check_association_definable(value);
             ASR::ttype_t* value_type = ASRUtils::expr_type(value);
             bool is_stat = name == "stat";
             if (ASRUtils::is_array(value_type) || (is_stat ?

@@ -4152,6 +4152,10 @@ filename = "errors/associate_pointer_assign_01.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/associate_alloc_dealloc_01.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/conditional_expr_syntax_1.f90"
 syntax_only_cc = true
 semantics_only_cc = true

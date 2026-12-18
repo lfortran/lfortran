@@ -1,0 +1,107 @@
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:29:30
+   |
+29 |             allocate(y, stat=ax)
+   |                              ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:30:32
+   |
+30 |             allocate(y, errmsg=as)
+   |                                ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:31:22
+   |
+31 |             allocate(ab%a)
+   |                      ^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:32:22
+   |
+32 |             allocate(ab%arr_a(3))
+   |                      ^^^^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:33:22
+   |
+33 |             allocate(ab%p)
+   |                      ^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:34:22
+   |
+34 |             allocate(ab%arr_p(3))
+   |                      ^^^^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:35:32
+   |
+35 |             deallocate(y, stat=ax)
+   |                                ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:36:34
+   |
+36 |             deallocate(y, errmsg=as)
+   |                                  ^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:37:24
+   |
+37 |             deallocate(ab%a)
+   |                        ^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:38:24
+   |
+38 |             deallocate(ab%arr_a)
+   |                        ^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:39:24
+   |
+39 |             deallocate(ab%p)
+   |                        ^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:40:24
+   |
+40 |             deallocate(ab%arr_p)
+   |                        ^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:45:30
+   |
+45 |             allocate(y, stat=e)
+   |                              ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:46:32
+   |
+46 |             deallocate(y, stat=e)
+   |                                ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:47:22
+   |
+47 |             allocate(ab%a)
+   |                      ^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:48:22
+   |
+48 |             allocate(ab%p)
+   |                      ^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:49:24
+   |
+49 |             deallocate(ab%a)
+   |                        ^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+  --> tests/errors/associate_alloc_dealloc_01.f90:50:24
+   |
+50 |             deallocate(ab%p)
+   |                        ^^^^ 

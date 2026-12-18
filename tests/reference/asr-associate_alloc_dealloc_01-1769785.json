@@ -1,0 +1,13 @@
+{
+    "basename": "asr-associate_alloc_dealloc_01-1769785",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/associate_alloc_dealloc_01.f90",
+    "infile_hash": "d465b4c17229547a191fa5ab7a4e89490148b9a65d2fbce56ef5ef96",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-associate_alloc_dealloc_01-1769785.stderr",
+    "stderr_hash": "5c1f2a7d6bc154c2d5dfb53dd0157685a8a645cc24032192221116e0",
+    "returncode": 1
+}
