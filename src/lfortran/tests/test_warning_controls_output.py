@@ -119,6 +119,19 @@ def check_after_double_dash(lfortran, workdir, extra):
                 fail(cmd, p, "%s was rewritten" % name)
 
 
+def check_after_subcommand_terminator(lfortran, workdir, mod_file, extra):
+    """A `++` ends the options of `mod`: the compiler options after it are
+    validated like the others"""
+    cmd, p = run(lfortran, workdir, ["--warnings-as-errors", "mod",
+                                     "--show-asr", mod_file, "++", extra])
+    if p.returncode == 0:
+        fail(cmd, p, "exit status 0")
+    if "error: " not in p.stderr or extra not in p.stderr:
+        fail(cmd, p, "%s is not rejected" % extra)
+    if "TranslationUnit" in p.stdout:
+        fail(cmd, p, "the ASR was written")
+
+
 GPU_FALLBACK = "parallel loop runs on the CPU"
 
 
@@ -179,6 +192,12 @@ def main():
     for extra in ["--no-warnings", "--no-warnings-as-errors", "--help",
                   "--help=warnings"]:
         check_after_double_dash(lfortran, args.workdir, extra)
+    mod_file = os.path.join(args.source_dir, "tests", "interop",
+                            "mod1-14.mod")
+    for extra in ["--no-warnings=", "--no-warnings={}",
+                  "--no-warnings-as-errors=", "--no-warnings-as-errors={}"]:
+        check_after_subcommand_terminator(lfortran, args.workdir, mod_file,
+                                          extra)
 
     warning = (WARNING, SAVE + " [--warnings=implicit-save]")
     error = (ERROR, SAVE + " [--warnings-as-errors=implicit-save]")

@@ -376,14 +376,17 @@ namespace LCompilers::CommandLineInterface {
     // `fmt`, the options it does not have are those of the main command.
     // `terminated` gets the arguments after a `--` that follows all the
     // positionals of a subcommand: they are extra positionals, but CLI11
-    // returns to the main command there and parses them as options. `files`
-    // gets the positionals of the main command.
+    // returns to the main command there and parses them as options. A `++`
+    // in the place of an option of a subcommand also returns to the main
+    // command. `files` gets the positionals of the main command.
     static std::vector<OptionOccurrence> main_option_occurrences(CLI::App &app,
             const std::vector<std::string> &raw,
             std::vector<std::string> &terminated,
             std::vector<std::string> &files) {
         std::vector<OptionOccurrence> occurrences;
         CLI::App *current = &app;
+        // CLI11 parses at most one subcommand
+        bool subcommand_used = false;
         // The positionals given to the subcommand `current`
         int positionals = 0;
         auto has_remaining_positionals = [&]() {
@@ -416,11 +419,19 @@ namespace LCompilers::CommandLineInterface {
                 }
                 break;
             }
+            if (arg == "++" && current != &app) {
+                current = &app;
+                continue;
+            }
             if (arg.size() < 2 || arg[0] != '-') {
                 if (current == &app) {
                     try {
+                        if (subcommand_used) {
+                            throw CLI::OptionNotFound(arg);
+                        }
                         current = app.get_subcommand(arg);
                         positionals = 0;
+                        subcommand_used = true;
                     } catch (const CLI::OptionNotFound &) {
                         files.push_back(arg);
                     }

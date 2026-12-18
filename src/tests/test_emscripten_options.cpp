@@ -831,6 +831,28 @@ TEST_CASE("A subcommand rejects the arguments after `--` that follows its file")
     CHECK(parse_ok({"fmt", "-i", "--", "input.f90"}).arg_fmt_inplace);
 }
 
+TEST_CASE("Compiler options after a subcommand's `++` are validated")
+{
+    // CLI11 returns to the main command at a `++` in place of an option
+    for (const char *option : {"--no-warnings=", "--no-warnings={}",
+            "--no-warnings-as-errors=", "--no-warnings-as-errors={}",
+            "--fast=1junk", "--pic="}) {
+        CAPTURE(option);
+        std::string message = parse_error({option, "-c", "input.f90"});
+        CHECK(message != "");
+        CHECK(parse_error({"mod", "--show-asr", "input.mod", "++", option})
+            == message);
+        CHECK(parse_error({"fmt", "input.f90", "++", option}) == message);
+    }
+    auto mod = parse_ok({"mod", "input.mod", "++", "--no-color",
+        "--no-warnings=deprecated-option"});
+    CHECK(mod.arg_mod_file == "input.mod");
+    CHECK(mod.arg_no_color);
+    // After `--`, or as a file of the main command, `++` is a file
+    CHECK(parse_ok({"fmt", "--", "++"}).arg_fmt_file == "++");
+    CHECK(parse_ok({"-c", "++"}).arg_files == std::vector<std::string>{"++"});
+}
+
 TEST_CASE("CLI11's empty value {} is not a warning selector")
 {
     for (const char *name : {"--warnings", "--no-warnings",
