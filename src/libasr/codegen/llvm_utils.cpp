@@ -12564,27 +12564,19 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             llvm::Value* data, ASR::ttype_t* arr_ty, ASR::Struct_t* struct_sym,
             llvm::Value* finalize_dest) {
         ASR::ttype_t* elem_ty = ASRUtils::extract_type(arr_ty);
-        auto finalize_components = [&]() {
-            finalizer_instnace.finalize_before_deallocate(
-                desc, arr_ty, struct_sym, false);
+        auto destroy_with_mode = [&](bool invoke_finalizers) {
+            finalizer_instnace.with_final_subroutines(invoke_finalizers, [&]() {
+                finalizer_instnace.finalize_before_deallocate(
+                    desc, arr_ty, struct_sym, false);
+            });
         };
-        llvm::ConstantInt* finalize_dest_constant =
-            llvm::dyn_cast<llvm::ConstantInt>(finalize_dest);
-        if (ASRUtils::is_class_type(elem_ty) ||
-                !LLVMFinalize::chain_has_final_procedure(struct_sym) ||
-                (finalize_dest_constant && finalize_dest_constant->isZero())) {
-            finalize_components();
+        if (llvm::ConstantInt* finalize_dest_constant =
+                llvm::dyn_cast<llvm::ConstantInt>(finalize_dest)) {
+            destroy_with_mode(finalize_dest_constant->isOne());
         } else {
-            auto finalize_array = [&]() {
-                finalizer_instnace.finalize_array_before_deallocate(
-                    desc, arr_ty, struct_sym);
-            };
-            if (finalize_dest_constant && finalize_dest_constant->isOne()) {
-                finalize_array();
-            } else {
-                llvm_utils->create_if_else(finalize_dest, finalize_array,
-                    finalize_components);
-            }
+            llvm_utils->create_if_else(finalize_dest,
+                [&]() { destroy_with_mode(true); },
+                [&]() { destroy_with_mode(false); });
         }
         if (!ASRUtils::non_unlimited_polymorphic_class(elem_ty)) {
             // For non-unlimited polymorphic class arrays, finalize_before_deallocate
