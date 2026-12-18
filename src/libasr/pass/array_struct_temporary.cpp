@@ -1857,18 +1857,16 @@ bool set_allocation_size(
                         ASR::ttype_t* source_unwrapped =
                             ASRUtils::type_get_past_allocatable_pointer(
                                 ASRUtils::expr_type(bit_cast->m_source));
-                        ASR::ttype_t* mold_type = ASRUtils::expr_type(bit_cast->m_mold);
                         int64_t source_bytes =
-                            ASRUtils::get_type_byte_size(source_unwrapped);
-                        if (ASR::is_a<ASR::StructType_t>(*source_unwrapped)) {
-                            int64_t struct_bytes =
-                                ASRUtils::get_struct_expr_byte_size(bit_cast->m_source);
-                            if (struct_bytes > 0) {
-                                source_bytes = struct_bytes;
-                            }
+                            ASRUtils::get_expr_element_byte_size(bit_cast->m_source);
+                        if (ASRUtils::is_array(source_unwrapped)) {
+                            int64_t n_source = ASRUtils::get_fixed_size_of_array(
+                                source_unwrapped);
+                            source_bytes = (n_source > 0 && source_bytes > 0)
+                                ? n_source * source_bytes : -1;
                         }
-                        int64_t mold_bytes = ASRUtils::get_type_byte_size(
-                            ASRUtils::extract_type(mold_type));
+                        int64_t mold_bytes =
+                            ASRUtils::get_expr_element_byte_size(bit_cast->m_mold);
                         if (source_bytes <= 0 || mold_bytes <= 0) {
                             return false;
                         }
