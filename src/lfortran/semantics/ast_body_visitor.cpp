@@ -6312,6 +6312,30 @@ public:
                 tmp = ASRUtils::make_Associate_t_util(al, x.base.base.loc, target,
                     cast_procedure(value, target_func_type, target_decl));
             } else if (ASRUtils::types_equal(target_type, value_type, target, value)) {
+                auto* expected = const_cast<ASR::Function_t*>(
+                    ASRUtils::get_function_from_expr(target));
+                auto* actual = const_cast<ASR::Function_t*>(
+                    ASRUtils::get_function_from_expr(value));
+                if (actual && expected) {
+                    auto mismatch = ASRUtils::interface_mismatch(
+                        "procedure pointer target", actual, expected,
+                        actual->n_args, true);
+                    if (mismatch.mismatch) {
+                        diag.semantic_error_label(
+                            "interface mismatch in procedure pointer assignment",
+                            {target->base.loc, value->base.loc},
+                            mismatch.message);
+                        throw SemanticAbort();
+                    }
+                }
+                if (target_func_type->m_pure && !value_func_type->m_pure &&
+                        !ASR::is_a<ASR::PointerNullConstant_t>(*value)) {
+                    diag.semantic_error_label(
+                        "interface mismatch in procedure pointer assignment",
+                        {target->base.loc, value->base.loc},
+                        "a pure procedure pointer requires a pure target");
+                    throw SemanticAbort();
+                }
                 tmp = ASRUtils::make_Associate_t_util(al, x.base.base.loc, target, value);
             }
         } else if (ASRUtils::types_equal(target_type, value_type, target, value)) {
@@ -7265,14 +7289,6 @@ public:
             auto visit_ast_alloc_expr = [&](AST::expr_t* ast_target) -> ASR::expr_t* {
                 if (AST::is_a<AST::CoarrayRef_t>(*ast_target)) {
                     const AST::CoarrayRef_t &coarray_ast = *AST::down_cast<AST::CoarrayRef_t>(ast_target);
-                    if (coarray_ast.n_member > 0) {
-                        diag.add(Diagnostic(
-                            "Allocating a coarray component of a derived type is not supported yet",
-                            Level::Error, Stage::Semantic, {
-                                Label("coarray component", {coarray_ast.base.base.loc})
-                            }));
-                        throw SemanticAbort();
-                    }
                     Vec<ASR::codimension_t> codims_vec;
                     lower_coarray_codims(coarray_ast, codims_vec);
                     new_arg.m_codims = codims_vec.p;
@@ -7389,6 +7405,7 @@ public:
             }
             if( new_arg.m_a ) {
                 check_not_associate_name(new_arg.m_a, "allocated");
+                check_association_definable(new_arg.m_a, /*pointer_association=*/true);
             }
             if( arg_type_spec_template && new_arg.m_a ) {
                 check_allocate_derived_type_spec(new_arg.m_a,
@@ -7413,9 +7430,11 @@ public:
             if( is_stat ) {
                 this->visit_expr(*(x.m_keywords[i].m_value));
                 stat = ASRUtils::EXPR(tmp);
+                check_association_definable(stat);
             } else if( is_errmsg ) {
                 this->visit_expr(*(x.m_keywords[i].m_value));
                 errmsg = ASRUtils::EXPR(tmp);
+                check_association_definable(errmsg);
             } else if( is_source ) {
                 source_cond = true;
                 this->visit_expr(*(x.m_keywords[i].m_value));
@@ -8017,6 +8036,7 @@ public:
                 check_for_deallocation(tmp_sym, tmp_expr->base.loc);
                 check_module_coarray_alloc(tmp_sym, tmp_expr->base.loc, "Deallocating");
             } else if( ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr) ) {
+                check_association_definable(tmp_expr, /*pointer_association=*/true);
                 const ASR::StructInstanceMember_t* tmp_struct_ref = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
                 ASR::symbol_t* tmp_member = tmp_struct_ref->m_m;
                 check_for_deallocation(tmp_member, tmp_expr->base.loc);
@@ -8039,6 +8059,7 @@ public:
             }
             this->visit_expr(*(x.m_keywords[i].m_value));
             ASR::expr_t* value = ASRUtils::EXPR(tmp);
+            check_association_definable(value);
             ASR::ttype_t* value_type = ASRUtils::expr_type(value);
             bool is_stat = name == "stat";
             if (ASRUtils::is_array(value_type) || (is_stat ?
@@ -8470,7 +8491,13 @@ public:
     }
 
     void visit_SelectType(const AST::SelectType_t& x) {
-        all_loops_blocks_nesting++;
+        struct SelectDepth {
+            int &depth;
+            explicit SelectDepth(int &d) : depth(d) { depth++; }
+            ~SelectDepth() { depth--; }
+            SelectDepth(const SelectDepth &) = delete;
+            SelectDepth &operator=(const SelectDepth &) = delete;
+        } nesting{all_loops_blocks_nesting};
         if( !x.m_selector ) {
             diag.add(Diagnostic(
                 "Selector expression is missing in select type statement.",
@@ -9213,7 +9240,6 @@ public:
             selector_variable->n_dependencies = selector_variable_n_dependencies;
         }
 
-        all_loops_blocks_nesting--;
         ASRUtils::order_select_type_guards(select_type_body.p, select_type_body.size());
         tmp = ASR::make_SelectType_t(al, x.base.base.loc, m_selector, select_assoc_name,
                                      select_type_body.p, select_type_body.size(),
@@ -10928,6 +10954,14 @@ public:
         this->visit_expr(*x.m_target);
         assignment_target = nullptr;
         ASR::expr_t *target = ASRUtils::EXPR(tmp);
+        // A `where` assigns only the elements its mask selects, which the
+        // lowering of a coindexed target cannot do yet.
+        if (body_enclosing_where != nullptr && ASR::is_a<ASR::CoarrayRef_t>(*target)) {
+            diag.add(Diagnostic(
+                "assignment to a coindexed object in a `where` construct is not supported yet",
+                Level::Error, Stage::Semantic, {Label("", {target->base.loc})}));
+            throw SemanticAbort();
+        }
 
         // Handle character array section with substring on LHS:
         if (ASR::is_a<ASR::ArrayConstructor_t>(*target)) {
@@ -11423,7 +11457,13 @@ public:
             if (ASRUtils::is_struct(*target_type) && !ASRUtils::is_class_type(target_type) && ASRUtils::is_struct(*value_type)) {
                 ASR::symbol_t* target_sym = ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(target));
                 ASR::symbol_t* value_sym = ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(value));
-                if (target_sym != value_sym) {
+                bool same_struct = target_sym == value_sym ||
+                    (target_sym && value_sym &&
+                     ASR::is_a<ASR::Struct_t>(*target_sym) && ASR::is_a<ASR::Struct_t>(*value_sym) &&
+                     ASRUtils::is_same_derived_type(
+                         ASR::down_cast<ASR::Struct_t>(target_sym),
+                         ASR::down_cast<ASR::Struct_t>(value_sym)));
+                if (!same_struct) {
                     diag.semantic_error_label(
                         "Type mismatch in assignment, the types must be compatible",
                         {target->base.loc, value->base.loc},

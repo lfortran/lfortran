@@ -185,6 +185,11 @@ opencoarrays_unsupported+=" coarrays_61"  # same reason as coarrays_55 (INITIAL_
 opencoarrays_unsupported+=" coarrays_62"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1); gfortran 13.4 compiles FORM TEAM, CHANGE TEAM and END TEAM with -fcoarray=single to exit(0), so the program stops with status 0 before any check runs
 opencoarrays_unsupported+=" coarrays_64"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1), here with a coarray association list
 opencoarrays_unsupported+=" coarrays_65" # Invalid implementation of FORM TEAM(NEW_INDEX=)
+opencoarrays_unsupported+=" coarrays_93"  # gfortran 13.4 ICEs (segfault in gimplify_arg) on a coindexed allocatable coarray component of a CLASS dummy, this%count[nb] = ...; gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_97"  # gfortran 13.4 rejects a coindexed scalar in the result shape of a module function ("Function '_F.caf_get' at (1) must be PURE"); gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_98"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(OUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_99"  # gfortran 13.4 + OpenCoarrays put garbage into a character(len=*) coarray dummy section, d(1:2)[n] = ["p", "q"] (error stop 3)
+opencoarrays_unsupported+=" coarrays_100"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(INOUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
 
 gasnet_libs=(-lgasnet-smp-seq)
 if [[ $(uname -s) == Linux ]] ; then

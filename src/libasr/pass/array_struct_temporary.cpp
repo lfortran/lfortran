@@ -6414,6 +6414,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             ASRUtils::get_intrinsic_subroutine_name(x.m_sub_intrinsic_id);
         Vec<ASR::expr_t*> x_m_args; x_m_args.reserve(al, x.n_args);
         for( size_t i = 0; i < x.n_args; i++ ) {
+            // The coarray pass reads a coindexed argument into a temporary,
+            // and writes it back when the intrinsic defines it.
+            if( ASR::is_a<ASR::CoarrayRef_t>(*x.m_args[i]) ) {
+                x_m_args.push_back(al, x.m_args[i]);
+                continue;
+            }
             // A strided designator, such as `w%y` or `a%u(1)`, is passed as a
             // contiguous copy, which is copied back when the intrinsic
             // defines the argument, as in `call random_number(a%u(1))`.
@@ -7828,6 +7834,50 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         return array_expr_ptr;
     }
 
+    // The designator of a coindexed object names storage on another image,
+    // which the coarray pass reads or writes as a whole, so no part of it
+    // may be replaced by a local temporary. Only the expressions inside it
+    // (subscripts and cosubscripts) are.
+    void replace_coindexed_designator(ASR::expr_t* x) {
+        ASR::expr_t** current_expr_copy = current_expr;
+        auto replace_in = [&](ASR::expr_t*& e) {
+            if( e == nullptr ) return ;
+            current_expr = &e;
+            replace_expr(e);
+        };
+        auto replace_indices = [&](ASR::array_index_t* args, size_t n_args) {
+            for( size_t i = 0; i < n_args; i++ ) {
+                replace_in(args[i].m_left);
+                replace_in(args[i].m_right);
+                replace_in(args[i].m_step);
+            }
+        };
+        if( ASR::is_a<ASR::ArraySection_t>(*x) ) {
+            ASR::ArraySection_t* s = ASR::down_cast<ASR::ArraySection_t>(x);
+            replace_indices(s->m_args, s->n_args);
+            replace_coindexed_designator(s->m_v);
+        } else if( ASR::is_a<ASR::ArrayItem_t>(*x) ) {
+            ASR::ArrayItem_t* s = ASR::down_cast<ASR::ArrayItem_t>(x);
+            replace_indices(s->m_args, s->n_args);
+            replace_coindexed_designator(s->m_v);
+        } else if( ASR::is_a<ASR::StructInstanceMember_t>(*x) ) {
+            replace_coindexed_designator(
+                ASR::down_cast<ASR::StructInstanceMember_t>(x)->m_v);
+        }
+        current_expr = current_expr_copy;
+    }
+
+    void replace_CoarrayRef(ASR::CoarrayRef_t* x) {
+        replace_coindexed_designator(x->m_var);
+        ASR::expr_t** current_expr_copy = current_expr;
+        for( size_t i = 0; i < x->n_coindices; i++ ) {
+            if( x->m_coindices[i].m_index == nullptr ) continue;
+            current_expr = &(x->m_coindices[i].m_index);
+            replace_expr(x->m_coindices[i].m_index);
+        }
+        current_expr = current_expr_copy;
+    }
+
     void replace_ArraySection(ASR::ArraySection_t* x) {
         if( sections_read_in_place != nullptr &&
                 sections_read_in_place->count(&x->base) > 0 ) {
@@ -8526,6 +8576,11 @@ class ReplaceExprWithTemporaryVisitor:
         }
     }
 
+
+    void visit_CoarrayRef(const ASR::CoarrayRef_t& /*x*/) {
+        // The replacer has already visited the expressions inside the
+        // coindexed designator; the designator itself must stay as is.
+    }
 
     void visit_ArrayItem(const ASR::ArrayItem_t& x) {
         if( ASR::is_a<ASR::StructInstanceMember_t>(*x.m_v) ) {
@@ -9680,11 +9735,14 @@ class VerifySimplifierASROutput:
     void check_for_var_if_array(ASR::expr_t* expr) {
         if ( is_temporary_needed(expr) && sections_read_in_place.count(expr) == 0 &&
                 assignment_sections_read_in_place.count(expr) == 0 ) {
+            // A coindexed object is read into a temporary, and written back,
+            // by the coarray pass.
             [[maybe_unused]] ASR::expr_t* stripped_expr = ASRUtils::get_past_array_physical_cast(expr);
             LCOMPILERS_ASSERT(
                 ASR::is_a<ASR::Var_t>(*stripped_expr) ||
                 ASR::is_a<ASR::StructInstanceMember_t>(*stripped_expr) ||
-                ASR::is_a<ASR::UnionInstanceMember_t>(*stripped_expr));
+                ASR::is_a<ASR::UnionInstanceMember_t>(*stripped_expr) ||
+                ASR::is_a<ASR::CoarrayRef_t>(*stripped_expr));
         }
     }
 

@@ -130,7 +130,7 @@ FINALIZE_SYMTABLE_derived_types_45:               ; preds = %return
 
 Finalize_Variable_ins:                            ; preds = %FINALIZE_SYMTABLE_derived_types_45
   %25 = load %derived_types_45_mod.myint.3*, %derived_types_45_mod.myint.3** %ins, align 8
-  call void @finalize_allocatable__StructType__myint_3_of_derived_types_45_mod_no_final(%derived_types_45_mod.myint.3* %25)
+  call void @release_allocatable__StructType__myint_3_of_derived_types_45_mod(%derived_types_45_mod.myint.3* %25)
   call void @_lfortran_internal_alloc_finalize()
   ret i32 0
 }
@@ -153,7 +153,7 @@ declare void @_lfortran_internal_alloc_finalize()
 
 declare void @exit(i32)
 
-define internal void @finalize_allocatable__StructType__myint_3_of_derived_types_45_mod_no_final(%derived_types_45_mod.myint.3* %0) {
+define internal void @release_allocatable__StructType__myint_3_of_derived_types_45_mod(%derived_types_45_mod.myint.3* %0) {
 entry:
   %1 = call i8* @_lfortran_get_default_allocator()
   %2 = icmp ne %derived_types_45_mod.myint.3* %0, null

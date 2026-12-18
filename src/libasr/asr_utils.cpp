@@ -9818,6 +9818,10 @@ bool is_modifiable_actual_argument_expr(ASR::expr_t* a_value) {
             ASR::ArrayPhysicalCast_t* cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(a_value);
             return is_modifiable_actual_argument_expr(cast->m_arg);
         }
+        case ASR::exprType::CoarrayRef: {
+            return is_modifiable_actual_argument_expr(
+                ASR::down_cast<ASR::CoarrayRef_t>(a_value)->m_var);
+        }
         case ASR::exprType::GetPointer: {
             ASR::GetPointer_t* get_ptr = ASR::down_cast<ASR::GetPointer_t>(a_value);
             return is_modifiable_actual_argument_expr(get_ptr->m_arg);
@@ -13834,6 +13838,11 @@ bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v) 
         ASR::Variable_t* argi = ASRUtils::EXPR2VAR(x->m_args[i]);
         if( ASR::is_a<ASR::Pointer_t>(*argi->m_type) ) {
             return false;
+        }
+        // A coarray dummy is reached on other images through the storage of
+        // its actual argument, which must not be replaced by a copy.
+        if( argi->n_codims > 0 ) {
+            continue;
         }
 
         // The following if check determines whether the i-th argument
