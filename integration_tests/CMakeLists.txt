@@ -4060,6 +4060,7 @@ RUN(NAME line_continuation_07 LABELS lean gfortran llvm)
 RUN(NAME line_continuation_08 LABELS gfortran llvm)
 RUN(NAME line_continuation_09 LABELS gfortran llvm)
 RUN(NAME free_form_directive_01 LABELS gfortran llvm)
+RUN(NAME free_form_std_legacy_01 LABELS gfortran llvm NO_STD_F23 EXTRA_ARGS --std=legacy --fixed-form=false) # an explicit source form overrides the preset
 
 RUN(NAME program_01 LABELS gfortran)
 RUN(NAME program_02 LABELS gfortran llvm)

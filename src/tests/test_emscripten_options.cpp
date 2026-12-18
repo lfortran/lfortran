@@ -509,6 +509,46 @@ TEST_CASE("Boolean options take the last explicit value across spellings")
         "'--separate-compilation=0' instead [--warnings=deprecated-option]");
 }
 
+TEST_CASE("Explicit language settings override the --std preset in either order")
+{
+    using Options = LCompilers::CompilerOptions;
+    struct Setting {
+        const char *option;
+        bool Options::*value;
+        // The values of the `--std=f23` and `--std=legacy` presets
+        bool f23;
+        bool legacy;
+    };
+    const Setting settings[] = {
+        {"--fixed-form", &Options::fixed_form, false, true},
+        {"--implicit-interface", &Options::implicit_interface, true, true},
+        {"--print-leading-space", &Options::print_leading_space, true, true},
+        {"--logical-casting", &Options::logical_casting, false, false},
+        {"--legacy-array-sections", &Options::legacy_array_sections,
+            false, true},
+    };
+    for (const Setting &s : settings) {
+        CAPTURE(s.option);
+        CHECK(parse_ok({"--std=f23", "input.f90"}).compiler_options.*s.value
+            == s.f23);
+        CHECK(parse_ok({"--std=legacy", "input.f90"}).compiler_options
+            .*s.value == s.legacy);
+        for (const char *std : {"--std=lf", "--std=f23", "--std=legacy"}) {
+            CAPTURE(std);
+            for (bool explicit_value : {false, true}) {
+                std::string option = std::string(s.option)
+                    + (explicit_value ? "=true" : "=false");
+                CHECK(parse_ok({std, option.c_str(), "input.f90"})
+                    .compiler_options.*s.value == explicit_value);
+                CHECK(parse_ok({option.c_str(), std, "input.f90"})
+                    .compiler_options.*s.value == explicit_value);
+            }
+            CHECK(parse_ok({s.option, std, "input.f90"})
+                .compiler_options.*s.value);
+        }
+    }
+}
+
 TEST_CASE("Every value of a boolean option is validated")
 {
     for (const char *name : {"--implicit-typing", "--no-implicit-typing",

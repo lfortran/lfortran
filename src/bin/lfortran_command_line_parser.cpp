@@ -635,13 +635,13 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--error-format", compiler_options.error_format, "Control how errors are produced (human, short)")->capture_default_str()->group(group_warning_options);
 
         // Language-related flags (affecting Fortran language behavior, typing, and interfaces)
-        app.add_flag("--fixed-form", compiler_options.fixed_form, "Use fixed form Fortran source parsing")->group(group_language_options);
+        CLI::Option *fixed_form_option = app.add_flag("--fixed-form", compiler_options.fixed_form, "Use fixed form Fortran source parsing")->group(group_language_options);
         app.add_flag("--fixed-form-infer", opts.fixed_form_infer, "Use heuristics to infer if a file is in fixed form")->group(group_language_options);
         app.add_option("--std", opts.arg_standard, "Select standard conformance (lf, f23, legacy)")->group(group_language_options);
         CLI::Option *implicit_typing_option = app.add_flag("--implicit-typing", implicit_typing, "Allow implicit typing")->group(group_language_options);
         CLI::Option *no_implicit_typing_option = app.add_flag("--no-implicit-typing", no_implicit_typing, "Disable implicit typing")->group(group_language_options);
         CLI::Option *disable_implicit_typing_option = app.add_flag("--disable-implicit-typing", no_implicit_typing, "Deprecated spelling of --no-implicit-typing")->group(group_hidden);
-        app.add_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit interface")->group(group_language_options);
+        CLI::Option *implicit_interface_option = app.add_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit interface")->group(group_language_options);
         CLI::Option *implicit_argument_casting_option = app.add_flag("--implicit-argument-casting", implicit_argument_casting, "Allow implicit argument casting")->group(group_language_options);
         app.add_flag("--infer", opts.arg_infer, "Enable infer mode")->group(group_language_options);
         CLI::Option *no_implicit_argument_casting_option = app.add_flag("--no-implicit-argument-casting", no_implicit_argument_casting, "Disable implicit argument casting")->group(group_language_options);
@@ -652,9 +652,9 @@ namespace LCompilers::CommandLineInterface {
             "Kind of the default real type (4, 8); double precision stays kind 8")->allow_extra_args(false)->group(group_language_options);
         CLI::Option *fixed_line_length_option = app.add_option("--fixed-line-length", fixed_line_length_args,
             "Length of a fixed-form source line: at least 7, or none (or 0) for unlimited; the default is 72. It does not select fixed form")->allow_extra_args(false)->group(group_language_options);
-        app.add_flag("--logical-casting", compiler_options.logical_casting, "Allow logical casting")->group(group_language_options);
+        CLI::Option *logical_casting_option = app.add_flag("--logical-casting", compiler_options.logical_casting, "Allow logical casting")->group(group_language_options);
         app.add_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit evaluation of logical .and./.or. (permitted, not required, by the standard)")->group(group_language_options);
-        app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
+        CLI::Option *legacy_array_sections_option = app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
         app.add_flag("--coarray", compiler_options.po.coarray, "Enable coarray")->group(group_language_options);
 
         // Preprocessing-related flags
@@ -787,7 +787,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--clean-temp", opts.clean_temp, "Remove the temporary directories of killed compiler runs and exit")->group(group_miscellaneous_options);
         app.add_flag("--continue-compilation", compiler_options.continue_compilation, "collect error message and continue compilation")->group(group_miscellaneous_options);
         app.add_flag("--semantics-only", compiler_options.semantics_only, "do parsing and semantics, and report all the errors")->group(group_miscellaneous_options);
-        app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
+        CLI::Option *print_leading_space_option = app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
         app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
         app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
         app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance)")->group(group_miscellaneous_options);
@@ -926,6 +926,11 @@ namespace LCompilers::CommandLineInterface {
         int realloc_lhs_state = 0;
         int style_suggestions_state = 0;
         int separate_compilation_state = 0;
+        int fixed_form_state = 0;
+        int implicit_interface_state = 0;
+        int print_leading_space_state = 0;
+        int logical_casting_state = 0;
+        int legacy_array_sections_state = 0;
         int default_integer_kind = 0;
         int default_real_kind = 0;
         lc::RelocationModel relocation = lc::RelocationModel::Default;
@@ -1155,6 +1160,16 @@ namespace LCompilers::CommandLineInterface {
                 if (option == legacy_generate_object_code) {
                     deprecated_flag(option, "--separate-compilation", true);
                 }
+            } else if (option == fixed_form_option) {
+                fixed_form_state = flag_value(option) ? 1 : -1;
+            } else if (option == implicit_interface_option) {
+                implicit_interface_state = flag_value(option) ? 1 : -1;
+            } else if (option == print_leading_space_option) {
+                print_leading_space_state = flag_value(option) ? 1 : -1;
+            } else if (option == logical_casting_option) {
+                logical_casting_state = flag_value(option) ? 1 : -1;
+            } else if (option == legacy_array_sections_option) {
+                legacy_array_sections_state = flag_value(option) ? 1 : -1;
             }
         }
 
@@ -1280,6 +1295,23 @@ namespace LCompilers::CommandLineInterface {
         if (separate_compilation_state != 0) {
             compiler_options.separate_compilation
                 = separate_compilation_state > 0;
+        }
+        if (fixed_form_state != 0) {
+            compiler_options.fixed_form = fixed_form_state > 0;
+        }
+        if (implicit_interface_state != 0) {
+            compiler_options.implicit_interface = implicit_interface_state > 0;
+        }
+        if (print_leading_space_state != 0) {
+            compiler_options.print_leading_space
+                = print_leading_space_state > 0;
+        }
+        if (logical_casting_state != 0) {
+            compiler_options.logical_casting = logical_casting_state > 0;
+        }
+        if (legacy_array_sections_state != 0) {
+            compiler_options.legacy_array_sections
+                = legacy_array_sections_state > 0;
         }
 
         if (compiler_options.po.fast && compiler_options.po.fast_safe) {
