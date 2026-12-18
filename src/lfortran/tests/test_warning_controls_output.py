@@ -25,6 +25,44 @@ print *, ADD(1, 2)
 end program
 """
 
+# Without `--cpp` a directive is ignored with a warning: the prescanner
+# reports the one in a continued character literal, the tokenizer the other
+DIRECTIVE_IN_LITERAL = """\
+program directive_in_literal
+implicit none
+character(6) :: s
+s = 'abc&
+#ifdef X
+&d&
+#endif
+&ef'
+print *, s
+end program
+"""
+
+IGNORED_DIRECTIVE = """\
+program ignored_directive
+implicit none
+integer :: x
+x = 5
+#ifdef X
+x = 6
+#endif
+print *, x
+end program
+"""
+
+# With `--cpp` the tokenizer reports an unknown directive
+UNKNOWN_DIRECTIVE = """\
+program unknown_directive
+implicit none
+integer :: x
+x = 5
+#iffy
+print *, x
+end program
+"""
+
 failures = []
 
 
@@ -188,6 +226,15 @@ def main():
           ["--cpp", "-E", "-o", "out.f90"], output="out.f90")
     check(lfortran, args.workdir, name, CPP_WARNING,
           ["--cpp", "fmt", "-i"], output=name)
+    for name, source, args_ in [
+            ("directive_in_literal.f90", DIRECTIVE_IN_LITERAL,
+             ["--show-prescan"]),
+            ("directive_in_literal.f90", DIRECTIVE_IN_LITERAL,
+             ["--show-tokens"]),
+            ("ignored_directive.f90", IGNORED_DIRECTIVE, ["--show-tokens"]),
+            ("unknown_directive.f90", UNKNOWN_DIRECTIVE,
+             ["--cpp", "--show-tokens"])]:
+        check(lfortran, args.workdir, name, source, args_, stdout="program")
 
     # The gpu_offload pass reports a clause that the GPU ignores
     with open(os.path.join(args.source_dir, "integration_tests",

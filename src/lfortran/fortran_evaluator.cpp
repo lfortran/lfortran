@@ -1234,13 +1234,12 @@ Result<std::string> FortranEvaluator::get_prescan(
             compiler_options.fixed_form,
             compiler_options.fixed_form_line_length, compiler_options.openmp,
             compiler_options.c_preprocessor, include_dirs, diagnostics);
-        if (prescan_res.ok) {
-            tmp = prescan_res.result;
-        } else {
+        if (!prescan_res.ok || promoted_warnings(diagnostics)) {
             LCOMPILERS_ASSERT(diagnostics.has_error())
             if (compiler_options.interactive) close_cell(*code, lm);
-            return prescan_res.error;
+            return Error();
         }
+        tmp = prescan_res.result;
         code = &tmp;
     }
     if (compiler_options.interactive) close_cell(*code, lm);

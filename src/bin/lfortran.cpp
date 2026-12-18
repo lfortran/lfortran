@@ -578,8 +578,11 @@ int emit_tokens(const std::string &infile, bool line_numbers, CompilerOptions &c
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, &locations,
         compiler_options.fixed_form, compiler_options.continue_compilation,
         compiler_options.c_preprocessor);
+    // A warning of the tokenizer that the warning controls promote fails it
+    bool promoted = diagnostics.apply_warning_controls(
+        compiler_options.warning_controls) > 0;
     std::cerr << diagnostics.render(lm, compiler_options);
-    if (res.ok) {
+    if (res.ok && !promoted) {
         toks = res.result;
         LCOMPILERS_ASSERT(toks.size() == stypes.size())
     } else {
