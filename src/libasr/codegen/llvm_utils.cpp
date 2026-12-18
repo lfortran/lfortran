@@ -95,13 +95,13 @@ namespace LCompilers {
             return builder.CreateStore(x, y);
         }
 
-        const char* get_allocator_function_name() {
+        static const char* get_allocator_function_name() {
             return use_memory_debug()
                 ? "_lfortran_get_compiler_mem_dbg_allocator"
                 : "_lfortran_get_default_allocator";
         }
 
-        static llvm::Value* get_allocator(llvm::LLVMContext &context,
+        llvm::Value* get_allocator(llvm::LLVMContext &context,
                 llvm::Module &module, llvm::IRBuilder<> &builder) {
             llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
             std::string func_name = get_allocator_function_name();
@@ -372,15 +372,10 @@ namespace LCompilers {
             }
         }
 
-        llvm::Type* allocator_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
-
-        std::string func_name = LLVM::get_allocator_function_name();
-        llvm::Function *fn = LLVM::get_or_declare_function(*mod, func_name,
-            allocator_ptr_type, {});
         // Insert at the entry block so the value dominates all basic blocks
         llvm::BasicBlock& entry_bb = current_fn->getEntryBlock();
         llvm::IRBuilder<> entry_builder(&entry_bb, entry_bb.getFirstInsertionPt());
-        allocator_instance = entry_builder.CreateCall(fn, {});
+        allocator_instance = LLVM::get_allocator(context, *mod, entry_builder);
         return allocator_instance;
     }
 

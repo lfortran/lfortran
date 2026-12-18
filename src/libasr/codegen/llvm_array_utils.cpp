@@ -10,17 +10,6 @@ namespace LCompilers {
 
     namespace LLVMArrUtils {
 
-        static llvm::Value* get_allocator(llvm::LLVMContext &context,
-                llvm::Module &module, llvm::IRBuilder<> &builder) {
-            llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
-            std::string func_name = LLVM::use_memory_debug()
-                ? "_lfortran_get_compiler_mem_dbg_allocator"
-                : "_lfortran_get_default_allocator";
-            llvm::Function *fn = LLVM::get_or_declare_function(module, func_name,
-                i8_ptr_type, {});
-            return builder.CreateCall(fn, {});
-        }
-
         llvm::ConstantInt* cfi_version(llvm::LLVMContext &context) {
             constexpr int32_t version = CFI_VERSION;
             return llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), version);
@@ -36,7 +25,7 @@ namespace LCompilers {
                         llvm::Type::getInt64Ty(context)
                     });
             arg_size = builder.CreateSExt(arg_size, llvm::Type::getInt64Ty(context));
-            llvm::Value* allocator = get_allocator(context, module, builder);
+            llvm::Value* allocator = LLVM::get_allocator(context, module, builder);
             return builder.CreateCall(fn, {allocator, arg_size});
         }
 
@@ -64,7 +53,7 @@ namespace LCompilers {
                         i8_ptr_type,
                         llvm::Type::getInt64Ty(context)
                     });
-            llvm::Value* allocator = get_allocator(context, module, builder);
+            llvm::Value* allocator = LLVM::get_allocator(context, module, builder);
             return builder.CreateCall(fn, {
                 allocator,
                 builder.CreateBitCast(ptr, i8_ptr_type),
