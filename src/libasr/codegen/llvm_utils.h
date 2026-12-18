@@ -3313,6 +3313,10 @@ class ASRToLLVMVisitor;
                 case ASR::Array: {
                     ASR::Array_t* const arr_t = ASR::down_cast<ASR::Array_t>(t_past);
                     if (arr_t->m_type->type != ASR::StructType) { return; }
+                    if (!ASRUtils::is_class_type(arr_t->m_type)) {
+                        finalize_array_entity(ptr, t_past, struct_sym, arr_t->n_dims);
+                        return;
+                    }
 
                     if (ASRUtils::is_class_type(arr_t->m_type)
                         && ASRUtils::is_unlimited_polymorphic_type(arr_t->m_type)) {
