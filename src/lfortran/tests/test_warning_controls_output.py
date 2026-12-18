@@ -119,6 +119,31 @@ def check_after_double_dash(lfortran, workdir, extra):
                 fail(cmd, p, "%s was rewritten" % name)
 
 
+GPU_FALLBACK = "parallel loop runs on the CPU"
+
+
+def check_show_asr_pass_warning(lfortran, workdir, gpu_source, options,
+                                level):
+    """`--show-asr` reports the warnings of the ASR passes it runs"""
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        name = "gpu_metal_291.f90"
+        with open(os.path.join(cwd, name), "w") as f:
+            f.write(gpu_source)
+        cmd, p = run(lfortran, cwd, options + ["--gpu=cuda",
+            "--gpu-allow-cpu-fallback", "--show-asr",
+            "--pass=parallel_canonicalize,parallel_dispatch", name])
+        count = p.stderr.count(GPU_FALLBACK)
+        if level is None:
+            if count != 0:
+                fail(cmd, p, "the suppressed warning is reported")
+        elif count != 1 or "%s: %s" % (level, GPU_FALLBACK) not in p.stderr:
+            fail(cmd, p, "expected one %s: %s" % (level, GPU_FALLBACK))
+        if (p.returncode == 0) != (level != "error"):
+            fail(cmd, p, "exit status %d" % p.returncode)
+        if ("TranslationUnit" in p.stdout) != (level != "error"):
+            fail(cmd, p, "unexpected ASR output")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lfortran", required=True)
@@ -143,6 +168,14 @@ def main():
         gpu_source = f.read()
     check(lfortran, args.workdir, "gpu_metal_291.f90", gpu_source,
           ["--gpu=cuda", "--show-gpu-kernel-source"])
+    for options, level in [
+            ([], "warning"),
+            (["--warnings=all"], "warning"),
+            (["--no-warnings"], None),
+            (["--warnings-as-errors"], "error"),
+            (["--warnings-as-errors", "--no-warnings-as-errors"], "warning")]:
+        check_show_asr_pass_warning(lfortran, args.workdir, gpu_source,
+                                    options, level)
     for extra in ["--no-warnings", "--no-warnings-as-errors", "--help",
                   "--help=warnings"]:
         check_after_double_dash(lfortran, args.workdir, extra)

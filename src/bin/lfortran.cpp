@@ -842,13 +842,14 @@ int verify_asr_input(const std::string &infile,
     compiler_options.po.always_run = true;
     compiler_options.po.run_fun = "f";
 
-    // What was reported so far is printed already; a pass reports a hard
-    // error by adding it, and then there is no ASR to print.
+    // What was reported so far is printed already; a pass reports warnings
+    // and hard errors by adding them, and after an error there is no ASR to
+    // print.
     diagnostics.diagnostics.clear();
     pass_manager.apply_passes(al, asr, compiler_options.po, diagnostics);
     diagnostics.apply_warning_controls(compiler_options.warning_controls);
+    std::cerr << diagnostics.render(lm, compiler_options);
     if (diagnostics.has_error()) {
-        std::cerr << diagnostics.render(lm, compiler_options);
         return 1;
     }
     if (compiler_options.po.tree) {
