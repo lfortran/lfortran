@@ -13293,7 +13293,30 @@ public:
         } else {
             // Example
             // real(dp), private :: x, y(3), z
-            for (size_t i=0; i<x.n_syms; i++) {
+            // Declare uninitialized scalar entities before array entities in
+            // the same type-declaration statement (outside derived types, where
+            // component order matters) so an array declarator may reference a
+            // scalar dummy argument declared later on the same line, e.g.:
+            //   integer basis, iloc(nmo), nmo
+            std::vector<size_t> sym_order;
+            sym_order.reserve(x.n_syms);
+            if (!is_derived_type && x.n_syms > 1) {
+                for (size_t idx = 0; idx < x.n_syms; idx++) {
+                    if (x.m_syms[idx].n_dim == 0 && x.m_syms[idx].m_initializer == nullptr) {
+                        sym_order.push_back(idx);
+                    }
+                }
+                for (size_t idx = 0; idx < x.n_syms; idx++) {
+                    if (x.m_syms[idx].n_dim != 0 || x.m_syms[idx].m_initializer != nullptr) {
+                        sym_order.push_back(idx);
+                    }
+                }
+            } else {
+                for (size_t idx = 0; idx < x.n_syms; idx++) {
+                    sym_order.push_back(idx);
+                }
+            }
+            for (size_t i : sym_order) {
                 AST::var_sym_t &s = x.m_syms[i];
                 std::string sym = to_lower(s.m_name);
                 bool saved_earlier = take_saved_before_declaration(sym);
