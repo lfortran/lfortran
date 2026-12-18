@@ -199,6 +199,8 @@ class PRIFInterface {
             return ASR::down_cast<ASR::symbol_t>(fn);
         }
 
+        // Also used for prif_atomic_{add,and,or,xor} and prif_atomic_fetch_{add,and,or,xor};
+        // the fetch ones have an extra `old` (intent(out), same kind as value) before stat.
         // subroutine prif_atomic_define_int(image_num, coarray_handle, offset, value, stat)
         // subroutine prif_atomic_ref_int(image_num, coarray_handle, offset, value, stat)
         //     integer(c_int), intent(in) :: image_num
@@ -206,10 +208,10 @@ class PRIFInterface {
         //     integer(c_size_t), intent(in) :: offset
         //     integer(PRIF_ATOMIC_INT_KIND), intent(in) :: value  (intent(out) for ref)
         //     integer(c_int), intent(out), optional :: stat
-        ASR::symbol_t* get_or_create_prif_atomic_access_int_sub(const Location &loc, bool is_define) {
+        ASR::symbol_t* get_or_create_prif_atomic_sub(const Location &loc,
+                const std::string &prif_name, bool value_out, bool has_old) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif",
-                is_define ? "prif_atomic_define_int" : "prif_atomic_ref_int");
+            std::string sym_name = get_mangled_name("prif", prif_name);
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
@@ -217,6 +219,7 @@ class PRIFInterface {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *i32 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             ASR::ttype_t *i64 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            ASR::ttype_t *atomic_int = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, ASRUtils::prif_atomic_int_kind));
             ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
 
             ASR::symbol_t *image_num_sym = declare_variable(
@@ -229,9 +232,14 @@ class PRIFInterface {
                 ASR::intentType::In, ASR::presenceType::Required, false);
             ASR::expr_t *offset = b.Variable(fn_symtab, "offset", i64,
                 ASR::intentType::In, nullptr, ASR::abiType::Source, false);
-            ASR::expr_t *value = b.Variable(fn_symtab, "value", i64,
-                is_define ? ASR::intentType::In : ASR::intentType::Out,
+            ASR::expr_t *value = b.Variable(fn_symtab, "value", atomic_int,
+                value_out ? ASR::intentType::Out : ASR::intentType::In,
                 nullptr, ASR::abiType::Source, false);
+            ASR::expr_t *old = nullptr;
+            if (has_old) {
+                old = b.Variable(fn_symtab, "old", atomic_int, ASR::intentType::Out,
+                    nullptr, ASR::abiType::Source, false);
+            }
             ASR::symbol_t *stat_sym = declare_variable(
                 fn_symtab, loc, "stat", i32, ASR::intentType::Out, nullptr,
                 ASR::abiType::Source, ASR::accessType::Public,
@@ -243,6 +251,9 @@ class PRIFInterface {
             args.push_back(al, coarray_handle);
             args.push_back(al, offset);
             args.push_back(al, value);
+            if (old) {
+                args.push_back(al, old);
+            }
             args.push_back(al, stat);
 
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
@@ -260,10 +271,9 @@ class PRIFInterface {
         // Wrapper that computes image_num from the cosubscripts and calls
         // prif_atomic_define_int / prif_atomic_ref_int.
         ASR::symbol_t* get_or_create_prif_atomic_access_wrapper(const Location &loc,
-                bool is_define, bool has_stat) {
+                const std::string &prif_name, bool value_out, bool has_old, bool has_stat) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string symbol_name = std::string("lcompilers_prif_atomic_")
-                + (is_define ? "define" : "ref") + "_int" + (has_stat ? "_stat" : "");
+            std::string symbol_name = "lcompilers_" + prif_name + (has_stat ? "_stat" : "");
             if (ASR::symbol_t *existing = global_scope->get_symbol(symbol_name)) {
                 return existing;
             }
@@ -271,6 +281,7 @@ class PRIFInterface {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            ASR::ttype_t *atomic_int = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, ASRUtils::prif_atomic_int_kind));
             ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
 
             ASR::expr_t *coarray_handle = make_struct_var(
@@ -284,11 +295,16 @@ class PRIFInterface {
                 ASR::intentType::In, nullptr, ASR::abiType::Source, true);
             ASR::expr_t *offset = b.Variable(fn_symtab, "offset", int64_type,
                 ASR::intentType::In, nullptr, ASR::abiType::Source, true);
-            ASR::expr_t *value = is_define
-                ? b.Variable(fn_symtab, "value", int64_type, ASR::intentType::In,
-                    nullptr, ASR::abiType::Source, true)
-                : b.Variable(fn_symtab, "value", int64_type, ASR::intentType::Out,
+            ASR::expr_t *value = value_out
+                ? b.Variable(fn_symtab, "value", atomic_int, ASR::intentType::Out,
+                    nullptr, ASR::abiType::Source, false)
+                : b.Variable(fn_symtab, "value", atomic_int, ASR::intentType::In,
+                    nullptr, ASR::abiType::Source, true);
+            ASR::expr_t *old = nullptr;
+            if (has_old) {
+                old = b.Variable(fn_symtab, "old", atomic_int, ASR::intentType::Out,
                     nullptr, ASR::abiType::Source, false);
+            }
             ASR::expr_t *stat = nullptr;
             if (has_stat) {
                 stat = b.Variable(fn_symtab, "stat", int32_type, ASR::intentType::Out,
@@ -300,6 +316,9 @@ class PRIFInterface {
             args.push_back(al, sub);
             args.push_back(al, offset);
             args.push_back(al, value);
+            if (old) {
+                args.push_back(al, old);
+            }
             if (stat) {
                 args.push_back(al, stat);
             }
@@ -321,7 +340,7 @@ class PRIFInterface {
             img_idx_args.push_back(al, i_arg);
             img_idx_args.push_back(al, no_stat_arg);
 
-            ASR::symbol_t *prif_sym = get_or_create_prif_atomic_access_int_sub(loc, is_define);
+            ASR::symbol_t *prif_sym = get_or_create_prif_atomic_sub(loc, prif_name, value_out, has_old);
             Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 5);
             ASR::call_arg_t image_arg; image_arg.loc = loc; image_arg.m_value = image_num;
             ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
@@ -332,6 +351,10 @@ class PRIFInterface {
             call_args.push_back(al, handle_arg);
             call_args.push_back(al, offset_arg);
             call_args.push_back(al, value_arg);
+            if (old) {
+                ASR::call_arg_t old_arg; old_arg.loc = loc; old_arg.m_value = old;
+                call_args.push_back(al, old_arg);
+            }
             call_args.push_back(al, stat_arg);
 
             Vec<ASR::stmt_t*> body; body.reserve(al, 2);
@@ -342,8 +365,7 @@ class PRIFInterface {
 
             Vec<char*> dep; dep.reserve(al, 2);
             dep.push_back(al, s2c(al, get_mangled_name("prif", "prif_initial_team_index")));
-            dep.push_back(al, s2c(al, get_mangled_name("prif",
-                is_define ? "prif_atomic_define_int" : "prif_atomic_ref_int")));
+            dep.push_back(al, s2c(al, get_mangled_name("prif", prif_name)));
 
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
                 al, loc, fn_symtab, s2c(al, symbol_name), dep.p, dep.n,
@@ -3332,12 +3354,15 @@ class PRIFInterface {
                 args.p, args.n, return_type, nullptr, nullptr));
         }
 
-        // atomic_define(atom, value [, stat]) / atomic_ref(value, atom [, stat])
+        // atomic_define, atomic_ref, atomic_{add,and,or,xor} and atomic_fetch_{add,and,or,xor}
         // with atom = a[...] a scalar coarray of type integer(atomic_int_kind).
-        ASR::stmt_t* make_prif_atomic_access_call(const Location &loc, bool is_define,
-                ASR::CoarrayRef_t *atom, ASR::expr_t *value, ASR::expr_t *stat) {
+        // value_out is true for atomic_ref (value is intent(out)); old is only for fetch.
+        ASR::stmt_t* make_prif_atomic_access_call(const Location &loc,
+                const std::string &prif_name, bool value_out, ASR::CoarrayRef_t *atom,
+                ASR::expr_t *value, ASR::expr_t *old, ASR::expr_t *stat) {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            ASR::ttype_t *atomic_int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, ASRUtils::prif_atomic_int_kind));
 
             std::vector<ASR::expr_t*> sub_vec;
             for (size_t i = 0; i < atom->n_coindices; i++) {
@@ -3354,14 +3379,15 @@ class PRIFInterface {
 
             ASR::expr_t *handle_base = get_handle_base_expr(atom->m_var);
             ASR::expr_t *coarray_handle = make_prif_handle_expr(loc, handle_base);
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, int64_type);
+            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, atomic_int_type);
             ASR::expr_t *offset = compute_offset_bytes(loc, atom->m_var, size_in_bytes);
 
-            if (is_define && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(value)) != 8) {
-                value = b.i2i_t(value, int64_type);
+            if (!value_out && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(value))
+                    != ASRUtils::prif_atomic_int_kind) {
+                value = b.i2i_t(value, atomic_int_type);
             }
             ASR::symbol_t *wrapper = get_or_create_prif_atomic_access_wrapper(
-                loc, is_define, stat != nullptr);
+                loc, prif_name, value_out, old != nullptr, stat != nullptr);
 
             Vec<ASR::call_arg_t> args; args.reserve(al, 5);
             ASR::call_arg_t handle_arg; handle_arg.loc = loc; handle_arg.m_value = coarray_handle;
@@ -3372,6 +3398,10 @@ class PRIFInterface {
             args.push_back(al, sub_arg);
             args.push_back(al, offset_arg);
             args.push_back(al, value_arg);
+            if (old) {
+                ASR::call_arg_t old_arg; old_arg.loc = loc; old_arg.m_value = old;
+                args.push_back(al, old_arg);
+            }
             if (stat) {
                 ASR::call_arg_t stat_arg; stat_arg.loc = loc; stat_arg.m_value = stat;
                 args.push_back(al, stat_arg);
@@ -5815,15 +5845,31 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                 } else if (m_body[i]->type == ASR::stmtType::IntrinsicImpureSubroutine) {
                     ASR::IntrinsicImpureSubroutine_t *x = ASR::down_cast<ASR::IntrinsicImpureSubroutine_t>(m_body[i]);
                     std::string intrinsic_name = ASRUtils::get_intrinsic_subroutine_name(x->m_sub_intrinsic_id);
-                    if (intrinsic_name == "AtomicDefine" || intrinsic_name == "AtomicRef") {
-                        bool is_define = intrinsic_name == "AtomicDefine";
-                        ASR::expr_t *atom = x->m_args[is_define ? 0 : 1];
-                        ASR::expr_t *value = x->m_args[is_define ? 1 : 0];
-                        ASR::expr_t *stat = x->n_args >= 3 ? x->m_args[2] : nullptr;
+                    static const std::map<std::string, std::string> atomic_prif_names = {
+                        {"AtomicDefine", "prif_atomic_define_int"},
+                        {"AtomicRef", "prif_atomic_ref_int"},
+                        {"AtomicAdd", "prif_atomic_add"},
+                        {"AtomicAnd", "prif_atomic_and"},
+                        {"AtomicOr", "prif_atomic_or"},
+                        {"AtomicXor", "prif_atomic_xor"},
+                        {"AtomicFetchAdd", "prif_atomic_fetch_add"},
+                        {"AtomicFetchAnd", "prif_atomic_fetch_and"},
+                        {"AtomicFetchOr", "prif_atomic_fetch_or"},
+                        {"AtomicFetchXor", "prif_atomic_fetch_xor"},
+                    };
+                    auto atomic_it = atomic_prif_names.find(intrinsic_name);
+                    if (atomic_it != atomic_prif_names.end()) {
+                        bool is_ref = intrinsic_name == "AtomicRef";
+                        bool has_old = intrinsic_name.rfind("AtomicFetch", 0) == 0;
+                        size_t n_req = has_old ? 3 : 2;
+                        ASR::expr_t *atom = x->m_args[is_ref ? 1 : 0];
+                        ASR::expr_t *value = x->m_args[is_ref ? 0 : 1];
+                        ASR::expr_t *old = has_old ? x->m_args[2] : nullptr;
+                        ASR::expr_t *stat = x->n_args > n_req ? x->m_args[n_req] : nullptr;
                         LCOMPILERS_ASSERT(ASR::is_a<ASR::CoarrayRef_t>(*atom));
                         body.push_back(replacer.al, replacer.prif.make_prif_atomic_access_call(
-                            x->base.base.loc, is_define, ASR::down_cast<ASR::CoarrayRef_t>(atom),
-                            value, stat));
+                            x->base.base.loc, atomic_it->second, is_ref,
+                            ASR::down_cast<ASR::CoarrayRef_t>(atom), value, old, stat));
                     } else if (intrinsic_name == "CoSum") {
                         ASR::expr_t *a = nullptr;
                         ASR::expr_t *result_image = nullptr;

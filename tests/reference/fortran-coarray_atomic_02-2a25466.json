@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_atomic_02-2a25466",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/coarray_atomic_02.f90",
+    "infile_hash": "7b5d39073b837d9c8a5de76775ef7a56ed9f14122bdf6fff4a410aac",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_atomic_02-2a25466.f90",
+    "stdout_hash": "9c098d079ce41166b6b58593e228e8ad1c0ba3b26267ee275405ff20",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

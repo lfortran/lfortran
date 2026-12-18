@@ -494,13 +494,13 @@ semantic error: Only Integer literals or expressions which reduce to constant In
 336 |     size_a_2 = size(a_3, kind=kindvar)
     |                               ^^^^^^^ 
 
-semantic error: Atomic operations are not supported yet
+semantic error: `atomic_add` is only supported with --coarray=true
    --> tests/errors/continue_compilation_2.f90:338:5
     |
 338 |     call atomic_add (atom[1], this_image())
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Atomic operations are not supported yet
+semantic error: `atomic_add` is only supported with --coarray=true
    --> tests/errors/continue_compilation_2.f90:339:5
     |
 339 |     call atomic_add (atom[2], this_image())

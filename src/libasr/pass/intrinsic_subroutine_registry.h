@@ -47,6 +47,14 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(Tokenize)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicDefine)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicRef)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicAdd)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicAnd)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicOr)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicXor)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicFetchAdd)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicFetchAnd)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicFetchOr)
+        INTRINSIC_SUBROUTINE_NAME_CASE(AtomicFetchXor)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }
@@ -119,6 +127,22 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&AtomicDefine::instantiate_AtomicDefine, &AtomicDefine::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicRef),
             {&AtomicRef::instantiate_AtomicRef, &AtomicRef::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicAdd),
+            {&AtomicAdd::instantiate_AtomicAdd, &AtomicAdd::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicAnd),
+            {&AtomicAnd::instantiate_AtomicAnd, &AtomicAnd::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicOr),
+            {&AtomicOr::instantiate_AtomicOr, &AtomicOr::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicXor),
+            {&AtomicXor::instantiate_AtomicXor, &AtomicXor::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicFetchAdd),
+            {&AtomicFetchAdd::instantiate_AtomicFetchAdd, &AtomicFetchAdd::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicFetchAnd),
+            {&AtomicFetchAnd::instantiate_AtomicFetchAnd, &AtomicFetchAnd::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicFetchOr),
+            {&AtomicFetchOr::instantiate_AtomicFetchOr, &AtomicFetchOr::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicFetchXor),
+            {&AtomicFetchXor::instantiate_AtomicFetchXor, &AtomicFetchXor::verify_args}},
         };
         return intrinsic_subroutine_by_id_db;
     }
@@ -158,6 +182,14 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"tokenize", &Tokenize::create_Tokenize},
                 {"atomic_define", &AtomicDefine::create_AtomicDefine},
                 {"atomic_ref", &AtomicRef::create_AtomicRef},
+                {"atomic_add", &AtomicAdd::create_AtomicAdd},
+                {"atomic_and", &AtomicAnd::create_AtomicAnd},
+                {"atomic_or", &AtomicOr::create_AtomicOr},
+                {"atomic_xor", &AtomicXor::create_AtomicXor},
+                {"atomic_fetch_add", &AtomicFetchAdd::create_AtomicFetchAdd},
+                {"atomic_fetch_and", &AtomicFetchAnd::create_AtomicFetchAnd},
+                {"atomic_fetch_or", &AtomicFetchOr::create_AtomicFetchOr},
+                {"atomic_fetch_xor", &AtomicFetchXor::create_AtomicFetchXor},
         };
         return intrinsic_subroutine_by_name_db;
     }
