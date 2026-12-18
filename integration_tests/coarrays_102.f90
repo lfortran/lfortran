@@ -1,7 +1,7 @@
 ! An allocatable coarray declared in a BLOCK construct is deallocated when
 ! the construct is left (F2023 9.7.3.2), however it is left. Each call
 ! allocates 1 MiB, so a coarray that is never freed runs the memory out.
-program coarrays_98
+program coarrays_102
     implicit none
     integer :: i, r
     r = 0
