@@ -664,6 +664,24 @@ TEST_CASE("Linker inputs keep their command line order")
     }
     // `-output` is `-o utput`
     CHECK(parse_ok({"--linker-arg=-output", "a.o"}).link_inputs.size() == 2);
+    // GNU ld takes the size of `-G` only if it is a number; otherwise `-G`
+    // links a shared object and the next argument is not its operand
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"-Wl,-G", "a.o"}, {"a.o", "-Wl,-G"}, {"--linker-arg=-G", "a.o"},
+            {"-Wl,-G,-pie", "a.o"}, {"-Wl,-G,8", "a.o"},
+            {"-Wl,-G,0x10", "a.o"}}) {
+        CAPTURE(argv[0]);
+        CHECK(parse_error(argv) == "");
+    }
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"-Wl,-G,-rpath", "a.o"}, {"-Wl,-G", "-Wl,-rpath", "a.o"},
+            {"--linker-arg=-G", "--linker-arg=-rpath", "a.o"}}) {
+        CAPTURE(argv[0]);
+        CHECK(parse_error(argv) == "error: missing operand of linker option "
+            "'-rpath'; pass it with another '--linker-arg'");
+    }
+    CHECK(parse_error({"-Wl,-G,8,-rpath", "a.o"}) == "error: missing operand "
+        "of linker option '-rpath'; pass it with another '--linker-arg'");
     // Arguments after the linker's own `--` are not options
     CHECK(parse_ok({"--linker-arg=--", "--linker-arg=-rpath", "a.o"})
         .link_inputs.size() == 3);

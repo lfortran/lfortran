@@ -896,6 +896,19 @@ ElfLinkerOptions resolve_elf_linker_options(const std::vector<LinkInput> &inputs
             }
             continue;
         }
+        // LLD takes the next argument as the size of -G, which GNU ld takes
+        // only if it is a number; otherwise GNU ld links a shared object
+        if (flag == "-G") {
+            if (!has_operand(i)
+                    || !LCompilers::is_gpsize_operand(forwarded[i + 1])) {
+                error = "the built-in linker requires a size after "
+                    "forwarded linker option '-G'";
+                return options;
+            }
+            options.args.push_back(flag);
+            options.args.push_back(forwarded[++i]);
+            continue;
+        }
         // Use the same PIE choice for the startup objects and the linker.
         llvm::StringRef option = flag;
         if (option.consume_front("-")) {

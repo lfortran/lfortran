@@ -1226,12 +1226,21 @@ namespace LCompilers::CommandLineInterface {
             const LinkInput &input = opts.link_inputs[i];
             if (input.kind != LinkInput::Kind::LinkerArg) continue;
             if (input.value == "--") break;
+            bool next_is_linker_arg = i + 1 < opts.link_inputs.size()
+                && opts.link_inputs[i + 1].kind == LinkInput::Kind::LinkerArg;
+            // The size of `-G` is optional with GNU ld
+            if (input.value == "-G") {
+                if (next_is_linker_arg && lc::is_gpsize_operand(
+                        opts.link_inputs[i + 1].value)) {
+                    i++;
+                }
+                continue;
+            }
             if (!lc::linker_option_takes_operand(input.value)
                     && !lc::linker_path_option_takes_operand(input.value)) {
                 continue;
             }
-            if (i + 1 < opts.link_inputs.size() && opts.link_inputs[i + 1].kind
-                    == LinkInput::Kind::LinkerArg) {
+            if (next_is_linker_arg) {
                 i++;
                 continue;
             }

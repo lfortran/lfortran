@@ -21,13 +21,14 @@ struct LinkInput {
     std::string value;
 };
 
-// Whether the linker argument `arg` is a GNU ld or LLD option that takes the
-// next linker argument as its operand, other than the library and sysroot
-// paths (see `linker_path_option_takes_operand`)
+// Whether the linker argument `arg` is an option that takes the next linker
+// argument as its operand in both GNU ld and LLD, other than the library and
+// sysroot paths (see `linker_path_option_takes_operand`) and `-G` (see
+// `is_gpsize_operand`)
 inline bool linker_option_takes_operand(const std::string &arg) {
     // The options with a one letter name, and `-dT`
     for (const char *option : {"-a", "-A", "-b", "-c", "-dT", "-e", "-f",
-            "-F", "-G", "-h", "-I", "-l", "-m", "-o", "-O", "-P", "-R", "-T",
+            "-F", "-h", "-I", "-l", "-m", "-o", "-O", "-P", "-R", "-T",
             "-u", "-y", "-Y", "-z"}) {
         if (arg == option) return true;
     }
@@ -75,6 +76,13 @@ inline bool linker_option_takes_operand(const std::string &arg) {
 inline bool linker_path_option_takes_operand(const std::string &arg) {
     return arg == "-L" || arg == "--library-path" || arg == "-library-path"
         || arg == "--sysroot" || arg == "-sysroot";
+}
+
+// Whether the linker argument `next` after `-G` is its size. GNU ld takes
+// the next argument as the size only if it begins with a digit; otherwise
+// `-G` alone links a shared object. LLD always takes the next argument.
+inline bool is_gpsize_operand(const std::string &next) {
+    return !next.empty() && next[0] >= '0' && next[0] <= '9';
 }
 
 // A path as one argument of a command run by system(), which may contain
