@@ -23352,10 +23352,14 @@ public:
                 ASR::ttype_t* ret_type = ASRUtils::expr_type(val);
                 // A derived-type result, allocatable or not, is left to
                 // the array_struct_temporary pass, which defines its
-                // temporary without an intrinsic assignment.
+                // temporary without an intrinsic assignment. An argument
+                // containing a finalizable function reference must also stay
+                // in the enclosing statement so its result is finalized after
+                // the full statement (F2018 7.5.6.3 p5), not before the outer call.
                 ASR::ttype_t* base_type = ASRUtils::type_get_past_array(
                     ASRUtils::type_get_past_allocatable(ret_type));
                 if (ASRUtils::is_array(ret_type) ||
+                    ASRUtils::contains_finalizable_function_reference(val) ||
                     ASR::is_a<ASR::StructType_t>(*base_type)) {
                     new_args.push_back(al, arg);
                     continue;
