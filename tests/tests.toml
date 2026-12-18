@@ -9245,3 +9245,8 @@ filename = "coarray_strided_01.f90"
 fortran = true
 pass = "array_struct_temporary,coarray"
 options = "--coarray=true"
+
+# CLASS(t) / CLASS(*) function prefix results must be ALLOCATABLE or POINTER.
+[[test]]
+filename = "errors/class_prefix_return_err_01.f90"
+semantics_only_cc = true

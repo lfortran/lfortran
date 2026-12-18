@@ -3762,6 +3762,33 @@ public:
                     }
                     break;
                 }
+                case (AST::decl_typeType::TypeClass) : {
+                    bool is_alloc = assgnd_allocatable.count(return_var_name) > 0;
+                    bool is_ptr = assgnd_pointer.count(return_var_name) > 0;
+                    for (size_t i = 0; i < x.n_attributes; i++) {
+                        if (AST::is_a<AST::SimpleAttribute_t>(*x.m_attributes[i])) {
+                            auto *sa = AST::down_cast<AST::SimpleAttribute_t>(x.m_attributes[i]);
+                            if (sa->m_attr == AST::simple_attributeType::AttrAllocatable) {
+                                is_alloc = true;
+                            } else if (sa->m_attr == AST::simple_attributeType::AttrPointer) {
+                                is_ptr = true;
+                            }
+                        }
+                    }
+                    if (!is_alloc && !is_ptr) {
+                        diag.add(diag::Diagnostic(
+                            "CLASS variable '" + return_var_name + "' must be dummy, allocatable or pointer",
+                            diag::Level::Error, diag::Stage::Semantic, {
+                                diag::Label("", {return_type->base.base.loc})}));
+                        throw SemanticAbort();
+                    }
+                    Vec<ASR::dimension_t> dims;
+                    dims.reserve(al, 0);
+                    type = determine_type(x.base.base.loc, return_var_name,
+                        (AST::decl_attribute_t*)return_type, is_ptr, is_alloc, dims, nullptr,
+                        type_decl, current_procedure_abi_type);
+                    break;
+                }
                 default :
                     diag.add(diag::Diagnostic(
                         "Return type not supported",
@@ -3869,6 +3896,14 @@ public:
                             was_pointer = true;
                         }
                     }
+                }
+                if (return_type->m_type == AST::decl_typeType::TypeClass &&
+                        !was_allocatable && !was_pointer) {
+                    diag.add(diag::Diagnostic(
+                        "CLASS variable '" + return_var_name + "' must be dummy, allocatable or pointer",
+                        diag::Level::Error, diag::Stage::Semantic, {
+                            diag::Label("", {return_type->base.base.loc})}));
+                    throw SemanticAbort();
                 }
                 if (return_variable->m_type && ASRUtils::is_array_t(return_variable->m_type)) {
                     return_variable->m_type = make_array_of_declared_element_type(
