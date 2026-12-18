@@ -1933,10 +1933,10 @@ public:
                         this->visit_expr(*func->m_return_var);
                     }
                 }
-                scope = parent_scope;
                 for (auto &item: func->m_symtab->get_scope()) {
                     this->visit_symbol(*item.second);
                 }
+                scope = parent_scope;
             }
         };
 
@@ -2072,6 +2072,12 @@ public:
                 ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(item.second);
                 if (var->m_type) {
                     rebind_dims.visit_ttype(*var->m_type);
+                }
+                if (var->m_symbolic_value) {
+                    rebind_dims.visit_expr(*var->m_symbolic_value);
+                }
+                if (var->m_value) {
+                    rebind_dims.visit_expr(*var->m_value);
                 }
                 if (std::find(current_procedure_args.begin(), current_procedure_args.end(), item.first) != current_procedure_args.end()) {
                     var->m_intent = ASR::intentType::Unspecified;
