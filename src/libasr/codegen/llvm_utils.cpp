@@ -11365,8 +11365,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         // allocate struct object
         actual_ptr = llvm_utils->create_gep2(class_type, actual_ptr, 1);
         type_size = data_layout.getTypeAllocSize(struct_type);
+        int64_t alloc_size = type_size ? type_size : 1;
         malloc_size = llvm::ConstantInt::get(
-            llvm_utils->getIntType(4), llvm::APInt(32, type_size));
+            llvm_utils->getIntType(4), llvm::APInt(32, alloc_size));
         malloc_ptr = LLVMArrUtils::lfortran_malloc(
             context, *module, *builder, malloc_size);
         builder->CreateMemSet(malloc_ptr, llvm::ConstantInt::get(
@@ -11570,8 +11571,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         // Allocate data buffer for the intrinsic type
         llvm::Type* data_type = llvm_utils->get_type_from_ttype_t_util(ttype, nullptr, module);
         int64_t data_size = data_layout.getTypeAllocSize(data_type);
+        int64_t data_alloc_size = data_size ? data_size : 1;
         llvm::Value* data_malloc_size = llvm::ConstantInt::get(
-            llvm_utils->getIntType(4), llvm::APInt(32, data_size));
+            llvm_utils->getIntType(4), llvm::APInt(32, data_alloc_size));
         llvm::Value* data_ptr = LLVMArrUtils::lfortran_malloc(
             context, *module, *builder, data_malloc_size);
         builder->CreateMemSet(data_ptr, llvm::ConstantInt::get(
@@ -12291,8 +12293,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                     // then finalize and free `dest_member_copy` after.
                                     llvm::DataLayout data_layout(module->getDataLayout());
                                     int64_t type_size = data_layout.getTypeAllocSize(struct_type);
+                                    int64_t alloc_size = type_size ? type_size : 1;
                                     llvm::Value* malloc_size = llvm::ConstantInt::get(
-                                        llvm_utils->getIntType(4), llvm::APInt(32, type_size));
+                                        llvm_utils->getIntType(4), llvm::APInt(32, alloc_size));
                                     llvm::Value* malloc_ptr = LLVMArrUtils::lfortran_malloc(
                                         context, *module, *builder, malloc_size);
                                     builder->CreateMemSet(malloc_ptr, llvm::ConstantInt::get(
@@ -12309,8 +12312,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                         // Allocate Scalar at runtime
                                         llvm::DataLayout data_layout(module->getDataLayout());
                                         int64_t type_size = data_layout.getTypeAllocSize(struct_type);
+                                        int64_t alloc_size = type_size ? type_size : 1;
                                         llvm::Value* malloc_size = llvm::ConstantInt::get(
-                                            llvm_utils->getIntType(4), llvm::APInt(32, type_size));
+                                            llvm_utils->getIntType(4), llvm::APInt(32, alloc_size));
                                         llvm::Value* malloc_ptr = LLVMArrUtils::lfortran_malloc(
                                             context, *module, *builder, malloc_size);
                                         builder->CreateMemSet(malloc_ptr, llvm::ConstantInt::get(
