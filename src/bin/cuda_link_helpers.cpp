@@ -37,26 +37,47 @@ std::string cuda_device_compiler_command(
 
 // The executable of the device compiler driver `device_compiler`, the first
 // word of the option: a path, or a bare name looked up in PATH as the shell
-// does. Empty if it is not found.
+// does. Empty if it is not found. On Windows PATH is separated by ';', a
+// path may use '\', and the shell also tries the name with ".exe".
 static std::filesystem::path find_device_compiler(
     const std::string &device_compiler)
 {
     std::string compiler = device_compiler.substr(0,
         device_compiler.find_first_of(" \t"));
     if (compiler.empty()) return {};
-    if (compiler.find('/') != std::string::npos) return compiler;
+#ifdef _WIN32
+    const char path_separator = ';';
+    const char *directory_separators = "/\\";
+    const std::vector<std::string> suffixes = {"", ".exe"};
+#else
+    const char path_separator = ':';
+    const char *directory_separators = "/";
+    const std::vector<std::string> suffixes = {""};
+#endif
     std::error_code ec;
+    if (compiler.find_first_of(directory_separators) != std::string::npos) {
+        for (const auto &suffix : suffixes) {
+            std::filesystem::path candidate = compiler + suffix;
+            if (std::filesystem::is_regular_file(candidate, ec)) {
+                return candidate;
+            }
+        }
+        return compiler;
+    }
     const char *env_path = std::getenv("PATH");
     std::string path_list = env_path ? env_path : "";
     size_t start = 0;
     while (start <= path_list.size()) {
-        size_t end = path_list.find(':', start);
+        size_t end = path_list.find(path_separator, start);
         if (end == std::string::npos) end = path_list.size();
         std::string dir = path_list.substr(start, end - start);
-        std::filesystem::path candidate
-            = std::filesystem::path(dir.empty() ? "." : dir) / compiler;
-        if (std::filesystem::is_regular_file(candidate, ec)) {
-            return candidate;
+        for (const auto &suffix : suffixes) {
+            std::filesystem::path candidate
+                = std::filesystem::path(dir.empty() ? "." : dir)
+                    / (compiler + suffix);
+            if (std::filesystem::is_regular_file(candidate, ec)) {
+                return candidate;
+            }
         }
         start = end + 1;
     }
@@ -112,6 +133,23 @@ std::string cuda_toolkit_include_dir(const std::string &device_compiler)
         if (!candidates.empty()) {
             std::sort(candidates.begin(), candidates.end());
             return candidates.front().string();
+        }
+    }
+    return "";
+}
+
+std::string cuda_toolkit_lib_dir(const std::string &device_compiler)
+{
+    std::error_code ec;
+    std::filesystem::path nvcc = find_device_compiler(device_compiler);
+    if (nvcc.empty()) return "";
+    // nvcc is <toolkit>/bin/nvcc; on Windows the libraries are in
+    // <toolkit>/lib/x64, as in the installer's and Conda's layouts.
+    std::filesystem::path toolkit = nvcc.parent_path().parent_path();
+    for (const char *dir : {"lib/x64", "lib"}) {
+        std::filesystem::path lib = toolkit / dir;
+        if (std::filesystem::is_regular_file(lib / "cudart_static.lib", ec)) {
+            return lib.make_preferred().string();
         }
     }
     return "";

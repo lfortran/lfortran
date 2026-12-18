@@ -1051,15 +1051,15 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc = (__flat_idx + __loop_start_0);
     {
-        long __gpu_frame;
+        int64_t __gpu_frame;
         int __gpu_frame_i__dc;
-        if ((((long)i__dc) < (((long)1) + ((long)1)))) {
-            __gpu_frame = ((((long)i__dc) - ((((long)1) + ((long)1)) - ((((long)1) + (((long)1) - ((long)1))) / ((long)1)))) * ((long)1));
-            if ((__gpu_frame < ((long)1))) {
-                if ((__gpu_frame < ((long)1))) {
-                    __gpu_frame_i__dc = ((int)(((long)1) + __gpu_frame));
+        if ((((int64_t)i__dc) < (((int64_t)1) + ((int64_t)1)))) {
+            __gpu_frame = ((((int64_t)i__dc) - ((((int64_t)1) + ((int64_t)1)) - ((((int64_t)1) + (((int64_t)1) - ((int64_t)1))) / ((int64_t)1)))) * ((int64_t)1));
+            if ((__gpu_frame < ((int64_t)1))) {
+                if ((__gpu_frame < ((int64_t)1))) {
+                    __gpu_frame_i__dc = ((int)(((int64_t)1) + __gpu_frame));
                 } else {
-                    __gpu_frame_i__dc = ((int)(((((long)(__dim_w_1 / 4)) + ((long)1)) - ((long)0)) + (__gpu_frame - ((long)1))));
+                    __gpu_frame_i__dc = ((int)(((((int64_t)(__dim_w_1 / 4)) + ((int64_t)1)) - ((int64_t)0)) + (__gpu_frame - ((int64_t)1))));
                 }
                 {
                     int16_t __gpu_element;

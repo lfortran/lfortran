@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct op_t {
-    long upper_;
+    int64_t upper_;
 };
 
 struct base_t {

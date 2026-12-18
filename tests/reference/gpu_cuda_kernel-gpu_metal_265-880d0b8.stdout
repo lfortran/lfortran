@@ -200,9 +200,9 @@ extern "C" __global__ void __launch_bounds__(256, 1) __lfortran_gpu_kernel_1_17g
             int __1__libasr_index_;
             int __1_t;
             int __1_t1;
-            float* __gpu_matmul_tmp = ((__workspace_extent) > 0) ? (__workspace_4 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
-            float* r = ((__workspace_extent1) > 0) ? (__workspace_5 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent1) : nullptr;
-            float* tail = ((__workspace_extent2) > 0) ? (__workspace_6 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent2) : nullptr;
+            float* __gpu_matmul_tmp = ((__workspace_extent) > 0) ? (__workspace_4 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
+            float* r = ((__workspace_extent1) > 0) ? (__workspace_5 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent1) : nullptr;
+            float* tail = ((__workspace_extent2) > 0) ? (__workspace_6 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent2) : nullptr;
             const int __lfortran_end_0 = __workspace_extent2;
             __gpu_bc_i = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_1 = __lfortran_end_0 >= __gpu_bc_i ? (int)((unsigned)(__lfortran_end_0 - __gpu_bc_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
@@ -282,9 +282,9 @@ extern "C" __global__ void __launch_bounds__(256, 1) __lfortran_gpu_kernel_1_17g
             int __1__libasr_index_;
             int __1_t;
             int __1_t1;
-            float* __gpu_matmul_tmp = ((__workspace_extent) > 0) ? (__workspace_4 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
-            float* r = ((__workspace_extent1) > 0) ? (__workspace_5 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent1) : nullptr;
-            float* tail = ((__workspace_extent2) > 0) ? (__workspace_6 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent2) : nullptr;
+            float* __gpu_matmul_tmp = ((__workspace_extent) > 0) ? (__workspace_4 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
+            float* r = ((__workspace_extent1) > 0) ? (__workspace_5 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent1) : nullptr;
+            float* tail = ((__workspace_extent2) > 0) ? (__workspace_6 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent2) : nullptr;
             const int __lfortran_end_0 = __workspace_extent2;
             __gpu_bc_i = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_1 = __lfortran_end_0 >= __gpu_bc_i ? (int)((unsigned)(__lfortran_end_0 - __gpu_bc_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
@@ -370,7 +370,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_17gpu_
             int __gpu_sum_k;
             float __gpu_sum_res;
             int k;
-            float* t = ((__workspace_extent) > 0) ? (__workspace_3 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
+            float* t = ((__workspace_extent) > 0) ? (__workspace_3 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
             const int __lfortran_end_4 = __workspace_extent;
             k = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_5 = __lfortran_end_4 >= k ? (int)((unsigned)(__lfortran_end_4 - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
@@ -426,7 +426,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_17gpu_
             int __gpu_sum_k;
             float __gpu_sum_res;
             int k;
-            float* t = ((__workspace_extent) > 0) ? (__workspace_3 + ((long)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
+            float* t = ((__workspace_extent) > 0) ? (__workspace_3 + ((int64_t)(blockIdx.x * __gpu_iteration_block + __gpu_iteration_thread)) * __workspace_extent) : nullptr;
             const int __lfortran_end_4 = __workspace_extent;
             k = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_5 = __lfortran_end_4 >= k ? (int)((unsigned)(__lfortran_end_4 - k) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
