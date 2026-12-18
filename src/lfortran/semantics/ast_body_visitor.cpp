@@ -7265,14 +7265,6 @@ public:
             auto visit_ast_alloc_expr = [&](AST::expr_t* ast_target) -> ASR::expr_t* {
                 if (AST::is_a<AST::CoarrayRef_t>(*ast_target)) {
                     const AST::CoarrayRef_t &coarray_ast = *AST::down_cast<AST::CoarrayRef_t>(ast_target);
-                    if (coarray_ast.n_member > 0) {
-                        diag.add(Diagnostic(
-                            "Allocating a coarray component of a derived type is not supported yet",
-                            Level::Error, Stage::Semantic, {
-                                Label("coarray component", {coarray_ast.base.base.loc})
-                            }));
-                        throw SemanticAbort();
-                    }
                     Vec<ASR::codimension_t> codims_vec;
                     lower_coarray_codims(coarray_ast, codims_vec);
                     new_arg.m_codims = codims_vec.p;
@@ -10928,6 +10920,14 @@ public:
         this->visit_expr(*x.m_target);
         assignment_target = nullptr;
         ASR::expr_t *target = ASRUtils::EXPR(tmp);
+        // A `where` assigns only the elements its mask selects, which the
+        // lowering of a coindexed target cannot do yet.
+        if (body_enclosing_where != nullptr && ASR::is_a<ASR::CoarrayRef_t>(*target)) {
+            diag.add(Diagnostic(
+                "assignment to a coindexed object in a `where` construct is not supported yet",
+                Level::Error, Stage::Semantic, {Label("", {target->base.loc})}));
+            throw SemanticAbort();
+        }
 
         // Handle character array section with substring on LHS:
         if (ASR::is_a<ASR::ArrayConstructor_t>(*target)) {

@@ -7180,10 +7180,6 @@ asr = true
 options = "--coarray=true"
 
 [[test]]
-filename = "errors/coarray_component_01.f90"
-asr = true
-
-[[test]]
 filename = "errors/atomic_01.f90"
 asr = true
 
@@ -9199,3 +9195,41 @@ semantics_only_cc = true
 [[test]]
 filename = "errors/character_len_comma_01.f90"
 ast = true
+
+# A coindexed object as the target of an assignment in WHERE.
+[[test]]
+filename = "errors/coarray_where_01.f90"
+asr = true
+
+[[test]]
+filename = "coarray_short_circuit_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true --logical-short-circuit"
+
+[[test]]
+filename = "coarray_internal_io_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_dummy_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_component_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+# array_struct_temporary runs before the coarray pass in the pipeline. It
+# gives the scalar assigned to a coindexed section its shape, which the
+# coarray pass alone would otherwise get from the other image.
+[[test]]
+filename = "coarray_strided_01.f90"
+fortran = true
+pass = "array_struct_temporary,coarray"
+options = "--coarray=true"

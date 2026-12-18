@@ -8175,7 +8175,15 @@ RUN(NAME coarrays_78 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_64 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # change team coarray association list (#20649)
 RUN(NAME coarrays_80 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_90 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_91 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed array sections
+RUN(NAME coarrays_92 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coarray dummy arguments
+RUN(NAME coarrays_93 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # allocatable coarray components
 RUN(NAME coarrays_94 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # saved array coarray to non-coarray array dummies
+RUN(NAME coarrays_95 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coarray dummies: cobounds, subobjects, procedure pointers
+RUN(NAME coarrays_96 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed reads in conditions and target subscripts
+RUN(NAME coarrays_98 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed objects defined by procedures
+RUN(NAME coarrays_99 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # padded character puts; coarray components deallocated on return
+RUN(NAME coarrays_100 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # write-back of coindexed arguments of functions in IF, SELECT CASE, DO and DO WHILE heads
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a
