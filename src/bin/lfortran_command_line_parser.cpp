@@ -376,10 +376,12 @@ namespace LCompilers::CommandLineInterface {
     // `fmt`, the options it does not have are those of the main command.
     // `terminated` gets the arguments after a `--` that follows all the
     // positionals of a subcommand: they are extra positionals, but CLI11
-    // returns to the main command there and parses them as options.
+    // returns to the main command there and parses them as options. `files`
+    // gets the positionals of the main command.
     static std::vector<OptionOccurrence> main_option_occurrences(CLI::App &app,
             const std::vector<std::string> &raw,
-            std::vector<std::string> &terminated) {
+            std::vector<std::string> &terminated,
+            std::vector<std::string> &files) {
         std::vector<OptionOccurrence> occurrences;
         CLI::App *current = &app;
         // The positionals given to the subcommand `current`
@@ -409,6 +411,8 @@ namespace LCompilers::CommandLineInterface {
             if (arg == "--") {
                 if (current != &app && !has_remaining_positionals()) {
                     terminated.assign(raw.begin() + i + 1, raw.end());
+                } else if (current == &app) {
+                    files.insert(files.end(), raw.begin() + i + 1, raw.end());
                 }
                 break;
             }
@@ -418,6 +422,7 @@ namespace LCompilers::CommandLineInterface {
                         current = app.get_subcommand(arg);
                         positionals = 0;
                     } catch (const CLI::OptionNotFound &) {
+                        files.push_back(arg);
                     }
                 } else {
                     positionals++;
@@ -852,8 +857,11 @@ namespace LCompilers::CommandLineInterface {
         }
 
         std::vector<std::string> terminated;
+        // The input files as given: CLI11 takes a positional `[a,b]` for
+        // the files `a` and `b`, and `[]` for none
+        std::vector<std::string> raw_files;
         std::vector<OptionOccurrence> occurrences
-            = main_option_occurrences(app, raw_args, terminated);
+            = main_option_occurrences(app, raw_args, terminated, raw_files);
         if (!terminated.empty()) {
             throw CLI::ExtrasError(terminated);
         }
@@ -933,8 +941,23 @@ namespace LCompilers::CommandLineInterface {
         std::map<const CLI::Option *, size_t> value_index;
         auto next_value = [&](const CLI::Option *option,
                 const std::vector<std::string> &values) -> const std::string & {
-            return values[value_index[option]++];
+            size_t &index = value_index[option];
+            if (index >= values.size()) {
+                throw lc::LCompilersException("error: cannot read the values "
+                    "of '" + option->get_name() + "' in command line order");
+            }
+            return values[index++];
         };
+        const auto &parse_order = app.parse_order();
+        size_t file_count = std::count(parse_order.begin(), parse_order.end(),
+            files_option);
+        if (file_count == raw_files.size()) {
+            opts.arg_files = raw_files;
+        } else if (file_count != opts.arg_files.size()) {
+            throw lc::LCompilersException("error: cannot read the input "
+                "files in command line order; write a file name that starts "
+                "with '[' and ends with ']' as './<name>'");
+        }
         auto required_value = [&](const CLI::Option *option,
                 const std::vector<std::string> &values) -> const std::string & {
             const std::string &value = next_value(option, values);
@@ -982,7 +1005,7 @@ namespace LCompilers::CommandLineInterface {
         lc::RelocationModel relocation = lc::RelocationModel::Default;
         std::vector<lc::WarningControl> &warning_controls
             = compiler_options.warning_controls;
-        for (const CLI::Option *option : app.parse_order()) {
+        for (const CLI::Option *option : parse_order) {
             if (option == define_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
                     {false, next_value(option, defines)});

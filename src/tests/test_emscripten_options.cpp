@@ -694,6 +694,27 @@ TEST_CASE("Linker inputs keep their command line order")
     }
 }
 
+TEST_CASE("Input files are the arguments as given, in command line order")
+{
+    using Kind = LinkInput::Kind;
+    // CLI11 would take `[a,b]` for the files `a` and `b`, and `[]` for none
+    auto parser = parse_ok({"-Wl,--whole-archive", "[a,b]", "x.o",
+        "--linker-arg=--no-whole-archive", "[c]", "--", "[]", "-o"});
+    const std::vector<std::pair<Kind, std::string>> expected = {
+        {Kind::LinkerArg, "--whole-archive"}, {Kind::File, "[a,b]"},
+        {Kind::File, "x.o"}, {Kind::LinkerArg, "--no-whole-archive"},
+        {Kind::File, "[c]"}, {Kind::File, "[]"}, {Kind::File, "-o"}};
+    REQUIRE(parser.link_inputs.size() == expected.size());
+    for (size_t i = 0; i < expected.size(); i++) {
+        CHECK(parser.link_inputs[i].kind == expected[i].first);
+        CHECK(parser.link_inputs[i].value == expected[i].second);
+    }
+    CHECK(parser.arg_files == std::vector<std::string>{"[a,b]", "x.o", "[c]",
+        "[]", "-o"});
+    CHECK(parse_ok({"--version", "--", "[]"}).arg_files
+        == std::vector<std::string>{"[]"});
+}
+
 TEST_CASE("A WebAssembly or MSVC link keeps the inputs in command line order")
 {
     auto inputs = parse_ok({"-Wl,--export=f", "a.o", "-L", "lib", "-lm",
