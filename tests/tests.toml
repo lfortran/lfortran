@@ -4239,6 +4239,10 @@ filename = "errors/continue_compilation_derived_type_binding_rollback.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_select_type_depth.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_proc_component_constant.f90"
 continue_compilation = true
 
