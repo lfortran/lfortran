@@ -40,11 +40,12 @@ def fail(cmd, p, why):
         " ".join(cmd), why, p.stdout, p.stderr))
 
 
-def check(lfortran, workdir, name, source, args, output=None):
+def check(lfortran, workdir, name, source, args, output=None,
+          stdout=None):
     """Runs `args` on `source` with and without `--warnings-as-errors`.
 
     `output` is a file that the command writes, or `source` itself for an
-    in-place rewrite.
+    in-place rewrite. `stdout` is text that only the output on stdout has.
     """
     for promote in [False, True]:
         with tempfile.TemporaryDirectory(dir=workdir) as cwd:
@@ -60,13 +61,16 @@ def check(lfortran, workdir, name, source, args, output=None):
                 fail(cmd, p, "exit status 0 for a promoted warning")
             if "[--warnings-as-errors]" not in p.stderr:
                 fail(cmd, p, "the promoted warning is not reported")
+            if stdout is not None and stdout in p.stdout:
+                fail(cmd, p, "the output was written to stdout")
             if output == name:
                 with open(os.path.join(cwd, name)) as f:
                     if f.read() != source:
                         fail(cmd, p, "%s was rewritten" % name)
-            elif output is not None \
-                    and os.path.exists(os.path.join(cwd, output)):
-                fail(cmd, p, "%s was written" % output)
+            elif output is not None:
+                for written in os.listdir(cwd):
+                    if written.startswith(output):
+                        fail(cmd, p, "%s was written" % written)
 
 
 # A style suggestion (`.eq.`) and the implicit-save warning
@@ -117,6 +121,16 @@ def check_after_double_dash(lfortran, workdir, extra):
         with open(os.path.join(cwd, name)) as f:
             if f.read() != CPP_WARNING:
                 fail(cmd, p, "%s was rewritten" % name)
+
+
+# WebAssembly code generation emits an integer for a pointer, with a warning
+POINTER = """\
+program pointer
+implicit none
+integer, pointer :: x
+print *, 1
+end program
+"""
 
 
 def check_after_subcommand_terminator(lfortran, workdir, mod_file, extra):
@@ -192,6 +206,10 @@ def main():
     for extra in ["--no-warnings", "--no-warnings-as-errors", "--help",
                   "--help=warnings"]:
         check_after_double_dash(lfortran, args.workdir, extra)
+    check(lfortran, args.workdir, "pointer.f90", POINTER, ["--show-wat"],
+          stdout="(module")
+    check(lfortran, args.workdir, "pointer.f90", POINTER,
+          ["--backend=wasm", "-o", "out.wasm"], output="out.wasm")
     mod_file = os.path.join(args.source_dir, "tests", "interop",
                             "mod1-14.mod")
     for extra in ["--no-warnings=", "--no-warnings={}",
