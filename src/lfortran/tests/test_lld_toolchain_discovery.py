@@ -1725,6 +1725,51 @@ def check_split_linker_operands(lfortran, cwd, src, env):
     return failures
 
 
+def check_backend_relocation_model(lfortran, cwd, env):
+    """The C and Fortran backends compile their generated source with the
+    selected relocation model, so that --pic objects link into a shared
+    library."""
+    failures = []
+    src = os.path.join(cwd, "backend_pic.f90")
+    with open(src, "w") as f:
+        f.write("module backend_pic_mod\n"
+                "    implicit none\n"
+                "    integer :: counter = 0\n"
+                "contains\n"
+                "    subroutine increment()\n"
+                "        counter = counter + 1\n"
+                "        if (counter /= 1) error stop 'wrong counter'\n"
+                "    end subroutine increment\n"
+                "end module backend_pic_mod\n"
+                "\n"
+                "program backend_pic\n"
+                "    use backend_pic_mod, only: increment\n"
+                "    implicit none\n"
+                "    call increment()\n"
+                "end program backend_pic\n")
+    path = env.get("PATH")
+    for backend, compiler in (("c", "gcc"), ("fortran", "gfortran")):
+        if shutil.which(compiler, path=path) is None:
+            continue
+        obj = os.path.join(cwd, f"backend_pic_{backend}.o")
+        p = run_cmd([lfortran, "--no-color", f"--backend={backend}", "--pic",
+                     "-c", src, "-o", obj], cwd, env=env)
+        if p.returncode != 0:
+            failures.append(f"--backend={backend} --pic -c failed:\n{p.stdout}")
+            continue
+        lib = os.path.join(cwd, f"libbackend_pic_{backend}.so")
+        p = run_cmd([lfortran, "--no-color", "--shared", obj, "-o", lib],
+                    cwd, env=env)
+        if p.returncode != 0:
+            failures.append(f"--backend={backend} --pic object did not link "
+                            f"into a shared library:\n{p.stdout}")
+    p = run_cmd([lfortran, "--no-color", "-v", "--backend=c", "--pie", "-c",
+                 src, "-o", os.path.join(cwd, "backend_pie_c.o")], cwd, env=env)
+    if p.returncode != 0 or " -fPIE " not in p.stdout:
+        failures.append(f"--backend=c --pie did not compile with -fPIE:\n{p.stdout}")
+    return failures
+
+
 def check_diagnostics(lfortran, cwd, src):
     failures = []
     # Invalid --linker-crt value
@@ -1833,6 +1878,7 @@ def main():
         failures += check_diagnostics(lfortran, cwd, src)
         failures += check_driver_operands(lfortran, cwd, src, base_env())
         failures += check_split_linker_operands(lfortran, cwd, src, base_env())
+        failures += check_backend_relocation_model(lfortran, cwd, base_env())
 
         # Case 4: Opt-in --linker-crt=gcc, --sysroot, and --static.
         if real_prefix is not None:
