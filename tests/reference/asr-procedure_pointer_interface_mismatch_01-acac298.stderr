@@ -1,0 +1,23 @@
+semantic error: interface mismatch in procedure pointer assignment
+  --> tests/errors/procedure_pointer_interface_mismatch_01.f90:20:5
+   |
+20 |     pp => impure_f   ! {Error} a pure procedure pointer requires a pure target
+   |     ^^    ^^^^^^^^ a pure procedure pointer requires a pure target
+
+semantic error: interface mismatch in procedure pointer assignment
+  --> tests/errors/procedure_pointer_interface_mismatch_01.f90:41:5
+   |
+41 |     p => sub_out     ! {Error} intent mismatch
+   |     ^    ^^^^^^^ procedure pointer target, argument 1 'x', must have the same intent as 'x'
+
+semantic error: interface mismatch in procedure pointer assignment
+  --> tests/errors/procedure_pointer_interface_mismatch_01.f90:57:5
+   |
+57 |     p => sub_opt     ! {Error} OPTIONAL mismatch
+   |     ^    ^^^^^^^ procedure pointer target, argument 1 'x', must agree with 'x' on the OPTIONAL attribute
+
+semantic error: interface mismatch in procedure pointer assignment
+  --> tests/errors/procedure_pointer_interface_mismatch_01.f90:72:5
+   |
+72 |     p => sub_val     ! {Error} VALUE mismatch
+   |     ^    ^^^^^^^ procedure pointer target, argument 1 'x', must agree with 'x' on the VALUE attribute

@@ -6312,6 +6312,30 @@ public:
                 tmp = ASRUtils::make_Associate_t_util(al, x.base.base.loc, target,
                     cast_procedure(value, target_func_type, target_decl));
             } else if (ASRUtils::types_equal(target_type, value_type, target, value)) {
+                auto* expected = const_cast<ASR::Function_t*>(
+                    ASRUtils::get_function_from_expr(target));
+                auto* actual = const_cast<ASR::Function_t*>(
+                    ASRUtils::get_function_from_expr(value));
+                if (actual && expected) {
+                    auto mismatch = ASRUtils::interface_mismatch(
+                        "procedure pointer target", actual, expected,
+                        actual->n_args, true);
+                    if (mismatch.mismatch) {
+                        diag.semantic_error_label(
+                            "interface mismatch in procedure pointer assignment",
+                            {target->base.loc, value->base.loc},
+                            mismatch.message);
+                        throw SemanticAbort();
+                    }
+                }
+                if (target_func_type->m_pure && !value_func_type->m_pure &&
+                        !ASR::is_a<ASR::PointerNullConstant_t>(*value)) {
+                    diag.semantic_error_label(
+                        "interface mismatch in procedure pointer assignment",
+                        {target->base.loc, value->base.loc},
+                        "a pure procedure pointer requires a pure target");
+                    throw SemanticAbort();
+                }
                 tmp = ASRUtils::make_Associate_t_util(al, x.base.base.loc, target, value);
             }
         } else if (ASRUtils::types_equal(target_type, value_type, target, value)) {

@@ -9729,7 +9729,7 @@ public:
         dep.reserve(al, 1);
         ASR::asr_t* arg_asr = ASRUtils::make_Variable_t_util(al, loc,
             current_scope, s2c(al, arg_name), dep.p, 0,
-            ASRUtils::intent_unspecified, nullptr, nullptr,
+            ASRUtils::intent_in, nullptr, nullptr,
             ASR::storage_typeType::Default, arg_type, nullptr,
             ASR::abiType::Source, ASR::Public, ASR::presenceType::Required, false);
         current_scope->add_symbol(arg_name, ASR::down_cast<ASR::symbol_t>(arg_asr));
@@ -9769,7 +9769,7 @@ public:
             ASRUtils::EXPR(ASR::make_Var_t(al, loc, ret_sym)),
             ASR::abiType::Source, ASR::accessType::Public,
             ASR::deftypeType::Implementation,
-            nullptr, false, false, false, false, false, nullptr, 0,
+            nullptr, false, true, false, false, false, nullptr, 0,
             false, false, false);
         parent_scope->add_or_overwrite_symbol(sym, ASR::down_cast<ASR::symbol_t>(tmp));
         current_scope = parent_scope;
