@@ -374,10 +374,25 @@ namespace LCompilers::CommandLineInterface {
     // values taken as separate arguments, not the options of a subcommand
     // and nothing after `--`. After a subcommand that falls through, such as
     // `fmt`, the options it does not have are those of the main command.
+    // `terminated` gets the arguments after a `--` that follows all the
+    // positionals of a subcommand: they are extra positionals, but CLI11
+    // returns to the main command there and parses them as options.
     static std::vector<OptionOccurrence> main_option_occurrences(CLI::App &app,
-            const std::vector<std::string> &raw) {
+            const std::vector<std::string> &raw,
+            std::vector<std::string> &terminated) {
         std::vector<OptionOccurrence> occurrences;
         CLI::App *current = &app;
+        // The positionals given to the subcommand `current`
+        int positionals = 0;
+        auto has_remaining_positionals = [&]() {
+            int expected = 0;
+            for (const CLI::Option *option : current->get_options()) {
+                if (option->get_positional()) {
+                    expected += option->get_items_expected_min();
+                }
+            }
+            return positionals < expected;
+        };
         // Whether the option `name` is one of the main command
         bool main_option = true;
         auto find_option = [&](const std::string &name) {
@@ -391,13 +406,21 @@ namespace LCompilers::CommandLineInterface {
         };
         for (size_t i = 0; i < raw.size(); i++) {
             std::string arg = raw[i];
-            if (arg == "--") break;
+            if (arg == "--") {
+                if (current != &app && !has_remaining_positionals()) {
+                    terminated.assign(raw.begin() + i + 1, raw.end());
+                }
+                break;
+            }
             if (arg.size() < 2 || arg[0] != '-') {
                 if (current == &app) {
                     try {
                         current = app.get_subcommand(arg);
+                        positionals = 0;
                     } catch (const CLI::OptionNotFound &) {
                     }
+                } else {
+                    positionals++;
                 }
                 continue;
             }
@@ -828,8 +851,13 @@ namespace LCompilers::CommandLineInterface {
             raw_args = args;
         }
 
-        for (const OptionOccurrence &occurrence
-                : main_option_occurrences(app, raw_args)) {
+        std::vector<std::string> terminated;
+        std::vector<OptionOccurrence> occurrences
+            = main_option_occurrences(app, raw_args, terminated);
+        if (!terminated.empty()) {
+            throw CLI::ExtrasError(terminated);
+        }
+        for (const OptionOccurrence &occurrence : occurrences) {
             const std::string &name = occurrence.name;
             if ((name == "-f" || name == "-W") && !occurrence.has_value) {
                 throw lc::LCompilersException("error: unsupported option '"

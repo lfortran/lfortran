@@ -101,6 +101,24 @@ def check_show_errors(lfortran, workdir, args, expected):
             fail(cmd, p, "diagnostics %s, expected %s" % (got, expected))
 
 
+def check_after_double_dash(lfortran, workdir, extra):
+    """An argument after the `--` that follows the file of `fmt` is not
+    a compiler option: it is rejected and the file is not rewritten"""
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        name = "cpp_warning.f90"
+        with open(os.path.join(cwd, name), "w") as f:
+            f.write(CPP_WARNING)
+        cmd, p = run(lfortran, cwd, ["--cpp", "--warnings-as-errors", "fmt",
+                                     "-i", name, "--", extra])
+        if p.returncode == 0:
+            fail(cmd, p, "exit status 0")
+        if "not expected: " + extra not in p.stderr + p.stdout:
+            fail(cmd, p, "%s is not rejected" % extra)
+        with open(os.path.join(cwd, name)) as f:
+            if f.read() != CPP_WARNING:
+                fail(cmd, p, "%s was rewritten" % name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lfortran", required=True)
@@ -125,6 +143,9 @@ def main():
         gpu_source = f.read()
     check(lfortran, args.workdir, "gpu_metal_291.f90", gpu_source,
           ["--gpu=cuda", "--show-gpu-kernel-source"])
+    for extra in ["--no-warnings", "--no-warnings-as-errors", "--help",
+                  "--help=warnings"]:
+        check_after_double_dash(lfortran, args.workdir, extra)
 
     warning = (WARNING, SAVE + " [--warnings=implicit-save]")
     error = (ERROR, SAVE + " [--warnings-as-errors=implicit-save]")

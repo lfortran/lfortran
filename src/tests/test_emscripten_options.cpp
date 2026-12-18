@@ -771,6 +771,27 @@ TEST_CASE("Compiler options after fmt or pywrap are validated")
         == "--warnings=");
 }
 
+TEST_CASE("A subcommand rejects the arguments after `--` that follows its file")
+{
+    for (const char *subcommand : {"fmt", "pywrap", "mod"}) {
+        // Parsing a help option prints the help and exits the process, so
+        // test_warning_controls_output.py checks those
+        for (const char *word : {"--no-warnings", "--warnings=",
+                "-fdefault-real-8", "--pic=", "other.f90"}) {
+            CAPTURE(subcommand);
+            CAPTURE(word);
+            std::vector<const char *> argv = {"lfortran", subcommand,
+                "input.f90", "--", word};
+            LFortranCommandLineParser parser(argv.size(), argv.data());
+            CHECK_THROWS_AS(parser.parse(), CLI::ExtrasError);
+        }
+    }
+    // `--` before the file or at the end leaves the file to the subcommand
+    CHECK(parse_ok({"fmt", "--", "-input.f90"}).arg_fmt_file == "-input.f90");
+    CHECK(parse_ok({"fmt", "input.f90", "--"}).arg_fmt_file == "input.f90");
+    CHECK(parse_ok({"fmt", "-i", "--", "input.f90"}).arg_fmt_inplace);
+}
+
 TEST_CASE("CLI11's empty value {} is not a warning selector")
 {
     for (const char *name : {"--warnings", "--no-warnings",
