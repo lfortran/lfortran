@@ -676,17 +676,27 @@ TEST_CASE("Linker inputs keep their command line order")
     }
 }
 
-TEST_CASE("A WebAssembly link passes each linker argument once")
+TEST_CASE("A WebAssembly or MSVC link keeps the inputs in command line order")
 {
     auto inputs = parse_ok({"-Wl,--export=f", "a.o", "-L", "lib", "-lm",
-        "--linker-arg=--no-entry", "b.o", "-Wl,-z,stack-size=4096", "-o",
-        "out"}).link_inputs;
+        "-Wl,--whole-archive", "libb.a", "--linker-arg=--no-whole-archive",
+        "c.o", "-Wl,-z,stack-size=4096", "-o", "out"}).link_inputs;
     using LCompilers::quote_path;
     auto q = [](const std::string &s) { return " " + quote_path(s); };
-    CHECK(LCompilers::driver_link_args(inputs, true) == q("a.o") + q("b.o"));
+    CHECK(LCompilers::driver_link_args(inputs, true)
+        == q("a.o") + q("libb.a") + q("c.o"));
     CHECK(LCompilers::wasm_link_args(inputs, "rt/runtime.o")
-        == q("a.o") + q("b.o") + " rt/runtime.o" + q("-Wl,--export=f")
-        + q("-Wl,--no-entry") + q("-Wl,-z") + q("-Wl,stack-size=4096"));
+        == q("-Wl,--export=f") + q("a.o") + q("-Llib") + q("-lm")
+        + q("-Wl,--whole-archive") + q("libb.a") + q("-Wl,--no-whole-archive")
+        + q("c.o") + q("-Wl,-z") + q("-Wl,stack-size=4096") + " rt/runtime.o");
+
+    auto msvc = parse_ok({"--linker-arg=/DEBUG", "main.obj", "-Lwinlib",
+        "-lthing", "-lother.lib", "-Wl,/OPT:REF", "helper.obj", "-o",
+        "out.exe"}).link_inputs;
+    auto m = [](const std::string &s) { return quote_path(s) + " "; };
+    CHECK(LCompilers::msvc_link_args(msvc) == m("/DEBUG") + m("main.obj")
+        + "/LIBPATH:" + m("winlib") + m("thing.lib") + m("other.lib")
+        + m("/OPT:REF") + m("helper.obj"));
 }
 
 TEST_CASE("Option values and clustered short options end where CLI11 ends them")

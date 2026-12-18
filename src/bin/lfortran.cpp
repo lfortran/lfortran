@@ -2250,10 +2250,8 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 compiler_options.platform);
         }
         if (t == "x86_64-pc-windows-msvc") {
-            compile_cmd = "link /NOLOGO /OUT:" + outfile + " ";
-            for (auto &s : infiles) {
-                compile_cmd += quote_path(s) + " ";
-            }
+            compile_cmd = "link /NOLOGO /OUT:" + outfile + " "
+                + LCompilers::msvc_link_args(inputs);
             compile_cmd += runtime_library_dir + "\\lfortran_runtime_static.lib";
             if (compiler_options.openmp) {
                 if (!resolved_openmp_lib_dir.empty()) {

@@ -133,16 +133,38 @@ inline std::string driver_link_args(const std::vector<LinkInput> &inputs,
     return cmd;
 }
 
-// The inputs of a WebAssembly link by clang or emcc: the files, then the
-// runtime object `runtime`, then the linker arguments, each in command line
-// order
+// The inputs of a WebAssembly link by clang or emcc in command line order,
+// then the runtime object `runtime`
 inline std::string wasm_link_args(const std::vector<LinkInput> &inputs,
     const std::string &runtime)
 {
-    std::string cmd = driver_link_args(inputs, true) + " " + runtime;
+    return driver_link_args(inputs) + " " + runtime;
+}
+
+// The inputs of an MSVC link in command line order: `-L` becomes
+// `/LIBPATH:`, `-lname` becomes `name.lib`, and the linker arguments are
+// passed as they are
+inline std::string msvc_link_args(const std::vector<LinkInput> &inputs)
+{
+    std::string cmd;
     for (const LinkInput &input : inputs) {
-        if (input.kind == LinkInput::Kind::LinkerArg) {
-            cmd += driver_link_args({input});
+        switch (input.kind) {
+            case LinkInput::Kind::File:
+            case LinkInput::Kind::LinkerArg:
+                cmd += quote_path(input.value) + " ";
+                break;
+            case LinkInput::Kind::LibraryDir:
+                cmd += "/LIBPATH:" + quote_path(input.value) + " ";
+                break;
+            case LinkInput::Kind::Library: {
+                const std::string suffix = ".lib";
+                bool has_suffix = input.value.size() >= suffix.size()
+                    && input.value.compare(input.value.size() - suffix.size(),
+                        suffix.size(), suffix) == 0;
+                cmd += quote_path(has_suffix ? input.value
+                    : input.value + suffix) + " ";
+                break;
+            }
         }
     }
     return cmd;
