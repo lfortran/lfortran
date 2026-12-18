@@ -1,5 +1,6 @@
 #include "libasr/utils.h"
 #include <libasr/temp_dir.h>
+#include <cctype>
 #include <chrono>
 #include <iostream>
 #include <stdio.h>
@@ -3604,8 +3605,12 @@ int main_app(int argc, char *argv[]) {
 #endif
         } else {
             // assume it's an object file; a name that starts with `-` (given
-            // after `--`) would be an option of the linker
-            tmp_o = LCompilers::startswith(arg_file, "-") ? "./" + arg_file : arg_file;
+            // after `--`) would be an option of the linker, and one that
+            // starts with a digit the size of a forwarded GNU ld `-G`
+            tmp_o = LCompilers::startswith(arg_file, "-")
+                    || (!arg_file.empty() && std::isdigit(
+                        static_cast<unsigned char>(arg_file[0])))
+                ? "./" + arg_file : arg_file;
         }
         if (err && !compiler_options.continue_compilation) return err;
         err_ = err;

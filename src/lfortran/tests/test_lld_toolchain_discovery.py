@@ -1743,11 +1743,11 @@ def check_gpsize_linker_option(lfortran, cwd, env):
     nm = shutil.which("llvm-nm", path=env.get("PATH")) or shutil.which("nm", path=env.get("PATH"))
     lib = os.path.join(cwd, "gpsize_lib.so")
 
-    def link(linker, before, after):
+    def link(linker, before, after, obj=side):
         if os.path.exists(lib):
             os.remove(lib)
         return run_cmd([lfortran, "--no-color", "--shared", *linker, *before,
-                        side, *after, "-o", lib], cwd, env=env)
+                        obj, *after, "-o", lib], cwd, env=env)
 
     def check_linked(label, p):
         if p.returncode != 0:
@@ -1760,6 +1760,12 @@ def check_gpsize_linker_option(lfortran, cwd, env):
                       ["-Wl,-G,8"]):
         check_linked(f"gcc {forwarded} before", link(gcc, forwarded, []))
         check_linked(f"gcc {forwarded} after", link(gcc, [], forwarded))
+    # A relative file name that starts with a digit is still a file
+    for name in ("21043", "21043_side.o"):
+        shutil.copyfile(side, os.path.join(cwd, name))
+        for forwarded in (["-Wl,-G"], ["--linker-arg=-G"]):
+            check_linked(f"gcc {forwarded} {name}",
+                         link(gcc, forwarded, [], obj=name))
     for forwarded in (["-Wl,-G,-rpath"], ["-Wl,-G", "-Wl,-rpath"],
                       ["--linker-arg=-G", "--linker-arg=-rpath"]):
         p = link(gcc, forwarded, [])
