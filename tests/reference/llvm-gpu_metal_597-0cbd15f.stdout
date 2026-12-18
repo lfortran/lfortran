@@ -756,7 +756,7 @@ FINALIZE_SYMTABLE_gpu_metal_597:                  ; preds = %return
 
 Finalize_Variable_b:                              ; preds = %FINALIZE_SYMTABLE_gpu_metal_597
   %359 = load %array.2*, %array.2** %b, align 8
-  call void @finalize_allocatable__Array_2_l8(%array.2* %359)
+  call void @release_allocatable__Array_2_l8(%array.2* %359)
   call void @_lfortran_internal_alloc_finalize()
   ret i32 0
 }
@@ -782,13 +782,13 @@ declare void @_lfortran_printf(i8*, i8*, i32, i32, i8*, i32)
 
 declare void @_lfortran_free_alloc(i8*, i8*)
 
-define internal void @finalize_allocatable__Array_2_l8(%array.2* %0) {
+define internal void @release_allocatable__Array_2_l8(%array.2* %0) {
 entry:
   %1 = icmp ne %array.2* %0, null
   br i1 %1, label %is_allocated.then, label %is_allocated.else
 
 is_allocated.then:                                ; preds = %entry
-  call void @finalize_descriptorArray_Array_2_l8(%array.2* %0)
+  call void @release_descriptorArray_Array_2_l8(%array.2* %0)
   br label %is_allocated.ifcont
 
 is_allocated.else:                                ; preds = %entry
@@ -798,7 +798,7 @@ is_allocated.ifcont:                              ; preds = %is_allocated.else, 
   ret void
 }
 
-define internal void @finalize_descriptorArray_Array_2_l8(%array.2* %0) {
+define internal void @release_descriptorArray_Array_2_l8(%array.2* %0) {
 entry:
   %1 = call i8* @_lfortran_get_default_allocator()
   %2 = getelementptr %array.2, %array.2* %0, i32 0, i32 0

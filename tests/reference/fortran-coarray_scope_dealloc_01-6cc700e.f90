@@ -82,7 +82,7 @@ end subroutine not_allocated
 
 subroutine saved_coarray()
     integer(4), pointer, save :: a
-    if (.not. Allocated(a)) then
+    if (.not. associated(a)) then
         if (associated(a)) then
             call __module_prif_prif_error_stop(.false.,&
          stop_code_char="Attempt to allocate an already allocated allocatable variable")

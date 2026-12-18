@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_short_circuit_01-c19a34f",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true --logical-short-circuit",
+    "infile": "tests/coarray_short_circuit_01.f90",
+    "infile_hash": "e0113b7786cf0cb9e27874b2a12fb888f2d07670b90b77cc6d41a42d",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_short_circuit_01-c19a34f.f90",
+    "stdout_hash": "55a717a43cb81468d574ffa3d3272e9e28d94b88e192243c3bba6f75",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

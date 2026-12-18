@@ -9737,7 +9737,7 @@ public:
         dep.reserve(al, 1);
         ASR::asr_t* arg_asr = ASRUtils::make_Variable_t_util(al, loc,
             current_scope, s2c(al, arg_name), dep.p, 0,
-            ASRUtils::intent_unspecified, nullptr, nullptr,
+            ASRUtils::intent_in, nullptr, nullptr,
             ASR::storage_typeType::Default, arg_type, nullptr,
             ASR::abiType::Source, ASR::Public, ASR::presenceType::Required, false);
         current_scope->add_symbol(arg_name, ASR::down_cast<ASR::symbol_t>(arg_asr));
@@ -9777,7 +9777,7 @@ public:
             ASRUtils::EXPR(ASR::make_Var_t(al, loc, ret_sym)),
             ASR::abiType::Source, ASR::accessType::Public,
             ASR::deftypeType::Implementation,
-            nullptr, false, false, false, false, false, nullptr, 0,
+            nullptr, false, true, false, false, false, nullptr, 0,
             false, false, false);
         parent_scope->add_or_overwrite_symbol(sym, ASR::down_cast<ASR::symbol_t>(tmp));
         current_scope = parent_scope;
@@ -23360,10 +23360,14 @@ public:
                 ASR::ttype_t* ret_type = ASRUtils::expr_type(val);
                 // A derived-type result, allocatable or not, is left to
                 // the array_struct_temporary pass, which defines its
-                // temporary without an intrinsic assignment.
+                // temporary without an intrinsic assignment. An argument
+                // containing a finalizable function reference must also stay
+                // in the enclosing statement so its result is finalized after
+                // the full statement (F2018 7.5.6.3 p5), not before the outer call.
                 ASR::ttype_t* base_type = ASRUtils::type_get_past_array(
                     ASRUtils::type_get_past_allocatable(ret_type));
                 if (ASRUtils::is_array(ret_type) ||
+                    ASRUtils::contains_finalizable_function_reference(val) ||
                     ASR::is_a<ASR::StructType_t>(*base_type)) {
                     new_args.push_back(al, arg);
                     continue;
@@ -26202,15 +26206,13 @@ public:
                 int64_t result_size = 64; // Fallback for runtime-sized sources
                 ASR::expr_t* result_size_expr = nullptr;
                 if( src_bytes > 0 ) {
-                    ASR::ttype_t* mold_elem_type = ASRUtils::type_get_past_array(mold_type);
-                    int64_t mold_bytes = ASRUtils::get_type_byte_size(mold_elem_type);
+                    int64_t mold_bytes = ASRUtils::get_expr_element_byte_size(mold);
                     if( mold_bytes > 0 ) {
                         result_size = (src_bytes + mold_bytes - 1) / mold_bytes;
                     }
                 } else if( src_len_expr ) {
                     // For runtime-sized strings with known length expression, use it
-                    ASR::ttype_t* mold_elem_type = ASRUtils::type_get_past_array(mold_type);
-                    int64_t mold_bytes = ASRUtils::get_type_byte_size(mold_elem_type);
+                    int64_t mold_bytes = ASRUtils::get_expr_element_byte_size(mold);
                     if( mold_bytes > 0 ) {
                         // Calculate: ceiling(src_len_expr / mold_bytes)
                         // = (src_len_expr + mold_bytes - 1) / mold_bytes
@@ -31897,6 +31899,7 @@ public:
                 base = ASRUtils::EXPR(create_ArrayRef(loc, x.m_args, x.n_args,
                                        nullptr, 0, v_expr, v, f2));
             } else {
+                check_coindexed_array_has_subscripts(f2, var_name, loc);
                 ASR::ttype_t *type = ASRUtils::symbol_type(f2);
                 base = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, v_expr,
                     ASRUtils::import_struct_instance_member(al, v, current_scope),
@@ -31953,6 +31956,7 @@ public:
                     coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
             } else {
                 // x[k]
+                check_coindexed_array_has_subscripts(f2, var_name, loc);
                 ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
                 // A coindexed object is not a pointer, even when the coarray
                 // is the associate name of a coarray association of CHANGE
@@ -31962,6 +31966,23 @@ public:
                     coindices.p, coindices.n,
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
             }
+        }
+    }
+
+    // A coindexed array needs a section subscript list, as in a(:)[k]
+    // (F2018 C918).
+    void check_coindexed_array_has_subscripts(ASR::symbol_t *coarray,
+            const std::string &name, const Location &loc) {
+        ASR::ttype_t *type = ASRUtils::symbol_type(coarray);
+        if (ASRUtils::is_array(type)) {
+            size_t rank = ASRUtils::extract_n_dims_from_ttype(type);
+            std::string section = "(:";
+            for (size_t i = 1; i < rank; i++) section += ",:";
+            section += ")";
+            diag.add(Diagnostic(
+                "the coindexed array '" + name + "' needs a section subscript list "
+                "before its cosubscripts, such as '" + section + "'",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
         }
     }
 

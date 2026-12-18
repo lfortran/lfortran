@@ -1,0 +1,13 @@
+{
+    "basename": "asr-class_prefix_return_err_01-d0d3d41",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/class_prefix_return_err_01.f90",
+    "infile_hash": "0cd76631f46eea39347e77c627c1aa2a0419d672288a973961a984e4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-class_prefix_return_err_01-d0d3d41.stderr",
+    "stderr_hash": "d1fd4bbe03d5330e307d153ac5013e65fa404abbd411c096dcb6b367",
+    "returncode": 1
+}

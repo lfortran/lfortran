@@ -3893,6 +3893,13 @@ public:
             return;
         }
 
+        if (x.m_kind == ASR::cast_kindType::CPtrToUnsignedInteger) {
+            // The address a C pointer holds, as an integer of the same size.
+            src = "transfer(" + src + ", 0_" + std::to_string(dest_kind) + ")";
+            last_expr_precedence = Precedence::Ext;
+            return;
+        }
+
         // Mapping cast kinds to their corresponding Fortran type names and valid kinds
         std::map<ASR::cast_kindType, std::pair<std::string, std::vector<int>>> cast_map = {
             {ASR::cast_kindType::IntegerToReal, {"real", {1, 2, 4, 8}}},
@@ -3905,6 +3912,7 @@ public:
             {ASR::cast_kindType::RealToComplex, {"cmplx", {4, 8}}},
             {ASR::cast_kindType::LogicalToInteger, {"int", {1, 2, 4, 8}}},
             {ASR::cast_kindType::ComplexToInteger, {"int", {4, 8}}},
+            {ASR::cast_kindType::UnsignedIntegerToInteger, {"int", {1, 2, 4, 8}}},
         };
 
         if (cast_map.find(x.m_kind) != cast_map.end()) {

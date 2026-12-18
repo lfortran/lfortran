@@ -43,6 +43,8 @@ use coarray_saved_mod, only: mod_sub
 use coarray_saved_mod, only: x
 use coarray_saved_mod, only: y
 implicit none
+integer(4) :: __caf_buffer
+integer(4) :: __caf_image
 integer(4), pointer, save :: a
 integer(4), dimension(:), pointer, save :: b
 integer(4), pointer, save :: c
@@ -57,7 +59,9 @@ call mod_sub()
 call coarray_saved_sub()
 call __module_prif_prif_sync_all()
 if (me == 1) then
-    a = lcompilers_prif_get_integer(4)(__cac_a__coarray_handle, [int(2, kind=8)], int(0, kind=8)) + 1
+    call __module_prif_prif_initial_team_index(__cac_a__coarray_handle, [int(2, kind=8)], __caf_image)
+    call __module_prif_prif_get(__caf_image, __cac_a__coarray_handle, 0_8, c_loc(__caf_buffer), 4_8)
+    a = __caf_buffer + 1
 end if
 call __module_prif_prif_sync_all()
 call __module_prif_prif_stop(.false.)
@@ -173,15 +177,6 @@ end interface
 
 subroutine coarray_saved_sub()
 end subroutine coarray_saved_sub
-
-integer(4) function lcompilers_prif_get_integer(4)(coarray_handle, sub, offset) result(result)
-    type(prif_coarray_handle), intent(in) :: coarray_handle
-    integer(4) :: image_num
-    integer(8), intent(in), value :: offset
-    integer(8), dimension(:), intent(in), value :: sub
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_get(image_num, coarray_handle, offset, c_loc(result), 4_8)
-end function lcompilers_prif_get_integer(4)
 
 integer(4) function lcompilers_prif_this_image()
     call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)

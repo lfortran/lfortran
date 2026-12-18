@@ -2674,6 +2674,7 @@ RUN(NAME intrinsics_tokenize_01 LABELS llvm llvm_wasm llvm_wasm_emcc) # Fortran 
 RUN(NAME storage_size_01 LABELS gfortran llvm) # storage_size of allocatable character
 RUN(NAME storage_size_02 LABELS gfortran llvm) # storage_size of run-time length characters
 RUN(NAME storage_size_03 LABELS gfortran llvm) # storage_size of real(10) (#17030)
+RUN(NAME storage_size_04 LABELS gfortran llvm) # storage_size of types with character components matches the array element stride (#20613)
 
 RUN(NAME extends_type_of_01 LABELS gfortran llvm)
 RUN(NAME extends_type_of_02 LABELS gfortran llvm) # polymorphic array arguments
@@ -5093,6 +5094,7 @@ RUN(NAME pointer_associated_component_array_01 LABELS gfortran llvm)
 RUN(NAME class_pointer_func_result_01 LABELS gfortran llvm)
 RUN(NAME class_pointer_target_01 LABELS gfortran llvm)
 RUN(NAME class_array_deepcopy_01 LABELS gfortran llvm)
+RUN(NAME class_array_deepcopy_02 LABELS gfortran llvm)
 RUN(NAME class_nominal_separate_01 LABELS gfortran llvm llvm2
     EXTRAFILES class_nominal_separate_01_a.f90 class_nominal_separate_01_b.f90)
 RUN(NAME intent_out_finalize_01 LABELS gfortran llvm)
@@ -5839,6 +5841,9 @@ RUN(NAME finalization_67 LABELS gfortran llvm)
 # snapshot aliased/mutated RHS values before LHS FINAL and ICEs on recursive
 # allocatable finalizable components)
 RUN(NAME finalization_68 LABELS llvm)
+RUN(NAME finalization_69 LABELS gfortran llvm)
+RUN(NAME finalization_teardown_01 LABELS gfortran llvm)
+RUN(NAME finalization_realloc_array_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 
 RUN(NAME read_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME read_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc COPY_TO_BIN read_02_data.txt)
@@ -8173,8 +8178,17 @@ RUN(NAME coarrays_78 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_64 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # change team coarray association list (#20649)
 RUN(NAME coarrays_80 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_90 EXTRA_ARGS --coarray=true)
-RUN(NAME coarrays_93 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_91 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed array sections
+RUN(NAME coarrays_92 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coarray dummy arguments
+RUN(NAME coarrays_93 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # allocatable coarray components
 RUN(NAME coarrays_94 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # saved array coarray to non-coarray array dummies
+RUN(NAME coarrays_95 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coarray dummies: cobounds, subobjects, procedure pointers
+RUN(NAME coarrays_96 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed reads in conditions and target subscripts
+RUN(NAME coarrays_97 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # coindexed scalars in specification expressions
+RUN(NAME coarrays_98 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed objects defined by procedures
+RUN(NAME coarrays_99 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # padded character puts; coarray components deallocated on return
+RUN(NAME coarrays_100 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # write-back of coindexed arguments of functions in IF, SELECT CASE, DO and DO WHILE heads
+RUN(NAME coarrays_104 EXTRA_ARGS --coarray=true)
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a
@@ -9533,6 +9547,10 @@ RUN(NAME pointer_component_array_section_01 LABELS gfortran llvm)
 RUN(NAME integer_kind_16_01 LABELS gfortran llvm)
 RUN(NAME integer_kind_16_02 LABELS gfortran llvm)
 RUN(NAME integer_kind_16_03 LABELS llvm)
+
+RUN(NAME derived_types_cross_scope_assign_01 LABELS gfortran llvm)
+RUN(NAME class_prefix_return_01 LABELS gfortran llvm)
+RUN(NAME class_empty_struct_01 LABELS gfortran llvm)
 
 if (LFORTRAN_SMOKE)
     get_property(smoke_tests DIRECTORY PROPERTY TESTS)
