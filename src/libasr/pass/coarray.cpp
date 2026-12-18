@@ -1,4 +1,7 @@
 #include <libasr/asr.h>
+#include <map>
+#include <set>
+#include <vector>
 #include <libasr/asr_builder.h>
 #include <libasr/asr_utils.h>
 #include <libasr/containers.h>
@@ -5561,6 +5564,156 @@ class ChangeTeamExitReplacer : public ASR::BaseStmtReplacer<ChangeTeamExitReplac
         }
 };
 
+// Finds, for each RETURN, EXIT, CYCLE and GO TO of a scoping unit, the BLOCK
+// constructs that it leaves, innermost first. The target of an EXIT or CYCLE
+// can be any construct around the BLOCK (a DO loop, an IF construct, ...), and
+// the target of a GO TO a label anywhere, so the constructs and the BLOCKs
+// around each statement are followed in source order.
+class BlockLeaveCollector : public ASR::BaseWalkVisitor<BlockLeaveCollector> {
+    private:
+        struct Construct {
+            std::string name;
+            bool is_loop;
+            size_t depth; // number of BLOCKs around the construct
+        };
+        std::map<const ASR::stmt_t*, std::vector<ASR::Block_t*>> &left;
+        std::vector<Construct> constructs;
+        std::vector<ASR::Block_t*> blocks;
+        std::map<int64_t, std::vector<ASR::Block_t*>> label_blocks;
+        std::vector<std::pair<const ASR::stmt_t*,
+            std::pair<int64_t, std::vector<ASR::Block_t*>>>> gotos;
+
+        void enter(const char *name, bool is_loop) {
+            constructs.push_back({name ? to_lower(name) : std::string(), is_loop, blocks.size()});
+        }
+
+        void leave() { constructs.pop_back(); }
+
+        // Leaving the construct leaves the BLOCKs from `depth` inwards.
+        void record(const ASR::stmt_t *s, size_t depth) {
+            std::vector<ASR::Block_t*> v;
+            for (size_t k = blocks.size(); k-- > depth;) v.push_back(blocks[k]);
+            if (!v.empty()) left[s] = v;
+        }
+
+        // The construct an EXIT or CYCLE refers to: the one with that name,
+        // or the innermost DO loop when it has none.
+        const Construct *target(const char *name) const {
+            for (size_t k = constructs.size(); k-- > 0;) {
+                if (name) {
+                    if (constructs[k].name == to_lower(name)) return &constructs[k];
+                } else if (constructs[k].is_loop) {
+                    return &constructs[k];
+                }
+            }
+            return nullptr;
+        }
+
+    public:
+        BlockLeaveCollector(std::map<const ASR::stmt_t*, std::vector<ASR::Block_t*>> &left_)
+            : left(left_) {}
+
+        void collect(ASR::stmt_t **body, size_t n_body) {
+            for (size_t i = 0; i < n_body; i++) visit_stmt(*body[i]);
+            for (auto &g : gotos) {
+                auto it = label_blocks.find(g.second.first);
+                if (it == label_blocks.end()) continue;
+                const std::vector<ASR::Block_t*> &from = g.second.second;
+                const std::vector<ASR::Block_t*> &to = it->second;
+                size_t p = 0;
+                while (p < from.size() && p < to.size() && from[p] == to[p]) p++;
+                std::vector<ASR::Block_t*> v;
+                for (size_t k = from.size(); k-- > p;) v.push_back(from[k]);
+                if (!v.empty()) left[g.first] = v;
+            }
+            constructs.clear(); blocks.clear(); label_blocks.clear(); gotos.clear();
+        }
+
+        // Contained procedures are visited on their own.
+        void visit_Function(const ASR::Function_t &) {}
+
+        void visit_DoLoop(const ASR::DoLoop_t &x) {
+            enter(x.m_name, true);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_DoLoop(x);
+            leave();
+        }
+
+        void visit_WhileLoop(const ASR::WhileLoop_t &x) {
+            enter(x.m_name, true);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_WhileLoop(x);
+            leave();
+        }
+
+        void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
+            enter(nullptr, true);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_DoConcurrentLoop(x);
+            leave();
+        }
+
+        void visit_If(const ASR::If_t &x) {
+            enter(x.m_name, false);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_If(x);
+            leave();
+        }
+
+        void visit_Select(const ASR::Select_t &x) {
+            enter(x.m_name, false);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_Select(x);
+            leave();
+        }
+
+        void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
+            enter(x.m_name, false);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_ChangeTeam(x);
+            leave();
+        }
+
+        // The symbol tables are not walked: a BLOCK is reached only through
+        // its BLOCK statement, so that the constructs around it are known.
+        void visit_Block(const ASR::Block_t &x) {
+            enter(x.m_name, false);
+            blocks.push_back(const_cast<ASR::Block_t*>(&x));
+            for (size_t i = 0; i < x.n_body; i++) visit_stmt(*x.m_body[i]);
+            blocks.pop_back();
+            leave();
+        }
+
+        // A BLOCK statement refers to its construct, it does not own it.
+        void visit_BlockCall(const ASR::BlockCall_t &x) {
+            visit_Block(*ASR::down_cast<ASR::Block_t>(x.m_m));
+        }
+
+        void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+            visit_AssociateBlock(*ASR::down_cast<ASR::AssociateBlock_t>(x.m_m));
+        }
+
+        void visit_AssociateBlock(const ASR::AssociateBlock_t &x) {
+            enter(x.m_name, false);
+            for (size_t i = 0; i < x.n_body; i++) visit_stmt(*x.m_body[i]);
+            leave();
+        }
+
+        void visit_Exit(const ASR::Exit_t &x) {
+            if (const Construct *c = target(x.m_stmt_name)) record(&x.base, c->depth);
+        }
+
+        void visit_Cycle(const ASR::Cycle_t &x) {
+            if (const Construct *c = target(x.m_stmt_name)) record(&x.base, c->depth);
+        }
+
+        void visit_Return(const ASR::Return_t &x) {
+            record(&x.base, 0);
+        }
+
+        void visit_GoToTarget(const ASR::GoToTarget_t &x) {
+            label_blocks[x.m_id] = blocks;
+        }
+
+        void visit_GoTo(const ASR::GoTo_t &x) {
+            gotos.push_back({&x.base, {x.m_target_id, blocks}});
+        }
+};
+
 class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor> {
     private:
         CoarrayPrifReplacer replacer;
@@ -5568,9 +5721,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
         // labels have at most 5 digits, so these start above them.
         int64_t next_change_team_exit_label = 100000;
         ASR::Function_t *current_func = nullptr;
-        // BLOCK constructs being visited, outermost first.
-        std::vector<ASR::Block_t*> block_stack;
-        std::vector<const ASR::Block_t*> done_blocks;
+        std::set<const ASR::Block_t*> done_blocks;
+        // For each RETURN, EXIT, CYCLE and GO TO that leaves BLOCK constructs,
+        // the BLOCKs it leaves, innermost first (see BlockLeaveCollector).
+        std::map<const ASR::stmt_t*, std::vector<ASR::Block_t*>> blocks_left;
 
         void emit_packed_co_broadcast(const Location &loc,
                 ASR::expr_t* a, ASR::expr_t* source_image,
@@ -5683,6 +5837,15 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             replacer.replace_expr(*current_expr);
         }
 
+        void visit_Program(const ASR::Program_t &x) {
+            ASR::Program_t &xx = const_cast<ASR::Program_t &>(x);
+            {
+                BlockLeaveCollector collector(blocks_left);
+                collector.collect(xx.m_body, xx.n_body);
+            }
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_Program(x);
+        }
+
         void visit_Function(const ASR::Function_t &x) {
             ASR::Function_t &xx = const_cast<ASR::Function_t &>(x);
             ASR::Function_t *saved_func = current_func;
@@ -5696,6 +5859,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                 for (size_t i = 0; i < xx.n_body; i++) nb.push_back(replacer.al, xx.m_body[i]);
                 xx.m_body = nb.p;
                 xx.n_body = nb.size();
+            }
+            {
+                BlockLeaveCollector collector(blocks_left);
+                collector.collect(xx.m_body, xx.n_body);
             }
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_Function(x);
             if (xx.n_body == 0 || xx.m_body[xx.n_body - 1]->type != ASR::stmtType::Return) {
@@ -5715,11 +5882,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
         // A local allocatable coarray of a BLOCK construct is deallocated when
         // the construct is left, like one of a procedure: the pointer is
         // nullified on entry and the exit code deallocates it only when it is
-        // associated. The other ways out of the construct (RETURN and
-        // EXIT <block-name>) are handled in transform_stmts.
+        // associated. The other ways out of the construct (RETURN, EXIT,
+        // CYCLE and GO TO) are handled in transform_stmts.
         void visit_Block(const ASR::Block_t &x) {
-            for (const ASR::Block_t *d : done_blocks) if (d == &x) return;
-            done_blocks.push_back(&x);
+            if (!done_blocks.insert(&x).second) return;
             ASR::Block_t &xx = const_cast<ASR::Block_t &>(x);
             Vec<ASR::stmt_t*> entry; entry.reserve(replacer.al, 1);
             replacer.prif.make_scope_entry_nullify_stmts(xx.base.base.loc, xx.m_symtab, entry);
@@ -5730,17 +5896,24 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                 xx.m_body = nb.p;
                 xx.n_body = nb.size();
             }
-            block_stack.push_back(&xx);
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_Block(x);
-            block_stack.pop_back();
             bool ends_with_jump = false;
             if (xx.n_body > 0) {
                 ASR::stmt_t *last = xx.m_body[xx.n_body - 1];
-                ends_with_jump = last->type == ASR::stmtType::Return;
-                if (last->type == ASR::stmtType::Exit) {
-                    ASR::Exit_t *e = ASR::down_cast<ASR::Exit_t>(last);
-                    ends_with_jump = e->m_stmt_name && xx.m_name
-                        && std::string(e->m_stmt_name) == std::string(xx.m_name);
+                if (last->type == ASR::stmtType::Return
+                        || last->type == ASR::stmtType::Exit
+                        || last->type == ASR::stmtType::Cycle) {
+                    // These leave this BLOCK, and its coarrays are
+                    // deallocated before them.
+                    ends_with_jump = true;
+                } else if (last->type == ASR::stmtType::GoTo) {
+                    // A GO TO ends the BLOCK only if it leaves it.
+                    auto it = blocks_left.find(last);
+                    if (it != blocks_left.end()) {
+                        for (ASR::Block_t *b : it->second) {
+                            if (b == &xx) ends_with_jump = true;
+                        }
+                    }
                 }
             }
             if (!ends_with_jump) {
@@ -6178,32 +6351,23 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     } else {
                         body.push_back(replacer.al, m_body[i]);
                     }
-                } else if (m_body[i]->type == ASR::stmtType::Return && current_func) {
-                    // Leaving the procedure leaves every BLOCK around the RETURN.
-                    for (size_t k = block_stack.size(); k-- > 0;) {
-                        replacer.prif.make_scope_exit_dealloc_stmts(
-                            m_body[i]->base.loc, block_stack[k]->m_symtab, body);
-                    }
-                    replacer.prif.make_scope_exit_dealloc_stmts(
-                        m_body[i]->base.loc, current_func->m_symtab, body);
-                    body.push_back(replacer.al, m_body[i]);
-                } else if (m_body[i]->type == ASR::stmtType::Exit && !block_stack.empty()
-                        && ASR::down_cast<ASR::Exit_t>(m_body[i])->m_stmt_name) {
-                    // EXIT <block-name> leaves that BLOCK and the ones inside it.
-                    // (An EXIT <loop-name> out of a BLOCK is not handled here.)
-                    const char *name = ASR::down_cast<ASR::Exit_t>(m_body[i])->m_stmt_name;
-                    size_t target = block_stack.size();
-                    for (size_t k = block_stack.size(); k-- > 0;) {
-                        if (block_stack[k]->m_name && std::string(block_stack[k]->m_name) == name) {
-                            target = k;
-                            break;
-                        }
-                    }
-                    if (target < block_stack.size()) {
-                        for (size_t k = block_stack.size(); k-- > target;) {
+                } else if (m_body[i]->type == ASR::stmtType::Return
+                        || m_body[i]->type == ASR::stmtType::Exit
+                        || m_body[i]->type == ASR::stmtType::Cycle
+                        || m_body[i]->type == ASR::stmtType::GoTo) {
+                    // A jump that leaves BLOCK constructs deallocates their
+                    // coarrays first, the innermost BLOCK first.
+                    auto left = blocks_left.find(m_body[i]);
+                    if (left != blocks_left.end()) {
+                        for (ASR::Block_t *blk : left->second) {
                             replacer.prif.make_scope_exit_dealloc_stmts(
-                                m_body[i]->base.loc, block_stack[k]->m_symtab, body);
+                                m_body[i]->base.loc, blk->m_symtab, body);
                         }
+                    }
+                    // Leaving the procedure deallocates its own coarrays.
+                    if (m_body[i]->type == ASR::stmtType::Return && current_func) {
+                        replacer.prif.make_scope_exit_dealloc_stmts(
+                            m_body[i]->base.loc, current_func->m_symtab, body);
                     }
                     body.push_back(replacer.al, m_body[i]);
                 }
