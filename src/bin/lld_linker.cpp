@@ -888,8 +888,11 @@ ElfLinkerOptions resolve_elf_linker_options(const std::vector<LinkInput> &inputs
             break;
         }
         // Skip the operands of common split linker options. For example,
-        // -rpath can take a string beginning with -L or --sysroot=.
-        if (LCompilers::linker_option_takes_operand(flag)) {
+        // -rpath can take a string beginning with -L or --sysroot=. An
+        // option that another linker takes without an operand does not
+        // skip the next argument.
+        if (LCompilers::linker_option_operand(flag)
+                == LCompilers::LinkerOperand::Next) {
             options.args.push_back(flag);
             if (has_operand(i)) {
                 options.args.push_back(forwarded[++i]);

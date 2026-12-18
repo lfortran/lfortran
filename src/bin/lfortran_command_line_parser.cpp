@@ -1314,42 +1314,74 @@ namespace LCompilers::CommandLineInterface {
 
         // A forwarded linker option takes its operand from the next linker
         // argument; otherwise the linker would take the next file or
-        // library instead
-        for (size_t i = 0; i < opts.link_inputs.size(); i++) {
+        // library instead. An option that only some linkers take with an
+        // operand is followed both ways, so that neither linker takes a file
+        // for an operand. `via[i]` is -2 if no way reaches the input `i` as
+        // an option or a file, -1 if a way without such an option does, and
+        // otherwise the first such option on a way to it.
+        size_t n_inputs = opts.link_inputs.size();
+        const int unreached = -2;
+        std::vector<int> via(n_inputs + 2, unreached);
+        via[0] = -1;
+        auto reach = [&](size_t j, int from) {
+            if (via[j] == unreached || from == -1) via[j] = from;
+        };
+        auto possible_error = [&](size_t i) {
+            const std::string &option = opts.link_inputs[i].value;
+            std::vector<std::string> abbreviated
+                = lc::linker_option_abbreviations(option);
+            if (abbreviated.empty()) {
+                return lc::LCompilersException("error: linkers differ in "
+                    "whether linker option '" + option + "' takes an "
+                    "operand; write '-" + option + "'");
+            }
+            std::string names = "'" + abbreviated[0] + "'";
+            for (size_t j = 1; j < abbreviated.size(); j++) {
+                names += (j + 1 == abbreviated.size() ? " or '" : ", '")
+                    + abbreviated[j] + "'";
+            }
+            return lc::LCompilersException("error: linker option '" + option
+                + "' may abbreviate " + names + ", which "
+                + (abbreviated.size() == 1 ? "takes" : "take")
+                + " an operand; write the full name");
+        };
+        for (size_t i = 0; i < n_inputs; i++) {
+            if (via[i] == unreached) continue;
             const LinkInput &input = opts.link_inputs[i];
-            if (input.kind != LinkInput::Kind::LinkerArg) continue;
-            if (input.value == "--") break;
-            bool next_is_linker_arg = i + 1 < opts.link_inputs.size()
+            if (input.kind != LinkInput::Kind::LinkerArg) {
+                reach(i + 1, via[i]);
+                continue;
+            }
+            // The rest are files on this way
+            if (input.value == "--") continue;
+            bool next_is_linker_arg = i + 1 < n_inputs
                 && opts.link_inputs[i + 1].kind == LinkInput::Kind::LinkerArg;
             // The size of `-G` is optional with GNU ld
             if (input.value == "-G") {
-                if (next_is_linker_arg && lc::is_gpsize_operand(
-                        opts.link_inputs[i + 1].value)) {
-                    i++;
-                }
+                reach(next_is_linker_arg && lc::is_gpsize_operand(
+                    opts.link_inputs[i + 1].value) ? i + 2 : i + 1, via[i]);
                 continue;
             }
-            std::vector<std::string> abbreviated;
-            if (!lc::linker_option_takes_operand(input.value)
-                    && !lc::linker_path_option_takes_operand(input.value)) {
-                abbreviated = lc::linker_option_abbreviations(input.value);
-                if (abbreviated.empty()) continue;
+            lc::LinkerOperand operand
+                = lc::linker_path_option_takes_operand(input.value)
+                ? lc::LinkerOperand::Next
+                : lc::linker_option_operand(input.value);
+            int from = via[i];
+            if (operand == lc::LinkerOperand::Possible && from == -1) {
+                from = static_cast<int>(i);
             }
+            if (operand != lc::LinkerOperand::Next) reach(i + 1, from);
+            if (operand == lc::LinkerOperand::None) continue;
             if (next_is_linker_arg) {
-                i++;
+                reach(i + 2, from);
                 continue;
             }
-            if (!abbreviated.empty()) {
-                std::string names = "'" + abbreviated[0] + "'";
-                for (size_t j = 1; j < abbreviated.size(); j++) {
-                    names += (j + 1 == abbreviated.size() ? " or '" : ", '")
-                        + abbreviated[j] + "'";
-                }
-                throw lc::LCompilersException("error: linker option '"
-                    + input.value + "' may abbreviate " + names + ", which "
-                    + (abbreviated.size() == 1 ? "takes" : "take")
-                    + " an operand; write the full name");
+            if (operand == lc::LinkerOperand::Possible) {
+                throw possible_error(i);
             }
+            // Each way to this option passes an option that linkers take
+            // differently
+            if (via[i] >= 0) throw possible_error(via[i]);
             throw lc::LCompilersException("error: missing operand of linker "
                 "option '" + input.value + "'; pass it with another "
                 "'--linker-arg'");

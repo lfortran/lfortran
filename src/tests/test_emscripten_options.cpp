@@ -663,9 +663,9 @@ TEST_CASE("Linker inputs keep their command line order")
             .link_inputs.size() == 3);
     }
     // GNU ld 2.46.1 options that LLD does not have, after `-Wl,` too
-    for (const char *option : {"-fuse-ld", "--fuse-ld", "--flto-partition",
+    for (const char *option : {"--fuse-ld", "--flto-partition",
             "--ctf-share-types", "--hash-size", "--max-cache-size",
-            "-orphan-handling", "-out-implib"}) {
+            "-orphan-handling", "--out-implib"}) {
         CAPTURE(option);
         std::string message = "error: missing operand of linker option '"
             + std::string(option) + "'; pass it with another '--linker-arg'";
@@ -676,6 +676,34 @@ TEST_CASE("Linker inputs keep their command line order")
         CHECK(parse_error({"a.o", wl.c_str()}) == message);
         std::string wl_operand = wl + ",bfd";
         CHECK(parse_ok({wl_operand.c_str(), "a.o"}).link_inputs.size() == 3);
+    }
+    // Linkers differ in whether these take the next argument: GNU ld takes
+    // `-format` for `-f ormat` and `-export-dynamic-symbol` for
+    // `-e xport-dynamic-symbol`, as does LLD 11 for the latter, so the next
+    // argument is an option in one linker and an operand in another
+    for (const char *option : {"-format", "-export-dynamic-symbol",
+            "-fuse-ld", "-out-implib", "-error-limit", "-hash-size"}) {
+        CAPTURE(option);
+        std::string message = "error: linkers differ in whether linker "
+            "option '" + std::string(option) + "' takes an operand; write '-"
+            + std::string(option) + "'";
+        std::string wl = std::string("-Wl,") + option;
+        std::string forwarded = std::string("--linker-arg=") + option;
+        CHECK(parse_error({wl.c_str(), "a.o"}) == message);
+        CHECK(parse_error({"a.o", forwarded.c_str()}) == message);
+        std::string masked = wl + ",--trace-symbol";
+        CHECK(parse_error({masked.c_str(), "a.o"}) == message);
+        CHECK(parse_error({forwarded.c_str(), "--linker-arg=--trace-symbol",
+            "a.o"}) == message);
+        std::string complete = masked + ",probe";
+        CHECK(parse_ok({complete.c_str(), "a.o"}).link_inputs.size() == 4);
+        std::string operand = wl + ",x,--trace-symbol,probe";
+        CHECK(parse_ok({operand.c_str(), "a.o"}).link_inputs.size() == 5);
+    }
+    for (const char *option : {"--format", "--export-dynamic-symbol"}) {
+        CAPTURE(option);
+        std::string wl = std::string("-Wl,") + option + ",--trace-symbol";
+        CHECK(parse_ok({wl.c_str(), "a.o"}).link_inputs.size() == 3);
     }
     // GNU ld takes an abbreviation of a long name, after one dash or two
     struct Abbreviation {
@@ -705,6 +733,23 @@ TEST_CASE("Linker inputs keep their command line order")
         CHECK(parse_ok({forwarded.c_str(), "--linker-arg=x", "a.o"})
             .link_inputs.size() == 3);
     }
+    // GNU ld need not take an abbreviation for an option with an operand, so
+    // an option after it takes its own
+    std::string un = "error: linker option '--un' may abbreviate "
+        "'--undefined' or '--unresolved-symbols', which take an operand; "
+        "write the full name";
+    CHECK(parse_error({"-Wl,--un,--trace-symbol", "a.o"}) == un);
+    CHECK(parse_error({"--linker-arg=--un", "--linker-arg=--trace-symbol",
+        "a.o"}) == un);
+    CHECK(parse_error({"-Wl,--trace-sym,-rpath", "a.o"}) == "error: linker "
+        "option '--trace-sym' may abbreviate '--trace-symbol', which takes "
+        "an operand; write the full name");
+    CHECK(parse_ok({"-Wl,--un,--trace-symbol,probe", "a.o"}).link_inputs
+        .size() == 4);
+    CHECK(parse_error({"-Wl,--un,x,-rpath", "a.o"}) == un);
+    CHECK(parse_error({"-Wl,--trace-symbol,--un,-rpath", "a.o"})
+        == "error: missing operand of linker option '-rpath'; pass it with "
+        "another '--linker-arg'");
     // Exact names and the arguments GNU ld does not take as an abbreviation
     for (const char *option : {"--trace", "-trace", "--export-dynamic",
             "--exp", "-exp", "--version", "-dy", "-flto", "-form", "-li",

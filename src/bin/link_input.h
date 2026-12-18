@@ -22,61 +22,6 @@ struct LinkInput {
     std::string value;
 };
 
-// Whether the linker argument `arg` is an option that takes the next linker
-// argument as its operand in GNU ld or LLD, other than the library and
-// sysroot paths (see `linker_path_option_takes_operand`), `-G` (see
-// `is_gpsize_operand`) and the abbreviations of GNU ld (see
-// `linker_option_abbreviations`)
-inline bool linker_option_takes_operand(const std::string &arg) {
-    // The options with a one letter name, and `-dT`
-    for (const char *option : {"-a", "-A", "-b", "-c", "-dT", "-e", "-f",
-            "-F", "-h", "-I", "-l", "-m", "-o", "-O", "-P", "-R", "-T",
-            "-u", "-y", "-Y", "-z"}) {
-        if (arg == option) return true;
-    }
-    if (arg.size() < 3 || arg[0] != '-') return false;
-    // A longer name can follow one dash or two, but `-o` takes the rest of
-    // `-output`
-    std::string name = arg.substr(arg[1] == '-' ? 2 : 1);
-    if (name.empty() || (arg[1] != '-' && name[0] == 'o'
-            && name != "orphan-handling" && name != "out-implib")) {
-        return false;
-    }
-    for (const char *option : {"android-memtag-mode", "architecture",
-            "assert", "audit", "auxiliary", "call-graph-ordering-file",
-            "chroot", "compress-debug-sections", "compress-sections",
-            "ctf-share-types", "default-script", "defsym", "depaudit",
-            "dependency-file", "dynamic-linker", "dynamic-list", "entry",
-            "error-handling-script", "error-limit", "exclude-libs",
-            "export-dynamic-symbol", "export-dynamic-symbol-list", "filter",
-            "fini", "flto-partition", "format", "fuse-ld", "gpsize",
-            "hash-size", "hash-style", "ignore-unresolved-symbol",
-            "image-base", "in-implib", "init", "irpgo-profile",
-            "just-symbols", "keep-unique", "library", "load-pass-plugin",
-            "lto-known-safe-vtables", "Map", "max-cache-size",
-            "mips-got-size", "mllvm", "mri-script", "oformat",
-            "opt-remarks-filename", "opt-remarks-format",
-            "opt-remarks-hotness-threshold", "opt-remarks-passes",
-            "orphan-handling", "out-implib", "output", "pack-dyn-relocs",
-            "plugin", "plugin-opt", "print-symbol-order", "remap-inputs",
-            "remap-inputs-file", "reproduce", "require-defined",
-            "retain-symbols-file", "rpath", "rpath-link", "rsp-quoting",
-            "script", "section-ordering-file", "section-start",
-            "shuffle-sections", "soname", "sort-section",
-            "spare-dynamic-tags", "split-stack-adjust-size",
-            "symbol-ordering-file", "target2", "task-link", "Tbss", "Tdata",
-            "thinlto-cache-policy", "thinlto-distributor-arg",
-            "thinlto-remote-compiler-arg", "threads",
-            "time-trace-granularity", "Tldata-segment", "trace-symbol",
-            "Trodata-segment", "Ttext", "Ttext-segment", "undefined",
-            "undefined-glob", "unresolved-symbols",
-            "version-exports-section", "version-script",
-            "warn-backrefs-exclude", "why-live", "wrap"}) {
-        if (name == option) return true;
-    }
-    return false;
-}
-
 // The options of GNU ld that take an operand and that the linker argument
 // `arg` may abbreviate, as `--name`: GNU ld 2.46.1 takes a unique prefix of
 // a long name after one dash or two (`getopt_long_only`), and a prefix of
@@ -153,6 +98,92 @@ inline std::vector<std::string> linker_option_abbreviations(
     }
     std::sort(abbreviated.begin(), abbreviated.end());
     return abbreviated;
+}
+
+// Whether a linker option takes the next linker argument as its operand
+enum class LinkerOperand {
+    // In no linker
+    None,
+    // In every linker, or the link fails
+    Next,
+    // In some linkers, while others silently take the next argument for an
+    // option or a file
+    Possible,
+};
+
+// Whether the linker argument `arg` is an option that takes the next linker
+// argument as its operand in GNU ld 2.46.1 or LLD 11 to 21, other than the
+// library and sysroot paths (see `linker_path_option_takes_operand`) and `-G`
+// (see `is_gpsize_operand`)
+inline LinkerOperand linker_option_operand(const std::string &arg) {
+    // The options with a one letter name, and `-dT`
+    for (const char *option : {"-a", "-A", "-b", "-c", "-dT", "-e", "-f",
+            "-F", "-h", "-I", "-l", "-m", "-o", "-O", "-P", "-R", "-T",
+            "-u", "-y", "-Y", "-z"}) {
+        if (arg == option) return LinkerOperand::Next;
+    }
+    bool two_dashes = arg.size() > 1 && arg[0] == '-' && arg[1] == '-';
+    std::string name = arg.size() < 3 || arg[0] != '-' ? ""
+        : arg.substr(two_dashes ? 2 : 1);
+    bool listed = false;
+    for (const char *option : {"android-memtag-mode", "architecture",
+            "assert", "audit", "auxiliary", "call-graph-ordering-file",
+            "chroot", "compress-debug-sections", "compress-sections",
+            "ctf-share-types", "default-script", "defsym", "depaudit",
+            "dependency-file", "dynamic-linker", "dynamic-list", "entry",
+            "error-handling-script", "error-limit", "exclude-libs",
+            "export-dynamic-symbol", "export-dynamic-symbol-list", "filter",
+            "fini", "flto-partition", "format", "fuse-ld", "gpsize",
+            "hash-size", "hash-style", "ignore-unresolved-symbol",
+            "image-base", "in-implib", "init", "irpgo-profile",
+            "just-symbols", "keep-unique", "library", "load-pass-plugin",
+            "lto-known-safe-vtables", "Map", "max-cache-size",
+            "mips-got-size", "mllvm", "mri-script", "oformat",
+            "opt-remarks-filename", "opt-remarks-format",
+            "opt-remarks-hotness-threshold", "opt-remarks-passes",
+            "orphan-handling", "out-implib", "output", "pack-dyn-relocs",
+            "plugin", "plugin-opt", "print-symbol-order", "remap-inputs",
+            "remap-inputs-file", "reproduce", "require-defined",
+            "retain-symbols-file", "rpath", "rpath-link", "rsp-quoting",
+            "script", "section-ordering-file", "section-start",
+            "shuffle-sections", "soname", "sort-section",
+            "spare-dynamic-tags", "split-stack-adjust-size",
+            "symbol-ordering-file", "target2", "task-link", "Tbss", "Tdata",
+            "thinlto-cache-policy", "thinlto-distributor-arg",
+            "thinlto-remote-compiler-arg", "threads",
+            "time-trace-granularity", "Tldata-segment", "trace-symbol",
+            "Trodata-segment", "Ttext", "Ttext-segment", "undefined",
+            "undefined-glob", "unresolved-symbols",
+            "version-exports-section", "version-script",
+            "warn-backrefs-exclude", "why-live", "wrap"}) {
+        if (name == option) listed = true;
+    }
+    if (listed && two_dashes) return LinkerOperand::Next;
+    if (listed) {
+        // After one dash, these names take the next argument in each linker
+        for (const char *option : {"auxiliary", "compress-debug-sections",
+                "defsym", "dynamic-linker", "dynamic-list", "entry",
+                "exclude-libs", "filter", "fini", "hash-style", "init",
+                "just-symbols", "library", "Map", "orphan-handling", "plugin",
+                "retain-symbols-file", "rpath", "rpath-link", "script",
+                "section-start", "soname", "sort-section", "Tbss", "Tdata",
+                "trace-symbol", "Ttext", "Ttext-segment", "undefined",
+                "unresolved-symbols", "version-script", "wrap"}) {
+            if (name == option) return LinkerOperand::Next;
+        }
+        // Each linker takes the rest of `-output` for the operand of `-o`
+        if (name[0] == 'o' && name != "out-implib") {
+            return LinkerOperand::None;
+        }
+        // A linker takes the others for a one letter option with the rest
+        // attached, as GNU ld takes `-format` for `-f ormat`, or needs two
+        // dashes, while another takes the next argument
+        return LinkerOperand::Possible;
+    }
+    if (!linker_option_abbreviations(arg).empty()) {
+        return LinkerOperand::Possible;
+    }
+    return LinkerOperand::None;
 }
 
 // Whether the linker argument `arg` is a library or sysroot path option that
