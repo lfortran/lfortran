@@ -662,6 +662,58 @@ TEST_CASE("Linker inputs keep their command line order")
         CHECK(parse_ok({forwarded.c_str(), "--linker-arg=-pie", "a.o"})
             .link_inputs.size() == 3);
     }
+    // GNU ld 2.46.1 options that LLD does not have, after `-Wl,` too
+    for (const char *option : {"-fuse-ld", "--fuse-ld", "--flto-partition",
+            "--ctf-share-types", "--hash-size", "--max-cache-size",
+            "-orphan-handling", "-out-implib"}) {
+        CAPTURE(option);
+        std::string message = "error: missing operand of linker option '"
+            + std::string(option) + "'; pass it with another '--linker-arg'";
+        std::string forwarded = std::string("--linker-arg=") + option;
+        std::string wl = std::string("-Wl,") + option;
+        CHECK(parse_error({forwarded.c_str(), "a.o"}) == message);
+        CHECK(parse_error({wl.c_str(), "a.o"}) == message);
+        CHECK(parse_error({"a.o", wl.c_str()}) == message);
+        std::string wl_operand = wl + ",bfd";
+        CHECK(parse_ok({wl_operand.c_str(), "a.o"}).link_inputs.size() == 3);
+    }
+    // GNU ld takes an abbreviation of a long name, after one dash or two
+    struct Abbreviation {
+        const char *option;
+        const char *full;
+    };
+    for (const Abbreviation &a : std::vector<Abbreviation>{
+            {"--trace-sym", "'--trace-symbol'"},
+            {"-trace-sym", "'--trace-symbol'"}, {"--sonam", "'--soname'"},
+            {"-ent", "'--entry'"}, {"--fuse", "'--fuse-ld'"},
+            {"-j", "'--just-symbols'"}, {"--outp", "'--output'"},
+            {"-ou", "'--out-implib'"}, {"--Ma", "'--Map'"},
+            {"--rpat", "'--rpath' or '--rpath-link'"},
+            {"-ex", "'--exclude-libs'"},
+            {"--re", "'--remap-inputs', '--remap-inputs-file', "
+                "'--require-defined' or '--retain-symbols-file'"}}) {
+        CAPTURE(a.option);
+        std::string message = "error: linker option '" + std::string(a.option)
+            + "' may abbreviate " + a.full + ", which "
+            + (std::string(a.full).find(" or ") == std::string::npos
+                ? "takes" : "take") + " an operand; write the full name";
+        std::string forwarded = std::string("--linker-arg=") + a.option;
+        std::string wl = std::string("-Wl,") + a.option;
+        CHECK(parse_error({forwarded.c_str(), "a.o"}) == message);
+        CHECK(parse_error({wl.c_str(), "a.o"}) == message);
+        CHECK(parse_error({"a.o", wl.c_str()}) == message);
+        CHECK(parse_ok({forwarded.c_str(), "--linker-arg=x", "a.o"})
+            .link_inputs.size() == 3);
+    }
+    // Exact names and the arguments GNU ld does not take as an abbreviation
+    for (const char *option : {"--trace", "-trace", "--export-dynamic",
+            "--exp", "-exp", "--version", "-dy", "-flto", "-form", "-li",
+            "-library-p", "-outp", "-of", "-Bstatic", "-lm", "-t", "-M",
+            "--as-needed", "-zdefs"}) {
+        CAPTURE(option);
+        std::string wl = std::string("-Wl,") + option;
+        CHECK(parse_error({wl.c_str(), "a.o"}) == "");
+    }
     // `-output` is `-o utput`
     CHECK(parse_ok({"--linker-arg=-output", "a.o"}).link_inputs.size() == 2);
     // GNU ld takes the size of `-G` only if it is a number; otherwise `-G`

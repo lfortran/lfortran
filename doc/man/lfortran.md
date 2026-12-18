@@ -28,7 +28,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `-U TEXT ...`: Undefine `<macro>`, including a predefined one; `-D` and `-U` options apply in command line order
 - `--version`: Display compiler version information
 - `-O LEVEL`: Optimization level `1`, `2` or `3`; omit it for the default. It is accepted and does not change the generated code yet (see `--fast`). `-O0`, `-Os`, `-Ofast` and other values are rejected
-- `--linker-arg=ARG`: Pass `ARG` to the linker, in command line order with the files, `-L` and `-l`; repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`. A linker option that takes a separate operand, such as `-rpath` or `-L`, takes it from the next `--linker-arg`; without one it is an error
+- `--linker-arg=ARG`: Pass `ARG` to the linker, in command line order with the files, `-L` and `-l`; repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`. A linker option that takes a separate operand, such as `-rpath` or `-L`, takes it from the next `--linker-arg`; without one it is an error, as it is for an abbreviation of such a GNU ld option, such as `--trace-sym`, which must then be written in full
 - `--pic`: Generate position independent code, as for a shared library; `--pic=false` and `--pie=false` cancel an earlier `--pic` or `--pie`, respectively
 - `--pie`: Generate position independent code for an executable. It does not select a position independent executable link; use `--linker-arg=-pie` for that
 - `--default-integer-kind=KIND`: Kind of the default integer type (`4` or `8`); kind 8 also selects `--descriptor-index-64`

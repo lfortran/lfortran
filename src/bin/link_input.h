@@ -1,6 +1,7 @@
 #ifndef LFORTRAN_LINK_INPUT_H
 #define LFORTRAN_LINK_INPUT_H
 
+#include <algorithm>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -22,9 +23,10 @@ struct LinkInput {
 };
 
 // Whether the linker argument `arg` is an option that takes the next linker
-// argument as its operand in both GNU ld and LLD, other than the library and
-// sysroot paths (see `linker_path_option_takes_operand`) and `-G` (see
-// `is_gpsize_operand`)
+// argument as its operand in GNU ld or LLD, other than the library and
+// sysroot paths (see `linker_path_option_takes_operand`), `-G` (see
+// `is_gpsize_operand`) and the abbreviations of GNU ld (see
+// `linker_option_abbreviations`)
 inline bool linker_option_takes_operand(const std::string &arg) {
     // The options with a one letter name, and `-dT`
     for (const char *option : {"-a", "-A", "-b", "-c", "-dT", "-e", "-f",
@@ -36,18 +38,22 @@ inline bool linker_option_takes_operand(const std::string &arg) {
     // A longer name can follow one dash or two, but `-o` takes the rest of
     // `-output`
     std::string name = arg.substr(arg[1] == '-' ? 2 : 1);
-    if (name.empty() || (arg[1] != '-' && name[0] == 'o')) return false;
+    if (name.empty() || (arg[1] != '-' && name[0] == 'o'
+            && name != "orphan-handling" && name != "out-implib")) {
+        return false;
+    }
     for (const char *option : {"android-memtag-mode", "architecture",
             "assert", "audit", "auxiliary", "call-graph-ordering-file",
             "chroot", "compress-debug-sections", "compress-sections",
-            "default-script", "defsym", "depaudit", "dependency-file",
-            "dynamic-linker", "dynamic-list", "entry",
+            "ctf-share-types", "default-script", "defsym", "depaudit",
+            "dependency-file", "dynamic-linker", "dynamic-list", "entry",
             "error-handling-script", "error-limit", "exclude-libs",
             "export-dynamic-symbol", "export-dynamic-symbol-list", "filter",
-            "fini", "format", "gpsize", "hash-style",
-            "ignore-unresolved-symbol", "image-base", "in-implib", "init",
-            "irpgo-profile", "just-symbols", "keep-unique", "library",
-            "load-pass-plugin", "lto-known-safe-vtables", "Map",
+            "fini", "flto-partition", "format", "fuse-ld", "gpsize",
+            "hash-size", "hash-style", "ignore-unresolved-symbol",
+            "image-base", "in-implib", "init", "irpgo-profile",
+            "just-symbols", "keep-unique", "library", "load-pass-plugin",
+            "lto-known-safe-vtables", "Map", "max-cache-size",
             "mips-got-size", "mllvm", "mri-script", "oformat",
             "opt-remarks-filename", "opt-remarks-format",
             "opt-remarks-hotness-threshold", "opt-remarks-passes",
@@ -69,6 +75,84 @@ inline bool linker_option_takes_operand(const std::string &arg) {
         if (name == option) return true;
     }
     return false;
+}
+
+// The options of GNU ld that take an operand and that the linker argument
+// `arg` may abbreviate, as `--name`: GNU ld 2.46.1 takes a unique prefix of
+// a long name after one dash or two (`getopt_long_only`), and a prefix of
+// the names that need two dashes only after two dashes and if no other long
+// name has this prefix (ld/lexsup.c, ld/emultempl/elf.em). LLD does not take
+// abbreviations.
+inline std::vector<std::string> linker_option_abbreviations(
+        const std::string &arg) {
+    std::vector<std::string> abbreviated;
+    if (arg.size() < 2 || arg[0] != '-' || arg == "--"
+            || arg.find('=') != std::string::npos) {
+        return abbreviated;
+    }
+    bool two_dashes = arg[1] == '-';
+    std::string name = arg.substr(two_dashes ? 2 : 1);
+    // The options that need two dashes: after one dash, `-o` takes the rest
+    // of `-output`
+    const std::initializer_list<const char *> two_dash_options = {
+        "architecture", "export-dynamic-symbol", "export-dynamic-symbol-list",
+        "format", "mri-script", "oformat", "output"};
+    const std::initializer_list<const char *> options = {"assert", "audit",
+        "auxiliary", "compress-debug-sections", "ctf-share-types",
+        "default-script", "defsym", "depaudit", "dependency-file", "dT",
+        "dynamic-linker", "dynamic-list", "entry", "error-handling-script",
+        "exclude-libs", "filter", "fini", "flto-partition", "fuse-ld",
+        "gpsize", "hash-size", "hash-style", "ignore-unresolved-symbol",
+        "image-base", "init", "just-symbols", "library", "library-path",
+        "Map", "max-cache-size", "orphan-handling", "out-implib", "plugin",
+        "plugin-opt", "remap-inputs", "remap-inputs-file", "require-defined",
+        "retain-symbols-file", "rpath", "rpath-link", "script",
+        "section-ordering-file", "section-start", "soname", "sort-section",
+        "spare-dynamic-tags", "sysroot", "task-link", "Tbss", "Tdata",
+        "Tldata-segment", "trace-symbol", "Trodata-segment", "Ttext",
+        "Ttext-segment", "undefined", "unresolved-symbols",
+        "version-exports-section", "version-script", "wrap"};
+    // The options without an operand whose names are a prefix of one above
+    const std::initializer_list<const char *> exact_options = {"dy",
+        "export-dynamic", "flto", "trace", "version"};
+    // GNU ld rewrites `-l<name>` to `--library=<name>`
+    if (name.empty() || (!two_dashes && name[0] == 'l')) return abbreviated;
+    // The options with a one letter name
+    const std::string letters = "AEFGILMNOPRSTVXYabcdefghilmnoqrstuvwxyz";
+    if (!two_dashes && name.size() == 1
+            && letters.find(name[0]) != std::string::npos) {
+        return abbreviated;
+    }
+    auto is_prefix = [&](const char *option) {
+        std::string full = option;
+        return full.size() > name.size()
+            && full.compare(0, name.size(), name) == 0;
+    };
+    for (auto list : {options, two_dash_options, exact_options}) {
+        for (const char *option : list) {
+            if (name == option) return abbreviated;
+        }
+    }
+    bool one_dash_prefix = false;
+    for (auto list : {options, exact_options}) {
+        for (const char *option : list) {
+            if (is_prefix(option)) one_dash_prefix = true;
+        }
+    }
+    for (const char *option : options) {
+        if (is_prefix(option)) {
+            abbreviated.push_back(std::string("--") + option);
+        }
+    }
+    if (two_dashes && !one_dash_prefix) {
+        for (const char *option : two_dash_options) {
+            if (is_prefix(option)) {
+                abbreviated.push_back(std::string("--") + option);
+            }
+        }
+    }
+    std::sort(abbreviated.begin(), abbreviated.end());
+    return abbreviated;
 }
 
 // Whether the linker argument `arg` is a library or sysroot path option that

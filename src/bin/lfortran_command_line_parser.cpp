@@ -1270,13 +1270,26 @@ namespace LCompilers::CommandLineInterface {
                 }
                 continue;
             }
+            std::vector<std::string> abbreviated;
             if (!lc::linker_option_takes_operand(input.value)
                     && !lc::linker_path_option_takes_operand(input.value)) {
-                continue;
+                abbreviated = lc::linker_option_abbreviations(input.value);
+                if (abbreviated.empty()) continue;
             }
             if (next_is_linker_arg) {
                 i++;
                 continue;
+            }
+            if (!abbreviated.empty()) {
+                std::string names = "'" + abbreviated[0] + "'";
+                for (size_t j = 1; j < abbreviated.size(); j++) {
+                    names += (j + 1 == abbreviated.size() ? " or '" : ", '")
+                        + abbreviated[j] + "'";
+                }
+                throw lc::LCompilersException("error: linker option '"
+                    + input.value + "' may abbreviate " + names + ", which "
+                    + (abbreviated.size() == 1 ? "takes" : "take")
+                    + " an operand; write the full name");
             }
             throw lc::LCompilersException("error: missing operand of linker "
                 "option '" + input.value + "'; pass it with another "
