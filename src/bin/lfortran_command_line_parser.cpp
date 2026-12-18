@@ -409,13 +409,47 @@ namespace LCompilers::CommandLineInterface {
             }
             return option;
         };
+        // CLI11's `split_long` and `split_short`: any other argument, such
+        // as `-1.f90` or `-.o`, is a positional, except a digit option of
+        // the command that parses it
+        auto valid_first_char = [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '_'
+                || c == '?' || c == '@';
+        };
+        auto is_long = [&](const std::string &arg) {
+            return arg.size() > 2 && arg[0] == '-' && arg[1] == '-'
+                && valid_first_char(arg[2]);
+        };
+        auto is_short = [&](const std::string &arg) {
+            if (arg.size() < 2 || arg[0] != '-' || !valid_first_char(arg[1])) {
+                return false;
+            }
+            return !std::isdigit(static_cast<unsigned char>(arg[1]))
+                || current->get_option_no_throw(arg.substr(0, 2)) != nullptr;
+        };
+        // A positional fills those of a subcommand first, then goes to the
+        // main command if the subcommand falls through
+        auto add_positional = [&](const std::string &arg) {
+            if (current == &app) {
+                files.push_back(arg);
+            } else if (has_remaining_positionals()
+                    || !current->get_fallthrough()) {
+                positionals++;
+            } else {
+                files.push_back(arg);
+            }
+        };
         for (size_t i = 0; i < raw.size(); i++) {
             std::string arg = raw[i];
             if (arg == "--") {
-                if (current != &app && !has_remaining_positionals()) {
-                    terminated.assign(raw.begin() + i + 1, raw.end());
-                } else if (current == &app) {
+                if (current == &app) {
                     files.insert(files.end(), raw.begin() + i + 1, raw.end());
+                } else if (!has_remaining_positionals()) {
+                    terminated.assign(raw.begin() + i + 1, raw.end());
+                } else {
+                    for (size_t j = i + 1; j < raw.size(); j++) {
+                        add_positional(raw[j]);
+                    }
                 }
                 break;
             }
@@ -423,39 +457,43 @@ namespace LCompilers::CommandLineInterface {
                 current = &app;
                 continue;
             }
-            if (arg.size() < 2 || arg[0] != '-') {
-                if (current == &app) {
+            if (!is_long(arg) && !is_short(arg)) {
+                if (current == &app && !subcommand_used) {
+                    CLI::App *subcommand = nullptr;
                     try {
-                        if (subcommand_used) {
-                            throw CLI::OptionNotFound(arg);
-                        }
-                        current = app.get_subcommand(arg);
+                        subcommand = app.get_subcommand(arg);
+                    } catch (const CLI::OptionNotFound &) {
+                    }
+                    if (subcommand != nullptr) {
+                        current = subcommand;
                         positionals = 0;
                         subcommand_used = true;
-                    } catch (const CLI::OptionNotFound &) {
-                        files.push_back(arg);
+                        continue;
                     }
-                } else {
-                    positionals++;
                 }
+                add_positional(arg);
                 continue;
             }
             // The separate arguments that the last option of `arg` takes
             size_t operands = 0;
-            while (arg.size() >= 2 && arg[0] == '-') {
+            while (true) {
                 OptionOccurrence occurrence;
                 std::string rest;
-                if (arg[1] == '-') {
+                if (is_long(arg)) {
                     size_t equal = arg.find('=');
                     occurrence.name = arg.substr(0, equal);
                     occurrence.has_value = equal != std::string::npos;
                     if (occurrence.has_value) {
                         occurrence.value = arg.substr(equal + 1);
                     }
-                } else {
+                } else if (is_short(arg)) {
                     occurrence.name = arg.substr(0, 2);
                     rest = arg.substr(2);
                     occurrence.has_value = false;
+                } else {
+                    // The rest of a cluster, such as `-1.o` after `-c`
+                    add_positional(arg);
+                    break;
                 }
                 const CLI::Option *option = find_option(occurrence.name);
                 bool takes_value = option != nullptr
@@ -479,6 +517,20 @@ namespace LCompilers::CommandLineInterface {
             i += operands;
         }
         return occurrences;
+    }
+
+    // Appends the files that CLI11 takes for the positional `file`: those
+    // in `[a,b]`, none for `[]`, else `file`
+    static void expand_file(const std::string &file,
+            std::vector<std::string> &files) {
+        if (!file.empty() && file.front() == '[' && file.back() == ']') {
+            for (const std::string &part : CLI::detail::split(
+                    file.substr(1, file.size() - 2), ',')) {
+                if (!part.empty()) expand_file(part, files);
+            }
+            return;
+        }
+        files.push_back(file);
     }
 
     // A use of a temporary spelling of an option
@@ -962,9 +1014,16 @@ namespace LCompilers::CommandLineInterface {
         const auto &parse_order = app.parse_order();
         size_t file_count = std::count(parse_order.begin(), parse_order.end(),
             files_option);
-        if (file_count == raw_files.size()) {
+        std::vector<std::string> expanded_files;
+        for (const std::string &file : raw_files) {
+            expand_file(file, expanded_files);
+        }
+        // The files as given only if they are the positionals that CLI11
+        // parsed, not just as many
+        if (file_count == raw_files.size()
+                && expanded_files == opts.arg_files) {
             opts.arg_files = raw_files;
-        } else if (file_count != opts.arg_files.size()) {
+        } else {
             throw lc::LCompilersException("error: cannot read the input "
                 "files in command line order; write a file name that starts "
                 "with '[' and ends with ']' as './<name>'");

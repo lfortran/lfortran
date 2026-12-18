@@ -765,6 +765,18 @@ TEST_CASE("Input files are the arguments as given, in command line order")
         "[]", "-o"});
     CHECK(parse_ok({"--version", "--", "[]"}).arg_files
         == std::vector<std::string>{"[]"});
+    // CLI11 takes an argument such as `-1.o` or `-.o` for a file, as it
+    // does the rest `-1.o` of the cluster `-c1.o`
+    auto literal = parse_ok({"-1.o", "-.o", "--", "[alias.o]"});
+    CHECK(literal.arg_files == std::vector<std::string>{"-1.o", "-.o",
+        "[alias.o]"});
+    REQUIRE(literal.link_inputs.size() == 3);
+    CHECK(literal.link_inputs[0].kind == Kind::File);
+    CHECK(literal.link_inputs[0].value == "-1.o");
+    CHECK(literal.link_inputs[2].value == "[alias.o]");
+    auto cluster = parse_ok({"-c1.o", "[b.o]"});
+    CHECK(cluster.arg_c);
+    CHECK(cluster.arg_files == std::vector<std::string>{"-1.o", "[b.o]"});
 }
 
 TEST_CASE("A WebAssembly or MSVC link keeps the inputs in command line order")
@@ -877,6 +889,15 @@ TEST_CASE("A subcommand rejects the arguments after `--` that follows its file")
             CHECK_THROWS_AS(parser.parse(), CLI::ExtrasError);
         }
     }
+    // CLI11 takes `-1.f90` for the file of the subcommand
+    for (const char *subcommand : {"fmt", "pywrap", "mod"}) {
+        CAPTURE(subcommand);
+        std::vector<const char *> argv = {"lfortran", subcommand, "-1.f90",
+            "--", "--no-warnings"};
+        LFortranCommandLineParser parser(argv.size(), argv.data());
+        CHECK_THROWS_AS(parser.parse(), CLI::ExtrasError);
+    }
+    CHECK(parse_ok({"fmt", "-1.f90"}).arg_fmt_file == "-1.f90");
     // `--` before the file or at the end leaves the file to the subcommand
     CHECK(parse_ok({"fmt", "--", "-input.f90"}).arg_fmt_file == "-input.f90");
     CHECK(parse_ok({"fmt", "input.f90", "--"}).arg_fmt_file == "input.f90");

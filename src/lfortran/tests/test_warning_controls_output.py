@@ -143,11 +143,10 @@ def check_show_errors(lfortran, workdir, args, expected):
             fail(cmd, p, "diagnostics %s, expected %s" % (got, expected))
 
 
-def check_after_double_dash(lfortran, workdir, extra):
+def check_after_double_dash(lfortran, workdir, extra, name):
     """An argument after the `--` that follows the file of `fmt` is not
     a compiler option: it is rejected and the file is not rewritten"""
     with tempfile.TemporaryDirectory(dir=workdir) as cwd:
-        name = "cpp_warning.f90"
         with open(os.path.join(cwd, name), "w") as f:
             f.write(CPP_WARNING)
         cmd, p = run(lfortran, cwd, ["--cpp", "--warnings-as-errors", "fmt",
@@ -250,9 +249,11 @@ def main():
             (["--warnings-as-errors", "--no-warnings-as-errors"], "warning")]:
         check_show_asr_pass_warning(lfortran, args.workdir, gpu_source,
                                     options, level)
-    for extra in ["--no-warnings", "--no-warnings-as-errors", "--help",
-                  "--help=warnings"]:
-        check_after_double_dash(lfortran, args.workdir, extra)
+    # CLI11 takes `-1.f90` for a file, not an option
+    for name in ["cpp_warning.f90", "-1.f90"]:
+        for extra in ["--no-warnings", "--no-warnings-as-errors", "--help",
+                      "--help=warnings", "--no-warnings={}"]:
+            check_after_double_dash(lfortran, args.workdir, extra, name)
     check(lfortran, args.workdir, "pointer.f90", POINTER, ["--show-wat"],
           stdout="(module")
     check(lfortran, args.workdir, "pointer.f90", POINTER,
