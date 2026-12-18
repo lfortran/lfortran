@@ -11,6 +11,7 @@
 #include <libasr/string_utils.h>
 
 #ifdef HAVE_LFORTRAN_LLVM
+#include <llvm/BinaryFormat/Magic.h>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/Object/Archive.h>
 #include <llvm/Object/Binary.h>
@@ -275,6 +276,19 @@ bool append_cuda_source_from_input_impl(
     } else if (auto *archive = llvm::dyn_cast<llvm::object::Archive>(binary)) {
         llvm::Error err = llvm::Error::success();
         for (auto child : archive->children(err)) {
+            // Members compiled with LTO hold LLVM bitcode, which has no
+            // sections to embed CUDA sources in.
+            auto child_buffer_or_err = child.getBuffer();
+            if (!child_buffer_or_err) {
+                std::cerr << "Failed to read archive member: "
+                          << llvm::toString(child_buffer_or_err.takeError())
+                          << std::endl;
+                return false;
+            }
+            if (llvm::identify_magic(*child_buffer_or_err)
+                    == llvm::file_magic::bitcode) {
+                continue;
+            }
             auto child_binary_or_err = child.getAsBinary();
             if (!child_binary_or_err) {
                 std::cerr << "Failed to open archive member binary: "
