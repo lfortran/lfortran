@@ -6748,3 +6748,22 @@ module cc1_slash_init_hint_2_m
     real cc1_hint_ovf(2) /1e999, 1.0/
     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
 end module
+
+module cc1_coindexed_array_m
+    type :: cc1_coindexed_array_t
+        integer, allocatable :: c(:)[:]
+    end type
+contains
+    subroutine cc1_coindexed_array(t)
+        type(cc1_coindexed_array_t), intent(inout) :: t
+        ! A coindexed array needs a section subscript list
+        integer, save :: a(3)[*], m2(2,2)[*]
+        integer :: b(3), b2(2,2)
+        b = a[1]
+        b = t%c[1]
+        b = a(:)[1]
+        b = t%c(:)[1]
+        b2 = m2[1]
+        b2 = m2(:,:)[1]
+    end subroutine
+end module
