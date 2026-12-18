@@ -291,6 +291,28 @@ TEST_CASE("Warning options select warnings by name or group")
             "'--help=warnings'");
 }
 
+TEST_CASE("The language server's arguments are in command line order")
+{
+    using LCompilers::WarningName;
+    // The language server passes its flags and then the file
+    for (bool shown : {false, true}) {
+        std::vector<std::string> args = {"--warnings=implicit-save",
+            "--no-warnings=implicit-save", "-DA", "-UA", "input.f90"};
+        if (shown) std::swap(args[0], args[1]);
+        LFortranCommandLineParser parser(args);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(LCompilers::warning_enabled(
+            parser.opts.compiler_options.warning_controls,
+            WarningName::ImplicitSave, false) == shown);
+        const auto &macros
+            = parser.opts.compiler_options.c_preprocessor_macro_options;
+        REQUIRE(macros.size() == 2);
+        CHECK(!macros[0].undefine);
+        CHECK(macros[1].undefine);
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+}
+
 TEST_CASE("Temporary spellings warn by default or on request")
 {
     const std::vector<const char *> warned = {"--march=native",

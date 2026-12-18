@@ -820,7 +820,7 @@ namespace LCompilers::CommandLineInterface {
         if (argv != nullptr) {
             for (int i = 1; i < argc; i++) raw_args.push_back(argv[i]);
         } else {
-            raw_args.assign(args.rbegin(), args.rend());
+            raw_args = args;
         }
 
         for (const OptionOccurrence &occurrence
@@ -870,7 +870,9 @@ namespace LCompilers::CommandLineInterface {
             if (argv != nullptr) {
                 app.parse(argc, argv);
             } else {
-                app.parse(args);
+                // CLI11 takes the arguments of a vector from its back
+                std::vector<std::string> reversed(args.rbegin(), args.rend());
+                app.parse(reversed);
             }
         } catch (const CLI::CallForHelp &) {
             // `--help=<category>`; `--help <word>` is the general help

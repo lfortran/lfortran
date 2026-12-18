@@ -118,6 +118,7 @@ namespace LCompilers::CommandLineInterface {
 
     class LFortranCommandLineParser {
     public:
+        // The arguments in command line order, without the program name
         LFortranCommandLineParser(std::vector<std::string> &args);
         LFortranCommandLineParser(int argc, const char *const *argv);
 
