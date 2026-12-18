@@ -21,16 +21,51 @@ struct LinkInput {
     std::string value;
 };
 
-// Whether the linker argument `arg` is a common GNU ld or LLD option that
-// takes the next linker argument as its operand, other than the library and
-// sysroot paths (see `linker_path_option_takes_operand`)
+// Whether the linker argument `arg` is a GNU ld or LLD option that takes the
+// next linker argument as its operand, other than the library and sysroot
+// paths (see `linker_path_option_takes_operand`)
 inline bool linker_option_takes_operand(const std::string &arg) {
-    for (const char *option : {"-rpath", "--rpath", "-rpath-link",
-            "--rpath-link", "-R", "-T", "--script", "-l", "--library", "-z",
-            "-u", "--undefined", "-soname", "--soname", "-h", "-m", "-e",
-            "--entry", "-o", "--output", "--dynamic-linker",
-            "-dynamic-linker", "--version-script", "--defsym", "--wrap"}) {
+    // The options with a one letter name, and `-dT`
+    for (const char *option : {"-a", "-A", "-b", "-c", "-dT", "-e", "-f",
+            "-F", "-G", "-h", "-I", "-l", "-m", "-o", "-O", "-P", "-R", "-T",
+            "-u", "-y", "-Y", "-z"}) {
         if (arg == option) return true;
+    }
+    if (arg.size() < 3 || arg[0] != '-') return false;
+    // A longer name can follow one dash or two, but `-o` takes the rest of
+    // `-output`
+    std::string name = arg.substr(arg[1] == '-' ? 2 : 1);
+    if (name.empty() || (arg[1] != '-' && name[0] == 'o')) return false;
+    for (const char *option : {"android-memtag-mode", "architecture",
+            "assert", "audit", "auxiliary", "call-graph-ordering-file",
+            "chroot", "compress-debug-sections", "compress-sections",
+            "default-script", "defsym", "depaudit", "dependency-file",
+            "dynamic-linker", "dynamic-list", "entry",
+            "error-handling-script", "error-limit", "exclude-libs",
+            "export-dynamic-symbol", "export-dynamic-symbol-list", "filter",
+            "fini", "format", "gpsize", "hash-style",
+            "ignore-unresolved-symbol", "image-base", "in-implib", "init",
+            "irpgo-profile", "just-symbols", "keep-unique", "library",
+            "load-pass-plugin", "lto-known-safe-vtables", "Map",
+            "mips-got-size", "mllvm", "mri-script", "oformat",
+            "opt-remarks-filename", "opt-remarks-format",
+            "opt-remarks-hotness-threshold", "opt-remarks-passes",
+            "orphan-handling", "out-implib", "output", "pack-dyn-relocs",
+            "plugin", "plugin-opt", "print-symbol-order", "remap-inputs",
+            "remap-inputs-file", "reproduce", "require-defined",
+            "retain-symbols-file", "rpath", "rpath-link", "rsp-quoting",
+            "script", "section-ordering-file", "section-start",
+            "shuffle-sections", "soname", "sort-section",
+            "spare-dynamic-tags", "split-stack-adjust-size",
+            "symbol-ordering-file", "target2", "task-link", "Tbss", "Tdata",
+            "thinlto-cache-policy", "thinlto-distributor-arg",
+            "thinlto-remote-compiler-arg", "threads",
+            "time-trace-granularity", "Tldata-segment", "trace-symbol",
+            "Trodata-segment", "Ttext", "Ttext-segment", "undefined",
+            "undefined-glob", "unresolved-symbols",
+            "version-exports-section", "version-script",
+            "warn-backrefs-exclude", "why-live", "wrap"}) {
+        if (name == option) return true;
     }
     return false;
 }

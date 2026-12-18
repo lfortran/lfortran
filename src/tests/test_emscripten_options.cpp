@@ -650,6 +650,20 @@ TEST_CASE("Linker inputs keep their command line order")
     CHECK(parse_error({"--linker-arg=--sysroot", "a.o"}) == "error: missing "
         "operand of linker option '--sysroot'; pass it with another "
         "'--linker-arg'");
+    // A longer name follows one dash or two
+    for (const char *option : {"--trace-symbol", "-trace-symbol", "-y",
+            "--exclude-libs", "--init", "-init", "-Map", "--Map",
+            "--rpath-link", "-dT"}) {
+        std::string forwarded = std::string("--linker-arg=") + option;
+        CAPTURE(option);
+        CHECK(parse_error({forwarded.c_str(), "a.o"}) == "error: missing "
+            "operand of linker option '" + std::string(option) + "'; pass "
+            "it with another '--linker-arg'");
+        CHECK(parse_ok({forwarded.c_str(), "--linker-arg=-pie", "a.o"})
+            .link_inputs.size() == 3);
+    }
+    // `-output` is `-o utput`
+    CHECK(parse_ok({"--linker-arg=-output", "a.o"}).link_inputs.size() == 2);
     // Arguments after the linker's own `--` are not options
     CHECK(parse_ok({"--linker-arg=--", "--linker-arg=-rpath", "a.o"})
         .link_inputs.size() == 3);
