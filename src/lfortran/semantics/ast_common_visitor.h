@@ -3076,7 +3076,7 @@ public:
     std::vector<std::string> current_entry_args;
 
     bool is_current_procedure_arg(const std::string &name) const {
-        return std::find(current_procedure_args.begin(),
+        return !is_derived_type && std::find(current_procedure_args.begin(),
             current_procedure_args.end(), name) != current_procedure_args.end();
     }
 
