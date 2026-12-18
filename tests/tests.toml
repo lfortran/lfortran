@@ -9200,3 +9200,24 @@ filename = "coarray_internal_io_01.f90"
 fortran = true
 pass = "coarray"
 options = "--coarray=true"
+
+[[test]]
+filename = "coarray_dummy_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_component_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+# array_struct_temporary runs before the coarray pass in the pipeline. It
+# gives the scalar assigned to a coindexed section its shape, which the
+# coarray pass alone would otherwise get from the other image.
+[[test]]
+filename = "coarray_strided_01.f90"
+fortran = true
+pass = "array_struct_temporary,coarray"
+options = "--coarray=true"
