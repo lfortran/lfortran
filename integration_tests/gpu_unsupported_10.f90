@@ -5,7 +5,8 @@
 ! BLOCK construct in a function), in a BLOCK and in an ASSOCIATE construct in
 ! a loop, and around a whole loop, in the program and in a subroutine. Code
 ! that never runs is not on the unsupported list wherever it is, so each
-! loop is offloaded in every mode, not only with --fast.
+! loop is offloaded without --fast as well, unless --gpu-allow-cpu-fallback
+! is given.
 module gpu_unsupported_10_m
 implicit none
 logical, parameter :: debug = .false.

@@ -180,11 +180,13 @@ public:
             if (!device_caps.device_selected()) {
                 xx.m_exec_target = host_exec_target(pass_options);
             } else {
-                // When a device is selected, dead_branch_removal folds before
-                // this pass, in every mode, the IF and SELECT CASE constructs
-                // whose condition or selector is known at compile time that
-                // it can fold, so the branches and cases it removes keep no
-                // loop off the device. With --fast, dead_code_removal has removed more
+                // When a device is selected, without
+                // --gpu-allow-cpu-fallback dead_branch_removal folds before
+                // this pass, in every mode,
+                // the IF and SELECT CASE constructs whose condition or
+                // selector is known at compile time that it can fold, so the
+                // branches and cases it removes keep no loop off the device.
+                // With --fast, dead_code_removal has removed more
                 // (pass_manager.h), so a loop whose only unsupported
                 // construct is in what only it removes goes to the device
                 // only with --fast. A dead statement that neither removes

@@ -34,6 +34,12 @@ outcomes:
 `--gpu-allow-cpu-fallback` therefore softens only the unsupported list. It
 never hides a failure of the offloading pipeline.
 
+Without `--fast` the flag also decides whether a statement that a
+compile-time constant shows never runs counts as used: it does with the
+flag, and it does not without it. So a loop whose only statement from the
+unsupported list is such a statement is offloaded without the flag and runs
+on the CPU, with the warning, with it (see "Debug and `--fast`" below).
+
 ## The unsupported list
 
 The unsupported list names the constructs that LFortran does not offload on a
@@ -187,10 +193,11 @@ combines its partial results in an unspecified order in both, and that fast
 math changes floating-point results as it does on the host. They offload
 the same loops, except for those described next.
 
-With a GPU backend the compiler first folds, in every mode, `if` and
-`select case` constructs whose condition or selector is known at compile
-time, in the forms its dead code removal handles. That removes the branch
-or the cases that never run, such as a `print` under a false named
+With a GPU backend and without `--gpu-allow-cpu-fallback`, the compiler
+first folds, in every mode,
+`if` and `select case` constructs whose condition or selector is known at
+compile time, in the forms its dead code removal handles. That removes the
+branch or the cases that never run, such as a `print` under a false named
 constant. A statement removed this way keeps no loop off the device in
 either mode, wherever it is: in the loop, in a `block` or `associate`
 construct in it, in a procedure the loop calls, or around the loop itself.
@@ -205,7 +212,13 @@ judges to have no effect, such as some calls of subroutines whose body is
 empty, and some conditions with a reference to a pure function. A loop
 whose only construct the device cannot run is in something only `--fast`
 removes goes to the device only with `--fast`; without it, the loop is
-treated as any other loop with a construct the device cannot run. Under
+treated as any other loop with a construct the device cannot run.
+
+With `--gpu-allow-cpu-fallback` and without `--fast` nothing is folded
+first: a loop with a statement the device cannot run stays on the CPU even
+when a constant shows that the statement never runs. With `--fast` it goes
+to the device when the optimizer's dead code removal removes the statement.
+Under
 `--separate-compilation` a separate module procedure implemented in a
 submodule compiled to its own file is checked as that file has it, with its
 dead code, in both modes.

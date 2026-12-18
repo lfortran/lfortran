@@ -5745,6 +5745,16 @@ RUN(NAME dead_code_removal_01 LABELS gfortran llvm)
 RUN(NAME gpu_dead_branch_removal_01 LABELS gfortran llvm cuda NO_FAST)
 RUN(NAME gpu_dead_branch_removal_02 LABELS gfortran llvm cuda NO_FAST)
 RUN(NAME gpu_dead_branch_removal_03 LABELS gfortran llvm cuda NO_FAST)
+# With --gpu-allow-cpu-fallback and without --fast nothing is folded before
+# the device check, so the dead statement keeps each of these loops on the
+# CPU. Each also holds something the device cannot run that the check does not
+# see, and fails to compile once the loop goes to the device.
+# NO_FAST: with --fast the dead WRITE is removed and the loop goes to the
+# device, which rejects the variable the statement left in the BLOCK (#20869).
+RUN(NAME gpu_dead_branch_removal_04 LABELS gfortran llvm cuda NO_FAST EXTRA_ARGS --gpu-allow-cpu-fallback)
+# The device cannot take the character dummy argument (#21065). With --fast
+# the call is removed. No llvm label, for the reason given above openmp_147.
+RUN(NAME gpu_dead_branch_removal_05 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops --gpu-allow-cpu-fallback GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME finalization_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME finalization_02 LABELS gfortran llvm EXTRA_ARGS -g GFORTRAN_ARGS -g)
