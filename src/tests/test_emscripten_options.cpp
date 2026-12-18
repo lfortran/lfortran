@@ -700,6 +700,65 @@ TEST_CASE("Option values and clustered short options end where CLI11 ends them")
     CHECK(files.arg_files == std::vector<std::string>{"--warnings=", "-fPIC"});
 }
 
+TEST_CASE("Compiler options after fmt or pywrap are validated")
+{
+    struct Case {
+        std::vector<const char *> options;
+        const char *message;
+    };
+    const Case cases[] = {
+        {{"--warnings="}, "error: missing warning name in '--warnings='; "
+            "see '--help=warnings'"},
+        {{"--pic="}, "error: missing value in '--pic='"},
+        {{"--fixed-line-length=", "72"},
+            "error: missing value in '--fixed-line-length='"},
+        {{"--fast=1junk"},
+            "error: invalid value '1junk' in '--fast=1junk'; use true or false"},
+        {{"-f", "PIC"},
+            "error: unsupported option '-f' with a separate argument"},
+        {{"--no-warnings={}"}, "error: unknown warning '{}' in "
+            "'--no-warnings={}'; see '--help=warnings'"},
+    };
+    for (const char *subcommand : {"fmt", "pywrap"}) {
+        for (const auto &c : cases) {
+            CAPTURE(subcommand);
+            CAPTURE(c.options[0]);
+            std::vector<const char *> before = c.options;
+            before.push_back(subcommand);
+            before.push_back("input.f90");
+            CHECK(parse_error(before) == c.message);
+            std::vector<const char *> after = {subcommand};
+            after.insert(after.end(), c.options.begin(), c.options.end());
+            after.push_back("input.f90");
+            CHECK(parse_error(after) == c.message);
+        }
+    }
+    // The options of the subcommand and their values are not compiler options
+    auto fmt = parse_ok({"fmt", "-i", "--spaces", "2", "input.f90"});
+    CHECK(fmt.arg_fmt_inplace);
+    CHECK(fmt.arg_fmt_file == "input.f90");
+    CHECK(parse_ok({"pywrap", "--array-order", "--warnings=", "input.f90"})
+        .arg_pywrap_array_order == "--warnings=");
+    auto fixed = parse_ok({"fmt", "--fixed-form", "-i", "input.f90"});
+    CHECK(fixed.compiler_options.fixed_form);
+    CHECK(parse_ok({"kernel", "-f", "--warnings="}).arg_kernel_f
+        == "--warnings=");
+    CHECK(parse_ok({"fmt", "--", "--warnings="}).arg_fmt_file
+        == "--warnings=");
+}
+
+TEST_CASE("CLI11's empty value {} is not a warning selector")
+{
+    for (const char *name : {"--warnings", "--no-warnings",
+            "--warnings-as-errors", "--no-warnings-as-errors"}) {
+        std::string option = std::string(name) + "={}";
+        CAPTURE(option);
+        CHECK(parse_error({option.c_str(), "-c", "input.f90"})
+            == "error: unknown warning '{}' in '" + option
+                + "'; see '--help=warnings'");
+    }
+}
+
 TEST_CASE("-O takes exactly one level from 1 to 3")
 {
     for (const char *level : {"1", "2", "3"}) {

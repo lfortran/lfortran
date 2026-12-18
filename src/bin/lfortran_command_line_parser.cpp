@@ -372,15 +372,20 @@ namespace LCompilers::CommandLineInterface {
     // CLI11 does: a short option that takes a value ends a cluster such as
     // `-co` and takes the rest of it, or else the next argument. Not the
     // values taken as separate arguments, not the options of a subcommand
-    // and nothing after `--`.
+    // and nothing after `--`. After a subcommand that falls through, such as
+    // `fmt`, the options it does not have are those of the main command.
     static std::vector<OptionOccurrence> main_option_occurrences(CLI::App &app,
             const std::vector<std::string> &raw) {
         std::vector<OptionOccurrence> occurrences;
         CLI::App *current = &app;
+        // Whether the option `name` is one of the main command
+        bool main_option = true;
         auto find_option = [&](const std::string &name) {
             const CLI::Option *option = current->get_option_no_throw(name);
+            main_option = current == &app;
             if (option == nullptr && current != &app) {
                 option = app.get_option_no_throw(name);
+                main_option = current->get_fallthrough();
             }
             return option;
         };
@@ -421,7 +426,7 @@ namespace LCompilers::CommandLineInterface {
                     occurrence.value = rest;
                     rest.clear();
                 }
-                if (current == &app) {
+                if (main_option) {
                     occurrences.push_back(occurrence);
                 }
                 if (option == nullptr) break;
@@ -846,6 +851,17 @@ namespace LCompilers::CommandLineInterface {
                     && option != linker_option
                     && option != linker_path_option) {
                 parse_flag_value(name, occurrence.value);
+            }
+            // CLI11 turns the value `{}` into the default of a flag
+            for (const CLI::Option *selector_option : {warnings_option,
+                    no_warnings_option, warnings_as_errors_option,
+                    no_warnings_as_errors_option}) {
+                if (option == selector_option && !occurrence.value.empty()
+                        && !lc::is_warning_selector(occurrence.value)) {
+                    throw lc::LCompilersException("error: unknown warning '"
+                        + occurrence.value + "' in '" + name + "="
+                        + occurrence.value + "'; see '--help=warnings'");
+                }
             }
             if (!occurrence.value.empty()) {
                 continue;
