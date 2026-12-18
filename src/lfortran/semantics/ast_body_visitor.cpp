@@ -2444,13 +2444,39 @@ public:
                 throw SemanticAbort();
             }
         }
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, a_iostat);
         tmp = ASR::make_FileOpen_t(
             al, x.base.base.loc, x.m_label, a_newunit, a_filename, a_status, a_form, a_access, a_iostat, a_iomsg, a_action, a_delim, a_recl, a_position, a_blank, a_encoding, a_sign, a_decimal, a_round, a_pad, a_asynchronous, a_convert);
         tmp_vec.push_back(tmp);
+        emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, a_iostat, tmp_vec);
         if (err_label != -1) {
-            emit_err_label_jump(err_label, a_iostat, x.base.base.loc, tmp_vec);
+            emit_err_label_jump(err_label, orig_iostat ? orig_iostat : a_iostat, x.base.base.loc, tmp_vec);
         }
         tmp = nullptr;
+    }
+
+    ASR::expr_t* prepare_i32_iostat_temp(const Location &loc, ASR::expr_t *&iostat_arg) {
+        if (!iostat_arg || !ASRUtils::is_integer(*ASRUtils::expr_type(iostat_arg)) ||
+                ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(iostat_arg)) == 4) {
+            return nullptr;
+        }
+        ASR::expr_t *orig_iostat = iostat_arg;
+        ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        ASRUtils::ASRBuilder b(al, loc);
+        std::string temp_name = current_scope->get_unique_name("__lfortran_iostat");
+        iostat_arg = b.Variable(current_scope, temp_name, int32_type, ASRUtils::intent_local);
+        return orig_iostat;
+    }
+
+    void emit_i32_iostat_copyback(const Location &loc, ASR::expr_t *orig_iostat,
+            ASR::expr_t *temp_iostat, std::vector<ASR::asr_t*> &stmts) {
+        if (!orig_iostat) return;
+        ASR::expr_t *value = temp_iostat;
+        ImplicitCastRules::set_converted_value(al, loc, &value,
+            ASRUtils::expr_type(value),
+            ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(orig_iostat)), diag);
+        stmts.push_back(ASRUtils::make_Assignment_t_util(
+            al, loc, orig_iostat, value, nullptr, false, false));
     }
 
     void visit_Close(const AST::Close_t& x) {
@@ -2599,7 +2625,13 @@ public:
                 }));
             throw SemanticAbort();
         }
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, a_iostat);
         tmp = ASR::make_FileClose_t(al, x.base.base.loc, x.m_label, a_unit, a_iostat, a_iomsg, a_err, a_status);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, a_iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     void visit_Backspace(const AST::Backspace_t& x) {
@@ -2733,7 +2765,13 @@ public:
                 }));
             throw SemanticAbort();
         }
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, a_iostat);
         tmp = ASR::make_FileBackspace_t(al, x.base.base.loc, x.m_label, a_unit, a_iostat, a_iomsg, a_err);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, a_iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     static void collect_implied_do_vars(ASR::expr_t* e, std::vector<ASR::symbol_t*>& vars) {
@@ -5490,7 +5528,13 @@ public:
         ASR::expr_t *unit = args[0], *iostat = args[1], *err = args[2], *iomsg = args[3];
         check_io_specifier_is_variable(iostat, "iostat");
         check_io_specifier_is_variable(iomsg, "iomsg");
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, iostat);
         tmp = ASR::make_FileRewind_t(al, x.base.base.loc, x.m_label, unit, iostat, err, iomsg);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     void visit_Endfile(const AST::Endfile_t& x) {
@@ -5502,7 +5546,13 @@ public:
         ASR::expr_t *unit = args[0], *iostat = args[1], *iomsg  = args[2], *err = args[3];
         check_io_specifier_is_variable(iostat, "iostat");
         check_io_specifier_is_variable(iomsg, "iomsg");
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, iostat);
         tmp = ASR::make_FileEndfile_t(al, x.base.base.loc, x.m_label, unit, iostat, iomsg, err);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     void visit_Instantiate(const AST::Instantiate_t &x) {
@@ -5711,26 +5761,40 @@ public:
         check_inquire_integer_variable(size, "size");
         check_inquire_integer_variable(pos, "pos");
 
-        // SIZE= and POS= are queried as integer(8); a variable of another
-        // kind is assigned from a statement-local integer(8) temporary.
+        // UNIT= is passed to the runtime as integer(4).
+        if (unit && ASRUtils::is_integer(*ASRUtils::expr_type(unit)) &&
+                ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(unit)) != 4) {
+            ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 4));
+            ImplicitCastRules::set_converted_value(al, x.base.base.loc, &unit,
+                ASRUtils::expr_type(unit), int32_type, diag);
+        }
+
+        // SIZE= and POS= are queried as integer(8), while RECL=, NUMBER=,
+        // IOSTAT=, and NEXTREC= are queried as integer(4); a variable of
+        // another kind is assigned from a statement-local temporary.
         SymbolTable *int64_scope = nullptr;
         std::vector<std::pair<ASR::expr_t*, ASR::expr_t*>> int64_targets;
-        auto query_as_int64 = [&](ASR::expr_t *&arg, const char *temp_name) {
-            if (!arg || ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(arg)) == 8) {
+        auto query_as_int_kind = [&](ASR::expr_t *&arg, const char *temp_name, int target_kind) {
+            if (!arg || !ASRUtils::is_integer(*ASRUtils::expr_type(arg)) ||
+                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(arg)) == target_kind) {
                 return;
             }
             if (!int64_scope) {
                 int64_scope = al.make_new<SymbolTable>(current_scope);
             }
-            ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 8));
+            ASR::ttype_t *target_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, target_kind));
             ASRUtils::ASRBuilder b(al, x.base.base.loc);
             ASR::expr_t *temp = b.Variable(int64_scope, temp_name,
-                int64_type, ASRUtils::intent_local);
+                target_type, ASRUtils::intent_local);
             int64_targets.push_back({arg, temp});
             arg = temp;
         };
-        query_as_int64(size, "__lfortran_inquire_size");
-        query_as_int64(pos, "__lfortran_inquire_pos");
+        query_as_int_kind(size, "__lfortran_inquire_size", 8);
+        query_as_int_kind(pos, "__lfortran_inquire_pos", 8);
+        query_as_int_kind(recl, "__lfortran_inquire_recl", 4);
+        query_as_int_kind(number, "__lfortran_inquire_number", 4);
+        query_as_int_kind(iostat, "__lfortran_inquire_iostat", 4);
+        query_as_int_kind(nextrec, "__lfortran_inquire_nextrec", 4);
 
         tmp = ASR::make_FileInquire_t(al, x.base.base.loc, x.m_label,
                                   unit, file, iostat, err,
@@ -5784,7 +5848,13 @@ public:
         ASR::expr_t *unit = args[0], *err = args[1], *iomsg = args[2], *iostat = args[3];
         check_io_specifier_is_variable(iostat, "iostat");
         check_io_specifier_is_variable(iomsg, "iomsg");
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, iostat);
         tmp = ASR::make_Flush_t(al, x.base.base.loc, x.m_label, unit, err, iomsg, iostat);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     // F2018 R1035 and R1036: a bound of a pointer bounds-spec or
