@@ -8,6 +8,7 @@ must succeed.
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -68,6 +69,38 @@ def check(lfortran, workdir, name, source, args, output=None):
                 fail(cmd, p, "%s was written" % output)
 
 
+# A style suggestion (`.eq.`) and the implicit-save warning
+IMPLICIT_SAVE = """\
+subroutine implicit_save()
+implicit none
+integer :: x = 5
+if (x .eq. 1) print *, x
+end subroutine
+"""
+
+# The LSP severities of the diagnostic levels
+ERROR, WARNING, STYLE = 0, 1, 4
+SAVE = "Assuming implicit save attribute for variable declaration"
+EQ = "Use '==' instead of '.eq.'"
+
+
+def check_show_errors(lfortran, workdir, args, expected):
+    """`--show-errors` reports what the compiler reports, with severities"""
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        name = "implicit_save.f90"
+        with open(os.path.join(cwd, name), "w") as f:
+            f.write(IMPLICIT_SAVE)
+        cmd, p = run(lfortran, cwd, ["--show-errors"] + args + [name])
+        try:
+            diagnostics = json.loads(p.stdout)["diagnostics"]
+        except (ValueError, KeyError) as e:
+            fail(cmd, p, "invalid JSON: %s" % e)
+            return
+        got = sorted((d["severity"], d["message"]) for d in diagnostics)
+        if got != sorted(expected):
+            fail(cmd, p, "diagnostics %s, expected %s" % (got, expected))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lfortran", required=True)
@@ -92,6 +125,22 @@ def main():
         gpu_source = f.read()
     check(lfortran, args.workdir, "gpu_metal_291.f90", gpu_source,
           ["--gpu=cuda", "--show-gpu-kernel-source"])
+
+    warning = (WARNING, SAVE + " [--warnings=implicit-save]")
+    error = (ERROR, SAVE + " [--warnings-as-errors=implicit-save]")
+    style = (STYLE, EQ)
+    for options, expected in [
+            ([], [style, warning]),
+            (["--no-warnings"], [style]),
+            (["--no-warnings", "--warnings=implicit-save"], [style, warning]),
+            (["--warnings=implicit-save", "--no-warnings"], [style, warning]),
+            (["--warnings=all", "--no-warnings"], [style, warning]),
+            (["--warnings=implicit-save", "--no-warnings=implicit-save"],
+             [style]),
+            (["--no-style-suggestions"], [warning]),
+            (["--no-warnings", "--no-style-suggestions"], []),
+            (["--warnings-as-errors=implicit-save"], [style, error])]:
+        check_show_errors(lfortran, args.workdir, options, expected)
 
     if failures:
         print("\n\n".join(failures))

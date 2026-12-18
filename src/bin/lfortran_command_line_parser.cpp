@@ -1194,16 +1194,6 @@ namespace LCompilers::CommandLineInterface {
                 "'--linker-arg'");
         }
 
-        // The last global --warnings or --no-warnings
-        for (const lc::WarningControl &control : warning_controls) {
-            if (control.selector.empty()) {
-                if (control.kind == lc::WarningControlKind::Show) {
-                    compiler_options.show_warnings = true;
-                } else if (control.kind == lc::WarningControlKind::Hide) {
-                    compiler_options.show_warnings = false;
-                }
-            }
-        }
         report_deprecated_uses(deprecated_uses, warning_controls,
             opts.option_warnings);
 

@@ -272,14 +272,13 @@ TEST_CASE("Warning options select warnings by name or group")
     CHECK(controls[3].selector.empty());
     CHECK(controls[4].selector == "all");
     CHECK(parser.arg_files == std::vector<std::string>{"input.f90"});
-    CHECK(parser.compiler_options.show_warnings);
 
     // A global selector does not take the next argument
     auto separate = parse_ok({"--no-warnings", "input.f90"});
     CHECK(separate.arg_files == std::vector<std::string>{"input.f90"});
-    CHECK(!separate.compiler_options.show_warnings);
-    CHECK(parse_ok({"--no-warnings", "--warnings", "input.f90"})
-        .compiler_options.show_warnings);
+    REQUIRE(separate.compiler_options.warning_controls.size() == 1);
+    CHECK(separate.compiler_options.warning_controls[0].kind
+        == WarningControlKind::Hide);
 
     CHECK(parse_error({"--warnings=unused", "input.f90"})
         == "error: unknown warning 'unused' in '--warnings=unused'; see "
