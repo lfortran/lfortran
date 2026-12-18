@@ -135,10 +135,12 @@ A boolean option such as `--pic` can also be given a value, as in
 `--no-style-suggestions`, `--implicit-typing` and `--no-implicit-typing`,
 `--implicit-argument-casting` and `--no-implicit-argument-casting`, and
 `--realloc-lhs-arrays` and `--no-realloc-lhs-arrays`, and of the values of
-`--separate-compilation`, the last one given wins, also over the preset of
-`--std`; `--no-implicit-typing=false` is `--implicit-typing`. A deprecated
-spelling counts as its replacement. Of `--pic` and `--pie`, the last one given
-selects the relocation model. `--cpp` and `--no-cpp` cannot be given together.
+`--separate-compilation`, `--fixed-form`, `--implicit-interface`,
+`--print-leading-space`, `--logical-casting` and `--legacy-array-sections`,
+the last one given wins, also over the preset of `--std`;
+`--no-implicit-typing=false` is `--implicit-typing`. A deprecated spelling
+counts as its replacement. Of `--pic` and `--pie`, the last one given selects
+the relocation model. `--cpp` and `--no-cpp` cannot be given together.
 
 # DEPRECATED OPTIONS
 
