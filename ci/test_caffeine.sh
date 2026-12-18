@@ -154,7 +154,7 @@ make -C caffeine/app prif
 
 # Number of coarray images
 
-CAF_IMAGES=${CAF_IMAGES:-2}
+CAF_IMAGES=${CAF_IMAGES:-4}
 
 echo "Using CAF_IMAGES=$CAF_IMAGES"
 

@@ -203,7 +203,7 @@ example `pixi run caffeine --force --verbose`.
 the source file, such as extra source files and `--coarray=true` or
 `--coarray=false`, to LFortran. With `--coarray=true` it links Caffeine and
 GASNet and runs the program with `gasnetrun_smp` on `-n` images (default
-`$CAF_IMAGES`, or 2). Without it, or with `--coarray=false`, LFortran compiles
+`$CAF_IMAGES`, or 4). Without it, or with `--coarray=false`, LFortran compiles
 coarrays for a single image and the program runs directly; `-n` must then be
 1. Executables are written to `build/<environment>/caffeine/run`.
 

@@ -1753,6 +1753,14 @@ class CaffeineTests(unittest.TestCase):
         self.assertFalse({call["command"] for call in calls} &
                          {"mpifort", "cmake", "caf", "cafrun", "pixi"})
 
+    def test_default_image_count_is_four(self):
+        # Tests that register no NUM_IMAGES run on 4 images unless CAF_IMAGES
+        # says otherwise; the registered counts still apply.
+        del self.env["CAF_IMAGES"]
+        result, calls = self.run_caffeine("exhaustive", CI_OS="Darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_capability_coverage(calls, default_images="4")
+
     def test_missing_fpm_fails_before_unit_tests(self):
         result, calls = self.run_caffeine(CI_FPM_PRESENT="false")
         self.assertEqual(result.returncode, 127, result.stdout + result.stderr)
