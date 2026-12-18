@@ -4,6 +4,7 @@
 #include <string>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 #include <lfortran/ast.h>
 #include <lfortran/ast_kind.h>
 #include <libasr/asr.h>
@@ -4365,9 +4366,47 @@ public:
     }
 
     void visit_DerivedType(const AST::DerivedType_t &x) {
-        dt_name = to_lower(x.m_name);
+        const std::string name = to_lower(x.m_name);
+        dt_name = name;
         binding_dflt_access = ASR::accessType::Public;
-        visit_DerivedTypeUtil(x);
+        std::string deferred_name = name;
+        if (current_module_sym) {
+            auto *module = ASR::down_cast<ASR::Module_t>(
+                ASRUtils::symbol_get_past_external(current_module_sym));
+            deferred_name = std::string(module->m_name) + "_" + name;
+        }
+        // These queues belong to the declaration, although their bindings are
+        // resolved only when its enclosing unit is complete. A rejected type
+        // must not leave work targeting its abandoned nominal identity.
+        auto saved_entry = [](const auto &bindings, const std::string &key) {
+            auto it = bindings.find(key);
+            using Map = std::decay_t<decltype(bindings)>;
+            return it == bindings.end() ? typename Map::mapped_type{} : it->second;
+        };
+        auto procedures = saved_entry(class_procedures, name);
+        auto attributes = saved_entry(class_deferred_procedures, deferred_name);
+        auto generics = saved_entry(generic_class_procedures, name);
+        auto generic_access = saved_entry(generic_class_procedure_access, name);
+        auto constructors = saved_entry(generic_procedures, name);
+        try {
+            visit_DerivedTypeUtil(x);
+        } catch (const SemanticAbort &) {
+            auto restore_entry = [](auto &bindings, const std::string &key,
+                    auto &saved) {
+                if (saved.empty()) {
+                    bindings.erase(key);
+                } else {
+                    bindings[key] = std::move(saved);
+                }
+            };
+            restore_entry(class_procedures, name, procedures);
+            restore_entry(class_deferred_procedures, deferred_name, attributes);
+            restore_entry(generic_class_procedures, name, generics);
+            restore_entry(generic_class_procedure_access, name, generic_access);
+            restore_entry(generic_procedures, name, constructors);
+            binding_dflt_access = ASR::accessType::Public;
+            throw;
+        }
         binding_dflt_access = ASR::accessType::Public;
     }
 
