@@ -8470,7 +8470,13 @@ public:
     }
 
     void visit_SelectType(const AST::SelectType_t& x) {
-        all_loops_blocks_nesting++;
+        struct SelectDepth {
+            int &depth;
+            explicit SelectDepth(int &d) : depth(d) { depth++; }
+            ~SelectDepth() { depth--; }
+            SelectDepth(const SelectDepth &) = delete;
+            SelectDepth &operator=(const SelectDepth &) = delete;
+        } nesting{all_loops_blocks_nesting};
         if( !x.m_selector ) {
             diag.add(Diagnostic(
                 "Selector expression is missing in select type statement.",
@@ -9213,7 +9219,6 @@ public:
             selector_variable->n_dependencies = selector_variable_n_dependencies;
         }
 
-        all_loops_blocks_nesting--;
         ASRUtils::order_select_type_guards(select_type_body.p, select_type_body.size());
         tmp = ASR::make_SelectType_t(al, x.base.base.loc, m_selector, select_assoc_name,
                                      select_type_body.p, select_type_body.size(),
