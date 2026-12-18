@@ -1,3 +1,6 @@
+#include <filesystem>
+#include <fstream>
+
 #include <tests/doctest.h>
 
 #include <libasr/asr_utils.h>
@@ -212,4 +215,31 @@ TEST_CASE("mark_all_variables_external preserves Struct::m_kind_template") {
 
     CHECK(fn_scope->get_symbol("box_t_8") == spec_struct);
     CHECK(fn_scope->get_symbol("box_t") == tpl_ext);
+}
+
+TEST_CASE("modfile_exists rejects empty modfiles") {
+    std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "lfortran_test_modfile_exists";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+
+    // 0-byte placeholder .mod file must not be reported as an existing modfile.
+    {
+        std::ofstream empty_mod(tmp_dir / "iso_fortran_env.mod", std::ios::binary);
+        REQUIRE(empty_mod.good());
+    }
+    // Non-empty .mod file must be reported as existing.
+    {
+        std::ofstream nonempty_mod(tmp_dir / "nonempty_mod.mod", std::ios::binary);
+        nonempty_mod << "x";
+        REQUIRE(nonempty_mod.good());
+    }
+
+    LCompilers::PassOptions pass_options;
+    pass_options.include_dirs.push_back(tmp_dir);
+
+    CHECK_FALSE(ASRUtils::modfile_exists("iso_fortran_env", pass_options));
+    CHECK(ASRUtils::modfile_exists("nonempty_mod", pass_options));
+
+    std::filesystem::remove_all(tmp_dir);
 }

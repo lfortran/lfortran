@@ -214,6 +214,30 @@ def test_j_i_cwd_precedence(lfortran, workdir):
     return failures
 
 
+def test_empty_modfile_does_not_shadow_intrinsic(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        idir = os.path.join(cwd, "idir")
+        os.makedirs(idir)
+        with open(os.path.join(idir, "iso_fortran_env.mod"), "wb"):
+            pass
+        with open(os.path.join(cwd, "use_intrinsic.f90"), "w") as f:
+            f.write(
+                "program p\n"
+                "    use iso_fortran_env, only: int32\n"
+                "    integer(int32) :: x\n"
+                "    x = 42\n"
+                "    if (x /= 42) error stop 1\n"
+                "end program\n"
+            )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-Iidir", "-c", "use_intrinsic.f90", "-o", "use_intrinsic.o"],
+            cwd,
+            "0-byte iso_fortran_env.mod in -I must not shadow intrinsic module",
+        )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lfortran", required=True)
@@ -226,6 +250,7 @@ def main():
     failures += test_j_flag_finds_cwd_module(lfortran, args.workdir)
     failures += test_j_flag_finds_cwd_submodule(lfortran, args.workdir)
     failures += test_j_i_cwd_precedence(lfortran, args.workdir)
+    failures += test_empty_modfile_does_not_shadow_intrinsic(lfortran, args.workdir)
     if failures:
         sys.exit("\n".join(failures))
     print("ok")

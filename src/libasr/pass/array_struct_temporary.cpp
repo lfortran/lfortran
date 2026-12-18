@@ -7044,6 +7044,9 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
     ASR::expr_t* parent_expr;
     ASR::expr_t* lhs_var;
     bool reading_target_in_place = false;
+    // The array with a vector subscript below the components of the
+    // assignment target being replaced, as `w(idx)` in `w(idx)%u(2) = ...`.
+    ASR::expr_t* assignment_target_vector_base = nullptr;
     // Sections that ArgSimplifier left in place (see get_sections_read_in_place)
     const std::set<ASR::expr_t*>* sections_read_in_place = nullptr;
 
@@ -7956,6 +7959,11 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             }
         }
         current_expr = current_expr_copy;
+        // The target `w(idx)%u(2) = ...` is assigned in place, through
+        // `w(idx(i))`, so only its subscripts are evaluated beforehand.
+        if( x->m_v == assignment_target_vector_base ) {
+            return ;
+        }
         ASR::ttype_t* declared_type = ASRUtils::make_StructType_t_util(al, loc,
             ASRUtils::symbol_get_past_external(
                 ASRUtils::get_struct_sym_from_struct_expr(x->m_v)), true);
@@ -8794,11 +8802,15 @@ class ReplaceExprWithTemporaryVisitor:
             ASRUtils::extract_indices(x.m_target, m_args, n_args);
             bool is_assignment_target_array_section_item = replacer.is_assignment_target_array_section_item;
             replacer.is_assignment_target_array_section_item = true;
+            ASR::expr_t* assignment_target_vector_base = replacer.assignment_target_vector_base;
+            replacer.assignment_target_vector_base =
+                ASRUtils::get_vector_subscripted_struct_base(x.m_target);
             ASR::expr_t** current_expr_copy_8 = current_expr;
             ASR::expr_t* original_target = x.m_target;
             current_expr = const_cast<ASR::expr_t**>(&(x.m_target));
             call_replacer();
             current_expr = current_expr_copy_8;
+            replacer.assignment_target_vector_base = assignment_target_vector_base;
             replacer.is_assignment_target_array_section_item = is_assignment_target_array_section_item;
             if( x.m_target != original_target ) {
                 exprs_with_target[x.m_value] = std::make_pair(x.m_target, targetType::GeneratedTargetPointerForArraySection);
@@ -8883,7 +8895,11 @@ class ReplaceExprWithTemporaryVisitor:
         replacer.evaluate_function_references_once = evaluate_once_copy;
         replacer.in_array_context = false;
         replacer.lhs_var = nullptr;
-        bool is_assignment_target_array_section_item = ASRUtils::is_array_indexed_with_array_indices(m_args, n_args) &&
+        // `w(idx)%u = ...` is assigned element by element through `w(idx(i))`
+        // just like `w(idx) = ...`.
+        bool is_assignment_target_array_section_item =
+                    (ASRUtils::is_array_indexed_with_array_indices(m_args, n_args) ||
+                     ASRUtils::get_vector_subscripted_struct_base(x.m_target) != nullptr) &&
                     ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) && !is_directly_addressable_expr(x.m_value);
         if(  is_assignment_target_array_section_item ||
             (!reads_target_in_place &&
@@ -9504,7 +9520,8 @@ class TransformVariableInitialiser:
                 x.m_type->type == ASR::ttypeType::StructType &&
                 value != nullptr && ASRUtils::is_value_constant(value)) ||
             skip_parameter_constant || (
-                x.m_storage == ASR::storage_typeType::Save &&
+                (x.m_storage == ASR::storage_typeType::Save ||
+                    x.m_storage == ASR::storage_typeType::Threadprivate) &&
                 value &&
                 ASRUtils::is_value_constant(value)
             )
@@ -9978,7 +9995,9 @@ class VerifySimplifierASROutput:
             // A variable in a common block keeps its static initial value,
             // and a HostAssociated variable denotes a host variable.
             ASRUtils::has_own_storage(x) &&
-            !(x.m_storage == ASR::storage_typeType::Save && x.m_symbolic_value &&
+            !((x.m_storage == ASR::storage_typeType::Save ||
+                    x.m_storage == ASR::storage_typeType::Threadprivate) &&
+                x.m_symbolic_value &&
                 ASRUtils::is_value_constant(x.m_symbolic_value)
             ) &&
             x.m_storage != ASR::storage_typeType::Parameter ) {

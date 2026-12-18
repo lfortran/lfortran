@@ -969,6 +969,10 @@ filename = "warnings/dim_assgn_test.f90"
 asr = true
 
 [[test]]
+filename = "warnings/array_item_out_of_bounds_01.f90"
+asr = true
+
+[[test]]
 filename = "warnings/character_01.f90"
 asr = true
 
@@ -4468,6 +4472,33 @@ ast = true
 filename = "errors/fixed_form_8.f"
 ast = true
 
+# -ffixed-line-length-N: the unterminated literal is reported at column N,
+# and invalid values of the option are rejected
+[[test]]
+filename = "errors/fixed_form_line_length_1.f"
+ast = true
+options = "-ffixed-line-length-80"
+
+[[test]]
+filename = "errors/fixed_form_line_length_2.f"
+ast = true
+options = "-ffixed-line-length-abc"
+
+[[test]]
+filename = "errors/fixed_form_line_length_3.f"
+ast = true
+options = "-ffixed-line-length-5"
+
+[[test]]
+filename = "errors/fixed_form_line_length_4.f"
+ast = true
+options = "-ffixed-line-length-99999999999"
+
+[[test]]
+filename = "errors/fixed_form_line_length_5.f"
+ast = true
+options = "-ffixed-line-length-"
+
 [[test]]
 filename = "errors/fixed_form_9.f"
 ast = true
@@ -6496,6 +6527,10 @@ filename = "errors/array_bounds_check_38.f90"
 run = true
 
 [[test]]
+filename = "errors/array_bounds_check_39.f90"
+run = true
+
+[[test]]
 filename = "../integration_tests/statement_01.f90"
 asr_implicit_interface_and_typing = true
 
@@ -7174,6 +7209,10 @@ filename = "openmp1.f90"
 asr_openmp = true
 
 [[test]]
+filename = "openmp_threadprivate_program_01.f90"
+asr_openmp = true
+
+[[test]]
 filename = "errors/openmp_default_01.f90"
 asr_openmp = true
 
@@ -7184,6 +7223,32 @@ asr_openmp = true
 [[test]]
 filename = "errors/openmp_threadprivate_common_01.f90"
 asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_threadprivate_common_02.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_threadprivate_save_01.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_threadprivate_common_03.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_threadprivate_common_04.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_threadprivate_common_05.f90"
+llvm = true
+options = "--openmp"
+
+[[test]]
+filename = "errors/openmp_threadprivate_type_01.f90"
+pass = "openmp"
+options = "--openmp"
 
 [[test]]
 filename = "errors/openmp_default_02.f90"
@@ -7272,6 +7337,15 @@ asr_openmp = true
 filename = "../integration_tests/openmp_proc_bind_clause_02.f90"
 llvm = true
 options = "--openmp"
+
+[[test]]
+filename = "errors/openmp_lastprivate_01.f90"
+llvm = true
+options = "--openmp"
+
+[[test]]
+filename = "errors/openmp_lastprivate_02.f90"
+asr_openmp = true
 
 [[test]]
 filename = "errors/openmp_if_08.f90"
@@ -8124,6 +8198,10 @@ filename = "errors/include_location_11.f90"
 ast = true
 
 [[test]]
+filename = "errors/include_location_12.f90"
+ast = true
+
+[[test]]
 filename = "coarray_teams_01.f90"
 fortran = true
 pass = "coarray"
@@ -8621,7 +8699,7 @@ filename = "asr/verify/common_block_abi.asr"
 asr = true
 
 [[test]]
-filename = "asr/verify/common_block_threadprivate_storage.asr"
+filename = "asr/verify/common_block_parameter_storage.asr"
 asr = true
 
 [[test]]
@@ -9123,3 +9201,8 @@ semantics_only_cc = true
 [[test]]
 filename = "errors/array_to_scalar_dummy_01.f90"
 semantics_only_cc = true
+
+# A comma after the type is allowed only after a CHARACTER*len selector.
+[[test]]
+filename = "errors/character_len_comma_01.f90"
+ast = true

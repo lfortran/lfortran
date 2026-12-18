@@ -128,27 +128,27 @@ module lfortran_intrinsic_ieee_arithmetic
     ! two specifics whose only real argument is optional would not be
     ! distinguishable (F2018 C1514).
     interface ieee_support_denormal
-        module procedure spieee_support_denormal, dpieee_support_denormal
+        module procedure spieee_support_denormal, dpieee_support_denormal, qpieee_support_denormal, xpieee_support_denormal
     end interface
 
     interface ieee_support_divide
-        module procedure spieee_support_divide, dpieee_support_divide
+        module procedure spieee_support_divide, dpieee_support_divide, qpieee_support_divide, xpieee_support_divide
     end interface
 
     interface ieee_support_sqrt
-        module procedure spieee_support_sqrt, dpieee_support_sqrt
+        module procedure spieee_support_sqrt, dpieee_support_sqrt, qpieee_support_sqrt, xpieee_support_sqrt
     end interface
 
     interface ieee_support_standard
-        module procedure spieee_support_standard, dpieee_support_standard
+        module procedure spieee_support_standard, dpieee_support_standard, qpieee_support_standard, xpieee_support_standard
     end interface
 
     interface ieee_support_io
-        module procedure spieee_support_io, dpieee_support_io
+        module procedure spieee_support_io, dpieee_support_io, qpieee_support_io, xpieee_support_io
     end interface
 
     interface ieee_support_rounding
-        module procedure spieee_support_rounding, dpieee_support_rounding
+        module procedure spieee_support_rounding, dpieee_support_rounding, qpieee_support_rounding, xpieee_support_rounding
     end interface
 
     contains
@@ -1112,6 +1112,43 @@ module lfortran_intrinsic_ieee_arithmetic
         r = .true.
     end function
 
+    pure function xpieee_support_denormal(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_divide(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_sqrt(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_standard(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_io(x) result(r)
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_rounding(round_value, x) result(r)
+        type(ieee_round_type), intent(in) :: round_value
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
     elemental function qpieee_value(x, cls) result(y)
         use iso_fortran_env, only: real128
         real(real128), intent(in) :: x
@@ -1256,6 +1293,49 @@ module lfortran_intrinsic_ieee_arithmetic
 
     elemental function qpieee_support_nan(x) result(r)
         use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_denormal(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_divide(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_sqrt(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_standard(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_io(x) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_rounding(round_value, x) result(r)
+        use iso_fortran_env, only: real128
+        type(ieee_round_type), intent(in) :: round_value
         real(real128), intent(in) :: x
         logical :: r
         r = .true.

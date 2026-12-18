@@ -15,7 +15,7 @@ see the documentation in that script for details and motivation.
 %locations
 %glr-parser
 %expect    192 // shift/reduce conflicts
-%expect-rr 192 // reduce/reduce conflicts
+%expect-rr 215 // reduce/reduce conflicts
 
 // Uncomment this to get verbose error messages
 //%define parse.error verbose
@@ -478,7 +478,6 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <vec_ast> var_modifiers
 %type <vec_ast> enum_var_modifiers
 %type <vec_ast> var_modifier_list
-%type <vec_ast> slash_init_list
 %type <ast> var_modifier
 %type <ast> statement
 %type <ast> statement1
@@ -1443,12 +1442,16 @@ var_decl
         LLOC(@$, @4); $$ = VAR_DECL1b($2, $4, TRIVIA_AFTER($5, @$), @$); }
     | TK_LABEL var_type var_sym_decl_list sep {
         LLOC(@$, @3); $$ = VAR_DECL1c($2, $3, TRIVIA_AFTER($4, @$), @$); }
+    | TK_LABEL var_type "," var_sym_decl_list sep {
+        LLOC(@$, @4); $$ = fn_VAR_DECL1d(p.m_a, $2, $4, TRIVIA_AFTER($5, @$), @$, p.diag); }
     | var_type var_modifier_list "::" var_sym_decl_list sep {
         LLOC(@$, @4); $$ = VAR_DECL1a($1, $2, $4, TRIVIA_AFTER($5, @$), @$); }
     | var_type "::" var_sym_decl_list sep {
         LLOC(@$, @3); $$ = VAR_DECL1b($1, $3, TRIVIA_AFTER($4, @$), @$); }
     | var_type var_sym_decl_list sep {
         LLOC(@$, @2); $$ = VAR_DECL1c($1, $2, TRIVIA_AFTER($3, @$), @$); }
+    | var_type "," var_sym_decl_list sep {
+        LLOC(@$, @3); $$ = fn_VAR_DECL1d(p.m_a, $1, $3, TRIVIA_AFTER($4, @$), @$, p.diag); }
     | var_modifier sep {
         LLOC(@$, @1); $$ = VAR_DECL2($1, TRIVIA_AFTER($2, @$), @$); }
     | var_modifier var_sym_decl_list sep {
@@ -1566,11 +1569,6 @@ data_stmt_value_list
             $$ = $1; REPEAT_LIST_ADD($$, $3, $5); }
     | data_stmt_constant { LIST_NEW($$); LIST_ADD($$, $1); }
     | data_stmt_repeat "*" data_stmt_constant { LIST_NEW($$); REPEAT_LIST_ADD($$, $1, $3); }
-    ;
-
-slash_init_list
-    : slash_init_list "," data_stmt_constant { $$ = $1; LIST_ADD($$, $3); }
-    | data_stmt_constant { LIST_NEW($$); LIST_ADD($$, $1); }
     ;
 
 data_stmt_repeat
@@ -1791,10 +1789,10 @@ var_sym_decl
             $$ = VAR_SYM_DIM_CODIM($1, $3.p, $3.n, $6.p, $6.n, None, @$); }
     | id "(" array_comp_decl_list ")" "[" coarray_comp_decl_list "]" "=" expr {
             $$ = VAR_SYM_DIM_CODIM_INIT($1, $3.p, $3.n, $6.p, $6.n, $9, Equal, @$); }
-    | id "/" slash_init_list "/" {
+    | id "/" data_stmt_value_list "/" {
             $$ = VAR_SYM_DIM_INIT($1, nullptr, 0,
                  SLASH_INIT_EXPR($3, @$), SlashInit, @$); }
-    | id "(" array_comp_decl_list ")" "/" slash_init_list "/" %dprec 1 {
+    | id "(" array_comp_decl_list ")" "/" data_stmt_value_list "/" %dprec 1 {
             $$ = VAR_SYM_DIM_INIT($1, $3.p, $3.n,
                  SLASH_INIT_EXPR($6, @$), SlashInit, @$); }
     | decl_spec %dprec 2 { $$ = VAR_SYM_SPEC($1, None, @$); }

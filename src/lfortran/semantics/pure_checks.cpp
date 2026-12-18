@@ -104,7 +104,8 @@ bool PureChecks::subroutine_dummy_intent_given(const ASR::Function_t &f,
 bool PureChecks::local_not_saved(const ASR::Function_t &f,
         const ASR::Variable_t &v, diag::Diagnostics &diag) {
     if (v.m_intent != ASR::intentType::Local
-            || v.m_storage != ASR::storage_typeType::Save
+            || (v.m_storage != ASR::storage_typeType::Save
+                && v.m_storage != ASR::storage_typeType::Threadprivate)
             || v.m_common_block != nullptr) {
         return true;
     }

@@ -18,6 +18,27 @@ enum Platform {
     OpenBSD,
 };
 
+enum class CodeModel {
+    Default,
+    Tiny,
+    Small,
+    Kernel,
+    Medium,
+    Large,
+};
+
+inline std::string code_model_to_string(CodeModel cm) {
+    switch (cm) {
+        case CodeModel::Default: return "default";
+        case CodeModel::Tiny: return "tiny";
+        case CodeModel::Small: return "small";
+        case CodeModel::Kernel: return "kernel";
+        case CodeModel::Medium: return "medium";
+        case CodeModel::Large: return "large";
+    }
+    return "default";
+}
+
 std::string pf2s(Platform);
 Platform get_platform();
 // The kind of the real type that is C `long double` on the target given by
@@ -196,6 +217,10 @@ struct CompilerOptions {
     PassOptions po;
 
     bool fixed_form = false;
+    // In fixed form, text after this column is ignored and a continued
+    // character literal is padded with blanks to it; 0 means the whole line
+    // is used, without padding (`-ffixed-line-length-N`, `-none`)
+    int fixed_form_line_length = 72;
     bool interactive = false;
     // Emit the polls that let an interactive cell be interrupted (set by
     // FortranEvaluator when it can interrupt cells; see
@@ -282,6 +307,7 @@ struct CompilerOptions {
     std::string march = "";
     std::string mcpu = "";
     std::string mtune = "";
+    CodeModel code_model = CodeModel::Default;
     std::string arg_o = "";
     bool emit_debug_info = false;
     bool enable_cpython = false;

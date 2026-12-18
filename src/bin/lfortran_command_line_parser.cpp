@@ -9,6 +9,7 @@
 #include <initializer_list>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 
 #include <lfortran/utils.h>
@@ -54,6 +55,39 @@ namespace LCompilers::CommandLineInterface {
             if (!is_terminal(stream)) return false;
         }
         return true;
+    }
+
+    // The line length of `-ffixed-line-length-<value>` (`f_flag` is the flag
+    // without `-f`): `none` and 0 mean that the whole line is used, as in
+    // GFortran
+    static int parse_fixed_line_length(const std::string &f_flag,
+                                       const std::string &value) {
+        if (value == "none") return 0;
+        if (value.empty()) {
+            throw lc::LCompilersException(
+                "error: missing argument to '-ffixed-line-length-'");
+        }
+        long long n = 0;
+        for (char c : value) {
+            if (!std::isdigit(static_cast<unsigned char>(c))) {
+                throw lc::LCompilersException(
+                    "error: argument to '-ffixed-line-length-' should be a "
+                    "non-negative integer or 'none' in '-f" + f_flag + "'");
+            }
+            n = n * 10 + (c - '0');
+            if (n > std::numeric_limits<int>::max()) {
+                throw lc::LCompilersException(
+                    "error: argument to '-ffixed-line-length-' is bigger "
+                    "than " + std::to_string(std::numeric_limits<int>::max())
+                    + " in '-f" + f_flag + "'");
+            }
+        }
+        if (n != 0 && n < 7) {
+            throw lc::LCompilersException(
+                "error: fixed-form line length must be at least 7 in '-f"
+                + f_flag + "'");
+        }
+        return static_cast<int>(n);
     }
 
     LFortranCommandLineParser::LFortranCommandLineParser(std::vector<std::string> &args)
@@ -277,6 +311,7 @@ namespace LCompilers::CommandLineInterface {
         std::string fpe_traps_str;
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
+        std::vector<std::string> mcmodel_args;
 
         // Standard options compatible with gfortran, gcc or clang
         // We follow the established conventions
@@ -301,7 +336,7 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine <macro>; -D and -U options apply in command line order")->allow_extra_args(false);
         app.add_flag("--version", opts.arg_version, "Display compiler version information");
         app.add_option("-W", opts.linker_flags, "Linker flags")->allow_extra_args(false);
-        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)")->allow_extra_args(false);
+        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8, -fdefault-double-8 & -ffixed-line-length-<n|none> supported for now)")->allow_extra_args(false);
         app.add_option("-O", opts.O_flags, "Optimization level (ignored for now)")->allow_extra_args(false);
         app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
 
@@ -409,6 +444,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--march", compiler_options.march, "Generate code for the selected instruction-set architecture (`native` for the host)")->group(group_backend_codegen_options);
         app.add_option("--mcpu", compiler_options.mcpu, "Generate and tune code for the selected CPU (`native` for the host)")->group(group_backend_codegen_options);
         app.add_option("--mtune", compiler_options.mtune, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->group(group_backend_codegen_options);
+        app.add_option("--mcmodel", mcmodel_args, "Select the LLVM code model (tiny, small, kernel, medium, large)")->allow_extra_args(false)->group(group_backend_codegen_options);
         app.add_flag("--print-targets", opts.print_targets, "Print the registered targets")->group(group_backend_codegen_options);
         app.add_flag("--print-c-include-dir", opts.print_c_include_dir, "Print the directory containing ISO_Fortran_binding.h")->group(group_backend_codegen_options);
         app.add_flag("--wasm-html", compiler_options.wasm_html, "Generate HTML file using emscripten for LLVM->WASM")->group(group_backend_codegen_options);
@@ -499,6 +535,36 @@ namespace LCompilers::CommandLineInterface {
                 compiler_options.c_preprocessor_macro_options.push_back(
                     {true, undefines[n_undefines++]});
             }
+        }
+
+        // Validate every --mcmodel value in command line order; the last one
+        // wins
+        for (const std::string &value : mcmodel_args) {
+            if (value == "tiny") {
+                compiler_options.code_model = lc::CodeModel::Tiny;
+            } else if (value == "small") {
+                compiler_options.code_model = lc::CodeModel::Small;
+            } else if (value == "kernel") {
+                compiler_options.code_model = lc::CodeModel::Kernel;
+            } else if (value == "medium") {
+                compiler_options.code_model = lc::CodeModel::Medium;
+            } else if (value == "large") {
+                compiler_options.code_model = lc::CodeModel::Large;
+            } else if (value.empty()) {
+                throw lc::LCompilersException(
+                    "missing code model value in `--mcmodel`; "
+                    "valid values are: tiny, small, kernel, medium, large");
+            } else {
+                throw lc::LCompilersException(
+                    "unsupported code model '" + value
+                    + "'; valid values are: tiny, small, kernel, medium, large");
+            }
+        }
+
+        if (compiler_options.code_model != lc::CodeModel::Default
+                && opts.arg_backend != "llvm" && opts.arg_backend != "mlir") {
+            throw lc::LCompilersException(
+                "`--mcmodel` requires an LLVM-based backend");
         }
 
         if (!opts.emscripten_settings.empty()
@@ -731,6 +797,11 @@ namespace LCompilers::CommandLineInterface {
                 // stays kind 8. -fdefault-real-8 does not promote it to
                 // kind 16.
                 compiler_options.po.default_double_kind = 8;
+            } else if (startswith(f_flag, "fixed-line-length-")) {
+                // Only affects fixed-form source; it does not select it
+                compiler_options.fixed_form_line_length =
+                    parse_fixed_line_length(f_flag,
+                        f_flag.substr(std::string("fixed-line-length-").size()));
             } else {
                 throw lc::LCompilersException(
                     "The flag `-f" + f_flag + "` is not supported"

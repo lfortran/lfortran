@@ -6568,3 +6568,183 @@ contains
         end associate
     end subroutine
 end module
+
+! A CYCLE statement may not leave a DO CONCURRENT construct (F2023 C1139). It
+! may cycle the DO CONCURRENT construct itself or a loop nested in it.
+module cc1_cycle_do_concurrent_m
+contains
+    subroutine cc1_cycle_do_concurrent()
+        integer :: i, j, a(4)
+        a = 0
+        outer: do j = 1, 2
+            do concurrent (i = 1:4)
+                if (i == 2) cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+                do while (a(i) > 0)
+                    cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+                end do
+                a(i) = i
+            end do
+        end do outer
+        dc: do concurrent (i = 1:4)
+            do concurrent (j = 1:2)
+                if (j == i) cycle dc  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+            end do
+            inner: do j = 1, 2
+                if (j == i) cycle dc
+                if (j == 2) cycle inner
+            end do inner
+            block
+                if (i == 3) cycle
+            end block
+        end do dc
+    end subroutine
+end module
+
+! A RETURN statement may not appear within a DO CONCURRENT construct (F2023
+! C1140), also when nested in another construct inside it.
+module cc1_return_do_concurrent_m
+contains
+    subroutine cc1_return_do_concurrent(a)
+        integer, intent(inout) :: a(:)
+        integer :: i, j
+        do concurrent (i = 1:size(a))
+            if (i == 2) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+            do j = 1, 2
+                block
+                    if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+                end block
+            end do
+            do concurrent (j = 1:2)
+                if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+            end do
+            a(i) = i
+        end do
+        do i = 1, size(a)
+            if (a(i) == 0) return
+        end do
+        return
+    end subroutine
+    subroutine cc1_alternate_return_do_concurrent(n, *)
+        integer, intent(in) :: n
+        integer :: i
+        do concurrent (i = 1:n)
+            if (i == 2) return 1  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+        end do
+    end subroutine
+end module
+
+module cc1_vector_subscript_component_bounds_m
+contains
+    subroutine cc1_vector_subscript_component_bounds()
+        ! A constant index of a component selected through a vector subscript
+        ! is checked against the bounds of the component
+        type :: cc1_vscb_u
+            integer :: v(3)
+        end type
+        type :: cc1_vscb_t
+            type(cc1_vscb_u) :: b(2)
+            type(cc1_vscb_u) :: c(-1:1)
+        end type
+        type(cc1_vscb_t) :: a(3)
+        integer :: r(3)
+        r = a([1, 2, 3])%b(3)%v(1)  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+        r = a([1, 2, 3])%c(2)%v(1)  ! {Error} Array index 2 is out of bounds (-1 to 1) in dimension 1
+    end subroutine
+end module
+
+module cc1_pointer_assign_constant_c_m
+    integer, parameter :: cc1_pac_mc = 3
+end module
+
+! A named constant, or a subobject of one, is not a variable, so it cannot be
+! a pointer assignment target (F2023 C1028). Neither is an associate name of a
+! named constant. A named constant in a subscript of a target is fine.
+module cc1_pointer_assign_constant_m
+contains
+    subroutine cc1_pointer_assign_constant()
+        use cc1_pointer_assign_constant_c_m, only: cc1_pac_renamed => cc1_pac_mc
+        type :: cc1_pac_t
+            integer :: a
+        end type
+        integer, parameter :: c = 5, k = 2
+        integer, parameter :: idx(4) = [1, 2, 3, 4]
+        type(cc1_pac_t), parameter :: tp = cc1_pac_t(7)
+        integer, target :: x(4)
+        integer, pointer :: p, dd(:)
+        dd => idx  ! {Error} pointer assignment target `idx` is a named constant, not a variable
+        dd => idx(2:4)  ! {Error} pointer assignment target `idx` is a named constant, not a variable
+        p => c  ! {Error} pointer assignment target `c` is a named constant, not a variable
+        p => tp%a  ! {Error} pointer assignment target `tp` is a named constant, not a variable
+        p => cc1_pac_renamed  ! {Error} pointer assignment target `cc1_pac_renamed` is a named constant, not a variable
+        associate (a => idx)
+            dd => a  ! {Error} pointer assignment target `a` is associated with a constant, not a variable
+        end associate
+        p => x(k)
+    end subroutine
+end module
+
+! A constant subscript outside the bounds is a warning in an executable
+! statement, which may never be executed, but an error where the value is
+! needed at compile time (#20614).
+subroutine cc1_out_of_bounds_constant_subscripts()
+    implicit none
+    integer, parameter :: a(2) = [1, 2]
+    integer :: i, x(4)
+    data x(5) /1/  ! {Error} Array index 5 is out of bounds (1 to 4) in dimension 1
+    i = 1
+    select case (i)
+    case (a(3))  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+        i = 2
+    end select
+    select case (i)
+    case (a(0):5)  ! {Error} Array index 0 is out of bounds (1 to 2) in dimension 1
+        i = 3
+    end select
+    block
+        integer, parameter :: kb = a(5)  ! {Error} Array index 5 is out of bounds (1 to 2) in dimension 1
+    end block
+end subroutine
+
+module cc1_slash_init_repeat_m
+    integer, parameter :: cc1_rep = 2
+    ! The warning's location is the whole declarator, not just the count
+    integer cc1_rep_arr(cc1_rep) /cc1_rep*6/
+    enum, bind(c)
+        enumerator :: cc1_rep_red /cc1_rep*5/  ! {Error} Enumerator must be initialized with an integer expression
+    end enum
+end module
+
+module cc1_slash_init_hint_m
+    ! The hint is the declaration in modern syntax, with its own type spec
+    integer, parameter :: cc1_hint_n = 3
+    real cc1_hint_x /1.0/
+    integer cc1_hint_lst(3) /1, 2, 3/
+    integer cc1_hint_lit(5) /2*1, 3*2/
+    integer cc1_hint_mix(5) /2*1, cc1_hint_n*2/
+    character(len=3) cc1_hint_c /'abc'/
+    character(len=2) cc1_hint_cr(4) /cc1_hint_n*'ab', 'xy'/
+    integer(8) cc1_hint_i8 /12345678901_8/, cc1_hint_i8a(3) /3*7/
+    integer cc1_hint_i /1/, cc1_hint_j(2) /2*0/
+    ! No hint: a `spread` of `integer(4)` values would not convert them
+    integer(8) cc1_hint_i8m(5) /2*1, cc1_hint_n*2/
+end module
+
+module cc1_slash_init_hint_t_m
+    type :: cc1_hint_pt
+        integer :: v
+    end type
+    type :: cc1_hint_tk(k)
+        integer, kind :: k = 4
+        integer(k) :: v
+    end type
+end module
+
+module cc1_slash_init_hint_2_m
+    use cc1_slash_init_hint_t_m, only: cc1_hint_q => cc1_hint_pt, cc1_hint_tk
+    ! The type is named as in this scope; no hint for a parameterized one
+    type(cc1_hint_q) cc1_hint_xr /cc1_hint_q(7)/, cc1_hint_xa(2) /2*cc1_hint_q(3)/
+    type(cc1_hint_tk(8)) cc1_hint_pdt /cc1_hint_tk(8)(5)/
+    ! The diagnostics of a value are reported once, by the initializer
+    real cc1_hint_ovf(2) /1e999, 1.0/
+    integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+end module

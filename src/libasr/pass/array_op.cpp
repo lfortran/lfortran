@@ -220,8 +220,9 @@ class ArrayVarAddressCollector: public ASR::CallReplacerOnExpressionsVisitor<Arr
 class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisitor> {
     public:
 
-    FixTypeVisitor(Allocator& al_) {
-        (void)al_;      // Explicitly mark the parameter as unused
+    Allocator& al;
+
+    FixTypeVisitor(Allocator& al_): al(al_) {
     }
 
     void visit_Cast(const ASR::Cast_t& x) {
@@ -351,10 +352,30 @@ class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisito
         if( !ASRUtils::is_array(x.m_type) ) {
             return ;
         }
-        if( !ASRUtils::is_array(ASRUtils::expr_type(x.m_v)) &&
-            !ASRUtils::is_array(ASRUtils::symbol_type(x.m_m)) ) {
-            ASR::StructInstanceMember_t& xx = const_cast<ASR::StructInstanceMember_t&>(x);
+        if( ASRUtils::is_array(ASRUtils::expr_type(x.m_v)) ) {
+            return ;
+        }
+        ASR::StructInstanceMember_t& xx = const_cast<ASR::StructInstanceMember_t&>(x);
+        ASR::ttype_t* member_type = ASRUtils::symbol_type(x.m_m);
+        if( !ASRUtils::is_array(member_type) ) {
             xx.m_type = ASRUtils::extract_type(x.m_type);
+            return ;
+        }
+        // An array component of a vector-subscripted base, `w(idx)%u` in
+        // `w(idx)%u(2)`, is typed with the shape of its base. Once the loop
+        // has indexed the base, the component is the declared array again.
+        // It has an explicit shape: a component to the right of a vector
+        // subscript cannot be allocatable or a pointer.
+        if( !ASRUtils::is_allocatable_or_pointer(x.m_type) &&
+            !ASRUtils::is_allocatable_or_pointer(member_type) &&
+            ASRUtils::is_fixed_size_array(member_type) ) {
+            ASR::dimension_t* m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                member_type, m_dims);
+            Vec<ASR::dimension_t> dims;
+            dims.from_pointer_n_copy(al, m_dims, n_dims);
+            xx.m_type = ASRUtils::duplicate_type(al, x.m_type, &dims,
+                ASRUtils::extract_physical_type(member_type), true);
         }
     }
 
@@ -1703,6 +1724,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
     // The address of the array the loop indexes: `s` in `s%val` with `s` an array.
     ASR::expr_t** indexed_array_address(ASR::expr_t** expr_address) {
+        ASR::expr_t** vector_subscripted_base =
+            ASRUtils::vector_subscripted_struct_base(expr_address);
+        if( vector_subscripted_base != nullptr ) {
+            return vector_subscripted_base;
+        }
         ASR::expr_t* expr = *expr_address;
         if( !ASR::is_a<ASR::StructInstanceMember_t>(*expr) &&
             !(ASR::is_a<ASR::ArrayItem_t>(*expr) &&
@@ -3794,9 +3820,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             !ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value) ) {
             is_target_section_indexed_through_base = true;
         }
+        // `w(idx)%u = ...` is assigned through `w(idx(i))%u` in the same way.
         if( ( is_array_indexed_with_array_indices_check(xx.m_value) ) ||
             ( is_array_indexed_with_array_indices_check(xx.m_target) &&
-              !is_target_section_indexed_through_base ) ) {
+              !is_target_section_indexed_through_base ) ||
+            ASRUtils::vector_subscripted_struct_base(&xx.m_target) != nullptr ) {
             // For an allocatable LHS that needs (re)allocation, emit
             // an explicit ReAlloc using the value's per-dimension sizes
             // (computed from the vector subscripts / section bounds)

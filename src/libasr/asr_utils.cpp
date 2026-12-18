@@ -2485,7 +2485,14 @@ std::vector<std::filesystem::path> get_mod_files_dirs(
 bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options) {
     std::filesystem::path filename {msym + ".mod"};
     for (const auto &path : get_mod_files_dirs(pass_options)) {
-        if (std::filesystem::is_regular_file(path / filename)) return true;
+        std::filesystem::path full_path = path / filename;
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(full_path, ec) && !ec) {
+            auto sz = std::filesystem::file_size(full_path, ec);
+            if (!ec && sz > 0) {
+                return true;
+            }
+        }
     }
     return false;
 }
@@ -2948,7 +2955,19 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
             ASR::Variable_t *v_variable_s = ASR::down_cast<ASR::Variable_t>(v);
             ASR::expr_t* parameter_value = v_variable_s->m_value ?
                 v_variable_s->m_value : v_variable_s->m_symbolic_value;
-            if (value == nullptr) {
+            // The component of the named constant's initializer is the value
+            // of the component of the whole constant, and of any element or
+            // section of it of known size if the initializer broadcasts one
+            // value to every element. Otherwise an element or section selected
+            // by a variable subscript is not a constant: its component must be
+            // read from the selected element(s), not taken from the whole
+            // constant.
+            bool value_is_initializer_component = ASR::is_a<ASR::Var_t>(*ASRUtils::EXPR(v_var))
+                || (parameter_value != nullptr
+                    && ASR::is_a<ASR::ArrayBroadcast_t>(*parameter_value)
+                    && (!ASRUtils::is_array(member_type)
+                        || ASRUtils::is_fixed_size_array(member_type)));
+            if (value == nullptr && value_is_initializer_component) {
                 ASR::expr_t* init_value = get_struct_member_value_from_constant_array(
                     al, loc, parameter_value, member, member_type);
                 if (init_value != nullptr) {
@@ -13121,11 +13140,17 @@ ASR::symbol_t* import_struct_instance_member(Allocator& al,
                        *ASR::down_cast<ASR::symbol_t>(struct_t_import_scope->asr_owner)) ||
                     ASRUtils::is_device_kernel(
                        ASR::down_cast<ASR::symbol_t>(struct_t_import_scope->asr_owner)))) {
-            struct_t_import_scope = struct_t_import_scope->parent;
-            if (struct_t_import_scope->asr_owner != nullptr
-                && !ASR::is_a<ASR::symbol_t>(*struct_t_import_scope->asr_owner)) {
+            // Outside a module the import stays in the outermost procedure
+            // or program. A symbol in the global scope is visible from the
+            // modules of the same file too, and their module files could not
+            // reference it.
+            SymbolTable* parent = struct_t_import_scope->parent;
+            if (parent == nullptr || parent->parent == nullptr
+                || (parent->asr_owner != nullptr
+                    && !ASR::is_a<ASR::symbol_t>(*parent->asr_owner))) {
                 break;
             }
+            struct_t_import_scope = parent;
         }
         LCOMPILERS_ASSERT(struct_t_import_scope != nullptr);
 
@@ -14531,6 +14556,11 @@ ASR::expr_t* fold_ArrayItem_value(Allocator &al, ASR::expr_t* array,
             return nullptr;
         }
         int64_t index = idx_val - lower_bound;
+        // An element outside the bounds has no value, even when its flat
+        // position lies inside the array, as for `m(3, 1)` of an `m(2, 2)`.
+        if (index < 0 || index >= length) {
+            return nullptr;
+        }
         flat_index += index * stride;
         stride *= length;
     }
@@ -16027,15 +16057,14 @@ ASR::expr_t* struct_base_lending_shape(ASR::ArrayItem_t* x) {
     }
     // The chain has to bottom out in an array variable or an array component
     // of a scalar, or in a section of one, as in `w(2:4)%u(1)`: a section is
-    // an array in its own right, whose shape the reference takes. An element
-    // underneath is a scalar. A section with a vector subscript is not
-    // supported here and is left alone.
+    // an array in its own right, whose shape the reference takes. So is a
+    // selection with a vector subscript, as in `w(idx)%u(1)` or
+    // `w(idx, 2:3)%u(1)`. An element underneath is a scalar.
+    if( is_vector_subscripted_selection(root) ) {
+        return base;
+    }
     if( ASR::is_a<ASR::ArraySection_t>(*root) ) {
-        ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(root);
-        if( is_array_indexed_with_array_indices(section) ) {
-            return nullptr;
-        }
-        root = section->m_v;
+        root = ASR::down_cast<ASR::ArraySection_t>(root)->m_v;
     }
     if( ASR::is_a<ASR::ArrayItem_t>(*root) ) {
         // The chain bottoms out in an element selection of its own, as in
@@ -16060,6 +16089,28 @@ ASR::expr_t* struct_base_lending_shape(ASR::ArrayItem_t* x) {
         return nullptr;
     }
     return base;
+}
+
+ASR::expr_t** vector_subscripted_struct_base(ASR::expr_t** expr_address) {
+    ASR::expr_t** address = expr_address;
+    while( true ) {
+        ASR::expr_t* expr = *address;
+        if( ASR::is_a<ASR::StructInstanceMember_t>(*expr) ) {
+            address = &ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+            continue;
+        }
+        if( address != expr_address && is_vector_subscripted_selection(expr) ) {
+            return address;
+        }
+        // Past the element selection of `w(idx)%u(2)`, which is shaped
+        // like the array below it.
+        if( !ASR::is_a<ASR::ArrayItem_t>(*expr) ||
+            struct_base_lending_shape(
+                ASR::down_cast<ASR::ArrayItem_t>(expr)) == nullptr ) {
+            return nullptr;
+        }
+        address = &ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v;
+    }
 }
 
 ASR::ttype_t* create_array_type_with_empty_dims(Allocator& al,
@@ -16323,7 +16374,8 @@ bool is_side_effect_free_function(ASR::Function_t &fn,
                     if (scope == nullptr || (v->m_intent !=
                             ASR::intentType::Local && v->m_intent !=
                             ASR::intentType::ReturnVar) ||
-                            v->m_storage == ASR::storage_typeType::Save) {
+                            v->m_storage == ASR::storage_typeType::Save ||
+                            v->m_storage == ASR::storage_typeType::Threadprivate) {
                         free = false;
                     }
                 }

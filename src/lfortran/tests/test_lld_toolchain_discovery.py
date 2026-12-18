@@ -1143,6 +1143,46 @@ def check_implicit_libraries(lfortran, cwd, env, sysroot):
     return failures
 
 
+def host_has_c_startup():
+    # The host directories --linker-crt=compiler-rt searches for the C
+    # startup files when there is no sysroot.
+    dirs = glob.glob("/usr/lib/*-linux-gnu*") + glob.glob("/lib/*-linux-gnu*")
+    dirs += ["/usr/lib64", "/usr/lib", "/lib64", "/lib"]
+    return any(os.path.isfile(os.path.join(d, "crti.o"))
+               and (os.path.isfile(os.path.join(d, "Scrt1.o"))
+                    or os.path.isfile(os.path.join(d, "crt1.o")))
+               for d in dirs)
+
+
+def check_gcc_s_script(lfortran, cwd, src):
+    # A GCC toolchain (a conda environment's lib, say) installs libgcc_s.so
+    # as a linker script that also needs libgcc.a. A -L to such a directory
+    # must not break a link that has no libgcc.a.
+    failures = []
+    directory = Path(cwd) / "gcc_s_script"
+    directory.mkdir()
+    (directory / "libgcc_s.so").write_text(
+        "/* GNU ld script */\nGROUP ( libgcc_s.so.1 -lgcc )\n")
+    crts = [[]]
+    # Without a sysroot compiler-rt needs the host's C startup files, which a
+    # Pixi-only container does not have. A sysroot would not do: its GCC
+    # directory has the libgcc.a that hides a wrong -lgcc_s.
+    if host_has_c_startup():
+        crts.append(["--linker-crt=compiler-rt"])
+    for crt in crts:
+        name = " ".join(crt) or "default"
+        exe = directory / f"test_{len(crt)}"
+        p = run_cmd([lfortran, "--no-color", *crt, src, f"-L{directory}", "-o", exe],
+                    cwd, env={})
+        if p.returncode:
+            failures.append(f"link ({name}) with a libgcc_s.so script in -L failed:\n{p.stdout}")
+            continue
+        r = run_cmd([exe], cwd, env={})
+        if r.returncode or "hello from lld" not in r.stdout:
+            failures.append(f"link ({name}) with a libgcc_s.so script in -L: run failed:\n{r.stdout}")
+    return failures
+
+
 def check_split_stack(lfortran, cwd, env, sysroot):
     gcc = shutil.which("gcc")
     if not gcc or os.uname().machine != "x86_64":
@@ -1569,6 +1609,39 @@ def check_self_contained_sysroot(lfortran, cwd, src, sysroot, real_prefix):
     return failures
 
 
+def check_foreign_runtime(lfortran, cwd, src, real_prefix, sysroot):
+    # Another LFortran's runtime, such as a distribution package in
+    # /usr/lib/<triple>, can sit in a directory the linker searches
+    # automatically. It must not replace the compiler's own runtime.
+    prefix = Path(cwd) / "foreign_runtime"
+    lib = prefix / "lib"
+    lib.mkdir(parents=True)
+    cases = [("default", [])]
+    if real_prefix and sysroot:
+        # Mirror the toolchain prefix so that a static link finds its libc.
+        for entry in Path(real_prefix).iterdir():
+            if entry.name != "lib":
+                (prefix / entry.name).symlink_to(entry)
+        for entry in Path(real_prefix, "lib").iterdir():
+            if not entry.name.startswith("liblfortran_runtime"):
+                (lib / entry.name).symlink_to(entry)
+        cases.append(("--static", ["--static"]))
+    (lib / "liblfortran_runtime.so").write_text("foreign shared runtime\n")
+    (lib / "liblfortran_runtime_static.a").write_text("foreign static runtime\n")
+    env = dict(base_env(), CONDA_PREFIX=str(prefix))
+    failures = []
+    for label, flags in cases:
+        exe = os.path.join(cwd, "foreign_runtime_" + label.replace("-", ""))
+        p = run_cmd([lfortran, "--no-color", "-v", *flags, src, "-o", exe], cwd, env=env)
+        if p.returncode:
+            failures.append(f"foreign runtime ({label}): link failed:\n{p.stdout}")
+            continue
+        r = run_cmd([exe, "runtime_ok"], cwd, env=env)
+        if r.returncode or "hello from lld" not in r.stdout:
+            failures.append(f"foreign runtime ({label}): run failed ({r.returncode}):\n{r.stdout}")
+    return failures
+
+
 def check_diagnostics(lfortran, cwd, src):
     failures = []
     # Invalid --linker-crt value
@@ -1651,6 +1724,7 @@ def main():
             "default self-sufficient (explicit -lm -lc)",
         )
         failures += check_host_without_access(lfortran, cwd, src, base_env())
+        failures += check_gcc_s_script(lfortran, cwd, src)
 
         failures += check_compiler_rt_layouts(lfortran, cwd, src)
         failures += check_bundled_library_search(lfortran, cwd, src)
@@ -1666,6 +1740,7 @@ def main():
         failures += check_host_loader_symbols(lfortran, cwd, base_env())
         failures += check_nonshared_wrappers(lfortran, cwd, base_env())
         failures += check_glibc_libraries(lfortran, cwd, base_env())
+        failures += check_foreign_runtime(lfortran, cwd, src, real_prefix, sysroot)
 
         # Case 3: Diagnostics for invalid/unsupported options and malformed sysroots.
         failures += check_diagnostics(lfortran, cwd, src)

@@ -1,0 +1,5 @@
+code generation error: a character variable or an array pointer in a threadprivate common block is not supported yet
+ --> tests/errors/openmp_threadprivate_common_05.f90:5:25
+  |
+5 |     character(len=4) :: c
+  |                         ^ 

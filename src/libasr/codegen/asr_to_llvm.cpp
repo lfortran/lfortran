@@ -1949,6 +1949,9 @@ public:
             llvm::Triple(target_config.triple).getArch()
             == llvm::Triple::x86_64 && compiler_options.po.assume_no_runtime_errors()
             && !compiler_options.po.no_fast_math;
+        large_common_block_uses_weak_comdat = common_block_storage_coalesces
+            && odr_definitions_use_comdat
+            && target_config.uses_x86_64_elf_large_data();
     }
 
     // The target data layout and object format the storage of common blocks
@@ -1964,6 +1967,11 @@ public:
     // weak definitions without one.
     bool odr_definitions_use_comdat = true;
     bool prefer_interleaved_gathers = false;
+    // Under x86-64 ELF medium/large code models, emit tentative globals larger
+    // than `x86_64_large_data_threshold` as weak COMDAT definitions instead of
+    // CommonLinkage so LLVM routes them to .lbss (LLVM 17+) or .bss.<name>
+    // after crtbegin.o instead of SHN_COMMON.
+    bool large_common_block_uses_weak_comdat = false;
 
     #define load_non_array_non_character_pointers(expr, type, llvm_value) if( ASR::is_a<ASR::StructInstanceMember_t>(*expr) && \
         !ASRUtils::is_array(type) && \
@@ -2879,8 +2887,9 @@ public:
     * _lfortran_complex_mul
     */
     // Convert a complex value from vector type (e.g. <2 x float>) to struct type
-    // (e.g. {float, float}) if needed. BindC functions return complex as vectors
-    // on non-macOS ARM platforms, but we use struct types internally.
+    // (e.g. {float, float}) if needed. BindC functions return complex(4) as
+    // <2 x float> on x86-64 System V and other non-AArch64, non-Windows targets
+    // (see LLVMUtils::get_c_complex4_abi()), but we use struct types internally.
     llvm::Value* convert_complex_vector_to_struct(llvm::Value* val, llvm::Type* complex_type) {
         llvm::Type* val_type = val->getType();
         if (!llvm::isa<FIXED_VECTOR_TYPE>(val_type)) {
@@ -8369,15 +8378,25 @@ public:
     // array descriptor, and that pointer is never null: an unassociated pointer
     // points at a valid descriptor whose data pointer is null, because every
     // reader of it dereferences the descriptor pointer unconditionally. Static
-    // data cannot run the usual runtime descriptor setup, so it gets a zeroed
-    // companion descriptor global instead. This is the single place that builds
+    // data cannot run the usual runtime descriptor setup, so it gets a null
+    // companion descriptor global instead: no data, zero bounds, and the
+    // declared rank of `array_type`. This is the single place that builds
     // one; `desc_type` is the descriptor structure type of the array. The
     // descriptor is mutable storage, so exactly one object may point at the
     // result; see `create_single_use_null_array_descriptor_global` below for
     // what that rules out.
     llvm::GlobalVariable* create_null_array_descriptor_global(
             llvm::Type* desc_type, const std::string& name, ASR::ttype_t* array_type) {
-        llvm::Constant* init = llvm::ConstantAggregateZero::get(desc_type);
+        // The rank is part of the descriptor even before allocation or
+        // association: an assumed-rank dummy reads it from here.
+        llvm::StructType* desc_struct = llvm::cast<llvm::StructType>(desc_type);
+        std::vector<llvm::Constant*> fields;
+        for (unsigned i = 0; i < desc_struct->getNumElements(); i++) {
+            fields.push_back(llvm::Constant::getNullValue(desc_struct->getElementType(i)));
+        }
+        fields[LLVMArrUtils::SimpleCMODescriptor::FIELD_RANK] = llvm::ConstantInt::get(
+            desc_struct->getElementType(LLVMArrUtils::SimpleCMODescriptor::FIELD_RANK),
+            ASRUtils::extract_n_dims_from_ttype(array_type));
         if (ASRUtils::is_character(*array_type)) {
             // A character array descriptor owns its string descriptor from the start.
             ASR::String_t* str = ASRUtils::get_string_type(array_type);
@@ -8391,16 +8410,11 @@ public:
                     llvm::ConstantPointerNull::get(llvm_utils->i8_ptr),
                     llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), len)}),
                 name + "_str_desc");
-            llvm::StructType* desc_struct = llvm::cast<llvm::StructType>(desc_type);
-            std::vector<llvm::Constant*> fields;
-            for (unsigned i = 0; i < desc_struct->getNumElements(); i++) {
-                fields.push_back(llvm::Constant::getNullValue(desc_struct->getElementType(i)));
-            }
             fields[0] = llvm::ConstantExpr::getBitCast(str_desc, desc_struct->getElementType(0));
-            init = llvm::ConstantStruct::get(desc_struct, fields);
         }
         return new llvm::GlobalVariable(*module, desc_type, false,
-            llvm::GlobalVariable::InternalLinkage, init, name);
+            llvm::GlobalVariable::InternalLinkage,
+            llvm::ConstantStruct::get(desc_struct, fields), name);
     }
 
     // The same, for a `null()` value of type `array_type` appearing inside a
@@ -9101,16 +9115,27 @@ public:
                 // another object file.
                 llvm::Type *type = llvm::ArrayType::get(i8, size);
                 storage = new llvm::GlobalVariable(*module, type, false,
-                    common_block_storage_coalesces
-                        ? llvm::GlobalValue::CommonLinkage
-                        : llvm::GlobalValue::ExternalLinkage,
+                    llvm::GlobalValue::ExternalLinkage,
                     llvm::ConstantAggregateZero::get(type), link_name);
+                if (common_block_storage_coalesces) {
+                    set_tentative_global_linkage(storage,
+                        static_cast<uint64_t>(size));
+                }
             } else {
                 storage = new llvm::GlobalVariable(*module,
                     llvm::ArrayType::get(i8, size), false,
                     llvm::GlobalValue::ExternalLinkage, nullptr, link_name);
             }
             storage->setAlignment(llvm::MaybeAlign(alignment));
+            // Each thread has its own copy of the storage of a threadprivate
+            // block, which every view of it in a conforming program declares.
+            bool threadprivate = std::any_of(item.second.begin(),
+                item.second.end(), [](ASR::CommonBlock_t *block) {
+                    return block->m_storage == ASR::storage_typeType::Threadprivate;
+                });
+            if (threadprivate) {
+                storage->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
+            }
             llvm::Constant *base = llvm::ConstantExpr::getBitCast(storage,
                 i8->getPointerTo());
             for (const CommonViewLayout &layout : layouts) {
@@ -9119,6 +9144,16 @@ public:
                     llvm::Constant *address = llvm::ConstantExpr::getGetElementPtr(
                         i8, base, llvm::ConstantInt::get(i64, placed.second));
                     uint64_t h = get_hash((ASR::asr_t*)v);
+                    if (threadprivate && ((ASRUtils::is_character(*v->m_type) &&
+                            !ASRUtils::is_pointer(v->m_type)) ||
+                            is_common_array_pointer(v))) {
+                        // These are used through a global that refers to the
+                        // storage, which cannot refer to the copy of each
+                        // thread.
+                        throw CodeGenError("a character variable or an array "
+                            "pointer in a threadprivate common block is not "
+                            "supported yet", v->base.base.loc);
+                    }
                     if (ASRUtils::is_character(*v->m_type) &&
                             !ASRUtils::is_pointer(v->m_type)) {
                         // A character variable, scalar or array, is used
@@ -9150,6 +9185,25 @@ public:
                     }
                 }
             }
+        }
+    }
+
+    void set_tentative_global_linkage(llvm::GlobalVariable *gv, uint64_t size) {
+        if (large_common_block_uses_weak_comdat
+                && size > x86_64_large_data_threshold) {
+            // LLVM lowers CommonLinkage to SHN_COMMON (never SHN_X86_64_LCOMMON),
+            // which ld.lld places at offset 0 of .bss before crtbegin.o. Emit
+            // large x86-64 ELF tentative globals under medium/large code models
+            // as weak COMDAT definitions so LLVM places them in .lbss (LLVM 17+)
+            // or .bss.<name> after crtbegin.o while still deduplicating across
+            // units and letting a strong definition (e.g. BLOCK DATA) override.
+            // Note: ELF COMDAT keeps the first TU's section rather than the
+            // largest, so cross-TU blank COMMON blocks of differing sizes > 64 KiB
+            // require true SHN_X86_64_LCOMMON support once LLVM exposes it.
+            gv->setLinkage(llvm::GlobalValue::WeakAnyLinkage);
+            gv->setComdat(module->getOrInsertComdat(gv->getName()));
+        } else {
+            gv->setLinkage(llvm::GlobalValue::CommonLinkage);
         }
     }
 
@@ -9194,7 +9248,9 @@ public:
             llvm::GlobalVariable *gv = llvm::cast<llvm::GlobalVariable>(
                 ptr
             );
-            gv->setLinkage(llvm::GlobalValue::CommonLinkage);
+            uint64_t size = common_block_data_layout->getTypeAllocSize(
+                gv->getValueType());
+            set_tentative_global_linkage(gv, size);
         }
     }
 
@@ -9855,6 +9911,11 @@ public:
                         needs_common_linkage_for_global(x) ? llvm::GlobalValue::CommonLinkage
                             : llvm::GlobalValue::ExternalLinkage,
                         external));
+                    if (!external && needs_common_linkage_for_global(x)) {
+                        if (llvm::GlobalVariable *data = module->getNamedGlobal(llvm_var_name)) {
+                            set_global_variable_linkage_as_common(data, x);
+                        }
+                    }
                 } else if (external) {
                     ptr = module->getOrInsertGlobal(llvm_var_name, llvm_utils->get_StringType(x.m_type));
                 } else {
@@ -14050,10 +14111,12 @@ public:
                         llvm_sym = alloca_ptr;
                     }
                     // For bind(C) complex value parameters, the ABI type
-                    // (e.g. [2 x float] on macOS ARM, <2 x float> on Linux,
-                    // i64 on Windows) may differ from the internal complex
-                    // struct type (%complex_4). Convert via memory bitcast
-                    // so the rest of the codegen sees the expected type.
+                    // chosen by LLVMUtils::get_c_complex4_abi() from the
+                    // target triple (e.g. [2 x float] on AArch64, <2 x float>
+                    // on x86-64 System V, i64 on Windows) may differ from the
+                    // internal complex struct type (%complex_4). Convert via
+                    // memory bitcast so the rest of the codegen sees the
+                    // expected type.
                     if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::BindC &&
                         arg->m_value_attr &&
                         ASR::is_a<ASR::Complex_t>(*arg->m_type)) {
@@ -15814,25 +15877,17 @@ public:
                         arg_type,
                         module.get());
                     if (c_kind == 4) {
-                        if (compiler_options.platform == Platform::Windows) {
-                            // tmp is {float, float}*
-                            // type_fx2p is i64*
-                            llvm::Type* type_fx2p = llvm::Type::getInt64Ty(context)->getPointerTo();
-                            // Convert {float,float}* to i64* using bitcast
-                            tmp = builder->CreateBitCast(tmp, type_fx2p);
-                            // Then convert i64* -> i64
-                            tmp = llvm_utils->CreateLoad2(llvm::Type::getInt64Ty(context), tmp);
-                        } else if (compiler_options.platform == Platform::macOS_ARM) {
+                        if (llvm_utils->get_c_complex4_abi()
+                                == LLVMUtils::CComplex4ABI::HFA) {
                             // Pass by value
-
                             tmp = llvm_utils->CreateLoad2(complex_val_type, tmp);
                         } else {
                             // tmp is {float, float}*
-                            // type_fx2 is <2 x float>
-                            llvm::Type* type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-                            // Convert {float,float}* to <2 x float>* using bitcast
+                            // type_fx2 is i64 or <2 x float>
+                            llvm::Type* type_fx2 = llvm_utils->get_complex_return_type(c_kind);
+                            // Convert {float,float}* to type_fx2* using bitcast
                             tmp = builder->CreateBitCast(tmp, type_fx2->getPointerTo());
-                            // Then convert <2 x float>* -> <2 x float>
+                            // Then convert type_fx2* -> type_fx2
                             tmp = llvm_utils->CreateLoad2(type_fx2, tmp);
                         }
                     } else {
@@ -25545,6 +25600,14 @@ public:
         llvm::Type* des_complex_type_ = llvm_utils->get_type_from_ttype_t_util(
             t.m_arg, ASRUtils::type_get_past_allocatable_pointer(
                 ASRUtils::expr_type(t.m_arg)), module.get());
+        // An allocatable or pointer array component holds the address of its
+        // descriptor in its field, and selecting the member yields the
+        // address of that field, so load it to reach the descriptor.
+        if( ASR::is_a<ASR::StructInstanceMember_t>(*t.m_arg) &&
+            LLVM::is_llvm_pointer(*ASRUtils::expr_type(t.m_arg)) ) {
+            des_complex_arr = llvm_utils->CreateLoad2(
+                des_complex_type_->getPointerTo(), des_complex_arr);
+        }
         ASR::ttype_t* arg_ttype = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(t.m_arg));
         bool arg_is_fixed_size = ASRUtils::extract_physical_type(arg_ttype) ==
@@ -25934,6 +25997,34 @@ public:
         return copy_ptr;
     }
 
+    // Number of bytes in the source of a BitCast; `source` is the source as
+    // visit_BitCast evaluates it (the array descriptor or data pointer for an
+    // array).
+    llvm::Value* get_bitcast_source_bytes(ASR::expr_t* m_source, llvm::Value* source) {
+        ASR::ttype_t* src_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(m_source));
+        llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+        llvm::Value* elem_bytes = nullptr;
+        if (ASRUtils::is_character(*src_type)) {
+            elem_bytes = builder->CreateZExtOrTrunc(get_string_length(m_source), i64_type);
+        } else {
+            llvm::DataLayout dl(module->getDataLayout());
+            llvm::Type* src_el_llvm = llvm_utils->get_type_from_ttype_t_util(
+                m_source, ASRUtils::extract_type(src_type), module.get());
+            elem_bytes = llvm::ConstantInt::get(i64_type, dl.getTypeAllocSize(src_el_llvm));
+        }
+        if (!ASRUtils::is_array(src_type)) {
+            return elem_bytes;
+        }
+        llvm::Type* llvm_src_type = llvm_utils->get_type_from_ttype_t_util(m_source, src_type, module.get());
+        // The extents of an explicit-shape array are loaded values.
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 2;
+        llvm::Value* num_elems = llvm_utils->get_array_size(source, llvm_src_type, src_type, this);
+        ptr_loads = ptr_loads_copy;
+        return builder->CreateMul(builder->CreateSExtOrTrunc(num_elems, i64_type), elem_bytes);
+    }
+
     void visit_BitCast(const ASR::BitCast_t& x) {
         if (x.m_value) {
             this->visit_expr_wrapper(x.m_value, true);
@@ -26035,29 +26126,8 @@ public:
                 if (ASRUtils::is_character(*element_type)) {
                     // For character arrays: num_elements = source_bytes / element_bytes
                     // where element_bytes = kind * length for character(kind, len)
-                    llvm::Value* source_length = nullptr;
-                    if (ASRUtils::is_character(*ASRUtils::expr_type(x.m_source))) {
-                        source_length = get_string_length(x.m_source);
-                        if (!source_length->getType()->isIntegerTy(64)) {
-                            source_length = builder->CreateZExt(source_length, llvm::Type::getInt64Ty(context));
-                        }
-                    } else {
-                        llvm::DataLayout dl(module->getDataLayout());
-                        if (ASRUtils::is_array(ASRUtils::expr_type(x.m_source))) {
-                            ASR::ttype_t* src_arr_type = ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x.m_source));
-                            llvm::Type* llvm_src_type = llvm_utils->get_type_from_ttype_t_util(x.m_source, src_arr_type, module.get());
-                            llvm::Value* num_elems = llvm_utils->get_array_size(source, llvm_src_type, src_arr_type, this);
-                            ASR::ttype_t* src_el_type = ASRUtils::extract_type(ASRUtils::expr_type(x.m_source));
-                            llvm::Type* src_el_llvm = llvm_utils->get_type_from_ttype_t_util(x.m_source, src_el_type, module.get());
-                            uint64_t el_sz = dl.getTypeAllocSize(src_el_llvm);
-                            llvm::Value* elem_size = llvm::ConstantInt::get(num_elems->getType(), el_sz);
-                            source_length = builder->CreateMul(num_elems, elem_size);
-                        } else {
-                            llvm::Type* src_type = llvm_utils->get_type_from_ttype_t_util(x.m_source, ASRUtils::expr_type(x.m_source), module.get());
-                            uint64_t sz = dl.getTypeAllocSize(src_type);
-                            source_length = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), sz);
-                        }
-                    }
+                    llvm::Value* source_length = get_bitcast_source_bytes(
+                        x.m_source, source);
 
                     // Note: source_length is the total number of bytes in the source
                     // The ASR phase has already calculated the correct array dimension
@@ -26081,6 +26151,40 @@ public:
                                                                 casted_to_i8, get_string_length(x.m_mold), "bit_cast_expr_return");
                 tmp = str_view;
             break;
+            }
+            case(ASR::StructType) : {
+                if (ASRUtils::is_class_type(mold_type_unwrapped)) {
+                    break;
+                }
+                // Like a variable, a derived-type result is a pointer to the
+                // structure. Copy the source bytes into a zeroed temporary,
+                // at most the size of the structure, so that a shorter
+                // source is not read past its end.
+                llvm::Type* struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(
+                    const_cast<ASR::expr_t*>(&x.base),
+                    ASRUtils::type_get_past_allocatable_pointer(x.m_type), module.get());
+                llvm::DataLayout dl(module->getDataLayout());
+                llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+                llvm::Value* struct_bytes = llvm::ConstantInt::get(i64_type,
+                    dl.getTypeAllocSize(struct_llvm_type));
+                llvm::Value* source_bytes = builder->CreateSExtOrTrunc(
+                    get_bitcast_source_bytes(x.m_source, source), i64_type);
+                llvm::Value* copy_bytes = builder->CreateSelect(
+                    builder->CreateICmpULT(source_bytes, struct_bytes),
+                    source_bytes, struct_bytes);
+                llvm::Value* result = llvm_utils->CreateAlloca(
+                    struct_llvm_type, nullptr, "bitcast_struct_result");
+                llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
+                llvm::Value* result_i8 = builder->CreateBitCast(result, i8_ptr_type);
+                builder->CreateMemSet(result_i8,
+                    llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                    struct_bytes, llvm::MaybeAlign());
+                builder->CreateMemCpy(
+                    result_i8, llvm::MaybeAlign(1),
+                    builder->CreateBitCast(source_ptr, i8_ptr_type), llvm::MaybeAlign(1),
+                    copy_bytes);
+                tmp = result;
+                return;
             } default : {
                 // Do nothing for now.
             }
@@ -32545,17 +32649,8 @@ public:
         }
         int c_kind = ASRUtils::extract_kind_from_ttype_t(arg_type);
         if (c_kind == 4) {
-            llvm::Type* type_fx2 = nullptr;
-            if (compiler_options.platform == Platform::Windows) {
-                // ptr is {float, float}*, type_fx2 is i64
-                type_fx2 = llvm::Type::getInt64Ty(context);
-            } else if (compiler_options.platform == Platform::macOS_ARM) {
-                // ptr is {float, float}*, type_fx2 is [2 x float]
-                type_fx2 = llvm::ArrayType::get(llvm::Type::getFloatTy(context), 2);
-            } else {
-                // ptr is {float, float}*, type_fx2 is <2 x float>
-                type_fx2 = FIXED_VECTOR_TYPE::get(llvm::Type::getFloatTy(context), 2);
-            }
+            // ptr is {float, float}*, type_fx2 is i64, [2 x float] or <2 x float>
+            llvm::Type* type_fx2 = llvm_utils->get_c_complex4_arg_type();
             llvm::Value* c32_as_abi_ptr = builder->CreateBitCast(ptr, type_fx2->getPointerTo());
             return llvm_utils->CreateLoad2(type_fx2, c32_as_abi_ptr);
         }
@@ -33146,6 +33241,19 @@ public:
                     ASRUtils::expr_value(actual) == nullptr;
                 this->visit_expr_wrapper(actual);
                 tmp = convert_cptr_call_arg(tmp, actual_is_reference, *orig_arg);
+            } else if (orig_arg && x_abi != ASR::abiType::BindC
+                    && ASR::is_a<ASR::PointerNullConstant_t>(*x.m_args[i].m_value)
+                    && ASRUtils::is_allocatable_or_pointer(orig_arg->m_type)
+                    && ASRUtils::is_string_only(orig_arg->m_type)
+                    && ASRUtils::is_descriptorString(orig_arg->m_type)) {
+                // A disassociated character pointer (or an unallocated
+                // character allocatable) is a string descriptor with a null
+                // data pointer, as after `nullify`; the dummy receives the
+                // address of such a temporary descriptor.
+                llvm::Type* desc_type = llvm_utils->get_StringType(orig_arg->m_type);
+                llvm::AllocaInst *target = get_call_arg_alloca(desc_type);
+                builder->CreateStore(llvm::Constant::getNullValue(desc_type), target);
+                tmp = target;
             } else {
                 ASR::ttype_t* arg_type = expr_type(x.m_args[i].m_value);
                 if (ASR::is_a<ASR::ArrayItem_t>(*x.m_args[i].m_value)) {
@@ -33187,6 +33295,16 @@ public:
                             // (VALUE dummies may omit intent(in)). String_t and StructType_t
                             // are handled below.
                             llvm::Type* load_type = llvm_utils->get_type_from_ttype_t_util(x.m_args[i].m_value, arg_type, module.get());
+                            if (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_args[i].m_value) &&
+                                    ASRUtils::expr_value(x.m_args[i].m_value)) {
+                                // A component with a compile-time value (one of
+                                // a named constant) is lowered as that value,
+                                // not as a reference to its storage: give the
+                                // value storage to pass it from.
+                                llvm::AllocaInst* target = get_call_arg_alloca(load_type);
+                                builder->CreateStore(tmp, target);
+                                tmp = target;
+                            }
                             if (ASR::is_a<ASR::Complex_t>(*arg_type)) {
                                 tmp = load_bindc_complex_value_arg(tmp, arg_type, load_type);
                             } else {

@@ -788,6 +788,46 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return false;
     }
 
+    // Maps the variable of each implied-do loop in `values` to the value it
+    // has in the first iteration: its start, with the variables of the
+    // enclosing loops replaced by their first values
+    void collect_implied_do_first_values(ASR::expr_t** values, size_t n_values,
+            std::map<ASR::symbol_t*, ASR::expr_t*>& first_values) {
+        for (size_t i = 0; i < n_values; i++) {
+            if (values[i] == nullptr || !ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                continue;
+            }
+            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
+            if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
+                ASR::symbol_t* var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
+                if (first_values.find(var) == first_values.end()) {
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    ASR::expr_t* start = duplicator.duplicate_expr(idl->m_start);
+                    AssociateVarResolver resolver(al, first_values);
+                    resolver.current_expr = &start;
+                    resolver.replace_expr(start);
+                    first_values[var] = start;
+                }
+            }
+            collect_implied_do_first_values(idl->m_values, idl->n_values,
+                first_values);
+        }
+    }
+
+    // The string length `len` of the elements of `x` evaluated for its first
+    // element, with no implied-do variable in it: the temporary is allocated
+    // before the loops that set these variables
+    ASR::expr_t* first_element_length(ASR::expr_t* len, ASR::ArrayConstructor_t* x) {
+        std::map<ASR::symbol_t*, ASR::expr_t*> first_values;
+        collect_implied_do_first_values(x->m_args, x->n_args, first_values);
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        ASR::expr_t* first_len = duplicator.duplicate_expr(len);
+        AssociateVarResolver resolver(al, first_values);
+        resolver.current_expr = &first_len;
+        resolver.replace_expr(first_len);
+        return first_len;
+    }
+
     void replace_ArrayConstructor(ASR::ArrayConstructor_t* x) {
         // The statements that evaluate a constructor are put in front of
         // the FORALL, where its indices are not defined. A constructor that
@@ -914,6 +954,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         if (element_type && ASRUtils::is_character(*element_type)) {
             // Default to declared length if available; override with a derived source length when safe.
             elem_len_expr_for_alloc = declared_len_expr;
+            if (declared_len_expr && uses_implied_do_variable(declared_len_expr,
+                    x->m_args, x->n_args)) {
+                elem_len_expr_for_alloc = first_element_length(declared_len_expr, x);
+            }
             if (!declared_len_expr && x->n_args > 0) {
                 ASR::expr_t* sample_expr_any = get_first_scalar_expr(x->m_args[0]);
                 ASR::expr_t* derived_len = get_string_source_len(sample_expr_any);

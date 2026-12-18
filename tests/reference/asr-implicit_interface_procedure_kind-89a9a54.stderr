@@ -33,3 +33,15 @@ semantic error: Subroutine `sub_other` called as a function
    |
 55 |     x = sub_other(1.0)
    |         ^^^^^^^^^^^^^^ 
+
+semantic error: Function `fun_ptr_target` called as a subroutine
+  --> tests/errors/implicit_interface_procedure_kind.f90:74:11
+   |
+74 |     ps => fun_ptr_target
+   |           ^^^^^^^^^^^^^^ 
+
+semantic error: Subroutine `sub_ptr_target` called as a function
+  --> tests/errors/implicit_interface_procedure_kind.f90:88:9
+   |
+88 |     x = sub_ptr_target(1.0)
+   |         ^^^^^^^^^^^^^^^^^^^ 

@@ -4435,6 +4435,31 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         CoarrayPrifReplacer(Allocator &al_, PRIFInterface &prif_)
             : al(al_), prif(prif_) {}
 
+        // A coarray this pass turned into a pointer (a saved or allocatable
+        // one) is a descriptor array now, which a cast of it must start from.
+        void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t *x) {
+            ASR::BaseExprReplacer<CoarrayPrifReplacer>::replace_ArrayPhysicalCast(x);
+            ASR::symbol_t *sym = nullptr;
+            if (ASR::is_a<ASR::Var_t>(*x->m_arg)) {
+                sym = ASR::down_cast<ASR::Var_t>(x->m_arg)->m_v;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*x->m_arg)) {
+                sym = ASR::down_cast<ASR::StructInstanceMember_t>(x->m_arg)->m_m;
+            }
+            if (sym == nullptr ||
+                    !prif.original_types.count(ASRUtils::symbol_get_past_external(sym))) {
+                return;
+            }
+            ASR::ttype_t *arg_type = ASRUtils::expr_type(x->m_arg);
+            if (!ASRUtils::is_pointer(arg_type) || !ASRUtils::is_array(arg_type)) return;
+            ASR::array_physical_typeType old = ASRUtils::extract_physical_type(arg_type);
+            if (old == x->m_old) return;
+            if (old == x->m_new) {
+                *current_expr = x->m_arg;
+                return;
+            }
+            x->m_old = old;
+        }
+
         void replace_CoarrayRef(ASR::CoarrayRef_t *x) {
             ASR::expr_t *call = prif.make_prif_get_call(
                 x->base.base.loc, x->m_var, x->m_coindices,

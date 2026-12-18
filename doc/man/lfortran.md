@@ -27,7 +27,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `-U TEXT ...`: Undefine `<macro>`, including a predefined one; `-D` and `-U` options apply in command line order
 - `--version`: Display compiler version information
 - `-W TEXT ...`: Linker flags
-- `-f TEXT ...`: All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8 & -fdefault-double-8 supported for now)
+- `-f TEXT ...`: All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8, -fdefault-double-8 & -ffixed-line-length-<n|none> supported for now)
 - `--cpp`: Enable C preprocessing
 - `--fixed-form`: Use fixed form Fortran source parsing
 - `--fixed-form-infer`: Use heuristics to infer if a file is in fixed form
@@ -88,6 +88,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--march TEXT`: Generate code for the selected instruction-set architecture (`native` for the host)
 - `--mcpu TEXT`: Generate and tune code for the selected CPU (`native` for the host)
 - `--mtune TEXT`: Tune code for the selected CPU without changing the instruction set (`native` for the host)
+- `--mcmodel TEXT`: Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`)
 - `--print-targets`: Print the registered targets
 - `--implicit-typing`: Allow implicit typing
 - `--implicit-interface`: Allow implicit interface

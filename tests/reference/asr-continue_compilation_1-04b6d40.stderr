@@ -97,19 +97,19 @@ warning: non-standard Fortran 77-style initialization (extension)
    --> tests/errors/continue_compilation_1.f90:162:27
     |
 162 |             enumerator :: red/1/
-    |                           ^^^^^^ Use modern syntax instead: integer :: red = 1
+    |                           ^^^^^^ Use modern syntax instead: enumerator :: red = 1
 
 warning: non-standard Fortran 77-style initialization (extension)
    --> tests/errors/continue_compilation_1.f90:164:32
     |
 164 |         type(MyClass), save :: slash_x/MyClass(1)/
-    |                                ^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: integer :: slash_x = MyClass(1)
+    |                                ^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: type(MyClass), save :: slash_x = MyClass(1)
 
 warning: non-standard Fortran 77-style initialization (extension)
    --> tests/errors/continue_compilation_1.f90:165:26
     |
 165 |         integer, save :: slash_y/2/
-    |                          ^^^^^^^^^^ Use modern syntax instead: integer :: slash_y = 2
+    |                          ^^^^^^^^^^ Use modern syntax instead: integer, save :: slash_y = 2
 
 semantic error: Procedure declarations without an explicit interface (procedure()) are not yet supported. Please use procedure(interface_name) or declare an interface block.
    --> tests/errors/continue_compilation_1.f90:179:9
@@ -2510,6 +2510,126 @@ semantic error: Type bound procedure 'f' of 'child_drop_val' overriding the bind
 6525 |         procedure :: f => child_drop_val_f  ! {Error} Type bound procedure 'f' of 'child_drop_val' overriding the binding of the same name in 'base_val', argument 2 'x', must agree with 'x' on the VALUE attribute
      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6711:13
+     |
+6711 |     integer cc1_rep_arr(cc1_rep) /cc1_rep*6/
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: integer :: cc1_rep_arr(cc1_rep) = 6
+
+semantic error: Enumerator must be initialized with an integer expression
+    --> tests/errors/continue_compilation_1.f90:6713:23
+     |
+6713 |         enumerator :: cc1_rep_red /cc1_rep*5/  ! {Error} Enumerator must be initialized with an integer expression
+     |                       ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6720:10
+     |
+6720 |     real cc1_hint_x /1.0/
+     |          ^^^^^^^^^^^^^^^^ Use modern syntax instead: real :: cc1_hint_x = 1.0
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6721:13
+     |
+6721 |     integer cc1_hint_lst(3) /1, 2, 3/
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: integer :: cc1_hint_lst(3) = [1, 2, 3]
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6722:13
+     |
+6722 |     integer cc1_hint_lit(5) /2*1, 3*2/
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: integer :: cc1_hint_lit(5) = [1, 1, 2, 2, 2]
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6723:13
+     |
+6723 |     integer cc1_hint_mix(5) /2*1, cc1_hint_n*2/
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: integer :: cc1_hint_mix(5) = [spread(1, 1, 2), spread(2, 1, cc1_hint_n)]
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6724:22
+     |
+6724 |     character(len=3) cc1_hint_c /'abc'/
+     |                      ^^^^^^^^^^^^^^^^^^ Use modern syntax instead: character(len=3) :: cc1_hint_c = 'abc'
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6725:22
+     |
+6725 |     character(len=2) cc1_hint_cr(4) /cc1_hint_n*'ab', 'xy'/
+     |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: character(len=2) :: cc1_hint_cr(4) = [spread('ab', 1, cc1_hint_n), 'xy']
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6726:16
+     |
+6726 |     integer(8) cc1_hint_i8 /12345678901_8/, cc1_hint_i8a(3) /3*7/
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: integer(8) :: cc1_hint_i8 = 12345678901_8
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6726:45
+     |
+6726 |     integer(8) cc1_hint_i8 /12345678901_8/, cc1_hint_i8a(3) /3*7/
+     |                                             ^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: integer(8) :: cc1_hint_i8a(3) = 7
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6727:13
+     |
+6727 |     integer cc1_hint_i /1/, cc1_hint_j(2) /2*0/
+     |             ^^^^^^^^^^^^^^ Use modern syntax instead: integer :: cc1_hint_i = 1
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6727:29
+     |
+6727 |     integer cc1_hint_i /1/, cc1_hint_j(2) /2*0/
+     |                             ^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: integer :: cc1_hint_j(2) = 0
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6729:16
+     |
+6729 |     integer(8) cc1_hint_i8m(5) /2*1, cc1_hint_n*2/
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6745:22
+     |
+6745 |     type(cc1_hint_q) cc1_hint_xr /cc1_hint_q(7)/, cc1_hint_xa(2) /2*cc1_hint_q(3)/
+     |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: type(cc1_hint_q) :: cc1_hint_xr = cc1_hint_q(7)
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6745:51
+     |
+6745 |     type(cc1_hint_q) cc1_hint_xr /cc1_hint_q(7)/, cc1_hint_xa(2) /2*cc1_hint_q(3)/
+     |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: type(cc1_hint_q) :: cc1_hint_xa(2) = cc1_hint_q(3)
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6746:26
+     |
+6746 |     type(cc1_hint_tk(8)) cc1_hint_pdt /cc1_hint_tk(8)(5)/
+     |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6748:10
+     |
+6748 |     real cc1_hint_ovf(2) /1e999, 1.0/
+     |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use modern syntax instead: real :: cc1_hint_ovf(2) = [1e999, 1.0]
+
+warning: Real constant overflows its kind (4)
+    --> tests/errors/continue_compilation_1.f90:6748:27
+     |
+6748 |     real cc1_hint_ovf(2) /1e999, 1.0/
+     |                           ^^^^^ 
+
+warning: non-standard Fortran 77-style initialization (extension)
+    --> tests/errors/continue_compilation_1.f90:6749:16
+     |
+6749 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Integer constants larger than 2^64-1 are not implemented yet
+    --> tests/errors/continue_compilation_1.f90:6749:33
+     |
+6749 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
@@ -2714,7 +2834,7 @@ semantic error: Format specifier in print statement must be of type default char
 326 |     print 1+2
     |           ^^^ 
 
-semantic error: Array index 10 is out of bounds (1 to 3) in dimension 1
+warning: Array index 10 is out of bounds (1 to 3) in dimension 1
    --> tests/errors/continue_compilation_1.f90:328:14
     |
 328 |     print *, a(10)
@@ -7990,6 +8110,142 @@ semantic error: the associate name `y` is neither allocatable nor a pointer, so 
      |
 6567 |             deallocate(y)
      |                        ^ 
+
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6581:29
+     |
+6581 |                 if (i == 2) cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                             ^^^^^^^^^^^ 
+
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6583:21
+     |
+6583 |                     cycle outer  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                     ^^^^^^^^^^^ 
+
+semantic error: `cycle` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6590:29
+     |
+6590 |                 if (j == i) cycle dc  ! {Error} `cycle` statements cannot leave a `do concurrent` loop
+     |                             ^^^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6611:25
+     |
+6611 |             if (i == 2) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                         ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6614:33
+     |
+6614 |                     if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                                 ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6618:29
+     |
+6618 |                 if (j == i) return  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                             ^^^^^^ 
+
+semantic error: `return` statement is not allowed in a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:6631:25
+     |
+6631 |             if (i == 2) return 1  ! {Error} `return` statement is not allowed in a `do concurrent` loop
+     |                         ^^^^^^^^ 
+
+warning: Array index 3 is out of bounds (1 to 2) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6650:13
+     |
+6650 |         r = a([1, 2, 3])%b(3)%v(1)  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+     |             ^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: Array index 2 is out of bounds (-1 to 1) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6651:13
+     |
+6651 |         r = a([1, 2, 3])%c(2)%v(1)  ! {Error} Array index 2 is out of bounds (-1 to 1) in dimension 1
+     |             ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: pointer assignment target `idx` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6674:15
+     |
+6674 |         dd => idx  ! {Error} pointer assignment target `idx` is a named constant, not a variable
+     |               ^^^ a pointer assignment target must have the target or pointer attribute
+     |
+6670 |         integer, parameter :: idx(4) = [1, 2, 3, 4]
+     |                               ~~~~~~~~~~~~~~~~~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `idx` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6675:15
+     |
+6675 |         dd => idx(2:4)  ! {Error} pointer assignment target `idx` is a named constant, not a variable
+     |               ^^^^^^^^ a pointer assignment target must have the target or pointer attribute
+     |
+6670 |         integer, parameter :: idx(4) = [1, 2, 3, 4]
+     |                               ~~~~~~~~~~~~~~~~~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `c` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6676:14
+     |
+6676 |         p => c  ! {Error} pointer assignment target `c` is a named constant, not a variable
+     |              ^ a pointer assignment target must have the target or pointer attribute
+     |
+6669 |         integer, parameter :: c = 5, k = 2
+     |                               ~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `tp` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6677:14
+     |
+6677 |         p => tp%a  ! {Error} pointer assignment target `tp` is a named constant, not a variable
+     |              ^^^^ a pointer assignment target must have the target or pointer attribute
+     |
+6671 |         type(cc1_pac_t), parameter :: tp = cc1_pac_t(7)
+     |                                       ~~~~~~~~~~~~~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `cc1_pac_renamed` is a named constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6678:14
+     |
+6678 |         p => cc1_pac_renamed  ! {Error} pointer assignment target `cc1_pac_renamed` is a named constant, not a variable
+     |              ^^^^^^^^^^^^^^^ a pointer assignment target must have the target or pointer attribute
+     |
+6656 |     integer, parameter :: cc1_pac_mc = 3
+     |                           ~~~~~~~~~~~~~~ declared as a named constant here
+
+semantic error: pointer assignment target `a` is associated with a constant, not a variable
+    --> tests/errors/continue_compilation_1.f90:6680:19
+     |
+6680 |             dd => a  ! {Error} pointer assignment target `a` is associated with a constant, not a variable
+     |                   ^ a pointer assignment target must have the target or pointer attribute
+     |
+6679 |            associate (a => idx)
+     |            ~~~~~~~~~~~~~~~~~~~~...
+...
+     |
+6681 |            end associate
+     | ...~~~~~~~~~~~~~~~~~~~~~ associated with constant selector
+
+semantic error: Array index 5 is out of bounds (1 to 4) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6693:10
+     |
+6693 |     data x(5) /1/  ! {Error} Array index 5 is out of bounds (1 to 4) in dimension 1
+     |          ^^^^ 
+
+semantic error: Array index 3 is out of bounds (1 to 2) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6696:11
+     |
+6696 |     case (a(3))  ! {Error} Array index 3 is out of bounds (1 to 2) in dimension 1
+     |           ^^^^ 
+
+semantic error: Array index 0 is out of bounds (1 to 2) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6700:11
+     |
+6700 |     case (a(0):5)  ! {Error} Array index 0 is out of bounds (1 to 2) in dimension 1
+     |           ^^^^ 
+
+semantic error: Array index 5 is out of bounds (1 to 2) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:6704:36
+     |
+6704 |         integer, parameter :: kb = a(5)  ! {Error} Array index 5 is out of bounds (1 to 2) in dimension 1
+     |                                    ^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

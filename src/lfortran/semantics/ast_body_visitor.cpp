@@ -231,6 +231,9 @@ public:
 
     // True when the innermost enclosing loop is a DO CONCURRENT construct
     bool in_do_concurrent = false;
+    // The enclosing loops, innermost last: the construct name (empty when
+    // the loop has none) and whether the loop is a DO CONCURRENT construct
+    std::vector<std::pair<std::string, bool>> enclosing_loops;
 
     // Marks the body of a loop as being inside a loop and restores the
     // previous state when the loop visitor exits, including when it exits
@@ -238,21 +241,46 @@ public:
     class LoopScope {
         bool &in_loop;
         bool &in_do_concurrent;
+        std::vector<std::pair<std::string, bool>> &enclosing_loops;
         bool saved_in_loop;
         bool saved_in_do_concurrent;
     public:
-        LoopScope(bool &in_loop_, bool &in_do_concurrent_, bool is_do_concurrent)
+        LoopScope(bool &in_loop_, bool &in_do_concurrent_,
+                std::vector<std::pair<std::string, bool>> &enclosing_loops_,
+                const char *name, bool is_do_concurrent)
                 : in_loop(in_loop_), in_do_concurrent(in_do_concurrent_),
+                  enclosing_loops(enclosing_loops_),
                   saved_in_loop(in_loop_), saved_in_do_concurrent(in_do_concurrent_) {
             in_loop = true;
             in_do_concurrent = is_do_concurrent;
+            enclosing_loops.push_back({name ? to_lower(name) : std::string(),
+                is_do_concurrent});
         }
         ~LoopScope() {
             in_loop = saved_in_loop;
             in_do_concurrent = saved_in_do_concurrent;
+            enclosing_loops.pop_back();
         }
         LoopScope(const LoopScope &) = delete;
         LoopScope &operator=(const LoopScope &) = delete;
+    };
+
+    // Sets `in_executable_stmt` and restores its previous value on exit,
+    // including through a SemanticAbort.
+    class ExecutableStmtScope {
+        bool &in_executable_stmt;
+        bool saved;
+    public:
+        ExecutableStmtScope(bool &in_executable_stmt_, bool value)
+                : in_executable_stmt(in_executable_stmt_),
+                  saved(in_executable_stmt_) {
+            in_executable_stmt = value;
+        }
+        ~ExecutableStmtScope() {
+            in_executable_stmt = saved;
+        }
+        ExecutableStmtScope(const ExecutableStmtScope &) = delete;
+        ExecutableStmtScope &operator=(const ExecutableStmtScope &) = delete;
     };
     int all_loops_blocks_nesting = 0;
     int pragma_nesting_level = 0;
@@ -334,6 +362,47 @@ public:
             }
         }
         return false;
+    }
+
+    // A named constant, or a subobject of one, is not a variable, so it
+    // cannot be the data target of a pointer assignment (F2023 C1028).
+    // Neither is an associate name of a constant selector (F2023 11.1.3.3).
+    // Returns whether it reported an error.
+    bool check_pointer_assignment_to_constant(ASR::expr_t* value) {
+        if (designator_traverses_pointer(value, false)) {
+            return false;
+        }
+        ASR::symbol_t* sym = extract_assignment_base_symbol(value);
+        if (!sym) {
+            return false;
+        }
+        ASR::symbol_t* base_sym = ASRUtils::symbol_get_past_external(sym);
+        if (!ASR::is_a<ASR::Variable_t>(*base_sym)) {
+            return false;
+        }
+        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(base_sym);
+        std::string message, constant_label;
+        if (v->m_storage == ASR::storage_typeType::Parameter) {
+            message = "is a named constant";
+            constant_label = "declared as a named constant here";
+        } else if (non_definable_associate_variables.count(sym) ||
+                non_definable_associate_variables.count(base_sym)) {
+            message = "is associated with a constant";
+            constant_label = "associated with constant selector";
+        } else {
+            return false;
+        }
+        diag.add(diag::Diagnostic(
+            "pointer assignment target `"
+                + std::string(ASRUtils::symbol_name(sym)) + "` " + message
+                + ", not a variable",
+            diag::Level::Error, diag::Stage::Semantic, {
+                diag::Label("a pointer assignment target must have the "
+                    "target or pointer attribute", {value->base.loc}),
+                diag::Label(constant_label, {v->base.base.loc}, false),
+            }));
+        if (!compiler_options.continue_compilation) throw SemanticAbort();
+        return true;
     }
 
     // Checks that depend only on the target of an assignment, not its value.
@@ -483,6 +552,9 @@ public:
     void visit_Block(const AST::Block_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
+        // The specification part of the BLOCK is not executable; its
+        // statements are, again, in transform_stmts.
+        ExecutableStmtScope specification_part_scope(in_executable_stmt, false);
         all_loops_blocks_nesting++;
         from_block = true;
         // A BLOCK is the only construct through which the body visitor adds to
@@ -693,6 +765,9 @@ public:
             // Visit the statement
             LCOMPILERS_ASSERT(current_body != nullptr)
             try {
+                // DATA initializes the objects it names, so they must exist
+                ExecutableStmtScope executable_stmt_scope(in_executable_stmt,
+                    m_body[i]->type != AST::decl_stmtType::DataStmt);
                 this->visit_decl_stmt(*m_body[i]);
             } catch (const SemanticAbort &a) {
                 if (!compiler_options.continue_compilation) {
@@ -6044,8 +6119,12 @@ public:
                         {value->base.loc})}));
             throw SemanticAbort();
         }
-        is_invalid = check_procedure_component_of_constant(value,
-            "a pointer assignment target") || is_invalid;
+        bool is_invalid_value = check_procedure_component_of_constant(value,
+            "a pointer assignment target");
+        if (!is_invalid_value) {
+            is_invalid_value = check_pointer_assignment_to_constant(value);
+        }
+        is_invalid = is_invalid_value || is_invalid;
         // With --continue-compilation, drop the reported statement.
         if (is_invalid) {
             throw SemanticAbort();
@@ -6130,8 +6209,24 @@ public:
 
             bool target_is_sub = (target_func_type->m_return_var_type == nullptr);
             bool value_is_sub = (value_func_type->m_return_var_type == nullptr);
-            
-            if (target_is_sub != value_is_sub && !implicit_iface) {
+            // A procedure with an implicit interface (an `external` or dummy
+            // procedure, or a procedure pointer with an implicit interface)
+            // is accepted as the target of a subroutine pointer even when it
+            // has a type, implicit or declared, and is cast to the pointer's
+            // interface below. The association counts as a subroutine
+            // reference, so a procedure also referenced as a function is
+            // rejected.
+            bool value_may_be_sub = target_is_sub &&
+                ASRUtils::is_opaque_procedure_type(value_type);
+            if (value_may_be_sub && !value_is_sub && !implicit_iface &&
+                    ASR::is_a<ASR::Var_t>(*value)) {
+                ASR::symbol_t* value_sym = ASR::down_cast<ASR::Var_t>(value)->m_v;
+                check_implicit_procedure_kind(value->base.loc,
+                    ASRUtils::symbol_name(value_sym), value_sym, false);
+            }
+
+            if (target_is_sub != value_is_sub && !implicit_iface &&
+                    !value_may_be_sub) {
                 std::string value_name = "";
                 if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*value) || 
                     ASR::is_a<ASR::IntrinsicImpureFunction_t>(*value)) {
@@ -7965,6 +8060,16 @@ public:
     }
 
     void visit_Return(const AST::Return_t& x) {
+        if (std::any_of(enclosing_loops.begin(), enclosing_loops.end(),
+                [](const std::pair<std::string, bool> &loop) {
+                    return loop.second; })) {
+            // C1140 (F2023): no RETURN within a DO CONCURRENT construct
+            diag.add(Diagnostic("`return` statement is not allowed in a `do concurrent` loop",
+                                Level::Error,
+                                Stage::Semantic,
+                                { Label("", { x.base.base.loc }) }));
+            throw SemanticAbort();
+        }
         if (x.m_value) {
             // RETURN n — alternate return: assign n to __lfortran_alt_ret, then return
             ASR::symbol_t *alt_ret_sym = current_scope->resolve_symbol("__lfortran_alt_ret");
@@ -8020,7 +8125,11 @@ public:
             if (AST::is_a<AST::CaseCondExpr_t>(*(Case_Stmt->m_test[i]))) {
                 AST::CaseCondExpr_t *condexpr
                     = AST::down_cast<AST::CaseCondExpr_t>(Case_Stmt->m_test[i]);
-                this->visit_expr(*condexpr->m_cond);
+                {
+                    // A case value is a constant expression
+                    ExecutableStmtScope case_value_scope(in_executable_stmt, false);
+                    this->visit_expr(*condexpr->m_cond);
+                }
                 ASR::expr_t* case_expr = ASRUtils::EXPR(tmp);
                 if (ASRUtils::is_array(ASRUtils::expr_type(case_expr))) {
                     diag.add(Diagnostic(
@@ -8037,6 +8146,9 @@ public:
                 AST::CaseCondRange_t *condrange
                     = AST::down_cast<AST::CaseCondRange_t>(Case_Stmt->m_test[i]);
                 ASR::expr_t *m_start = nullptr, *m_end = nullptr;
+                // The bounds are constant expressions; transform_stmts marks
+                // the statements of the case as executable again.
+                ExecutableStmtScope case_value_scope(in_executable_stmt, false);
                 if( condrange->m_start != nullptr ) {
                     this->visit_expr(*(condrange->m_start));
                     m_start = ASRUtils::EXPR(tmp);
@@ -13604,7 +13716,8 @@ public:
 
     void visit_WhileLoop(const AST::WhileLoop_t &x) {
         all_loops_blocks_nesting += 1;
-        LoopScope loop_scope(in_loop, in_do_concurrent, false);
+        LoopScope loop_scope(in_loop, in_do_concurrent, enclosing_loops,
+            x.m_stmt_name, false);
         // Statements the condition needs (e.g. associating the
         // procedure-pointer temporary of a call through an implicit
         // interface) must run before every evaluation of the condition.
@@ -13684,7 +13797,8 @@ public:
                 al, var_loc, x.m_var, nullptr, 0));
             infer_type_and_declare(name, x.m_start, start);
         }
-        LoopScope loop_scope(in_loop, in_do_concurrent, false);
+        LoopScope loop_scope(in_loop, in_do_concurrent, enclosing_loops,
+            loop_name, false);
         all_loops_blocks_nesting += 1;
         if (x.m_var) {
             const Location &var_loc = x.m_var_loc ? *x.m_var_loc : x.base.base.loc;
@@ -13886,7 +14000,8 @@ public:
 
     void visit_DoConcurrentLoop(const AST::DoConcurrentLoop_t &x) {
         all_loops_blocks_nesting += 1;
-        LoopScope loop_scope(in_loop, in_do_concurrent, true);
+        LoopScope loop_scope(in_loop, in_do_concurrent, enclosing_loops,
+            x.m_stmt_name, true);
         Vec<ASR::do_loop_head_t> heads;  // Create a vector of loop heads
         heads.reserve(al,x.n_control);
         AST::decl_attribute_t *current_type = nullptr;
@@ -14271,6 +14386,26 @@ public:
                                 Stage::Semantic,
                                 { Label("", { x.base.base.loc }) }));
             throw SemanticAbort();
+        }
+        if (x.m_stmt_name) {
+            // A CYCLE statement belongs to the loop it names; it may not
+            // leave a DO CONCURRENT construct nested in that loop (C1139).
+            std::string name = to_lower(x.m_stmt_name);
+            bool leaves_do_concurrent = false;
+            for (auto it = enclosing_loops.rbegin();
+                    it != enclosing_loops.rend(); ++it) {
+                if (it->first == name) {
+                    if (leaves_do_concurrent) {
+                        diag.add(Diagnostic("`cycle` statements cannot leave a `do concurrent` loop",
+                                            Level::Error,
+                                            Stage::Semantic,
+                                            { Label("", { x.base.base.loc }) }));
+                        throw SemanticAbort();
+                    }
+                    break;
+                }
+                leaves_do_concurrent = leaves_do_concurrent || it->second;
+            }
         }
         tmp = ASR::make_Cycle_t(al, x.base.base.loc, x.m_stmt_name);
     }
@@ -15305,7 +15440,18 @@ public:
             size_t lparen = clause.find('(');
             size_t rparen = clause.rfind(')');
             std::string clause_name = trim_omp_ws(clause.substr(0, lparen));
-            if (clause_name == "private" || clause_name == "reduction" || clause_name == "shared" || clause_name == "firstprivate" || clause_name == "collapse" || clause_name == "num_teams" || clause_name == "thread_limit" || clause_name == "schedule" || clause_name == "num_threads" || clause_name == "map" || clause_name == "device") {
+            if (clause_name == "lastprivate") {
+                std::string construct = to_lower(x.m_construct_name);
+                if (construct != "do" && construct != "do simd"
+                        && construct != "parallel do"
+                        && construct != "parallel do simd") {
+                    diag.add(Diagnostic(
+                        "the clause lastprivate is not supported for " + construct,
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+            }
+            if (clause_name == "private" || clause_name == "lastprivate" || clause_name == "reduction" || clause_name == "shared" || clause_name == "firstprivate" || clause_name == "collapse" || clause_name == "num_teams" || clause_name == "thread_limit" || clause_name == "schedule" || clause_name == "num_threads" || clause_name == "map" || clause_name == "device") {
                 if (lparen == std::string::npos || rparen == std::string::npos
                         || rparen < lparen || !trim_omp_ws(clause.substr(rparen + 1)).empty()) {
                     diag.add(Diagnostic("missing parenthesized argument in OpenMP `" + clause_name + "` clause",
@@ -15472,6 +15618,9 @@ public:
                 } else if (clause_name == "firstprivate") {
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                         ASR::make_OMPFirstPrivate_t(al, loc, vars.p, vars.n)));
+                } else if (clause_name == "lastprivate") {
+                    clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                        ASR::make_OMPLastPrivate_t(al, loc, vars.p, vars.n)));
                 } else if (clause_name == "map") {
                     clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
                         ASR::make_OMPMap_t(al, loc, map_type, vars.p, vars.n)));
