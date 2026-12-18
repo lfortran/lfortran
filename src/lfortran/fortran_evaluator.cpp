@@ -1186,6 +1186,12 @@ Result<std::string> FortranEvaluator::get_ast(const std::string &code,
     }
 }
 
+bool FortranEvaluator::promoted_warnings(diag::Diagnostics &diagnostics)
+{
+    return diagnostics.apply_warning_controls(
+        compiler_options.warning_controls) > 0;
+}
+
 Result<std::string> FortranEvaluator::get_prescan(
             const std::string &code_orig, LocationManager &lm,
             diag::Diagnostics &diagnostics)
@@ -1210,13 +1216,12 @@ Result<std::string> FortranEvaluator::get_prescan(
             cpp_input = &cpp_input_with_newline;
         }
         Result<std::string> res = cpp.run(*cpp_input, lm, cpp.macro_definitions, diagnostics);
-        if (res.ok) {
-            tmp = res.result;
-        } else {
+        if (!res.ok || promoted_warnings(diagnostics)) {
             LCOMPILERS_ASSERT(diagnostics.has_error())
             if (compiler_options.interactive) close_cell(*cpp_input, lm);
-            return res.error;
+            return Error();
         }
+        tmp = res.result;
         code = &tmp;
     }
     if (compiler_options.prescan || compiler_options.fixed_form) {
@@ -1255,6 +1260,9 @@ Result<LFortran::AST::TranslationUnit_t*> FortranEvaluator::get_ast2(
     Result<LFortran::AST::TranslationUnit_t*>
         res = LFortran::parse(al, code.result, diagnostics, compiler_options,
             compiler_options.interactive ? cell_start : 0);
+    if (res.ok && promoted_warnings(diagnostics)) {
+        return Error();
+    }
     if (res.ok) {
         return res.result;
     } else {
@@ -1843,8 +1851,7 @@ Result<std::unique_ptr<LLVMModule>> FortranEvaluator::get_llvm3(
         return res.error;
     }
     // Warnings of the ASR passes and the code generation
-    if (diagnostics.apply_warning_controls(
-            compiler_options.warning_controls) > 0) {
+    if (promoted_warnings(diagnostics)) {
         return Error();
     }
 
@@ -1993,6 +2000,9 @@ Result<std::string> FortranEvaluator::get_c3(ASR::TranslationUnit_t &asr,
     pass_options.c_module_variable_mangling =
         compiler_options.po.c_module_variable_mangling;
     compiler_options.po = std::move(pass_options);
+    if (promoted_warnings(diagnostics)) {
+        return Error();
+    }
     // ASR pass -> C
     return asr_to_c(al, asr, diagnostics, compiler_options, default_lower_bound);
 }
@@ -2015,7 +2025,9 @@ Result<std::string> FortranEvaluator::get_gpu_kernel_source(
     // fails on is an error here as everywhere else.
     compiler_options.po.gpu_kernel_source_only = true;
     pass_manager.apply_passes(al, &asr, compiler_options.po, diagnostics);
-    if (diagnostics.has_error()) return Error();
+    if (promoted_warnings(diagnostics) || diagnostics.has_error()) {
+        return Error();
+    }
     if (compiler_options.gpu_backend == "cuda") {
         return asr_to_cuda(al, asr, diagnostics, compiler_options, false);
     } else if (compiler_options.gpu_backend == "metal") {
@@ -2096,6 +2108,9 @@ Result<std::unique_ptr<MLIRModule>> FortranEvaluator::get_mlir(
         pass_manager.use_default_passes();
         pass_manager.apply_passes(al, (ASR::TranslationUnit_t *)&asr,
             compiler_options.po, diagnostics);
+        if (promoted_warnings(diagnostics)) {
+            return Error();
+        }
     }
     Result<std::unique_ptr<MLIRModule>> res = asr_to_mlir(al,
         (ASR::asr_t &)asr, diagnostics);
@@ -2131,7 +2146,8 @@ Result<std::string> FortranEvaluator::get_fortran(const std::string &code,
         // then there is no program to print.
         bool had_error_before_passes = diagnostics.has_error();
         pass_manager.apply_passes(al, asr.result, compiler_options.po, diagnostics);
-        if (!had_error_before_passes && diagnostics.has_error()) {
+        if (promoted_warnings(diagnostics)
+                || (!had_error_before_passes && diagnostics.has_error())) {
             return Error();
         }
         return asr_to_fortran(*asr.result, diagnostics, false, 4);

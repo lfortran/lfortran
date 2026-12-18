@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Check that a warning promoted to an error fails the command.
+
+A warning that `--warnings-as-errors` promotes is an error of the stage that
+reports it: the command must exit with a nonzero status and write no output,
+as for any other error of that stage. Without the promotion the same command
+must succeed.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+# The C preprocessor reports `#warning`
+CPP_WARNING = """\
+program cpp_warning
+implicit none
+#define ADD(a, b) a + b
+print *, ADD(1, 2)
+#warning hello
+end program
+"""
+
+failures = []
+
+
+def run(lfortran, cwd, args):
+    cmd = [lfortran, "--no-color"] + args
+    p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, universal_newlines=True)
+    return cmd, p
+
+
+def fail(cmd, p, why):
+    failures.append("%s: %s\nstdout:\n%s\nstderr:\n%s" % (
+        " ".join(cmd), why, p.stdout, p.stderr))
+
+
+def check(lfortran, workdir, name, source, args, output=None):
+    """Runs `args` on `source` with and without `--warnings-as-errors`.
+
+    `output` is a file that the command writes, or `source` itself for an
+    in-place rewrite.
+    """
+    for promote in [False, True]:
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(source)
+            extra = ["--warnings-as-errors"] if promote else []
+            cmd, p = run(lfortran, cwd, extra + args + [name])
+            if not promote:
+                if p.returncode != 0:
+                    fail(cmd, p, "exit status %d" % p.returncode)
+                continue
+            if p.returncode == 0:
+                fail(cmd, p, "exit status 0 for a promoted warning")
+            if "[--warnings-as-errors]" not in p.stderr:
+                fail(cmd, p, "the promoted warning is not reported")
+            if output == name:
+                with open(os.path.join(cwd, name)) as f:
+                    if f.read() != source:
+                        fail(cmd, p, "%s was rewritten" % name)
+            elif output is not None \
+                    and os.path.exists(os.path.join(cwd, output)):
+                fail(cmd, p, "%s was written" % output)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lfortran", required=True)
+    parser.add_argument("--workdir", required=True)
+    parser.add_argument("--source-dir", required=True)
+    args = parser.parse_args()
+    lfortran = os.path.abspath(args.lfortran)
+    os.makedirs(args.workdir, exist_ok=True)
+
+    name = "cpp_warning.f90"
+    for stage in [["--show-prescan"], ["--show-tokens"], ["--show-ast"],
+                  ["--show-ast-f90"], ["--show-asr"], ["-c"]]:
+        check(lfortran, args.workdir, name, CPP_WARNING, ["--cpp"] + stage)
+    check(lfortran, args.workdir, name, CPP_WARNING,
+          ["--cpp", "-E", "-o", "out.f90"], output="out.f90")
+    check(lfortran, args.workdir, name, CPP_WARNING,
+          ["--cpp", "fmt", "-i"], output=name)
+
+    # The gpu_offload pass reports a clause that the GPU ignores
+    with open(os.path.join(args.source_dir, "integration_tests",
+                           "gpu_metal_291.f90")) as f:
+        gpu_source = f.read()
+    check(lfortran, args.workdir, "gpu_metal_291.f90", gpu_source,
+          ["--gpu=cuda", "--show-gpu-kernel-source"])
+
+    if failures:
+        print("\n\n".join(failures))
+        print("%d failure(s)" % len(failures))
+        return 1
+    print("OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

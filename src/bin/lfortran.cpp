@@ -846,6 +846,7 @@ int verify_asr_input(const std::string &infile,
     // error by adding it, and then there is no ASR to print.
     diagnostics.diagnostics.clear();
     pass_manager.apply_passes(al, asr, compiler_options.po, diagnostics);
+    diagnostics.apply_warning_controls(compiler_options.warning_controls);
     if (diagnostics.has_error()) {
         std::cerr << diagnostics.render(lm, compiler_options);
         return 1;
@@ -2842,8 +2843,9 @@ int emit_c_preprocessor(const std::string &infile, CompilerOptions &compiler_opt
     }
     LCompilers::diag::Diagnostics diagnostics;
     LCompilers::Result<std::string> res = cpp.run(input, lm, cpp.macro_definitions, diagnostics);
+    // Rendering applies the warning controls, which can promote a warning
     std::cerr << diagnostics.render(lm, compiler_options);
-    if (!res.ok) {
+    if (!res.ok || diagnostics.has_error()) {
         return 1;
     }
     if(!compiler_options.arg_o.empty()) {

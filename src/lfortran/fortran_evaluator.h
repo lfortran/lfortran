@@ -235,6 +235,10 @@ public:
 #endif
 
 private:
+    // Applies the warning controls to the warnings reported so far. Returns
+    // true if any of them became an error, which fails the current stage.
+    bool promoted_warnings(diag::Diagnostics &diagnostics);
+
     Allocator al;
 #ifdef HAVE_LFORTRAN_LLVM
     std::unique_ptr<LLVMEvaluator> e;
