@@ -3649,7 +3649,7 @@ class PRIFInterface {
             RemoteRef r;
             ASR::expr_t *d = ASRUtils::get_past_array_physical_cast(designator);
             ASR::array_index_t *args = nullptr;
-            size_t n_args = 0;
+            [[maybe_unused]] size_t n_args = 0;
             bool selected = false;
             if (ASR::is_a<ASR::ArraySection_t>(*d)) {
                 ASR::ArraySection_t *s = ASR::down_cast<ASR::ArraySection_t>(d);
@@ -4088,10 +4088,9 @@ class PRIFInterface {
             if (fn == nullptr) return false;
             auto it = hidden_handle_args.find(fn);
             if (it == hidden_handle_args.end()) return false;
-            size_t n_orig = fn->n_args - it->second.size();
             // A call is visited again after its arguments were appended.
             if (n_args == fn->n_args) return false;
-            LCOMPILERS_ASSERT(n_args == n_orig);
+            LCOMPILERS_ASSERT(n_args == fn->n_args - it->second.size());
             Vec<ASR::call_arg_t> args; args.reserve(al, n_args + it->second.size());
             for (size_t i = 0; i < n_args; i++) args.push_back(al, m_args[i]);
             for (auto &h : it->second) {
