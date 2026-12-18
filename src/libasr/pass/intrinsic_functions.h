@@ -9563,7 +9563,7 @@ namespace StringContainsSet {
             + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("str", ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
         fill_func_arg("set", ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
-        fill_func_arg("back", ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)));
+        fill_func_arg("back", arg_types[2]);
         fill_func_arg("kind", arg_types[3]);
         auto result = declare(fn_name, return_type, ReturnVar);
         auto matched = declare("matched", logical, Local);
@@ -9615,7 +9615,7 @@ namespace StringContainsSet {
             end function
         */
         body.push_back(al, b.Assignment(result, b.i_t(0, return_type)));
-        body.push_back(al, b.If(b.Eq(args[2], b.bool_t(1, logical)), {
+        body.push_back(al, b.If(b.Eq(args[2], b.bool_t(1, arg_types[2])), {
             b.Assignment(i, b.StringLen(args[0])),
             b.While(b.GtE(i, b.i32(1)), {
                 b.Assignment(matched, b.bool_t(0, logical)),
@@ -9707,7 +9707,7 @@ namespace StringFindSet {
             + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("str", ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
         fill_func_arg("set", ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
-        fill_func_arg("back", ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)));
+        fill_func_arg("back", arg_types[2]);
         fill_func_arg("kind", arg_types[3]);
         auto result = declare(fn_name, return_type, ReturnVar);
         auto i = declare("i", int32, Local);
@@ -9853,7 +9853,7 @@ namespace SubstrIndex {
         int64_t character_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
         fill_func_arg("str",   ASRUtils::TYPE(ASR::make_String_t(al, loc, character_kind, nullptr,  ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
         fill_func_arg("substr", ASRUtils::TYPE(ASR::make_String_t(al, loc, character_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
-        fill_func_arg("back", ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)));
+        fill_func_arg("back", arg_types[2]);
         fill_func_arg("kind", arg_types[3]);
         auto idx = declare(fn_name, return_type, ReturnVar);
         auto found = declare("found", arg_types[2], Local);
