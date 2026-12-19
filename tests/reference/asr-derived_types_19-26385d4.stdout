@@ -193,6 +193,7 @@
                                             ()
                                         )
                                         [(SelectType
+                                            ()
                                             (Var 7 ptr)
                                             ()
                                             [(TypeStmtName

@@ -6478,10 +6478,14 @@ public:
 
     void visit_AssociateBlock(const AST::AssociateBlock_t& x) {
         SymbolTable* new_scope = al.make_new<SymbolTable>(current_scope);
-        // A named construct is called by its name, so that an EXIT with
-        // that name finds it.
-        std::string name = current_scope->get_unique_name(
-            x.m_stmt_name ? std::string(x.m_stmt_name) : std::string("associate_block"));
+        // A named construct is called by its name, exactly, so that an EXIT
+        // with that name finds it (a unique name may get a suffix).
+        std::string name;
+        if (x.m_stmt_name && current_scope->get_symbol(std::string(x.m_stmt_name)) == nullptr) {
+            name = x.m_stmt_name;
+        } else {
+            name = current_scope->get_unique_name("associate_block");
+        }
         ASR::asr_t* associate_block = ASR::make_AssociateBlock_t(al, x.base.base.loc,
                                         new_scope, s2c(al, name), nullptr, 0);
         Vec<ASR::stmt_t*> body;
@@ -9314,7 +9318,7 @@ public:
         }
 
         ASRUtils::order_select_type_guards(select_type_body.p, select_type_body.size());
-        tmp = ASR::make_SelectType_t(al, x.base.base.loc, m_selector, select_assoc_name,
+        tmp = ASR::make_SelectType_t(al, x.base.base.loc, x.m_stmt_name, m_selector, select_assoc_name,
                                      select_type_body.p, select_type_body.size(),
                                      select_type_default.p, select_type_default.size());
     }
