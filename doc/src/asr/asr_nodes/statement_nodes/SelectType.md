@@ -7,7 +7,7 @@ A `select type` construct: dispatch on the dynamic type of a polymorphic object.
 ### Syntax
 
 ```text
-SelectType(expr selector, identifier? assoc_name, type_stmt* body,
+SelectType(identifier? name, expr selector, identifier? assoc_name, type_stmt* body,
     stmt* default)
 ```
 
