@@ -15902,22 +15902,11 @@ LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num,
             }
             pad_with_spaces(*p, data_length, p_len);
         } else {
-
-            if (find_unit(unit_num)->seq_unf_pending == 0) {
-                int32_t marker = 0;
-                if (unf_fread(&marker, sizeof(int32_t), 1, filep, unit_num) != 1) {
-                    if (input_eof(filep)) find_unit(unit_num)->after_endfile = true;
-                    if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
-                    printf("Error reading record marker from file.\n");
-                    error_exit();
-                }
-                if (marker < 0) {
-                    if (iostat) { *iostat = 1; return; }
-                    printf("Error: Invalid record marker while reading character data.\n");
-                    error_exit();
-                }
-                find_unit(unit_num)->seq_unf_pending = marker;
-                find_unit(unit_num)->seq_unf_record_len = marker;
+            int rc = seq_unf_begin_record(unit_num, filep);
+            if (rc != 0) {
+                if (iostat) { *iostat = rc; return; }
+                printf("Error reading record marker from file.\n");
+                error_exit();
             }
 
             int32_t data_length = find_unit(unit_num)->seq_unf_pending;
@@ -15931,19 +15920,10 @@ LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num,
 
             find_unit(unit_num)->seq_unf_pending -= data_length;
 
-            if (find_unit(unit_num)->seq_unf_pending == 0) {
-                int32_t end_marker = 0;
-                if (unf_fread(&end_marker, sizeof(int32_t), 1, filep, unit_num) != 1) {
-                    if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
-                    printf("Error reading trailing record marker from file.\n");
-                    error_exit();
-                }
-                if (end_marker != find_unit(unit_num)->seq_unf_record_len) {
-                    if (iostat) { *iostat = 1; return; }
-                    printf("Error: Mismatched record markers while reading character data.\n");
-                    error_exit();
-                }
-                seq_unf_state_reset(find_unit(unit_num));
+            if (seq_unf_finish_record(unit_num, filep) != 0) {
+                if (iostat) { *iostat = 1; return; }
+                printf("Error: Mismatched record markers while reading character data.\n");
+                error_exit();
             }
 
             pad_with_spaces(*p, data_length, p_len);

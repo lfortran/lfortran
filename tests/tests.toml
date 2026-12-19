@@ -4152,6 +4152,10 @@ filename = "errors/associate_pointer_assign_01.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/associate_alloc_dealloc_01.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/conditional_expr_syntax_1.f90"
 syntax_only_cc = true
 semantics_only_cc = true
@@ -4235,6 +4239,10 @@ filename = "errors/continue_compilation_derived_type_binding_rollback.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_select_type_depth.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_proc_component_constant.f90"
 continue_compilation = true
 
@@ -4242,6 +4250,10 @@ continue_compilation = true
 filename = "errors/procedure_pointer_result_mismatch_01.f90"
 semantics_only_cc = true
 options = "--implicit-interface --implicit-typing"
+
+[[test]]
+filename = "errors/procedure_pointer_interface_mismatch_01.f90"
+semantics_only_cc = true
 
 [[test]]
 filename = "errors/implicit_none_host_01.f90"
@@ -9233,6 +9245,11 @@ filename = "coarray_strided_01.f90"
 fortran = true
 pass = "array_struct_temporary,coarray"
 options = "--coarray=true"
+
+# CLASS(t) / CLASS(*) function prefix results must be ALLOCATABLE or POINTER.
+[[test]]
+filename = "errors/class_prefix_return_err_01.f90"
+semantics_only_cc = true
 
 # Warning options promote warnings to errors, but never style suggestions
 [[test]]
