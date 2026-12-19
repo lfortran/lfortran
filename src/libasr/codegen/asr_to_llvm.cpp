@@ -194,6 +194,31 @@ static std::string compute_llvm_function_name(
     return fn_name;
 }
 
+// The prefix of the global names of the members of module `m`; a separate
+// module procedure (`ftype->m_module`) is named after the root module
+static std::string module_member_prefix(const ASR::Module_t &m,
+        const ASR::FunctionType_t *ftype) {
+    std::string owner = (ftype && ftype->m_module)
+        ? module_root_name(m) : std::string(m.m_name);
+    return ASRUtils::cell_prefix(m.m_symtab) + "__module_" + owner + "_";
+}
+
+// The name of the global for variable `x`, whose scope gives it `prefix`
+static std::string llvm_variable_name(const ASR::Variable_t &x,
+        const std::string &prefix) {
+    if (x.m_abi == ASR::abiType::BindC) {
+        if (x.m_bindc_name && x.m_bindc_name[0] != '\0') {
+            // bind(c, name='foo') — use the explicit name
+            return x.m_bindc_name;
+        } else if (!x.m_bindc_name) {
+            // bind(c) without name= — use the Fortran name
+            return x.m_name;
+        }
+        // bind(c, name='') — empty name, use mangled name
+    }
+    return prefix + x.m_name;
+}
+
 // The name of an array physical type, for internal compiler error messages.
 static std::string array_physical_type_name(ASR::array_physical_typeType t) {
     switch (t) {
@@ -9811,23 +9836,8 @@ public:
         }
 
         // variable name to use in declaration
-        std::string llvm_var_name = "";
-        if (x.m_abi == ASR::abiType::BindC) {
-            if (x.m_bindc_name && x.m_bindc_name[0] != '\0') {
-                // bind(c, name='foo') — use the explicit name
-                llvm_var_name = x.m_bindc_name;
-            } else if (!x.m_bindc_name) {
-                // bind(c) without name= — use the Fortran name
-                llvm_var_name = x.m_name;
-            } else {
-                // bind(c, name='') — empty name, use mangled name
-                llvm_var_name = tu_symbol_prefix(x.m_parent_symtab, mangle_prefix, x.m_name)
-                    + x.m_name;
-            }
-        } else {
-            llvm_var_name = tu_symbol_prefix(x.m_parent_symtab, mangle_prefix, x.m_name)
-                + x.m_name;
-        }
+        std::string llvm_var_name = llvm_variable_name(x,
+            tu_symbol_prefix(x.m_parent_symtab, mangle_prefix, x.m_name));
 
         if (alias_target) {
             llvm::Type *type = llvm_utils->get_type_from_ttype_t_util(x.m_type, x.m_type_declaration, module.get());
@@ -10705,7 +10715,7 @@ public:
     void visit_Module(const ASR::Module_t &x) {
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
-        mangle_prefix = ASRUtils::cell_prefix(x.m_symtab) + "__module_" + std::string(x.m_name) + "_";
+        mangle_prefix = module_member_prefix(x, nullptr);
 
         // Declaring a module's variables emits no instructions. Leave the
         // builder pointing at nothing, so that an instruction emitted here by
@@ -10737,25 +10747,9 @@ public:
             ASR::Function_t *v = down_cast<ASR::Function_t>(
                         sym);
             ASR::FunctionType_t* func_type = ASR::down_cast<ASR::FunctionType_t>(v->m_function_signature);
-            if (x.m_parent_module && func_type->m_module) {
-                std::string root_module = std::string(x.m_parent_module);
-                SymbolTable* tu_symtab = x.m_symtab->parent;
-                if (tu_symtab) {
-                    ASR::symbol_t* parent_sym = tu_symtab->get_symbol(root_module);
-                    while (parent_sym && ASR::is_a<ASR::Module_t>(*parent_sym)) {
-                        ASR::Module_t* parent_mod = ASR::down_cast<ASR::Module_t>(parent_sym);
-                        if (parent_mod->m_parent_module) {
-                            root_module = std::string(parent_mod->m_parent_module);
-                            parent_sym = tu_symtab->get_symbol(root_module);
-                        } else {
-                            break;
-                        }
-                    }
-                }
-                mangle_prefix = ASRUtils::cell_prefix(x.m_symtab) + "__module_" + root_module + "_";
-            }
+            mangle_prefix = module_member_prefix(x, func_type);
             instantiate_function(*v);
-            mangle_prefix = ASRUtils::cell_prefix(x.m_symtab) + "__module_" + std::string(x.m_name) + "_";
+            mangle_prefix = module_member_prefix(x, nullptr);
         }
         for (auto &sym: variables) {
             ASR::Variable_t *v = down_cast<ASR::Variable_t>(
@@ -37907,6 +37901,39 @@ void LLVMFinalize::call_array_final(llvm::Function* const final_fn, ASR::Functio
 
 llvm::Value* LLVMUtils::get_descriptor_array_size(llvm::Value* array_ptr, llvm::Type* array_llvm_type){
     return arr_api->get_array_size(array_llvm_type, array_ptr, nullptr, 8);
+}
+
+std::string module_root_name(const ASR::Module_t &m) {
+    std::string root = m.m_name;
+    SymbolTable *tu_symtab = m.m_symtab->parent;
+    const ASR::Module_t *mod = &m;
+    while (mod->m_parent_module) {
+        root = mod->m_parent_module;
+        ASR::symbol_t *parent = tu_symtab ? tu_symtab->get_symbol(root) : nullptr;
+        if (!parent || !ASR::is_a<ASR::Module_t>(*parent)) break;
+        mod = ASR::down_cast<ASR::Module_t>(parent);
+    }
+    return root;
+}
+
+std::string llvm_module_member_name(const ASR::Module_t &m,
+        const ASR::symbol_t &member, const CompilerOptions &compiler_options)
+{
+    if (ASR::is_a<ASR::Variable_t>(member)) {
+        const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(&member);
+        if (v->m_storage == ASR::storage_typeType::Parameter) return "";
+        return llvm_variable_name(*v, module_member_prefix(m, nullptr));
+    }
+    if (!ASR::is_a<ASR::Function_t>(member)) return "";
+    const ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(&member);
+    ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(f);
+    if (ftype->m_deftype != ASR::deftypeType::Implementation) return "";
+    std::string sym_name = f->m_name;
+    if (sym_name == "main") {
+        sym_name = "_xx_lcompilers_changed_main_xx";
+    }
+    return compute_llvm_function_name(sym_name, ftype, compiler_options,
+        module_member_prefix(m, ftype), nullptr);
 }
 
 Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,

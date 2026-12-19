@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <random>
 #include <vector>
@@ -1254,7 +1255,129 @@ int handle_mlir(const std::string &infile,
 }
 #endif // HAVE_LFORTRAN_MLIR
 
+// The modules of a Fortran source file compiled with the LLVM backend for an
+// executable
+struct SourceModules {
+    // The modules and submodules the file declares, each with the module it
+    // belongs to (a submodule's root ancestor, a module itself), and the
+    // names of the global symbols the object file defining them defines for
+    // their variables and procedures, each with that module; both are empty
+    // for a file with a main program, which is never compiled again
+    std::map<std::string, std::string> declared;
+    std::vector<std::pair<std::string, std::string>> symbols;
+    // When not empty, the file is compiled again, and its object file defines
+    // these modules and no others
+    std::set<std::string> define;
+};
+
+// A Fortran source file compiled with the LLVM backend, with the index of its
+// object file and its modules
+struct SourceObject {
+    std::string source;
+    size_t object_index;
+    SourceModules modules;
+};
+
 #ifdef HAVE_LFORTRAN_LLVM
+
+static void collect_declared_modules(
+        const LCompilers::ASR::TranslationUnit_t &asr,
+        const CompilerOptions &compiler_options, SourceModules &modules)
+{
+    using namespace LCompilers;
+    if (ASRUtils::main_program_present(asr)) return;
+    for (auto &item : asr.m_symtab->get_scope()) {
+        if (!ASR::is_a<ASR::Module_t>(*item.second)) continue;
+        ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
+        if (m->m_loaded_from_mod
+                || ASRUtils::is_header_only_runtime_module(*m)) {
+            continue;
+        }
+        std::string root = module_root_name(*m);
+        modules.declared[m->m_name] = root;
+        for (auto &member : m->m_symtab->get_scope()) {
+            std::string name = llvm_module_member_name(*m, *member.second,
+                compiler_options);
+            if (!name.empty()) modules.symbols.push_back({name, root});
+        }
+    }
+}
+
+// Adds the global symbols that `object` defines to `defined` and, unless
+// `undefined` is null, those it refers to without defining them, apart from
+// weak references, to `*undefined`, without the underscore that Mach-O and
+// 32-bit x86 COFF put before C names
+static void read_object_symbols(const llvm::object::ObjectFile &object,
+        std::set<std::string> &defined, std::set<std::string> *undefined)
+{
+    using llvm::object::SymbolRef;
+    bool underscore = object.isMachO()
+        || (object.isCOFF() && object.getArch() == llvm::Triple::x86);
+    for (const SymbolRef &symbol : object.symbols()) {
+#if LLVM_VERSION_MAJOR >= 11
+        llvm::Expected<uint32_t> flags_or_err = symbol.getFlags();
+        if (!flags_or_err) {
+            llvm::consumeError(flags_or_err.takeError());
+            continue;
+        }
+        uint32_t flags = *flags_or_err;
+#else
+        uint32_t flags = symbol.getFlags();
+#endif
+        if (!(flags & SymbolRef::SF_Global)
+                || (flags & SymbolRef::SF_FormatSpecific)) {
+            continue;
+        }
+        llvm::Expected<llvm::StringRef> name_or_err = symbol.getName();
+        if (!name_or_err) {
+            llvm::consumeError(name_or_err.takeError());
+            continue;
+        }
+        std::string name = name_or_err->str();
+        if (underscore && !name.empty() && name[0] == '_') {
+            name.erase(0, 1);
+        }
+        if (!(flags & SymbolRef::SF_Undefined)) {
+            defined.insert(name);
+        } else if (undefined && !(flags & SymbolRef::SF_Weak)) {
+            undefined->insert(name);
+        }
+    }
+}
+
+// The same for the linker input `path`: an object file, or an archive, whose
+// members count only for the symbols they define, as the linker takes in only
+// the members that define a symbol it needs. Adds nothing for other inputs
+// (shared libraries without a symbol table, LLVM bitcode): their definitions
+// are not known, so a symbol only they define is taken as missing.
+static void read_object_symbols(const std::string &path,
+        std::set<std::string> &defined, std::set<std::string> &undefined)
+{
+    auto binary = llvm::object::createBinary(path);
+    if (!binary) {
+        llvm::consumeError(binary.takeError());
+        return;
+    }
+    if (auto *object = llvm::dyn_cast<llvm::object::ObjectFile>(
+            binary->getBinary())) {
+        read_object_symbols(*object, defined, &undefined);
+    } else if (auto *archive = llvm::dyn_cast<llvm::object::Archive>(
+            binary->getBinary())) {
+        llvm::Error err = llvm::Error::success();
+        for (auto &child : archive->children(err)) {
+            auto member = child.getAsBinary();
+            if (!member) {
+                llvm::consumeError(member.takeError());
+                continue;
+            }
+            if (auto *object = llvm::dyn_cast<llvm::object::ObjectFile>(
+                    member->get())) {
+                read_object_symbols(*object, defined, nullptr);
+            }
+        }
+        llvm::consumeError(std::move(err));
+    }
+}
 
 int emit_llvm(const std::string &infile, LCompilers::PassManager& pass_manager,
               CompilerOptions &compiler_options, bool from_asr=false)
@@ -1317,6 +1440,10 @@ int emit_asm(const std::string &infile, LCompilers::PassManager& pass_manager,
     }
 }
 
+// With `modules`, the modules the file declares are collected in it; if its
+// `define` is not empty, the file is compiled again instead, its object file
+// defines those modules and no others, its .mod files are not written and
+// only its errors are reported.
 int compile_src_to_object_file(const std::string &infile,
         const std::string &outfile,
         bool time_report,
@@ -1325,8 +1452,10 @@ int compile_src_to_object_file(const std::string &infile,
         LCompilers::PassManager& lpm,
         bool arg_c,
         bool *found_main,
-        bool from_asr=false)
+        bool from_asr=false,
+        SourceModules *modules=nullptr)
 {
+    bool compiled_again = modules != nullptr && !modules->define.empty();
     int64_t time_file_read=0;
     int64_t time_src_to_asr=0;
     int64_t time_save_mod=0;
@@ -1366,7 +1495,9 @@ int compile_src_to_object_file(const std::string &infile,
     lcompilers_unique_ID_separate_compilation = compiler_options.separate_compilation ? LCOMPILERS_UNIQUE_ID : "";
 
     time_src_to_asr = std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
-    std::cerr << diagnostics.render(lm, compiler_options);
+    if (!compiled_again || diagnostics.has_error()) {
+        std::cerr << diagnostics.render(lm, compiler_options);
+    }
     // With --continue-compilation, the ASR is returned despite errors; no
     // .mod or object file may be written from it.
     if (result.ok && !diagnostics.has_error()) {
@@ -1377,7 +1508,7 @@ int compile_src_to_object_file(const std::string &infile,
     }
 
     // Save .mod files generated from Fortran source.
-    if (!from_asr) {
+    if (!from_asr && !compiled_again) {
         t1 = std::chrono::high_resolution_clock::now();
         int err = save_mod_files(*asr, compiler_options, lm);
         t2 = std::chrono::high_resolution_clock::now();
@@ -1385,7 +1516,12 @@ int compile_src_to_object_file(const std::string &infile,
         if (err) return err;
     }
 
-    if (!(compiler_options.separate_compilation || compiler_options.generate_code_for_global_procedures)
+    if (modules != nullptr && !compiled_again) {
+        collect_declared_modules(*asr, compiler_options, *modules);
+    }
+
+    if (!compiled_again
+        && !(compiler_options.separate_compilation || compiler_options.generate_code_for_global_procedures)
         && !LCompilers::ASRUtils::main_program_present(*asr)
         && !LCompilers::ASRUtils::global_function_present(*asr)
         && !LCompilers::ASRUtils::block_data_present(*asr)) {
@@ -1412,7 +1548,9 @@ int compile_src_to_object_file(const std::string &infile,
     // if compiler_options.generate_code_for_global_procedures is true, then mark all modules as external
     // so that they are not compiled again; the same holds for the modules
     // that a BLOCK DATA program unit uses
-    if (!LCompilers::ASRUtils::main_program_present(*asr) && arg_c
+    if (compiled_again) {
+        LCompilers::ASRUtils::mark_modules_as_external(*asr, modules->define);
+    } else if (!LCompilers::ASRUtils::main_program_present(*asr) && arg_c
             && (compiler_options.generate_code_for_global_procedures
                 || LCompilers::ASRUtils::block_data_present(*asr))
             && !compiler_options.separate_compilation) {
@@ -1424,7 +1562,9 @@ int compile_src_to_object_file(const std::string &infile,
         LCompilers::compile_asr_to_object(
             *asr, infile, outfile, assembly, compiler_options, lpm,
             fe, lm, diagnostics);
-    std::cerr << diagnostics.render(lm, compiler_options);
+    if (!compiled_again || diagnostics.has_error()) {
+        std::cerr << diagnostics.render(lm, compiler_options);
+    }
     if (!pipeline_result.ok) {
         return pipeline_result.status;
     }
@@ -1464,6 +1604,75 @@ int compile_llvm_to_object_file(const std::string& infile,
     std::unique_ptr<LCompilers::LLVMModule> m = e.parse_module2(input, infile);
     e.save_object_file(*(m->m_m), outfile);
 
+    return 0;
+}
+
+// Without separate compilation, the object file of the main program defines
+// the modules the main program uses, and the other object files define none.
+// So while an object file refers to the symbol of a variable or procedure of
+// a module declared in a source file without a main program (named exactly
+// as `llvm_module_member_name` gives it), and no object file or archive of
+// the command line defines it, that file is compiled again, and its object
+// file defines the module and its submodules as well. A build whose object
+// files and archives define every such symbol they refer to is not changed;
+// libraries given with -l are not read.
+static int define_missing_modules(std::vector<SourceObject> &source_objects,
+        const std::vector<std::string> &object_files,
+        CompilerOptions &compiler_options, LCompilers::PassManager &lpm)
+{
+    if (source_objects.empty()) return 0;
+    // Each symbol with its module; a symbol two modules would define is left
+    // out, as it cannot tell which one is needed
+    std::map<std::string, std::string> symbol_module;
+    std::set<std::string> ambiguous;
+    for (const auto &so : source_objects) {
+        for (const auto &symbol : so.modules.symbols) {
+            auto it = symbol_module.insert(symbol).first;
+            if (it->second != symbol.second) ambiguous.insert(symbol.first);
+        }
+    }
+    for (const auto &name : ambiguous) symbol_module.erase(name);
+    std::vector<std::set<std::string>> defined(object_files.size());
+    std::vector<std::set<std::string>> undefined(object_files.size());
+    for (size_t i = 0; i < object_files.size(); i++) {
+        read_object_symbols(object_files[i], defined[i], undefined[i]);
+    }
+    bool changed = true;
+    while (changed) {
+        std::set<std::string> all_defined;
+        for (const auto &symbols : defined) {
+            all_defined.insert(symbols.begin(), symbols.end());
+        }
+        // The modules the symbols that nothing defines belong to
+        std::set<std::string> missing;
+        for (const auto &symbols : undefined) {
+            for (const auto &name : symbols) {
+                if (all_defined.find(name) != all_defined.end()) continue;
+                auto it = symbol_module.find(name);
+                if (it != symbol_module.end()) missing.insert(it->second);
+            }
+        }
+        changed = false;
+        for (auto &so : source_objects) {
+            size_t n_defined = so.modules.define.size();
+            for (const auto &m : so.modules.declared) {
+                if (missing.find(m.second) != missing.end()) {
+                    so.modules.define.insert(m.first);
+                }
+            }
+            if (so.modules.define.size() == n_defined) continue;
+            changed = true;
+            const std::string &object = object_files[so.object_index];
+            int err = compile_src_to_object_file(so.source, object, false,
+                false, compiler_options, lpm, true, nullptr, false,
+                &so.modules);
+            if (err) return err;
+            defined[so.object_index].clear();
+            undefined[so.object_index].clear();
+            read_object_symbols(object, defined[so.object_index],
+                undefined[so.object_index]);
+        }
+    }
     return 0;
 }
 
@@ -3535,8 +3744,12 @@ int main_app(int argc, char *argv[]) {
     bool found_main = false;
     bool any_fortran_src = false;
     bool any_asr_src = false;
+    // The Fortran source files without a main program that declare modules,
+    // compiled with the LLVM backend
+    std::vector<SourceObject> source_objects;
     for (const auto &arg_file : opts.arg_files) {
         int err = 0;
+        SourceModules source_modules;
         // The object of a source file goes to the temporary directory, which
         // is removed with it after the link
         auto temp_object_file = [&]() {
@@ -3570,7 +3783,8 @@ int main_app(int argc, char *argv[]) {
             if (backend == Backend::llvm) {
 #ifdef HAVE_LFORTRAN_LLVM
                 err = compile_src_to_object_file(arg_file, tmp_o, compiler_options.time_report, false,
-                    compiler_options, lfortran_pass_manager, true, &found_main);
+                    compiler_options, lfortran_pass_manager, true, &found_main,
+                    false, opts.arg_files.size() > 1 ? &source_modules : nullptr);
 #else
                 std::cerr << "Compiling Fortran files to object files requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
                 return 1;
@@ -3614,8 +3828,27 @@ int main_app(int argc, char *argv[]) {
         }
         if (err && !compiler_options.continue_compilation) return err;
         err_ = err;
-        if (!err) object_files.push_back(tmp_o);
+        if (!err) {
+            if (!source_modules.declared.empty()) {
+                source_objects.push_back({arg_file, object_files.size(),
+                    source_modules});
+            }
+            object_files.push_back(tmp_o);
+        }
     }
+#ifdef HAVE_LFORTRAN_LLVM
+    if (err_ == 0 && found_main && !compiler_options.separate_compilation) {
+        // Compiling a file again is left out of the time report
+        bool time_report = compiler_options.time_report;
+        compiler_options.time_report = false;
+        compiler_options.po.time_report = false;
+        int err = define_missing_modules(source_objects, object_files,
+            compiler_options, lfortran_pass_manager);
+        compiler_options.time_report = time_report;
+        compiler_options.po.time_report = time_report;
+        if (err) return err;
+    }
+#endif
     if (object_files.size() == 0) {
         return err_;
     } else {
