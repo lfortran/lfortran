@@ -777,6 +777,29 @@ void LLVMTargetConfig::apply_target_attributes(llvm::Module &module) const
         module.setLargeDataThreshold(x86_64_large_data_threshold);
     }
 #endif
+    // Native code uses the PIC relocation model in every case (WebAssembly
+    // stays static, see `create_target_machine`). Like clang's `-fPIC` and
+    // `-fPIE`, `--pic` and `--pie` record the PIC or PIE level, and `--pie`
+    // lets the code reach its own definitions directly instead of through
+    // the global offset table, because an executable cannot interpose them.
+    if (relocation != RelocationModel::Default
+            && !is_wasm_triple(llvm::Triple(triple))) {
+        if (!module.getModuleFlag("PIC Level")) {
+            module.setPICLevel(llvm::PICLevel::BigPIC);
+        }
+        if (relocation == RelocationModel::PIE) {
+            if (!module.getModuleFlag("PIE Level")) {
+                module.setPIELevel(llvm::PIELevel::Large);
+            }
+            for (llvm::GlobalValue &value : module.global_values()) {
+                if (!value.isDeclarationForLinker()
+                        && !value.isInterposable()
+                        && !value.hasExternalWeakLinkage()) {
+                    value.setDSOLocal(true);
+                }
+            }
+        }
+    }
     for (llvm::Function &function: module) {
         if (function.isDeclaration()) {
             continue;
@@ -900,6 +923,7 @@ LLVMTargetConfig resolve_llvm_target_config(
     config.fast_math = compiler_options.po.assume_no_runtime_errors()
         && !compiler_options.po.no_fast_math;
     config.code_model = compiler_options.code_model;
+    config.relocation = compiler_options.relocation_model;
     config.triple = compiler_options.target.empty()
         ? apply_macos_deployment_target(llvm::sys::getDefaultTargetTriple())
         : llvm::Triple::normalize(compiler_options.target);

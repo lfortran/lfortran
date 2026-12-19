@@ -1825,6 +1825,21 @@ std::string resolve_openmp_lib_dir(const std::string &explicit_dir,
     return "";
 }
 
+// The option of a GCC-like compiler that generates code for the selected
+// relocation model, with a leading space, or nothing for the default
+std::string relocation_model_flag(LCompilers::RelocationModel model)
+{
+    switch (model) {
+        case LCompilers::RelocationModel::PIC:
+            return " -fPIC";
+        case LCompilers::RelocationModel::PIE:
+            return " -fPIE";
+        case LCompilers::RelocationModel::Default:
+            break;
+    }
+    return "";
+}
+
 int compile_to_object_file_cpp(const std::string &infile,
         const std::string &outfile, bool verbose,
         bool assembly, bool kokkos, const std::string &rtlib_header_dir,
@@ -1940,6 +1955,7 @@ int compile_to_object_file_cpp(const std::string &infile,
             options += "-std=c++17 -I" + kokkos_includedir;
         }
         options += " -I" + rtlib_header_dir;
+        options += relocation_model_flag(compiler_options.relocation_model);
         std::string cmd = CXX + " " + options + " -o " + quote_path(outfile)
             + " -c " + quote_path(cppfile);
         if (verbose) {
@@ -2060,7 +2076,8 @@ int compile_to_object_file_c(const std::string &infile,
         }
 
         std::string CC = get_c_compiler("gcc");
-        std::string options = " -I" + rtlib_header_dir;
+        std::string options = " -I" + rtlib_header_dir
+            + relocation_model_flag(compiler_options.relocation_model);
         std::string cmd = CC + " " + options + " -o " + quote_path(outfile)
             + " -c " + quote_path(cfile);
         if (verbose) {
@@ -2105,8 +2122,9 @@ int compile_to_binary_fortran(const std::string &infile,
         out << src.result;
     }
 
-    std::string cmd = "gfortran -fno-backtrace -o " + quote_path(outfile)
-        + " -c " + quote_path(in_file);
+    std::string cmd = "gfortran -fno-backtrace"
+        + relocation_model_flag(compiler_options.relocation_model)
+        + " -o " + quote_path(outfile) + " -c " + quote_path(in_file);
     if (!compiler_options.po.mod_files_dir.empty()) {
         cmd += " -J " + quote_path(compiler_options.po.mod_files_dir.string());
     }

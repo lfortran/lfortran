@@ -308,6 +308,8 @@ namespace LCompilers::CommandLineInterface {
         bool disable_implicit_argument_casting = false;
         bool disable_error_banner = false;
         bool disable_realloc_lhs = false;
+        bool arg_pic = false;
+        bool arg_pie = false;
         std::string fpe_traps_str;
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
@@ -337,7 +339,7 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine <macro>; -D and -U options apply in command line order")->allow_extra_args(false);
         app.add_flag("--version", opts.arg_version, "Display compiler version information");
         CLI::Option *w_option = app.add_option("-W", opts.linker_flags, "Linker flags")->allow_extra_args(false);
-        app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8, -fdefault-double-8 & -ffixed-line-length-<n|none> supported for now)")->allow_extra_args(false);
+        CLI::Option *f_option = app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8, -fdefault-double-8 & -ffixed-line-length-<n|none> supported for now)")->allow_extra_args(false);
         app.add_option("-O", opts.O_flags, "Optimization level (ignored for now)")->allow_extra_args(false);
         app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
 
@@ -449,6 +451,8 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--mcpu", compiler_options.mcpu, "Generate and tune code for the selected CPU (`native` for the host)")->group(group_backend_codegen_options);
         app.add_option("--mtune", compiler_options.mtune, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->group(group_backend_codegen_options);
         app.add_option("--mcmodel", mcmodel_args, "Select the LLVM code model (tiny, small, kernel, medium, large)")->allow_extra_args(false)->group(group_backend_codegen_options);
+        CLI::Option *pic_opt = app.add_flag("--pic", arg_pic, "Generate position independent code, as for a shared library")->group(group_backend_codegen_options);
+        CLI::Option *pie_opt = app.add_flag("--pie", arg_pie, "Generate position independent code for an executable; it does not select a position independent executable link")->group(group_backend_codegen_options);
         app.add_flag("--print-targets", opts.print_targets, "Print the registered targets")->group(group_backend_codegen_options);
         app.add_flag("--print-c-include-dir", opts.print_c_include_dir, "Print the directory containing ISO_Fortran_binding.h")->group(group_backend_codegen_options);
         app.add_flag("--wasm-html", compiler_options.wasm_html, "Generate HTML file using emscripten for LLVM->WASM")->group(group_backend_codegen_options);
@@ -527,8 +531,9 @@ namespace LCompilers::CommandLineInterface {
             app.parse(args);
         }
 
-        // Keep the -D/-U options and link inputs in command line order, which
-        // the parse order has: one entry per option value
+        // Keep the -D/-U options, link inputs, and relocation model options in
+        // command line order, which the parse order has: one entry per option
+        // value
         auto add_linker_arg = [&](const std::string &arg) {
             opts.linker_args.push_back(arg);
             opts.link_inputs.push_back({LinkInput::Kind::LinkerArg, arg});
@@ -540,6 +545,7 @@ namespace LCompilers::CommandLineInterface {
         size_t n_libs = 0;
         size_t n_linker_args = 0;
         size_t n_w_flags = 0;
+        size_t n_f_flags = 0;
         for (const CLI::Option *option : app.parse_order()) {
             if (option == define_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
@@ -574,6 +580,21 @@ namespace LCompilers::CommandLineInterface {
                 } else if (value == "l" || value == "l,") {
                     throw lc::LCompilersException("error: missing linker arguments in '"
                         + spelling + "'; use '--linker-arg=ARG' for each argument");
+                }
+            } else if (option == pic_opt) {
+                if (arg_pic) {
+                    compiler_options.relocation_model = lc::RelocationModel::PIC;
+                }
+            } else if (option == pie_opt) {
+                if (arg_pie) {
+                    compiler_options.relocation_model = lc::RelocationModel::PIE;
+                }
+            } else if (option == f_option && n_f_flags < opts.f_flags.size()) {
+                const std::string &f_flag = opts.f_flags[n_f_flags++];
+                if (f_flag == "PIC") {
+                    compiler_options.relocation_model = lc::RelocationModel::PIC;
+                } else if (f_flag == "PIE") {
+                    compiler_options.relocation_model = lc::RelocationModel::PIE;
                 }
             }
         }
@@ -825,8 +846,7 @@ namespace LCompilers::CommandLineInterface {
 
         for (auto &f_flag : opts.f_flags) {
             if (f_flag == "PIC" || f_flag == "PIE") {
-                // Position Independent Code / Position Independent Executable
-                // We do this by default, so we ignore for now
+                // Handled in command line order with --pic and --pie above
             } else if (f_flag == "default-integer-8") {
                 compiler_options.po.default_integer_kind = 8;
                 compiler_options.descriptor_index_64 = true;

@@ -18,6 +18,15 @@ enum Platform {
     OpenBSD,
 };
 
+// The relocation model of the generated code: the target's default,
+// position independent code (`--pic`) or code for a position independent
+// executable (`--pie`). `--pie` does not select a PIE link.
+enum class RelocationModel {
+    Default,
+    PIC,
+    PIE,
+};
+
 enum class CodeModel {
     Default,
     Tiny,
@@ -308,6 +317,7 @@ struct CompilerOptions {
     std::string mcpu = "";
     std::string mtune = "";
     CodeModel code_model = CodeModel::Default;
+    RelocationModel relocation_model = RelocationModel::Default;
     std::string arg_o = "";
     bool emit_debug_info = false;
     bool enable_cpython = false;
