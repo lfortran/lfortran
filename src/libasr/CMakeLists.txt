@@ -211,6 +211,7 @@ set(LFORTRAN_UTILS
   string_utils.cpp
   utils.h
   utils2.cpp
+  warning_controls.h
 )
 add_library(lfortran_utils OBJECT ${LFORTRAN_UTILS})
 target_include_directories(lfortran_utils BEFORE PUBLIC ${libasr_SOURCE_DIR}/..)

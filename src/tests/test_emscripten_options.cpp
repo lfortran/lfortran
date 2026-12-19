@@ -406,3 +406,147 @@ TEST_CASE("The language server's arguments are in command line order")
         CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
     }
 }
+
+TEST_CASE("Warning control precedence and option suffixes")
+{
+    using LCompilers::WarningControl;
+    using LCompilers::WarningControlKind;
+    using LCompilers::WarningName;
+    using LCompilers::warning_enabled;
+    using LCompilers::warning_is_error;
+    using LCompilers::warning_option_suffix;
+
+    // Empty controls follow default_enabled and never promote to error.
+    const std::vector<WarningControl> empty;
+    CHECK(warning_enabled(empty, WarningName::Unnamed, true));
+    CHECK(!warning_enabled(empty, WarningName::Unnamed, false));
+    CHECK(warning_enabled(empty, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(empty, WarningName::ImplicitSave, false));
+    CHECK(warning_enabled(empty, WarningName::DeprecatedOption, true));
+    CHECK(!warning_enabled(empty, WarningName::DeprecatedOption, false));
+    CHECK(!warning_is_error(empty, WarningName::Unnamed));
+    CHECK(!warning_is_error(empty, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(empty, WarningName::DeprecatedOption));
+
+    // Global --warnings restores default_enabled; --no-warnings hides all.
+    const std::vector<WarningControl> global_show = {
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(warning_enabled(global_show, WarningName::DeprecatedOption, true));
+    CHECK(!warning_enabled(global_show, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> global_hide_then_show = {
+        {WarningControlKind::Hide, ""},
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(warning_enabled(global_hide_then_show, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(global_hide_then_show, WarningName::DeprecatedOption, false));
+
+    // Group overrides global regardless of order, and enables default_enabled=false.
+    const std::vector<WarningControl> group_vs_global = {
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Hide, ""},
+    };
+    CHECK(warning_enabled(group_vs_global, WarningName::Unnamed, true));
+    CHECK(warning_enabled(group_vs_global, WarningName::ImplicitSave, false));
+    CHECK(warning_enabled(group_vs_global, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> extra_only = {
+        {WarningControlKind::Hide, ""},
+        {WarningControlKind::Show, "extra"},
+    };
+    CHECK(!warning_enabled(extra_only, WarningName::Unnamed, true));
+    CHECK(!warning_enabled(extra_only, WarningName::ImplicitSave, true));
+    CHECK(warning_enabled(extra_only, WarningName::DeprecatedOption, false));
+
+    // Same-specificity groups follow last-one-wins.
+    const std::vector<WarningControl> all_then_no_extra = {
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Hide, "extra"},
+    };
+    CHECK(warning_enabled(all_then_no_extra, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(all_then_no_extra, WarningName::DeprecatedOption, true));
+
+    // Specific selector overrides both global and group regardless of order.
+    const std::vector<WarningControl> specific_vs_group = {
+        {WarningControlKind::Hide, "implicit-save"},
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(!warning_enabled(specific_vs_group, WarningName::ImplicitSave, true));
+    CHECK(warning_enabled(specific_vs_group, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> specific_show_vs_hide = {
+        {WarningControlKind::Show, "deprecated-option"},
+        {WarningControlKind::Hide, "extra"},
+        {WarningControlKind::Hide, ""},
+    };
+    CHECK(warning_enabled(specific_show_vs_hide, WarningName::DeprecatedOption, false));
+
+    // Same-specificity selector follows last-one-wins.
+    const std::vector<WarningControl> specific_flip = {
+        {WarningControlKind::Hide, "implicit-save"},
+        {WarningControlKind::Show, "implicit-save"},
+    };
+    CHECK(warning_enabled(specific_flip, WarningName::ImplicitSave, false));
+
+    // warning_is_error precedence: selector (3) > group (2) > global (1).
+    const std::vector<WarningControl> error_precedence = {
+        {WarningControlKind::NoError, "deprecated-option"},
+        {WarningControlKind::Error, "extra"},
+        {WarningControlKind::NoError, "all"},
+        {WarningControlKind::Error, ""},
+    };
+    CHECK(!warning_is_error(error_precedence, WarningName::DeprecatedOption));
+    CHECK(!warning_is_error(error_precedence, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(error_precedence, WarningName::Unnamed));
+
+    const std::vector<WarningControl> error_group_over_global = {
+        {WarningControlKind::Error, "extra"},
+        {WarningControlKind::NoError, ""},
+    };
+    CHECK(warning_is_error(error_group_over_global, WarningName::DeprecatedOption));
+    CHECK(!warning_is_error(error_group_over_global, WarningName::ImplicitSave));
+
+    const std::vector<WarningControl> error_selector_over_group = {
+        {WarningControlKind::Error, "implicit-save"},
+        {WarningControlKind::NoError, "all"},
+    };
+    CHECK(warning_is_error(error_selector_over_group, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(error_selector_over_group, WarningName::DeprecatedOption));
+
+    // warning_option_suffix for named and unnamed warnings.
+    CHECK(warning_option_suffix(WarningName::Unnamed, false) == "");
+    CHECK(warning_option_suffix(WarningName::Unnamed, true)
+        == " [--warnings-as-errors]");
+    CHECK(warning_option_suffix(WarningName::ImplicitSave, false)
+        == " [--warnings=implicit-save]");
+    CHECK(warning_option_suffix(WarningName::ImplicitSave, true)
+        == " [--warnings-as-errors=implicit-save]");
+    CHECK(warning_option_suffix(WarningName::DeprecatedOption, false)
+        == " [--warnings=deprecated-option]");
+    CHECK(warning_option_suffix(WarningName::DeprecatedOption, true)
+        == " [--warnings-as-errors=deprecated-option]");
+}
+
+TEST_CASE("--generate-object-code respects deprecated-option warning controls")
+{
+    const std::string expected_error =
+        "error: `--generate-object-code` is deprecated and will be "
+        "removed in a future release; use `--separate-compilation` instead."
+        " [--warnings-as-errors=deprecated-option]";
+    CHECK(parse_error({"--generate-object-code", "--warnings-as-errors",
+        "-c", "input.f90"}) == expected_error);
+    CHECK(parse_error({"--generate-object-code",
+        "--warnings-as-errors=deprecated-option", "-c", "input.f90"})
+        == expected_error);
+
+    auto suppressed = parse_ok({"--generate-object-code",
+        "--no-warnings=deprecated-option", "--warnings-as-errors",
+        "-c", "input.f90"});
+    CHECK(suppressed.compiler_options.separate_compilation);
+
+    auto demoted = parse_ok({"--generate-object-code", "--warnings-as-errors",
+        "--no-warnings-as-errors=deprecated-option", "-c", "input.f90"});
+    CHECK(demoted.compiler_options.separate_compilation);
+}

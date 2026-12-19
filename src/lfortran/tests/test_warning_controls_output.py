@@ -10,7 +10,6 @@ must succeed.
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -143,23 +142,6 @@ def check_show_errors(lfortran, workdir, args, expected):
             fail(cmd, p, "diagnostics %s, expected %s" % (got, expected))
 
 
-def check_after_double_dash(lfortran, workdir, extra, name):
-    """An argument after the `--` that follows the file of `fmt` is not
-    a compiler option: it is rejected and the file is not rewritten"""
-    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
-        with open(os.path.join(cwd, name), "w") as f:
-            f.write(CPP_WARNING)
-        cmd, p = run(lfortran, cwd, ["--cpp", "--warnings-as-errors", "fmt",
-                                     "-i", name, "--", extra])
-        if p.returncode == 0:
-            fail(cmd, p, "exit status 0")
-        if "not expected: " + extra not in p.stderr + p.stdout:
-            fail(cmd, p, "%s is not rejected" % extra)
-        with open(os.path.join(cwd, name)) as f:
-            if f.read() != CPP_WARNING:
-                fail(cmd, p, "%s was rewritten" % name)
-
-
 # WebAssembly code generation emits an integer for a pointer, with a warning
 POINTER = """\
 program pointer
@@ -168,19 +150,6 @@ integer, pointer :: x
 print *, 1
 end program
 """
-
-
-def check_after_subcommand_terminator(lfortran, workdir, mod_file, extra):
-    """A `++` ends the options of `mod`: the compiler options after it are
-    validated like the others"""
-    cmd, p = run(lfortran, workdir, ["--warnings-as-errors", "mod",
-                                     "--show-asr", mod_file, "++", extra])
-    if p.returncode == 0:
-        fail(cmd, p, "exit status 0")
-    if "error: " not in p.stderr or extra not in p.stderr:
-        fail(cmd, p, "%s is not rejected" % extra)
-    if "TranslationUnit" in p.stdout:
-        fail(cmd, p, "the ASR was written")
 
 
 # A program with the implicit-save warning
@@ -256,6 +225,57 @@ def check_show_asr_pass_warning(lfortran, workdir, gpu_source, options,
             fail(cmd, p, "unexpected output")
 
 
+EMPTY_PROGRAM = """\
+program empty
+implicit none
+end program
+"""
+
+
+def check_deprecated_generate_object_code(lfortran, workdir):
+    """`--generate-object-code` obeys `deprecated-option` warning controls"""
+    cases = [
+        ([], 0, "warning: `--generate-object-code`",
+         "[--warnings=deprecated-option]", True),
+        (["--no-warnings=deprecated-option"], 0, None, None, True),
+        (["--warnings-as-errors"], 1, "error: `--generate-object-code`",
+         "[--warnings-as-errors=deprecated-option]", False),
+        (["--warnings-as-errors=deprecated-option"], 1,
+         "error: `--generate-object-code`",
+         "[--warnings-as-errors=deprecated-option]", False),
+    ]
+    for extra, expect_rc, expect_msg, expect_suffix, expect_output in cases:
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            name = "empty.f90"
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(EMPTY_PROGRAM)
+            cmd, p = run(lfortran, cwd, ["--generate-object-code"] + extra
+                         + ["-c", name, "-o", "out.o"])
+            if (p.returncode == 0) != (expect_rc == 0):
+                fail(cmd, p, "exit status %d" % p.returncode)
+            if expect_msg is None:
+                if "--generate-object-code" in p.stderr:
+                    fail(cmd, p, "suppressed deprecation warning was reported")
+            else:
+                if expect_msg not in p.stderr or expect_suffix not in p.stderr:
+                    fail(cmd, p, "missing expected deprecation diagnostic")
+            written = os.path.exists(os.path.join(cwd, "out.o"))
+            if written != expect_output:
+                fail(cmd, p, "out.o exists=%s, expected %s"
+                     % (written, expect_output))
+
+
+def check_help_warnings(lfortran, workdir):
+    """`--help=warnings` lists warning controls, names, and groups"""
+    cmd, p = run(lfortran, workdir, ["--help=warnings"])
+    if p.returncode != 0:
+        fail(cmd, p, "exit status %d" % p.returncode)
+    for token in ["[=SELECTOR]", "implicit-save", "deprecated-option",
+                  "Groups:"]:
+        if token not in p.stdout:
+            fail(cmd, p, "missing %r in --help=warnings output" % token)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lfortran", required=True)
@@ -325,6 +345,9 @@ def main():
             (["--no-warnings", "--no-style-suggestions"], []),
             (["--warnings-as-errors=implicit-save"], [style, error])]:
         check_show_errors(lfortran, args.workdir, options, expected)
+
+    check_deprecated_generate_object_code(lfortran, args.workdir)
+    check_help_warnings(lfortran, args.workdir)
 
     if failures:
         print("\n\n".join(failures))

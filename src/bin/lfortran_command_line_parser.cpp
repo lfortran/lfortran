@@ -676,8 +676,17 @@ namespace LCompilers::CommandLineInterface {
         if (legacy_generate_object_code && legacy_generate_object_code->count() > 0) {
             if (lc::warning_enabled(compiler_options.warning_controls,
                     lc::WarningName::DeprecatedOption, true)) {
-                std::cerr << "warning: `--generate-object-code` is deprecated and will be "
-                          << "removed in a future release; use `--separate-compilation` instead.\n";
+                bool as_error = lc::warning_is_error(
+                    compiler_options.warning_controls,
+                    lc::WarningName::DeprecatedOption);
+                std::string msg = "`--generate-object-code` is deprecated and will be "
+                    "removed in a future release; use `--separate-compilation` instead."
+                    + lc::warning_option_suffix(
+                        lc::WarningName::DeprecatedOption, as_error);
+                if (as_error) {
+                    throw lc::LCompilersException("error: " + msg);
+                }
+                std::cerr << "warning: " << msg << "\n";
             }
         }
 

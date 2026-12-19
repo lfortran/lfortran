@@ -847,7 +847,6 @@ int verify_asr_input(const std::string &infile,
     // print.
     diagnostics.diagnostics.clear();
     pass_manager.apply_passes(al, asr, compiler_options.po, diagnostics);
-    diagnostics.apply_warning_controls(compiler_options.warning_controls);
     std::cerr << diagnostics.render(lm, compiler_options);
     if (diagnostics.has_error()) {
         return 1;
