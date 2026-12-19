@@ -1,9 +1,5 @@
-ASR syntax error: 'SelectType' expects 5 positional fields or exactly 5 named fields
-   --> tests/asr/verify/select_type_non_polymorphic_selector.asr:94:11 - 106:11
-    |
- 94 |              (SelectType
-    |              ^^^^^^^^^^^...
-...
-    |
-106 |              )
-    | ...^^^^^^^^^^^ invalid ASR text here
+ASR verify pass error [asr.verify.select_type.polymorphic]: SELECT TYPE selector must be polymorphic
+  --> tests/asr/verify/select_type_non_polymorphic_selector.asr:94:12
+   |
+94 |           (SelectType
+   |            ^^^^^^^^^^ failed here

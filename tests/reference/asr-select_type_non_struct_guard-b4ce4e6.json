@@ -2,12 +2,12 @@
     "basename": "asr-select_type_non_struct_guard-b4ce4e6",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/select_type_non_struct_guard.asr",
-    "infile_hash": "df52b0c4ddd875b87d0122d93c9b65742b2cb7ac029312209f3c414f",
+    "infile_hash": "4995a6c75a1fda61e85a5625b2b7af910e59f21d60b136449f3a97ae",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-select_type_non_struct_guard-b4ce4e6.stderr",
-    "stderr_hash": "fe10ff192c8a2d47a43a0263b2e16d04e5b1094ec8a0d607bd2bf192",
+    "stderr_hash": "e2bfd126461f005def628da9cca46b60d396db36a2781f4e3a11a8f9",
     "returncode": 2
 }
