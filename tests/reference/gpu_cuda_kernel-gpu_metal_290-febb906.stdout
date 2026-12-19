@@ -28,7 +28,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
     i__dc = (__flat_idx + 1);
     {
         float acc;
-        float* work = ((__workspace_extent * 2) > 0) ? (__workspace_2 + ((long)(blockIdx.x * blockDim.x + threadIdx.x)) * __workspace_extent * 2) : nullptr;
+        float* work = ((__workspace_extent * 2) > 0) ? (__workspace_2 + ((int64_t)(blockIdx.x * blockDim.x + threadIdx.x)) * __workspace_extent * 2) : nullptr;
         acc =   0.00000000000000000e+00f;
         for (q = 1; q <= 2; q++) {
             #pragma unroll 16

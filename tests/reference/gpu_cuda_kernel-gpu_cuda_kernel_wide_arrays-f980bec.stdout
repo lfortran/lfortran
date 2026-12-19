@@ -1,36 +1,36 @@
 #include <stdint.h>
 
 struct __ScalarArgs___lfortran_gpu_kernel_0_27gpu_cuda_kernel_wide_arrays {
-    long n;
-    long __dim_a_0;
-    long __lb_a_0;
-    long __loop_start_0;
-    long __loop_end_0;
+    int64_t n;
+    int64_t __dim_a_0;
+    int64_t __lb_a_0;
+    int64_t __loop_start_0;
+    int64_t __loop_end_0;
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_27gpu_cuda_kernel_wide_arrays(
     char* __restrict__ a,
     __ScalarArgs___lfortran_gpu_kernel_0_27gpu_cuda_kernel_wide_arrays __scalar_args)
 {
-    long __lb_a_0 = __scalar_args.__lb_a_0;
-    long __loop_start_0 = __scalar_args.__loop_start_0;
-    long __loop_end_0 = __scalar_args.__loop_end_0;
-    long __flat_idx;
-    long k__dc;
-    if ((((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((long)1))) : (((long)0))))) {
+    int64_t __lb_a_0 = __scalar_args.__lb_a_0;
+    int64_t __loop_start_0 = __scalar_args.__loop_start_0;
+    int64_t __loop_end_0 = __scalar_args.__loop_end_0;
+    int64_t __flat_idx;
+    int64_t k__dc;
+    if ((((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x)) >= (((__loop_end_0 >= __loop_start_0)) ? (((__loop_end_0 - __loop_start_0) + ((int64_t)1))) : (((int64_t)0))))) {
         return;
     }
-    __flat_idx = ((((long)blockIdx.x) * ((long)blockDim.x)) + ((long)threadIdx.x));
+    __flat_idx = ((((int64_t)blockIdx.x) * ((int64_t)blockDim.x)) + ((int64_t)threadIdx.x));
     k__dc = (__flat_idx + __loop_start_0);
-    a[((long)(k__dc) - (__lb_a_0))] = ((char)1);
+    a[((int64_t)(k__dc) - (__lb_a_0))] = ((char)1);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_1_27gpu_cuda_kernel_wide_arrays {
     int m;
-    long __dim_b_0;
-    long __lb_b_0;
-    long __dim_b_1;
-    long __lb_b_1;
+    int64_t __dim_b_0;
+    int64_t __lb_b_0;
+    int64_t __dim_b_1;
+    int64_t __lb_b_1;
     int __loop_start_0;
     int __loop_end_0;
     int __tiled;
@@ -40,9 +40,9 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_27gpu_
     char* __restrict__ b,
     __ScalarArgs___lfortran_gpu_kernel_1_27gpu_cuda_kernel_wide_arrays __scalar_args)
 {
-    long __dim_b_0 = __scalar_args.__dim_b_0;
-    long __lb_b_0 = __scalar_args.__lb_b_0;
-    long __lb_b_1 = __scalar_args.__lb_b_1;
+    int64_t __dim_b_0 = __scalar_args.__dim_b_0;
+    int64_t __lb_b_0 = __scalar_args.__lb_b_0;
+    int64_t __lb_b_1 = __scalar_args.__lb_b_1;
     int __loop_start_0 = __scalar_args.__loop_start_0;
     int __loop_end_0 = __scalar_args.__loop_end_0;
     int __tiled = __scalar_args.__tiled;
@@ -74,6 +74,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_27gpu_
         }
         j__dc = (__ordinal + __loop_start_0);
     }
-    b[((long)((unsigned int)((i__dc) - (__lb_b_0)))) + (__dim_b_0 * ((long)((unsigned int)((j__dc) - (__lb_b_1)))))] = ((char)1);
+    b[((int64_t)((unsigned int)((i__dc) - (__lb_b_0)))) + (__dim_b_0 * ((int64_t)((unsigned int)((j__dc) - (__lb_b_1)))))] = ((char)1);
 }
 
