@@ -15,6 +15,7 @@ SelectType(identifier? name, expr selector, identifier? assoc_name, type_stmt* b
 
 | Argument | Description |
 |----------|-------------|
+| `name` | the construct name, or `nil`. |
 | `selector` | the polymorphic object being examined. |
 | `assoc_name` | the name the selector is known by inside the branches, with the branch's type; `nil` when the selector is a name already. |
 | `body` | the branches, each a [type_stmt](../helper_nodes/type_stmt.md). |
