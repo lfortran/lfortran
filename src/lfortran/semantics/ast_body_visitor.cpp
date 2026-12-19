@@ -14054,7 +14054,83 @@ public:
         head.m_start = start;
         head.m_end = end;
         head.m_increment = increment;
-        if (head.m_v != nullptr) {
+        if (head.m_v != nullptr && ASRUtils::is_real(
+                *ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(head.m_v)))) {
+            // Legacy Fortran 77/90 real-valued DO loop:
+            //   m1 = start; m2 = end; m3 = step (default 1.0)
+            //   cnt = max(int((m2 - m1 + m3) / m3, kind=8), 0_8)
+            //   var = m1
+            //   do idx = 1_8, cnt
+            //       if (idx > 1_8) var = var + m3
+            //       <body>
+            //   end do
+            //   if (cnt > 0_8 .and. idx > cnt) var = var + m3
+            const Location &loc = x.base.base.loc;
+            ASR::ttype_t *real_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(head.m_v));
+            ASR::ttype_t *i64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+
+            ASR::expr_t *m1 = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_start"), real_type, ASRUtils::intent_local);
+            ASR::expr_t *m2 = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_end"), real_type, ASRUtils::intent_local);
+            ASR::expr_t *m3 = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_step"), real_type, ASRUtils::intent_local);
+            ASR::expr_t *cnt = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_count"), i64_type, ASRUtils::intent_local);
+            ASR::expr_t *idx = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_idx"), i64_type, ASRUtils::intent_local);
+
+            ASR::expr_t *step_expr = head.m_increment
+                ? head.m_increment
+                : ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, 1.0, real_type));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(m1, head.m_start));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(m2, head.m_end));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(m3, step_expr));
+
+            ASR::expr_t *num = b.Add(b.Sub(m2, m1), m3);
+            ASR::expr_t *quot = b.Div(num, m3);
+            ASR::expr_t *cnt_expr = ASRUtils::EXPR(ASR::make_Cast_t(
+                al, loc, quot, ASR::cast_kindType::RealToInteger, i64_type, nullptr, nullptr));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(cnt, cnt_expr));
+            tmp_vec.push_back((ASR::asr_t*)b.If(b.Lt(cnt, b.i64(0)), {
+                b.Assignment(cnt, b.i64(0))
+            }, {}));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(dup.duplicate_expr(head.m_v), m1));
+
+            Vec<ASR::stmt_t*> new_body;
+            new_body.reserve(al, body.size() + 1);
+            new_body.push_back(al, b.If(b.Gt(idx, b.i64(1)), {
+                b.Assignment(dup.duplicate_expr(head.m_v),
+                    b.Add(dup.duplicate_expr(head.m_v), m3))
+            }, {}));
+            for (size_t i = 0; i < body.size(); i++) {
+                new_body.push_back(al, body[i]);
+            }
+
+            ASR::do_loop_head_t int_head;
+            int_head.loc = head.m_v->base.loc;
+            int_head.m_v = idx;
+            int_head.m_start = b.i64(1);
+            int_head.m_end = cnt;
+            int_head.m_increment = nullptr;
+            ASR::asr_t *loop_asr = ASRUtils::make_DoLoop_t_util(al, loc, x.m_stmt_name,
+                int_head, new_body.p, new_body.size(), nullptr, 0);
+            do_loop_ended(*ASR::down_cast2<ASR::DoLoop_t>(loop_asr));
+            tmp_vec.push_back(loop_asr);
+
+            tmp_vec.push_back((ASR::asr_t*)b.If(b.And(b.Gt(cnt, b.i64(0)), b.Gt(idx, cnt)), {
+                b.Assignment(dup.duplicate_expr(head.m_v),
+                    b.Add(dup.duplicate_expr(head.m_v), m3))
+            }, {}));
+
+            if (do_loop_variables.size() > 0) {
+                do_loop_variables.pop_back();
+            }
+            tmp = nullptr;
+        } else if (head.m_v != nullptr) {
             head.loc = head.m_v->base.loc;
             tmp = ASRUtils::make_DoLoop_t_util(al, x.base.base.loc, x.m_stmt_name,
                 head, body.p, body.size(), nullptr, 0);
