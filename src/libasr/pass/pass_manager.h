@@ -664,6 +664,11 @@ namespace LCompilers {
         void dump_all_passes(Allocator& al, ASR::TranslationUnit_t* asr,
                            PassOptions &pass_options,
                            diag::Diagnostics &diagnostics, LocationManager &lm) {
+            struct DiagnosticsGuard {
+                PassOptions &po;
+                diag::Diagnostics *prev;
+                ~DiagnosticsGuard() { po.diagnostics = prev; }
+            } diag_guard{pass_options, pass_options.diagnostics};
             pass_options.diagnostics = &diagnostics;
             string_lengths_added = false;
             std::vector<std::string> passes = default_passes(pass_options);

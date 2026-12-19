@@ -1103,9 +1103,10 @@ int dump_all_passes(const std::string &infile, CompilerOptions &compiler_options
         Allocator al(64*1024*1024);
         compiler_options.po.always_run = true;
         compiler_options.po.run_fun = "f";
-        pass_manager.dump_all_passes(al, asr.result, compiler_options.po, diagnostics, lm);
-        std::cerr << diagnostics.render(lm, compiler_options);
-        if (diagnostics.has_error()) return 1;
+        LCompilers::diag::Diagnostics pass_diag;
+        pass_manager.dump_all_passes(al, asr.result, compiler_options.po, pass_diag, lm);
+        std::cerr << pass_diag.render(lm, compiler_options);
+        if (pass_diag.has_error()) return 1;
 
         if (compiler_options.gpu_backend == "metal") {
             LCompilers::diag::Diagnostics metal_diag;
