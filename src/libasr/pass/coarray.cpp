@@ -1,7 +1,4 @@
 #include <libasr/asr.h>
-#include <map>
-#include <set>
-#include <vector>
 #include <libasr/asr_builder.h>
 #include <libasr/asr_utils.h>
 #include <libasr/containers.h>
@@ -5605,6 +5602,12 @@ class BlockLeaveCollector : public ASR::BaseWalkVisitor<BlockLeaveCollector> {
                 } else if (constructs[k].is_loop) {
                     return &constructs[k];
                 }
+            }
+            // An EXIT or CYCLE without a name always has a DO loop around it.
+            // A name can refer to a construct whose name LFortran does not
+            // keep (ASSOCIATE, SELECT TYPE, SELECT RANK); the backend reports it.
+            if (!name) {
+                throw LCompilersException("EXIT or CYCLE without a DO loop around it");
             }
             return nullptr;
         }

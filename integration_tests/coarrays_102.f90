@@ -6,7 +6,7 @@
 program coarrays_102
     implicit none
     integer, parameter :: expect_basic(0:3) = [101, 100, 20, 101]
-    integer, parameter :: expect_loop(0:3) = [100, 100, 100, 115]
+    integer, parameter :: expect_loop(0:3) = [100, 100, 100, 100]
     integer, parameter :: expect_named(0:3) = [1100, 0, 1100, 1100]
     integer, parameter :: expect_goto(0:3) = [111, 100, 111, 111]
     integer, parameter :: expect_nested(0:3) = [111, 100, 0, 111]
@@ -60,7 +60,7 @@ contains
                 if (mode == 0) exit
                 if (mode == 1) exit outer
                 if (mode == 2) cycle outer
-                res = 5
+                cycle
             end block blk
             res = res + 10
         end do outer
