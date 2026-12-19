@@ -1,9 +1,18 @@
 ! A scalar that is allocatable or a pointer, passed to a non-bind(c)
 ! type(*) assumed-rank dummy, gives the address of its data, like a
-! normal scalar does. The address of the data was loaded twice, so
-! the descriptor had the value of the scalar as its base address.
+! normal scalar does. For a variable, the address of the data was
+! loaded twice, so the descriptor had the value of the scalar as its
+! base address. A component must still be reached through the address
+! of the pointer.
 module assumed_type_20_m
     implicit none
+    type :: pair
+        integer :: a, b
+    end type
+    type :: holder
+        integer, pointer :: p => null()
+        type(pair), pointer :: s => null()
+    end type
     interface
         subroutine at20_set(a) bind(c, name="at20_set")
             type(*), intent(inout) :: a(..)
@@ -22,6 +31,7 @@ program assumed_type_20
     integer :: j
     integer, allocatable :: k
     integer, pointer :: q
+    type(holder) :: h
 
     j = 0
     call fwd(j)
@@ -37,6 +47,15 @@ program assumed_type_20
     call fwd(q)
     if (q /= 42) error stop 3
     deallocate(q)
+
+    allocate(h%p, h%s)
+    h%p = 0
+    h%s = pair(0, 7)
+    call fwd(h%p)
+    if (h%p /= 42) error stop 4
+    call fwd(h%s)
+    if (h%s%a /= 42 .or. h%s%b /= 7) error stop 5
+    deallocate(h%p, h%s)
 
     print *, "ok"
 end program
