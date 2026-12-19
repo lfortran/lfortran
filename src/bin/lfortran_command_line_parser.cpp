@@ -10,6 +10,8 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <memory>
 #include <sstream>
 
 #include <lfortran/utils.h>
@@ -131,23 +133,66 @@ namespace LCompilers::CommandLineInterface {
         return groups;
     }
 
-    static std::string find_help_category_arg(int argc, const char *const *argv,
-                                              const std::vector<std::string> &args) {
-        if (argv != nullptr) {
-            for (int i = 1; i < argc; ++i) {
-                std::string arg = argv[i];
-                if (arg.rfind("--help=", 0) == 0) {
-                    return arg.substr(7);
-                }
-            }
-        } else {
-            for (const auto &arg : args) {
-                if (arg.rfind("--help=", 0) == 0) {
-                    return arg.substr(7);
-                }
-            }
+    // The value that a warning option without `=<selector>` has: the
+    // option then applies to every warning
+    static const std::string warning_option_global = std::string(1, '\x1f');
+
+    // The name of an option in the help. A warning option takes its
+    // optional selector only after `=`.
+    static std::string help_option_name(const CLI::Option *opt) {
+        std::string name = opt->get_name(false, true);
+        size_t brace = name.find('{');
+        if (brace != std::string::npos) {
+            name = name.substr(0, brace) + "[=SELECTOR]";
         }
-        return "";
+        return name;
+    }
+
+    class LFortranHelpFormatter : public CLI::Formatter {
+    public:
+        std::string make_option_name(const CLI::Option *opt,
+                bool is_positional) const override {
+            if (is_positional) {
+                return CLI::Formatter::make_option_name(opt, is_positional);
+            }
+            return help_option_name(opt);
+        }
+    };
+
+    static void print_group(const CLI::App &app, const std::string &group_name) {
+        std::cout << group_name << ":\n";
+        for (const auto *opt : app.get_options([&group_name](const CLI::Option *o) {
+            return o->get_group() == group_name;
+        })) {
+            std::cout << "  " << std::left << std::setw(30)
+                      << help_option_name(opt) << " "
+                      << opt->get_description() << "\n";
+        }
+    }
+
+    // `--help=warnings`: the warning options, and the warnings and groups
+    // that they select
+    static void print_warnings_help(const CLI::App &app,
+                                    const std::string &group_name) {
+        print_group(app, group_name);
+        std::cout << "\nWarnings (the SELECTOR of the options above):\n";
+        for (const lc::WarningInfo &info : lc::warning_infos()) {
+            std::string state = info.name == lc::WarningName::DeprecatedOption
+                ? "default: on, except for the spellings that are only reported on request"
+                : "default: on";
+            std::cout << "  " << std::left << std::setw(30) << info.selector
+                      << " " << info.description << " (" << state << ")\n";
+        }
+        std::cout << "\nGroups:\n";
+        for (const lc::WarningGroupInfo &group : lc::warning_groups()) {
+            std::cout << "  " << std::left << std::setw(30) << group.selector
+                      << " " << group.description << "\n";
+        }
+        std::cout << "\nWithout a selector, --warnings restores the default "
+            "of every warning, and the other options apply to every warning. "
+            "Selectors take precedence over groups, and groups over the "
+            "global options; among options of the same precedence, the last "
+            "one wins.\n";
     }
 
     static void handle_help_category(const CLI::App &app, const std::string &help_arg) {
@@ -155,15 +200,12 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> groups = get_groups(app);
         for (const auto &group_name : groups) {
             std::string key = group_key(group_name);
-            if (key == query || key.rfind(query, 0) == 0) {
-                std::cout << group_name << ":\n";
-                for (const auto *opt : app.get_options([&group_name](const CLI::Option *o) {
-                    return o->get_group() == group_name;
-                })) {
-                    std::cout << "  " << std::left << std::setw(30)
-                              << opt->get_name(false, true) << " "
-                              << opt->get_description() << "\n";
-                }
+            if (query == "warnings" && key == "warning") {
+                print_warnings_help(app, group_name);
+                std::exit(0);
+            }
+            if (key == query || (!query.empty() && key.rfind(query, 0) == 0)) {
+                print_group(app, group_name);
                 std::exit(0);
             }
         }
@@ -175,7 +217,7 @@ namespace LCompilers::CommandLineInterface {
             std::cerr << group_key(group_name);
             first = false;
         }
-        std::cerr << "\n";
+        std::cerr << ", warnings\n";
         std::exit(1);
     }
 
@@ -304,7 +346,10 @@ namespace LCompilers::CommandLineInterface {
         std::string group_lsp_options = "LSP Options";
         bool disable_bounds_checking = false;
         bool style_suggestions = false;
-        bool disable_warnings = false;
+        std::vector<std::string> warnings_args;
+        std::vector<std::string> no_warnings_args;
+        std::vector<std::string> warnings_as_errors_args;
+        std::vector<std::string> no_warnings_as_errors_args;
         bool disable_implicit_argument_casting = false;
         bool disable_error_banner = false;
         bool disable_realloc_lhs = false;
@@ -312,6 +357,8 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
         std::vector<std::string> mcmodel_args;
+
+        app.formatter(std::make_shared<LFortranHelpFormatter>());
 
         // Standard options compatible with gfortran, gcc or clang
         // We follow the established conventions
@@ -342,7 +389,15 @@ namespace LCompilers::CommandLineInterface {
 
         // LFortran specific options
         // Warning-related flags
-        app.add_flag("--no-warnings", disable_warnings, "Turn off all warnings")->group(group_warning_options);
+        const std::string global_flag = "{" + warning_option_global + "}";
+        CLI::Option *warnings_option = app.add_flag("--warnings" + global_flag, warnings_args,
+            "Report the selected warning or group of warnings; without SELECTOR, restore the default warnings (see --help=warnings)")->group(group_warning_options);
+        CLI::Option *no_warnings_option = app.add_flag("--no-warnings" + global_flag, no_warnings_args,
+            "Do not report the selected warning or group of warnings; without SELECTOR, turn off all warnings")->group(group_warning_options);
+        CLI::Option *warnings_as_errors_option = app.add_flag("--warnings-as-errors" + global_flag, warnings_as_errors_args,
+            "Make the selected reported warnings errors; without SELECTOR, all of them")->group(group_warning_options);
+        CLI::Option *no_warnings_as_errors_option = app.add_flag("--no-warnings-as-errors" + global_flag, no_warnings_as_errors_args,
+            "Keep the selected reported warnings warnings; without SELECTOR, all of them")->group(group_warning_options);
         app.add_flag("--no-style-suggestions", opts.disable_style_suggestions, "Turn off style suggestions")->group(group_warning_options);
         app.add_flag("--style-suggestions", style_suggestions, "Enable style suggestions")->group(group_warning_options);
         app.add_flag("--no-error-banner", disable_error_banner, "Turn off error banner")->group(group_warning_options);
@@ -512,28 +567,56 @@ namespace LCompilers::CommandLineInterface {
         initialize_subcommands(*this);
         app.get_formatter()->column_width(25);
 
-        std::string help_arg = find_help_category_arg(argc, argv, args);
-        if (!help_arg.empty()) {
-            handle_help_category(app, help_arg);
+        try {
+            if (argv != nullptr) {
+                app.parse(argc, argv);
+            } else {
+                // CLI11 takes the arguments of a vector from its back
+                std::vector<std::string> reversed(args.rbegin(), args.rend());
+                app.parse(reversed);
+            }
+        } catch (const CLI::CallForHelp &) {
+            // `--help=<category>`; `--help <word>` is the general help
+            std::vector<std::string> help_values = app.get_help_ptr()->results();
+            if (!help_values.empty() && help_values.back() != "true") {
+                handle_help_category(app, help_values.back());
+            }
+            throw;
         }
 
-        if (argv != nullptr) {
-            app.parse(argc, argv);
-        } else {
-            app.parse(args);
-        }
-
-        // Keep the -D and -U options in command line order, which the
-        // parse order has: one entry per option value
-        size_t n_defines = 0;
-        size_t n_undefines = 0;
+        // Keep the -D/-U options and warning controls in command line order,
+        // which the parse order has: one entry per option value
+        std::map<const CLI::Option *, size_t> value_index;
+        auto next_val = [&](const CLI::Option *opt,
+                const std::vector<std::string> &vals) -> const std::string & {
+            return vals[value_index[opt]++];
+        };
         for (const CLI::Option *option : app.parse_order()) {
             if (option == define_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
-                    {false, defines[n_defines++]});
+                    {false, next_val(option, defines)});
             } else if (option == undefine_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
-                    {true, undefines[n_undefines++]});
+                    {true, next_val(option, undefines)});
+            } else if (option == warnings_option || option == no_warnings_option
+                    || option == warnings_as_errors_option || option == no_warnings_as_errors_option) {
+                const auto &vals = option == warnings_option ? warnings_args
+                    : option == no_warnings_option ? no_warnings_args
+                    : option == warnings_as_errors_option ? warnings_as_errors_args
+                    : no_warnings_as_errors_args;
+                lc::WarningControlKind kind = option == warnings_option ? lc::WarningControlKind::Show
+                    : option == no_warnings_option ? lc::WarningControlKind::Hide
+                    : option == warnings_as_errors_option ? lc::WarningControlKind::Error
+                    : lc::WarningControlKind::NoError;
+                std::string selector = next_val(option, vals);
+                if (selector == warning_option_global) {
+                    selector.clear();
+                } else if (!lc::is_warning_selector(selector)) {
+                    throw lc::LCompilersException("error: unknown warning '" + selector
+                        + "' in '--" + option->get_single_name() + "=" + selector
+                        + "'; see '--help=warnings'");
+                }
+                compiler_options.warning_controls.push_back({kind, selector});
             }
         }
 
@@ -584,10 +667,6 @@ namespace LCompilers::CommandLineInterface {
         if (opts.disable_style_suggestions) {
             compiler_options.show_style_suggestions = false;
         }
-        
-        if (disable_warnings) {
-            compiler_options.show_warnings = false;
-        }
 
         if (disable_error_banner) {
             compiler_options.show_error_banner = false;
@@ -595,9 +674,19 @@ namespace LCompilers::CommandLineInterface {
 
         // Emit deprecation warning for legacy flag alias, unless warnings are disabled
         if (legacy_generate_object_code && legacy_generate_object_code->count() > 0) {
-            if (!disable_warnings) {
-                std::cerr << "warning: `--generate-object-code` is deprecated and will be "
-                          << "removed in a future release; use `--separate-compilation` instead.\n";
+            if (lc::warning_enabled(compiler_options.warning_controls,
+                    lc::WarningName::DeprecatedOption, true)) {
+                bool as_error = lc::warning_is_error(
+                    compiler_options.warning_controls,
+                    lc::WarningName::DeprecatedOption);
+                std::string msg = "`--generate-object-code` is deprecated and will be "
+                    "removed in a future release; use `--separate-compilation` instead."
+                    + lc::warning_option_suffix(
+                        lc::WarningName::DeprecatedOption, as_error);
+                if (as_error) {
+                    throw lc::LCompilersException("error: " + msg);
+                }
+                std::cerr << "warning: " << msg << "\n";
             }
         }
 

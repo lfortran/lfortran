@@ -595,6 +595,10 @@ RUN(NAME ilp64_logical_compare_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-inte
 RUN(NAME ilp64_logical_compare_02 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME ilp64_io_specifiers_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME fpie_flag_01 LABELS lean gfortran llvm EXTRA_ARGS -fPIE GFORTRAN_ARGS -fPIE)
+RUN(NAME warning_options_01 LABELS gfortran llvm
+    EXTRA_ARGS --warnings-as-errors --no-warnings-as-errors=implicit-save)
+RUN(NAME warning_options_02 FILE warning_options_01 LABELS llvm
+    EXTRA_ARGS --warnings-as-errors --no-warnings=implicit-save)
 RUN(NAME default_real_8_01 LABELS gfortran llvm
     EXTRA_ARGS --implicit-typing -fdefault-real-8 -fdefault-double-8
     GFORTRAN_ARGS -fdefault-real-8 -fdefault-double-8)
