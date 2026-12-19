@@ -2851,6 +2851,23 @@ void add_elementwise_call_arguments_read_in_place(ASR::expr_t* value,
     }
 }
 
+// Adds to `operations` `value`, if it is an elementwise operation, and the
+// elementwise operations among its operands, recursively. The loop of a
+// WHERE construct evaluates them element by element (see
+// WhereArrayCallOrderer::is_evaluated_in_place), rather than into array
+// temporaries before the construct.
+void add_elementwise_operations(ASR::expr_t* value,
+        std::set<ASR::expr_t*>& operations) {
+    ASR::expr_t* operation = ASRUtils::get_past_array_physical_cast(value);
+    if (ASRUtils::ElementwiseReduction::is_elementwise_operation_of(operation,
+            [&](ASR::expr_t* operand) {
+                add_elementwise_operations(operand, operations);
+                return true;
+            }, true, true)) {
+        operations.insert(operation);
+    }
+}
+
 // Collects the sections and the elementwise operations of the value of an
 // assignment that reads its target in place (see reads_target_only_in_place),
 // so that they are read element by element instead of being copied. A
@@ -4148,42 +4165,87 @@ bool may_read_target_storage(ASR::expr_t* x, ASR::symbol_t* root,
 // whose elements are reached only through `root` (see
 // get_unaliased_assignment_root). A dummy argument is checked by the caller
 // through its actual; a module variable, an associate name or a pointer that
-// the body reads is not, including through the functions it calls.
+// the body reads is not, including through the functions and subroutines it
+// calls and the BLOCK and ASSOCIATE constructs it contains. A procedure
+// whose body is not known, such as one declared by an interface, a dummy
+// procedure or a type-bound procedure, may read anything.
+bool function_may_read_target(ASR::Function_t* fn, ASR::symbol_t* root,
+        ASR::symbol_t* component, std::set<ASR::Function_t*>& visiting);
+
+bool statements_may_read_target(ASR::stmt_t** body, size_t n_body,
+        ASR::symbol_t* root, ASR::symbol_t* component,
+        std::set<ASR::Function_t*>& visiting) {
+    for (size_t i = 0; i < n_body; i++) {
+        TargetStorageReadFinder finder(root, component);
+        finder.visit_stmt(*body[i]);
+        if (finder.found) {
+            return true;
+        }
+    }
+    // The procedures and the bodies of the BLOCK and ASSOCIATE constructs
+    // that the statements reach, which the walk above does not enter
+    class Reached: public ASR::BaseWalkVisitor<Reached> {
+    public:
+        std::vector<ASR::symbol_t*> procedures;
+        std::vector<ASR::symbol_t*> blocks;
+        void visit_ttype(const ASR::ttype_t& /*x*/) {}
+        void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+            procedures.push_back(x.m_name);
+            ASR::BaseWalkVisitor<Reached>::visit_FunctionCall(x);
+        }
+        void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
+            procedures.push_back(x.m_name);
+            ASR::BaseWalkVisitor<Reached>::visit_SubroutineCall(x);
+        }
+        void visit_BlockCall(const ASR::BlockCall_t& x) {
+            blocks.push_back(x.m_m);
+        }
+        void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t& x) {
+            blocks.push_back(x.m_m);
+        }
+    } reached;
+    for (size_t i = 0; i < n_body; i++) {
+        reached.visit_stmt(*body[i]);
+    }
+    for (ASR::symbol_t* block: reached.blocks) {
+        block = ASRUtils::symbol_get_past_external(block);
+        if (ASR::is_a<ASR::Block_t>(*block)) {
+            ASR::Block_t* b = ASR::down_cast<ASR::Block_t>(block);
+            if (statements_may_read_target(b->m_body, b->n_body, root,
+                    component, visiting)) {
+                return true;
+            }
+        } else if (ASR::is_a<ASR::AssociateBlock_t>(*block)) {
+            ASR::AssociateBlock_t* b = ASR::down_cast<ASR::AssociateBlock_t>(block);
+            if (statements_may_read_target(b->m_body, b->n_body, root,
+                    component, visiting)) {
+                return true;
+            }
+        } else {
+            return true;
+        }
+    }
+    for (ASR::symbol_t* procedure: reached.procedures) {
+        procedure = ASRUtils::symbol_get_past_external(procedure);
+        if (!ASR::is_a<ASR::Function_t>(*procedure) ||
+                function_may_read_target(
+                    ASR::down_cast<ASR::Function_t>(procedure), root,
+                    component, visiting)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool function_may_read_target(ASR::Function_t* fn, ASR::symbol_t* root,
         ASR::symbol_t* component, std::set<ASR::Function_t*>& visiting) {
-    if (!visiting.insert(fn).second) {
+    if (ASRUtils::get_FunctionType(fn)->m_deftype ==
+            ASR::deftypeType::Interface ||
+            !visiting.insert(fn).second) {
         return true;
     }
-    bool reads = false;
-    for (size_t i = 0; i < fn->n_body && !reads; i++) {
-        TargetStorageReadFinder finder(root, component);
-        finder.visit_stmt(*fn->m_body[i]);
-        reads = finder.found;
-    }
-    if (!reads) {
-        class Callees: public ASR::BaseWalkVisitor<Callees> {
-        public:
-            std::vector<ASR::FunctionCall_t*> calls;
-            void visit_ttype(const ASR::ttype_t& /*x*/) {}
-            void visit_FunctionCall(const ASR::FunctionCall_t& x) {
-                calls.push_back(const_cast<ASR::FunctionCall_t*>(&x));
-                ASR::BaseWalkVisitor<Callees>::visit_FunctionCall(x);
-            }
-        } callees;
-        for (size_t i = 0; i < fn->n_body; i++) {
-            callees.visit_stmt(*fn->m_body[i]);
-        }
-        for (ASR::FunctionCall_t* call: callees.calls) {
-            ASR::symbol_t* symbol = ASRUtils::symbol_get_past_external(call->m_name);
-            if (!ASR::is_a<ASR::Function_t>(*symbol) ||
-                    function_may_read_target(
-                        ASR::down_cast<ASR::Function_t>(symbol), root,
-                        component, visiting)) {
-                reads = true;
-                break;
-            }
-        }
-    }
+    bool reads = statements_may_read_target(fn->m_body, fn->n_body, root,
+        component, visiting);
     visiting.erase(fn);
     return reads;
 }
@@ -4750,6 +4812,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     // The assignments whose value reads the target only in place
     std::set<ASR::stmt_t*> assignments_reading_target_in_place;
     const std::set<ASR::stmt_t*>* disjoint_in_place_assignments = nullptr;
+    // The array assignments of WHERE constructs that are evaluated in place
+    // (see WhereArrayCallOrderer::is_evaluated_in_place)
+    const std::set<ASR::stmt_t*>* where_assignments_in_place = nullptr;
 
     ArgSimplifier(Allocator& al_, ExprsWithTargetType& exprs_with_target_, bool realloc_lhs_,
             FunctionCallPreparation& call_preparation_,
@@ -5747,6 +5812,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     operations_read_in_place);
             }
         }
+        if( inside_where && where_assignments_in_place != nullptr &&
+                where_assignments_in_place->count(&xx.base) > 0 ) {
+            add_elementwise_operations(xx.m_value, operations_read_in_place);
+        }
         visit_expr(*xx.m_value);
         // Handle case where LHS is StructInstanceMember over an array
         // e.g., res%a = reshape([1.0,2.0,3.0,4.0],[2,2]) where res is an array
@@ -5891,6 +5960,11 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if( !inside_where ) {
             inside_where = true;
             parent_body_for_where = current_body;
+        }
+        // The mask of a nested construct is evaluated in the loop of the
+        // outermost one (see WhereArrayCallOrderer)
+        if( inside_where_copy ) {
+            add_elementwise_operations(x.m_test, operations_read_in_place);
         }
         Vec<ASR::stmt_t*>* current_body_copy_ = current_body;
         current_body = parent_body_for_where;
@@ -6082,6 +6156,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 
     ASR::expr_t* visit_BinOp_expr(ASR::expr_t* expr, const std::string& name_hint, ASR::exprType allowed_expr) {
         if (sections_read_in_place.count(expr) > 0) {
+            return expr;
+        }
+        // An operation that the loop of a WHERE construct evaluates element
+        // by element (see add_elementwise_operations)
+        if (inside_where && operations_read_in_place.count(
+                ASRUtils::get_past_array_physical_cast(expr)) > 0) {
             return expr;
         }
         if (reads_elementwise_operands_in_place(allowed_expr) &&
@@ -7081,6 +7161,11 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
 
     // A WHERE assignment never reallocates its variable (F2018 10.2.3.1)
     bool inside_where = false;
+
+    // The elementwise operations of the WHERE assignment or nested mask
+    // being replaced that the loop of the construct evaluates element by
+    // element (see WhereArrayCallOrderer::is_evaluated_in_place)
+    std::set<ASR::expr_t*> operations_in_place;
 
     // Whether the scalar operand `x` of an array expression is evaluated
     // once into a variable. One of a derived type is not if it is
@@ -8291,7 +8376,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         parent_expr = *current_expr;
         ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_IntegerBinOp(x);
         parent_expr = parent_expr_copy;
-        if( parent_expr == nullptr ) {
+        if( parent_expr == nullptr && operations_in_place.count(&x->base) == 0 ) {
             replace_current_expr(x, "_integer_binop_");
         }
     }
@@ -8446,6 +8531,9 @@ class ReplaceExprWithTemporaryVisitor:
     // The assignments whose value reads the target only in place, found
     // by ArgSimplifier before it replaced any part of the value
     const std::set<ASR::stmt_t*>* assignments_reading_target_in_place = nullptr;
+    // The array assignments of WHERE constructs that are evaluated in place
+    // (see WhereArrayCallOrderer::is_evaluated_in_place)
+    const std::set<ASR::stmt_t*>* where_assignments_in_place = nullptr;
 
     ReplaceExprWithTemporaryVisitor(Allocator& al_, ExprsWithTargetType& exprs_with_target_, bool realloc_lhs_,
             FunctionCallPreparation& call_preparation,
@@ -8553,6 +8641,11 @@ class ReplaceExprWithTemporaryVisitor:
         bool evaluate_once_copy = replacer.evaluate_function_references_once;
         replacer.evaluate_function_references_once =
             evaluate_once_copy && !inside_where_copy;
+        // The mask of a nested construct is evaluated in the loop of the
+        // outermost one (see WhereArrayCallOrderer)
+        if( inside_where_copy ) {
+            add_elementwise_operations(x.m_test, replacer.operations_in_place);
+        }
         Vec<ASR::stmt_t*>* current_body_copy_ = current_body;
         current_body = parent_body_for_where;
         ASR::expr_t** current_expr_copy_86 = current_expr;
@@ -8562,6 +8655,7 @@ class ReplaceExprWithTemporaryVisitor:
         if( x.m_test && visit_expr_after_replacement )
         visit_expr(*x.m_test);
         current_body = current_body_copy_;
+        replacer.operations_in_place.clear();
 
         replacer.evaluate_function_references_once = false;
         ASR::Where_t& xx = const_cast<ASR::Where_t&>(x);
@@ -8902,6 +8996,14 @@ class ReplaceExprWithTemporaryVisitor:
         bool reads_target_in_place = assignments_reading_target_in_place &&
             assignments_reading_target_in_place->count(
                 const_cast<ASR::stmt_t*>(&x.base)) > 0;
+        // The value of an assignment of a WHERE construct that is evaluated
+        // in place is evaluated in the loop of the construct, not before it
+        if( inside_where && where_assignments_in_place != nullptr &&
+                where_assignments_in_place->count(
+                    const_cast<ASR::stmt_t*>(&x.base)) > 0 ) {
+            reads_target_in_place = true;
+            add_elementwise_operations(x.m_value, replacer.operations_in_place);
+        }
         bool unaliased_target = lhs_array_var != nullptr &&
             ASR::is_a<ASR::Var_t>(*lhs_array_var) &&
             is_unaliased_variable(ASR::down_cast<ASR::Var_t>(lhs_array_var)->m_v);
@@ -8989,6 +9091,7 @@ class ReplaceExprWithTemporaryVisitor:
         if( !ASRUtils::is_simd_array(x.m_value) ) {
             visit_expr(*x.m_value);
         }
+        replacer.operations_in_place.clear();
         if (x.m_overloaded) {
             visit_stmt(*x.m_overloaded);
         }
@@ -9207,6 +9310,27 @@ static bool expr_has_nonelemental_array_call(ASR::expr_t* expr) {
 // assignments between them stay in constructs masked by the saved masks.
 // The other visitors then see no such call inside a WHERE construct, whose
 // statements they move before the whole construct.
+//
+// The statements of a construct are carried out together, element by
+// element, and the temporaries of their operands are evaluated before the
+// whole construct. Each statement must still be carried out completely
+// before the next one. So a construct is also split, the same way, before a
+// statement that may access an element that a statement before it assigns,
+// or assign an element that one before it accesses, other than the element
+// of the same iteration, e.g. `f(:) = 7` followed by `f(:) = f(:) + 1`,
+// `g(1:3) = f(2:4)` or `g = f / sum(f)`, `g = f(4:1:-1)` followed by
+// `f = 7`, or `f(4:1:-1) = g` followed by `f = 9`. Any pointer, target,
+// associate name, storage associated variable or function reference may
+// access the storage of another variable. After this visitor, the
+// statements of a construct thus access each element they share in the
+// same iteration only.
+//
+// The other visitors evaluate the elementwise operations of an assignment
+// that is evaluated in place (see is_evaluated_in_place), and of the mask of
+// a nested construct, in the loop of the construct. The value of any other
+// array assignment may be evaluated, in part or as a whole, before the
+// construct, so a construct is also split before such an assignment whose
+// value may access an element that a statement before it assigns.
 class WhereArrayCallOrderer:
     public PassUtils::PassVisitor<WhereArrayCallOrderer> {
 public:
@@ -9216,9 +9340,18 @@ public:
         pass_result.reserve(al, 1);
     }
 
+    // The array assignments of WHERE constructs that are evaluated in place
+    // (see is_evaluated_in_place)
+    std::set<ASR::stmt_t*> assignments_in_place;
+
     void visit_Where(const ASR::Where_t& x) {
+        find_assignments_in_place(x.m_body, x.n_body);
+        find_assignments_in_place(x.m_orelse, x.n_orelse);
+        Accesses accesses;
         if( !stmts_have_array_call(x.m_body, x.n_body) &&
-                !stmts_have_array_call(x.m_orelse, x.n_orelse) ) {
+                !stmts_have_array_call(x.m_orelse, x.n_orelse) &&
+                !append_accesses(x.m_body, x.n_body, accesses) &&
+                !append_accesses(x.m_orelse, x.n_orelse, accesses) ) {
             // The mask of the outermost construct is evaluated first
             // anyway, so a call there needs no reordering.
             return ;
@@ -9231,6 +9364,302 @@ public:
 private:
 
     ExprsWithTargetType& exprs_with_target;
+
+    // The storage accessed by statements of a construct that are carried
+    // out together: the targets of their array assignments, the
+    // expressions evaluated for each element (the values, the masks of
+    // nested constructs and the targets themselves, whose subscripts are
+    // read), the values of the array assignments that are not evaluated in
+    // place, which may be evaluated before the construct, and the other
+    // statements, which passes generate and which are carried out again for
+    // each element (see is_array_stmt).
+    struct Accesses {
+        std::vector<ASR::expr_t*> targets;
+        std::vector<ASR::expr_t*> exprs;
+        std::vector<ASR::expr_t*> values_before;
+        std::vector<ASR::stmt_t*> stmts;
+
+        void append(const Accesses& other) {
+            targets.insert(targets.end(), other.targets.begin(), other.targets.end());
+            exprs.insert(exprs.end(), other.exprs.begin(), other.exprs.end());
+            values_before.insert(values_before.end(),
+                other.values_before.begin(), other.values_before.end());
+            stmts.insert(stmts.end(), other.stmts.begin(), other.stmts.end());
+        }
+    };
+
+    // Finds a reference that may access the storage of an array assignment
+    // target that is not reached only through one variable (see
+    // get_unaliased_assignment_root): its variable `base` or an associate
+    // name of it, or any pointer, target, associate name, storage
+    // associated variable or pointer component.
+    class AliasedStorageFinder: public ASR::BaseWalkVisitor<AliasedStorageFinder> {
+    public:
+        ASR::symbol_t* base;
+        bool found = false;
+        AliasedStorageFinder(ASR::symbol_t* base_): base(base_) {
+            visit_compile_time_value = false;
+        }
+        void visit_Var(const ASR::Var_t& x) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(x.m_v);
+            if( get_associated_symbol(sym) == base ) {
+                found = true;
+            } else if( ASR::is_a<ASR::Variable_t>(*sym) ) {
+                ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+                found = found || ASRUtils::is_pointer(var->m_type) ||
+                    var->m_target_attr || is_associate_name(var) ||
+                    may_be_storage_associated(var);
+            }
+        }
+        void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+            found = found || ASRUtils::is_pointer(ASRUtils::symbol_type(
+                ASRUtils::symbol_get_past_external(x.m_m)));
+            visit_expr(*x.m_v);
+        }
+        // Not skipped with compile-time values, which share its field name
+        void visit_call_arg(const ASR::call_arg_t& x) {
+            if( x.m_value ) {
+                visit_expr(*x.m_value);
+            }
+        }
+        void visit_ttype(const ASR::ttype_t& /*x*/) {}
+    };
+
+    // Whether `x`, an expression or a statement, may access the storage of
+    // the array assignment target `target`. A function it references may
+    // access anything.
+    template <typename T>
+    static bool may_access(const T& x, ASR::expr_t* target) {
+        ContainsFunctionReference calls;
+        walk(calls, x);
+        if( calls.found ) {
+            return true;
+        }
+        ASR::symbol_t* component = nullptr;
+        if( ASR::symbol_t* root = get_unaliased_assignment_root(target,
+                component) ) {
+            TargetStorageReadFinder finder(root, component);
+            walk(finder, x);
+            return finder.found;
+        }
+        ASR::symbol_t* base = get_root_var(
+            ASRUtils::get_past_array_physical_cast(target));
+        if( base == nullptr ) {
+            return true;
+        }
+        AliasedStorageFinder finder(get_associated_symbol(
+            ASRUtils::symbol_get_past_external(base)));
+        walk(finder, x);
+        return finder.found;
+    }
+
+    template <typename Visitor>
+    static void walk(Visitor& v, ASR::expr_t* x) {
+        v.visit_expr(*x);
+    }
+
+    template <typename Visitor>
+    static void walk(Visitor& v, ASR::stmt_t* x) {
+        v.visit_stmt(*x);
+    }
+
+    // Whether `expr` designates a whole array: an array variable or an
+    // array component of a scalar structure designated by variables and
+    // components alone, such as `f`, `a%x` or `a%in%x`, that elementwise
+    // operations read element by element rather than evaluate into a
+    // temporary first (see is_vectorise_able). So a component that a pointer
+    // may reach, such as `ts%x` of a TARGET or `ps%x` of a POINTER
+    // structure, or `h%p%x` through a pointer component, is not one.
+    static bool is_whole_array_designator(ASR::expr_t* expr) {
+        expr = ASRUtils::get_past_array_physical_cast(expr);
+        if( !ASRUtils::is_array(ASRUtils::expr_type(expr)) ||
+                !is_vectorise_able(expr) ) {
+            return false;
+        }
+        while( ASR::is_a<ASR::StructInstanceMember_t>(*expr) ) {
+            expr = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+            if( ASRUtils::is_array(ASRUtils::expr_type(expr)) ) {
+                return false;
+            }
+        }
+        return ASR::is_a<ASR::Var_t>(*expr);
+    }
+
+    // Whether `expr`, evaluated for each element of a construct, may access
+    // the storage of the array assignment target `target` other than at
+    // the element being assigned. Only `target` itself, as a whole array
+    // designator read by elementwise operations, is accessed at that
+    // element.
+    static bool may_access_other_elements(ASR::expr_t* expr,
+            ASR::expr_t* target) {
+        ASR::expr_t* x = ASRUtils::get_past_array_physical_cast(expr);
+        if( is_whole_array_designator(x) &&
+                is_same_designator_as_target(x, target) ) {
+            return false;
+        }
+        if( ASRUtils::ElementwiseReduction::is_elemental_function_reference(x) ) {
+            ASR::symbol_t* component = nullptr;
+            ASR::symbol_t* root = get_unaliased_assignment_root(target,
+                component);
+            std::set<ASR::Function_t*> visiting;
+            if( root == nullptr || function_may_read_target(
+                    ASR::down_cast<ASR::Function_t>(
+                        ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::FunctionCall_t>(x)->m_name)),
+                    root, component, visiting) ) {
+                return true;
+            }
+        }
+        bool other = false;
+        if( ASRUtils::ElementwiseReduction::is_elementwise_operation_of(x,
+                [&](ASR::expr_t* operand) {
+                    other = other || may_access_other_elements(operand, target);
+                    return true;
+                }, true, true) ) {
+            return other;
+        }
+        return may_access(x, target);
+    }
+
+    // Whether the array assignment `x` in a WHERE construct is evaluated in
+    // place: its value accesses its target only at the element being
+    // assigned, and its target, without a vector subscript, is reached only
+    // through one variable, which nothing else may access, or is reached
+    // only through one variable without pointer indirection (see
+    // get_unaliased_assignment_root), such as `s%c`, `s%t(2)%c(1:3)` or a
+    // TARGET variable, which may_access_other_elements then checks for
+    // pointer references. The other visitors then evaluate the elementwise
+    // operations of its value in the loop of the construct, rather than
+    // before it. The value of an assignment to a vector subscript is
+    // evaluated into a temporary before the construct.
+    static bool is_evaluated_in_place(const ASR::Assignment_t& x) {
+        if( x.m_overloaded != nullptr || x.m_move_allocation ||
+                !ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ||
+                ASRUtils::is_simd_array(x.m_target) ||
+                ASRUtils::is_simd_array(x.m_value) ) {
+            return false;
+        }
+        ASR::array_index_t* m_args = nullptr;
+        size_t n_args = 0;
+        ASRUtils::extract_indices(x.m_target, m_args, n_args);
+        if( ASRUtils::is_array_indexed_with_array_indices(m_args, n_args) ) {
+            return false;
+        }
+        ASR::expr_t* var = ASRUtils::extract_array_variable(x.m_target);
+        ASR::symbol_t* component = nullptr;
+        return ((ASR::is_a<ASR::Var_t>(*var) &&
+                is_unaliased_variable(ASR::down_cast<ASR::Var_t>(var)->m_v)) ||
+                get_unaliased_assignment_root(x.m_target, component) != nullptr) &&
+            !may_access_other_elements(x.m_value, x.m_target);
+    }
+
+    void find_assignments_in_place(ASR::stmt_t** stmts, size_t n) {
+        for( size_t i = 0; i < n; i++ ) {
+            if( ASR::is_a<ASR::Where_t>(*stmts[i]) ) {
+                ASR::Where_t* x = ASR::down_cast<ASR::Where_t>(stmts[i]);
+                find_assignments_in_place(x->m_body, x->n_body);
+                find_assignments_in_place(x->m_orelse, x->n_orelse);
+            } else if( is_array_stmt(stmts[i]) && is_evaluated_in_place(
+                    *ASR::down_cast<ASR::Assignment_t>(stmts[i])) ) {
+                assignments_in_place.insert(stmts[i]);
+            }
+        }
+    }
+
+    // Whether `accesses` may access the storage of the array assignment
+    // target `target` other than at the element being assigned.
+    static bool may_access_other_elements(const Accesses& accesses,
+            ASR::expr_t* target) {
+        for( ASR::expr_t* expr: accesses.exprs ) {
+            if( may_access_other_elements(expr, target) ) {
+                return true;
+            }
+        }
+        for( ASR::stmt_t* stmt: accesses.stmts ) {
+            if( may_access(stmt, target) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the statements of `later`, carried out after those of
+    // `earlier` element by element in one loop, may then access an element
+    // that one of `earlier` assigns, or assign an element that one of
+    // `earlier` accesses, other than the element of the same iteration:
+    // the result would then depend on whether that iteration came before.
+    static bool accesses_conflict(const Accesses& earlier,
+            const Accesses& later) {
+        for( ASR::expr_t* target: earlier.targets ) {
+            if( may_access_other_elements(later, target) ) {
+                return true;
+            }
+            for( ASR::expr_t* value: later.values_before ) {
+                if( may_access(value, target) ) {
+                    return true;
+                }
+            }
+        }
+        for( ASR::expr_t* target: later.targets ) {
+            if( may_access_other_elements(earlier, target) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // A WHERE construct in the source contains only array assignments and
+    // nested constructs. Other statements, such as the scalar assignments
+    // that fill an array constructor, come from passes that evaluate an
+    // operand of the array statement after them, and are carried out again
+    // for each element. They assign only temporaries that other
+    // statements do not access, and a split is made before them, never
+    // between them and their array statement.
+    static bool is_array_stmt(ASR::stmt_t* stmt) {
+        return ASR::is_a<ASR::Where_t>(*stmt) ||
+            (ASR::is_a<ASR::Assignment_t>(*stmt) && ASRUtils::is_array(
+                ASRUtils::expr_type(ASR::down_cast<ASR::Assignment_t>(
+                    stmt)->m_target)));
+    }
+
+    // Appends the accesses of `stmts[0:n-1]`, carried out after those
+    // already in `accesses`, to it. Returns whether those of an array
+    // statement among them conflict with the ones before (see
+    // accesses_conflict).
+    bool append_accesses(ASR::stmt_t** stmts, size_t n,
+            Accesses& accesses) {
+        bool conflict = false;
+        Accesses unit;
+        auto append_unit = [&]() {
+            conflict = accesses_conflict(accesses, unit) || conflict;
+            accesses.append(unit);
+            unit = Accesses();
+        };
+        for( size_t i = 0; i < n; i++ ) {
+            if( !is_array_stmt(stmts[i]) ) {
+                unit.stmts.push_back(stmts[i]);
+            } else if( ASR::is_a<ASR::Where_t>(*stmts[i]) ) {
+                ASR::Where_t* x = ASR::down_cast<ASR::Where_t>(stmts[i]);
+                unit.exprs.push_back(x->m_test);
+                append_unit();
+                conflict = append_accesses(x->m_body, x->n_body,
+                    accesses) || conflict;
+                conflict = append_accesses(x->m_orelse, x->n_orelse,
+                    accesses) || conflict;
+            } else {
+                ASR::Assignment_t* x = ASR::down_cast<ASR::Assignment_t>(stmts[i]);
+                unit.targets.push_back(x->m_target);
+                unit.exprs.push_back(x->m_target);
+                unit.exprs.push_back(x->m_value);
+                if( assignments_in_place.count(stmts[i]) == 0 ) {
+                    unit.values_before.push_back(x->m_value);
+                }
+                append_unit();
+            }
+        }
+        append_unit();
+        return conflict;
+    }
 
     static bool is_array_call_assignment(ASR::stmt_t* stmt) {
         if( !ASR::is_a<ASR::Assignment_t>(*stmt) ) {
@@ -9359,24 +9788,54 @@ private:
     // `mask` is the control mask of every statement in `stmts`.
     void emit_masked_stmts(ASR::stmt_t** stmts, size_t n, ASR::expr_t* mask) {
         Vec<ASR::stmt_t*> body; body.reserve(al, n);
+        // The accesses of the statements in `body`
+        Accesses accesses;
+        // The first statement not in `body`
+        size_t start = 0;
+        auto add_to_body = [&](size_t end) {
+            for( ; start < end; start++ ) {
+                body.push_back(al, stmts[start]);
+            }
+        };
         for( size_t i = 0; i < n; i++ ) {
             if( is_array_call_assignment(stmts[i]) ) {
+                add_to_body(i);
                 emit_masked(mask, body);
                 hoist_array_calls(&ASR::down_cast<ASR::Assignment_t>(
                     stmts[i])->m_value);
-                body.push_back(al, stmts[i]);
-            } else if( ASR::is_a<ASR::Where_t>(*stmts[i]) &&
-                    where_has_array_call(ASR::down_cast<ASR::Where_t>(stmts[i])) ) {
+                add_to_body(i + 1);
+                accesses = Accesses();
+                append_accesses(stmts + i, 1, accesses);
+                continue;
+            }
+            if( !is_array_stmt(stmts[i]) ) {
+                continue;
+            }
+            Accesses unit;
+            bool conflicts_within = append_accesses(stmts + start,
+                i + 1 - start, unit);
+            if( ASR::is_a<ASR::Where_t>(*stmts[i]) &&
+                    (conflicts_within || where_has_array_call(
+                        ASR::down_cast<ASR::Where_t>(stmts[i]))) ) {
                 ASR::Where_t* nested = ASR::down_cast<ASR::Where_t>(stmts[i]);
+                add_to_body(i);
                 emit_masked(mask, body);
+                start = i + 1;
+                accesses = Accesses();
                 ASR::expr_t* nested_mask = save_mask(nested->m_test, mask);
                 emit_masked_stmts(nested->m_body, nested->n_body, nested_mask);
                 emit_masked_stmts(nested->m_orelse, nested->n_orelse,
                     logical_and(mask, logical_not(nested_mask)));
-            } else {
-                body.push_back(al, stmts[i]);
+                continue;
             }
+            if( accesses_conflict(accesses, unit) ) {
+                emit_masked(mask, body);
+                accesses = Accesses();
+            }
+            accesses.append(unit);
+            add_to_body(i + 1);
         }
+        add_to_body(n);
         emit_masked(mask, body);
     }
 
@@ -10901,11 +11360,13 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
         pass_options.fast && !pass_options.openmp && !pass_options.coarray &&
         !pass_options.gpu_offload_metal && !pass_options.gpu_offload_cuda);
     b.disjoint_in_place_assignments = &disjoint_in_place_assignments;
+    b.where_assignments_in_place = &where_array_call_orderer.assignments_in_place;
     b.visit_TranslationUnit(unit);
     ReplaceExprWithTemporaryVisitor c(al, exprs_with_target,
         pass_options.realloc_lhs_arrays, call_preparation, sections_read_in_place,
         dummies_sharing_actual, pass_options.stack_arrays);
     c.assignments_reading_target_in_place = &b.assignments_reading_target_in_place;
+    c.where_assignments_in_place = &where_array_call_orderer.assignments_in_place;
     c.visit_TranslationUnit(unit);
     PassUtils::UpdateDependenciesVisitor d(al);
     d.visit_TranslationUnit(unit);
