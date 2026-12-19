@@ -632,156 +632,14 @@ TEST_CASE("Linker inputs keep their command line order")
     CHECK(parse_error({"--linker-arg=", "a.o"})
         == "error: missing value in '--linker-arg='");
 
-    // The operand of a linker option is the next linker argument, never a file
+    // Linker arguments and files stay in command line order
     auto rpath = parse_ok({"--linker-arg=-rpath", "--linker-arg=a.o", "b.o"});
     REQUIRE(rpath.link_inputs.size() == 3);
+    CHECK(rpath.link_inputs[0].kind == Kind::LinkerArg);
     CHECK(rpath.link_inputs[1].kind == Kind::LinkerArg);
     CHECK(rpath.link_inputs[2].kind == Kind::File);
     CHECK(parse_ok({"-Wl,-L", "--linker-arg=lib", "a.o"}).link_inputs.size()
         == 3);
-    for (auto argv : std::vector<std::vector<const char *>>{
-            {"--linker-arg=-rpath", "a.o"}, {"-Wl,-rpath", "a.o"},
-            {"a.o", "-Wl,-rpath"}, {"--linker-arg=-rpath", "-lm", "a.o"}}) {
-        CHECK(parse_error(argv) == "error: missing operand of linker option "
-            "'-rpath'; pass it with another '--linker-arg'");
-    }
-    CHECK(parse_error({"--linker-arg=-L", "a.o"}) == "error: missing operand "
-        "of linker option '-L'; pass it with another '--linker-arg'");
-    CHECK(parse_error({"--linker-arg=--sysroot", "a.o"}) == "error: missing "
-        "operand of linker option '--sysroot'; pass it with another "
-        "'--linker-arg'");
-    // A longer name follows one dash or two
-    for (const char *option : {"--trace-symbol", "-trace-symbol", "-y",
-            "--exclude-libs", "--init", "-init", "-Map", "--Map",
-            "--rpath-link", "-dT"}) {
-        std::string forwarded = std::string("--linker-arg=") + option;
-        CAPTURE(option);
-        CHECK(parse_error({forwarded.c_str(), "a.o"}) == "error: missing "
-            "operand of linker option '" + std::string(option) + "'; pass "
-            "it with another '--linker-arg'");
-        CHECK(parse_ok({forwarded.c_str(), "--linker-arg=-pie", "a.o"})
-            .link_inputs.size() == 3);
-    }
-    // GNU ld 2.46.1 options that LLD does not have, after `-Wl,` too
-    for (const char *option : {"--fuse-ld", "--flto-partition",
-            "--ctf-share-types", "--hash-size", "--max-cache-size",
-            "-orphan-handling", "--out-implib"}) {
-        CAPTURE(option);
-        std::string message = "error: missing operand of linker option '"
-            + std::string(option) + "'; pass it with another '--linker-arg'";
-        std::string forwarded = std::string("--linker-arg=") + option;
-        std::string wl = std::string("-Wl,") + option;
-        CHECK(parse_error({forwarded.c_str(), "a.o"}) == message);
-        CHECK(parse_error({wl.c_str(), "a.o"}) == message);
-        CHECK(parse_error({"a.o", wl.c_str()}) == message);
-        std::string wl_operand = wl + ",bfd";
-        CHECK(parse_ok({wl_operand.c_str(), "a.o"}).link_inputs.size() == 3);
-    }
-    // Linkers differ in whether these take the next argument: GNU ld takes
-    // `-format` for `-f ormat` and `-export-dynamic-symbol` for
-    // `-e xport-dynamic-symbol`, as does LLD 11 for the latter, so the next
-    // argument is an option in one linker and an operand in another
-    for (const char *option : {"-format", "-export-dynamic-symbol",
-            "-fuse-ld", "-out-implib", "-error-limit", "-hash-size"}) {
-        CAPTURE(option);
-        std::string message = "error: linkers differ in whether linker "
-            "option '" + std::string(option) + "' takes an operand; write '-"
-            + std::string(option) + "'";
-        std::string wl = std::string("-Wl,") + option;
-        std::string forwarded = std::string("--linker-arg=") + option;
-        CHECK(parse_error({wl.c_str(), "a.o"}) == message);
-        CHECK(parse_error({"a.o", forwarded.c_str()}) == message);
-        std::string masked = wl + ",--trace-symbol";
-        CHECK(parse_error({masked.c_str(), "a.o"}) == message);
-        CHECK(parse_error({forwarded.c_str(), "--linker-arg=--trace-symbol",
-            "a.o"}) == message);
-        std::string complete = masked + ",probe";
-        CHECK(parse_ok({complete.c_str(), "a.o"}).link_inputs.size() == 4);
-        std::string operand = wl + ",x,--trace-symbol,probe";
-        CHECK(parse_ok({operand.c_str(), "a.o"}).link_inputs.size() == 5);
-    }
-    for (const char *option : {"--format", "--export-dynamic-symbol"}) {
-        CAPTURE(option);
-        std::string wl = std::string("-Wl,") + option + ",--trace-symbol";
-        CHECK(parse_ok({wl.c_str(), "a.o"}).link_inputs.size() == 3);
-    }
-    // GNU ld takes an abbreviation of a long name, after one dash or two
-    struct Abbreviation {
-        const char *option;
-        const char *full;
-    };
-    for (const Abbreviation &a : std::vector<Abbreviation>{
-            {"--trace-sym", "'--trace-symbol'"},
-            {"-trace-sym", "'--trace-symbol'"}, {"--sonam", "'--soname'"},
-            {"-ent", "'--entry'"}, {"--fuse", "'--fuse-ld'"},
-            {"-j", "'--just-symbols'"}, {"--outp", "'--output'"},
-            {"-ou", "'--out-implib'"}, {"--Ma", "'--Map'"},
-            {"--rpat", "'--rpath' or '--rpath-link'"},
-            {"-ex", "'--exclude-libs'"},
-            {"--re", "'--remap-inputs', '--remap-inputs-file', "
-                "'--require-defined' or '--retain-symbols-file'"}}) {
-        CAPTURE(a.option);
-        std::string message = "error: linker option '" + std::string(a.option)
-            + "' may abbreviate " + a.full + ", which "
-            + (std::string(a.full).find(" or ") == std::string::npos
-                ? "takes" : "take") + " an operand; write the full name";
-        std::string forwarded = std::string("--linker-arg=") + a.option;
-        std::string wl = std::string("-Wl,") + a.option;
-        CHECK(parse_error({forwarded.c_str(), "a.o"}) == message);
-        CHECK(parse_error({wl.c_str(), "a.o"}) == message);
-        CHECK(parse_error({"a.o", wl.c_str()}) == message);
-        CHECK(parse_ok({forwarded.c_str(), "--linker-arg=x", "a.o"})
-            .link_inputs.size() == 3);
-    }
-    // GNU ld need not take an abbreviation for an option with an operand, so
-    // an option after it takes its own
-    std::string un = "error: linker option '--un' may abbreviate "
-        "'--undefined' or '--unresolved-symbols', which take an operand; "
-        "write the full name";
-    CHECK(parse_error({"-Wl,--un,--trace-symbol", "a.o"}) == un);
-    CHECK(parse_error({"--linker-arg=--un", "--linker-arg=--trace-symbol",
-        "a.o"}) == un);
-    CHECK(parse_error({"-Wl,--trace-sym,-rpath", "a.o"}) == "error: linker "
-        "option '--trace-sym' may abbreviate '--trace-symbol', which takes "
-        "an operand; write the full name");
-    CHECK(parse_ok({"-Wl,--un,--trace-symbol,probe", "a.o"}).link_inputs
-        .size() == 4);
-    CHECK(parse_error({"-Wl,--un,x,-rpath", "a.o"}) == un);
-    CHECK(parse_error({"-Wl,--trace-symbol,--un,-rpath", "a.o"})
-        == "error: missing operand of linker option '-rpath'; pass it with "
-        "another '--linker-arg'");
-    // Exact names and the arguments GNU ld does not take as an abbreviation
-    for (const char *option : {"--trace", "-trace", "--export-dynamic",
-            "--exp", "-exp", "--version", "-dy", "-flto", "-form", "-li",
-            "-library-p", "-outp", "-of", "-Bstatic", "-lm", "-t", "-M",
-            "--as-needed", "-zdefs"}) {
-        CAPTURE(option);
-        std::string wl = std::string("-Wl,") + option;
-        CHECK(parse_error({wl.c_str(), "a.o"}) == "");
-    }
-    // `-output` is `-o utput`
-    CHECK(parse_ok({"--linker-arg=-output", "a.o"}).link_inputs.size() == 2);
-    // GNU ld takes the size of `-G` only if it is a number; otherwise `-G`
-    // links a shared object and the next argument is not its operand
-    for (auto argv : std::vector<std::vector<const char *>>{
-            {"-Wl,-G", "a.o"}, {"a.o", "-Wl,-G"}, {"--linker-arg=-G", "a.o"},
-            {"-Wl,-G,-pie", "a.o"}, {"-Wl,-G,8", "a.o"},
-            {"-Wl,-G,0x10", "a.o"}}) {
-        CAPTURE(argv[0]);
-        CHECK(parse_error(argv) == "");
-    }
-    for (auto argv : std::vector<std::vector<const char *>>{
-            {"-Wl,-G,-rpath", "a.o"}, {"-Wl,-G", "-Wl,-rpath", "a.o"},
-            {"--linker-arg=-G", "--linker-arg=-rpath", "a.o"}}) {
-        CAPTURE(argv[0]);
-        CHECK(parse_error(argv) == "error: missing operand of linker option "
-            "'-rpath'; pass it with another '--linker-arg'");
-    }
-    CHECK(parse_error({"-Wl,-G,8,-rpath", "a.o"}) == "error: missing operand "
-        "of linker option '-rpath'; pass it with another '--linker-arg'");
-    // Arguments after the linker's own `--` are not options
-    CHECK(parse_ok({"--linker-arg=--", "--linker-arg=-rpath", "a.o"})
-        .link_inputs.size() == 3);
 
     // `-Wl,` cannot express an empty argument
     for (const char *wl : {"-Wl,,", "-Wl,,--no-as-needed", "-Wl,-rpath,",
@@ -883,7 +741,8 @@ TEST_CASE("Compiler options after fmt or pywrap are validated")
             "see '--help=warnings'"},
         {{"--pic="}, "error: missing value in '--pic='"},
         {{"--fixed-line-length=", "72"},
-            "error: missing value in '--fixed-line-length='"},
+            "error: missing value in '--fixed-line-length='; use an integer "
+            "of at least 7, or 'none' (or 0) for unlimited"},
         {{"--fast=1junk"},
             "error: invalid value '1junk' in '--fast=1junk'; use true or false"},
         {{"-f", "PIC"},

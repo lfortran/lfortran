@@ -888,28 +888,24 @@ ElfLinkerOptions resolve_elf_linker_options(const std::vector<LinkInput> &inputs
             break;
         }
         // Skip the operands of common split linker options. For example,
-        // -rpath can take a string beginning with -L or --sysroot=. An
-        // option that another linker takes without an operand does not
-        // skip the next argument.
-        if (LCompilers::linker_option_operand(flag)
-                == LCompilers::LinkerOperand::Next) {
+        // -rpath can take a string beginning with -L or --sysroot=, and
+        // -y/--trace-symbol or --init can take a symbol name like -pie.
+        if (flag == "-rpath" || flag == "--rpath" || flag == "-rpath-link"
+                || flag == "--rpath-link" || flag == "-R" || flag == "-T"
+                || flag == "--script" || flag == "-l" || flag == "--library"
+                || flag == "-z" || flag == "-u" || flag == "--undefined"
+                || flag == "-soname" || flag == "--soname" || flag == "-h"
+                || flag == "-m" || flag == "-e" || flag == "--entry"
+                || flag == "-o" || flag == "--output" || flag == "--dynamic-linker"
+                || flag == "-dynamic-linker" || flag == "--version-script"
+                || flag == "--defsym" || flag == "--wrap"
+                || flag == "-y" || flag == "--trace-symbol" || flag == "-trace-symbol"
+                || flag == "--exclude-libs" || flag == "-exclude-libs"
+                || flag == "--init" || flag == "-init") {
             options.args.push_back(flag);
             if (has_operand(i)) {
                 options.args.push_back(forwarded[++i]);
             }
-            continue;
-        }
-        // LLD takes the next argument as the size of -G, which GNU ld takes
-        // only if it is a number; otherwise GNU ld links a shared object
-        if (flag == "-G") {
-            if (!has_operand(i)
-                    || !LCompilers::is_gpsize_operand(forwarded[i + 1])) {
-                error = "the built-in linker requires a size after "
-                    "forwarded linker option '-G'";
-                return options;
-            }
-            options.args.push_back(flag);
-            options.args.push_back(forwarded[++i]);
             continue;
         }
         // Use the same PIE choice for the startup objects and the linker.

@@ -1716,69 +1716,6 @@ def check_split_linker_operands(lfortran, cwd, src, env):
                         f.seek(16)
                         if int.from_bytes(f.read(2), "little") != 2:
                             failures.append(f"{label}: not a non-PIE executable")
-            for forwarded in ([f"--linker-arg={option}"], [f"-Wl,{option}"]):
-                p = run_cmd([lfortran, "--no-color", *linker, *forwarded,
-                             side, main_obj, "-o", exe], cwd, env=env)
-                expected = f"missing operand of linker option '{option}'"
-                if p.returncode == 0 or expected not in p.stdout:
-                    failures.append(f"{linker} {forwarded}: expected {expected}:\n{p.stdout}")
-    return failures
-
-
-def check_gpsize_linker_option(lfortran, cwd, env):
-    """GNU ld takes the next linker argument as the size of `-G` only if it
-    is a number; otherwise `-G` links a shared object and the next argument
-    is linked. LLD always takes the next argument, so the built-in linker
-    requires a size."""
-    failures = []
-    side_src = os.path.join(cwd, "gpsize_side.f90")
-    with open(side_src, "w") as f:
-        f.write("subroutine gpsize_probe() bind(c, name='gpsize_probe')\n"
-                "end subroutine\n")
-    side = os.path.join(cwd, "gpsize_side.o")
-    p = run_cmd([lfortran, "--no-color", "--pic", "-c", side_src, "-o", side],
-                cwd, env=env)
-    if p.returncode != 0:
-        return [f"compiling {side} failed:\n{p.stdout}"]
-    nm = shutil.which("llvm-nm", path=env.get("PATH")) or shutil.which("nm", path=env.get("PATH"))
-    lib = os.path.join(cwd, "gpsize_lib.so")
-
-    def link(linker, before, after, obj=side):
-        if os.path.exists(lib):
-            os.remove(lib)
-        return run_cmd([lfortran, "--no-color", "--shared", *linker, *before,
-                        obj, *after, "-o", lib], cwd, env=env)
-
-    def check_linked(label, p):
-        if p.returncode != 0:
-            failures.append(f"{label}: link failed:\n{p.stdout}")
-        elif nm is not None and "gpsize_probe" not in run_cmd([nm, lib], cwd, env=env).stdout:
-            failures.append(f"{label}: {side} was not linked")
-
-    gcc = ["--linker=gcc"]
-    for forwarded in (["-Wl,-G"], ["--linker-arg=-G"], ["-Wl,-G,-rpath,/opt/x"],
-                      ["-Wl,-G,8"]):
-        check_linked(f"gcc {forwarded} before", link(gcc, forwarded, []))
-        check_linked(f"gcc {forwarded} after", link(gcc, [], forwarded))
-    # A relative file name that starts with a digit is still a file
-    for name in ("21043", "21043_side.o"):
-        shutil.copyfile(side, os.path.join(cwd, name))
-        for forwarded in (["-Wl,-G"], ["--linker-arg=-G"]):
-            check_linked(f"gcc {forwarded} {name}",
-                         link(gcc, forwarded, [], obj=name))
-    for forwarded in (["-Wl,-G,-rpath"], ["-Wl,-G", "-Wl,-rpath"],
-                      ["--linker-arg=-G", "--linker-arg=-rpath"]):
-        p = link(gcc, forwarded, [])
-        expected = "missing operand of linker option '-rpath'"
-        if p.returncode == 0 or expected not in p.stdout:
-            failures.append(f"gcc {forwarded}: expected {expected}:\n{p.stdout}")
-    for forwarded in (["-Wl,-G"], ["--linker-arg=-G"], ["-Wl,-G,-rpath,/opt/x"]):
-        p = link([], forwarded, [])
-        expected = "requires a size after forwarded linker option '-G'"
-        if p.returncode == 0 or expected not in p.stdout:
-            failures.append(f"lld {forwarded}: expected {expected}:\n{p.stdout}")
-    for forwarded in (["-Wl,-G,0"], ["--linker-arg=-G", "--linker-arg=8"]):
-        check_linked(f"lld {forwarded}", link([], forwarded, []))
     return failures
 
 
@@ -1860,11 +1797,8 @@ def check_diagnostics(lfortran, cwd, src):
         ([f"-Wl,--sysroot,{empty_root},--sysroot=/"], "conflicting sysroot directories"),
         (["-Wl,--sysroot=/nonexistent_lfortran_sysroot_xyz"], "sysroot directory does not exist"),
         (["-Wl,--sysroot="], "missing path for forwarded linker option"),
-        (["-Wl,-L"], "missing operand of linker option '-L'"),
-        # The operand of a forwarded option is never a file or library input
-        (["--linker-arg=-L"], "missing operand of linker option '-L'"),
-        (["--linker-arg=-rpath"], "missing operand of linker option '-rpath'"),
-        (["--linker=gcc", "--linker-arg=-L"], "missing operand of linker option '-L'"),
+        (["-Wl,-L"], "missing path for forwarded linker option"),
+        (["--linker-arg=-L"], "missing path for forwarded linker option"),
     ):
         p = run_cmd([lfortran, "--no-color", *flags, src, "-o", os.path.join(cwd, "bad_forwarded")],
                     cwd, env={})
@@ -1935,7 +1869,6 @@ def main():
         failures += check_diagnostics(lfortran, cwd, src)
         failures += check_driver_operands(lfortran, cwd, src, base_env())
         failures += check_split_linker_operands(lfortran, cwd, src, base_env())
-        failures += check_gpsize_linker_option(lfortran, cwd, base_env())
         failures += check_backend_relocation_model(lfortran, cwd, base_env())
 
         # Case 4: Opt-in --linker-crt=gcc, --sysroot, and --static.

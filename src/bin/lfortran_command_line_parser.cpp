@@ -6,11 +6,13 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <initializer_list>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <sstream>
 
 #include <lfortran/utils.h>
@@ -235,7 +237,7 @@ namespace LCompilers::CommandLineInterface {
                 print_warnings_help(app, group_name);
                 std::exit(0);
             }
-            if (key == query || key.rfind(query, 0) == 0) {
+            if (key == query || (!query.empty() && key.rfind(query, 0) == 0)) {
                 print_group(app, group_name);
                 std::exit(0);
             }
@@ -358,179 +360,21 @@ namespace LCompilers::CommandLineInterface {
         return true;
     }
 
-    // An option of the main command as given on the command line
-    struct OptionOccurrence {
-        // `--name` or `-x`
-        std::string name;
-        // Whether the value is attached: after `=` for a long option, the
-        // rest of the argument for a short one that takes a value
-        bool has_value;
-        std::string value;
-    };
-
-    // The options of the main command in command line order, split like
-    // CLI11 does: a short option that takes a value ends a cluster such as
-    // `-co` and takes the rest of it, or else the next argument. Not the
-    // values taken as separate arguments, not the options of a subcommand
-    // and nothing after `--`. After a subcommand that falls through, such as
-    // `fmt`, the options it does not have are those of the main command.
-    // `terminated` gets the arguments after a `--` that follows all the
-    // positionals of a subcommand: they are extra positionals, but CLI11
-    // returns to the main command there and parses them as options. A `++`
-    // in the place of an option of a subcommand also returns to the main
-    // command. `files` gets the positionals of the main command.
-    static std::vector<OptionOccurrence> main_option_occurrences(CLI::App &app,
-            const std::vector<std::string> &raw,
-            std::vector<std::string> &terminated,
-            std::vector<std::string> &files) {
-        std::vector<OptionOccurrence> occurrences;
-        CLI::App *current = &app;
-        // CLI11 parses at most one subcommand
-        bool subcommand_used = false;
-        // The positionals given to the subcommand `current`
-        int positionals = 0;
-        auto has_remaining_positionals = [&]() {
-            int expected = 0;
-            for (const CLI::Option *option : current->get_options()) {
-                if (option->get_positional()) {
-                    expected += option->get_items_expected_min();
-                }
-            }
-            return positionals < expected;
-        };
-        // Whether the option `name` is one of the main command
-        bool main_option = true;
-        auto find_option = [&](const std::string &name) {
-            const CLI::Option *option = current->get_option_no_throw(name);
-            main_option = current == &app;
-            if (option == nullptr && current != &app) {
-                option = app.get_option_no_throw(name);
-                main_option = current->get_fallthrough();
-            }
-            return option;
-        };
-        // CLI11's `split_long` and `split_short`: any other argument, such
-        // as `-1.f90` or `-.o`, is a positional, except a digit option of
-        // the command that parses it
-        auto valid_first_char = [](char c) {
-            return std::isalnum(static_cast<unsigned char>(c)) || c == '_'
-                || c == '?' || c == '@';
-        };
-        auto is_long = [&](const std::string &arg) {
-            return arg.size() > 2 && arg[0] == '-' && arg[1] == '-'
-                && valid_first_char(arg[2]);
-        };
-        auto is_short = [&](const std::string &arg) {
-            if (arg.size() < 2 || arg[0] != '-' || !valid_first_char(arg[1])) {
-                return false;
-            }
-            return !std::isdigit(static_cast<unsigned char>(arg[1]))
-                || current->get_option_no_throw(arg.substr(0, 2)) != nullptr;
-        };
-        // A positional fills those of a subcommand first, then goes to the
-        // main command if the subcommand falls through
-        auto add_positional = [&](const std::string &arg) {
-            if (current == &app) {
-                files.push_back(arg);
-            } else if (has_remaining_positionals()
-                    || !current->get_fallthrough()) {
-                positionals++;
-            } else {
-                files.push_back(arg);
-            }
-        };
-        for (size_t i = 0; i < raw.size(); i++) {
-            std::string arg = raw[i];
-            if (arg == "--") {
-                if (current == &app) {
-                    files.insert(files.end(), raw.begin() + i + 1, raw.end());
-                } else if (!has_remaining_positionals()) {
-                    terminated.assign(raw.begin() + i + 1, raw.end());
-                } else {
-                    for (size_t j = i + 1; j < raw.size(); j++) {
-                        add_positional(raw[j]);
-                    }
-                }
-                break;
-            }
-            if (arg == "++" && current != &app) {
-                current = &app;
-                continue;
-            }
-            if (!is_long(arg) && !is_short(arg)) {
-                if (current == &app && !subcommand_used) {
-                    CLI::App *subcommand = nullptr;
-                    try {
-                        subcommand = app.get_subcommand(arg);
-                    } catch (const CLI::OptionNotFound &) {
-                    }
-                    if (subcommand != nullptr) {
-                        current = subcommand;
-                        positionals = 0;
-                        subcommand_used = true;
-                        continue;
-                    }
-                }
-                add_positional(arg);
-                continue;
-            }
-            // The separate arguments that the last option of `arg` takes
-            size_t operands = 0;
-            while (true) {
-                OptionOccurrence occurrence;
-                std::string rest;
-                if (is_long(arg)) {
-                    size_t equal = arg.find('=');
-                    occurrence.name = arg.substr(0, equal);
-                    occurrence.has_value = equal != std::string::npos;
-                    if (occurrence.has_value) {
-                        occurrence.value = arg.substr(equal + 1);
-                    }
-                } else if (is_short(arg)) {
-                    occurrence.name = arg.substr(0, 2);
-                    rest = arg.substr(2);
-                    occurrence.has_value = false;
-                } else {
-                    // The rest of a cluster, such as `-1.o` after `-c`
-                    add_positional(arg);
-                    break;
-                }
-                const CLI::Option *option = find_option(occurrence.name);
-                bool takes_value = option != nullptr
-                    && option->get_items_expected_max() > 0;
-                if (!rest.empty() && takes_value) {
-                    occurrence.has_value = true;
-                    occurrence.value = rest;
-                    rest.clear();
-                }
-                if (main_option) {
-                    occurrences.push_back(occurrence);
-                }
-                if (option == nullptr) break;
-                if (takes_value && !occurrence.has_value) {
-                    operands = option->get_items_expected_min();
-                }
-                // A flag in a cluster: the rest is parsed as `-<rest>`
-                if (rest.empty()) break;
-                arg = "-" + rest;
-            }
-            i += operands;
+    // The code model of `--code-model=<value>`
+    static lc::CodeModel parse_code_model(const std::string &value) {
+        if (value == "tiny") return lc::CodeModel::Tiny;
+        if (value == "small") return lc::CodeModel::Small;
+        if (value == "kernel") return lc::CodeModel::Kernel;
+        if (value == "medium") return lc::CodeModel::Medium;
+        if (value == "large") return lc::CodeModel::Large;
+        if (value.empty()) {
+            throw lc::LCompilersException(
+                "missing code model value in `--code-model`; "
+                "valid values are: tiny, small, kernel, medium, large");
         }
-        return occurrences;
-    }
-
-    // Appends the files that CLI11 takes for the positional `file`: those
-    // in `[a,b]`, none for `[]`, else `file`
-    static void expand_file(const std::string &file,
-            std::vector<std::string> &files) {
-        if (!file.empty() && file.front() == '[' && file.back() == ']') {
-            for (const std::string &part : CLI::detail::split(
-                    file.substr(1, file.size() - 2), ',')) {
-                if (!part.empty()) expand_file(part, files);
-            }
-            return;
-        }
-        files.push_back(file);
+        throw lc::LCompilersException(
+            "unsupported code model '" + value
+            + "'; valid values are: tiny, small, kernel, medium, large");
     }
 
     // A use of a temporary spelling of an option
@@ -645,68 +489,235 @@ namespace LCompilers::CommandLineInterface {
         std::string group_miscellaneous_options = "Miscellaneous Options";
         std::string group_lsp_options = "LSP Options";
         bool disable_bounds_checking = false;
-        bool style_suggestions = false;
-        bool no_style_suggestions = false;
-        bool implicit_typing = false;
-        bool no_implicit_typing = false;
-        bool implicit_argument_casting = false;
-        bool no_implicit_argument_casting = false;
-        bool realloc_lhs = false;
-        bool no_realloc_lhs = false;
         bool disable_error_banner = false;
-        bool pic = false;
-        bool pie = false;
-        bool generate_object_code = false;
-        bool separate_compilation = false;
         std::string fpe_traps_str;
-        std::vector<std::string> defines;
-        std::vector<std::string> undefines;
-        std::vector<std::string> code_model_args;
-        std::vector<std::string> mcmodel_args;
-        std::vector<std::string> fixed_line_length_args;
-        std::vector<std::string> default_integer_kind_args;
-        std::vector<std::string> default_real_kind_args;
-        std::vector<std::string> w_flags;
-        std::vector<std::string> f_flags;
-        std::vector<std::string> warnings_args;
-        std::vector<std::string> no_warnings_args;
-        std::vector<std::string> warnings_as_errors_args;
-        std::vector<std::string> no_warnings_as_errors_args;
-        std::vector<std::string> arch_args, cpu_args, tune_args;
-        std::vector<std::string> march_args, mcpu_args, mtune_args;
-        std::vector<std::string> linker_arg_args;
+        std::vector<std::string> unused_values;
         // Temporary spellings and hidden options are in this group, which
         // the help does not list
         const std::string group_hidden = "";
         app.formatter(std::make_shared<LFortranHelpFormatter>());
 
+        // Order-sensitive option handlers replayed via `app.parse_order()`.
+        std::map<const CLI::Option *, std::function<void(const std::string &)>> on_option;
+        std::vector<DeprecatedOptionUse> deprecated_uses;
+        std::optional<bool> implicit_typing_override;
+        std::optional<bool> implicit_argument_casting_override;
+        std::optional<bool> realloc_lhs_override;
+        std::optional<bool> style_suggestions_override;
+        std::optional<bool> separate_compilation_override;
+        std::optional<bool> fixed_form_override;
+        std::optional<bool> implicit_interface_override;
+        std::optional<bool> print_leading_space_override;
+        std::optional<bool> logical_casting_override;
+        std::optional<bool> legacy_array_sections_override;
+        int default_integer_kind = 0;
+        int default_real_kind = 0;
+        lc::RelocationModel relocation = lc::RelocationModel::Default;
+        std::vector<lc::WarningControl> &warning_controls
+            = compiler_options.warning_controls;
+
+        auto add_linker_arg = [&](const std::string &arg) {
+            opts.linker_args.push_back(arg);
+            opts.link_inputs.push_back({LinkInput::Kind::LinkerArg, arg});
+        };
+        auto require_non_empty = [](const std::string &name) {
+            return CLI::Validator([name](std::string &value) {
+                if (value.empty()) {
+                    throw lc::LCompilersException("error: missing value in '"
+                        + name + "='");
+                }
+                return std::string();
+            }, "");
+        };
+        auto add_bool_override = [&](const std::string &name,
+                const std::string &desc, const std::string &group,
+                std::optional<bool> &state, bool sense = true,
+                const std::string &replacement = "",
+                bool default_warn = true) {
+            CLI::Option *opt = app.add_flag(name, desc)->group(group);
+            on_option[opt] = [&, name, sense, replacement, default_warn](
+                    const std::string &value) {
+                bool v = parse_flag_value(name, value);
+                state = sense ? v : !v;
+                if (!replacement.empty()) {
+                    add_deprecated_use(deprecated_uses, name,
+                        replacement_message(flag_spelling(name, value),
+                            flag_spelling(replacement, value)),
+                        default_warn);
+                }
+            };
+            return opt;
+        };
+        auto add_warning_option = [&](const std::string &name,
+                const std::string &desc, lc::WarningControlKind kind) {
+            const std::string global_flag = "{" + warning_option_global + "}";
+            CLI::Option *opt = app.add_flag(name + global_flag, desc)
+                ->group(group_warning_options)
+                ->check(CLI::Validator([name](std::string &value) {
+                    if (value == warning_option_global) return std::string();
+                    if (value.empty()) {
+                        throw lc::LCompilersException("error: missing warning "
+                            "name in '" + name + "='; see '--help=warnings'");
+                    }
+                    if (!lc::is_warning_selector(value)) {
+                        throw lc::LCompilersException("error: unknown warning '"
+                            + value + "' in '" + name + "=" + value
+                            + "'; see '--help=warnings'");
+                    }
+                    return std::string();
+                }, ""));
+            on_option[opt] = [&, kind](const std::string &value) {
+                warning_controls.push_back({kind,
+                    value == warning_option_global ? "" : value});
+            };
+            return opt;
+        };
+        auto add_target_option = [&](const std::string &name,
+                const std::string &desc, std::string &dest,
+                std::vector<std::string> &all_values,
+                const std::string &deprecated_name) {
+            CLI::Option *opt = app.add_option(name, unused_values, desc)
+                ->allow_extra_args(false)->check(require_non_empty(name))
+                ->group(group_backend_codegen_options);
+            on_option[opt] = [&](const std::string &value) {
+                dest = value;
+                all_values.push_back(value);
+            };
+            CLI::Option *old_opt = app.add_option(deprecated_name, unused_values,
+                "Deprecated spelling of " + name)
+                ->allow_extra_args(false)->check(require_non_empty(deprecated_name))
+                ->group(group_hidden);
+            on_option[old_opt] = [&, name, deprecated_name](const std::string &value) {
+                dest = value;
+                all_values.push_back(value);
+                add_deprecated_use(deprecated_uses, deprecated_name,
+                    replacement_message(deprecated_name + "=" + value,
+                        name + "=" + value), true);
+            };
+        };
+
         // Standard options compatible with gfortran, gcc or clang
         // We follow the established conventions
         CLI::Option *files_option = app.add_option("files", opts.arg_files, "Source files");
+        on_option[files_option] = [&](const std::string &value) {
+            opts.link_inputs.push_back({LinkInput::Kind::File, value});
+        };
         app.add_flag("-S", opts.arg_S, "Emit assembly, do not assemble or link");
         app.add_flag("-c", opts.arg_c, "Compile and assemble, do not link");
         // TODO(2025-09-14; CMake <= 4.1.1; https://gitlab.kitware.com/cmake/cmake/-/issues/27225): remove legacy alias when fix is widely available.
-        CLI::Option *legacy_generate_object_code = app.add_flag(
-            "--generate-object-code", generate_object_code,
-            "Deprecated spelling of --separate-compilation")->group(group_hidden);
+        add_bool_override("--generate-object-code",
+            "Deprecated spelling of --separate-compilation", group_hidden,
+            separate_compilation_override, true, "--separate-compilation", true);
         app.add_option("-o", compiler_options.arg_o, "Specify the file to place the compiler's output into");
         app.add_flag("-v", opts.arg_v, "Be more verbose");
         app.add_option("--connect", opts.connect,
             "Run the prompt in the Jupyter kernel of the connection FILE");
         app.add_flag("-E", opts.arg_E, "Preprocess only; do not compile, assemble or link");
         CLI::Option *library_option = app.add_option("-l", opts.arg_l, "Link library option")->allow_extra_args(false);
+        on_option[library_option] = [&](const std::string &value) {
+            opts.link_inputs.push_back({LinkInput::Kind::Library, value});
+        };
         CLI::Option *library_dir_option = app.add_option("-L", opts.arg_L, "Library path option")->allow_extra_args(false);
+        on_option[library_dir_option] = [&](const std::string &value) {
+            opts.link_inputs.push_back({LinkInput::Kind::LibraryDir, value});
+        };
         app.add_option("-I", compiler_options.po.include_dirs, "Include path")->allow_extra_args(false);
         app.add_option("-J", compiler_options.po.mod_files_dir, "Where to save mod files");
         app.add_flag("-g", compiler_options.emit_debug_info, "Compile with debugging information");
-        CLI::Option *define_option = app.add_option("-D", defines, "Define <macro>=<value> (or 1 if <value> omitted)")->allow_extra_args(false);
-        CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine <macro>; -D and -U options apply in command line order")->allow_extra_args(false);
+        CLI::Option *define_option = app.add_option("-D", unused_values, "Define <macro>=<value> (or 1 if <value> omitted)")->allow_extra_args(false);
+        on_option[define_option] = [&](const std::string &value) {
+            compiler_options.c_preprocessor_macro_options.push_back({false, value});
+        };
+        CLI::Option *undefine_option = app.add_option("-U", unused_values, "Undefine <macro>; -D and -U options apply in command line order")->allow_extra_args(false);
+        on_option[undefine_option] = [&](const std::string &value) {
+            compiler_options.c_preprocessor_macro_options.push_back({true, value});
+        };
         app.add_flag("--version", opts.arg_version, "Display compiler version information");
         // Only for the temporary spellings that start with -W and -f
-        CLI::Option *w_option = app.add_option("-W", w_flags,
-            "Temporary spellings of linker options")->allow_extra_args(false)->group(group_hidden);
-        CLI::Option *f_option = app.add_option("-f", f_flags,
-            "Temporary spellings of code generation and kind options")->allow_extra_args(false)->group(group_hidden);
+        CLI::Option *w_option = app.add_option("-W", unused_values,
+            "Temporary spellings of linker options")
+            ->allow_extra_args(false)->require_attached()->group(group_hidden);
+        on_option[w_option] = [&](const std::string &value) {
+            if (value.empty()) {
+                throw lc::LCompilersException(
+                    "error: unsupported option '-W' with a separate argument");
+            }
+            std::string spelling = "-W" + value;
+            if (startswith(value, "l,") && value.size() > 2) {
+                std::string replacement;
+                std::string payload = value.substr(2);
+                if (payload.front() == ',' || payload.back() == ','
+                        || payload.find(",,") != std::string::npos) {
+                    throw lc::LCompilersException("error: empty linker "
+                        "argument in '" + spelling + "'; use "
+                        "'--linker-arg=ARG' for each argument");
+                }
+                for (const std::string &arg
+                        : string_split(payload, ",", false)) {
+                    add_linker_arg(arg);
+                    if (!replacement.empty()) replacement += " ";
+                    replacement += "--linker-arg=" + arg;
+                }
+                add_deprecated_use(deprecated_uses, "-Wl",
+                    replacement_message(spelling, replacement), false);
+            } else if (value == "l" || value == "l,") {
+                throw lc::LCompilersException("error: missing linker "
+                    "arguments in '" + spelling + "'; use "
+                    "'--linker-arg=ARG' for each argument");
+            } else {
+                std::string hint = retired_option_hint(spelling);
+                if (!hint.empty()) {
+                    throw lc::LCompilersException(retired_option_error(
+                        spelling, hint));
+                }
+                throw lc::LCompilersException("error: unsupported option '"
+                    + spelling + "'; see '--help=warnings' for the "
+                    "warning options and use '--linker-arg=ARG' for the "
+                    "linker");
+            }
+        };
+        CLI::Option *f_option = app.add_option("-f", unused_values,
+            "Temporary spellings of code generation and kind options")
+            ->allow_extra_args(false)->require_attached()->group(group_hidden);
+        on_option[f_option] = [&](const std::string &value) {
+            if (value.empty()) {
+                throw lc::LCompilersException(
+                    "error: unsupported option '-f' with a separate argument");
+            }
+            std::string spelling = "-f" + value;
+            if (value == "PIC" || value == "PIE") {
+                relocation = value == "PIC" ? lc::RelocationModel::PIC
+                    : lc::RelocationModel::PIE;
+                add_deprecated_use(deprecated_uses, spelling,
+                    replacement_message(spelling, value == "PIC"
+                        ? "--pic" : "--pie"), false);
+            } else if (value == "default-integer-8") {
+                default_integer_kind = 8;
+                add_deprecated_use(deprecated_uses, spelling,
+                    replacement_message(spelling,
+                        "--default-integer-kind=8"), false);
+            } else if (value == "default-real-8") {
+                default_real_kind = 8;
+                add_deprecated_use(deprecated_uses, spelling,
+                    replacement_message(spelling,
+                        "--default-real-kind=8"), true);
+            } else if (value == "default-double-8") {
+                // Double precision stays kind 8, even with
+                // --default-real-kind=8
+                add_deprecated_use(deprecated_uses, spelling,
+                    "'" + spelling + "' is deprecated and has no "
+                    "effect; omit it (double precision already stays "
+                    "kind 8, even with '--default-real-kind=8')", true);
+            } else {
+                std::string hint = retired_option_hint(spelling);
+                if (!hint.empty()) {
+                    throw lc::LCompilersException(retired_option_error(
+                        spelling, hint));
+                }
+                throw lc::LCompilersException("error: unsupported option '"
+                    + spelling + "'");
+            }
+        };
         app.add_option("-O", opts.O_flags,
             "Optimization level: 1, 2 or 3; omit it for the default (accepted, does not change the generated code yet; see --fast)")
             ->allow_extra_args(false)->check(CLI::IsMember({"1", "2", "3"}));
@@ -714,43 +725,68 @@ namespace LCompilers::CommandLineInterface {
 
         // LFortran specific options
         // Warning-related flags
-        // A warning option without `=<selector>` has the value
-        // `warning_option_global`; a separate argument is not a selector
-        const std::string global_flag = "{" + warning_option_global + "}";
-        CLI::Option *warnings_option = app.add_flag("--warnings" + global_flag, warnings_args,
-            "Report the selected warning or group of warnings; without SELECTOR, restore the default warnings (see --help=warnings)")->group(group_warning_options);
-        CLI::Option *no_warnings_option = app.add_flag("--no-warnings" + global_flag, no_warnings_args,
-            "Do not report the selected warning or group of warnings; without SELECTOR, turn off all warnings")->group(group_warning_options);
-        CLI::Option *warnings_as_errors_option = app.add_flag("--warnings-as-errors" + global_flag, warnings_as_errors_args,
-            "Make the selected reported warnings errors; without SELECTOR, all of them")->group(group_warning_options);
-        CLI::Option *no_warnings_as_errors_option = app.add_flag("--no-warnings-as-errors" + global_flag, no_warnings_as_errors_args,
-            "Keep the selected reported warnings warnings; without SELECTOR, all of them")->group(group_warning_options);
-        CLI::Option *no_style_suggestions_option = app.add_flag("--no-style-suggestions", no_style_suggestions, "Turn off style suggestions")->group(group_warning_options);
-        CLI::Option *style_suggestions_option = app.add_flag("--style-suggestions", style_suggestions, "Enable style suggestions")->group(group_warning_options);
+        CLI::Option *warnings_option = add_warning_option("--warnings",
+            "Report the selected warning or group of warnings; without SELECTOR, restore the default warnings (see --help=warnings)",
+            lc::WarningControlKind::Show);
+        CLI::Option *no_warnings_option = add_warning_option("--no-warnings",
+            "Do not report the selected warning or group of warnings; without SELECTOR, turn off all warnings",
+            lc::WarningControlKind::Hide);
+        CLI::Option *warnings_as_errors_option = add_warning_option("--warnings-as-errors",
+            "Make the selected reported warnings errors; without SELECTOR, all of them",
+            lc::WarningControlKind::Error);
+        CLI::Option *no_warnings_as_errors_option = add_warning_option("--no-warnings-as-errors",
+            "Keep the selected reported warnings warnings; without SELECTOR, all of them",
+            lc::WarningControlKind::NoError);
+        add_bool_override("--no-style-suggestions", "Turn off style suggestions",
+            group_warning_options, style_suggestions_override, false);
+        add_bool_override("--style-suggestions", "Enable style suggestions",
+            group_warning_options, style_suggestions_override, true);
         app.add_flag("--no-error-banner", disable_error_banner, "Turn off error banner")->group(group_warning_options);
         app.add_option("--error-format", compiler_options.error_format, "Control how errors are produced (human, short)")->capture_default_str()->group(group_warning_options);
 
         // Language-related flags (affecting Fortran language behavior, typing, and interfaces)
-        CLI::Option *fixed_form_option = app.add_flag("--fixed-form", compiler_options.fixed_form, "Use fixed form Fortran source parsing")->group(group_language_options);
+        add_bool_override("--fixed-form", "Use fixed form Fortran source parsing",
+            group_language_options, fixed_form_override);
         app.add_flag("--fixed-form-infer", opts.fixed_form_infer, "Use heuristics to infer if a file is in fixed form")->group(group_language_options);
         app.add_option("--std", opts.arg_standard, "Select standard conformance (lf, f23, legacy)")->group(group_language_options);
-        CLI::Option *implicit_typing_option = app.add_flag("--implicit-typing", implicit_typing, "Allow implicit typing")->group(group_language_options);
-        CLI::Option *no_implicit_typing_option = app.add_flag("--no-implicit-typing", no_implicit_typing, "Disable implicit typing")->group(group_language_options);
-        CLI::Option *disable_implicit_typing_option = app.add_flag("--disable-implicit-typing", no_implicit_typing, "Deprecated spelling of --no-implicit-typing")->group(group_hidden);
-        CLI::Option *implicit_interface_option = app.add_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit interface")->group(group_language_options);
-        CLI::Option *implicit_argument_casting_option = app.add_flag("--implicit-argument-casting", implicit_argument_casting, "Allow implicit argument casting")->group(group_language_options);
+        add_bool_override("--implicit-typing", "Allow implicit typing",
+            group_language_options, implicit_typing_override, true);
+        add_bool_override("--no-implicit-typing", "Disable implicit typing",
+            group_language_options, implicit_typing_override, false);
+        add_bool_override("--disable-implicit-typing", "Deprecated spelling of --no-implicit-typing",
+            group_hidden, implicit_typing_override, false, "--no-implicit-typing", false);
+        add_bool_override("--implicit-interface", "Allow implicit interface",
+            group_language_options, implicit_interface_override);
+        add_bool_override("--implicit-argument-casting", "Allow implicit argument casting",
+            group_language_options, implicit_argument_casting_override, true);
         app.add_flag("--infer", opts.arg_infer, "Enable infer mode")->group(group_language_options);
-        CLI::Option *no_implicit_argument_casting_option = app.add_flag("--no-implicit-argument-casting", no_implicit_argument_casting, "Disable implicit argument casting")->group(group_language_options);
-        CLI::Option *disable_implicit_argument_casting_option = app.add_flag("--disable-implicit-argument-casting", no_implicit_argument_casting, "Deprecated spelling of --no-implicit-argument-casting")->group(group_hidden);
-        CLI::Option *default_integer_kind_option = app.add_option("--default-integer-kind", default_integer_kind_args,
-            "Kind of the default integer type (4, 8); kind 8 also selects --descriptor-index-64")->allow_extra_args(false)->group(group_language_options);
-        CLI::Option *default_real_kind_option = app.add_option("--default-real-kind", default_real_kind_args,
-            "Kind of the default real type (4, 8); double precision stays kind 8")->allow_extra_args(false)->group(group_language_options);
-        CLI::Option *fixed_line_length_option = app.add_option("--fixed-line-length", fixed_line_length_args,
-            "Length of a fixed-form source line: at least 7, or none (or 0) for unlimited; the default is 72. It does not select fixed form")->allow_extra_args(false)->group(group_language_options);
-        CLI::Option *logical_casting_option = app.add_flag("--logical-casting", compiler_options.logical_casting, "Allow logical casting")->group(group_language_options);
+        add_bool_override("--no-implicit-argument-casting", "Disable implicit argument casting",
+            group_language_options, implicit_argument_casting_override, false);
+        add_bool_override("--disable-implicit-argument-casting", "Deprecated spelling of --no-implicit-argument-casting",
+            group_hidden, implicit_argument_casting_override, false, "--no-implicit-argument-casting", true);
+        CLI::Option *default_integer_kind_option = app.add_option("--default-integer-kind", unused_values,
+            "Kind of the default integer type (4, 8); kind 8 also selects --descriptor-index-64")
+            ->allow_extra_args(false)->group(group_language_options);
+        on_option[default_integer_kind_option] = [&](const std::string &value) {
+            default_integer_kind = parse_default_kind("--default-integer-kind", value);
+        };
+        CLI::Option *default_real_kind_option = app.add_option("--default-real-kind", unused_values,
+            "Kind of the default real type (4, 8); double precision stays kind 8")
+            ->allow_extra_args(false)->group(group_language_options);
+        on_option[default_real_kind_option] = [&](const std::string &value) {
+            default_real_kind = parse_default_kind("--default-real-kind", value);
+        };
+        CLI::Option *fixed_line_length_option = app.add_option("--fixed-line-length", unused_values,
+            "Length of a fixed-form source line: at least 7, or none (or 0) for unlimited; the default is 72. It does not select fixed form")
+            ->allow_extra_args(false)->group(group_language_options);
+        on_option[fixed_line_length_option] = [&](const std::string &value) {
+            compiler_options.fixed_form_line_length = parse_fixed_line_length(value);
+        };
+        add_bool_override("--logical-casting", "Allow logical casting",
+            group_language_options, logical_casting_override);
         app.add_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit evaluation of logical .and./.or. (permitted, not required, by the standard)")->group(group_language_options);
-        CLI::Option *legacy_array_sections_option = app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
+        add_bool_override("--legacy-array-sections", "Enables passing array items as sections if required",
+            group_language_options, legacy_array_sections_override);
         app.add_flag("--coarray", compiler_options.po.coarray, "Enable coarray")->group(group_language_options);
 
         // Preprocessing-related flags
@@ -823,11 +859,32 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--openmp", compiler_options.openmp, "Enable openmp")->group(group_backend_codegen_options);
         CLI::Option *openmp_lib_dir_option = app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library (overrides LFORTRAN_OPENMP_LIB_DIR)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
-        CLI::Option *separate_compilation_option = app.add_flag("--separate-compilation", separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
-        CLI::Option *pic_option = app.add_flag("--pic", pic, "Generate position independent code, as for a shared library")->group(group_backend_codegen_options);
-        CLI::Option *pie_option = app.add_flag("--pie", pie, "Generate position independent code for an executable; it does not select a position independent executable link (use --linker-arg=-pie)")->group(group_backend_codegen_options);
-        CLI::Option *linker_arg_option = app.add_option("--linker-arg", linker_arg_args,
-            "Pass ARG to the linker, in command line order with the files and libraries; repeat it for each argument")->allow_extra_args(false)->type_name("ARG")->group(group_backend_codegen_options);
+        add_bool_override("--separate-compilation", "Generate object code into .o files",
+            group_backend_codegen_options, separate_compilation_override);
+        auto add_relocation_flag = [&](const std::string &name,
+                const std::string &desc, lc::RelocationModel mode) {
+            CLI::Option *opt = app.add_flag(name, desc)
+                ->group(group_backend_codegen_options);
+            on_option[opt] = [&, name, mode](const std::string &value) {
+                if (parse_flag_value(name, value)) {
+                    relocation = mode;
+                } else if (relocation == mode) {
+                    relocation = lc::RelocationModel::Default;
+                }
+            };
+        };
+        add_relocation_flag("--pic", "Generate position independent code, as for a shared library",
+            lc::RelocationModel::PIC);
+        add_relocation_flag("--pie", "Generate position independent code for an executable; it does not select a position independent executable link (use --linker-arg=-pie)",
+            lc::RelocationModel::PIE);
+        CLI::Option *linker_arg_option = app.add_option("--linker-arg", unused_values,
+            "Pass ARG to the linker, in command line order with the files and libraries; repeat it for each argument")
+            ->allow_extra_args(false)->type_name("ARG")
+            ->check(require_non_empty("--linker-arg"))
+            ->group(group_backend_codegen_options);
+        on_option[linker_arg_option] = [&](const std::string &value) {
+            add_linker_arg(value);
+        };
         app.add_flag("--static", opts.static_link, "Create a static executable")->group(group_backend_codegen_options);
         app.add_flag("--shared", opts.shared_link, "Create a shared executable")->group(group_backend_codegen_options);
         CLI::Option *linker_option = app.add_flag("--linker", opts.linker, "Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. clang and gcc select an external compiler driver")->capture_default_str()->group(group_backend_codegen_options);
@@ -835,14 +892,28 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--linker-crt", opts.linker_crt, "C runtime startup and builtins for the built-in Linux LLD linker: lfortran (default, bundled or installed compiler-rt with GCC fallback), gcc, or compiler-rt")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--sysroot", opts.sysroot, "Use a third-party sysroot directory for C runtime startup files and libraries when linking with the built-in LLD linker")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--target", compiler_options.target, "Generate code for the given target")->capture_default_str()->group(group_backend_codegen_options);
-        CLI::Option *arch_option = app.add_option("--arch", arch_args, "Generate code for the selected instruction-set architecture (`native` for the host)")->allow_extra_args(false)->group(group_backend_codegen_options);
-        CLI::Option *cpu_option = app.add_option("--cpu", cpu_args, "Generate and tune code for the selected CPU (`native` for the host); --arch and --tune override its parts")->allow_extra_args(false)->group(group_backend_codegen_options);
-        CLI::Option *tune_option = app.add_option("--tune", tune_args, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->allow_extra_args(false)->group(group_backend_codegen_options);
-        CLI::Option *march_option = app.add_option("--march", march_args, "Deprecated spelling of --arch")->allow_extra_args(false)->group(group_hidden);
-        CLI::Option *mcpu_option = app.add_option("--mcpu", mcpu_args, "Deprecated spelling of --cpu")->allow_extra_args(false)->group(group_hidden);
-        CLI::Option *mtune_option = app.add_option("--mtune", mtune_args, "Deprecated spelling of --tune")->allow_extra_args(false)->group(group_hidden);
-        CLI::Option *code_model_option = app.add_option("--code-model", code_model_args, "Select the LLVM code model (tiny, small, kernel, medium, large)")->allow_extra_args(false)->group(group_backend_codegen_options);
-        CLI::Option *mcmodel_option = app.add_option("--mcmodel", mcmodel_args, "Unsupported spelling of --code-model")->allow_extra_args(false)->group(group_hidden);
+        add_target_option("--arch", "Generate code for the selected instruction-set architecture (`native` for the host)",
+            compiler_options.march, opts.arch_values, "--march");
+        add_target_option("--cpu", "Generate and tune code for the selected CPU (`native` for the host); --arch and --tune override its parts",
+            compiler_options.mcpu, opts.cpu_values, "--mcpu");
+        add_target_option("--tune", "Tune code for the selected CPU without changing the instruction set (`native` for the host)",
+            compiler_options.mtune, opts.tune_values, "--mtune");
+        CLI::Option *code_model_option = app.add_option("--code-model", unused_values,
+            "Select the LLVM code model (tiny, small, kernel, medium, large)")
+            ->allow_extra_args(false)->group(group_backend_codegen_options);
+        on_option[code_model_option] = [&](const std::string &value) {
+            compiler_options.code_model = parse_code_model(value);
+            opts.code_model_values.push_back(compiler_options.code_model);
+        };
+        CLI::Option *mcmodel_option = app.add_option("--mcmodel", unused_values,
+            "Unsupported spelling of --code-model")
+            ->allow_extra_args(false)->group(group_hidden);
+        on_option[mcmodel_option] = [&](const std::string &value) {
+            throw lc::LCompilersException(value.empty()
+                ? retired_option_error("--mcmodel", "'--code-model=VALUE'")
+                : retired_option_error("--mcmodel=" + value,
+                    "'--code-model=" + value + "'"));
+        };
         app.add_flag("--print-targets", opts.print_targets, "Print the registered targets")->group(group_backend_codegen_options);
         app.add_flag("--print-c-include-dir", opts.print_c_include_dir, "Print the directory containing ISO_Fortran_binding.h")->group(group_backend_codegen_options);
         app.add_flag("--wasm-html", compiler_options.wasm_html, "Generate HTML file using emscripten for LLVM->WASM")->group(group_backend_codegen_options);
@@ -883,15 +954,19 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--clean-temp", opts.clean_temp, "Remove the temporary directories of killed compiler runs and exit")->group(group_miscellaneous_options);
         app.add_flag("--continue-compilation", compiler_options.continue_compilation, "collect error message and continue compilation")->group(group_miscellaneous_options);
         app.add_flag("--semantics-only", compiler_options.semantics_only, "do parsing and semantics, and report all the errors")->group(group_miscellaneous_options);
-        CLI::Option *print_leading_space_option = app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
+        add_bool_override("--print-leading-space", "Print leading white space if format is unspecified",
+            group_miscellaneous_options, print_leading_space_override);
         app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
         app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
         app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance)")->group(group_miscellaneous_options);
         app.add_flag("--fast-safe", compiler_options.po.fast_safe, "Optimizations of --fast, with runtime checks on")->group(group_miscellaneous_options);
         app.add_flag("--no-fast-math", compiler_options.po.no_fast_math, "Disable fast-math optimizations (preserve NaN/Inf semantics)")->group(group_miscellaneous_options);
-        CLI::Option *realloc_lhs_option = app.add_flag("--realloc-lhs-arrays", realloc_lhs, "Reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
-        CLI::Option *no_realloc_lhs_option = app.add_flag("--no-realloc-lhs-arrays", no_realloc_lhs, "Do not reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
-        CLI::Option *disable_realloc_lhs_option = app.add_flag("--disable-realloc-lhs-arrays", no_realloc_lhs, "Deprecated spelling of --no-realloc-lhs-arrays")->group(group_hidden);
+        add_bool_override("--realloc-lhs-arrays", "Reallocate left hand side automatically for arrays",
+            group_miscellaneous_options, realloc_lhs_override, true);
+        add_bool_override("--no-realloc-lhs-arrays", "Do not reallocate left hand side automatically for arrays",
+            group_miscellaneous_options, realloc_lhs_override, false);
+        add_bool_override("--disable-realloc-lhs-arrays", "Deprecated spelling of --no-realloc-lhs-arrays",
+            group_hidden, realloc_lhs_override, false, "--no-realloc-lhs-arrays", true);
         app.add_flag("--ignore-pragma", compiler_options.ignore_pragma, "Ignores all the pragmas")->group(group_miscellaneous_options);
         app.add_flag("--stack-arrays", compiler_options.po.stack_arrays, "Allocate memory for arrays on stack")->group(group_miscellaneous_options);
         app.add_flag("--descriptor-index-64", compiler_options.descriptor_index_64, "Use 64-bit indices in array descriptors (implied by --default-integer-kind=8)")->group(group_miscellaneous_options);
@@ -911,73 +986,27 @@ namespace LCompilers::CommandLineInterface {
         initialize_subcommands(*this);
         app.get_formatter()->column_width(25);
 
-        // The arguments in command line order, without the program name
-        std::vector<std::string> raw_args;
-        if (argv != nullptr) {
-            for (int i = 1; i < argc; i++) raw_args.push_back(argv[i]);
-        } else {
-            raw_args = args;
-        }
-
-        std::vector<std::string> terminated;
-        // The input files as given: CLI11 takes a positional `[a,b]` for
-        // the files `a` and `b`, and `[]` for none
-        std::vector<std::string> raw_files;
-        std::vector<OptionOccurrence> occurrences
-            = main_option_occurrences(app, raw_args, terminated, raw_files);
-        if (!terminated.empty()) {
-            throw CLI::ExtrasError(terminated);
-        }
-        for (const OptionOccurrence &occurrence : occurrences) {
-            const std::string &name = occurrence.name;
-            if ((name == "-f" || name == "-W") && !occurrence.has_value) {
-                throw lc::LCompilersException("error: unsupported option '"
-                    + name + "' with a separate argument");
-            }
-            if (!startswith(name, "--") || !occurrence.has_value) {
-                continue;
-            }
-            // CLI11 converts only the last value of a flag and takes any
-            // number as true; every value of a boolean flag must be one
-            const CLI::Option *option = app.get_option_no_throw(name);
-            if (option != nullptr && option->get_items_expected_max() == 0
-                    && option != app.get_help_ptr()
-                    && option != warnings_option
-                    && option != no_warnings_option
-                    && option != warnings_as_errors_option
-                    && option != no_warnings_as_errors_option
-                    && option != openmp_lib_dir_option
-                    && option != linker_option
-                    && option != linker_path_option) {
-                parse_flag_value(name, occurrence.value);
-            }
-            // CLI11 turns the value `{}` into the default of a flag
-            for (const CLI::Option *selector_option : {warnings_option,
-                    no_warnings_option, warnings_as_errors_option,
-                    no_warnings_as_errors_option}) {
-                if (option == selector_option && !occurrence.value.empty()
-                        && !lc::is_warning_selector(occurrence.value)) {
-                    throw lc::LCompilersException("error: unknown warning '"
-                        + occurrence.value + "' in '" + name + "="
-                        + occurrence.value + "'; see '--help=warnings'");
+        // Validate every occurrence of every boolean flag (CLI11 only converts
+        // the last value and accepts any integer as true).
+        for (CLI::App *cmd : {&app, fmt, kernel, mod, pywrap}) {
+            if (cmd == nullptr) continue;
+            for (CLI::Option *opt : cmd->get_options()) {
+                if (opt->get_items_expected_max() == 0
+                        && !opt->get_lnames().empty()
+                        && opt != cmd->get_help_ptr()
+                        && opt != warnings_option
+                        && opt != no_warnings_option
+                        && opt != warnings_as_errors_option
+                        && opt != no_warnings_as_errors_option
+                        && opt != openmp_lib_dir_option
+                        && opt != linker_option
+                        && opt != linker_path_option) {
+                    std::string name = "--" + opt->get_single_name();
+                    opt->check(CLI::Validator([name](std::string &value) {
+                        parse_flag_value(name, value);
+                        return std::string();
+                    }, ""));
                 }
-            }
-            if (!occurrence.value.empty()) {
-                continue;
-            }
-            const std::string token = name + "=";
-            for (const CLI::Option *option : {warnings_option,
-                    no_warnings_option, warnings_as_errors_option,
-                    no_warnings_as_errors_option}) {
-                if (name == "--" + option->get_single_name()) {
-                    throw lc::LCompilersException("error: missing warning "
-                        "name in '" + token + "'; see '--help=warnings'");
-                }
-            }
-            // CLI11 accepts an empty attached value unless it is last
-            if (option != nullptr && option->get_items_expected_min() > 0) {
-                throw lc::LCompilersException("error: missing value in '"
-                    + token + "'");
             }
         }
 
@@ -998,393 +1027,18 @@ namespace LCompilers::CommandLineInterface {
             throw;
         }
 
-        // The options in command line order: the parse order has one entry
-        // per option value
-        std::vector<DeprecatedOptionUse> deprecated_uses;
+        // Replay order-sensitive options in command line order
         std::map<const CLI::Option *, size_t> value_index;
-        auto next_value = [&](const CLI::Option *option,
-                const std::vector<std::string> &values) -> const std::string & {
+        for (const CLI::Option *option : app.parse_order()) {
+            auto it = on_option.find(option);
+            if (it == on_option.end()) continue;
+            const auto &results = option->results();
             size_t &index = value_index[option];
-            if (index >= values.size()) {
+            if (index >= results.size()) {
                 throw lc::LCompilersException("error: cannot read the values "
                     "of '" + option->get_name() + "' in command line order");
             }
-            return values[index++];
-        };
-        const auto &parse_order = app.parse_order();
-        size_t file_count = std::count(parse_order.begin(), parse_order.end(),
-            files_option);
-        std::vector<std::string> expanded_files;
-        for (const std::string &file : raw_files) {
-            expand_file(file, expanded_files);
-        }
-        // The files as given only if they are the positionals that CLI11
-        // parsed, not just as many
-        if (file_count == raw_files.size()
-                && expanded_files == opts.arg_files) {
-            opts.arg_files = raw_files;
-        } else {
-            throw lc::LCompilersException("error: cannot read the input "
-                "files in command line order; write a file name that starts "
-                "with '[' and ends with ']' as './<name>'");
-        }
-        auto required_value = [&](const CLI::Option *option,
-                const std::vector<std::string> &values) -> const std::string & {
-            const std::string &value = next_value(option, values);
-            if (value.empty()) {
-                throw lc::LCompilersException("error: missing value in '"
-                    + option->get_name() + "='");
-            }
-            return value;
-        };
-        // The value of this occurrence of a boolean flag; its variable has
-        // only the last value of all the spellings that share it
-        auto flag_value = [&](const CLI::Option *option) {
-            return parse_flag_value("--" + option->get_single_name(),
-                next_value(option, option->results()));
-        };
-        // The use of the temporary spelling `option` just read by
-        // `flag_value`, whose replacement `new_name` takes the same value
-        auto deprecated_flag = [&](const CLI::Option *option,
-                const std::string &new_name, bool default_enabled) {
-            const std::string name = "--" + option->get_single_name();
-            const std::string &value
-                = option->results()[value_index[option] - 1];
-            add_deprecated_use(deprecated_uses, name, replacement_message(
-                flag_spelling(name, value), flag_spelling(new_name, value)),
-                default_enabled);
-        };
-        auto add_linker_arg = [&](const std::string &arg) {
-            opts.linker_args.push_back(arg);
-            opts.link_inputs.push_back({LinkInput::Kind::LinkerArg, arg});
-        };
-        // 0 unless the option or its negation is given; then 1 or -1 for
-        // the last one
-        int implicit_typing_state = 0;
-        int implicit_argument_casting_state = 0;
-        int realloc_lhs_state = 0;
-        int style_suggestions_state = 0;
-        int separate_compilation_state = 0;
-        int fixed_form_state = 0;
-        int implicit_interface_state = 0;
-        int print_leading_space_state = 0;
-        int logical_casting_state = 0;
-        int legacy_array_sections_state = 0;
-        int default_integer_kind = 0;
-        int default_real_kind = 0;
-        lc::RelocationModel relocation = lc::RelocationModel::Default;
-        std::vector<lc::WarningControl> &warning_controls
-            = compiler_options.warning_controls;
-        for (const CLI::Option *option : parse_order) {
-            if (option == define_option) {
-                compiler_options.c_preprocessor_macro_options.push_back(
-                    {false, next_value(option, defines)});
-            } else if (option == undefine_option) {
-                compiler_options.c_preprocessor_macro_options.push_back(
-                    {true, next_value(option, undefines)});
-            } else if (option == files_option) {
-                opts.link_inputs.push_back({LinkInput::Kind::File,
-                    next_value(option, opts.arg_files)});
-            } else if (option == library_dir_option) {
-                opts.link_inputs.push_back({LinkInput::Kind::LibraryDir,
-                    next_value(option, opts.arg_L)});
-            } else if (option == library_option) {
-                opts.link_inputs.push_back({LinkInput::Kind::Library,
-                    next_value(option, opts.arg_l)});
-            } else if (option == linker_arg_option) {
-                add_linker_arg(required_value(option, linker_arg_args));
-            } else if (option == w_option) {
-                const std::string &value = next_value(option, w_flags);
-                std::string spelling = "-W" + value;
-                if (startswith(value, "l,") && value.size() > 2) {
-                    std::string replacement;
-                    std::string payload = value.substr(2);
-                    if (payload.front() == ',' || payload.back() == ','
-                            || payload.find(",,") != std::string::npos) {
-                        throw lc::LCompilersException("error: empty linker "
-                            "argument in '" + spelling + "'; use "
-                            "'--linker-arg=ARG' for each argument");
-                    }
-                    for (const std::string &arg
-                            : string_split(payload, ",", false)) {
-                        add_linker_arg(arg);
-                        if (!replacement.empty()) replacement += " ";
-                        replacement += "--linker-arg=" + arg;
-                    }
-                    add_deprecated_use(deprecated_uses, "-Wl",
-                        replacement_message(spelling, replacement), false);
-                } else if (value == "l" || value == "l,") {
-                    throw lc::LCompilersException("error: missing linker "
-                        "arguments in '" + spelling + "'; use "
-                        "'--linker-arg=ARG' for each argument");
-                } else {
-                    std::string hint = retired_option_hint(spelling);
-                    if (!hint.empty()) {
-                        throw lc::LCompilersException(retired_option_error(
-                            spelling, hint));
-                    }
-                    throw lc::LCompilersException("error: unsupported option '"
-                        + spelling + "'; see '--help=warnings' for the "
-                        "warning options and use '--linker-arg=ARG' for the "
-                        "linker");
-                }
-            } else if (option == f_option) {
-                const std::string &value = next_value(option, f_flags);
-                std::string spelling = "-f" + value;
-                if (value == "PIC" || value == "PIE") {
-                    relocation = value == "PIC" ? lc::RelocationModel::PIC
-                        : lc::RelocationModel::PIE;
-                    add_deprecated_use(deprecated_uses, spelling,
-                        replacement_message(spelling, value == "PIC"
-                            ? "--pic" : "--pie"), false);
-                } else if (value == "default-integer-8") {
-                    default_integer_kind = 8;
-                    add_deprecated_use(deprecated_uses, spelling,
-                        replacement_message(spelling,
-                            "--default-integer-kind=8"), false);
-                } else if (value == "default-real-8") {
-                    default_real_kind = 8;
-                    add_deprecated_use(deprecated_uses, spelling,
-                        replacement_message(spelling,
-                            "--default-real-kind=8"), true);
-                } else if (value == "default-double-8") {
-                    // Double precision stays kind 8, even with
-                    // --default-real-kind=8
-                    add_deprecated_use(deprecated_uses, spelling,
-                        "'" + spelling + "' is deprecated and has no "
-                        "effect; omit it (double precision already stays "
-                        "kind 8, even with '--default-real-kind=8')", true);
-                } else {
-                    std::string hint = retired_option_hint(spelling);
-                    if (!hint.empty()) {
-                        throw lc::LCompilersException(retired_option_error(
-                            spelling, hint));
-                    }
-                    throw lc::LCompilersException("error: unsupported option '"
-                        + spelling + "'");
-                }
-            } else if (option == warnings_option
-                    || option == no_warnings_option
-                    || option == warnings_as_errors_option
-                    || option == no_warnings_as_errors_option) {
-                const std::vector<std::string> &values =
-                    option == warnings_option ? warnings_args
-                    : option == no_warnings_option ? no_warnings_args
-                    : option == warnings_as_errors_option
-                        ? warnings_as_errors_args : no_warnings_as_errors_args;
-                lc::WarningControlKind kind =
-                    option == warnings_option ? lc::WarningControlKind::Show
-                    : option == no_warnings_option ? lc::WarningControlKind::Hide
-                    : option == warnings_as_errors_option
-                        ? lc::WarningControlKind::Error
-                        : lc::WarningControlKind::NoError;
-                std::string selector = next_value(option, values);
-                if (selector == warning_option_global) {
-                    selector.clear();
-                } else if (!lc::is_warning_selector(selector)) {
-                    throw lc::LCompilersException("error: unknown warning '"
-                        + selector + "' in '--" + option->get_single_name()
-                        + "=" + selector + "'; see '--help=warnings'");
-                }
-                warning_controls.push_back({kind, selector});
-            } else if (option == arch_option || option == march_option) {
-                const std::string &value = required_value(option,
-                    option == arch_option ? arch_args : march_args);
-                compiler_options.march = value;
-                opts.arch_values.push_back(value);
-                if (option == march_option) {
-                    add_deprecated_use(deprecated_uses, "--march",
-                        replacement_message("--march=" + value,
-                            "--arch=" + value), true);
-                }
-            } else if (option == cpu_option || option == mcpu_option) {
-                const std::string &value = required_value(option,
-                    option == cpu_option ? cpu_args : mcpu_args);
-                compiler_options.mcpu = value;
-                opts.cpu_values.push_back(value);
-                if (option == mcpu_option) {
-                    add_deprecated_use(deprecated_uses, "--mcpu",
-                        replacement_message("--mcpu=" + value,
-                            "--cpu=" + value), true);
-                }
-            } else if (option == tune_option || option == mtune_option) {
-                const std::string &value = required_value(option,
-                    option == tune_option ? tune_args : mtune_args);
-                compiler_options.mtune = value;
-                opts.tune_values.push_back(value);
-                if (option == mtune_option) {
-                    add_deprecated_use(deprecated_uses, "--mtune",
-                        replacement_message("--mtune=" + value,
-                            "--tune=" + value), true);
-                }
-            } else if (option == code_model_option) {
-                const std::string &value = next_value(option, code_model_args);
-                if (value == "tiny") {
-                    compiler_options.code_model = lc::CodeModel::Tiny;
-                } else if (value == "small") {
-                    compiler_options.code_model = lc::CodeModel::Small;
-                } else if (value == "kernel") {
-                    compiler_options.code_model = lc::CodeModel::Kernel;
-                } else if (value == "medium") {
-                    compiler_options.code_model = lc::CodeModel::Medium;
-                } else if (value == "large") {
-                    compiler_options.code_model = lc::CodeModel::Large;
-                } else if (value.empty()) {
-                    throw lc::LCompilersException(
-                        "missing code model value in `--code-model`; "
-                        "valid values are: tiny, small, kernel, medium, large");
-                } else {
-                    throw lc::LCompilersException(
-                        "unsupported code model '" + value
-                        + "'; valid values are: tiny, small, kernel, medium, large");
-                }
-                opts.code_model_values.push_back(compiler_options.code_model);
-            } else if (option == mcmodel_option) {
-                const std::string &value = next_value(option, mcmodel_args);
-                throw lc::LCompilersException(value.empty()
-                    ? retired_option_error("--mcmodel", "'--code-model=VALUE'")
-                    : retired_option_error("--mcmodel=" + value,
-                        "'--code-model=" + value + "'"));
-            } else if (option == fixed_line_length_option) {
-                // Only affects fixed-form source; it does not select it
-                compiler_options.fixed_form_line_length = parse_fixed_line_length(
-                    next_value(option, fixed_line_length_args));
-            } else if (option == default_integer_kind_option) {
-                default_integer_kind = parse_default_kind("--default-integer-kind",
-                    next_value(option, default_integer_kind_args));
-            } else if (option == default_real_kind_option) {
-                default_real_kind = parse_default_kind("--default-real-kind",
-                    next_value(option, default_real_kind_args));
-            } else if (option == pic_option || option == pie_option) {
-                // A false value turns off its own mode only, if selected
-                lc::RelocationModel mode = option == pic_option
-                    ? lc::RelocationModel::PIC : lc::RelocationModel::PIE;
-                if (flag_value(option)) {
-                    relocation = mode;
-                } else if (relocation == mode) {
-                    relocation = lc::RelocationModel::Default;
-                }
-            } else if (option == implicit_typing_option) {
-                implicit_typing_state = flag_value(option) ? 1 : -1;
-            } else if (option == no_implicit_typing_option
-                    || option == disable_implicit_typing_option) {
-                implicit_typing_state = flag_value(option) ? -1 : 1;
-                if (option == disable_implicit_typing_option) {
-                    deprecated_flag(option, "--no-implicit-typing", false);
-                }
-            } else if (option == implicit_argument_casting_option) {
-                implicit_argument_casting_state = flag_value(option) ? 1 : -1;
-            } else if (option == no_implicit_argument_casting_option
-                    || option == disable_implicit_argument_casting_option) {
-                implicit_argument_casting_state = flag_value(option) ? -1 : 1;
-                if (option == disable_implicit_argument_casting_option) {
-                    deprecated_flag(option, "--no-implicit-argument-casting",
-                        true);
-                }
-            } else if (option == realloc_lhs_option) {
-                realloc_lhs_state = flag_value(option) ? 1 : -1;
-            } else if (option == no_realloc_lhs_option
-                    || option == disable_realloc_lhs_option) {
-                realloc_lhs_state = flag_value(option) ? -1 : 1;
-                if (option == disable_realloc_lhs_option) {
-                    deprecated_flag(option, "--no-realloc-lhs-arrays", true);
-                }
-            } else if (option == style_suggestions_option) {
-                style_suggestions_state = flag_value(option) ? 1 : -1;
-            } else if (option == no_style_suggestions_option) {
-                style_suggestions_state = flag_value(option) ? -1 : 1;
-            } else if (option == separate_compilation_option
-                    || option == legacy_generate_object_code) {
-                separate_compilation_state = flag_value(option) ? 1 : -1;
-                if (option == legacy_generate_object_code) {
-                    deprecated_flag(option, "--separate-compilation", true);
-                }
-            } else if (option == fixed_form_option) {
-                fixed_form_state = flag_value(option) ? 1 : -1;
-            } else if (option == implicit_interface_option) {
-                implicit_interface_state = flag_value(option) ? 1 : -1;
-            } else if (option == print_leading_space_option) {
-                print_leading_space_state = flag_value(option) ? 1 : -1;
-            } else if (option == logical_casting_option) {
-                logical_casting_state = flag_value(option) ? 1 : -1;
-            } else if (option == legacy_array_sections_option) {
-                legacy_array_sections_state = flag_value(option) ? 1 : -1;
-            }
-        }
-
-        // A forwarded linker option takes its operand from the next linker
-        // argument; otherwise the linker would take the next file or
-        // library instead. An option that only some linkers take with an
-        // operand is followed both ways, so that neither linker takes a file
-        // for an operand. `via[i]` is -2 if no way reaches the input `i` as
-        // an option or a file, -1 if a way without such an option does, and
-        // otherwise the first such option on a way to it.
-        size_t n_inputs = opts.link_inputs.size();
-        const int unreached = -2;
-        std::vector<int> via(n_inputs + 2, unreached);
-        via[0] = -1;
-        auto reach = [&](size_t j, int from) {
-            if (via[j] == unreached || from == -1) via[j] = from;
-        };
-        auto possible_error = [&](size_t i) {
-            const std::string &option = opts.link_inputs[i].value;
-            std::vector<std::string> abbreviated
-                = lc::linker_option_abbreviations(option);
-            if (abbreviated.empty()) {
-                return lc::LCompilersException("error: linkers differ in "
-                    "whether linker option '" + option + "' takes an "
-                    "operand; write '-" + option + "'");
-            }
-            std::string names = "'" + abbreviated[0] + "'";
-            for (size_t j = 1; j < abbreviated.size(); j++) {
-                names += (j + 1 == abbreviated.size() ? " or '" : ", '")
-                    + abbreviated[j] + "'";
-            }
-            return lc::LCompilersException("error: linker option '" + option
-                + "' may abbreviate " + names + ", which "
-                + (abbreviated.size() == 1 ? "takes" : "take")
-                + " an operand; write the full name");
-        };
-        for (size_t i = 0; i < n_inputs; i++) {
-            if (via[i] == unreached) continue;
-            const LinkInput &input = opts.link_inputs[i];
-            if (input.kind != LinkInput::Kind::LinkerArg) {
-                reach(i + 1, via[i]);
-                continue;
-            }
-            // The rest are files on this way
-            if (input.value == "--") continue;
-            bool next_is_linker_arg = i + 1 < n_inputs
-                && opts.link_inputs[i + 1].kind == LinkInput::Kind::LinkerArg;
-            // The size of `-G` is optional with GNU ld
-            if (input.value == "-G") {
-                reach(next_is_linker_arg && lc::is_gpsize_operand(
-                    opts.link_inputs[i + 1].value) ? i + 2 : i + 1, via[i]);
-                continue;
-            }
-            lc::LinkerOperand operand
-                = lc::linker_path_option_takes_operand(input.value)
-                ? lc::LinkerOperand::Next
-                : lc::linker_option_operand(input.value);
-            int from = via[i];
-            if (operand == lc::LinkerOperand::Possible && from == -1) {
-                from = static_cast<int>(i);
-            }
-            if (operand != lc::LinkerOperand::Next) reach(i + 1, from);
-            if (operand == lc::LinkerOperand::None) continue;
-            if (next_is_linker_arg) {
-                reach(i + 2, from);
-                continue;
-            }
-            if (operand == lc::LinkerOperand::Possible) {
-                throw possible_error(i);
-            }
-            // Each way to this option passes an option that linkers take
-            // differently
-            if (via[i] >= 0) throw possible_error(via[i]);
-            throw lc::LCompilersException("error: missing operand of linker "
-                "option '" + input.value + "'; pass it with another "
-                "'--linker-arg'");
+            it->second(results[index++]);
         }
 
         report_deprecated_uses(deprecated_uses, warning_controls,
@@ -1462,40 +1116,19 @@ namespace LCompilers::CommandLineInterface {
 
         // An explicit setting takes precedence over the preset of `--std`,
         // in either order
-        if (style_suggestions_state != 0) {
-            compiler_options.show_style_suggestions = style_suggestions_state > 0;
-        }
-        if (implicit_typing_state != 0) {
-            compiler_options.implicit_typing = implicit_typing_state > 0;
-        }
-        if (implicit_argument_casting_state != 0) {
-            compiler_options.implicit_argument_casting
-                = implicit_argument_casting_state > 0;
-        }
-        if (realloc_lhs_state != 0) {
-            compiler_options.po.realloc_lhs_arrays = realloc_lhs_state > 0;
-        }
-        if (separate_compilation_state != 0) {
-            compiler_options.separate_compilation
-                = separate_compilation_state > 0;
-        }
-        if (fixed_form_state != 0) {
-            compiler_options.fixed_form = fixed_form_state > 0;
-        }
-        if (implicit_interface_state != 0) {
-            compiler_options.implicit_interface = implicit_interface_state > 0;
-        }
-        if (print_leading_space_state != 0) {
-            compiler_options.print_leading_space
-                = print_leading_space_state > 0;
-        }
-        if (logical_casting_state != 0) {
-            compiler_options.logical_casting = logical_casting_state > 0;
-        }
-        if (legacy_array_sections_state != 0) {
-            compiler_options.legacy_array_sections
-                = legacy_array_sections_state > 0;
-        }
+        auto apply_override = [](const std::optional<bool> &ov, bool &target) {
+            if (ov.has_value()) target = *ov;
+        };
+        apply_override(style_suggestions_override, compiler_options.show_style_suggestions);
+        apply_override(implicit_typing_override, compiler_options.implicit_typing);
+        apply_override(implicit_argument_casting_override, compiler_options.implicit_argument_casting);
+        apply_override(realloc_lhs_override, compiler_options.po.realloc_lhs_arrays);
+        apply_override(separate_compilation_override, compiler_options.separate_compilation);
+        apply_override(fixed_form_override, compiler_options.fixed_form);
+        apply_override(implicit_interface_override, compiler_options.implicit_interface);
+        apply_override(print_leading_space_override, compiler_options.print_leading_space);
+        apply_override(logical_casting_override, compiler_options.logical_casting);
+        apply_override(legacy_array_sections_override, compiler_options.legacy_array_sections);
 
         if (compiler_options.po.fast && compiler_options.po.fast_safe) {
             throw lc::LCompilersException(
