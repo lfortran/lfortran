@@ -36,6 +36,7 @@ program assumed_type_20
     q = 0
     call fwd(q)
     if (q /= 42) error stop 3
+    deallocate(q)
 
     print *, "ok"
 end program
