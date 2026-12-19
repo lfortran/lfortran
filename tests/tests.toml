@@ -8256,6 +8256,12 @@ fortran = true
 pass = "coarray"
 options = "--coarray=true"
 
+
+[[test]]
+filename = "coarray_block_exit_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
 [[test]]
 filename = "coarray_error_stop_01.f90"
 fortran = true

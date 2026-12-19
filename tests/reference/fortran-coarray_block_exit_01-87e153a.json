@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_block_exit_01-87e153a",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/coarray_block_exit_01.f90",
+    "infile_hash": "521cb76945f2c2bad9d2219755a949797387acf93ca1a9879d26ae67",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_block_exit_01-87e153a.f90",
+    "stdout_hash": "5e8496a722fb1b6354e2b44bf4c54830a78bc28d2a438ef3a8bcc3b6",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
