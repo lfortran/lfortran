@@ -36330,6 +36330,18 @@ public:
                     }
                 }
             }
+#if LLVM_VERSION_MAJOR < 15
+            llvm::FunctionType *fn_type = fn->getFunctionType();
+            for (size_t i = 0; i < args.size() && i < fn_type->getNumParams(); i++) {
+                llvm::Type *param_ty = fn_type->getParamType(i);
+                if (args[i]->getType() != param_ty &&
+                        args[i]->getType()->isPointerTy() && param_ty->isPointerTy() &&
+                        args[i]->getType()->getPointerElementType()->isStructTy() &&
+                        param_ty->getPointerElementType()->isStructTy()) {
+                    args[i] = builder->CreateBitCast(args[i], param_ty);
+                }
+            }
+#endif
             builder->CreateCall(fn, args);
             fixup_scalar_alloc_after_bind_c_call(x, s, args);
             for (auto& fc : pending_flat_copybacks) {

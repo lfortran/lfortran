@@ -9554,6 +9554,7 @@ RUN(NAME integer_kind_16_02 LABELS gfortran llvm)
 RUN(NAME integer_kind_16_03 LABELS llvm)
 
 RUN(NAME derived_types_cross_scope_assign_01 LABELS gfortran llvm)
+RUN(NAME derived_types_cross_scope_call_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME class_prefix_return_01 LABELS gfortran llvm)
 RUN(NAME class_empty_struct_01 LABELS gfortran llvm)
 
