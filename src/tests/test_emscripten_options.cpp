@@ -233,6 +233,96 @@ TEST_CASE("Unknown -Werror= and -Wno-error= warning names are rejected")
         "all", "extra", "no-unused", "error", "no-error"});
 }
 
+namespace {
+
+using LCompilers::LinkInput;
+using LCompilers::CommandLineInterface::LFortranCommandLineOpts;
+
+LFortranCommandLineOpts parse_ok(std::vector<const char *> argv)
+{
+    argv.insert(argv.begin(), "lfortran");
+    LFortranCommandLineParser parser(argv.size(), argv.data());
+    REQUIRE_NOTHROW(parser.parse());
+    return parser.opts;
+}
+
+std::string parse_error(std::vector<const char *> argv)
+{
+    argv.insert(argv.begin(), "lfortran");
+    LFortranCommandLineParser parser(argv.size(), argv.data());
+    try {
+        parser.parse();
+    } catch (const LCompilers::LCompilersException &e) {
+        return e.what();
+    }
+    return "";
+}
+
+}
+
+TEST_CASE("Linker inputs keep their command line order")
+{
+    auto parser = parse_ok({"-Wl,--whole-archive", "a.o", "-L", "lib",
+        "-lprobe", "--linker-arg=--no-whole-archive", "b.o",
+        "-Wl,-rpath,/opt/lib", "-o", "out"});
+    using Kind = LinkInput::Kind;
+    const std::vector<std::pair<Kind, std::string>> expected = {
+        {Kind::LinkerArg, "--whole-archive"}, {Kind::File, "a.o"},
+        {Kind::LibraryDir, "lib"}, {Kind::Library, "probe"},
+        {Kind::LinkerArg, "--no-whole-archive"}, {Kind::File, "b.o"},
+        {Kind::LinkerArg, "-rpath"}, {Kind::LinkerArg, "/opt/lib"}};
+    REQUIRE(parser.link_inputs.size() == expected.size());
+    for (size_t i = 0; i < expected.size(); i++) {
+        CHECK(parser.link_inputs[i].kind == expected[i].first);
+        CHECK(parser.link_inputs[i].value == expected[i].second);
+    }
+
+    // Linker arguments and files stay in command line order
+    auto rpath = parse_ok({"--linker-arg=-rpath", "--linker-arg=a.o", "b.o"});
+    REQUIRE(rpath.link_inputs.size() == 3);
+    CHECK(rpath.link_inputs[0].kind == Kind::LinkerArg);
+    CHECK(rpath.link_inputs[1].kind == Kind::LinkerArg);
+    CHECK(rpath.link_inputs[2].kind == Kind::File);
+    CHECK(parse_ok({"-Wl,-L", "--linker-arg=lib", "a.o"}).link_inputs.size()
+        == 3);
+
+    // `-Wl` / `-Wl,` must supply non-empty arguments
+    for (const char *wl : {"-Wl", "-Wl,"}) {
+        CHECK(parse_error({wl, "a.o"}) == "error: missing linker arguments in '"
+            + std::string(wl) + "'; use '--linker-arg=ARG' for each argument");
+    }
+
+    // `-Wl,` cannot express an empty argument
+    for (const char *wl : {"-Wl,,", "-Wl,,--no-as-needed", "-Wl,-rpath,",
+            "-Wl,a,,b"}) {
+        CHECK(parse_error({wl, "a.o"}) == "error: empty linker argument in '"
+            + std::string(wl) + "'; use '--linker-arg=ARG' for each argument");
+    }
+}
+
+TEST_CASE("A WebAssembly or MSVC link keeps the inputs in command line order")
+{
+    auto inputs = parse_ok({"-Wl,--export=f", "a.o", "-L", "lib", "-lm",
+        "-Wl,--whole-archive", "libb.a", "--linker-arg=--no-whole-archive",
+        "c.o", "-Wl,-z,stack-size=4096", "-o", "out"}).link_inputs;
+    using LCompilers::quote_path;
+    auto q = [](const std::string &s) { return " " + quote_path(s); };
+    CHECK(LCompilers::driver_link_args(inputs, true)
+        == q("a.o") + q("libb.a") + q("c.o"));
+    CHECK(LCompilers::wasm_link_args(inputs, "rt/runtime.o")
+        == q("-Wl,--export=f") + q("a.o") + q("-Llib") + q("-lm")
+        + q("-Wl,--whole-archive") + q("libb.a") + q("-Wl,--no-whole-archive")
+        + q("c.o") + q("-Wl,-z") + q("-Wl,stack-size=4096") + " rt/runtime.o");
+
+    auto msvc = parse_ok({"--linker-arg=/DEBUG", "main.obj", "-Lwinlib",
+        "-lthing", "-lother.lib", "-Wl,/OPT:REF", "helper.obj", "-o",
+        "out.exe"}).link_inputs;
+    auto m = [](const std::string &s) { return quote_path(s) + " "; };
+    CHECK(LCompilers::msvc_link_args(msvc) == m("/DEBUG") + m("main.obj")
+        + "/LIBPATH:" + m("winlib") + m("thing.lib") + m("other.lib")
+        + m("/OPT:REF") + m("helper.obj"));
+}
+
 TEST_CASE("--mcmodel option")
 {
     {

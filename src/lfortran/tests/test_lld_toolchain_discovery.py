@@ -23,7 +23,10 @@ Verifies:
    unwinding), and GCC library directories behind an incomplete newer one.
 5. Explicit `--sysroot` (valid and malformed/nonexistent), opt-in
    `--linker-crt=gcc` with PATH prefix discovery, and error diagnostics for
-   invalid or unsupported flag combinations.
+   invalid or unsupported flag combinations, including dangling linker
+   options; an object file after `--` whose name starts with `-` is linked as
+   a file, and a split linker option such as `--trace-symbol` takes the next
+   linker argument, never an object file.
 """
 
 import argparse
@@ -1500,6 +1503,8 @@ def check_forwarded_sysroot(lfortran, cwd, src, root):
         ("split_sysroot", [f"-Wl,--sysroot,{root},-rpath,--sysroot=/lf_linker_rpath"],
          "-rpath --sysroot=/lf_linker_rpath"),
         ("direct_L_first", [f"-Wl,-L{alternate}", f"-L{root}"], ""),
+        ("linker_arg_L", ["--linker-arg=-L", f"--linker-arg={root}"], ""),
+        ("linker_arg_direct_L_first", [f"--linker-arg=-L{alternate}", f"-L{root}"], ""),
         ("same_sysroot", [f"--sysroot={root}", f"-Wl,--sysroot={alternate}"], ""),
     ]
     for label, flags, expected in cases:
@@ -1642,6 +1647,69 @@ def check_foreign_runtime(lfortran, cwd, src, real_prefix, sysroot):
     return failures
 
 
+def check_driver_operands(lfortran, cwd, src, env):
+    """A file after `--` stays a file even if its name starts with `-`."""
+    failures = []
+    obj = "-fPIC.o"
+    p = run_cmd([lfortran, "--no-color", "-c", src, "-o", obj], cwd, env=env)
+    if p.returncode != 0:
+        return failures + [f"compiling {obj} failed:\n{p.stdout}"]
+    for linker in ([], ["--linker=gcc"]):
+        exe = os.path.join(cwd, "dash_object")
+        p = run_cmd([lfortran, "--no-color", *linker, "-o", exe, "--", obj],
+                    cwd, env=env)
+        if p.returncode != 0:
+            failures.append(f"linking {obj} after -- with {linker} failed:\n{p.stdout}")
+            continue
+        p = run_cmd([exe], cwd, env=env)
+        if p.returncode != 0 or "hello from lld" not in p.stdout:
+            failures.append(f"{obj} linked with {linker} did not run:\n{p.stdout}")
+    return failures
+
+
+def check_split_linker_operands(lfortran, cwd, src, env):
+    """A forwarded linker option takes the next linker argument, even one
+    that starts with `-`, and never an object file."""
+    failures = []
+    side_src = os.path.join(cwd, "operand_side.f90")
+    with open(side_src, "w") as f:
+        f.write("subroutine operand_probe() bind(c, name='operand_probe')\n"
+                "end subroutine\n")
+    side = os.path.join(cwd, "operand_side.o")
+    main_obj = os.path.join(cwd, "operand_main.o")
+    for source, obj in ((side_src, side), (src, main_obj)):
+        p = run_cmd([lfortran, "--no-color", "-c", source, "-o", obj], cwd, env=env)
+        if p.returncode != 0:
+            return [f"compiling {obj} failed:\n{p.stdout}"]
+    nm = shutil.which("llvm-nm", path=env.get("PATH")) or shutil.which("nm", path=env.get("PATH"))
+    exe = os.path.join(cwd, "operand_exe")
+    for linker in ([], ["--linker=gcc"]):
+        for option, operand in (("--trace-symbol", "-pie"), ("-y", "-pie"),
+                                ("--exclude-libs", "ALL"), ("--init", "-pie"),
+                                ("-init", "operand_probe")):
+            for forwarded in ([f"--linker-arg={option}", f"--linker-arg={operand}"],
+                              [f"-Wl,{option},{operand}"]):
+                label = f"{linker} {forwarded}"
+                if os.path.exists(exe):
+                    os.remove(exe)
+                p = run_cmd([lfortran, "--no-color", *linker, *forwarded,
+                             side, main_obj, "-o", exe], cwd, env=env)
+                if p.returncode != 0:
+                    failures.append(f"{label}: link failed:\n{p.stdout}")
+                    continue
+                if nm is not None:
+                    symbols = run_cmd([nm, exe], cwd, env=env)
+                    if "operand_probe" not in symbols.stdout:
+                        failures.append(f"{label}: {side} was not linked")
+                # The operand -pie does not select a PIE link
+                if not linker:
+                    with open(exe, "rb") as f:
+                        f.seek(16)
+                        if int.from_bytes(f.read(2), "little") != 2:
+                            failures.append(f"{label}: not a non-PIE executable")
+    return failures
+
+
 def check_diagnostics(lfortran, cwd, src):
     failures = []
     # Invalid --linker-crt value
@@ -1676,6 +1744,7 @@ def check_diagnostics(lfortran, cwd, src):
         (["-Wl,--sysroot=/nonexistent_lfortran_sysroot_xyz"], "sysroot directory does not exist"),
         (["-Wl,--sysroot="], "missing path for forwarded linker option"),
         (["-Wl,-L"], "missing path for forwarded linker option"),
+        (["--linker-arg=-L"], "missing path for forwarded linker option"),
     ):
         p = run_cmd([lfortran, "--no-color", *flags, src, "-o", os.path.join(cwd, "bad_forwarded")],
                     cwd, env={})
@@ -1744,6 +1813,8 @@ def main():
 
         # Case 3: Diagnostics for invalid/unsupported options and malformed sysroots.
         failures += check_diagnostics(lfortran, cwd, src)
+        failures += check_driver_operands(lfortran, cwd, src, base_env())
+        failures += check_split_linker_operands(lfortran, cwd, src, base_env())
 
         # Case 4: Opt-in --linker-crt=gcc, --sysroot, and --static.
         if real_prefix is not None:

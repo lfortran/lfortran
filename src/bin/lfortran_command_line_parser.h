@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <libasr/utils.h>
+#include <bin/link_input.h>
 
 #ifndef CLI11_HAS_FILESYSTEM
 #define CLI11_HAS_FILESYSTEM 0
@@ -100,6 +101,10 @@ namespace LCompilers::CommandLineInterface {
         std::string arg_pywrap_file;
         std::string arg_pywrap_array_order="f";
         std::vector<std::string> linker_flags;
+        // The arguments of `--linker-arg` and `-Wl,` in command line order
+        std::vector<std::string> linker_args;
+        // The files, `-L`, `-l` and linker arguments in command line order
+        std::vector<LinkInput> link_inputs;
         std::vector<std::string> emscripten_settings;
         std::vector<std::string> f_flags;
         std::vector<std::string> O_flags;

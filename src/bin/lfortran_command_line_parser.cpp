@@ -312,10 +312,11 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
         std::vector<std::string> mcmodel_args;
+        std::vector<std::string> linker_arg_args;
 
         // Standard options compatible with gfortran, gcc or clang
         // We follow the established conventions
-        app.add_option("files", opts.arg_files, "Source files");
+        CLI::Option *files_option = app.add_option("files", opts.arg_files, "Source files");
         app.add_flag("-S", opts.arg_S, "Emit assembly, do not assemble or link");
         app.add_flag("-c", opts.arg_c, "Compile and assemble, do not link");
         // TODO(2025-09-14; CMake <= 4.1.1; https://gitlab.kitware.com/cmake/cmake/-/issues/27225): remove legacy alias when fix is widely available.
@@ -327,15 +328,15 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--connect", opts.connect,
             "Run the prompt in the Jupyter kernel of the connection FILE");
         app.add_flag("-E", opts.arg_E, "Preprocess only; do not compile, assemble or link");
-        app.add_option("-l", opts.arg_l, "Link library option")->allow_extra_args(false);
-        app.add_option("-L", opts.arg_L, "Library path option")->allow_extra_args(false);
+        CLI::Option *library_option = app.add_option("-l", opts.arg_l, "Link library option")->allow_extra_args(false);
+        CLI::Option *library_dir_option = app.add_option("-L", opts.arg_L, "Library path option")->allow_extra_args(false);
         app.add_option("-I", compiler_options.po.include_dirs, "Include path")->allow_extra_args(false);
         app.add_option("-J", compiler_options.po.mod_files_dir, "Where to save mod files");
         app.add_flag("-g", compiler_options.emit_debug_info, "Compile with debugging information");
         CLI::Option *define_option = app.add_option("-D", defines, "Define <macro>=<value> (or 1 if <value> omitted)")->allow_extra_args(false);
         CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine <macro>; -D and -U options apply in command line order")->allow_extra_args(false);
         app.add_flag("--version", opts.arg_version, "Display compiler version information");
-        app.add_option("-W", opts.linker_flags, "Linker flags")->allow_extra_args(false);
+        CLI::Option *w_option = app.add_option("-W", opts.linker_flags, "Linker flags")->allow_extra_args(false);
         app.add_option("-f", opts.f_flags, "All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8, -fdefault-double-8 & -ffixed-line-length-<n|none> supported for now)")->allow_extra_args(false);
         app.add_option("-O", opts.O_flags, "Optimization level (ignored for now)")->allow_extra_args(false);
         app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
@@ -434,6 +435,9 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library (overrides LFORTRAN_OPENMP_LIB_DIR)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
         app.add_flag("--separate-compilation", compiler_options.separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
+        CLI::Option *linker_arg_option = app.add_option("--linker-arg", linker_arg_args,
+            "Pass ARG to the linker, in command line order with the files and libraries; repeat it for each argument")
+            ->allow_extra_args(false)->type_name("ARG")->group(group_backend_codegen_options);
         app.add_flag("--static", opts.static_link, "Create a static executable")->group(group_backend_codegen_options);
         app.add_flag("--shared", opts.shared_link, "Create a shared executable")->group(group_backend_codegen_options);
         app.add_flag("--linker", opts.linker, "Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. clang and gcc select an external compiler driver")->capture_default_str()->group(group_backend_codegen_options);
@@ -523,10 +527,19 @@ namespace LCompilers::CommandLineInterface {
             app.parse(args);
         }
 
-        // Keep the -D and -U options in command line order, which the
-        // parse order has: one entry per option value
+        // Keep the -D/-U options and link inputs in command line order, which
+        // the parse order has: one entry per option value
+        auto add_linker_arg = [&](const std::string &arg) {
+            opts.linker_args.push_back(arg);
+            opts.link_inputs.push_back({LinkInput::Kind::LinkerArg, arg});
+        };
         size_t n_defines = 0;
         size_t n_undefines = 0;
+        size_t n_files = 0;
+        size_t n_lib_dirs = 0;
+        size_t n_libs = 0;
+        size_t n_linker_args = 0;
+        size_t n_w_flags = 0;
         for (const CLI::Option *option : app.parse_order()) {
             if (option == define_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
@@ -534,6 +547,34 @@ namespace LCompilers::CommandLineInterface {
             } else if (option == undefine_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
                     {true, undefines[n_undefines++]});
+            } else if (option == files_option) {
+                opts.link_inputs.push_back(
+                    {LinkInput::Kind::File, opts.arg_files[n_files++]});
+            } else if (option == library_dir_option) {
+                opts.link_inputs.push_back(
+                    {LinkInput::Kind::LibraryDir, opts.arg_L[n_lib_dirs++]});
+            } else if (option == library_option) {
+                opts.link_inputs.push_back(
+                    {LinkInput::Kind::Library, opts.arg_l[n_libs++]});
+            } else if (option == linker_arg_option) {
+                add_linker_arg(linker_arg_args[n_linker_args++]);
+            } else if (option == w_option) {
+                const std::string &value = opts.linker_flags[n_w_flags++];
+                std::string spelling = "-W" + value;
+                if (startswith(value, "l,") && value.size() > 2) {
+                    std::string payload = value.substr(2);
+                    if (payload.front() == ',' || payload.back() == ','
+                            || payload.find(",,") != std::string::npos) {
+                        throw lc::LCompilersException("error: empty linker argument in '"
+                            + spelling + "'; use '--linker-arg=ARG' for each argument");
+                    }
+                    for (const std::string &arg : string_split(payload, ",", false)) {
+                        add_linker_arg(arg);
+                    }
+                } else if (value == "l" || value == "l,") {
+                    throw lc::LCompilersException("error: missing linker arguments in '"
+                        + spelling + "'; use '--linker-arg=ARG' for each argument");
+                }
             }
         }
 
