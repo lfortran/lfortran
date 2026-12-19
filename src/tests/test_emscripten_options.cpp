@@ -322,3 +322,40 @@ TEST_CASE("--mcmodel option")
             LCompilers::LCompilersException);
     }
 }
+
+TEST_CASE("--pic, --pie, -fPIC, and -fPIE select the relocation model")
+{
+    using LCompilers::RelocationModel;
+    auto parse_reloc = [](std::vector<const char *> args) {
+        std::vector<const char *> argv = {"lfortran"};
+        argv.insert(argv.end(), args.begin(), args.end());
+        LFortranCommandLineParser parser(static_cast<int>(argv.size()), argv.data());
+        REQUIRE_NOTHROW(parser.parse());
+        return parser.opts.compiler_options.relocation_model;
+    };
+
+    CHECK(parse_reloc({"input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pic", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"--pie", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"-fPIC", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"-fPIE", "input.f90"}) == RelocationModel::PIE);
+
+    // Last-wins semantics across --pic, --pie, -fPIC, and -fPIE
+    CHECK(parse_reloc({"--pic", "--pie", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"--pie", "--pic", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"--pic", "-fPIE", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"-fPIE", "--pic", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"-fPIC", "-fPIE", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"-fPIE", "-fPIC", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"-fPIC", "--pie", "-fdefault-integer-8", "input.f90"})
+        == RelocationModel::PIE);
+
+    // Explicit boolean false values disable the corresponding flag
+    CHECK(parse_reloc({"--pie=false", "input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pie=0", "input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pie", "--pie=false", "input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pic", "--pic=no", "input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pie", "--pic=false", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"--pic", "--pie=false", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"--pic", "--pie=true", "input.f90"}) == RelocationModel::PIE);
+}
