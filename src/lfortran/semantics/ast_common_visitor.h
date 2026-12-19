@@ -22405,10 +22405,11 @@ public:
     }
 
     // Check whether `actual` (an ArrayItem) may be sequence-associated with
-    // `dummy` under `--legacy-array-sections`. For an implicit-interface call
-    // to an explicit-shape or assumed-size dummy, an element of a non-polymorphic
-    // pointer, assumed-shape, or non-contiguous array is accepted with a warning
-    // as a legacy extension; all other cases are rejected as semantic errors.
+    // `dummy`. For an implicit-interface call under `--legacy-array-sections`
+    // (`has_implicit_interface`) to an explicit-shape or assumed-size dummy, an
+    // element of a non-polymorphic pointer, assumed-shape, or non-contiguous
+    // array is accepted with a warning as a legacy extension; all other cases
+    // are rejected as semantic errors.
     static void check_sequence_associable_element(diag::Diagnostics &diag,
             ASR::expr_t *actual, ASR::expr_t *dummy, bool has_implicit_interface) {
         if (is_sequence_associable_element(actual, dummy)) {
@@ -22436,8 +22437,8 @@ public:
     }
 
     // A scalar actual argument requires a scalar dummy argument. The only
-    // exception, an element sequence, needs --legacy-array-sections, so
-    // suggest it only where sequence association applies.
+    // exception, an element sequence, needs --legacy-array-sections or
+    // --std=f23, so suggest it only where sequence association applies.
     static void report_array_element_for_array_dummy(diag::Diagnostics &diag,
             ASR::expr_t *actual, ASR::expr_t *dummy) {
         ASR::ttype_t *dummy_type = ASRUtils::expr_type(dummy);
@@ -22465,7 +22466,7 @@ public:
         throw SemanticAbort();
     }
 
-    void replace_ArrayItem_in_SubroutineCall(Allocator &al, bool legacy_array_sections, SymbolTable* current_scope, int default_integer_kind) {
+    void replace_ArrayItem_in_SubroutineCall(Allocator &al, bool sequence_association, SymbolTable* current_scope, int default_integer_kind) {
 
     class ReplaceArrayItemWithArraySection: public ASR::BaseExprReplacer<ReplaceArrayItemWithArraySection> {
         private:
@@ -22517,13 +22518,16 @@ public:
             diag::Diagnostics& diag;
             int default_integer_kind;
             const std::map<ASR::symbol_t*, ASR::symbol_t*>& external_proc_defs;
+            bool legacy_array_sections;
             ReplaceArrayItemWithArraySection replacer;
         public:
             ASR::expr_t** current_expr;
             LegacyArraySectionsVisitor(Allocator& al_, diag::Diagnostics& diag_, int default_integer_kind_,
-                    const std::map<ASR::symbol_t*, ASR::symbol_t*>& external_proc_defs_) :
+                    const std::map<ASR::symbol_t*, ASR::symbol_t*>& external_proc_defs_,
+                    bool legacy_array_sections_) :
                 al(al_), diag(diag_), default_integer_kind(default_integer_kind_),
-                external_proc_defs(external_proc_defs_), replacer(al_, default_integer_kind_), current_expr(nullptr) {}
+                external_proc_defs(external_proc_defs_), legacy_array_sections(legacy_array_sections_),
+                replacer(al_, default_integer_kind_), current_expr(nullptr) {}
 
             void call_replacer_() {
                 replacer.current_expr = current_expr;
@@ -22589,6 +22593,7 @@ public:
                         if ( arg_expr != nullptr && ASR::is_a<ASR::ArrayItem_t>(*arg_expr) &&
                                 !ASRUtils::is_array(ASRUtils::expr_type(arg_expr)) ) {
                             check_sequence_associable_element(diag, arg_expr, f->m_args[arg_i],
+                                legacy_array_sections &&
                                 has_implicit_interface_for_call(f, external_proc_defs));
                             ASR::ArrayItem_t* array_item = ASR::down_cast<ASR::ArrayItem_t>(arg_expr);
                             ASR::ttype_t* array_type = ASRUtils::expr_type(array_item->m_v);
@@ -22675,8 +22680,9 @@ public:
             }
     };
 
-        if ( legacy_array_sections ) {
-            LegacyArraySectionsVisitor v(al, diag, default_integer_kind, external_procedure_definitions);
+        if ( sequence_association ) {
+            LegacyArraySectionsVisitor v(al, diag, default_integer_kind, external_procedure_definitions,
+                compiler_options.legacy_array_sections);
             ASR::asr_t* asr_owner = current_scope->asr_owner;
             if ( ASR::is_a<ASR::symbol_t>(*asr_owner) ) {
                 ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(asr_owner);
@@ -22814,10 +22820,25 @@ public:
 
     }
 
+    // Whether an array element actual argument is sequence associated with
+    // an explicit-shape or assumed-size dummy argument (F2018 15.5.2.11).
+    // The default mode rejects it; --std=f23 enables it as the standard
+    // requires, and --legacy-array-sections also enables the non-standard
+    // extensions around it.
+    bool sequence_association_enabled() const {
+        return compiler_options.legacy_array_sections ||
+            compiler_options.std_f23_conformance;
+    }
+
     void legacy_array_sections_helper(ASR::symbol_t *v, Vec<ASR::call_arg_t>& args, const Location &loc) {
         bool callee_is_external_symbol = ASR::is_a<ASR::ExternalSymbol_t>(*v);
         ASR::Function_t* f = ASR::down_cast<ASR::Function_t>(ASRUtils::symbol_get_past_external(v));
-        if (compiler_options.legacy_array_sections) {
+        if (sequence_association_enabled()) {
+            if (!compiler_options.legacy_array_sections) {
+                for (size_t i = 0; i < args.size(); i++) {
+                    check_array_component_element_actual(args[i].m_value);
+                }
+            }
             // call b(w(icon)) -> call b(w(icon:)) if b is expecting an array
             std::map<size_t, ASR::ttype_t*> array_arg_idx;
             for (size_t i = 0; i < f->n_args; i++) {
@@ -22847,6 +22868,7 @@ public:
                         // and only when the elements that follow it in the array follow
                         // it in memory (or as a legacy extension for implicit interfaces).
                         check_sequence_associable_element(diag, arg_expr, f->m_args[i],
+                            compiler_options.legacy_array_sections &&
                             has_implicit_interface_for_call(f, external_procedure_definitions));
 
                         // When element types differ (e.g., complex actual vs real dummy),
@@ -22857,6 +22879,10 @@ public:
                             ASRUtils::expr_type(array_expr));
                         ASR::ttype_t* expected_elem = ASRUtils::extract_type(
                             array_arg_idx[i]);
+                        if (!compiler_options.legacy_array_sections) {
+                            check_sequence_element_type(arg_expr, f->m_args[i],
+                                actual_elem, expected_elem);
+                        }
                         if (!ASRUtils::types_equal(actual_elem, expected_elem,
                                 arg_expr, f->m_args[i], true)) {
                             args_with_array_section.push_back(al, args[i]);
@@ -22940,29 +22966,72 @@ public:
                         !ASRUtils::is_array(ASRUtils::expr_type(args[i].m_value))) {
                     report_array_element_for_array_dummy(diag, args[i].m_value, f->m_args[i]);
                 }
-                // `w%u(2)` with `w` an array is one element of the component
-                // taken from every element of the base, so what it denotes is
-                // strided by the size of an element of the base. Passing it
-                // would hand the callee the elements that follow the first one
-                // in memory instead, and write them back through an
-                // `intent(out)` or `intent(inout)` dummy. Reject it until the
-                // argument is built by gathering the elements it names.
-                if (args[i].m_value &&
-                        ASR::is_a<ASR::ArrayItem_t>(*args[i].m_value) &&
-                        ASRUtils::struct_base_lending_shape(
-                            ASR::down_cast<ASR::ArrayItem_t>(args[i].m_value))
-                            != nullptr) {
-                    diag.add(diag::Diagnostic(
-                        "Passing an element of an array component of an array "
-                        "as an argument is not supported yet",
-                        diag::Level::Error, diag::Stage::Semantic, {
-                            diag::Label("", {args[i].m_value->base.loc})
-                        }));
-                    throw SemanticAbort();
-                }
+                check_array_component_element_actual(args[i].m_value);
             }
         }
         check_array_actual_for_scalar_dummy(v, f, args);
+    }
+
+    // An array element actual argument sequence associated with an array
+    // dummy argument must have the dummy's type and kind (F2018 15.5.2.4);
+    // only a character length may differ (character sequence association,
+    // 15.5.2.11). Reinterpreting the elements as another type or kind is a
+    // --legacy-array-sections extension, left to implicit argument casting.
+    // An assumed-type dummy accepts any type. An element sequence of a
+    // polymorphic dummy is not supported yet.
+    void check_sequence_element_type(ASR::expr_t *actual, ASR::expr_t *dummy,
+            ASR::ttype_t *actual_elem, ASR::ttype_t *dummy_elem) {
+        if (ASRUtils::is_assumed_type_dummy(dummy)) {
+            return;
+        }
+        if (ASRUtils::is_class_type(dummy_elem)) {
+            if (ASRUtils::can_pass_class_argument(dummy, actual)) {
+                diag.add(diag::Diagnostic(
+                    "Passing an array element to a polymorphic array dummy "
+                    "argument is not supported yet",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {actual->base.loc})
+                    }));
+                throw SemanticAbort();
+            }
+        } else if (ASRUtils::types_equal(actual_elem, dummy_elem, actual, dummy, true) ||
+                (ASR::is_a<ASR::String_t>(*actual_elem) &&
+                ASR::is_a<ASR::String_t>(*dummy_elem) &&
+                ASRUtils::extract_kind_from_ttype_t(actual_elem) ==
+                    ASRUtils::extract_kind_from_ttype_t(dummy_elem))) {
+            return;
+        }
+        std::string dummy_name = ASRUtils::symbol_name(
+            ASR::down_cast<ASR::Var_t>(dummy)->m_v);
+        diag.add(diag::Diagnostic(
+            "Type mismatch in argument `" + dummy_name + "`: expected `" +
+            ASRUtils::type_to_str_with_kind(ASRUtils::expr_type(dummy), dummy) +
+            "` but got `" +
+            ASRUtils::type_to_str_with_kind(ASRUtils::expr_type(actual), actual) + "`",
+            diag::Level::Error, diag::Stage::Semantic, {
+                diag::Label("", {actual->base.loc})
+            }));
+        throw SemanticAbort();
+    }
+
+    // `w%u(2)` with `w` an array is one element of the component taken from
+    // every element of the base, so what it denotes is strided by the size of
+    // an element of the base. Passing it would hand the callee the elements
+    // that follow the first one in memory instead, and write them back through
+    // an `intent(out)` or `intent(inout)` dummy. Reject it until the argument
+    // is built by gathering the elements it names.
+    void check_array_component_element_actual(ASR::expr_t *actual) {
+        if (actual && ASR::is_a<ASR::ArrayItem_t>(*actual) &&
+                ASRUtils::struct_base_lending_shape(
+                    ASR::down_cast<ASR::ArrayItem_t>(actual)) != nullptr) {
+            diag.add(diag::Diagnostic(
+                "Passing an element of an array component of an array "
+                "as an argument is not supported yet",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {actual->base.loc})
+                }));
+            throw SemanticAbort();
+        }
     }
 
     void check_array_actual_for_scalar_dummy(ASR::symbol_t *v, ASR::Function_t *f,

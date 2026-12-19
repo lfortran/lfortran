@@ -1,0 +1,5 @@
+semantic error: Passing an element of an array component of an array as an argument is not supported yet
+  --> tests/errors/array_component_element_f23_01.f90:13:12
+   |
+13 |     call s(w%u(2))
+   |            ^^^^^^ 

@@ -7253,6 +7253,7 @@ RUN(NAME sequence_assoc_03 FAIL NO_FAST LABELS llvm) # run-time "Array size mism
 RUN(NAME sequence_assoc_04 FAIL NO_FAST LABELS llvm) # run-time "Array size mismatch": too-small fixed-size actual
 RUN(NAME sequence_assoc_05 FAIL NO_FAST LABELS llvm) # run-time "Array size mismatch": too-small actual for a bind(c) assumed-size dummy
 RUN(NAME sequence_assoc_06 FAIL NO_FAST LABELS llvm) # run-time "Array size mismatch": too-small descriptor actual for a bind(c) assumed-size dummy
+RUN(NAME sequence_assoc_07 LABELS gfortran llvm NO_STD_F23 EXTRA_ARGS --std=f23) # array element actual sequence associated under --std=f23 (#20718)
 RUN(NAME array_size_mismatch_argnum_01 LABELS gfortran llvm)
 
 RUN(NAME binop_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

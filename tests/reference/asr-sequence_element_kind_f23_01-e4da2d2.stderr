@@ -1,0 +1,5 @@
+semantic error: Type mismatch in argument `a`: expected `integer(4)[:]` but got `integer(8)`
+  --> tests/errors/sequence_element_kind_f23_01.f90:20:12
+   |
+20 |     call s(y(2))
+   |            ^^^^ 
