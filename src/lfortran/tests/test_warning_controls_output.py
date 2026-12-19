@@ -300,21 +300,10 @@ def main():
         check_show_asr_pass_warning(lfortran, args.workdir, gpu_source,
                                     options, level,
                                     ["--dump-all-passes", "--show-ast"])
-    # CLI11 takes `-1.f90` for a file, not an option
-    for name in ["cpp_warning.f90", "-1.f90"]:
-        for extra in ["--no-warnings", "--no-warnings-as-errors", "--help",
-                      "--help=warnings", "--no-warnings={}"]:
-            check_after_double_dash(lfortran, args.workdir, extra, name)
     check(lfortran, args.workdir, "pointer.f90", POINTER, ["--show-wat"],
           stdout="(module")
     check(lfortran, args.workdir, "pointer.f90", POINTER,
           ["--backend=wasm", "-o", "out.wasm"], output="out.wasm")
-    mod_file = os.path.join(args.source_dir, "tests", "interop",
-                            "mod1-14.mod")
-    for extra in ["--no-warnings=", "--no-warnings={}",
-                  "--no-warnings-as-errors=", "--no-warnings-as-errors={}"]:
-        check_after_subcommand_terminator(lfortran, args.workdir, mod_file,
-                                          extra)
 
     for dump in ["--dump-all-passes", "--dump-all-passes-fortran"]:
         for action in [["--cpp", "-E", "-o", "out.f90"], ["--show-ast"],

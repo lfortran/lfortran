@@ -1648,17 +1648,8 @@ def check_foreign_runtime(lfortran, cwd, src, real_prefix, sysroot):
 
 
 def check_driver_operands(lfortran, cwd, src, env):
-    """Each `--code-model` is validated, and a file after `--` stays a file."""
+    """A file after `--` stays a file even if its name starts with `-`."""
     failures = []
-    invalid = {"x86_64": "tiny", "aarch64": "kernel"}.get(os.uname().machine)
-    if invalid is not None:
-        for flags in ([f"--code-model={invalid}", "--code-model=small"],
-                      ["--code-model", invalid, "--code-model", "small"]):
-            p = run_cmd([lfortran, "--no-color", "-c", *flags, src, "-o",
-                         os.path.join(cwd, "bad_code_model.o")], cwd, env=env)
-            if p.returncode == 0 or f"unsupported code model '{invalid}'" not in p.stdout:
-                failures.append(f"expected unsupported code model for {flags}:\n{p.stdout}")
-
     obj = "-fPIC.o"
     p = run_cmd([lfortran, "--no-color", "-c", src, "-o", obj], cwd, env=env)
     if p.returncode != 0:

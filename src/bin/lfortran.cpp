@@ -3093,45 +3093,6 @@ int main_app(int argc, char *argv[]) {
                   << std::endl;
         return 1;
     }
-    if (uses_llvm_target) {
-        // The last value of each option wins, but every value must be valid
-        // for the target
-        struct TargetValues {
-            const std::vector<std::string> &values;
-            std::string CompilerOptions::*field;
-        };
-        for (const TargetValues &option : {
-                TargetValues{opts.arch_values, &CompilerOptions::march},
-                TargetValues{opts.cpu_values, &CompilerOptions::mcpu},
-                TargetValues{opts.tune_values, &CompilerOptions::mtune}}) {
-            for (size_t i = 0; i + 1 < option.values.size(); i++) {
-                CompilerOptions candidate = compiler_options;
-                candidate.march.clear();
-                candidate.mcpu.clear();
-                candidate.mtune.clear();
-                candidate.*option.field = option.values[i];
-                try {
-                    LCompilers::resolve_llvm_target_config(candidate);
-                } catch (const LCompilers::LCompilersException &e) {
-                    std::cerr << e.msg() << std::endl;
-                    return 1;
-                }
-            }
-        }
-        for (size_t i = 0; i + 1 < opts.code_model_values.size(); i++) {
-            CompilerOptions candidate = compiler_options;
-            candidate.march.clear();
-            candidate.mcpu.clear();
-            candidate.mtune.clear();
-            candidate.code_model = opts.code_model_values[i];
-            try {
-                LCompilers::resolve_llvm_target_config(candidate);
-            } catch (const LCompilers::LCompilersException &e) {
-                std::cerr << e.msg() << std::endl;
-                return 1;
-            }
-        }
-    }
     if (uses_llvm_target && (!compiler_options.target.empty()
             || has_cpu_selection || has_code_model || compiler_options.po.fast)) {
         try {

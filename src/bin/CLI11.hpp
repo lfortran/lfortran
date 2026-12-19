@@ -3923,9 +3923,6 @@ template <typename CRTP> class OptionBase {
     /// Disable overriding flag values with '=value'
     bool disable_flag_override_{false};
 
-    /// Require short-option values to be attached (e.g. -fPIC, not -f PIC)
-    bool require_attached_{false};
-
     /// Specify a delimiter character for vector arguments
     char delimiter_{'\0'};
 
@@ -4513,15 +4510,6 @@ class Option : public OptionBase<Option> {
         disable_flag_override_ = value;
         return this;
     }
-
-    /// Require short-option values to be attached (e.g. -fPIC, not -f PIC)
-    Option *require_attached(bool value = true) {
-        require_attached_ = value;
-        return this;
-    }
-
-    /// True if short-option values must be attached
-    bool get_require_attached() const { return require_attached_; }
     ///@}
     /// @name Accessors
     ///@{
@@ -5133,7 +5121,7 @@ class Option : public OptionBase<Option> {
     // Run a result through the Validators
     std::string _validate(std::string &result, int index) const {
         std::string err_msg;
-        if(result.empty() && expected_min_ == 0 && !flag_like_) {
+        if(result.empty() && expected_min_ == 0) {
             // an empty with nothing expected is allowed
             return err_msg;
         }
@@ -5156,7 +5144,7 @@ class Option : public OptionBase<Option> {
     /// Add a single result to the result set, taking into account delimiters
     int _add_result(std::string &&result, std::vector<std::string> &res) const {
         int result_count = 0;
-        if(!get_positional() && allow_extra_args_ && !result.empty() && result.front() == '[' &&
+        if(allow_extra_args_ && !result.empty() && result.front() == '[' &&
            result.back() == ']') {  // this is now a vector string likely from the default or user entry
             result.pop_back();
 
@@ -7605,7 +7593,11 @@ class App {
         case detail::Classifier::POSITIONAL_MARK:
             args.pop_back();
             positional_only = true;
-            _move_to_missing(classifier, "--");
+            if((!_has_remaining_positionals()) && (parent_ != nullptr)) {
+                retval = false;
+            } else {
+                _move_to_missing(classifier, "--");
+            }
             break;
         case detail::Classifier::SUBCOMMAND_TERMINATOR:
             // treat this like a positional mark if in the parent app
@@ -7824,11 +7816,9 @@ class App {
         std::string arg_name;
         std::string value;
         std::string rest;
-        bool has_equal = false;
 
         switch(current_type) {
         case detail::Classifier::LONG:
-            has_equal = (current.find('=') != std::string::npos);
             if(!detail::split_long(current, arg_name, value))
                 throw HorribleError("Long parsed but missing (you should not see this):" + args.back());
             break;
@@ -7906,10 +7896,10 @@ class App {
         int result_count = 0;  // local variable for number of results in a single arg string
         // deal with purely flag like things
         if(max_num == 0) {
-            auto res = (has_equal && (value.empty() || value == "{}")) ? value : op->get_flag_value(arg_name, value);
+            auto res = op->get_flag_value(arg_name, value);
             op->add_result(res);
             parse_order_.push_back(op.get());
-        } else if(has_equal || !value.empty()) {  // --this=value (including empty --this=)
+        } else if(!value.empty()) {  // --this=value
             op->add_result(value, result_count);
             parse_order_.push_back(op.get());
             collected += result_count;
@@ -7918,10 +7908,6 @@ class App {
             op->add_result(rest, result_count);
             parse_order_.push_back(op.get());
             rest = "";
-            collected += result_count;
-        } else if(current_type == detail::Classifier::SHORT && op->get_require_attached()) {
-            op->add_result(std::string{}, result_count);
-            parse_order_.push_back(op.get());
             collected += result_count;
         }
 
