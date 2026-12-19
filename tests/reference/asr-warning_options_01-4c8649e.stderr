@@ -1,0 +1,11 @@
+style suggestion: Use '==' instead of '.eq.'
+ --> tests/errors/warning_options_01.f90:5:11
+  |
+5 |     if (n .eq. 1) print *, n
+  |           ^^^^ help: write this as '=='
+
+semantic error: Assuming implicit save attribute for variable declaration [--warnings-as-errors=implicit-save]
+ --> tests/errors/warning_options_01.f90:3:16
+  |
+3 |     integer :: n = 0
+  |                ^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement

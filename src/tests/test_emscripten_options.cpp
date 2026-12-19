@@ -322,3 +322,87 @@ TEST_CASE("--mcmodel option")
             LCompilers::LCompilersException);
     }
 }
+
+namespace {
+
+using LCompilers::CommandLineInterface::LFortranCommandLineOpts;
+
+LFortranCommandLineOpts parse_ok(std::vector<const char *> argv)
+{
+    argv.insert(argv.begin(), "lfortran");
+    LFortranCommandLineParser parser(argv.size(), argv.data());
+    REQUIRE_NOTHROW(parser.parse());
+    return parser.opts;
+}
+
+std::string parse_error(std::vector<const char *> argv)
+{
+    argv.insert(argv.begin(), "lfortran");
+    LFortranCommandLineParser parser(argv.size(), argv.data());
+    try {
+        parser.parse();
+    } catch (const LCompilers::LCompilersException &e) {
+        return e.what();
+    }
+    return "";
+}
+
+}
+
+TEST_CASE("Warning options select warnings by name or group")
+{
+    using LCompilers::WarningControl;
+    using LCompilers::WarningControlKind;
+    auto parser = parse_ok({"--warnings", "--no-warnings=extra",
+        "--warnings-as-errors=implicit-save", "--no-warnings-as-errors",
+        "--warnings=all", "-c", "input.f90"});
+    const std::vector<WarningControl> &controls
+        = parser.compiler_options.warning_controls;
+    REQUIRE(controls.size() == 5);
+    CHECK(controls[0].kind == WarningControlKind::Show);
+    CHECK(controls[0].selector.empty());
+    CHECK(controls[1].kind == WarningControlKind::Hide);
+    CHECK(controls[1].selector == "extra");
+    CHECK(controls[2].kind == WarningControlKind::Error);
+    CHECK(controls[2].selector == "implicit-save");
+    CHECK(controls[3].kind == WarningControlKind::NoError);
+    CHECK(controls[3].selector.empty());
+    CHECK(controls[4].selector == "all");
+    CHECK(parser.arg_files == std::vector<std::string>{"input.f90"});
+
+    // A global selector does not take the next argument
+    auto separate = parse_ok({"--no-warnings", "input.f90"});
+    CHECK(separate.arg_files == std::vector<std::string>{"input.f90"});
+    REQUIRE(separate.compiler_options.warning_controls.size() == 1);
+    CHECK(separate.compiler_options.warning_controls[0].kind
+        == WarningControlKind::Hide);
+
+    CHECK(parse_error({"--warnings=unused", "input.f90"})
+        == "error: unknown warning 'unused' in '--warnings=unused'; see "
+            "'--help=warnings'");
+    CHECK(parse_error({"--no-warnings-as-errors=x", "input.f90"})
+        == "error: unknown warning 'x' in '--no-warnings-as-errors=x'; see "
+            "'--help=warnings'");
+}
+
+TEST_CASE("The language server's arguments are in command line order")
+{
+    using LCompilers::WarningName;
+    // The language server passes its flags and then the file
+    for (bool shown : {false, true}) {
+        std::vector<std::string> args = {"--warnings=implicit-save",
+            "--no-warnings=implicit-save", "-DA", "-UA", "input.f90"};
+        if (shown) std::swap(args[0], args[1]);
+        LFortranCommandLineParser parser(args);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(LCompilers::warning_enabled(
+            parser.opts.compiler_options.warning_controls,
+            WarningName::ImplicitSave, false) == shown);
+        const auto &macros
+            = parser.opts.compiler_options.c_preprocessor_macro_options;
+        REQUIRE(macros.size() == 2);
+        CHECK(!macros[0].undefine);
+        CHECK(macros[1].undefine);
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+}

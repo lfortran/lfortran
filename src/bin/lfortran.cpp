@@ -574,8 +574,11 @@ int emit_tokens(const std::string &infile, bool line_numbers, CompilerOptions &c
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, &locations,
         compiler_options.fixed_form, compiler_options.continue_compilation,
         compiler_options.c_preprocessor);
+    // A warning of the tokenizer that the warning controls promote fails it
+    bool promoted = diagnostics.apply_warning_controls(
+        compiler_options.warning_controls) > 0;
     std::cerr << diagnostics.render(lm, compiler_options);
-    if (res.ok) {
+    if (res.ok && !promoted) {
         toks = res.result;
         LCOMPILERS_ASSERT(toks.size() == stypes.size())
     } else {
@@ -839,12 +842,14 @@ int verify_asr_input(const std::string &infile,
     compiler_options.po.always_run = true;
     compiler_options.po.run_fun = "f";
 
-    // What was reported so far is printed already; a pass reports a hard
-    // error by adding it, and then there is no ASR to print.
+    // What was reported so far is printed already; a pass reports warnings
+    // and hard errors by adding them, and after an error there is no ASR to
+    // print.
     diagnostics.diagnostics.clear();
     pass_manager.apply_passes(al, asr, compiler_options.po, diagnostics);
+    diagnostics.apply_warning_controls(compiler_options.warning_controls);
+    std::cerr << diagnostics.render(lm, compiler_options);
     if (diagnostics.has_error()) {
-        std::cerr << diagnostics.render(lm, compiler_options);
         return 1;
     }
     if (compiler_options.po.tree) {
@@ -1094,8 +1099,10 @@ int dump_all_passes(const std::string &infile, CompilerOptions &compiler_options
         Allocator al(64*1024*1024);
         compiler_options.po.always_run = true;
         compiler_options.po.run_fun = "f";
-        pass_manager.dump_all_passes(al, asr.result, compiler_options.po, diagnostics, lm);
-        std::cerr << diagnostics.render(lm, compiler_options);
+        LCompilers::diag::Diagnostics pass_diag;
+        pass_manager.dump_all_passes(al, asr.result, compiler_options.po, pass_diag, lm);
+        std::cerr << pass_diag.render(lm, compiler_options);
+        if (pass_diag.has_error()) return 1;
 
         if (compiler_options.gpu_backend == "metal") {
             LCompilers::diag::Diagnostics metal_diag;
@@ -2911,8 +2918,9 @@ int emit_c_preprocessor(const std::string &infile, CompilerOptions &compiler_opt
     }
     LCompilers::diag::Diagnostics diagnostics;
     LCompilers::Result<std::string> res = cpp.run(input, lm, cpp.macro_definitions, diagnostics);
+    // Rendering applies the warning controls, which can promote a warning
     std::cerr << diagnostics.render(lm, compiler_options);
-    if (!res.ok) {
+    if (!res.ok || diagnostics.has_error()) {
         return 1;
     }
     if(!compiler_options.arg_o.empty()) {
@@ -3349,7 +3357,9 @@ int main_app(int argc, char *argv[]) {
 
     lfortran_pass_manager.parse_pass_arg(opts.arg_pass, opts.skip_pass);
     if (compiler_options.po.dump_fortran || compiler_options.po.dump_all_passes) {
-        dump_all_passes(opts.arg_file, compiler_options, lfortran_pass_manager);
+        int err = dump_all_passes(opts.arg_file, compiler_options,
+            lfortran_pass_manager);
+        if (err) return err;
     }
 
     if (opts.arg_E) {
