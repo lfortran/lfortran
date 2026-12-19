@@ -362,7 +362,7 @@ TEST_CASE("LLVM target configuration") {
         // only to LLVM 13 and later, so pick names that every supported
         // LLVM version can parse. `armv8-a` is deliberately avoided here:
         // it is the AArch64 baseline, and LLVM releases before 12 report no
-        // feature at all for it, so it cannot be used to check that `--march`
+        // feature at all for it, so it cannot be used to check that `--arch`
         // contributes features.
 #if LLVM_VERSION_MAJOR >= 12
         march_options.march = "armv8.7-a";
@@ -373,7 +373,7 @@ TEST_CASE("LLVM target configuration") {
         cpu_and_march_options.mcpu = "cortex-a57";
     } else if (triple.getArch() == llvm::Triple::x86_64) {
         // `llvm/Support/X86TargetParser.h` only exists from LLVM 11 on, so
-        // `--march` cannot be resolved for x86 against older LLVM releases
+        // `--arch` cannot be resolved for x86 against older LLVM releases
         // and there is nothing to check here.
 #if LLVM_VERSION_MAJOR >= 11
         // The `x86-64-vN` micro-architecture levels were added in LLVM 12.
@@ -433,7 +433,7 @@ TEST_CASE("LLVM code model selection") {
         = LCompilers::resolve_llvm_target_config(default_options);
     CHECK(default_config.code_model == LCompilers::CodeModel::Default);
 
-    // Leaving `--mcmodel` unset must leave generated LLVM IR unchanged (no
+    // Leaving `--code-model` unset must leave generated LLVM IR unchanged (no
     // `Code Model` module flag added).
     {
         llvm::LLVMContext context;
@@ -12089,7 +12089,7 @@ TEST_CASE("LLVM horizontal reductions of four vector squares") {
         // The pass replaces the shuffle transpose with horizontal adds.
         CHECK(reductions_rewrite(reductions_sum_ir, *x86));
         // A CPU with AVX enables it without a target-features attribute,
-        // which is how `--mcpu` and `--fast` describe the host CPU.
+        // which is how `--cpu` and `--fast` describe the host CPU.
         CHECK(reductions_rewrite(reductions_replace(reductions_sum_ir,
             "\"target-features\"=\"+avx\"", "\"target-cpu\"=\"haswell\""),
             *x86));
@@ -12785,7 +12785,7 @@ end program
 )";
 }
 
-// Compiles `source` like `lfortran --fast --mcpu=haswell` and passes the
+// Compiles `source` like `lfortran --fast --cpu=haswell` and passes the
 // optimized module to `check`.
 void check_fast_haswell(const std::string &source,
         const std::function<void(llvm::Module &)> &check) {

@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-relocation_model_01-029d92c",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/relocation_model_01.f90",
+    "infile_hash": "85399a80edc9459de85314bc68cffb108d6c7a49bacff5c62f953be8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-relocation_model_01-029d92c.stdout",
+    "stdout_hash": "bf74f23777bc1e82a1ef3d29e01efa3afd31fe7961580e589ba3081e",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

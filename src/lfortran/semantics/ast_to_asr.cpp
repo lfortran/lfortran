@@ -559,6 +559,8 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
         instantiate_symbols, entry_functions, entry_function_arguments_mapping, data_structure,
         getter_functions, lm,
         interactive_implicit_types);
+    // `--warnings-as-errors` can turn the warnings into errors
+    diagnostics.apply_warning_controls(compiler_options.warning_controls);
     if (res.ok) {
         unit = res.result;
     } else {
@@ -602,6 +604,7 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
             instantiate_symbols, entry_functions, entry_function_arguments_mapping,
             data_structure, getter_functions, lm
         );
+        diagnostics.apply_warning_controls(compiler_options.warning_controls);
         if (res.ok) {
             tu = res.result;
         } else {

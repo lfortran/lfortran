@@ -230,7 +230,7 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
             add_executable(${name} ${file_name}.f90 ${extra_files})
             target_compile_options(${name} PUBLIC ${extra_args} --backend=llvm --target=wasm32-wasi)
             target_link_options(${name} PUBLIC --backend=llvm --target=wasm32-wasi
-                -Wl,-zstack-size=52428800 -Wl,--initial-memory=268435456 -Wl,--max-memory=268435456)
+                --linker-arg=-zstack-size=52428800 --linker-arg=--initial-memory=268435456 --linker-arg=--max-memory=268435456)
             add_test(${name} ${WASM_EXEC_RUNTIME} --dir=. ${CURRENT_BINARY_DIR}/${name})
         elseif (LFORTRAN_BACKEND STREQUAL "llvm_wasm_emcc")
             find_program(WASM_EXEC_RUNTIME node)
@@ -287,7 +287,7 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
             add_test(${name} ${CURRENT_BINARY_DIR}/${name})
         elseif (LFORTRAN_BACKEND STREQUAL "llvm_integer_8")
             execute_process(COMMAND lfortran ${CMAKE_CURRENT_SOURCE_DIR}/${file_name}.f90
-                ${extra_args} -fdefault-integer-8 -o ${name})
+                ${extra_args} --default-integer-kind=8 -o ${name})
             add_test(${name} ${CURRENT_BINARY_DIR}/${name})
         elseif (LFORTRAN_BACKEND STREQUAL "llvm_infer")
             execute_process(COMMAND lfortran ${CMAKE_CURRENT_SOURCE_DIR}/${file_name}.f90
@@ -587,41 +587,54 @@ RUN(NAME stop_04 LABELS gfortran llvm)
 RUN(NAME stop_05 LABELS gfortran llvm)
 RUN(NAME stop_06 LABELS gfortran llvm)
 RUN(NAME pause_01 LABELS gfortran llvm)
-RUN(NAME ilp64_stop_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
-RUN(NAME ilp64_file_ops_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
-RUN(NAME ilp64_logical_read_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
-RUN(NAME ilp64_complex_literal_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
-RUN(NAME ilp64_logical_compare_01 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
-RUN(NAME ilp64_logical_compare_02 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME ilp64_stop_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME ilp64_file_ops_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME ilp64_logical_read_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME ilp64_complex_literal_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME ilp64_logical_compare_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME ilp64_logical_compare_02 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME fpie_flag_01 LABELS lean gfortran llvm EXTRA_ARGS -fPIE GFORTRAN_ARGS -fPIE)
+RUN(NAME fpie_flag_02 FILE fpie_flag_01 LABELS gfortran llvm EXTRA_ARGS --pie GFORTRAN_ARGS -fPIE)
+RUN(NAME fpic_flag_01 FILE fpie_flag_01 LABELS gfortran llvm EXTRA_ARGS --pic GFORTRAN_ARGS -fPIC)
+RUN(NAME default_kind_options_01 LABELS gfortran llvm
+    EXTRA_ARGS --default-integer-kind=8 --default-real-kind=8
+    GFORTRAN_ARGS -fdefault-integer-8 -fdefault-real-8 -fdefault-double-8)
+# Temporary spellings of the default kind options, kept until they are removed
+RUN(NAME default_kind_options_02 FILE default_kind_options_01 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-integer-8 -fdefault-real-8 -fdefault-double-8
+    GFORTRAN_ARGS -fdefault-integer-8 -fdefault-real-8 -fdefault-double-8)
+RUN(NAME warning_options_01 LABELS gfortran llvm
+    EXTRA_ARGS --warnings-as-errors --no-warnings-as-errors=implicit-save)
+RUN(NAME warning_options_02 FILE warning_options_01 LABELS llvm
+    EXTRA_ARGS --warnings-as-errors --no-warnings=implicit-save)
 RUN(NAME default_real_8_01 LABELS gfortran llvm
-    EXTRA_ARGS --implicit-typing -fdefault-real-8 -fdefault-double-8
+    EXTRA_ARGS --implicit-typing --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8 -fdefault-double-8)
 RUN(NAME default_real_8_02 LABELS gfortran llvm)
 RUN(NAME default_real_8_03 FILE default_real_8_02 LABELS gfortran llvm
     EXTRA_ARGS -fdefault-double-8
     GFORTRAN_ARGS -fdefault-double-8)
 RUN(NAME default_real_8_04 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-real-8
+    EXTRA_ARGS --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME default_real_8_05 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-real-8
+    EXTRA_ARGS --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME default_real_8_06 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-real-8
+    EXTRA_ARGS --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME default_real_8_07 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-real-8
+    EXTRA_ARGS --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME default_real_8_08 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-real-8
+    EXTRA_ARGS --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME default_real_8_09 LABELS gfortran llvm)
 RUN(NAME default_real_8_10 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-real-8
+    EXTRA_ARGS --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME default_real_8_12 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-real-8
+    EXTRA_ARGS --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8)
 RUN(NAME stack_array_function_temporaries LABELS gfortran llvm
     EXTRA_ARGS --stack-arrays GFORTRAN_ARGS -fstack-arrays)
@@ -692,10 +705,10 @@ RUN(NAME fixed_form_stmt_func_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GF
 RUN(NAME fixed_form_string_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_string_02 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_line_length_01 LABELS gfortran llvm
-    EXTRA_ARGS --fixed-form -ffixed-line-length-132
+    EXTRA_ARGS --fixed-form --fixed-line-length=132
     GFORTRAN_ARGS -ffixed-form -ffixed-line-length-132)
 RUN(NAME fixed_form_line_length_02 LABELS gfortran llvm
-    EXTRA_ARGS --fixed-form -ffixed-line-length-none
+    EXTRA_ARGS --fixed-form --fixed-line-length=none
     GFORTRAN_ARGS -ffixed-form -ffixed-line-length-none)
 RUN(NAME fixed_form_line_marker_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_semicolon_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
@@ -1575,10 +1588,10 @@ RUN(NAME array_constructor_10 LABELS gfortran llvm EXTRAFILES array_constructor_
 RUN(NAME array_constructor_11 LABELS gfortran llvm) # section elements with integer(8) bounds
 RUN(NAME array_constructor_12 FILE array_constructor_11 LABELS llvm EXTRA_ARGS --descriptor-index-64)
 RUN(NAME array_constructor_13 LABELS gfortran llvm EXTRA_ARGS --descriptor-index-64 --realloc-lhs-arrays) # run-time-sized elements next to scalars
-RUN(NAME array_constructor_14 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 --realloc-lhs-arrays GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME array_constructor_14 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 --realloc-lhs-arrays GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME array_constructor_15 LABELS gfortran llvm) # implied-do with non-default integer bounds
 RUN(NAME array_constructor_16 LABELS gfortran llvm EXTRA_ARGS --descriptor-index-64)
-RUN(NAME array_constructor_17 FILE array_constructor_15 LABELS gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME array_constructor_17 FILE array_constructor_15 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME array_constructor_18 LABELS gfortran llvm) # real(16) arrays from default-real, real(8) and integer constants
 RUN(NAME array_constructor_20 LABELS gfortran llvm) # implied-do over derived-type function result nested in a function argument
 RUN(NAME array_constructor_char_len_01 LABELS gfortran llvm) # a character type-spec cuts or pads every element
@@ -2507,7 +2520,7 @@ RUN(NAME intrinsics_407 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # complex
 RUN(NAME intrinsics_408 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # complex abs() underflow
 RUN(NAME intrinsics_409 LABELS gfortran llvm) # execute_command_line with file flush
 RUN(NAME intrinsics_410 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-integer-8
+    EXTRA_ARGS --default-integer-kind=8
     GFORTRAN_ARGS -fdefault-integer-8) # maxloc/minloc/shape with -fdefault-integer-8
 RUN(NAME intrinsics_411 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # iachar with transfer of assumed-length strings
 RUN(NAME intrinsics_412 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -2710,7 +2723,7 @@ RUN(NAME parameter_10 LABELS lean gfortran llvm fortran) # sin
 RUN(NAME parameter_11 LABELS gfortran llvm fortran) # merge
 RUN(NAME parameter_12 LABELS gfortran llvm fortran) # implied do loops
 RUN(NAME parameter_13 LABELS lean gfortran llvm) # compile time example
-RUN(NAME parameter_14 LABELS lean gfortran llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME parameter_14 LABELS lean gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME parameter_15 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME parameter_16 LABELS gfortran llvm)
 RUN(NAME parameter_17 LABELS gfortran llvm)
@@ -4047,6 +4060,7 @@ RUN(NAME line_continuation_07 LABELS lean gfortran llvm)
 RUN(NAME line_continuation_08 LABELS gfortran llvm)
 RUN(NAME line_continuation_09 LABELS gfortran llvm)
 RUN(NAME free_form_directive_01 LABELS gfortran llvm)
+RUN(NAME free_form_std_legacy_01 LABELS gfortran llvm NO_STD_F23 EXTRA_ARGS --std=legacy --fixed-form=false) # an explicit source form overrides the preset
 
 RUN(NAME program_01 LABELS gfortran)
 RUN(NAME program_02 LABELS gfortran llvm)
@@ -4054,10 +4068,12 @@ RUN(NAME program_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME program_04 LABELS gfortran llvm)
 RUN(NAME program_05 LABELS gfortran llvm)
 RUN(NAME program_06 LABELS gfortran llvm)
-RUN(NAME llvm_target_options_mcpu_01 FILE llvm_target_options_01 LABELS gfortran llvm EXTRA_ARGS --mcpu=native)
-RUN(NAME llvm_target_options_march_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --march=native)
-RUN(NAME llvm_target_options_mtune_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --mtune=native)
-RUN(NAME mcmodel_01 LABELS gfortran llvm EXTRA_ARGS --mcmodel=small GFORTRAN_ARGS -mcmodel=small)
+RUN(NAME llvm_target_options_cpu_01 FILE llvm_target_options_01 LABELS gfortran llvm EXTRA_ARGS --cpu=native)
+RUN(NAME llvm_target_options_arch_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --arch=native)
+RUN(NAME llvm_target_options_tune_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --tune native)
+# Temporary spelling of --cpu, kept until it is removed
+RUN(NAME llvm_target_options_mcpu_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --mcpu=native)
+RUN(NAME mcmodel_01 LABELS gfortran llvm EXTRA_ARGS --code-model=small GFORTRAN_ARGS -mcmodel=small)
 # LFortran rejects the x86-64 medium code model with LLVM 7-10, whose backend
 # crashes on it.
 execute_process(COMMAND "${CMAKE_Fortran_COMPILER}" --version
@@ -4068,8 +4084,8 @@ if (mcmodel_fc_version MATCHES "LLVM: ([0-9]+)")
 endif()
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64"
         AND (mcmodel_fc_llvm_major STREQUAL "" OR mcmodel_fc_llvm_major GREATER 10))
-    RUN(NAME mcmodel_02 LABELS gfortran llvm EXTRA_ARGS --mcmodel=medium GFORTRAN_ARGS -mcmodel=medium)
-    RUN(NAME mcmodel_03 LABELS gfortran llvm EXTRAFILES mcmodel_03_sub.f90 mcmodel_03_data.f90 EXTRA_ARGS --mcmodel=medium GFORTRAN_ARGS -mcmodel=medium)
+    RUN(NAME mcmodel_02 LABELS gfortran llvm EXTRA_ARGS --code-model=medium GFORTRAN_ARGS -mcmodel=medium)
+    RUN(NAME mcmodel_03 LABELS gfortran llvm EXTRAFILES mcmodel_03_sub.f90 mcmodel_03_data.f90 EXTRA_ARGS --code-model=medium GFORTRAN_ARGS -mcmodel=medium)
 endif()
 RUN(NAME init_values LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME param_pass_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
@@ -4190,7 +4206,7 @@ RUN(NAME char_array_pointer_04 LABELS gfortran llvm EXTRAFILES char_array_pointe
 RUN(NAME realloc_lhs_01 LABELS gfortran llvm
     EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME realloc_lhs_16 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-integer-8 --realloc-lhs-arrays
+    EXTRA_ARGS --default-integer-kind=8 --realloc-lhs-arrays
     GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME realloc_lhs_17 FILE realloc_lhs_16 LABELS llvm
     EXTRA_ARGS --descriptor-index-64 --realloc-lhs-arrays)
@@ -4427,7 +4443,7 @@ RUN(NAME string_35 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME string_36 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME string_37 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME string_38 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-integer-8
+    EXTRA_ARGS --default-integer-kind=8
     GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME string_39 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME string_40 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --realloc-lhs-arrays)
@@ -5650,7 +5666,7 @@ RUN(NAME array_section_07 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran 
 RUN(NAME array_section_08 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME array_section_09 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-integer-8
+    EXTRA_ARGS --default-integer-kind=8
     GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME array_section_10 LABELS gfortran llvm)
 RUN(NAME array_section_11 LABELS gfortran llvm
@@ -6110,7 +6126,7 @@ RUN(NAME do_loop_11 LABELS gfortran c cpp)
 # Pin an x86-64 CPU whose tuning enables upper-bound loop unrolling, which
 # exposes an LLVM 7 and 8 miscompile on any x86-64 host.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    RUN(NAME do_loop_12 LABELS gfortran llvm EXTRA_ARGS --fast --mcpu=x86-64)
+    RUN(NAME do_loop_12 LABELS gfortran llvm EXTRA_ARGS --fast --cpu=x86-64)
 endif()
 RUN(NAME do_loop_13 LABELS gfortran llvm)
 RUN(NAME do_loop_14 LABELS gfortran llvm)
@@ -7034,7 +7050,7 @@ RUN(NAME legacy_array_sections_14 LABELS gfortran llvm
     EXTRAFILES legacy_array_sections_14_foo.f90
     EXTRA_ARGS --legacy-array-sections --implicit-interface --separate-compilation)
 RUN(NAME legacy_array_sections_15 LABELS gfortran llvm
-    EXTRA_ARGS --legacy-array-sections -fdefault-integer-8
+    EXTRA_ARGS --legacy-array-sections --default-integer-kind=8
     GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME legacy_array_sections_16 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
 RUN(NAME legacy_array_sections_17 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
@@ -7094,7 +7110,7 @@ RUN(NAME equivalence_13 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME equivalence_14 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME equivalence_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
 RUN(NAME equivalence_16 LABELS gfortran llvm
-    EXTRA_ARGS -fdefault-integer-8
+    EXTRA_ARGS --default-integer-kind=8
     GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME equivalence_17 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME equivalence_18 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -7992,7 +8008,7 @@ RUN(NAME intent_out_array_default_init_05 LABELS gfortran llvm)
 RUN(NAME array_shape_func_call LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME array_neg_extent_01 LABELS gfortran llvm)
 
-RUN(NAME ilp64_kind_arg_01 LABELS llvm EXTRA_ARGS -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME ilp64_kind_arg_01 LABELS llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 
 # Type inference with := syntax
 RUN(NAME infer_walrus_loop_01 LABELS llvm llvm_infer NO_STD_F23 EXTRA_ARGS --verify-all-passes)
@@ -9390,9 +9406,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_6
     RUN(NAME real10_rank2_constant_kind_conversion_01 LABELS gfortran llvm)
     RUN(NAME real10_ieee_value_01 LABELS gfortran llvm NO_FAST_MATH)
     RUN(NAME real10_ieee_support_01 LABELS gfortran llvm) # real(10) ieee_support_* inquiries (#20689)
-    # sngl of a real(10) or real(16) scalar constant under -fdefault-real-8
+    # sngl of a real(10) or real(16) scalar constant under --default-real-kind=8
     RUN(NAME default_real_8_11 LABELS gfortran llvm
-        EXTRA_ARGS -fdefault-real-8
+        EXTRA_ARGS --default-real-kind=8
         GFORTRAN_ARGS -fdefault-real-8)
     # The value check waits on #17031.
     RUN(NAME separate_compilation_73 LABELS gfortran llvm

@@ -11,6 +11,8 @@ set -euo pipefail
 
 # Release 0.8.4, the commit ci/test_caffeine.sh tests.
 commit=0f9ca691cbe6782838266a9bb5005ae187f253a2
+# The LFortran options of that release, as in ci/test_caffeine.sh
+patch="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/caffeine_0.8.4_lfortran_options.patch"
 
 force=false
 install_args=()
@@ -46,6 +48,7 @@ fi
 rm -rf "$src"
 git clone https://github.com/BerkeleyLab/caffeine.git "$src"
 git -C "$src" checkout "$commit"
+git -C "$src" apply "$patch"
 
 # Pixi puts $LFORTRAN_BUILD_DIR/src/bin first on PATH.
 export FC=lfortran

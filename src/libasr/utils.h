@@ -5,6 +5,7 @@
 #include <vector>
 #include <filesystem>
 #include <libasr/containers.h>
+#include <libasr/warning_controls.h>
 
 namespace LCompilers {
 
@@ -16,6 +17,15 @@ enum Platform {
     Windows,
     FreeBSD,
     OpenBSD,
+};
+
+// The relocation model of the generated code: the target's default,
+// position independent code (`--pic`) or code for a position independent
+// executable (`--pie`). `--pie` does not select a PIE link.
+enum class RelocationModel {
+    Default,
+    PIC,
+    PIE,
 };
 
 enum class CodeModel {
@@ -76,10 +86,10 @@ struct PassOptions {
 
     int default_integer_kind = 4;
     // Kind of an undecorated REAL and of a default real literal.
-    // -fdefault-real-8 sets this to 8.
+    // --default-real-kind=8 sets this to 8.
     int default_real_kind = 4;
     // Kind of DOUBLE PRECISION and of a d-exponent literal (1.0d0).
-    // -fdefault-double-8 keeps this at 8. -fdefault-real-8 does not
+    // It stays 8 with --default-real-kind=8, which does not
     // promote it to kind 16.
     int default_double_kind = 8;
     // The kind of C `long double` on the target, which the intrinsic
@@ -219,7 +229,7 @@ struct CompilerOptions {
     bool fixed_form = false;
     // In fixed form, text after this column is ignored and a continued
     // character literal is padded with blanks to it; 0 means the whole line
-    // is used, without padding (`-ffixed-line-length-N`, `-none`)
+    // is used, without padding (`--fixed-line-length=N`, `=none`)
     int fixed_form_line_length = 72;
     bool interactive = false;
     // Emit the polls that let an interactive cell be interrupted (set by
@@ -290,7 +300,8 @@ struct CompilerOptions {
         It is overridden by `generate_object_code` option.
     */
     bool generate_code_for_global_procedures = false;
-    bool show_warnings = true;
+    // The warning options in command line order
+    std::vector<WarningControl> warning_controls;
     bool show_style_suggestions = true;
     bool logical_casting = false;
     bool show_error_banner = true;
@@ -308,6 +319,7 @@ struct CompilerOptions {
     std::string mcpu = "";
     std::string mtune = "";
     CodeModel code_model = CodeModel::Default;
+    RelocationModel relocation_model = RelocationModel::Default;
     std::string arg_o = "";
     bool emit_debug_info = false;
     bool enable_cpython = false;
@@ -319,7 +331,7 @@ struct CompilerOptions {
     bool std_f23_conformance = false;
     bool ignore_pragma = false;
     bool internal_alloc_check = false;
-    bool descriptor_index_64 = false; // Use 64-bit indices in array descriptors (implied by -fdefault-integer-8)
+    bool descriptor_index_64 = false; // Use 64-bit indices in array descriptors (implied by --default-integer-kind=8)
     bool wasm_html = false;
     bool time_report = false;
     int32_t fpe_traps = 0; // Bitmask of LCOMPILERS_FE_* flags

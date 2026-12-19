@@ -49,6 +49,11 @@ cmake -E copy integration_tests/noalias_dummy_06.f90 \
     integration_tests/dead_array_store_03.f90 \
     integration_tests/dead_array_store_03_pending.f90 \
     $dest/integration_tests
+# test_warning_controls_output checks the warning of the GPU passes with it.
+cmake -E copy integration_tests/gpu_metal_291.f90 $dest/integration_tests
+# test_warning_controls_output reads this module file with `mod`.
+cmake -E make_directory $dest/tests/interop
+cmake -E copy tests/interop/mod1-14.mod $dest/tests/interop
 
 # Copy Files:
 cmake -E copy CMakeLists.txt README.md LICENSE version $dest

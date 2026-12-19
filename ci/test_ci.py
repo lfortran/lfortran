@@ -1633,7 +1633,7 @@ class CaffeineTests(unittest.TestCase):
             "                target = dest / 'inst/bin' / tool\n"
             "                target.write_text(Path(__file__).read_text())\n"
             "                target.chmod(0o755)\n"
-            "    elif args[0] != 'checkout':\n"
+            "    elif args[0] not in ('checkout', 'apply'):\n"
             "        os.execv(os.environ['CI_REAL_GIT'], [os.environ['CI_REAL_GIT'], *args])\n"
             "elif name == 'uname': print(os.environ['CI_OS'])\n"
             "elif name in ('fpm', 'mpifort'):\n"
@@ -1690,6 +1690,10 @@ class CaffeineTests(unittest.TestCase):
                          dict(FC="lfortran", CC=cc, CXX=cxx, CAF_IMAGES="4"))
         install = next(call for call in calls if call["key"] == "install.sh")
         self.assertNotIn("--disable-fpm", install["args"])
+        patch = [call for call in calls if call["command"] == "git" and call["args"][0] == "apply"]
+        self.assertEqual([call["args"] for call in patch],
+                         [["apply", str(ROOT / "ci/caffeine_0.8.4_lfortran_options.patch")]])
+        self.assertLess(calls.index(patch[0]), calls.index(install))
         smoke = next(call for call in calls if call["command"] == "make")
         self.assertEqual(smoke["args"], ["-C", "caffeine/app", "prif"])
         self.assertLess(calls.index(unit[0]), calls.index(smoke))
