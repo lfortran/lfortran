@@ -26945,13 +26945,15 @@ public:
                     ASR::make_Logical_t(al, loc, 4));
             ASR::expr_t* f = ASRUtils::EXPR(
                 ASR::make_LogicalConstant_t(al, loc, false, bool_type));
-            ASR::expr_t* four = ASRUtils::EXPR(
-                ASR::make_IntegerConstant_t(al, loc, 4, int_type));
+            ASR::ttype_t* default_int_type = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
+            ASR::expr_t* default_int_kind = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, compiler_options.po.default_integer_kind, default_int_type));
             if (args[2] == nullptr) {
                 args.p[2] = f;
             }
             if (args[3] == nullptr) {
-                args.p[3] = four;
+                args.p[3] = default_int_kind;
             } else {
                 ASR::expr_t* kind_val_expr = ASRUtils::expr_value(args[3]);
                 int64_t kv = 0;
@@ -26974,6 +26976,14 @@ public:
                 ASR::expr_t* val = ASRUtils::EXPR(
                     ASR::make_IntegerConstant_t(al, loc, kind, int_type));
                 args.p[2] = val;
+            }
+        } else if (intrinsic_name == "int" || intrinsic_name == "nint" ||
+                   intrinsic_name == "floor" || intrinsic_name == "ceiling") {
+            if (args[1] == nullptr && compiler_options.po.default_integer_kind != 4) {
+                int kind = compiler_options.po.default_integer_kind;
+                ASR::expr_t* val = ASRUtils::EXPR(
+                    ASR::make_IntegerConstant_t(al, loc, kind, int_type));
+                args.p[1] = val;
             }
         } else if (intrinsic_name == "real") {
             if (args[1] == nullptr) {
