@@ -14106,6 +14106,76 @@ end module sepcomp_reset_b
     std::remove("sepcomp_reset_a.mod");
 }
 
+TEST_CASE("intent(out) reset of a scalar array default is a loop") {
+    // Each array component defaults to one value for its 1001 elements;
+    // storing them one by one would take over 1000 instructions for each.
+    const char *src = R"(module reset_loop_mod
+    implicit none
+    integer, parameter :: n = 1001
+    type :: table_t
+        real(8) :: t(n) = 0d0
+        integer :: k(n) = 7
+    end type table_t
+    type :: tables_t
+        type(table_t) :: tbl(20)
+    end type tables_t
+contains
+    subroutine fill(x)
+        type(tables_t), intent(out) :: x
+        x%tbl(1)%t(1) = 1d0
+    end subroutine fill
+end module reset_loop_mod
+)";
+
+    auto n_instructions = [](llvm::Function &f) {
+        size_t n = 0;
+        for (llvm::BasicBlock &bb : f) n += bb.size();
+        return n;
+    };
+
+    for (bool separate : {false, true}) {
+        CAPTURE(separate);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = separate;
+        co.po.separate_compilation = separate;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "reset_loop_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        size_t n_checked = 0;
+        for (llvm::Function &f : *res.result->m_m) {
+            std::string name = f.getName().str();
+            if (f.isDeclaration() ||
+                    (name.find("intent_out_reset_table") == std::string::npos &&
+                     name.find("reset_loop_mod_fill") == std::string::npos)) {
+                continue;
+            }
+            CAPTURE(name);
+            CHECK(n_instructions(f) < 300);
+            n_checked++;
+        }
+        CHECK(n_checked == 3);
+    }
+}
+
 TEST_CASE("--fast optimizes out dead assertions and no-op calls") {
     const char *src = R"(
 module dead_assert_test_mod
