@@ -2001,10 +2001,12 @@ namespace {
 // The launches (`L`), syncs (`S`), waits (`W`), discards (`D`) and
 // subroutine calls (`C`) of a procedure body after gpu_launch_sync, in
 // order, the two branches of an `if` in brackets (a launch is in one: it is
-// skipped when it has no iterations).
+// skipped when it has no iterations), and the names of the called
+// subroutines, in order.
 class SyncTrace : public ASR::BaseWalkVisitor<SyncTrace> {
 public:
     std::string trace;
+    std::vector<std::string> calls;
     std::set<ASR::symbol_t*> blocks;
     void visit_GpuKernelLaunch(const ASR::GpuKernelLaunch_t &/*x*/) {
         trace += "L";
@@ -2012,8 +2014,9 @@ public:
     void visit_GpuSync(const ASR::GpuSync_t &/*x*/) { trace += "S"; }
     void visit_GpuWait(const ASR::GpuWait_t &/*x*/) { trace += "W"; }
     void visit_GpuDiscard(const ASR::GpuDiscard_t &/*x*/) { trace += "D"; }
-    void visit_SubroutineCall(const ASR::SubroutineCall_t &/*x*/) {
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         trace += "C";
+        calls.push_back(ASRUtils::symbol_name(x.m_name));
     }
     void visit_If(const ASR::If_t &x) {
         trace += "[";
@@ -2040,12 +2043,15 @@ public:
     }
 };
 
-// The SyncTrace of procedure `name` of module `module` (or of the program
-// `name` when `module` is empty), or of its deferring twin, after the Metal
-// pipeline up to gpu_launch_sync.
+// The SyncTrace of procedure `name` of module or program `module` (or of the
+// program `name` when `module` is empty), or of its deferring twin, after
+// the Metal pipeline up to gpu_launch_sync. `deferred`, when given, is set
+// to whether the procedure has a deferring twin, and `calls` to the names
+// of the subroutines it calls.
 std::string gpu_sync_trace(const std::string &source,
         const std::string &module, const std::string &name,
-        bool loaded_from_mod = false) {
+        bool loaded_from_mod = false, bool *deferred = nullptr,
+        std::vector<std::string> *calls = nullptr) {
     CompilerOptions options;
     options.gpu_backend = "metal";
     options.po.gpu_offload_metal = true;
@@ -2083,8 +2089,9 @@ std::string gpu_sync_trace(const std::string &source,
     REQUIRE(asr_verify(unit, true, diagnostics));
     SymbolTable *scope = unit.m_symtab;
     if (!module.empty()) {
-        scope = ASR::down_cast<ASR::Module_t>(
-            unit.m_symtab->get_symbol(module))->m_symtab;
+        ASR::symbol_t *host = unit.m_symtab->get_symbol(module);
+        REQUIRE(host != nullptr);
+        scope = ASRUtils::symbol_symtab(host);
     }
     // Direct calls reach the variant `<name>_<suffix>` that
     // pass_array_by_data may have made of the procedure, which takes the
@@ -2112,10 +2119,10 @@ std::string gpu_sync_trace(const std::string &source,
     INFO(names);
     REQUIRE(sym != nullptr);
     // A procedure gpu_launch_sync gave a deferring twin calls it.
-    if (ASR::symbol_t *twin = scope->get_symbol(
-            ASRUtils::symbol_name(sym) + std::string("__gpu_deferred"))) {
-        sym = twin;
-    }
+    ASR::symbol_t *twin = scope->get_symbol(
+        ASRUtils::symbol_name(sym) + std::string("__gpu_deferred"));
+    if (deferred != nullptr) *deferred = twin != nullptr;
+    if (twin != nullptr) sym = twin;
     SyncTrace trace;
     if (ASR::is_a<ASR::Program_t>(*sym)) {
         ASR::Program_t *p = ASR::down_cast<ASR::Program_t>(sym);
@@ -2124,6 +2131,7 @@ std::string gpu_sync_trace(const std::string &source,
         ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(sym);
         for (size_t i = 0; i < f->n_body; i++) trace.visit_stmt(*f->m_body[i]);
     }
+    if (calls != nullptr) *calls = trace.calls;
     return trace.trace;
 }
 
@@ -2522,6 +2530,378 @@ end program
     CHECK(gpu_sync_trace(source, "sync_twins", "to_shared") == "[L|]S");
     CHECK(gpu_sync_trace(source, "sync_twins", "checked") == "[L|]S[|]");
     CHECK(gpu_sync_trace(source, "", "sync_twins_main") == "CSCCS");
+}
+
+TEST_CASE("GPU internal procedures that name no host variable return with "
+        "their launches pending") {
+    // `add_one` names no variable of the program, so its twin returns
+    // without waiting and the program waits once, before `print`
+    // (lfortran/lfortran#18020). `add_s` reads the host's `s` through the
+    // frame of the program, so it gets no twin and waits before returning.
+    const std::string source = R"(
+program sync_internal
+implicit none
+real :: x(100), y(100), s
+x = 1
+y = 2
+s = 3
+call add_s(x)
+call add_one(100, x)
+call add_one(100, y)
+print *, x(1), y(1)
+contains
+subroutine add_one(n, a)
+    integer, intent(in) :: n
+    real, intent(inout) :: a(n)
+    integer :: i
+    do concurrent (i = 1:n)
+        a(i) = a(i) + 1
+    end do
+end subroutine
+subroutine add_s(a)
+    real, intent(inout) :: a(:)
+    integer :: i
+    do concurrent (i = 1:size(a))
+        a(i) = a(i) + s
+    end do
+end subroutine
+end program
+)";
+    bool deferred = false;
+    CHECK(gpu_sync_trace(source, "sync_internal", "add_one", false,
+        &deferred) == "[L|]");
+    CHECK(deferred);
+    CHECK(gpu_sync_trace(source, "sync_internal", "add_s", false,
+        &deferred) == "[L|]S");
+    CHECK_FALSE(deferred);
+    CHECK(gpu_sync_trace(source, "", "sync_internal") == "CCCS");
+    // The same for an internal procedure of a module procedure: `steps`
+    // waits once, where it reads what both launches of `step` wrote.
+    const std::string host = R"(
+module sync_internal_mod
+implicit none
+contains
+subroutine steps(a, s)
+    real, intent(inout) :: a(:)
+    real, intent(out) :: s
+    call step(a)
+    call step(a)
+    s = a(1)
+contains
+    subroutine step(x)
+        real, intent(inout) :: x(:)
+        integer :: i
+        do concurrent (i = 1:size(x))
+            x(i) = 2*x(i)
+        end do
+    end subroutine
+end subroutine
+end module
+)";
+    CHECK(gpu_sync_trace(host, "sync_internal_mod", "steps") == "CCS");
+    // The same for an internal procedure of an external procedure, which
+    // gets a twin because it launches through the twin of `step`.
+    const std::string external = R"(
+subroutine sync_internal_ext(a, s)
+implicit none
+real, intent(inout) :: a(:)
+real, intent(out) :: s
+call step(a)
+call step(a)
+s = a(1)
+contains
+subroutine step(x)
+    real, intent(inout) :: x(:)
+    integer :: i
+    do concurrent (i = 1:size(x))
+        x(i) = 2*x(i)
+    end do
+end subroutine
+end subroutine
+)";
+    CHECK(gpu_sync_trace(external, "", "sync_internal_ext", false,
+        &deferred) == "CCS");
+    CHECK(deferred);
+    // And for an internal procedure of an internal procedure (an
+    // extension): `outer` launches only through the twin of `inner`.
+    const std::string nested = R"(
+program sync_nested
+implicit none
+real :: x(100), t
+x = 1
+call outer(x, t)
+print *, t
+contains
+subroutine outer(a, s)
+    real, intent(inout) :: a(:)
+    real, intent(out) :: s
+    call inner(a)
+    call inner(a)
+    s = a(1)
+contains
+    subroutine inner(b)
+        real, intent(inout) :: b(:)
+        integer :: i
+        do concurrent (i = 1:size(b))
+            b(i) = 2*b(i)
+        end do
+    end subroutine
+end subroutine
+end program
+)";
+    CHECK(gpu_sync_trace(nested, "sync_nested", "outer", false, &deferred)
+        == "CCS");
+    CHECK(deferred);
+}
+
+TEST_CASE("GPU internal procedures of hosts with storage their frame does "
+        "not hold wait before they return") {
+    // The frame of a host (nested_vars) does not hold its COMMON variables,
+    // which an internal procedure may name (`inner`), reach through a
+    // sibling (`via_first`), or return as a function referenced in an
+    // expression (`from_c`). So while a host has one, no internal procedure
+    // of it gets a twin, and the host waits for the launch that writes `c`
+    // before each call.
+    const std::string common = R"(
+program sync_common
+implicit none
+real :: c(100), a(100), r
+common /blk/ c
+integer :: i
+do concurrent (i = 1:100)
+    c(i) = i
+end do
+call inner(a)
+do concurrent (i = 1:100)
+    c(i) = 2*i
+end do
+call via_first(a)
+do concurrent (i = 1:100)
+    c(i) = 3*i
+end do
+r = 1.0 + from_c(a)
+do concurrent (i = 1:100)
+    c(i) = 4*i
+end do
+print *, r, a(1)
+contains
+subroutine inner(x)
+    real, intent(inout) :: x(:)
+    real :: s
+    integer :: j
+    s = c(1)
+    do concurrent (j = 1:size(x))
+        x(j) = s
+    end do
+end subroutine
+subroutine via_first(x)
+    real, intent(inout) :: x(:)
+    real :: s
+    integer :: j
+    s = first()
+    do concurrent (j = 1:size(x))
+        x(j) = s
+    end do
+end subroutine
+real function first()
+    first = c(1)
+end function
+real function from_c(x)
+    real, intent(inout) :: x(:)
+    integer :: j
+    from_c = c(1)
+    do concurrent (j = 1:size(x))
+        x(j) = 1
+    end do
+end function
+end program
+)";
+    bool deferred = true;
+    CHECK(gpu_sync_trace(common, "sync_common", "inner", false, &deferred)
+        == "[L|]S");
+    CHECK_FALSE(deferred);
+    deferred = true;
+    gpu_sync_trace(common, "sync_common", "via_first", false, &deferred);
+    CHECK_FALSE(deferred);
+    deferred = true;
+    gpu_sync_trace(common, "sync_common", "from_c", false, &deferred);
+    CHECK_FALSE(deferred);
+    CHECK(gpu_sync_trace(common, "", "sync_common")
+        == "[L|]SC[L|]SC[L|]S[L|]S");
+    // Every host counts: `inner` names the COMMON variable of the program,
+    // the host of its host. Neither gets a twin, so `outer` launches nothing
+    // it waits for.
+    const std::string nested = R"(
+program sync_common_nested
+implicit none
+real :: c(100), x(100), t
+common /blk/ c
+c = 1
+x = 1
+call outer(x, t)
+print *, t
+contains
+subroutine outer(a, s)
+    real, intent(inout) :: a(:)
+    real, intent(out) :: s
+    call inner(a)
+    call inner(a)
+    s = a(1)
+contains
+    subroutine inner(b)
+        real, intent(inout) :: b(:)
+        real :: d
+        integer :: i
+        d = c(1)
+        do concurrent (i = 1:size(b))
+            b(i) = 2*b(i) + d
+        end do
+    end subroutine
+end subroutine
+end program
+)";
+    deferred = true;
+    CHECK(gpu_sync_trace(nested, "sync_common_nested", "outer", false,
+        &deferred) == "CC");
+    CHECK_FALSE(deferred);
+    // A saved variable of a host that is a procedure is not in the frame
+    // either: `inner` reaches `sv` by calling the host again. An initialized
+    // local is saved, and so is a saved local of a `block`.
+    const std::string saved = R"(
+recursive subroutine sync_saved(depth, r)
+implicit none
+integer, intent(in) :: depth
+real, intent(out) :: r
+real, save :: sv(10)
+real :: a(10)
+integer :: i
+if (depth > 0) then
+    r = sv(1)
+    return
+end if
+do concurrent (i = 1:10)
+    sv(i) = i
+end do
+call inner(a)
+r = a(1)
+contains
+subroutine inner(x)
+    real, intent(inout) :: x(:)
+    real :: t
+    integer :: j
+    call sync_saved(1, t)
+    do concurrent (j = 1:size(x))
+        x(j) = t
+    end do
+end subroutine
+end subroutine
+
+subroutine sync_initialized(r)
+implicit none
+real, intent(out) :: r
+real :: u(100) = 1
+call step(u)
+r = u(1)
+contains
+subroutine step(x)
+    real, intent(inout) :: x(:)
+    integer :: i
+    do concurrent (i = 1:size(x))
+        x(i) = 2*x(i)
+    end do
+end subroutine
+end subroutine
+
+subroutine sync_block_saved(r)
+implicit none
+real, intent(out) :: r
+real :: a(10)
+a = 0
+block
+    real, save :: sv(10)
+    sv = 1
+    call step(a)
+    r = sv(1) + a(1)
+end block
+contains
+subroutine step(x)
+    real, intent(inout) :: x(:)
+    integer :: i
+    do concurrent (i = 1:size(x))
+        x(i) = x(i) + 1
+    end do
+end subroutine
+end subroutine
+)";
+    deferred = true;
+    gpu_sync_trace(saved, "sync_saved", "inner", false, &deferred);
+    CHECK_FALSE(deferred);
+    CHECK(gpu_sync_trace(saved, "", "sync_saved") == "[|][L|]SC");
+    deferred = true;
+    gpu_sync_trace(saved, "sync_initialized", "step", false, &deferred);
+    CHECK_FALSE(deferred);
+    deferred = true;
+    gpu_sync_trace(saved, "sync_block_saved", "step", false, &deferred);
+    CHECK_FALSE(deferred);
+    // A main program is not entered again: its saved and initialized
+    // variables do not refuse the twin.
+    const std::string program = R"(
+program sync_main_saved
+implicit none
+real, save :: sv(100)
+real :: w(100) = 1
+sv = 0
+call add_one(sv)
+call add_one(w)
+print *, sv(1), w(1)
+contains
+subroutine add_one(a)
+    real, intent(inout) :: a(:)
+    integer :: i
+    do concurrent (i = 1:size(a))
+        a(i) = a(i) + 1
+    end do
+end subroutine
+end program
+)";
+    deferred = false;
+    CHECK(gpu_sync_trace(program, "sync_main_saved", "add_one", false,
+        &deferred) == "[L|]");
+    CHECK(deferred);
+    CHECK(gpu_sync_trace(program, "", "sync_main_saved") == "CCS");
+}
+
+TEST_CASE("GPU internal procedures named like a twin are not taken for one") {
+    // The internal procedure `foo__gpu_deferred` is the user's: the call of
+    // `foo` stays a call of `foo`, which waits before it returns.
+    const std::string source = R"(
+program sync_twin_name
+implicit none
+type :: box
+    real :: v(100)
+end type
+type(box) :: b
+b%v = 0
+call foo(b)
+print *, b%v(1)
+contains
+subroutine foo(x)
+    type(box), intent(inout) :: x
+    integer :: i
+    do concurrent (i = 1:100)
+        x%v(i) = x%v(i) + 1
+    end do
+end subroutine
+subroutine foo__gpu_deferred(x)
+    type(box), intent(inout) :: x
+    x%v = -5
+end subroutine
+end program
+)";
+    std::vector<std::string> calls;
+    gpu_sync_trace(source, "", "sync_twin_name", false, nullptr, &calls);
+    REQUIRE(calls.size() == 1);
+    CHECK(calls[0] == "foo");
 }
 
 TEST_CASE("GPU twins return without waiting for the launches that read "

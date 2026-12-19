@@ -5,6 +5,7 @@
 #include <libasr/containers.h>
 #include <libasr/pass/device_launch_expand.h>
 #include <libasr/pass/gpu_decline.h>
+#include <libasr/pass/gpu_device_struct_storage.h>
 #include <libasr/pass/access_paths.h>
 #include <libasr/pass/gpu_launch_sync.h>
 #include <libasr/pass/intrinsic_function_registry.h>
@@ -105,6 +106,13 @@ compiled with a device like this unit, so it defines their twins.
   of that procedure in this file is redirected to the twin too. A module
   procedure is unchanged: only its declaration decides, so a target dummy
   still gets no twin.
+* So does an internal procedure of a main program, or of a procedure whose
+  body this unit compiles, when it reaches nothing of its hosts that a
+  module procedure could not. One that names a host variable takes the
+  host's frame (nested_vars) as a dummy and gets none, and none gets one
+  while a host has a COMMON or threadprivate variable, or is a procedure
+  with a saved variable, which a recursive call could reach. Those still
+  wait before they return.
 
 Storage a launch only reads the runtime may hand the kernel in place (the
 unified and managed memory models), so a GpuWait -- wait for the launches
@@ -424,7 +432,7 @@ bool scalar_result(ASR::Function_t *fn) {
 }
 
 bool target_dummy_escaped(ASR::Function_t *fn);
-bool external_gets_twin(ASR::Function_t *fn);
+bool body_gets_twin(ASR::Function_t *fn);
 
 // The variables of `scope` an expression or type names.
 class DeclarationNames : public ASR::BaseWalkVisitor<DeclarationNames> {
@@ -610,8 +618,68 @@ ASR::Function_t *make_twin(Allocator &al, SymbolTable *parent_scope,
     return ASR::down_cast<ASR::Function_t>(twin);
 }
 
+// Whether this translation unit compiles the body of procedure `sym`.
+bool compiles_body(ASR::symbol_t *sym) {
+    if (!ASR::is_a<ASR::Function_t>(*sym)) return false;
+    ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(sym);
+    ASR::FunctionType_t *type = ASRUtils::get_FunctionType(fn);
+    return fn->m_gpu == nullptr
+        && type->m_deftype == ASR::deftypeType::Implementation
+        && type->m_abi == ASR::abiType::Source;
+}
+
+// Adds to `candidates` the external procedures of the translation unit and
+// the internal procedures of its programs and procedures, module procedures
+// included, that body_gets_twin selects. Only twins at file scope are found
+// by name: an internal procedure has none yet, and may be named like one.
+void body_twin_candidates(SymbolTable *scope, Deferral &deferral,
+        std::vector<ASR::Function_t*> &candidates) {
+    bool external = ASR::is_a<ASR::unit_t>(*scope->asr_owner);
+    std::vector<SymbolTable*> hosts;
+    for (auto &item : scope->get_scope()) {
+        if (ASR::is_a<ASR::Program_t>(*item.second)) {
+            hosts.push_back(ASR::down_cast<ASR::Program_t>(item.second)
+                ->m_symtab);
+            continue;
+        }
+        if (ASR::is_a<ASR::Module_t>(*item.second)) {
+            for (auto &member : ASR::down_cast<ASR::Module_t>(item.second)
+                    ->m_symtab->get_scope()) {
+                if (compiles_body(member.second)) {
+                    hosts.push_back(ASR::down_cast<ASR::Function_t>(
+                        member.second)->m_symtab);
+                }
+            }
+            continue;
+        }
+        if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
+        ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(item.second);
+        if (compiles_body(item.second)) hosts.push_back(fn->m_symtab);
+        if (external && made_twin(fn)) {
+            deferral.twins.insert(fn);
+            deferral.own.insert(fn);
+            continue;
+        }
+        ASR::symbol_t *t = external ? scope->get_symbol(twin_name(fn))
+            : nullptr;
+        if (t != nullptr && ASR::is_a<ASR::Function_t>(*t)) {
+            ASR::Function_t *twin = ASR::down_cast<ASR::Function_t>(t);
+            deferral.twin[fn] = twin;
+            deferral.twins.insert(twin);
+            deferral.own.insert(twin);
+            deferral.external_by_name[fn->m_name] = twin;
+            continue;
+        }
+        if (body_gets_twin(fn)) candidates.push_back(fn);
+    }
+    for (SymbolTable *host : hosts) {
+        body_twin_candidates(host, deferral, candidates);
+    }
+}
+
 // Gives every procedure of the modules of `unit` that gets_twin selects its
-// twin, the modules loaded from module files included. A procedure that has
+// twin, the modules loaded from module files included, then the external
+// and internal procedures that body_gets_twin selects. A procedure that has
 // one already, because the pass runs again, keeps it, and a twin gets none.
 void make_twins(Allocator &al, ASR::TranslationUnit_t &unit,
         Deferral &deferral) {
@@ -656,29 +724,11 @@ void make_twins(Allocator &al, ASR::TranslationUnit_t &unit,
             if (!m->m_loaded_from_mod) deferral.own.insert(twin);
         }
     }
-    // External procedures. A twin is worth making only when the body
-    // launches or calls one that does; a declaration-only twin of every
+    // External and internal procedures. A twin is worth making only when the
+    // body launches or calls one that does; a declaration-only twin of every
     // array helper would mark launches the body does not make.
     std::vector<ASR::Function_t*> candidates;
-    for (auto &item : unit.m_symtab->get_scope()) {
-        if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
-        ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(item.second);
-        if (made_twin(fn)) {
-            deferral.twins.insert(fn);
-            deferral.own.insert(fn);
-            continue;
-        }
-        ASR::symbol_t *t = unit.m_symtab->get_symbol(twin_name(fn));
-        if (t != nullptr && ASR::is_a<ASR::Function_t>(*t)) {
-            ASR::Function_t *twin = ASR::down_cast<ASR::Function_t>(t);
-            deferral.twin[fn] = twin;
-            deferral.twins.insert(twin);
-            deferral.own.insert(twin);
-            deferral.external_by_name[fn->m_name] = twin;
-            continue;
-        }
-        if (external_gets_twin(fn)) candidates.push_back(fn);
-    }
+    body_twin_candidates(unit.m_symtab, deferral, candidates);
     bool grew = true;
     while (grew) {
         grew = false;
@@ -688,12 +738,15 @@ void make_twins(Allocator &al, ASR::TranslationUnit_t &unit,
                 left.push_back(fn);
                 continue;
             }
-            ASR::Function_t *twin = make_twin(al, unit.m_symtab, fn);
+            SymbolTable *host = fn->m_symtab->parent;
+            ASR::Function_t *twin = make_twin(al, host, fn);
             if (twin == nullptr) continue;
             deferral.twin[fn] = twin;
             deferral.twins.insert(twin);
             deferral.own.insert(twin);
-            deferral.external_by_name[fn->m_name] = twin;
+            if (host == unit.m_symtab) {
+                deferral.external_by_name[fn->m_name] = twin;
+            }
             grew = true;
         }
         candidates.swap(left);
@@ -969,18 +1022,54 @@ bool target_dummy_escaped(ASR::Function_t *fn) {
     return false;
 }
 
-// An external procedure of this translation unit. The body is compiled
-// here, so unlike a module procedure the choice may use it: another file
-// calls the original, which waits. A target dummy still gets a twin unless
-// the body associates a pointer with it. The caller may already have
-// associated one with the actual argument; that does not refuse the twin,
-// but a call here that can read through it waits for the launch first.
-bool external_gets_twin(ASR::Function_t *fn) {
+// Whether `host`, or a host it is in, has storage its internal procedures
+// may reach without its frame (nested_vars): a COMMON or threadprivate
+// variable, or, in a procedure, a saved one. Block scopes count.
+bool host_storage_not_in_frame(SymbolTable *host) {
+    for (SymbolTable *s = host; s != nullptr && s->asr_owner != nullptr
+            && ASR::is_a<ASR::symbol_t>(*s->asr_owner); s = s->parent) {
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+        bool program = ASR::is_a<ASR::Program_t>(*owner);
+        if (!program && !ASR::is_a<ASR::Function_t>(*owner)) break;
+        std::vector<SymbolTable*> scopes;
+        gpu_routine_scopes(s, scopes);
+        for (SymbolTable *scope : scopes) {
+            for (auto &item : scope->get_scope()) {
+                if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
+                    item.second);
+                if (!ASRUtils::is_reached_through_host_frame(*v)
+                        || (!program
+                            && v->m_storage == ASR::storage_typeType::Save)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// An external procedure of this translation unit, or an internal procedure
+// whose hosts have no storage outside its frame (host_storage_not_in_frame).
+// The body is compiled here, so unlike a module procedure the choice may use
+// it: another file calls the original, which waits. A target dummy still
+// gets a twin unless the body associates a pointer with it. The caller may
+// already have associated one with the actual argument; that does not refuse
+// the twin, but a call here that can read through it waits for the launch
+// first.
+bool body_gets_twin(ASR::Function_t *fn) {
     SymbolTable *parent = fn->m_symtab == nullptr ? nullptr
         : fn->m_symtab->parent;
-    if (parent == nullptr || parent->asr_owner == nullptr
-            || !ASR::is_a<ASR::unit_t>(*parent->asr_owner)) {
-        return false;
+    if (parent == nullptr || parent->asr_owner == nullptr) return false;
+    if (!ASR::is_a<ASR::unit_t>(*parent->asr_owner)) {
+        if (!ASR::is_a<ASR::symbol_t>(*parent->asr_owner)) return false;
+        ASR::symbol_t *host = ASR::down_cast<ASR::symbol_t>(
+            parent->asr_owner);
+        if ((!ASR::is_a<ASR::Program_t>(*host)
+                    && !ASR::is_a<ASR::Function_t>(*host))
+                || host_storage_not_in_frame(parent)) {
+            return false;
+        }
     }
     if (fn->m_gpu != nullptr || !scalar_result(fn)) return false;
     ASR::FunctionType_t *type = ASRUtils::get_FunctionType(fn);
