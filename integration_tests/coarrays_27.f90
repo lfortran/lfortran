@@ -1,11 +1,10 @@
-! run with 4 images
 program coarrays_27
     implicit none
 
     integer :: x[*] = 0
 
-    ! Image 4 updates x on image 1
-    if (this_image() == 4) then
+    ! The last image updates x on image 1
+    if (this_image() == num_images()) then
         x[1] = 123
     end if
 
