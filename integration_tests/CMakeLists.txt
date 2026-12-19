@@ -4781,6 +4781,7 @@ RUN(NAME file_open_15 LABELS gfortran llvm)
 RUN(NAME file_open_16 LABELS gfortran llvm)
 RUN(NAME file_open_17 LABELS gfortran llvm)
 RUN(NAME file_open_18 LABELS gfortran llvm)
+RUN(NAME file_read_implied_do_char_01 LABELS gfortran llvm)
 RUN(NAME file_stream_read_ahead_01 LABELS gfortran llvm)
 RUN(NAME file_stream_read_ahead_02 LABELS gfortran llvm)
 

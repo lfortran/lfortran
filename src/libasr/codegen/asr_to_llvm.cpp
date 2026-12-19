@@ -28843,6 +28843,10 @@ public:
                                         int a_kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
                                         llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32, a_kind));
                                         builder->CreateCall(fn, {section_ptr, size, kind_val, stride_val, unit_val, iostat});
+                                    } else if (ASR::is_a<ASR::String_t>(*elem_type)) {
+                                        auto [arr_data, elem_len_llvm] = llvm_utils->get_string_length_data(
+                                            ASR::down_cast<ASR::String_t>(elem_type), section_ptr);
+                                        builder->CreateCall(fn, {arr_data, elem_len_llvm, size, unit_val, iostat});
                                     } else {
                                         builder->CreateCall(fn, {section_ptr, size, stride_val, unit_val, iostat});
                                     }
