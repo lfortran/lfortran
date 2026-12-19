@@ -3966,6 +3966,7 @@ RUN(NAME derived_types_same_name_01 LABELS gfortran llvm EXTRAFILES derived_type
 RUN(NAME derived_types_private_component_01 LABELS gfortran llvm) # private components are accessible within their module, its procedures and submodules (#16146)
 RUN(NAME derived_types_private_component_02 LABELS gfortran llvm) # structure constructors with private components within their module, and with only public components outside it (#16102)
 RUN(NAME derived_types_generic_host_local_01 LABELS gfortran llvm) # generic interface named like a use-associated derived type (#16100)
+RUN(NAME derived_types_member_shadow_arg_01 LABELS gfortran llvm)
 RUN(NAME parent_component_01 LABELS gfortran llvm) # parent component reference, v%a_t, with the types in a program or procedure (#13073)
 RUN(NAME derived_types_vector_subscript_01 LABELS gfortran llvm) # vector subscript then component, c(idx)%n and z(idx)%re (#16913)
 RUN(NAME derived_types_vector_subscript_02 LABELS gfortran llvm) # component of an array assigned from a vector subscript, s%val = pool(idx) (#17241)
