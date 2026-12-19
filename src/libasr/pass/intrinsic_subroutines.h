@@ -865,13 +865,15 @@ namespace GetCommandArgument {
             end subroutine
         */
 
+        ASR::expr_t* number_i32 = CastingUtil::perform_casting(args[0], int32, al, loc);
+
             // Declare `_lfortran_get_command_argument_length` interface
         ASR::symbol_t *_lfortran_get_command_argument_length_interface = 
         b.create_c_func_subroutines(c_func_name_2, fn_symtab, 1, int32);
         fn_symtab->add_symbol(c_func_name_2, _lfortran_get_command_argument_length_interface);
         dep.push_back(al, s2c(al, c_func_name_2));
         Vec<ASR::expr_t*> call_args; call_args.reserve(al, 1);
-        call_args.push_back(al, args[0]);
+        call_args.push_back(al, number_i32);
         body.push_back(al, b.Assignment(length_to_allocate,
             b.Call(_lfortran_get_command_argument_length_interface, call_args, int32)));
             
@@ -897,7 +899,7 @@ namespace GetCommandArgument {
                 fn_symtab->add_symbol(c_func_name_1, _lfortran_get_command_argument_value);
                 dep.push_back(al, s2c(al, c_func_name_1));
                 Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 1);
-                call_args.push_back(al, {loc, args[0]});
+                call_args.push_back(al, {loc, number_i32});
                 call_args.push_back(al, {loc, ASRUtils::create_string_physical_cast(al, command_argument_holder,
                         get_string_type(parameter_types[1])->m_physical_type)});
                 body.push_back(al, b.SubroutineCall(_lfortran_get_command_argument_value, call_args));
@@ -908,7 +910,9 @@ namespace GetCommandArgument {
         }
         if (overload_id & LENGTH_BIT) {
             fill_func_arg_sub("length", arg_types[optional_arg_index], Out);
-            body.push_back(al, b.Assignment(args[optional_arg_index], b.Var(fn_symtab->resolve_symbol("length_to_allocate"))));
+            body.push_back(al, b.Assignment(args[optional_arg_index],
+                CastingUtil::perform_casting(b.Var(fn_symtab->resolve_symbol("length_to_allocate")),
+                    arg_types[optional_arg_index], al, loc)));
             optional_arg_index++;
         }
         if (overload_id & STATUS_BIT) {
@@ -920,13 +924,15 @@ namespace GetCommandArgument {
                 dep.push_back(al, s2c(al, c_func_name_3));
                 ASR::expr_t* stat = declare("stat", int32, Local);
                 Vec<ASR::expr_t*> call_args; call_args.reserve(al, 1);
-                call_args.push_back(al, args[0]);
-                if (overload_id & VALUE_BIT) call_args.push_back(al, b.StringLen(args[1]));
+                call_args.push_back(al, number_i32);
+                if (overload_id & VALUE_BIT) call_args.push_back(al, CastingUtil::perform_casting(b.StringLen(args[1]), int32, al, loc));
                 else call_args.push_back(al, length_to_allocate);
                 call_args.push_back(al, length_to_allocate);
                 body.push_back(al, b.Assignment(stat, b.Call(_lfortran_get_command_argument_status, call_args, int32)));
             }
-            body.push_back(al, b.Assignment(args[optional_arg_index], b.Var(fn_symtab->resolve_symbol("stat"))));
+            body.push_back(al, b.Assignment(args[optional_arg_index],
+                CastingUtil::perform_casting(b.Var(fn_symtab->resolve_symbol("stat")),
+                    arg_types[optional_arg_index], al, loc)));
         }
 
         ASR::symbol_t *new_symbol = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
@@ -1450,7 +1456,8 @@ namespace GetEnvironmentVariable {
             int arg_idx = 2; // Start after name and value
             if (has_length) {
                 fill_func_arg_sub("length", arg_types[arg_idx], Out);
-                body.push_back(al, b.Assignment(args[arg_idx], length_to_allocate));
+                body.push_back(al, b.Assignment(args[arg_idx],
+                    CastingUtil::perform_casting(length_to_allocate, arg_types[arg_idx], al, loc)));
                 arg_idx++;
             }
             if (has_status) {
@@ -1460,14 +1467,16 @@ namespace GetEnvironmentVariable {
                     status_func_name, fn_symtab, 3,
                     {b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1),
                      int32, int32},
-                    arg_types[arg_idx]);
+                    int32);
                 fn_symtab->add_symbol(status_func_name, _lfortran_get_environment_variable_status);
                 dep.push_back(al, s2c(al, status_func_name));
                 Vec<ASR::expr_t*> status_call_args; status_call_args.reserve(al, 3);
                 status_call_args.push_back(al, ASRUtils::create_string_physical_cast(al, args[0], ASR::CChar));
                 status_call_args.push_back(al, name_len);
-                status_call_args.push_back(al, b.StringLen(args[1] /* value */));
-                body.push_back(al, b.Assignment(args[arg_idx], b.Call(_lfortran_get_environment_variable_status, status_call_args, arg_types[arg_idx])));
+                status_call_args.push_back(al, CastingUtil::perform_casting(b.StringLen(args[1] /* value */), int32, al, loc));
+                body.push_back(al, b.Assignment(args[arg_idx],
+                    CastingUtil::perform_casting(b.Call(_lfortran_get_environment_variable_status, status_call_args, int32),
+                        arg_types[arg_idx], al, loc)));
                 arg_idx++;
             }
             if (has_trim_name) {
@@ -1484,13 +1493,14 @@ namespace GetEnvironmentVariable {
                 ASR::symbol_t *s = b.create_c_func_subroutines_with_return_type(c_func_name, fn_symtab, 2,
                     {b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1),
                     int32},
-                    arg_types[arg_idx]);
+                    int32);
                 fn_symtab->add_symbol(c_func_name, s);
                 dep.push_back(al, s2c(al, c_func_name));
                 Vec<ASR::expr_t*> call_args; call_args.reserve(al, 1);
                 call_args.push_back(al,  ASRUtils::create_string_physical_cast(al, args[0], ASR::CChar));
                 call_args.push_back(al, name_len);
-                body.push_back(al, b.Assignment(args[arg_idx], b.Call(s, call_args, arg_types[arg_idx])));
+                body.push_back(al, b.Assignment(args[arg_idx],
+                    CastingUtil::perform_casting(b.Call(s, call_args, int32), arg_types[arg_idx], al, loc)));
                 arg_idx++;
             }
 
@@ -1502,14 +1512,16 @@ namespace GetEnvironmentVariable {
                     status_func_name, fn_symtab, 2,
                     {b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1),
                      int32},
-                    arg_types[arg_idx]);
+                    int32);
                 fn_symtab->add_symbol(status_func_name, _lfortran_get_environment_variable_status);
                 dep.push_back(al, s2c(al, status_func_name));
                 // Call the status function and assign result
                 Vec<ASR::expr_t*> status_call_args; status_call_args.reserve(al, 2);
                 status_call_args.push_back(al, ASRUtils::create_string_physical_cast(al, args[0], ASR::CChar));
                 status_call_args.push_back(al, name_len);
-                body.push_back(al, b.Assignment(args[arg_idx], b.Call(_lfortran_get_environment_variable_status, status_call_args, arg_types[arg_idx])));
+                body.push_back(al, b.Assignment(args[arg_idx],
+                    CastingUtil::perform_casting(b.Call(_lfortran_get_environment_variable_status, status_call_args, int32),
+                        arg_types[arg_idx], al, loc)));
                 arg_idx++;
             }
 
