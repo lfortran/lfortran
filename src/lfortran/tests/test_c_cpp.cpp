@@ -1,5 +1,7 @@
 #include <tests/doctest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 #include <lfortran/fortran_evaluator.h>
@@ -163,4 +165,28 @@ end function
     size_t first = out.result.find("s = s + 40;");
     REQUIRE(first != std::string::npos);
     CHECK(out.result.find("s = s + 40;", first + 1) == std::string::npos);
+}
+
+TEST_CASE("The C++ backend compiles with the C++ standard of Kokkos") {
+    namespace fs = std::filesystem;
+    fs::path dir = fs::temp_directory_path() / "lfortran_test_kokkos_cxx_std";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    auto cxx_std = [&](const std::string &config) {
+        std::ofstream(dir / "KokkosCore_config.h") << config;
+        return LCompilers::LFortran::get_kokkos_cxx_std(dir.string());
+    };
+    // Kokkos 5 requires C++20.
+    CHECK(cxx_std("#define KOKKOS_VERSION 50300\n"
+        "#define KOKKOS_ENABLE_CXX20\n"
+        "/* #undef KOKKOS_ENABLE_CXX23 */\n") == "c++20");
+    CHECK(cxx_std("#define KOKKOS_VERSION 40401\n"
+        "#define KOKKOS_ENABLE_CXX17\n"
+        "/* #undef KOKKOS_ENABLE_CXX20 */\n") == "c++17");
+    CHECK(cxx_std("#define KOKKOS_ENABLE_CXX23\n") == "c++23");
+    // The generated code needs at least C++17.
+    CHECK(cxx_std("#define KOKKOS_ENABLE_CXX14\n"
+        "#define KOKKOS_ENABLE_CXX11_DISPATCH_LAMBDA\n") == "c++17");
+    fs::remove_all(dir);
+    CHECK(LCompilers::LFortran::get_kokkos_cxx_std(dir.string()) == "c++17");
 }
