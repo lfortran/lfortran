@@ -6478,7 +6478,10 @@ public:
 
     void visit_AssociateBlock(const AST::AssociateBlock_t& x) {
         SymbolTable* new_scope = al.make_new<SymbolTable>(current_scope);
-        std::string name = current_scope->get_unique_name("associate_block");
+        // A named construct is called by its name, so that an EXIT with
+        // that name finds it.
+        std::string name = current_scope->get_unique_name(
+            x.m_stmt_name ? std::string(x.m_stmt_name) : std::string("associate_block"));
         ASR::asr_t* associate_block = ASR::make_AssociateBlock_t(al, x.base.base.loc,
                                         new_scope, s2c(al, name), nullptr, 0);
         Vec<ASR::stmt_t*> body;

@@ -89,6 +89,16 @@ inline ASR::expr_t* gen_test_expr_CaseStmt_Range(Allocator& al, const Location& 
 void case_to_if(Allocator& al, const ASR::Select_t& x, ASR::expr_t* a_test, Vec<ASR::stmt_t*>& body) {
     if( x.n_body == 0 ) {
         body.reserve(al, x.n_default);
+        if (x.m_name && x.n_default > 0) {
+            // Keep the name of the construct: an EXIT with that name in the
+            // default case leaves the construct.
+            const Location &loc = x.base.base.loc;
+            ASR::expr_t *always = ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, true,
+                ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4))));
+            body.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, x.m_name, always,
+                x.m_default, x.n_default, nullptr, 0)));
+            return;
+        }
         for( size_t i = 0; i < x.n_default; i++ ) {
             body.push_back(al, x.m_default[i]);
         }
