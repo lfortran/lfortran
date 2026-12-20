@@ -32783,6 +32783,8 @@ public:
             std::uint64_t m_h;
             ASR::Variable_t *orig_arg = nullptr;
             std::string orig_arg_name = "";
+            // Set when the address of the data of a scalar allocatable component is loaded.
+            bool data_address_loaded = false;
             if( func_subrout->type == ASR::symbolType::Function ) {
                 ASR::Function_t* func = down_cast<ASR::Function_t>(func_subrout);
                 set_func_subrout_params(func, x_abi, m_h, orig_arg, orig_arg_name, orig_arg_intent, i);
@@ -33662,6 +33664,7 @@ public:
                                             !skip_load_for_pointer_dummy_arg) {
                                         llvm::Type* value_type = llvm_utils->get_type_from_ttype_t_util(x.m_args[i].m_value, arg_type, module.get());
                                         value = llvm_utils->CreateLoad2(value_type, value);
+                                        data_address_loaded = true;
                                     }
                                 }
                         }
@@ -33837,7 +33840,8 @@ public:
                         // reached through the address of the pointer.
                         if (LLVM::is_llvm_pointer(*arg_type) &&
                                 (LLVM::is_llvm_pointer(*orig_arg->m_type) ||
-                                 !ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value))) {
+                                 !(ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value) ||
+                                   data_address_loaded))) {
                             poly_scalar_ptr = llvm_utils->CreateLoad2(
                                 elem_llvm_chk->getPointerTo(), tmp);
                         }
