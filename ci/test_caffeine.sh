@@ -158,6 +158,11 @@ CAF_IMAGES=${CAF_IMAGES:-2}
 
 echo "Using CAF_IMAGES=$CAF_IMAGES"
 
+# Cap Caffeine's per-image shared heap so leak-detection tests (coarrays_70,
+# coarrays_102) reliably exhaust the heap on a leak without allocating GiBs of
+# memory in OpenCoarrays/MPI_Win_allocate (coarrays_99 needs ~15 MiB).
+export CAF_HEAP_SIZE="${CAF_HEAP_SIZE:-32M}"
+
 # OpenCoarrays (caf/cafrun) does not support character arguments to co_max/co_min,
 # so the gfortran cross-check is skipped for those tests. LFortran + Caffeine still
 # runs them, so LFortran's own behaviour stays verified.
