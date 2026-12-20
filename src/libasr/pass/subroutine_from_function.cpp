@@ -116,15 +116,16 @@ public:
                     result_type, result_var->m_type_declaration)) {
                 // intent_out_deallocate has already run, so the new
                 // intent(out) dummy gets what it does on entry here.
-                if (ASRUtils::get_FunctionType(x)->m_deftype ==
-                        ASR::deftypeType::Implementation) {
+                // Skip procedures defined elsewhere (interfaces and
+                // separately-compiled module procedures whose defining unit
+                // initializes their body), so stripped bodies stay empty.
+                if (!ASRUtils::is_defined_elsewhere(x)) {
                     apply_intent_out_on_entry(al, x, x.n_args - 1);
                 }
                 return;
             }
             result_var->m_intent = ASR::intentType::InOut;
-            if (ASRUtils::get_FunctionType(x)->m_deftype ==
-                    ASR::deftypeType::Implementation) {
+            if (!ASRUtils::is_defined_elsewhere(x)) {
                 initialize_function_result_on_entry(al, x, result);
             }
         }
