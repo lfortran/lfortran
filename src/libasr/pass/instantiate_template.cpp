@@ -3572,6 +3572,58 @@ public:
         return ASR::make_BlockCall_t(al, x->base.base.loc, x->m_label, m);
     }
 
+    ASR::symbol_t* make_symbol_visible(ASR::symbol_t* symbol) {
+        if (!symbol || ASRUtils::is_visible_from(symbol, new_scope)) return symbol;
+        ASR::symbol_t* definition = ASRUtils::symbol_get_past_external(symbol);
+        return ASRUtils::import_symbol(al, definition, new_scope,
+            ASR::accessType::Private, "1_");
+    }
+
+    ASR::asr_t* duplicate_Allocate(ASR::Allocate_t* x) {
+        auto* alloc = ASR::down_cast2<ASR::Allocate_t>(
+            BaseExprStmtDuplicator<BodyInstantiator>::duplicate_Allocate(x));
+        for (size_t i = 0; i < alloc->n_args; i++) {
+            auto& arg = alloc->m_args[i];
+            if (!arg.m_sym_subclass) continue;
+            ASR::symbol_t* sub = ASRUtils::symbol_get_past_external(arg.m_sym_subclass);
+            std::string name = ASRUtils::symbol_name(sub);
+            if (ASR::symbol_t* local_type = instantiated_local_type(sub)) {
+                arg.m_sym_subclass = local_type;
+            } else if (symbol_subs.find(name) != symbol_subs.end()) {
+                arg.m_sym_subclass = make_symbol_visible(symbol_subs[name]);
+            } else if (ASR::symbol_t* owner = ASRUtils::get_asr_owner(sub);
+                    owner && ASR::is_a<ASR::Template_t>(*owner)) {
+                SymbolTable* sub_scope = ASRUtils::symbol_parent_symtab(sub);
+                SymbolTable* o = old_scope;
+                SymbolTable* n = new_scope;
+                while (o != nullptr && n != nullptr && o != sub_scope) {
+                    o = o->parent;
+                    n = n->parent;
+                }
+                if (o == sub_scope && n != nullptr) {
+                    std::string new_name = n->get_unique_name("__asr_" + name, false);
+                    SymbolInstantiator t_i(al, template_scope, n,
+                        type_subs, symbol_subs, new_name, sub);
+                    ASR::symbol_t* inst_sub = t_i.instantiate();
+                    BodyInstantiator t_b(al, template_scope, type_subs, symbol_subs,
+                        inst_sub, sub, instantiated_bodies);
+                    t_b.instantiate();
+                    arg.m_sym_subclass = make_symbol_visible(inst_sub);
+                } else {
+                    arg.m_sym_subclass = make_symbol_visible(arg.m_sym_subclass);
+                }
+            } else {
+                arg.m_sym_subclass = make_symbol_visible(arg.m_sym_subclass);
+            }
+            if (arg.m_type && ASR::is_a<ASR::StructType_t>(*arg.m_type)) {
+                auto* s = ASR::down_cast<ASR::StructType_t>(arg.m_type);
+                arg.m_type = ASRUtils::make_StructType_t_util(
+                    al, s->base.base.loc, arg.m_sym_subclass, s->m_is_cstruct);
+            }
+        }
+        return &alloc->base.base;
+    }
+
     ASR::asr_t* duplicate_Assignment(ASR::Assignment_t *x) {
         ASR::expr_t *target = duplicate_expr(x->m_target);
         ASR::expr_t *value = duplicate_expr(x->m_value);
