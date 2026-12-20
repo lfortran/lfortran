@@ -19,8 +19,8 @@ character(len=4, kind=1), dimension(:), pointer :: __libasr_created__array_secti
 integer(4), dimension(:), pointer :: __libasr_created__array_section_2
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_1
-type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_10
-type(big_t), dimension(:, :), pointer :: __libasr_created__array_section_pointer_11
+type(big_t), dimension(:, :), pointer :: __libasr_created__array_section_pointer_10
+type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_11
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_12
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_13
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_14
@@ -31,7 +31,6 @@ type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_18
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_19
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_2
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_20
-type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_21
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_3
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_4
 type(big_t), dimension(:), pointer :: __libasr_created__array_section_pointer_5
@@ -163,10 +162,9 @@ if (__libasr_created__intrinsic_array_function_Any19) then
     error stop
 end if
 deallocate(__libasr_created__intrinsic_array_function_MaxVal)
+allocate(__libasr_created__intrinsic_array_function_MaxVal((0 > (n - 1 + 1)/1 ? 0 : (n - 1 + 1)/1)))
 __libasr_created__array_section_pointer_3 => arr(1:n)
-allocate(__libasr_created__intrinsic_array_function_MaxVal(size(__libasr_created__array_section_pointer_3, 1)))
-__libasr_created__array_section_pointer_4 => arr(1:n)
-__libasr_created__intrinsic_array_function_MaxVal = __libasr_created__array_section_pointer_4%x
+__libasr_created__intrinsic_array_function_MaxVal = __libasr_created__array_section_pointer_3%x
 m = MaxVal(__libasr_created__intrinsic_array_function_MaxVal)
 if (m /= 30) then
     error stop
@@ -174,17 +172,17 @@ end if
 if (1*(0 > (n - 1 + 1)/1 ? 0 : (n - 1 + 1)/1) /= 3) then
     error stop
 end if
-__libasr_created__array_section_pointer_5 => arr(lbound(arr, 1):ubound(arr, 1))
-y(lbound(y, 1):ubound(y, 1)) = __libasr_created__array_section_pointer_5%sub%z
+__libasr_created__array_section_pointer_4 => arr(lbound(arr, 1):ubound(arr, 1))
+y(lbound(y, 1):ubound(y, 1)) = __libasr_created__array_section_pointer_4%sub%z
 __libasr_created__intrinsic_array_function_Any3 = y /= __libasr_created_integer_compare_right_3
 __libasr_created__intrinsic_array_function_Any20 = Any(__libasr_created__intrinsic_array_function_Any3)
 if (__libasr_created__intrinsic_array_function_Any20) then
     error stop
 end if
+__libasr_created__array_section_pointer_5 => arr(lbound(arr, 1):ubound(arr, 1))
+__libasr_created_integer_binop_left_ = __libasr_created__array_section_pointer_5%x
 __libasr_created__array_section_pointer_6 => arr(lbound(arr, 1):ubound(arr, 1))
-__libasr_created_integer_binop_left_ = __libasr_created__array_section_pointer_6%x
-__libasr_created__array_section_pointer_7 => arr(lbound(arr, 1):ubound(arr, 1))
-__libasr_created_integer_binop_right_ = __libasr_created__array_section_pointer_7%sub%z
+__libasr_created_integer_binop_right_ = __libasr_created__array_section_pointer_6%sub%z
 y(lbound(y, 1):ubound(y, 1)) = __libasr_created_integer_binop_left_ + __libasr_created_integer_binop_right_
 __libasr_created__intrinsic_array_function_Any4 = y /= __libasr_created_integer_compare_right_4
 __libasr_created__intrinsic_array_function_Any21 = Any(__libasr_created__intrinsic_array_function_Any4)
@@ -192,16 +190,16 @@ if (__libasr_created__intrinsic_array_function_Any21) then
     error stop
 end if
 __libasr_created__array_section_ => y3(lbound(y3, 1):ubound(y3, 1))
-__libasr_created__array_section_pointer_8 => arr(1:n)
-__libasr_created__array_section_ = __libasr_created__array_section_pointer_8%b(2)
+__libasr_created__array_section_pointer_7 => arr(1:n)
+__libasr_created__array_section_ = __libasr_created__array_section_pointer_7%b(2)
 __libasr_created__intrinsic_array_function_Any5 = y3 /= __libasr_created_integer_compare_right_5
 __libasr_created__intrinsic_array_function_Any22 = Any(__libasr_created__intrinsic_array_function_Any5)
 if (__libasr_created__intrinsic_array_function_Any22) then
     error stop
 end if
 __libasr_created__array_section_1 => cs(lbound(cs, 1):ubound(cs, 1))
-__libasr_created__array_section_pointer_9 => arr(1:n)
-__libasr_created__array_section_1 = __libasr_created__array_section_pointer_9%s
+__libasr_created__array_section_pointer_8 => arr(1:n)
+__libasr_created__array_section_1 = __libasr_created__array_section_pointer_8%s
 if (cs(1) /= "abcd" .or. cs(2) /= "efgh" .or. cs(3) /= "ijkl") then
     error stop
 end if
@@ -215,8 +213,8 @@ allocate(darr(4))
 do i = 1, 4
     darr(i)%x = i*5
 end do
-__libasr_created__array_section_pointer_10 => darr(lbound(darr, 1):ubound(darr, 1))
-y(lbound(y, 1):ubound(y, 1)) = __libasr_created__array_section_pointer_10%x
+__libasr_created__array_section_pointer_9 => darr(lbound(darr, 1):ubound(darr, 1))
+y(lbound(y, 1):ubound(y, 1)) = __libasr_created__array_section_pointer_9%x
 __libasr_created__intrinsic_array_function_Any6 = y /= __libasr_created_integer_compare_right_6
 __libasr_created__intrinsic_array_function_Any23 = Any(__libasr_created__intrinsic_array_function_Any6)
 if (__libasr_created__intrinsic_array_function_Any23) then
@@ -228,19 +226,19 @@ do j = 1, 3
         arr2d(i, j)%x = i*10 + j
     end do
 end do
-__libasr_created__array_section_pointer_11 => arr2d(lbound(arr2d, 1):ubound(arr2d, 1), lbound(arr2d, 2):ubound(arr2d, 2))
-y2d(lbound(y2d, 1):ubound(y2d, 1), lbound(y2d, 2):ubound(y2d, 2)) = __libasr_created__array_section_pointer_11%x
+__libasr_created__array_section_pointer_10 => arr2d(lbound(arr2d, 1):ubound(arr2d, 1), lbound(arr2d, 2):ubound(arr2d, 2))
+y2d(lbound(y2d, 1):ubound(y2d, 1), lbound(y2d, 2):ubound(y2d, 2)) = __libasr_created__array_section_pointer_10%x
 if (y2d(1, 1) /= 11 .or. y2d(2, 1) /= 21 .or. y2d(1, 2) /= 12 .or. y2d(2, 2) /= 22 .or. y2d(1, 3) /= 13 .or. y2d(2,&
          3) /= 23) then
     error stop
 end if
 y(lbound(y, 1):ubound(y, 1)) = 0
-__libasr_created__array_section_pointer_12 => arr(lbound(arr, 1):ubound(arr, 1))
-__libasr_created_integer_compare_left_ = __libasr_created__array_section_pointer_12%x
+__libasr_created__array_section_pointer_11 => arr(lbound(arr, 1):ubound(arr, 1))
+__libasr_created_integer_compare_left_ = __libasr_created__array_section_pointer_11%x
 __libasr_created__array_section_2 => y(lbound(y, 1):ubound(y, 1))
-__libasr_created__array_section_pointer_13 => arr(lbound(arr, 1):ubound(arr, 1))
+__libasr_created__array_section_pointer_12 => arr(lbound(arr, 1):ubound(arr, 1))
 where (__libasr_created_integer_compare_left_ > 15)
-    __libasr_created__array_section_2 = __libasr_created__array_section_pointer_13%x
+    __libasr_created__array_section_2 = __libasr_created__array_section_pointer_12%x
 end where
 __libasr_created__intrinsic_array_function_Any7 = y /= __libasr_created_integer_compare_right_7
 __libasr_created__intrinsic_array_function_Any24 = Any(__libasr_created__intrinsic_array_function_Any7)
@@ -256,8 +254,8 @@ if (__libasr_created__intrinsic_array_function_Any25) then
     error stop
 end if
 __libasr_created_assignment_target_section_ => arr(2:3)
-__libasr_created__array_section_pointer_14 => arr(1:2)
-__libasr_created__assignment_value_ = __libasr_created__array_section_pointer_14%x
+__libasr_created__array_section_pointer_13 => arr(1:2)
+__libasr_created__assignment_value_ = __libasr_created__array_section_pointer_13%x
 __libasr_created_assignment_target_section_%x = __libasr_created__assignment_value_
 __libasr_created_integer_compare_left_1 = arr%x
 __libasr_created__intrinsic_array_function_Any9 = __libasr_created_integer_compare_left_1 /= __libasr_created_integer_co&
@@ -267,8 +265,8 @@ if (__libasr_created__intrinsic_array_function_Any26) then
     error stop
 end if
 __libasr_created_assignment_target_section_1 => arr(1:3)
-__libasr_created__array_section_pointer_15 => arr(2:4)
-__libasr_created_integer_binop_left_1 = __libasr_created__array_section_pointer_15%x
+__libasr_created__array_section_pointer_14 => arr(2:4)
+__libasr_created_integer_binop_left_1 = __libasr_created__array_section_pointer_14%x
 __libasr_created_assignment_target_section_1%x = __libasr_created_integer_binop_left_1 + 1
 __libasr_created_integer_compare_left_2 = arr%x
 __libasr_created__intrinsic_array_function_Any10 = __libasr_created_integer_compare_left_2 /= __libasr_created_integer_c&
@@ -277,8 +275,8 @@ __libasr_created__intrinsic_array_function_Any27 = Any(__libasr_created__intrins
 if (__libasr_created__intrinsic_array_function_Any27) then
     error stop
 end if
-__libasr_created__array_section_pointer_16 => arr(4:1:-1)
-__libasr_created__struct_member_ = __libasr_created__array_section_pointer_16%x
+__libasr_created__array_section_pointer_15 => arr(4:1:-1)
+__libasr_created__struct_member_ = __libasr_created__array_section_pointer_15%x
 arr%x = __libasr_created__struct_member_
 __libasr_created_integer_compare_left_3 = arr%x
 __libasr_created__intrinsic_array_function_Any11 = __libasr_created_integer_compare_left_3 /= __libasr_created_integer_c&
@@ -287,8 +285,8 @@ __libasr_created__intrinsic_array_function_Any28 = Any(__libasr_created__intrins
 if (__libasr_created__intrinsic_array_function_Any28) then
     error stop
 end if
-__libasr_created__array_section_pointer_17 => arr(4:1:-1)
-__libasr_created_integer_binop_left_2 = __libasr_created__array_section_pointer_17%x
+__libasr_created__array_section_pointer_16 => arr(4:1:-1)
+__libasr_created_integer_binop_left_2 = __libasr_created__array_section_pointer_16%x
 arr%x = __libasr_created_integer_binop_left_2 + 2
 __libasr_created_integer_compare_left_4 = arr%x
 __libasr_created__intrinsic_array_function_Any12 = __libasr_created_integer_compare_left_4 /= __libasr_created_integer_c&
@@ -298,8 +296,8 @@ if (__libasr_created__intrinsic_array_function_Any29) then
     error stop
 end if
 __libasr_created_assignment_target_section_2 => arr(2:3)
-__libasr_created__array_section_pointer_18 => arr(1:2)
-__libasr_created__assignment_value_1 = __libasr_created__array_section_pointer_18%sub%z
+__libasr_created__array_section_pointer_17 => arr(1:2)
+__libasr_created__assignment_value_1 = __libasr_created__array_section_pointer_17%sub%z
 __libasr_created_assignment_target_section_2%sub%z = __libasr_created__assignment_value_1
 __libasr_created_integer_compare_left_5 = arr%sub%z
 __libasr_created__intrinsic_array_function_Any13 = __libasr_created_integer_compare_left_5 /= __libasr_created_integer_c&
@@ -308,8 +306,8 @@ __libasr_created__intrinsic_array_function_Any30 = Any(__libasr_created__intrins
 if (__libasr_created__intrinsic_array_function_Any30) then
     error stop
 end if
-__libasr_created__array_section_pointer_19 => arr(4:1:-1)
-__libasr_created__struct_member_1 = __libasr_created__array_section_pointer_19%sub%z
+__libasr_created__array_section_pointer_18 => arr(4:1:-1)
+__libasr_created__struct_member_1 = __libasr_created__array_section_pointer_18%sub%z
 arr%sub%z = __libasr_created__struct_member_1
 __libasr_created_integer_compare_left_6 = arr%sub%z
 __libasr_created__intrinsic_array_function_Any14 = __libasr_created_integer_compare_left_6 /= __libasr_created_integer_c&
@@ -319,10 +317,10 @@ if (__libasr_created__intrinsic_array_function_Any31) then
     error stop
 end if
 __libasr_created_assignment_target_section_3 => arr(2:3)
-__libasr_created__array_section_pointer_20 => arr(1:2)
+__libasr_created__array_section_pointer_19 => arr(1:2)
 deallocate(__libasr_created__array_item_1)
-allocate(__libasr_created__array_item_1(size(__libasr_created__array_section_pointer_20, 1)))
-__libasr_created__array_item_1 = __libasr_created__array_section_pointer_20%b(2)
+allocate(__libasr_created__array_item_1(size(__libasr_created__array_section_pointer_19, 1)))
+__libasr_created__array_item_1 = __libasr_created__array_section_pointer_19%b(2)
 __libasr_created_assignment_target_section_3%b(2) = __libasr_created__array_item_1
 __libasr_created_integer_compare_left_7 = arr%b(2)
 __libasr_created__intrinsic_array_function_Any15 = __libasr_created_integer_compare_left_7 /= __libasr_created_integer_c&
@@ -331,10 +329,10 @@ __libasr_created__intrinsic_array_function_Any32 = Any(__libasr_created__intrins
 if (__libasr_created__intrinsic_array_function_Any32) then
     error stop
 end if
-__libasr_created__array_section_pointer_21 => arr(4:1:-1)
+__libasr_created__array_section_pointer_20 => arr(4:1:-1)
 deallocate(__libasr_created__array_item_2)
-allocate(__libasr_created__array_item_2(size(__libasr_created__array_section_pointer_21, 1)))
-__libasr_created__array_item_2 = __libasr_created__array_section_pointer_21%b(2)
+allocate(__libasr_created__array_item_2(size(__libasr_created__array_section_pointer_20, 1)))
+__libasr_created__array_item_2 = __libasr_created__array_section_pointer_20%b(2)
 arr%b(2) = __libasr_created__array_item_2
 __libasr_created_integer_compare_left_8 = arr%b(2)
 __libasr_created__intrinsic_array_function_Any16 = __libasr_created_integer_compare_left_8 /= __libasr_created_integer_c&
