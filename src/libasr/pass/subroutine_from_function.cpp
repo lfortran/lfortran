@@ -777,6 +777,9 @@ public :
             pass_result.push_back(al, assign);
             return;
         }
+        if (func && ASRUtils::is_bindc_struct_return_function(func)) {
+            return;
+        }
         if (PassUtils::is_result_returned_through_argument(x->m_type)) {
 
             // Create variable in current_scope to be holding the return.
@@ -1575,15 +1578,11 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 current_expr = current_expr_copy;
             }
 
-            ASR::symbol_t* func_sym = ASRUtils::symbol_get_past_external(fc->m_name);
-            if(ASR::is_a<ASR::Function_t>(*func_sym)) {
-                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(func_sym);
-                ASR::ttype_t* func_type = func->m_function_signature;
-                if(ASR::is_a<ASR::FunctionType_t>(*func_type)){
-                    ASR::FunctionType_t* func_type_type = ASR::down_cast<ASR::FunctionType_t>(func_type);
-                    if (func_type_type->m_abi == ASR::abiType::BindC) {
-                        return false; // Skip transformation for bind(C) functions
-                    }
+            ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
+            if (func != nullptr) {
+                ASR::FunctionType_t* func_type_type = ASRUtils::get_FunctionType(func);
+                if (func_type_type->m_abi == ASR::abiType::BindC) {
+                    return false; // Skip transformation for bind(C) functions
                 }
             }
 

@@ -2435,6 +2435,27 @@ bool is_string_dummy_with_hidden_length(
 bool is_bindc_string_dummy_with_descriptor(
         const ASR::FunctionType_t &ft, const ASR::Variable_t &v);
 
+// True if `ft` is a bind(c) function whose result is a scalar interoperable
+// derived type (returned by value according to the target C ABI rather than
+// through a hidden trailing Fortran output parameter).
+static inline bool is_bindc_struct_return_type(const ASR::FunctionType_t* ft) {
+    if (ft == nullptr || ft->m_abi != ASR::abiType::BindC ||
+            ft->m_return_var_type == nullptr) {
+        return false;
+    }
+    ASR::ttype_t* rt = ft->m_return_var_type;
+    return ASR::is_a<ASR::StructType_t>(*rt) &&
+        !is_class_type(rt) &&
+        ASR::down_cast<ASR::StructType_t>(rt)->m_is_cstruct;
+}
+
+static inline bool is_bindc_struct_return_function(const ASR::Function_t* x) {
+    if (x == nullptr || x->m_return_var == nullptr) {
+        return false;
+    }
+    return is_bindc_struct_return_type(get_FunctionType(x));
+}
+
 // True if a procedure of type `a` can be used where type `b` is expected
 // without a FunctionPointerCast: both are opaque or both are explicit, with
 // the same arguments, result and abi. Unlike `types_equal`, an opaque type is

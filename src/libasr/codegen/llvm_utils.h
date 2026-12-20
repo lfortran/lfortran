@@ -1064,6 +1064,20 @@ class ASRToLLVMVisitor;
             std::vector<llvm::Attribute> get_bindc_byval_attributes(llvm::Type* t);
             void add_bindc_byval_call_attributes(llvm::Module& m);
 
+            // The LLVM return type a C function returns the structure `st`
+            // by value as, by the C ABI of the target, or nullptr if returned
+            // via a hidden first `sret` pointer parameter.
+            llvm::Type* get_bindc_struct_return_type(llvm::StructType* st);
+            bool is_bindc_struct_sret_function(const ASR::Function_t& x,
+                llvm::Module* module);
+            // Coerces the structure pointed to by `struct_ptr` into a value of
+            // `ret_type` (get_bindc_struct_return_type) to return from a bind(c)
+            // function.
+            llvm::Value* bindc_struct_to_ret(llvm::Value* struct_ptr,
+                llvm::StructType* st, llvm::Type* ret_type);
+            // The attributes of an `sret` pointer parameter for structure `t`
+            std::vector<llvm::Attribute> get_bindc_sret_attributes(llvm::Type* t);
+
             std::vector<llvm::Type*> convert_args(ASR::Function_t* fn, ASR::FunctionType_t* x);
 
             llvm::Value* get_array_size(llvm::Value* array_ptr, llvm::Type* array_llvm_type, ASR::ttype_t* array_asr_type, ASRToLLVMVisitor *asr_to_llvm_visitor);

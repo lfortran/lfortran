@@ -1977,7 +1977,8 @@ namespace LCompilers {
 
     static inline bool handle_fn_return_var(Allocator &al, ASR::Function_t *x,
             bool (*is_array_or_struct_or_symbolic)(ASR::expr_t*)) {
-        if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::BindPython) return false;
+        if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::BindPython ||
+                ASRUtils::is_bindc_struct_return_function(x)) return false;
 
         bool success = false; // Function Transformed INTO Subroutine
         if (x->m_return_var) {
