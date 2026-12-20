@@ -10012,19 +10012,29 @@ public:
 
     // A subprogram with ENTRY points is lowered into one master procedure whose
     // body holds several overlapping copies of the original body: one starting
-    // at the main entry point and one starting at each ENTRY.  A user statement
-    // label that lands in more than one copy would be defined more than once,
-    // while the backends create exactly one basic block per label id.  Keep the
-    // id in the first copy that defines it -- branches from anywhere else still
-    // reach that copy, which is what the backends did before -- and give the
-    // later copies fresh ids so that each of them branches within itself.
+    // at the main entry point and one starting at each ENTRY, plus synthetic
+    // dispatch GoTo / GoToTarget pairs that jump to each copy.  Dispatch
+    // labels must not collide with any user statement label in the procedure,
+    // and a user statement label that lands in more than one copy would be
+    // defined more than once while backends create one basic block per label
+    // id.  First find the maximum label id already present in the procedure
+    // body (including inside BLOCK and ASSOCIATE constructs), assign fresh
+    // disjoint ids above that maximum to the ENTRY dispatch pairs, and then
+    // keep each user label id in the first copy that defines it -- branches
+    // from anywhere else still reach that copy -- while giving later copies
+    // fresh ids so that each of them branches within itself.
     //
     // `copies` lists, in body order, the half-open ranges each copy occupies in
     // `stmts` and in `trailing_stmts`.
-    void renumber_repeated_entry_labels(std::vector<ASR::stmt_t*> &stmts,
+    void assign_and_renumber_entry_labels(
+            Vec<ASR::stmt_t*> &prologue_stmts,
+            std::vector<ASR::stmt_t*> &stmts,
             std::vector<ASR::stmt_t*> &trailing_stmts,
+            const std::vector<ASR::GoTo_t*> &dispatch_gotos,
+            const std::vector<ASR::GoToTarget_t*> &dispatch_targets,
             const std::vector<std::pair<std::pair<size_t, size_t>,
                                         std::pair<size_t, size_t>>> &copies) {
+        LCOMPILERS_ASSERT(dispatch_gotos.size() == dispatch_targets.size());
         class LabelVisitor : public ASR::BaseWalkVisitor<LabelVisitor> {
             public:
             enum Mode { FindMax, CollectTargets, Rewrite };
@@ -10055,6 +10065,40 @@ public:
                 }
             }
 
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                ASR::BlockCall_t *bc = const_cast<ASR::BlockCall_t*>(&x);
+                if (bc->m_label != -1) {
+                    if (mode == CollectTargets) {
+                        if (!claimed.insert(bc->m_label).second
+                                && remap.find(bc->m_label) == remap.end()) {
+                            remap[bc->m_label] = ++next_label;
+                        }
+                    } else if (mode == FindMax) {
+                        next_label = std::max(next_label, bc->m_label);
+                    } else {
+                        auto it = remap.find(bc->m_label);
+                        if (it != remap.end()) {
+                            bc->m_label = it->second;
+                        }
+                    }
+                }
+                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(bc->m_m);
+                for (size_t i = 0; i < block->n_body; i++) {
+                    this->visit_stmt(*block->m_body[i]);
+                }
+            }
+
+            void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+                ASR::AssociateBlock_t *block =
+                    ASR::down_cast<ASR::AssociateBlock_t>(x.m_m);
+                for (size_t i = 0; i < block->n_body; i++) {
+                    this->visit_stmt(*block->m_body[i]);
+                }
+            }
+
+            void visit_expr(const ASR::expr_t & /*x*/) {}
+            void visit_ttype(const ASR::ttype_t & /*x*/) {}
+
             void rewrite(int64_t &id, char *&name) {
                 if (mode == FindMax) {
                     next_label = std::max(next_label, id);
@@ -10069,8 +10113,21 @@ public:
         };
 
         LabelVisitor v(al);
+        for (size_t i = 0; i < prologue_stmts.size(); i++) {
+            v.visit_stmt(*prologue_stmts[i]);
+        }
         for (auto &s: stmts) v.visit_stmt(*s);
         for (auto &s: trailing_stmts) v.visit_stmt(*s);
+
+        for (size_t i = 0; i < dispatch_gotos.size(); i++) {
+            int64_t id = ++v.next_label;
+            char *name = s2c(al, std::to_string(id));
+            dispatch_gotos[i]->m_target_id = id;
+            dispatch_gotos[i]->m_name = name;
+            dispatch_targets[i]->m_id = id;
+            dispatch_targets[i]->m_name = name;
+            v.claimed.insert(id);
+        }
 
         for (auto &copy: copies) {
             v.remap.clear();
@@ -10099,7 +10156,9 @@ public:
         SetChar current_function_dependencies_copy = current_function_dependencies;
         current_function_dependencies.clear(al);
 
-        // create if else statements for entry functions
+        // create if else statements for entry functions; dispatch label ids
+        // are assigned after visiting all body copies so they never collide
+        // with user statement labels.
         ASR::expr_t* left = nullptr;
         ASR::symbol_t* left_sym = master_function->m_symtab->resolve_symbol("entry__lcompilers");
         LCOMPILERS_ASSERT(left_sym != nullptr);
@@ -10107,6 +10166,10 @@ public:
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
         ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, compiler_options.po.default_integer_kind));
         size_t num_entry_functions = entry_functions[original_function_name].size();
+        std::vector<ASR::GoTo_t*> dispatch_gotos;
+        std::vector<ASR::GoToTarget_t*> dispatch_targets;
+        dispatch_gotos.reserve(num_entry_functions + 1);
+        dispatch_targets.reserve(num_entry_functions + 1);
         for(size_t i = 0; i < num_entry_functions + 1; i++) {
             ASR::stmt_t* if_stmt = nullptr;
             ASR::expr_t* right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i+1, int_type));
@@ -10114,7 +10177,8 @@ public:
                                 logical_type, nullptr));
 
             Vec<ASR::stmt_t*> if_body; if_body.reserve(al, 1);
-            ASR::stmt_t* go_to_label = ASRUtils::STMT(ASR::make_GoTo_t(al, loc, i+1, s2c(al, std::to_string(i+1))));
+            ASR::stmt_t* go_to_label = ASRUtils::STMT(ASR::make_GoTo_t(al, loc, 0, s2c(al, "")));
+            dispatch_gotos.push_back(ASR::down_cast<ASR::GoTo_t>(go_to_label));
             if_body.push_back(al, go_to_label);
 
             if_stmt = ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr, cmp, if_body.p, if_body.size(), nullptr, 0));
@@ -10122,9 +10186,9 @@ public:
         }
 
         // handle subroutine
-        int go_to_target = 1;
-        ASR::stmt_t* go_to_target_stmt = ASRUtils::STMT(ASR::make_GoToTarget_t(al, loc, go_to_target, s2c(al, std::to_string(go_to_target))));
-        stmt_vector.push_back(go_to_target_stmt); go_to_target++;
+        ASR::stmt_t* go_to_target_stmt = ASRUtils::STMT(ASR::make_GoToTarget_t(al, loc, 0, s2c(al, "")));
+        dispatch_targets.push_back(ASR::down_cast<ASR::GoToTarget_t>(go_to_target_stmt));
+        stmt_vector.push_back(go_to_target_stmt);
 
         std::vector<AST::decl_stmt_t*> subroutine_stmt_vector;
         for (size_t i=0; i<x.n_items; i++) {
@@ -10170,8 +10234,9 @@ public:
 
         // handle entry functions
         for (auto &it: entry_functions[original_function_name]) {
-            go_to_target_stmt = ASRUtils::STMT(ASR::make_GoToTarget_t(al, loc, go_to_target, s2c(al, std::to_string(go_to_target))));
-            stmt_vector.push_back(go_to_target_stmt); go_to_target++;
+            go_to_target_stmt = ASRUtils::STMT(ASR::make_GoToTarget_t(al, loc, 0, s2c(al, "")));
+            dispatch_targets.push_back(ASR::down_cast<ASR::GoToTarget_t>(go_to_target_stmt));
+            stmt_vector.push_back(go_to_target_stmt);
             // check if it is last entry function
             bool is_last = it.first == entry_functions[original_function_name].rbegin()->first;
             stmt_start = stmt_vector.size();
@@ -10181,7 +10246,9 @@ public:
                 {trailing_start, after_return_stmt_entry_function.size()}});
             end_copy();
         }
-        renumber_repeated_entry_labels(stmt_vector, after_return_stmt_entry_function, copies);
+        assign_and_renumber_entry_labels(master_function_body, stmt_vector,
+            after_return_stmt_entry_function, dispatch_gotos, dispatch_targets,
+            copies);
         for (auto &it: stmt_vector) {
             master_function_body.push_back(al, it);
         }
