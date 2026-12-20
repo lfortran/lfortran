@@ -1973,8 +1973,12 @@ public:
                 ASR::expr_t* repl_len = r.replace_FunctionParam_with_arg(formal_arr->m_dims[d].m_length);
                 dim.m_start = (repl_start == formal_arr->m_dims[d].m_start) ? dup.duplicate_expr(repl_start) : repl_start;
                 dim.m_length = (repl_len == formal_arr->m_dims[d].m_length) ? dup.duplicate_expr(repl_len) : repl_len;
-                bool start_ok = (dim.m_start == nullptr) || c.check_and_update_symbols(dim.m_start);
-                bool len_ok = (dim.m_length == nullptr) || c.check_and_update_symbols(dim.m_length);
+                bool start_ok = (dim.m_start == nullptr) ||
+                    (c.check_and_update_symbols(dim.m_start) &&
+                     !ASRUtils::has_unbounded_pointer_array_item(dim.m_start));
+                bool len_ok = (dim.m_length == nullptr) ||
+                    (c.check_and_update_symbols(dim.m_length) &&
+                     !ASRUtils::has_unbounded_pointer_array_item(dim.m_length));
                 if (!start_ok || !len_ok) {
                     valid = false;
                     break;

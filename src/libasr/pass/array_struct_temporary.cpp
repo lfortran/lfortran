@@ -6543,7 +6543,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 
     template <typename T>
     void rebind_and_simplify_call_arg_cast_dims(T& xx) {
-        if (!current_scope || !current_body || inside_where) {
+        if (!current_scope) {
             return;
         }
         ASR::symbol_t* callee = ASRUtils::symbol_get_past_external(xx.m_name);
@@ -6666,26 +6666,31 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                                 al, cast->m_type, &dims, cast->m_new, true);
                             cast->m_type = ASR::intern_ttype_tree(al, new_type);
                         } else {
-                            ASR::dimension_t* existing_dims = nullptr;
-                            size_t n_existing_dims = ASRUtils::extract_dimensions_from_ttype(
-                                cast->m_type, existing_dims);
-                            bool existing_invalid = false;
-                            for (size_t d = 0; d < n_existing_dims; d++) {
-                                if (ASRUtils::has_unbounded_pointer_array_item(existing_dims[d].m_start) ||
-                                    ASRUtils::has_unbounded_pointer_array_item(existing_dims[d].m_length)) {
-                                    existing_invalid = true;
-                                    break;
-                                }
-                            }
-                            if (existing_invalid) {
-                                ASR::ttype_t* arg_t = ASRUtils::type_get_past_allocatable(
-                                    ASRUtils::expr_type(cast->m_arg));
+                            // Dependent dims could not be rebound to the prepared
+                            // actuals; fall back to the actual's own dimensions so
+                            // stale pre-simplification expressions do not linger in
+                            // cast->m_type.
+                            ASR::ttype_t* arg_t = ASRUtils::type_get_past_allocatable(
+                                ASRUtils::expr_type(cast->m_arg));
+                            ASR::dimension_t* arg_dims_ptr = nullptr;
+                            size_t n_arg_dims = ASRUtils::extract_dimensions_from_ttype(
+                                arg_t, arg_dims_ptr);
+                            if (n_arg_dims > 0) {
+                                Vec<ASR::dimension_t> arg_dims;
+                                arg_dims.from_pointer_n_copy(al, arg_dims_ptr, n_arg_dims);
+                                cast->m_type = ASRUtils::duplicate_type(
+                                    al, cast->m_type, &arg_dims, cast->m_new, true);
+                            } else {
                                 cast->m_type = ASRUtils::duplicate_type(
                                     al, arg_t, nullptr, cast->m_new, true);
                             }
                         }
                     }
                 }
+            }
+
+            if (!current_body || inside_where) {
+                continue;
             }
 
             // Simplify any non-constant expressions (e.g. array sections or
