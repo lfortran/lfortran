@@ -5425,6 +5425,7 @@ RUN(NAME template_struct_component_import_01 LABELS llvm llvm_wasm llvm_wasm_emc
 RUN(NAME template_merge_01 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME template_access_01 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME template_inline_case_01 LABELS llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME template_inline_rename_01 LABELS llvm)
 RUN(NAME template_internal_host_01 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME template_associate_01 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME template_procedure_dummy_01 LABELS llvm)
