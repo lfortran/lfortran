@@ -20,7 +20,7 @@ contains
 
 interface
     subroutine __module_prif_prif_init(stat)
-        integer(4), intent(out) :: stat
+        integer(4), intent(out), optional :: stat
     end subroutine __module_prif_prif_init
 end interface
 
