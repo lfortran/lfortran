@@ -1094,21 +1094,34 @@ namespace LCompilers {
                     ASRUtils::expr_type(value)))) {
                 return nullptr;
             }
-            ASR::expr_t* mold = ASRUtils::get_past_array_physical_cast(value);
+            auto unwrap_mold = [](ASR::expr_t* e) {
+                e = ASRUtils::get_past_array_physical_cast(e);
+                if (ASR::is_a<ASR::Cast_t>(*e) &&
+                        ASR::down_cast<ASR::Cast_t>(e)->m_kind ==
+                            ASR::cast_kindType::ClassToClass) {
+                    e = ASRUtils::get_past_array_physical_cast(
+                        ASR::down_cast<ASR::Cast_t>(e)->m_arg);
+                }
+                return e;
+            };
+            ASR::expr_t* mold = unwrap_mold(value);
             if (ASR::is_a<ASR::ArraySection_t>(*mold)) {
-                mold = ASRUtils::get_past_array_physical_cast(
-                    ASR::down_cast<ASR::ArraySection_t>(mold)->m_v);
+                mold = unwrap_mold(ASR::down_cast<ASR::ArraySection_t>(mold)->m_v);
             } else if (ASR::is_a<ASR::ArrayItem_t>(*mold)) {
-                mold = ASRUtils::get_past_array_physical_cast(
-                    ASR::down_cast<ASR::ArrayItem_t>(mold)->m_v);
+                mold = unwrap_mold(ASR::down_cast<ASR::ArrayItem_t>(mold)->m_v);
             }
             ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
             if (!(ASR::is_a<ASR::Var_t>(*mold) ||
-                    ASR::is_a<ASR::StructInstanceMember_t>(*mold)) ||
-                    !ASRUtils::is_array(mold_type) ||
-                    ASRUtils::extract_physical_type(mold_type) !=
-                        ASR::array_physical_typeType::DescriptorArray) {
+                    ASR::is_a<ASR::StructInstanceMember_t>(*mold))) {
                 return nullptr;
+            }
+            if (ASRUtils::is_array(mold_type)) {
+                ASR::array_physical_typeType phys =
+                    ASRUtils::extract_physical_type(mold_type);
+                if (phys != ASR::array_physical_typeType::DescriptorArray &&
+                        phys != ASR::array_physical_typeType::AssumedRankArray) {
+                    return nullptr;
+                }
             }
             ASRUtils::ExprStmtDuplicator d(al);
             return d.duplicate_expr(mold);

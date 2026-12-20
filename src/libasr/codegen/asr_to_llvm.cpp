@@ -4700,17 +4700,23 @@ public:
                         }
                     }
                     // A polymorphic array allocated with SOURCE= or MOLD= of a
-                    // polymorphic array takes the dynamic type of the mold, which
-                    // its class wrapper gives at run time.
+                    // polymorphic array or scalar takes the dynamic type of the
+                    // mold, which its class wrapper gives at run time.
+                    bool target_is_poly_class = ASRUtils::is_class_type(
+                        ASRUtils::extract_type(ASRUtils::expr_type(tmp_expr)));
                     bool is_polymorphic_array_mold = m_source
-                        && ASRUtils::is_class_type(
-                            ASRUtils::extract_type(ASRUtils::expr_type(tmp_expr)))
+                        && target_is_poly_class
                         && is_polymorphic_descriptor_array(m_source);
+                    bool is_polymorphic_scalar_mold = m_source
+                        && target_is_poly_class
+                        && is_polymorphic_scalar(m_source);
+                    bool is_polymorphic_mold = is_polymorphic_array_mold
+                        || is_polymorphic_scalar_mold;
                     // Check if this is a mold-based allocation for an unlimited
                     // polymorphic array (the target is class(*); the mold itself need
                     // not be). We allocate a zeroed wrapper first, then patch it with
                     // type info from the mold below.
-                    bool is_mold_unlimited_poly = !is_polymorphic_array_mold
+                    bool is_mold_unlimited_poly = !is_polymorphic_mold
                         && m_source
                         && ASRUtils::is_unlimited_polymorphic_type(
                             ASRUtils::extract_type(ASRUtils::expr_type(tmp_expr)))
@@ -4718,9 +4724,9 @@ public:
                         && ASR::is_a<ASR::StructType_t>(*curr_arg.m_type);
                     // For the mold case, pass nullptr as alloc_type so
                     // fill_malloc_array_details creates a zeroed wrapper, and so
-                    // does the polymorphic type of a polymorphic array mold.
+                    // does the polymorphic type of a polymorphic mold.
                     ASR::ttype_t* effective_alloc_type = curr_arg.m_type;
-                    if (is_polymorphic_array_mold) {
+                    if (is_polymorphic_mold) {
                         effective_alloc_type = ASRUtils::extract_type(
                             ASRUtils::expr_type(m_source));
                     } else if (is_mold_unlimited_poly) {
@@ -4740,7 +4746,7 @@ public:
                                             curr_arg.m_dims, checked_integer_cast<int>(curr_arg.n_dims), string_len_to_allocate,
                                             curr_arg.m_sym_subclass, realloc, effective_alloc_type,
                                             use_arena_alloc);
-                    if (is_mold_unlimited_poly || is_polymorphic_array_mold) {
+                    if (is_mold_unlimited_poly || is_polymorphic_mold) {
                         ASR::symbol_t* class_sym = ASRUtils::symbol_get_past_external(
                             ASRUtils::get_struct_sym_from_struct_expr(x.m_args[i].m_a));
                         llvm::Type* class_type = llvm_utils->getClassType(
@@ -4761,6 +4767,8 @@ public:
                         };
 
                         // Compute total number of elements from dimensions
+                        llvm::Value* zero_i64 = llvm::ConstantInt::get(
+                            llvm::Type::getInt64Ty(context), 0);
                         llvm::Value* num_elements = llvm::ConstantInt::get(
                             llvm::Type::getInt64Ty(context), 1);
                         for (int d = 0; d < (int)curr_arg.n_dims; d++) {
@@ -4770,6 +4778,9 @@ public:
                             ptr_loads = saved2;
                             llvm::Value* dim_size = builder->CreateSExtOrTrunc(
                                 tmp, llvm::Type::getInt64Ty(context));
+                            dim_size = builder->CreateSelect(
+                                builder->CreateICmpSLT(dim_size, zero_i64),
+                                zero_i64, dim_size);
                             num_elements = builder->CreateMul(num_elements, dim_size);
                         }
 
@@ -4778,10 +4789,38 @@ public:
                         // time, instead of dereferencing a possibly-null wrapper.
                         ASR::ttype_t* mold_ttype = ASRUtils::extract_type(
                             ASRUtils::expr_type(m_source));
-                        if (is_polymorphic_array_mold) {
+                        if (is_polymorphic_mold) {
                             llvm::Value* mold_wrapper = builder->CreateBitCast(
-                                get_class_array_wrapper(m_source),
+                                is_polymorphic_array_mold
+                                    ? get_class_array_wrapper(m_source)
+                                    : get_class_scalar_wrapper(m_source),
                                 class_type->getPointerTo());
+                            if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(m_source))) {
+                                ASR::symbol_t* mold_sym = ASRUtils::symbol_get_past_external(
+                                    ASRUtils::get_struct_sym_from_struct_expr(m_source));
+                                if (mold_sym && ASR::is_a<ASR::Struct_t>(*mold_sym)
+                                        && !ASRUtils::is_unlimited_polymorphic_type(mold_sym)
+                                        && !ASR::down_cast<ASR::Struct_t>(mold_sym)->m_is_abstract) {
+                                    // F2018 7.3.2.3: an unallocated allocatable or
+                                    // disassociated pointer MOLD= has its declared
+                                    // type as its dynamic type.
+                                    llvm::Value* fallback_wrapper = llvm_utils->CreateAlloca(
+                                        class_type);
+                                    builder->CreateStore(
+                                        struct_api->get_pointer_to_method(mold_sym, module.get()),
+                                        llvm_utils->create_gep2(class_type, fallback_wrapper, 0));
+                                    builder->CreateStore(
+                                        llvm::ConstantPointerNull::get(
+                                            llvm::cast<llvm::PointerType>(
+                                                class_type->getStructElementType(1))),
+                                        llvm_utils->create_gep2(class_type, fallback_wrapper, 1));
+                                    llvm::Value* is_null = builder->CreateICmpEQ(
+                                        mold_wrapper,
+                                        llvm::ConstantPointerNull::get(class_type->getPointerTo()));
+                                    mold_wrapper = builder->CreateSelect(
+                                        is_null, fallback_wrapper, mold_wrapper);
+                                }
+                            }
                             llvm_utils->init_mold_upoly_array_data(
                                 wrapper, mold_wrapper, class_type, num_elements, false,
                                 release_wrapper);
@@ -4825,7 +4864,8 @@ public:
                                     ASRUtils::get_struct_sym_from_struct_expr(m_source)));
                         }
                     }
-                    if( ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(ASRUtils::expr_type(tmp_expr)))
+                    if( !is_polymorphic_mold
+                        && ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(ASRUtils::expr_type(tmp_expr)))
                         && (!ASRUtils::is_unlimited_polymorphic_type(tmp_expr) || allocated_subclass) ) {
                         llvm::Value* x_arr_ = llvm_utils->CreateLoad2(type->getPointerTo(), x_arr);
                         allocate_array_members_of_struct_arrays(
@@ -4913,6 +4953,12 @@ public:
             || phys == ASR::array_physical_typeType::AssumedRankArray;
     }
 
+    bool is_polymorphic_scalar(ASR::expr_t* expr) {
+        ASR::ttype_t* type = ASRUtils::expr_type(expr);
+        return !ASRUtils::is_array(type)
+            && ASRUtils::is_class_type(ASRUtils::extract_type(type));
+    }
+
     // The class wrapper {vptr, data} that the elements of a polymorphic
     // array share.
     llvm::Value* get_class_array_wrapper(ASR::expr_t* expr) {
@@ -4931,6 +4977,26 @@ public:
             ASRUtils::extract_type(type), module.get());
         return llvm_utils->CreateLoad2(el_type->getPointerTo(),
             arr_descr->get_pointer_to_data(desc_type, desc));
+    }
+
+    // The class wrapper {vptr, data} of a polymorphic scalar expression.
+    llvm::Value* get_class_scalar_wrapper(ASR::expr_t* expr) {
+        ASR::ttype_t* type = ASRUtils::expr_type(expr);
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 0;
+        this->visit_expr(*expr);
+        ptr_loads = ptr_loads_copy;
+        llvm::Value* wrapper = tmp;
+        tmp = nullptr;
+        if (LLVM::is_llvm_pointer(*type) &&
+                !ASR::is_a<ASR::FunctionCall_t>(*expr) &&
+                !ASR::is_a<ASR::GetPointer_t>(*expr)) {
+            llvm::Type* wrapper_type = llvm_utils->get_type_from_ttype_t_util(
+                expr, ASRUtils::extract_type(type), module.get());
+            wrapper = llvm_utils->CreateLoad2(
+                wrapper_type->getPointerTo(), wrapper);
+        }
+        return wrapper;
     }
 
     void visit_Allocate(const ASR::Allocate_t& x) {

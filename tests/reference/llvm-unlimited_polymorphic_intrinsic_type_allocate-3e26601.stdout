@@ -226,7 +226,17 @@ entry:
 
 define linkonce_odr void @_value_copy_integer_8(i8* %0, i8* %1, i1 %2, i1 %3, i1 %4) {
 entry:
+  %5 = icmp ne i8* %0, null
+  br i1 %5, label %then, label %else
+
+then:                                             ; preds = %entry
   call void @_copy_integer_8(i8* %0, i8* %1, i1 %4)
+  br label %ifcont
+
+else:                                             ; preds = %entry
+  br label %ifcont
+
+ifcont:                                           ; preds = %else, %then
   ret void
 }
 

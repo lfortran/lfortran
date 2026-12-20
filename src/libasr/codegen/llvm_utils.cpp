@@ -4534,6 +4534,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         // For string types, initialize each string descriptor.
         // String type tag: ttypeType::String(=4) + kind(=1) = 5
+        // For derived types, run default component initialization on each
+        // element via vptr[-2] (_value_copy_ with null source and
+        // initialize_storage=true); for other intrinsic types that call is a
+        // no-op.
         if (!mold_is_static_vptr) {
             llvm::Value* type_tag = get_class_type_tag_from_vptr(mold_vptr);
             llvm::Value* is_string = builder->CreateICmpEQ(type_tag,
@@ -4549,7 +4553,36 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     llvm::Type::getInt64Ty(context),
                     create_gep2(string_descriptor, mold_str_desc, 1));
                 init_string_descriptors(data_mem, num_elements, str_len);
-            }, [&]() {});
+            }, [&]() {
+                llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
+                llvm::Value* vptr_i8pp = builder->CreateBitCast(
+                    mold_vptr, i8_ptr->getPointerTo());
+                llvm::Value* vcopy_slot = create_ptr_gep2(
+                    i8_ptr, vptr_i8pp, llvm::ConstantInt::get(i64_ty, -2, true));
+                llvm::Value* vcopy_i8 = CreateLoad2(i8_ptr, vcopy_slot);
+                llvm::Value* vcopy_fn = builder->CreateBitCast(
+                    vcopy_i8, struct_value_copy_functype->getPointerTo());
+                llvm::Value* idx = CreateAlloca(i64_ty);
+                builder->CreateStore(llvm::ConstantInt::get(i64_ty, 0), idx);
+                create_loop("mold_init_elem", [&]() {
+                    return builder->CreateICmpSLT(
+                        CreateLoad2(i64_ty, idx), num_elements);
+                }, [&]() {
+                    llvm::Value* ci = CreateLoad2(i64_ty, idx);
+                    llvm::Value* byte_off = builder->CreateMul(ci, elem_size);
+                    llvm::Value* elem_ptr = CreateInBoundsGEP2(
+                        llvm::Type::getInt8Ty(context), data_mem, {byte_off});
+                    builder->CreateCall(struct_value_copy_functype, vcopy_fn, {
+                        llvm::ConstantPointerNull::get(i8_ptr),
+                        elem_ptr,
+                        llvm::ConstantInt::getTrue(context),
+                        llvm::ConstantInt::getFalse(context),
+                        llvm::ConstantInt::getFalse(context)
+                    });
+                    builder->CreateStore(builder->CreateAdd(ci,
+                        llvm::ConstantInt::get(i64_ty, 1)), idx);
+                });
+            });
         }
     }
 
@@ -11141,8 +11174,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             for (llvm::Argument& arg : value_copy_function->args()) {
                 value_copy_args.push_back(&arg);
             }
-            builder->CreateCall(copy_function, {value_copy_args[0], value_copy_args[1],
-                value_copy_args[4]});
+            llvm_utils->create_if_else(builder->CreateIsNotNull(value_copy_args[0]), [&]() {
+                builder->CreateCall(copy_function, {value_copy_args[0], value_copy_args[1],
+                    value_copy_args[4]});
+            }, [](){});
             builder->CreateRetVoid();
             builder->restoreIP(saved_ip);
         }
@@ -11517,12 +11552,14 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             llvm_utils->create_if_else(argsVec[2], [&]() {
                 allocate_struct_members(struct_t, dst, ASRUtils::symbol_type(struct_sym));
             }, [](){});
-            if (struct_may_use_defined_assignment(struct_t)) {
-                llvm_utils->create_if_else(argsVec[3], [&]() { copy(true, argsVec[4]); },
-                    [&]() { copy(false, argsVec[4]); });
-            } else {
-                copy(false, argsVec[4]);
-            }
+            llvm_utils->create_if_else(builder->CreateIsNotNull(argsVec[0]), [&]() {
+                if (struct_may_use_defined_assignment(struct_t)) {
+                    llvm_utils->create_if_else(argsVec[3], [&]() { copy(true, argsVec[4]); },
+                        [&]() { copy(false, argsVec[4]); });
+                } else {
+                    copy(false, argsVec[4]);
+                }
+            }, [](){});
         } else {
             // A destination that has just been allocated is defined by the copy,
             // and not finalized (F2018 7.5.6.3 p1).
