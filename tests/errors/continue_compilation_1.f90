@@ -6767,3 +6767,14 @@ contains
         b2 = m2(:,:)[1]
     end subroutine
 end module
+
+module cc1_dim_attr_m
+    integer, dimension :: bare_dim
+    integer, dimension :: bare_dim_arr(5)
+    integer, dimension(2), dimension(3) :: dup_dim
+    integer, dimension(..) :: local_ar
+contains
+    subroutine cc1_dim_attr_sub(x)
+        integer, dimension(5, ..), intent(in) :: x
+    end subroutine
+end module

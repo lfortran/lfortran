@@ -2,12 +2,19 @@
 ! the array-spec in a DIMENSION attribute in the same type-declaration-stmt.
 program attr_dim_10
     implicit none
+    type :: dt_dim_override
+        integer, dimension(10) :: a, b(5)
+    end type dt_dim_override
+    type(dt_dim_override) :: dt
     real(8) :: a1(5), a2(2, 3), out2(2, 3), small(3)
+    character(len=3) :: c_arr(2)
     integer, dimension(10) :: d1, d2(5)
     integer :: i, j
 
     if (size(d1) /= 10) error stop 1
     if (size(d2) /= 5) error stop 2
+    if (size(dt%a) /= 10) error stop 4
+    if (size(dt%b) /= 5) error stop 5
 
     a1 = [1.0d0, 2.0d0, 3.0d0, 4.0d0, 5.0d0]
     do j = 1, 3
@@ -23,6 +30,9 @@ program attr_dim_10
     call check_mixed_entities(small, a2, a1)
     call check_explicit_to_assumed_size(small)
     call check_assumed_rank_override(a1, a2)
+    call check_explicit_to_assumed_rank(a2)
+    c_arr = ["abc", "def"]
+    call check_char_override(c_arr)
     call check_dummy_and_local(small)
 
     print *, "ok"
@@ -58,6 +68,17 @@ contains
         if (size(y, 1) /= 2 .or. size(y, 2) /= 3) error stop 41
         if (abs(y(1, 2) - 21.0d0) > 1.0d-12) error stop 42
     end subroutine check_assumed_rank_override
+
+    subroutine check_explicit_to_assumed_rank(x)
+        real(8), dimension(10), intent(in) :: x(..)
+        if (rank(x) /= 2) error stop 45
+    end subroutine check_explicit_to_assumed_rank
+
+    subroutine check_char_override(c)
+        character(len=*), dimension(*), intent(in) :: c(:)
+        if (size(c, 1) /= 2) error stop 46
+        if (c(1) /= "abc" .or. c(2) /= "def") error stop 47
+    end subroutine check_char_override
 
     subroutine check_dummy_and_local(a)
         real(8), dimension(*) :: a, loc(4)

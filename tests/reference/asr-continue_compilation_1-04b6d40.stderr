@@ -2630,6 +2630,46 @@ semantic error: Integer constants larger than 2^64-1 are not implemented yet
 6749 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
      |                                 ^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: `dimension` attribute requires an array specification
+    --> tests/errors/continue_compilation_1.f90:6772:14
+     |
+6772 |     integer, dimension :: bare_dim
+     |              ^^^^^^^^^ 
+
+semantic error: `dimension` attribute requires an array specification
+    --> tests/errors/continue_compilation_1.f90:6773:14
+     |
+6773 |     integer, dimension :: bare_dim_arr(5)
+     |              ^^^^^^^^^ 
+
+semantic error: Dimensions specified twice
+    --> tests/errors/continue_compilation_1.f90:6774:5
+     |
+6774 |     integer, dimension(2), dimension(3) :: dup_dim
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Assumed-rank variable 'local_ar' must be a dummy argument.
+    --> tests/errors/continue_compilation_1.f90:6775:31
+     |
+6775 |     integer, dimension(..) :: local_ar
+     |                               ^^^^^^^^ 
+
+semantic error: Assumed-rank variable 'x' must not have any dimensions specified.
+    --> tests/errors/continue_compilation_1.f90:6778:50
+     |
+6778 |         integer, dimension(5, ..), intent(in) :: x
+     |                                                  ^ 
+
+semantic error: Dummy argument 'x' not defined
+    --> tests/errors/continue_compilation_1.f90:6777:5 - 6779:18
+     |
+6777 |        subroutine cc1_dim_attr_sub(x)
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+6779 |        end subroutine
+     | ...^^^^^^^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

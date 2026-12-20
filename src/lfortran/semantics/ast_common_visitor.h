@@ -13659,6 +13659,16 @@ public:
                         } else if (AST::is_a<AST::AttrIntent_t>(*a)) {
                             // processed already
                         } else if (AST::is_a<AST::AttrDimension_t>(*a)) {
+                            AST::AttrDimension_t *ad =
+                                AST::down_cast<AST::AttrDimension_t>(a);
+                            if (ad->n_dim == 0) {
+                                diag.add(Diagnostic(
+                                    "`dimension` attribute requires an array specification",
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {ad->base.base.loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
                             if (attr_dim != nullptr) {
                                 diag.add(Diagnostic(
                                     "Dimensions specified twice",
@@ -13667,7 +13677,7 @@ public:
                                     }));
                                 throw SemanticAbort();
                             }
-                            attr_dim = AST::down_cast<AST::AttrDimension_t>(a);
+                            attr_dim = ad;
                             dims_attr_loc = attr_dim->base.base.loc;
                         } else if (AST::is_a<AST::AttrBind_t>(*a)) {
                             AST::AttrBind_t attr_bd = *AST::down_cast<AST::AttrBind_t>(a);
@@ -13760,7 +13770,7 @@ public:
                 AST::dimension_t *effective_dim = nullptr;
                 size_t effective_n_dim = 0;
                 if (s.n_dim > 0) {
-                    if (attr_dim != nullptr && attr_dim->n_dim > 0) {
+                    if (attr_dim != nullptr) {
                         // This happens for:
                         // integer, private, dimension(2,2) :: a(2,2)
                         diag.semantic_warning_label(
@@ -13771,7 +13781,7 @@ public:
                     }
                     effective_dim = s.m_dim;
                     effective_n_dim = s.n_dim;
-                } else if (attr_dim != nullptr && attr_dim->n_dim > 0) {
+                } else if (attr_dim != nullptr) {
                     effective_dim = attr_dim->m_dim;
                     effective_n_dim = attr_dim->n_dim;
                 }
