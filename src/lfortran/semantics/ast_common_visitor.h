@@ -32754,7 +32754,7 @@ public:
             }
         }
 
-        ASR::symbol_t *s = temp->m_symtab->resolve_symbol(func_name);
+        ASR::symbol_t *s = temp->m_symtab->get_symbol(temp->m_name);
 
         SymbolTable *target_scope = current_scope;
         if (is_nested) {
