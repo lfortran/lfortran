@@ -1863,7 +1863,7 @@ bool user_provided_caffeine_lib(const std::vector<std::string> &infiles,
 bool dir_has_caffeine_lib(const std::filesystem::path &dir)
 {
     std::error_code ec;
-    return !dir.empty() && std::filesystem::is_regular_file(dir / "libcaffeine.a", ec);
+    return !dir.empty() && std::filesystem::is_regular_file(dir / "libcaffeine-smp-seq.a", ec);
 }
 
 std::string resolve_coarray_lib_dir(const std::string &explicit_dir,
@@ -2340,7 +2340,7 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
             if (!coarray_dir.empty()) {
                 std::error_code ec;
                 std::filesystem::path cdir(coarray_dir);
-                std::filesystem::path caf_lib = cdir / "libcaffeine.a";
+                std::filesystem::path caf_lib = cdir / "libcaffeine-smp-seq.a";
                 if (std::filesystem::is_regular_file(caf_lib, ec)) {
                     coarray_archives.push_back(caf_lib.string());
                     std::filesystem::path gasnet_lib = cdir / "libgasnet-smp-seq.a";
@@ -2784,7 +2784,7 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                     "`export LFORTRAN_OPENMP_LIB_DIR=<PATH>`" << std::endl;
             }
             if (compiler_options.po.coarray) {
-                std::cerr << "Tip: If the coarray runtime library (libcaffeine.a) "
+                std::cerr << "Tip: If the coarray runtime library (libcaffeine-smp-seq.a) "
                     "could not be found, specify its directory with "
                     "--coarray-lib-dir=<PATH> or set "
                     "`export LFORTRAN_COARRAY_LIB_DIR=<PATH>`, or pass "
