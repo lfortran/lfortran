@@ -5,6 +5,7 @@
 #include <vector>
 #include <filesystem>
 #include <libasr/containers.h>
+#include <libasr/warning_controls.h>
 
 namespace LCompilers {
 
@@ -300,6 +301,8 @@ struct CompilerOptions {
     */
     bool generate_code_for_global_procedures = false;
     bool show_warnings = true;
+    // The warning options in command line order
+    std::vector<WarningControl> warning_controls;
     bool show_style_suggestions = true;
     bool logical_casting = false;
     bool show_error_banner = true;

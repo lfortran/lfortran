@@ -76,6 +76,32 @@ bool Diagnostics::has_style() const {
     return false;
 }
 
+size_t Diagnostics::apply_warning_controls(
+        const std::vector<WarningControl> &controls) {
+    size_t promoted = 0;
+    std::vector<Diagnostic> kept;
+    kept.reserve(diagnostics.size());
+    for (auto &d : diagnostics) {
+        if (d.level != Level::Warning || d.controls_applied) {
+            kept.push_back(std::move(d));
+            continue;
+        }
+        d.controls_applied = true;
+        if (!warning_enabled(controls, d.warning_name, d.default_enabled)) {
+            continue;
+        }
+        bool error = warning_is_error(controls, d.warning_name);
+        d.message += warning_option_suffix(d.warning_name, error);
+        if (error) {
+            d.level = Level::Error;
+            promoted++;
+        }
+        kept.push_back(std::move(d));
+    }
+    diagnostics = std::move(kept);
+    return promoted;
+}
+
 std::string Diagnostics::render(LocationManager &lm,
         const CompilerOptions &compiler_options) {
     std::string out;
