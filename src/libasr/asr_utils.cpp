@@ -15176,6 +15176,79 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
     }
     ASR::Function_t* func = ASRUtils::get_function(a_name);
 
+    struct DeferredCastDims {
+        size_t arg_idx;
+        ASR::expr_t* arg;
+        ASR::Array_t* arg_array_t;
+        ASR::ttype_t* orig_arg_type;
+        ASR::Array_t* orig_arg_array_t;
+        ASR::ttype_t* physical_cast_type;
+        ASR::array_physical_typeType cast_physical_type;
+        bool is_orig_assumed_rank;
+    };
+    std::vector<DeferredCastDims> deferred_cast_dims;
+
+    auto build_cast_target_type = [&](ASR::expr_t* arg, ASR::Array_t* arg_array_t,
+            ASR::ttype_t* orig_arg_type, ASR::ttype_t* physical_cast_type,
+            Vec<ASR::dimension_t>* dimensions,
+            ASR::array_physical_typeType cast_physical_type,
+            bool is_orig_assumed_rank, ASR::ttype_t* raw_param_type) -> ASR::ttype_t* {
+        ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type(al,
+            physical_cast_type, dimensions, cast_physical_type, true);
+        // A `StringArraySinglePointer` actual is one flat buffer of C
+        // characters, while a dummy with string descriptor elements
+        // takes a string descriptor over its characters. The cast
+        // converts the one into the other, so its result has the
+        // dummy's string physical type. The descriptor holds the
+        // element length, which such an actual always declares: an
+        // assumed-length bind(C) array dummy is not one flat buffer
+        // but a C descriptor (is_bindc_string_dummy_with_descriptor).
+        if (arg_array_t->m_physical_type ==
+                ASR::array_physical_typeType::StringArraySinglePointer &&
+            cast_physical_type !=
+                ASR::array_physical_typeType::StringArraySinglePointer &&
+            ASRUtils::is_character(*orig_arg_type) &&
+            ASRUtils::get_string_type(orig_arg_type)->m_physical_type ==
+                ASR::DescriptorString &&
+            ASR::is_a<ASR::Array_t>(*cast_target_type)) {
+            ASR::Array_t* cast_array_t = ASR::down_cast<ASR::Array_t>(
+                cast_target_type);
+            ASR::String_t* cast_str = ASRUtils::get_string_type(
+                cast_target_type);
+            ASR::ttype_t* descriptor_str = ASRUtils::TYPE(ASR::make_String_t(
+                al, cast_str->base.base.loc, cast_str->m_kind,
+                cast_str->m_len, cast_str->m_len_kind,
+                ASR::DescriptorString));
+            cast_target_type = ASRUtils::TYPE(ASR::make_Array_t(al,
+                cast_array_t->base.base.loc, descriptor_str,
+                cast_array_t->m_dims, cast_array_t->n_dims,
+                cast_array_t->m_physical_type,
+                cast_array_t->m_memory_space));
+        }
+        // For assumed-rank allocatable/pointer parameters, preserve the
+        // Allocatable/Pointer wrapper so the LLVM backend knows to use
+        // pointer-to-pointer semantics (%array.15**).
+        // Only wrap if not already wrapped (physical_cast_type may
+        // already include Pointer/Allocatable).
+        // Skip for BindC — CFI descriptors use single-pointer semantics.
+        if (is_orig_assumed_rank &&
+            func_type->m_abi != ASR::abiType::BindC &&
+            ASR::is_a<ASR::Allocatable_t>(*raw_param_type) &&
+            ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(arg)) &&
+            !ASR::is_a<ASR::Allocatable_t>(*cast_target_type)) {
+            cast_target_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al,
+                arg->base.loc, cast_target_type));
+        } else if (is_orig_assumed_rank &&
+                   func_type->m_abi != ASR::abiType::BindC &&
+                   ASR::is_a<ASR::Pointer_t>(*raw_param_type) &&
+                   ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(arg)) &&
+                   !ASR::is_a<ASR::Pointer_t>(*cast_target_type)) {
+            cast_target_type = ASRUtils::TYPE(ASR::make_Pointer_t(al,
+                arg->base.loc, cast_target_type));
+        }
+        return cast_target_type;
+    };
+
     for( size_t i = 0; i < n_args; i++ ) {
         if( i >= func_type->n_arg_types ) {
             break;
@@ -15473,76 +15546,41 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     // type is a proper Array, not a bare element type.
                     dimensions = &dimension_;
                 } else if (current_scope) {
-                      // Replace FunctionParam in dimensions and check whether its symbols are accessible from current_scope
-                      // Self is already in a_args (at the PASS position), so
-                      // FunctionParam indices align 1:1 with a_args indices.
-                      ReplaceFunctionParamWithArg r(al, a_args, n_args);
-                      SetChar temp_function_dependencies;
-                      CheckSymbolReplacer c(al, current_scope, temp_function_dependencies);
-    
-                      // 1. Initialize the caller's duplicator
-                      ASRUtils::ExprStmtDuplicator caller_dup(al);
-                      caller_dup.allow_procedure_calls = true;
-                      caller_dup.success = true;
-
-                      bool valid_symbols = true;
-                      for (size_t i = 0; i < dimension_.size(); i++) {
-                          dimension_.p[i].loc = arg->base.loc;
-
-                          // A deferred extent is part of the dummy's declared
-                          // shape, not a symbol that has to be reachable from
-                          // the caller: an explicit-shape dummy substitutes its
-                          // extent here, while an assumed-size `a(*)` and an
-                          // assumed-shape `a(:)` keep it deferred. Keep it for a
-                          // data-pointer cast, which carries no descriptor. A
-                          // descriptor cast still needs concrete extents to be
-                          // built, so it keeps the actual argument's shape.
-                          if (dimension_[i].m_length == nullptr &&
-                                  dimension_[i].m_start == nullptr) {
-                              if (cast_physical_type ==
-                                      ASR::array_physical_typeType::DescriptorArray) {
-                                  valid_symbols = false;
-                                  break;
-                              }
-                              continue;
-                          }
-
-                          // 2. Safely extract the replaced memory (optimized or mutated)
-                          ASR::expr_t* replaced_length = r.replace_FunctionParam_with_arg(dimension_[i].m_length);
-                          ASR::expr_t* replaced_start = r.replace_FunctionParam_with_arg(dimension_[i].m_start);
-        
-                          // 3. Caller takes responsibility for duplication to prevent the DAG crash
-                          dimension_.p[i].m_length = (replaced_length == dimension_.p[i].m_length) ? caller_dup.duplicate_expr(replaced_length) : replaced_length;
-                          dimension_.p[i].m_start = (replaced_start == dimension_.p[i].m_start) ? caller_dup.duplicate_expr(replaced_start) : replaced_start;
-                          valid_symbols = c.check_and_update_symbols(dimension_[i].m_length) &&
-                                          c.check_and_update_symbols(dimension_[i].m_start) &&
-                                          !ASRUtils::has_unbounded_pointer_array_item(dimension_[i].m_length) &&
-                                          !ASRUtils::has_unbounded_pointer_array_item(dimension_[i].m_start);
-
-                          if (!valid_symbols) {
+                    bool has_non_deferred_dim = false;
+                    for (size_t d = 0; d < dimension_.size(); d++) {
+                        if (dimension_[d].m_length != nullptr ||
+                                dimension_[d].m_start != nullptr) {
+                            has_non_deferred_dim = true;
                             break;
-                          }
                         }
-                          // If the symbols are valid then include the dimension in ArrayPhysicalCast
-                       if (valid_symbols) {
-                          dimensions = &dimension_;
-                           if (current_function_dependencies.has_value()) {
-                            for (size_t j = 0; j < temp_function_dependencies.n; j++) {
-                                current_function_dependencies->get().push_back(al, temp_function_dependencies[j]);
+                    }
+                    if (!has_non_deferred_dim) {
+                        // A deferred extent is part of the dummy's declared
+                        // shape, not a symbol that has to be reachable from
+                        // the caller: an assumed-size `a(*)` keeps it deferred
+                        // for a data-pointer cast, while a descriptor cast
+                        // keeps the actual argument's shape.
+                        if (cast_physical_type !=
+                                ASR::array_physical_typeType::DescriptorArray) {
+                            for (size_t d = 0; d < dimension_.size(); d++) {
+                                dimension_.p[d].loc = arg->base.loc;
                             }
-                          }
+                            dimensions = &dimension_;
                         } else {
-                            // The dummy's extent cannot be carried into the
-                            // cast target, which therefore keeps the actual
-                            // argument's dimensions. When a substituted extent
-                            // references a symbol the caller cannot see,
-                            // codegen compares the actual with itself; when the
-                            // extent is deferred and the target is a descriptor
-                            // (a fixed-size actual passed to an assumed-shape
-                            // dummy), the cast is not a checked cast form, so
-                            // codegen emits no check. Both are pre-existing.
                             dimensions = nullptr;
                         }
+                    } else {
+                        // Defer FunctionParam substitution in dependent dummy
+                        // dimensions until all arguments have their physical
+                        // casts so parameter order (e.g. `buf(dims(1))` before
+                        // `dims(*)`) cannot expose un-cast actuals.
+                        dimensions = nullptr;
+                        deferred_cast_dims.push_back({
+                            i, arg, arg_array_t, orig_arg_type, orig_arg_array_t,
+                            physical_cast_type, cast_physical_type,
+                            is_orig_assumed_rank
+                        });
+                    }
                 }
 
                 //TO DO : Add appropriate errors in 'asr_uttils.h'.
@@ -15556,63 +15594,10 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     "Incompatible dimensions passed to " + (std::string)(ASR::down_cast<ASR::Function_t>(a_name_)->m_name)
                     + "(" + std::to_string(get_fixed_size_of_array(arg_array_t->m_dims,arg_array_t->n_dims)) + "/" + std::to_string(get_fixed_size_of_array(orig_arg_array_t->m_dims,orig_arg_array_t->n_dims))+")");
 
-                ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type(al,
-                                                                            physical_cast_type,
-                                                                            dimensions,
-                                                                            cast_physical_type,
-                                                                            true);
-                // A `StringArraySinglePointer` actual is one flat buffer of C
-                // characters, while a dummy with string descriptor elements
-                // takes a string descriptor over its characters. The cast
-                // converts the one into the other, so its result has the
-                // dummy's string physical type. The descriptor holds the
-                // element length, which such an actual always declares: an
-                // assumed-length bind(C) array dummy is not one flat buffer
-                // but a C descriptor (is_bindc_string_dummy_with_descriptor).
-                if (arg_array_t->m_physical_type ==
-                        ASR::array_physical_typeType::StringArraySinglePointer &&
-                    cast_physical_type !=
-                        ASR::array_physical_typeType::StringArraySinglePointer &&
-                    ASRUtils::is_character(*orig_arg_type) &&
-                    ASRUtils::get_string_type(orig_arg_type)->m_physical_type ==
-                        ASR::DescriptorString &&
-                    ASR::is_a<ASR::Array_t>(*cast_target_type)) {
-                    ASR::Array_t* cast_array_t = ASR::down_cast<ASR::Array_t>(
-                        cast_target_type);
-                    ASR::String_t* cast_str = ASRUtils::get_string_type(
-                        cast_target_type);
-                    ASR::ttype_t* descriptor_str = ASRUtils::TYPE(ASR::make_String_t(
-                        al, cast_str->base.base.loc, cast_str->m_kind,
-                        cast_str->m_len, cast_str->m_len_kind,
-                        ASR::DescriptorString));
-                    cast_target_type = ASRUtils::TYPE(ASR::make_Array_t(al,
-                        cast_array_t->base.base.loc, descriptor_str,
-                        cast_array_t->m_dims, cast_array_t->n_dims,
-                        cast_array_t->m_physical_type,
-                        cast_array_t->m_memory_space));
-                }
-                // For assumed-rank allocatable/pointer parameters, preserve the
-                // Allocatable/Pointer wrapper so the LLVM backend knows to use
-                // pointer-to-pointer semantics (%array.15**).
-                // Only wrap if not already wrapped (physical_cast_type may
-                // already include Pointer/Allocatable).
-                // Skip for BindC — CFI descriptors use single-pointer semantics.
-                ASR::ttype_t* raw_param_type = func_type->m_arg_types[i];
-                if (is_orig_assumed_rank &&
-                    func_type->m_abi != ASR::abiType::BindC &&
-                    ASR::is_a<ASR::Allocatable_t>(*raw_param_type) &&
-                    ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(arg)) &&
-                    !ASR::is_a<ASR::Allocatable_t>(*cast_target_type)) {
-                    cast_target_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al,
-                        arg->base.loc, cast_target_type));
-                } else if (is_orig_assumed_rank &&
-                           func_type->m_abi != ASR::abiType::BindC &&
-                           ASR::is_a<ASR::Pointer_t>(*raw_param_type) &&
-                           ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(arg)) &&
-                           !ASR::is_a<ASR::Pointer_t>(*cast_target_type)) {
-                    cast_target_type = ASRUtils::TYPE(ASR::make_Pointer_t(al,
-                        arg->base.loc, cast_target_type));
-                }
+                ASR::ttype_t* cast_target_type = build_cast_target_type(
+                    arg, arg_array_t, orig_arg_type, physical_cast_type,
+                    dimensions, cast_physical_type, is_orig_assumed_rank,
+                    func_type->m_arg_types[i]);
                 physical_cast_arg.m_value = ASRUtils::EXPR(
                                                 ASRUtils::make_ArrayPhysicalCast_t_util(
                                                     al,
@@ -15646,6 +15631,112 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
         if(is_stringToArray_cast_needed(arg_type, orig_arg_type) &&
                 !ASRUtils::is_assumed_rank_array(orig_arg_type)){
             a_args[i].m_value = &cast_string_to_array(al, arg, orig_arg_type)->base;
+        }
+    }
+
+    if (!deferred_cast_dims.empty()) {
+        // Resolve deferred dependent dimensions in dependency order so that
+        // `FunctionParam(k)` always sees the finalized cast of `a_args[k]`.
+        std::map<size_t, size_t> deferred_index_by_arg;
+        for (size_t idx = 0; idx < deferred_cast_dims.size(); idx++) {
+            deferred_index_by_arg[deferred_cast_dims[idx].arg_idx] = idx;
+        }
+        std::vector<int> resolve_state(deferred_cast_dims.size(), 0); // 0=unvisited, 1=visiting, 2=done
+
+        struct CollectParamDeps : public ASR::BaseWalkVisitor<CollectParamDeps> {
+            std::vector<size_t> params;
+            void visit_FunctionParam(const ASR::FunctionParam_t& fp) {
+                if (fp.m_param_number >= 0) {
+                    params.push_back(static_cast<size_t>(fp.m_param_number));
+                }
+            }
+        };
+
+        std::function<void(size_t)> resolve_deferred = [&](size_t idx) {
+            if (resolve_state[idx] != 0) {
+                return;
+            }
+            resolve_state[idx] = 1;
+            const DeferredCastDims& entry = deferred_cast_dims[idx];
+
+            CollectParamDeps param_deps;
+            for (size_t d = 0; d < entry.orig_arg_array_t->n_dims; d++) {
+                if (entry.orig_arg_array_t->m_dims[d].m_start) {
+                    param_deps.visit_expr(*entry.orig_arg_array_t->m_dims[d].m_start);
+                }
+                if (entry.orig_arg_array_t->m_dims[d].m_length) {
+                    param_deps.visit_expr(*entry.orig_arg_array_t->m_dims[d].m_length);
+                }
+            }
+            for (size_t dep_arg : param_deps.params) {
+                auto it = deferred_index_by_arg.find(dep_arg);
+                if (it != deferred_index_by_arg.end() && resolve_state[it->second] == 0) {
+                    resolve_deferred(it->second);
+                }
+            }
+
+            Vec<ASR::dimension_t> dimension_;
+            dimension_.from_pointer_n_copy(al, entry.orig_arg_array_t->m_dims,
+                entry.orig_arg_array_t->n_dims);
+            // Replace FunctionParam in dimensions and check whether its symbols are accessible from current_scope
+            // Self is already in a_args (at the PASS position), so
+            // FunctionParam indices align 1:1 with a_args indices.
+            ReplaceFunctionParamWithArg r(al, a_args, n_args);
+            SetChar temp_function_dependencies;
+            CheckSymbolReplacer c(al, current_scope, temp_function_dependencies);
+            ASRUtils::ExprStmtDuplicator caller_dup(al);
+            caller_dup.allow_procedure_calls = true;
+            caller_dup.success = true;
+
+            bool valid_symbols = true;
+            for (size_t d = 0; d < dimension_.size(); d++) {
+                dimension_.p[d].loc = entry.arg->base.loc;
+                if (dimension_[d].m_length == nullptr &&
+                        dimension_[d].m_start == nullptr) {
+                    if (entry.cast_physical_type ==
+                            ASR::array_physical_typeType::DescriptorArray) {
+                        valid_symbols = false;
+                        break;
+                    }
+                    continue;
+                }
+                ASR::expr_t* replaced_length = r.replace_FunctionParam_with_arg(dimension_[d].m_length);
+                ASR::expr_t* replaced_start = r.replace_FunctionParam_with_arg(dimension_[d].m_start);
+                dimension_.p[d].m_length = (replaced_length == dimension_[d].m_length)
+                    ? caller_dup.duplicate_expr(replaced_length) : replaced_length;
+                dimension_.p[d].m_start = (replaced_start == dimension_[d].m_start)
+                    ? caller_dup.duplicate_expr(replaced_start) : replaced_start;
+                valid_symbols = c.check_and_update_symbols(dimension_[d].m_length) &&
+                                c.check_and_update_symbols(dimension_[d].m_start) &&
+                                !ASRUtils::has_unbounded_pointer_array_item(dimension_[d].m_length) &&
+                                !ASRUtils::has_unbounded_pointer_array_item(dimension_[d].m_start);
+                if (!valid_symbols) {
+                    break;
+                }
+            }
+            if (valid_symbols) {
+                if (current_function_dependencies.has_value()) {
+                    for (size_t j = 0; j < temp_function_dependencies.n; j++) {
+                        current_function_dependencies->get().push_back(
+                            al, temp_function_dependencies[j]);
+                    }
+                }
+                ASR::ttype_t* cast_target_type = build_cast_target_type(
+                    entry.arg, entry.arg_array_t, entry.orig_arg_type,
+                    entry.physical_cast_type, &dimension_,
+                    entry.cast_physical_type, entry.is_orig_assumed_rank,
+                    func_type->m_arg_types[entry.arg_idx]);
+                a_args[entry.arg_idx].m_value = ASRUtils::EXPR(
+                    ASRUtils::make_ArrayPhysicalCast_t_util(
+                        al, entry.arg->base.loc, entry.arg,
+                        entry.arg_array_t->m_physical_type,
+                        entry.cast_physical_type, cast_target_type, nullptr));
+            }
+            resolve_state[idx] = 2;
+        };
+
+        for (size_t idx = 0; idx < deferred_cast_dims.size(); idx++) {
+            resolve_deferred(idx);
         }
     }
 }
