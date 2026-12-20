@@ -13468,6 +13468,7 @@ public:
                 dims.reserve(al, 0);
                 // the array-spec that `dims` is built from
                 AST::dimension_t* dims_ast = nullptr;
+                AST::AttrDimension_t* attr_dim = nullptr;
                 // location for dimension(...) if present
                 Location dims_attr_loc;
                 bool is_nopass_attr = false;
@@ -13658,15 +13659,7 @@ public:
                         } else if (AST::is_a<AST::AttrIntent_t>(*a)) {
                             // processed already
                         } else if (AST::is_a<AST::AttrDimension_t>(*a)) {
-                            AST::AttrDimension_t *ad =
-                                AST::down_cast<AST::AttrDimension_t>(a);
-                            if (ad->m_dim->m_end_star == AST::dimension_typeType::AssumedRank) {
-                                is_assumed_rank = true;
-                            }
-                            if (ad->n_dim > 0 && ad->m_dim[ad->n_dim-1].m_end_star == AST::dimension_typeType::DimensionStar) {
-                                is_dimension_star = true;
-                            }
-                            if (dims.size() > 0) {
+                            if (attr_dim != nullptr) {
                                 diag.add(Diagnostic(
                                     "Dimensions specified twice",
                                     Level::Error, Stage::Semantic, {
@@ -13674,13 +13667,8 @@ public:
                                     }));
                                 throw SemanticAbort();
                             }
-                            dims_attr_loc = ad->base.base.loc;
-                            dims_ast = ad->m_dim;
-                            HiddenDerivedTypeComponents hidden_components(
-                                current_scope, is_derived_type, hidden_derived_type_components);
-                            process_dims(al, dims, ad->m_dim, ad->n_dim, is_compile_time, is_char_type,
-                                (s_intent == ASRUtils::intent_in || s_intent == ASRUtils::intent_out ||
-                                s_intent == ASRUtils::intent_inout) || is_argument, s.m_name);
+                            attr_dim = AST::down_cast<AST::AttrDimension_t>(a);
+                            dims_attr_loc = attr_dim->base.base.loc;
                         } else if (AST::is_a<AST::AttrBind_t>(*a)) {
                             AST::AttrBind_t attr_bd = *AST::down_cast<AST::AttrBind_t>(a);
                             extract_bind(attr_bd, s_abi, bindc_name, diag, *this);
@@ -13766,8 +13754,13 @@ public:
                 } else {
                     check_allocatable_pointer_conflicts();
                 }
+                // Per Fortran 2018 Section 8.5.8.1, an array-spec in an
+                // entity-decl overrides the array-spec in a DIMENSION
+                // attribute in the same type-declaration-stmt.
+                AST::dimension_t *effective_dim = nullptr;
+                size_t effective_n_dim = 0;
                 if (s.n_dim > 0) {
-                    if (dims.size() > 0) {
+                    if (attr_dim != nullptr && attr_dim->n_dim > 0) {
                         // This happens for:
                         // integer, private, dimension(2,2) :: a(2,2)
                         diag.semantic_warning_label(
@@ -13775,13 +13768,21 @@ public:
                             {dims_attr_loc, s.loc}, // dimension(2,2), a(2,2)
                             "help: consider specifying it just one way or the other"
                         );
-                        dims.n = 0;
                     }
-                    if (s.m_dim[s.n_dim-1].m_end_star == AST::dimension_typeType::DimensionStar) {
+                    effective_dim = s.m_dim;
+                    effective_n_dim = s.n_dim;
+                } else if (attr_dim != nullptr && attr_dim->n_dim > 0) {
+                    effective_dim = attr_dim->m_dim;
+                    effective_n_dim = attr_dim->n_dim;
+                }
+                if (effective_n_dim > 0) {
+                    if (effective_dim[effective_n_dim - 1].m_end_star == AST::dimension_typeType::DimensionStar) {
                         is_dimension_star = true;
                     }
-                    for(size_t i=0; i<s.n_dim; i++) {
-                        if (s.m_dim[i].m_end_star== AST::dimension_typeType::AssumedRank) is_assumed_rank = true;
+                    for (size_t j = 0; j < effective_n_dim; j++) {
+                        if (effective_dim[j].m_end_star == AST::dimension_typeType::AssumedRank) {
+                            is_assumed_rank = true;
+                        }
                     }
                     if (is_assumed_rank && !is_argument) {
                         diag.semantic_error_label("Assumed-rank variable '" + std::string(s.m_name) + "' must be a dummy argument.",
@@ -13789,10 +13790,10 @@ public:
                             "");
                         throw SemanticAbort();
                     }
-                    dims_ast = s.m_dim;
+                    dims_ast = effective_dim;
                     HiddenDerivedTypeComponents hidden_components(
                         current_scope, is_derived_type, hidden_derived_type_components);
-                    process_dims(al, dims, s.m_dim, s.n_dim, is_compile_time, is_char_type,
+                    process_dims(al, dims, effective_dim, effective_n_dim, is_compile_time, is_char_type,
                         (s_intent == ASRUtils::intent_in || s_intent == ASRUtils::intent_out ||
                         s_intent == ASRUtils::intent_inout) || is_argument, s.m_name);
                 }
