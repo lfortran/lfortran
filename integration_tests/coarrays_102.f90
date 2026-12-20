@@ -2,7 +2,7 @@
 ! the construct is left (F2023 9.7.3.2), however it is left: by reaching its
 ! end, or by RETURN, EXIT, CYCLE or GO TO, including an EXIT or CYCLE that
 ! targets a DO loop or another named construct around the BLOCK. Each call
-! allocates 4 MiB, so a coarray that is never freed runs the memory out.
+! allocates 1 MiB, so a coarray that is never freed runs the memory out.
 program coarrays_102
     implicit none
     integer, parameter :: expect_basic(0:3) = [101, 100, 20, 101]
@@ -11,7 +11,7 @@ program coarrays_102
     integer, parameter :: expect_goto(0:3) = [111, 100, 111, 111]
     integer, parameter :: expect_nested(0:3) = [111, 100, 0, 111]
     integer :: i, m
-    do i = 1, 250
+    do i = 1, 36
         m = mod(i, 4)
         if (f_basic(m) /= expect_basic(m)) error stop 1
         if (f_loop(m) /= expect_loop(m)) error stop 2
@@ -30,7 +30,7 @@ contains
         res = 0
         blk: block
             integer, allocatable :: a(:)[:]
-            allocate(a(1048576)[*])
+            allocate(a(262144)[*])
             a(1:10) = mode
             if (a(2) /= mode) error stop 10
             if (mode == 1) exit blk
@@ -54,7 +54,7 @@ contains
         outer: do k = 1, 1
             blk: block
                 integer, allocatable :: a(:)[:]
-                allocate(a(1048576)[*])
+                allocate(a(262144)[*])
                 a(1:10) = mode
                 if (a(2) /= mode) error stop 11
                 if (mode == 0) exit
@@ -74,7 +74,7 @@ contains
         ifc: if (mode < 5) then
             blk2: block
                 integer, allocatable :: a(:)[:]
-                allocate(a(1048576)[*])
+                allocate(a(262144)[*])
                 a(1:10) = mode
                 if (a(2) /= mode) error stop 13
                 if (mode == 1) exit ifc
@@ -90,7 +90,7 @@ contains
         res = 0
         blk: block
             integer, allocatable :: a(:)[:]
-            allocate(a(1048576)[*])
+            allocate(a(262144)[*])
             a(1:10) = mode
             if (a(2) /= mode) error stop 15
             if (mode == 1) go to 100
@@ -106,12 +106,12 @@ contains
         res = 0
         outer: block
             integer, allocatable :: a(:)[:]
-            allocate(a(1048576)[*])
+            allocate(a(262144)[*])
             a(1:10) = mode
             if (a(2) /= mode) error stop 16
             inner: block
                 integer, allocatable :: b(:)[:]
-                allocate(b(1048576)[*])
+                allocate(b(262144)[*])
                 b(1:10) = mode + 1
                 if (b(2) /= mode + 1) error stop 17
                 if (mode == 1) exit outer

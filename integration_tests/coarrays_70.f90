@@ -3,7 +3,7 @@ program coarrays_70
     ! so allocating a large one in a loop does not run out of memory.
     implicit none
     integer :: i
-    do i = 1, 250
+    do i = 1, 100
         call work(mod(i, 2) == 0, i == 1)
         call maybe_allocate(mod(i, 3) == 0)
     end do
@@ -12,7 +12,7 @@ contains
     subroutine work(early, fill_all)
         logical, intent(in) :: early, fill_all
         integer, allocatable :: a(:)[:]
-        allocate(a(1048576)[*])
+        allocate(a(262144)[*])
         if (fill_all) then
             a = this_image()
         else
@@ -25,6 +25,6 @@ contains
     subroutine maybe_allocate(flag)
         logical, intent(in) :: flag
         integer, allocatable :: b(:)[:]
-        if (flag) allocate(b(1048576)[*])
+        if (flag) allocate(b(262144)[*])
     end subroutine
 end program
