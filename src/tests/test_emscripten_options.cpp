@@ -598,7 +598,7 @@ TEST_CASE("Diagnostics::apply_warning_controls suppresses, promotes, and is idem
     using LCompilers::diag::Stage;
 
     Diagnostics diags;
-    LCompilers::Location loc;
+    LCompilers::Location loc{};
     diags.semantic_warning_label("implicit save", {loc}, "here", WarningName::ImplicitSave);
     Diagnostic w_dep("old option", Level::Warning, Stage::Semantic);
     w_dep.warning_name = WarningName::DeprecatedOption;
