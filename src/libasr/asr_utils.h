@@ -2378,6 +2378,24 @@ static inline bool is_opaque_procedure_type(ASR::ttype_t *t) {
         *ASR::down_cast<ASR::FunctionType_t>(t));
 }
 
+// True if a call whose target is `func` and whose original procedure symbol
+// is `orig_sym` invokes a procedure through an implicit interface.
+static inline bool is_implicit_interface_call(const ASR::Function_t *func,
+        ASR::symbol_t *orig_sym) {
+    if (func && is_bare_implicit_interface(*func)) {
+        return true;
+    }
+    if (!orig_sym) {
+        return false;
+    }
+    ASR::symbol_t *orig = symbol_get_past_external(orig_sym);
+    if (is_bare_implicit_interface(orig)) {
+        return true;
+    }
+    return ASR::is_a<ASR::Variable_t>(*orig) &&
+        is_opaque_procedure_type(symbol_type(orig));
+}
+
 // The opaque procedure type, returning `return_type` (null for a procedure
 // that is not explicitly typed).
 static inline ASR::ttype_t* make_opaque_procedure_type(Allocator &al,

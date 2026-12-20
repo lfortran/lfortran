@@ -390,6 +390,15 @@ ASR::symbol_t *optional_call_symbol(const ASR::GpuKernelLaunch_t &x) {
     return x.m_kernel;
 }
 
+template <typename T>
+ASR::symbol_t *optional_call_original_symbol(const T &x) {
+    return x.m_original_name;
+}
+
+ASR::symbol_t *optional_call_original_symbol(const ASR::GpuKernelLaunch_t &) {
+    return nullptr;
+}
+
 ASR::expr_t* forwarded_optional_base(ASR::expr_t* expr) {
     while (expr) {
         expr = ASRUtils::get_past_array_physical_cast(expr);
@@ -422,10 +431,10 @@ ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
     return replacement;
 }
 
-// A bind(C) procedure receives NULL for an absent optional argument, as it
-// has no presence argument. When the actual argument is an optional dummy of
-// an owning function, it is replaced by a temporary pointer that is
-// associated with the dummy only when it is present:
+// A bind(C) or implicit-interface procedure receives NULL for an absent
+// optional argument, as it has no presence argument. When the actual argument
+// is an optional dummy of an owning function, it is replaced by a temporary
+// pointer that is associated with the dummy only when it is present:
 //     if (is_present) then
 //         tmp => x
 //     else
@@ -435,6 +444,7 @@ ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
 // placeholder that its caller made for it.
 template <typename T>
 bool pass_absent_optional_as_null(Allocator& al, const T& x, ASR::Function_t* func,
+        bool is_implicit_interface,
         const std::vector<ASR::Function_t*>& owning_functions,
         std::map<ASR::symbol_t*, std::vector<int32_t>>& sym2optionalargidx,
         SymbolTable* scope, Vec<ASR::call_arg_t>& new_args, Vec<ASR::stmt_t*>& pass_result) {
@@ -443,9 +453,11 @@ bool pass_absent_optional_as_null(Allocator& al, const T& x, ASR::Function_t* fu
     for( size_t i = 0; i < x.n_args; i++ ) {
         ASR::call_arg_t arg = x.m_args[i];
         ASR::expr_t* actual = forwarded_optional_base(arg.m_value);
-        if( i < func->n_args && actual && ASR::is_a<ASR::Var_t>(*actual) &&
-                ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v) &&
-                ASRUtils::EXPR2VAR(func->m_args[i])->m_presence == ASR::presenceType::Optional &&
+        bool dummy_is_optional = is_implicit_interface ||
+            (i < func->n_args &&
+             ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v) &&
+             ASRUtils::EXPR2VAR(func->m_args[i])->m_presence == ASR::presenceType::Optional);
+        if( dummy_is_optional && actual && ASR::is_a<ASR::Var_t>(*actual) &&
                 !ASRUtils::is_pointer(ASRUtils::expr_type(actual)) &&
                 !ASRUtils::is_allocatable(ASRUtils::expr_type(actual)) ) {
             ASR::expr_t* is_present = nullptr;
@@ -474,6 +486,16 @@ bool pass_absent_optional_as_null(Allocator& al, const T& x, ASR::Function_t* fu
                 // pointer must still carry the descriptor and dynamic rank.
                 ASR::ttype_t* pointer_type = normalize_string_temporary_type(al,
                     loc, ASRUtils::make_Pointer_t_util(al, loc, target_type));
+                if( is_implicit_interface && ASRUtils::is_string_only(pointer_type) ) {
+                    // Use DeferredLength so hidden string length arguments
+                    // read the descriptor length (0 when nullified, actual
+                    // length when present) instead of folding a fixed length.
+                    pointer_type = ASRUtils::with_changed<ASR::String_t>(al,
+                        pointer_type, [&](ASR::String_t& s) {
+                            s.m_len = nullptr;
+                            s.m_len_kind = ASR::DeferredLength;
+                        });
+                }
                 LCOMPILERS_ASSERT(!ASRUtils::is_assumed_rank_array(target_type) ||
                     ASRUtils::is_assumed_rank_array(pointer_type));
                 std::string pointer_name = scope->get_unique_name(
@@ -555,9 +577,12 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
     }
 
     if( !replace_func_call ) {
-        if( ASRUtils::get_FunctionType(func)->m_abi == ASR::abiType::BindC ) {
-            return pass_absent_optional_as_null(al, x, func, owning_functions,
-                sym2optionalargidx, scope, new_args, pass_result);
+        bool is_implicit_iface = ASRUtils::is_implicit_interface_call(
+            func, optional_call_original_symbol(x));
+        if( ASRUtils::get_FunctionType(func)->m_abi == ASR::abiType::BindC ||
+                is_implicit_iface ) {
+            return pass_absent_optional_as_null(al, x, func, is_implicit_iface,
+                owning_functions, sym2optionalargidx, scope, new_args, pass_result);
         }
         return false;
     }
