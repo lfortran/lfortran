@@ -977,4 +977,17 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
                 .compiler_options.*s.value);
         }
     }
+
+    // Repeated --fixed-line-length validates every occurrence
+    CHECK(parse_error({"--fixed-line-length=abc", "--fixed-line-length=80",
+        "input.f90"}) == "error: invalid value 'abc' in '--fixed-line-length'; "
+        "use an integer of at least 7, or 'none' (or 0) for unlimited");
+
+    // Mutual-exclusion checks for --no-* flags
+    CHECK(parse_error({"--no-implicit-typing", "--implicit-typing", "input.f90"})
+        == "Cannot use --no-implicit-typing and --implicit-typing at the same time");
+    CHECK(parse_error({"--no-implicit-argument-casting",
+        "--implicit-argument-casting", "input.f90"})
+        == "Cannot use --no-implicit-argument-casting and "
+           "--implicit-argument-casting at the same time");
 }

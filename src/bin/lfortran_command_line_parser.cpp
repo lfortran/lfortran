@@ -59,66 +59,46 @@ namespace LCompilers::CommandLineInterface {
         return true;
     }
 
-    // The line length of `-ffixed-line-length-<value>` (`f_flag` is the flag
-    // without `-f`): `none` and 0 mean that the whole line is used, as in
-    // GFortran
-    static int parse_fixed_line_length(const std::string &f_flag,
-                                       const std::string &value) {
+    // Parse the line length of `-ffixed-line-length-<value>` or
+    // `--fixed-line-length=<value>`: `none` and 0 mean unlimited
+    static int parse_fixed_line_length(const std::string &option,
+                                       const std::string &value,
+                                       bool is_long_option = false) {
         if (value == "none") return 0;
-        if (value.empty()) {
-            throw lc::LCompilersException(
-                "error: missing argument to '-ffixed-line-length-'");
-        }
-        long long n = 0;
-        for (char c : value) {
-            if (!std::isdigit(static_cast<unsigned char>(c))) {
-                throw lc::LCompilersException(
-                    "error: argument to '-ffixed-line-length-' should be a "
-                    "non-negative integer or 'none' in '-f" + f_flag + "'");
-            }
-            n = n * 10 + (c - '0');
-            if (n > std::numeric_limits<int>::max()) {
-                throw lc::LCompilersException(
-                    "error: argument to '-ffixed-line-length-' is bigger "
-                    "than " + std::to_string(std::numeric_limits<int>::max())
-                    + " in '-f" + f_flag + "'");
-            }
-        }
-        if (n != 0 && n < 7) {
-            throw lc::LCompilersException(
-                "error: fixed-form line length must be at least 7 in '-f"
-                + f_flag + "'");
-        }
-        return static_cast<int>(n);
-    }
-
-    // The line length of `--fixed-line-length=<value>`: `none` and 0 mean
-    // that the whole line is used
-    static int parse_fixed_line_length_option(const std::string &value) {
         const std::string expected = "; use an integer of at least 7, or "
             "'none' (or 0) for unlimited";
-        if (value == "none") return 0;
         if (value.empty()) {
-            throw lc::LCompilersException(
-                "error: missing value in '--fixed-line-length='" + expected);
+            throw lc::LCompilersException(is_long_option
+                ? "error: missing value in '--fixed-line-length='" + expected
+                : "error: missing argument to '-ffixed-line-length-'");
         }
         long long n = 0;
         for (char c : value) {
             if (!std::isdigit(static_cast<unsigned char>(c))) {
-                throw lc::LCompilersException("error: invalid value '"
-                    + value + "' in '--fixed-line-length'" + expected);
+                throw lc::LCompilersException(is_long_option
+                    ? "error: invalid value '" + value
+                        + "' in '--fixed-line-length'" + expected
+                    : "error: argument to '-ffixed-line-length-' should be a "
+                        "non-negative integer or 'none' in '-f" + option + "'");
             }
             n = n * 10 + (c - '0');
             if (n > std::numeric_limits<int>::max()) {
-                throw lc::LCompilersException("error: value '" + value
-                    + "' in '--fixed-line-length' is bigger than "
-                    + std::to_string(std::numeric_limits<int>::max()));
+                throw lc::LCompilersException(is_long_option
+                    ? "error: value '" + value
+                        + "' in '--fixed-line-length' is bigger than "
+                        + std::to_string(std::numeric_limits<int>::max())
+                    : "error: argument to '-ffixed-line-length-' is bigger "
+                        "than " + std::to_string(std::numeric_limits<int>::max())
+                        + " in '-f" + option + "'");
             }
         }
         if (n != 0 && n < 7) {
-            throw lc::LCompilersException("error: invalid value '" + value
-                + "' in '--fixed-line-length': fixed-form line length must "
-                "be at least 7");
+            throw lc::LCompilersException(is_long_option
+                ? "error: invalid value '" + value
+                    + "' in '--fixed-line-length': fixed-form line length must "
+                    "be at least 7"
+                : "error: fixed-form line length must be at least 7 in '-f"
+                    + option + "'");
         }
         return static_cast<int>(n);
     }
@@ -381,17 +361,12 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> warnings_as_errors_args;
         std::vector<std::string> no_warnings_as_errors_args;
         bool disable_error_banner = false;
-        bool arg_fixed_form = false;
         bool arg_implicit_typing = false;
         bool arg_no_implicit_typing = false;
         bool arg_disable_implicit_typing = false;
-        bool arg_implicit_interface = false;
         bool arg_implicit_argument_casting = false;
         bool arg_no_implicit_argument_casting = false;
         bool arg_disable_implicit_argument_casting = false;
-        bool arg_logical_casting = false;
-        bool arg_legacy_array_sections = false;
-        bool arg_print_leading_space = false;
         bool arg_realloc_lhs = false;
         bool arg_no_realloc_lhs = false;
         bool arg_disable_realloc_lhs = false;
@@ -403,7 +378,7 @@ namespace LCompilers::CommandLineInterface {
         bool arg_pie = false;
         int default_integer_kind = 0;
         int default_real_kind = 0;
-        std::string fixed_line_length_str;
+        std::vector<std::string> fixed_line_length_args;
         std::string fpe_traps_str;
         std::string march_val, mcpu_val, mtune_val;
         std::vector<std::string> defines;
@@ -457,13 +432,13 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--error-format", compiler_options.error_format, "Control how errors are produced (human, short)")->capture_default_str()->group(group_warning_options);
 
         // Language-related flags (affecting Fortran language behavior, typing, and interfaces)
-        CLI::Option *fixed_form_opt = app.add_flag("--fixed-form", arg_fixed_form, "Use fixed form Fortran source parsing")->group(group_language_options);
+        CLI::Option *fixed_form_opt = app.add_flag("--fixed-form", compiler_options.fixed_form, "Use fixed form Fortran source parsing")->group(group_language_options);
         app.add_flag("--fixed-form-infer", opts.fixed_form_infer, "Use heuristics to infer if a file is in fixed form")->group(group_language_options);
         app.add_option("--std", opts.arg_standard, "Select standard conformance (lf, f23, legacy)")->group(group_language_options);
         CLI::Option *implicit_typing_opt = app.add_flag("--implicit-typing", arg_implicit_typing, "Allow implicit typing")->group(group_language_options);
         CLI::Option *no_implicit_typing_opt = app.add_flag("--no-implicit-typing", arg_no_implicit_typing, "Disable implicit typing")->group(group_language_options);
         CLI::Option *disable_implicit_typing_opt = app.add_flag("--disable-implicit-typing", arg_disable_implicit_typing, "Disable implicit typing")->group(group_language_options);
-        CLI::Option *implicit_interface_opt = app.add_flag("--implicit-interface", arg_implicit_interface, "Allow implicit interface")->group(group_language_options);
+        CLI::Option *implicit_interface_opt = app.add_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit interface")->group(group_language_options);
         CLI::Option *implicit_argument_casting_opt = app.add_flag("--implicit-argument-casting", arg_implicit_argument_casting, "Allow implicit argument casting")->group(group_language_options);
         app.add_flag("--infer", opts.arg_infer, "Enable infer mode")->group(group_language_options);
         CLI::Option *no_implicit_argument_casting_opt = app.add_flag("--no-implicit-argument-casting", arg_no_implicit_argument_casting, "Disable implicit argument casting")->group(group_language_options);
@@ -478,13 +453,13 @@ namespace LCompilers::CommandLineInterface {
             ->check(CLI::IsMember({4, 8}))
             ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
             ->group(group_language_options);
-        CLI::Option *fixed_line_length_opt = app.add_option("--fixed-line-length", fixed_line_length_str,
+        CLI::Option *fixed_line_length_opt = app.add_option("--fixed-line-length", fixed_line_length_args,
             "Length of a fixed-form source line: at least 7, or none (or 0) for unlimited; the default is 72. It does not select fixed form")
-            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
+            ->allow_extra_args(false)
             ->group(group_language_options);
-        CLI::Option *logical_casting_opt = app.add_flag("--logical-casting", arg_logical_casting, "Allow logical casting")->group(group_language_options);
+        CLI::Option *logical_casting_opt = app.add_flag("--logical-casting", compiler_options.logical_casting, "Allow logical casting")->group(group_language_options);
         app.add_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit evaluation of logical .and./.or. (permitted, not required, by the standard)")->group(group_language_options);
-        CLI::Option *legacy_array_sections_opt = app.add_flag("--legacy-array-sections", arg_legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
+        CLI::Option *legacy_array_sections_opt = app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
         app.add_flag("--coarray", compiler_options.po.coarray, "Enable coarray")->group(group_language_options);
 
         // Preprocessing-related flags
@@ -627,7 +602,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--clean-temp", opts.clean_temp, "Remove the temporary directories of killed compiler runs and exit")->group(group_miscellaneous_options);
         app.add_flag("--continue-compilation", compiler_options.continue_compilation, "collect error message and continue compilation")->group(group_miscellaneous_options);
         app.add_flag("--semantics-only", compiler_options.semantics_only, "do parsing and semantics, and report all the errors")->group(group_miscellaneous_options);
-        CLI::Option *print_leading_space_opt = app.add_flag("--print-leading-space", arg_print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
+        CLI::Option *print_leading_space_opt = app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
         app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
         app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
         app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance)")->group(group_miscellaneous_options);
@@ -804,8 +779,8 @@ namespace LCompilers::CommandLineInterface {
         }
 
         int opt_fixed_line_length = 0;
-        if (fixed_line_length_opt->count() > 0) {
-            opt_fixed_line_length = parse_fixed_line_length_option(fixed_line_length_str);
+        for (const std::string &value : fixed_line_length_args) {
+            opt_fixed_line_length = parse_fixed_line_length("--fixed-line-length", value, true);
         }
         if (last_fixed_line_length_from_f) {
             compiler_options.fixed_form_line_length = f_fixed_line_length;
@@ -914,15 +889,18 @@ namespace LCompilers::CommandLineInterface {
             throw lc::LCompilersException("Cannot use --infer and --std at the same time");
         }
 
+        auto set_default = [](const CLI::Option *opt, bool &field, bool value) {
+            if (opt->count() == 0) field = value;
+        };
         if (opts.arg_standard == "" || opts.arg_standard == "lf") {
             // The default LFortran behavior, do nothing
         } else if (opts.arg_standard == "f23") {
             compiler_options.show_style_suggestions = false;
             compiler_options.implicit_typing = true;
             compiler_options.implicit_argument_casting = true;
-            compiler_options.implicit_interface = true;
-            compiler_options.print_leading_space = true;
-            compiler_options.logical_casting = false;
+            set_default(implicit_interface_opt, compiler_options.implicit_interface, true);
+            set_default(print_leading_space_opt, compiler_options.print_leading_space, true);
+            set_default(logical_casting_opt, compiler_options.logical_casting, false);
             compiler_options.po.realloc_lhs_arrays = true;
             compiler_options.std_f23_conformance = true;
         } else if (opts.arg_standard == "legacy") {
@@ -930,13 +908,13 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.show_style_suggestions = false;
             compiler_options.implicit_typing = true;
             compiler_options.implicit_argument_casting = true;
-            compiler_options.implicit_interface = true;
-            compiler_options.print_leading_space = true;
-            compiler_options.logical_casting = false;
+            set_default(implicit_interface_opt, compiler_options.implicit_interface, true);
+            set_default(print_leading_space_opt, compiler_options.print_leading_space, true);
+            set_default(logical_casting_opt, compiler_options.logical_casting, false);
 
             // legacy options
-            compiler_options.fixed_form = true;
-            compiler_options.legacy_array_sections = true;
+            set_default(fixed_form_opt, compiler_options.fixed_form, true);
+            set_default(legacy_array_sections_opt, compiler_options.legacy_array_sections, true);
             compiler_options.separate_compilation = true;
         } else {
             throw lc::LCompilersException(
@@ -966,11 +944,6 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.separate_compilation = (o == separate_compilation_opt)
                 ? arg_separate_compilation : arg_generate_object_code;
         }
-        if (fixed_form_opt->count() > 0) compiler_options.fixed_form = arg_fixed_form;
-        if (implicit_interface_opt->count() > 0) compiler_options.implicit_interface = arg_implicit_interface;
-        if (print_leading_space_opt->count() > 0) compiler_options.print_leading_space = arg_print_leading_space;
-        if (logical_casting_opt->count() > 0) compiler_options.logical_casting = arg_logical_casting;
-        if (legacy_array_sections_opt->count() > 0) compiler_options.legacy_array_sections = arg_legacy_array_sections;
 
         if (compiler_options.po.fast && compiler_options.po.fast_safe) {
             throw lc::LCompilersException(
