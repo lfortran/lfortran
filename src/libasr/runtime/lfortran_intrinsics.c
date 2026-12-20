@@ -1933,7 +1933,6 @@ static void handle_float(FloatFormatType format_type, char* format, fmt_real val
     char* dec_str = point + 1;
     int integer_length = (int)strlen(int_str);
     bool integer_part_zero = strcmp(int_str, "0") == 0;
-    bool decimal_part_zero = strspn(dec_str, "0") == strlen(dec_str);
 
     // Determine total length needed
     int total_length =  sign_width      + 
@@ -1943,10 +1942,10 @@ static void handle_float(FloatFormatType format_type, char* format, fmt_real val
                         sign_plus_exist ;
 
     bool drop_leading_zero = false;
-    if (integer_part_zero &&
-            ((leading_zero == LEADING_ZERO_SUPPRESS && decimal_digits > 0) ||
+    if (integer_part_zero && decimal_digits > 0 &&
+            (leading_zero == LEADING_ZERO_SUPPRESS ||
              (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED &&
-              width > 0 && total_length > width))) {
+              (width == 0 || total_length > width)))) {
         drop_leading_zero = true;
         total_length -= 1;
     }
@@ -1969,11 +1968,7 @@ static void handle_float(FloatFormatType format_type, char* format, fmt_real val
     if (is_negative) {
         strcat(formatted_value, "-");
     }
-    if (integer_part_zero && (drop_leading_zero ||
-            (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED &&
-             !decimal_part_zero && format[1] == '0'))) {
-        // Omit the leading zero
-    } else {
+    if (!drop_leading_zero) {
         strcat(formatted_value, int_str);
     }
     strcat(formatted_value, ".");
@@ -2483,18 +2478,8 @@ static void emit_real_field(char **result, int width, char *core, LeadingZeroMod
         return;
     }
     if (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED && len == width + 1) {
-        if (core[0] == '0' && core[1] == '.') {
-            *result = append_to_string(*result, core + 1);
-            return;
-        }
-        if ((core[0] == '-' || core[0] == '+') && core[1] == '0' && core[2] == '.') {
-            char *tmp = (char*)internal_malloc((size_t)len);
-            tmp[0] = core[0];
-            memcpy(tmp + 1, core + 2, (size_t)len - 1);
-            *result = append_to_string(*result, tmp);
-            internal_free(tmp);
-            return;
-        }
+        suppress_leading_zero(core);
+        len = (int)strlen(core);
     }
     if (len > width) {
         append_n_chars(result, '*', width);
@@ -6058,9 +6043,9 @@ static char* try_fast_format_fortran(
                 if (n < 0 || n >= (int)sizeof(num_buf)) { va_end(args); return NULL; }
                 if (n > w) {
                     // Check if dropping leading '0' in "0.xxx" / "-0.xxx" fits in w
-                    if (n == w + 1 && num_buf[0] == '0' && num_buf[1] == '.') {
+                    if (d > 0 && n == w + 1 && num_buf[0] == '0' && num_buf[1] == '.') {
                         FAST_WRITE_BYTES(num_buf + 1, w);
-                    } else if (n == w + 1 && num_buf[0] == '-' && num_buf[1] == '0' && num_buf[2] == '.') {
+                    } else if (d > 0 && n == w + 1 && num_buf[0] == '-' && num_buf[1] == '0' && num_buf[2] == '.') {
                         FAST_WRITE_CH('-', 1);
                         FAST_WRITE_BYTES(num_buf + 2, w - 1);
                     } else {
