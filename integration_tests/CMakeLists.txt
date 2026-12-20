@@ -3471,6 +3471,7 @@ RUN(NAME operator_overloading_53 LABELS gfortran llvm)
 RUN(NAME operator_overloading_54 LABELS gfortran llvm)
 RUN(NAME operator_overloading_55 LABELS gfortran llvm)
 RUN(NAME operator_overloading_56 LABELS gfortran llvm)
+RUN(NAME operator_overloading_57 LABELS gfortran llvm llvm_wasm_emcc) # size() of a defined operation as actual argument, in a function result
 RUN(NAME operator_overloading_override_01 LABELS gfortran llvm)
 
 RUN(NAME custom_unary_operator_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
