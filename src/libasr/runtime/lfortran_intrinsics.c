@@ -1327,6 +1327,13 @@ int64_t _lfortran_utf8_to_unicode(const char* data, int64_t data_len,
 static bool dtio_capture_formatted(int32_t unit_num, int32_t* iostat,
     const char* str, int64_t str_len);
 static int32_t dtio_take_error(int32_t* iostat);
+static void dtio_report_formatted(int64_t len, int64_t cursor);
+static void clear_formatted_output_report(void);
+static int64_t take_formatted_trailing_spaces(const char* ptr, int64_t len);
+static void flush_pending_spaces_before_write(int32_t unit_num, FILE* filep,
+    bool has_data, bool starts_with_newline);
+static void update_pending_spaces_after_write(int32_t unit_num, FILE* filep,
+    bool record_terminated, int64_t trailing_spaces);
 
 LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_t str_len, int32_t str_kind, const fchar* end, uint32_t end_len)
 {
@@ -1336,6 +1343,8 @@ LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_
         str_len = 1; // length of dummy output
         str_kind = 1;
     }
+    const char* orig_str = (const char*)str;
+    int64_t orig_len = (int64_t)str_len;
     // `str_len` counts characters. A kind > 1 value is code units in memory and
     // is written out as UTF-8.
     char* encoded = NULL;
@@ -1347,6 +1356,7 @@ LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_
     }
     // Detect "\b" to raise error (only if still null-terminated)
     if (str_len > 0 && ((char*)str)[0] == '\b') {
+        clear_formatted_output_report();
         str++;
         str_len--;
         fwrite((char*)str, 1, str_len, stderr);
@@ -1358,10 +1368,18 @@ LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_
         internal_free(encoded);
         return;
     }
+    int64_t trailing_spaces = take_formatted_trailing_spaces(orig_str, orig_len);
+    dtio_report_formatted(-1, 0);
+
+    bool has_data = (str_len > 0);
+    bool starts_with_nl = (str_len > 0 && ((const char*)str)[0] == '\n');
+    bool record_terminated = (end_len > 0);
+    flush_pending_spaces_before_write(6, stdout, has_data, starts_with_nl);
 
     // Printing without depending on null termination:
     fwrite((char*)str, sizeof(char), str_len, stdout);
     fwrite((char*)end, sizeof(char), end_len, stdout);
+    update_pending_spaces_after_write(6, stdout, record_terminated, trailing_spaces);
     fflush(stdout);
     internal_free(encoded);
 }
@@ -5513,6 +5531,15 @@ static DTIO_Capture_Frame* dtio_find_capture_frame(int32_t unit_num) {
     return NULL;
 }
 
+// Trailing blank positions left by positional edit descriptors (nX, TR, T)
+// at the end of the most recent `_lcompilers_string_format_fortran` call.
+// Consumed by the immediately following output call so non-advancing WRITEs
+// preserve the cursor position without emitting trailing blanks on advancing
+// records (F2018 13.8.1.1).
+static const char* last_formatted_ptr = NULL;
+static int64_t last_formatted_len = -1;
+static int64_t last_formatted_trailing_spaces = 0;
+
 // Reports that the formatter of a statement running inside a defined output
 // procedure produced an output `len` characters long that ended at
 // position `cursor`. With `len` -1, clears the report.
@@ -5521,6 +5548,31 @@ static void dtio_report_formatted(int64_t len, int64_t cursor) {
     DTIO_Capture_Frame* frame = &dtio_capture_stack[dtio_capture_depth - 1];
     frame->formatted_len = len;
     frame->formatted_cursor = cursor;
+}
+
+static void report_formatted_output(const char* ptr, int64_t len, int64_t end_cursor) {
+    last_formatted_ptr = ptr;
+    last_formatted_len = len;
+    last_formatted_trailing_spaces = (end_cursor > len) ? (end_cursor - len) : 0;
+    dtio_report_formatted(len, end_cursor);
+}
+
+static void clear_formatted_output_report(void) {
+    last_formatted_ptr = NULL;
+    last_formatted_len = -1;
+    last_formatted_trailing_spaces = 0;
+    dtio_report_formatted(-1, 0);
+}
+
+static int64_t take_formatted_trailing_spaces(const char* ptr, int64_t len) {
+    int64_t spaces = 0;
+    if (last_formatted_ptr == ptr && last_formatted_len == len) {
+        spaces = last_formatted_trailing_spaces;
+    }
+    last_formatted_ptr = NULL;
+    last_formatted_len = -1;
+    last_formatted_trailing_spaces = 0;
+    return spaces;
 }
 
 // Takes the report of `dtio_report_formatted` for an output `str_len`
@@ -5539,6 +5591,9 @@ static bool dtio_capture_formatted(int32_t unit_num, int32_t* iostat,
         const char* str, int64_t str_len) {
     if (dtio_capture_depth == 0) return false;
     int64_t end_cursor = dtio_take_formatted_cursor(str_len);
+    last_formatted_ptr = NULL;
+    last_formatted_len = -1;
+    last_formatted_trailing_spaces = 0;
     DTIO_Capture_Frame* frame = dtio_find_capture_frame(unit_num);
     if (frame == NULL) return false;
     if (str_len > 0 && str[0] == '\b') {
@@ -5833,6 +5888,7 @@ static char* try_fast_format_fortran(
     int64_t cur = 0;
     int64_t extent = 0;
     int64_t content_end = 0;
+    int64_t last_field_end = 0;
 
     #define FAST_WRITE_BYTES(src_ptr, nbytes) do { \
         int64_t nb__ = (nbytes); \
@@ -5842,6 +5898,7 @@ static char* try_fast_format_fortran(
         cur += nb__; \
         if (cur > extent) extent = cur; \
         if (cur > content_end) content_end = cur; \
+        last_field_end = cur; \
     } while (0)
 
     #define FAST_WRITE_CH(ch, count) do { \
@@ -5852,6 +5909,7 @@ static char* try_fast_format_fortran(
         cur += nc__; \
         if (cur > extent) extent = cur; \
         if (cur > content_end) content_end = cur; \
+        last_field_end = cur; \
     } while (0)
 
     bool has_pending = false;
@@ -6223,11 +6281,13 @@ fast_done:
     #undef FAST_WRITE_BYTES
     #undef FAST_WRITE_CH
     #undef FAST_BUF_CAP
+    int64_t end_cursor = cur > last_field_end ? cur : last_field_end;
     int64_t final_len = content_end;
     char* res = (char*)ALLOCATOR_ALLOC(al, (size_t)final_len + 1);
     if (final_len > 0) memcpy(res, out, (size_t)final_len);
     res[final_len] = '\0';
     *result_size = final_len;
+    report_formatted_output(res, final_len, end_cursor);
     return res;
 }
 
@@ -6240,7 +6300,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
         dtio_statement_alloc_serial = internal_alloc_next_serial();
     }
 #endif
-    dtio_report_formatted(-1, 0);
+    clear_formatted_output_report();
     va_list args;
     va_start(args, dtio_procs);
     if (format != NULL && n_dtio == 0) {
@@ -7442,7 +7502,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
     int64_t end_cursor = result_len > last_field_end ? result_len : last_field_end;
     // Trim trailing blanks from X/T positioning in the final record.
     // Skip trimming when result is an error message (starts with '\b').
-    if (result_len > 0 && result[0] != '\b') {
+    if (result[0] != '\b' && (result_len > 0 || content_end > 0)) {
         if (result_len > content_end) {
             result_len = content_end;
         } else if (result_len < content_end) {
@@ -7456,7 +7516,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
 
     (*result_size) = result_extent;
     if (result[0] != '\b') {
-        dtio_report_formatted(result_extent, end_cursor);
+        report_formatted_output(result, result_extent, end_cursor);
     }
     return result;
 }
@@ -10904,6 +10964,11 @@ struct UNIT_FILE {
     // record is completed by an advancing WRITE, or terminated when the unit
     // is repositioned (REWIND, BACKSPACE), reaches ENDFILE or is closed.
     bool pending_record;
+    // Pending blank positions left by trailing positional edit descriptors
+    // (nX, TR, T) in a non-advancing formatted WRITE. Written as spaces before
+    // the next character transmitted to the same record; cleared when the
+    // record ends without further content (F2018 13.8.1.1).
+    int64_t pending_spaces;
     // The repeat r*c or r* (F2023 13.10.3.1) that the items of the current
     // list-directed READ are taking: the number of its values still to be
     // transferred, and its constant c, or NULL for the null values of r*.
@@ -10991,6 +11056,7 @@ static inline void pos_nl_reset(struct UNIT_FILE *uf) {
 // input buffer and clears the end-of-file indicator, so the terminator cannot
 // be followed by a read of the deleted record.
 static void terminate_pending_record(struct UNIT_FILE *uf, FILE *filep) {
+    if (uf) uf->pending_spaces = 0;
     if (!uf || !uf->pending_record || !filep) return;
     uf->pending_record = false;
     fseek(filep, 0, SEEK_CUR);
@@ -11184,6 +11250,43 @@ static void _lfortran_init_standard_units(void) {
     last_index_used = 2;
 }
 
+static void write_spaces_to_file(FILE* filep, int64_t count) {
+    if (!filep || count <= 0) return;
+    static const char spaces[] =
+        "                                                                ";
+    const size_t chunk_cap = sizeof(spaces) - 1;
+    while (count > 0) {
+        size_t chunk = (count > (int64_t)chunk_cap) ? chunk_cap : (size_t)count;
+        fwrite(spaces, 1, chunk, filep);
+        count -= (int64_t)chunk;
+    }
+}
+
+static void flush_pending_spaces_before_write(int32_t unit_num, FILE* filep,
+        bool has_data, bool starts_with_newline) {
+    if (!has_data) return;
+    _lfortran_init_standard_units();
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (!uf || uf->filep != filep || uf->pending_spaces <= 0) return;
+    int64_t spaces = uf->pending_spaces;
+    uf->pending_spaces = 0;
+    if (!starts_with_newline) {
+        write_spaces_to_file(filep, spaces);
+    }
+}
+
+static void update_pending_spaces_after_write(int32_t unit_num, FILE* filep,
+        bool record_terminated, int64_t trailing_spaces) {
+    _lfortran_init_standard_units();
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (!uf || uf->filep != filep) return;
+    if (record_terminated) {
+        uf->pending_spaces = 0;
+    } else if (trailing_spaces > 0) {
+        uf->pending_spaces += trailing_spaces;
+    }
+}
+
 LFORTRAN_API void _lfortran_set_child_io(int32_t unit_num, int32_t is_child) {
     _lfortran_init_standard_units();
     struct UNIT_FILE *uf = find_unit(unit_num);
@@ -11237,7 +11340,10 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
     if (!filep) {
         filep = stdout;
     }
-    if (uf) uf->pending_record = false;
+    if (uf) {
+        uf->pending_record = false;
+        uf->pending_spaces = 0;
+    }
     fprintf(filep, "\n");
 }
 
@@ -11311,6 +11417,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
             unit_to_file[i].rereadable = file_is_rereadable(filep);
             unit_to_file[i].swap_bytes = false;
             unit_to_file[i].pending_record = false;
+            unit_to_file[i].pending_spaces = 0;
             unit_to_file[i].may_have_trailing_data = true;
             unit_to_file[i].lf_child_io_mode = 0;
             unf_write_pending_free(&unit_to_file[i]);
@@ -11345,6 +11452,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
     unit_to_file[last_index_used].may_have_trailing_data = true;
     unit_to_file[last_index_used].swap_bytes = false;
     unit_to_file[last_index_used].pending_record = false;
+    unit_to_file[last_index_used].pending_spaces = 0;
     unit_to_file[last_index_used].unf_write_pending = NULL;
     unit_to_file[last_index_used].unf_write_pending_len = 0;
     unit_to_file[last_index_used].unf_write_pending_cap = 0;
@@ -20179,6 +20287,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
     if (filep && !write_access) {
         if (iostat) {
             *iostat = 5003;  // Write not allowed
+            clear_formatted_output_report();
             unf_write_pending_discard(unit_num);
             return;
         } else {
@@ -20198,6 +20307,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         if (!filep) {
             if (iostat) {
                 *iostat = 5004;
+                clear_formatted_output_report();
                 return;
             } else {
                 fprintf(stderr, "Runtime Error: Cannot open file '%s' for implicit unit %d.\n",
@@ -20226,6 +20336,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
             if (!filep) {
                 if (iostat) {
                     *iostat = 5004;
+                    clear_formatted_output_report();
                     unf_write_pending_discard(unit_num);
                     return;
                 } else {
@@ -20240,6 +20351,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         } else {
             if(iostat) {
                 *iostat = 5001;
+                clear_formatted_output_report();
                 unf_write_pending_discard(unit_num);
                 return;
             } else {
@@ -20250,6 +20362,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         }
     }
     if (unit_file_bin) { // Unformatted
+        clear_formatted_output_report();
         if (access_id == 0) {  // C needs a seek between a read and a write
             fseek(filep, 0, SEEK_CUR);
         }
@@ -20363,6 +20476,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         va_start(args, format_len);
         char* str = va_arg(args, char*);
         int64_t str_len = va_arg(args, int64_t);
+        int64_t trailing_spaces = take_formatted_trailing_spaces(str, str_len);
         // `%S` marks a value of character kind > 1: it carries a kind after the
         // length, and its code units are written out as UTF-8.
         char* wide_encoded = NULL;
@@ -20459,6 +20573,9 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
                 // appended, so a non-empty one ends the record.
                 record_terminated = (str_len > 0 && str[str_len - 1] == '\n');
             }
+            bool has_data = (open_delim != '\0' || str_len > 0);
+            bool starts_with_nl = (open_delim == '\0' && str_len > 0 && str[0] == '\n');
+            flush_pending_spaces_before_write(unit_num, filep, has_data, starts_with_nl);
             if (end != NULL && !is_child) {
                 if(open_delim != '\0') {
                     fprintf(filep, "%c%.*s%c%.*s",
@@ -20478,6 +20595,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
                     if (str_len > 0) fwrite(str, 1, (size_t)str_len, filep);
                 }
             }
+            update_pending_spaces_after_write(unit_num, filep, record_terminated, trailing_spaces);
         }
 
 
@@ -20519,7 +20637,7 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
     bool is_array_unit, int32_t char_kind, int64_t array_size, int64_t* len, int32_t* iostat, const char* format,
     int64_t format_len, ...) {
     int32_t dtio_iostat = dtio_take_error(iostat);
-    dtio_report_formatted(-1, 0);
+    clear_formatted_output_report();
     va_list args;
     va_start(args, format_len);
     char* str = "";
