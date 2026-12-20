@@ -23847,14 +23847,32 @@ static void skip_whitespace_nml(nml_reader_t *reader, char **line_buf, char **li
         break;
     }
 }
+// Helper to append one character to a dynamically growing namelist token buffer
+static bool nml_token_push(char **buf, size_t *cap, size_t *pos, char ch) {
+    if (*pos + 1 >= *cap) {
+        size_t new_cap = (*cap) * 2;
+        char *new_buf = (char*)internal_realloc(*buf, new_cap);
+        if (!new_buf) {
+            return false;
+        }
+        *buf = new_buf;
+        *cap = new_cap;
+    }
+    (*buf)[(*pos)++] = ch;
+    return true;
+}
+
 // Helper to read a token (word or operator)
 static char* read_token_nml(nml_reader_t *reader, char **line_buf, char **line_ptr,
-                            size_t *line_len, int64_t *read_len) {
+                            size_t *line_len, int64_t *read_len, bool *is_quoted) {
+    if (is_quoted) *is_quoted = false;
     skip_whitespace_nml(reader, line_buf, line_ptr, line_len, read_len);
     if (!*line_ptr || !**line_ptr) return NULL;
 
-    char *token = (char*)internal_malloc(256);
-    int pos = 0;
+    size_t cap = 256;
+    char *token = (char*)internal_malloc(cap);
+    if (!token) return NULL;
+    size_t pos = 0;
 
     // Check for special single-char tokens
     if (**line_ptr == '&' || **line_ptr == '$' || **line_ptr == '/' ||
@@ -23867,6 +23885,7 @@ static char* read_token_nml(nml_reader_t *reader, char **line_buf, char **line_p
 
     // Check for quoted string
     if (**line_ptr == '\'' || **line_ptr == '"') {
+        if (is_quoted) *is_quoted = true;
         char quote = **line_ptr;
         (*line_ptr)++;
         while (**line_ptr) {
@@ -23875,17 +23894,22 @@ static char* read_token_nml(nml_reader_t *reader, char **line_buf, char **line_p
                 // Check for doubled quote (escape sequence)
                 if (**line_ptr == quote) {
                     // Doubled quote: add one quote and continue
-                    token[pos++] = quote;
+                    if (!nml_token_push(&token, &cap, &pos, quote)) {
+                        internal_free(token);
+                        return NULL;
+                    }
                     (*line_ptr)++;
                 } else {
                     // End of string
                     break;
                 }
             } else {
-                token[pos++] = **line_ptr;
+                if (!nml_token_push(&token, &cap, &pos, **line_ptr)) {
+                    internal_free(token);
+                    return NULL;
+                }
                 (*line_ptr)++;
             }
-            if (pos >= 255) break;
         }
         token[pos] = '\0';
         return token;
@@ -23899,19 +23923,23 @@ static char* read_token_nml(nml_reader_t *reader, char **line_buf, char **line_p
         do {
             if (**line_ptr == '(') paren_depth++;
             if (**line_ptr == ')') paren_depth--;
-            token[pos++] = **line_ptr;
+            if (!nml_token_push(&token, &cap, &pos, **line_ptr)) {
+                internal_free(token);
+                return NULL;
+            }
             (*line_ptr)++;
-            if (pos >= 255) break;
         } while (**line_ptr && paren_depth > 0);
     }
 
     // Regular token - read alphanumeric, underscore, dot, plus, minus, star
-    while (**line_ptr && (isalnum(**line_ptr) || **line_ptr == '_' ||
+    while (**line_ptr && (isalnum((unsigned char)**line_ptr) || **line_ptr == '_' ||
            **line_ptr == '.' || **line_ptr == '+' || **line_ptr == '-' ||
            **line_ptr == '*' || **line_ptr == '%')) {
-        token[pos++] = **line_ptr;
+        if (!nml_token_push(&token, &cap, &pos, **line_ptr)) {
+            internal_free(token);
+            return NULL;
+        }
         (*line_ptr)++;
-        if (pos >= 255) break;
     }
 
     // If we hit '(' after reading alphanumeric, continue reading the parenthesized part
@@ -23921,9 +23949,11 @@ static char* read_token_nml(nml_reader_t *reader, char **line_buf, char **line_p
         do {
             if (**line_ptr == '(') paren_depth++;
             if (**line_ptr == ')') paren_depth--;
-            token[pos++] = **line_ptr;
+            if (!nml_token_push(&token, &cap, &pos, **line_ptr)) {
+                internal_free(token);
+                return NULL;
+            }
             (*line_ptr)++;
-            if (pos >= 255) break;
         } while (**line_ptr && paren_depth > 0);
     }
 
@@ -24133,19 +24163,22 @@ static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, in
         }
         case LFORTRAN_NML_CHAR: {
             char *str = (char*)ptr;
-            strncpy(str, value_str, item->elem_len);
-            // Pad with spaces
-            for (int64_t i = strlen(value_str); i < item->elem_len; i++) {
-                str[i] = ' ';
+            int64_t val_len = (int64_t)strlen(value_str);
+            int64_t copy_len = val_len < item->elem_len ? val_len : item->elem_len;
+            if (copy_len > 0) {
+                memcpy(str, value_str, (size_t)copy_len);
+            }
+            if (item->elem_len > copy_len) {
+                memset(str + copy_len, ' ', (size_t)(item->elem_len - copy_len));
             }
             break;
         }
     }
 }
 
-// Helper to parse repeat count (e.g., "5*0.0" -> count=5, value="0.0")
+// Helper to parse repeat count (e.g., "5*0.0" -> count=5, *value_part="0.0")
 // Returns 1 if repeat count found, 0 otherwise
-static int parse_repeat_count(const char *token, int *count, char *value_part, size_t value_len) {
+static int parse_repeat_count(const char *token, int *count, const char **value_part) {
     const char *star = strchr(token, '*');
     if (!star) {
         return 0; // No repeat count
@@ -24157,26 +24190,21 @@ static int parse_repeat_count(const char *token, int *count, char *value_part, s
         return 0; // Invalid count
     }
 
-    // Extract value after '*'
-    const char *value_start = star + 1;
-    strncpy(value_part, value_start, value_len - 1);
-    value_part[value_len - 1] = '\0';
+    // Point to value after '*'
+    *value_part = star + 1;
 
     return 1;
 }
 
-// Helper to split a designator (e.g., "arr(2,3)" -> base_name="arr")
+// Helper to split a designator in-place (e.g., "arr(2,3)" -> "arr" + "2,3)")
 // Returns a pointer just past the '(' of the subscript list, or NULL if none
-static const char* parse_array_subscript(const char *name_with_idx, char *base_name) {
-    const char *lparen = strchr(name_with_idx, '(');
+static const char* parse_array_subscript(char *name_with_idx) {
+    char *lparen = strchr(name_with_idx, '(');
     if (!lparen) {
-        strcpy(base_name, name_with_idx);
         return NULL; // No subscript
     }
 
-    size_t base_len = lparen - name_with_idx;
-    strncpy(base_name, name_with_idx, base_len);
-    base_name[base_len] = '\0';
+    *lparen = '\0';
     return lparen + 1;
 }
 
@@ -24263,13 +24291,12 @@ static bool parse_nml_section(const char *subscripts, const lfortran_nml_item_t 
 // Helper to collect derived type items (name starts with "base%")
 static int collect_derived_items(const lfortran_nml_group_t *group, const char *base_name,
                                  lfortran_nml_item_t **items, int max_items) {
-    char prefix[256];
-    snprintf(prefix, sizeof(prefix), "%s%%", base_name);
-    size_t prefix_len = strlen(prefix);
+    size_t base_len = strlen(base_name);
     int count = 0;
     for (int32_t i = 0; i < group->n_items; i++) {
         if (group->items[i].n_levels == 0 &&
-                strncmp(group->items[i].name, prefix, prefix_len) == 0) {
+                strncmp(group->items[i].name, base_name, base_len) == 0 &&
+                group->items[i].name[base_len] == '%') {
             if (count < max_items) {
                 items[count++] = &group->items[i];
             }
@@ -24386,34 +24413,37 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
     }
     while (it->item_idx < it->n_items) {
         bool done = false;
-        char *token = read_token_nml(reader, line_buf, line_ptr, line_len, read_len);
+        bool is_quoted = false;
+        char *token = read_token_nml(reader, line_buf, line_ptr, line_len, read_len, &is_quoted);
 
         // Check for terminator or end of data
-        if (!token || strcmp(token, "/") == 0 || strcmp(token, "&") == 0) {
+        if (!token || (!is_quoted && (strcmp(token, "/") == 0 || strcmp(token, "&") == 0))) {
             if (token) internal_free(token);
             return 2;  // Signal that terminator was found (or end of data)
         }
-        if (strcmp(token, ",") == 0) {
+        if (!is_quoted && strcmp(token, ",") == 0) {
             internal_free(token);
             continue;
         }
 
-        // Check for repeat count (e.g., "5*0.0")
-        char value_str[256];
+        // Check for repeat count (e.g., "5*0.0" or "2*'long string'")
+        const char *value_str = NULL;
+        char *owned_constant = NULL;
         int repeat_count = 1;
-        if (parse_repeat_count(token, &repeat_count, value_str, sizeof(value_str))) {
+        if (!is_quoted && parse_repeat_count(token, &repeat_count, &value_str)) {
             // In r*c the constant c follows the '*' without blanks; a
             // character constant c is read as a delimited string
             if (value_str[0] == '\0' && *line_ptr &&
                     (**line_ptr == '\'' || **line_ptr == '"')) {
-                char *constant = read_token_nml(reader, line_buf, line_ptr,
-                                                line_len, read_len);
-                strncpy(value_str, constant, sizeof(value_str) - 1);
-                value_str[sizeof(value_str) - 1] = '\0';
-                internal_free(constant);
+                owned_constant = read_token_nml(reader, line_buf, line_ptr,
+                                                line_len, read_len, NULL);
+                if (owned_constant) {
+                    value_str = owned_constant;
+                }
             }
             // Validate repeat count
             if (repeat_count <= 0) {
+                internal_free(owned_constant);
                 internal_free(token);
                 internal_free(*line_buf);
                 nml_read_error(iostat, iomsg, iomsg_len, 5014,  // LFORTRAN_IOSTAT_NML_INVALID_REPEAT
@@ -24422,6 +24452,7 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
             }
             // Check that repeat count doesn't overflow array bounds
             if (enforce_bounds && it->elem_idx + repeat_count > it->total_size) {
+                internal_free(owned_constant);
                 internal_free(token);
                 internal_free(*line_buf);
                 nml_read_error(iostat, iomsg, iomsg_len, 5015,  // LFORTRAN_IOSTAT_NML_INDEX_OUT_OF_BOUNDS
@@ -24436,6 +24467,7 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
                     break;
                 }
             }
+            internal_free(owned_constant);
         } else {
             // No repeat count - single value
             parse_nml_value(token, it->items[it->item_idx], it->value_idx);
@@ -24486,12 +24518,12 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
     bool found_group = false;
     while ((read_len = nml_getline(reader, &line_buf, &line_len)) != -1) {
         line_ptr = line_buf;
-        token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len);
+        token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len, NULL);
         if (!token) continue;
 
         if (strcmp(token, "&") == 0 || strcmp(token, "$") == 0) {
             internal_free(token);
-            token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len);
+            token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len, NULL);
             if (token) {
                 to_lowercase(token);
                 if (strcmp(token, group->group_name) == 0) {
@@ -24515,7 +24547,7 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
 
     // Parse name=value pairs
     while (1) {
-        token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len);
+        token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len, NULL);
         if (!token) {
             internal_free(line_buf);
             nml_read_error(iostat, iomsg, iomsg_len, 5011, "Unexpected end of namelist");
@@ -24523,11 +24555,24 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
         }
 
         // Check for terminator
-        if (strcmp(token, "/") == 0 ||
-            (strcmp(token, "&") == 0 && (token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len)) &&
-             strcmp(token, "end") == 0)) {
+        if (strcmp(token, "/") == 0) {
             internal_free(token);
             break;
+        }
+        if (strcmp(token, "&") == 0) {
+            internal_free(token);
+            token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len, NULL);
+            if (token) {
+                to_lowercase(token);
+                bool is_end = (strcmp(token, "end") == 0);
+                internal_free(token);
+                if (is_end) {
+                    break;
+                }
+            }
+            internal_free(line_buf);
+            nml_read_error(iostat, iomsg, iomsg_len, 5011, "Unexpected end of namelist");
+            return;
         }
 
         // Skip comma separators (they're optional between assignments)
@@ -24540,11 +24585,11 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
         to_lowercase(token);
         char *name = token;
 
-        // Parse array subscript if present
-        char base_name[256];
+        // Parse array subscript if present (splits name in-place)
         nml_section_t section;
         bool has_section = false;
-        const char *subscripts = parse_array_subscript(name, base_name);
+        const char *subscripts = parse_array_subscript(name);
+        const char *base_name = name;
 
         // Find matching item using base name
         lfortran_nml_item_t *item = NULL;
@@ -24563,27 +24608,31 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
         }
 
         if (!item && derived_count == 0) {
+            char err_name[256];
+            snprintf(err_name, sizeof(err_name), "%s", base_name);
             internal_free(name);
             internal_free(line_buf);
             nml_read_error(iostat, iomsg, iomsg_len, 5012,
-                "Unknown variable '%s' in namelist", base_name);
+                "Unknown variable '%s' in namelist", err_name);
             return;
         }
         if (item && subscripts) {
             has_section = true;
             if (!parse_nml_section(subscripts, item, &section)) {
                 // Invalid subscript or array index out of bounds
+                char err_name[256];
+                snprintf(err_name, sizeof(err_name), "%s", base_name);
                 internal_free(name);
                 internal_free(line_buf);
                 nml_read_error(iostat, iomsg, iomsg_len, 5015,  // LFORTRAN_IOSTAT_NML_INDEX_OUT_OF_BOUNDS
-                    "Array index out of bounds in namelist '%s'", base_name);
+                    "Array index out of bounds in namelist '%s'", err_name);
                 return;
             }
         }
         internal_free(name);
 
         // Expect '='
-        token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len);
+        token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len, NULL);
         if (!token || strcmp(token, "=") != 0) {
             internal_free(token);
             internal_free(line_buf);
