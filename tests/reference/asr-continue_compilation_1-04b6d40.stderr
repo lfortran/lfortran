@@ -490,7 +490,7 @@ semantic error: Cannot convert LOGICAL to REAL
 687 |         real :: adwf = .true.
     |                        ^^^^^^ 
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
    --> tests/errors/continue_compilation_1.f90:691:23
     |
 691 |         integer(4) :: arr1(3) = [2471095, 820012001, 39024800]
@@ -698,7 +698,7 @@ semantic error: type mismatch in initialization: `init_mismatch_a_t` cannot be a
 1248 |         type(integer) :: i = init_mismatch_pa  ! {Error} type mismatch in initialization
      |                              ^^^^^^^^^^^^^^^^ 
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_1.f90:1270:34
      |
 1270 |         type(imported_init_t) :: x = imported_init_z
@@ -722,7 +722,7 @@ semantic error: component 's' has rank 0, but the structure constructor argument
 1292 |     type(t_constructor_shape) :: v1 = t_constructor_shape([1, 2, 3], [1, 2], reshape([1, 2, 3, 4], [2, 2]))  ! {Error} component 's' has rank 0, but the structure constructor argument has rank 1
      |                                                                      ^^^^^^ rank 1 argument
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_1.f90:1292:34
      |
 1292 |     type(t_constructor_shape) :: v1 = t_constructor_shape([1, 2, 3], [1, 2], reshape([1, 2, 3, 4], [2, 2]))  ! {Error} component 's' has rank 0, but the structure constructor argument has rank 1
@@ -740,7 +740,7 @@ semantic error: null() cannot be the value of component 'in' of type type(t_null
 1316 |     type(t_null_component) :: v1 = t_null_component(1, null(), "ab", null())  ! {Error} null() cannot be the value of component 'in' of type type(t_null_inner), which is neither a pointer nor allocatable
      |                                                        ^^^^^^ 
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_1.f90:1316:31
      |
 1316 |     type(t_null_component) :: v1 = t_null_component(1, null(), "ab", null())  ! {Error} null() cannot be the value of component 'in' of type type(t_null_inner), which is neither a pointer nor allocatable
@@ -752,7 +752,7 @@ semantic error: null() cannot be the value of component 'x' of type real(8), dim
 1330 |     type(t_null_array_component) :: v1 = t_null_array_component(null(), t_null_inner_2(1))  ! {Error} null() cannot be the value of component 'x' of type real(8), dimension(2), which is neither a pointer nor allocatable
      |                                                                 ^^^^^^ 
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_1.f90:1330:37
      |
 1330 |     type(t_null_array_component) :: v1 = t_null_array_component(null(), t_null_inner_2(1))  ! {Error} null() cannot be the value of component 'x' of type real(8), dimension(2), which is neither a pointer nor allocatable
@@ -1404,7 +1404,7 @@ semantic error: interface mismatch for procedure pointer component 'p' in struct
 3315 |         type(cc1_pci_t) :: y = cc1_pci_t(cc1_pci_noarg)  ! {Error} interface mismatch for procedure pointer component 'p' in structure constructor
      |                                          ^^^^^^^^^^^^^ incompatible interfaces (procedure(cc1_pci_sub_iface) and procedure(cc1_pci_noarg))
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_1.f90:3315:28
      |
 3315 |         type(cc1_pci_t) :: y = cc1_pci_t(cc1_pci_noarg)  ! {Error} interface mismatch for procedure pointer component 'p' in structure constructor
@@ -1682,7 +1682,7 @@ semantic error: `pos` argument of `ibset` intrinsic must be non-negative
 4046 |     integer(8), parameter :: lowest_pos = ibset(0_8, -9223372036854775807_8 - 1_8)  ! {Error} `pos` argument of `ibset` intrinsic must be non-negative
      |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_1.f90:4072:42
      |
 4072 |     procedure(cc1_ept_iface), pointer :: q => cc1_ept_ef  ! {Error} nonintrinsic elemental procedure 'cc1_ept_ef' cannot be a procedure pointer target
@@ -1876,13 +1876,13 @@ semantic error: dummy argument 'x' of pure subroutine 'ccep_pure_sub' must have 
 4353 |         integer :: x
      |                    ^ 
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_1.f90:4360:20
      |
 4360 |         integer :: s = 9
      |                    ^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_1.f90:4366:25
      |
 4366 |         type(ccep_t) :: s = ccep_t(9)
