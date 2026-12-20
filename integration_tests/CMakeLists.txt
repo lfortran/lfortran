@@ -4370,6 +4370,7 @@ RUN(NAME attr_dim_06 LABELS gfortran llvm)
 RUN(NAME attr_dim_07 LABELS gfortran llvm)
 RUN(NAME attr_dim_08 LABELS gfortran llvm)
 RUN(NAME attr_dim_09 LABELS gfortran llvm)
+RUN(NAME attr_dim_10 LABELS gfortran llvm)
 
 RUN(NAME real_dp_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME real_dp_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
