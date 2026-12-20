@@ -179,6 +179,98 @@ namespace LCompilers::CommandLineInterface {
         std::exit(1);
     }
 
+    static const CLI::Option *find_short_option(const CLI::App &app,
+                                                const CLI::App *subcommand,
+                                                char name) {
+        std::string sname(1, name);
+        if (subcommand != nullptr) {
+            for (const CLI::Option *opt : subcommand->get_options()) {
+                if (opt->check_sname(sname)) {
+                    return opt;
+                }
+            }
+        }
+        for (const CLI::Option *opt : app.get_options()) {
+            if (opt->check_sname(sname)) {
+                return opt;
+            }
+        }
+        return nullptr;
+    }
+
+    static const CLI::Option *find_long_option(const CLI::App &app,
+                                               const CLI::App *subcommand,
+                                               const std::string &name) {
+        if (subcommand != nullptr) {
+            for (const CLI::Option *opt : subcommand->get_options()) {
+                if (opt->check_lname(name)) {
+                    return opt;
+                }
+            }
+        }
+        for (const CLI::Option *opt : app.get_options()) {
+            if (opt->check_lname(name)) {
+                return opt;
+            }
+        }
+        return nullptr;
+    }
+
+    // Normalize GCC/Clang/GFortran single-dash link flags `-shared` and
+    // `-static` to `--shared` and `--static` before CLI11 parses them, so
+    // CLI11 does not split them as `-s hared` / `-s tatic` (Emscripten `-s`).
+    // Respects `--` end-of-options and skips option values.
+    static void normalize_single_dash_link_flags(const CLI::App &app,
+                                                 std::vector<std::string> &tokens) {
+        const CLI::App *subcommand = nullptr;
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            std::string &tok = tokens[i];
+            if (tok == "--") {
+                break;
+            }
+            if (tok == "-shared") {
+                tok = "--shared";
+                continue;
+            }
+            if (tok == "-static") {
+                tok = "--static";
+                continue;
+            }
+            if (tok.size() >= 2 && tok[0] == '-') {
+                if (tok[1] == '-') {
+                    if (tok.find('=') == std::string::npos) {
+                        const CLI::Option *opt = find_long_option(
+                            app, subcommand, tok.substr(2));
+                        if (opt != nullptr && opt->get_expected_min() > 0) {
+                            i += static_cast<size_t>(opt->get_expected_min());
+                        }
+                    }
+                } else {
+                    for (size_t j = 1; j < tok.size(); ++j) {
+                        const CLI::Option *opt = find_short_option(
+                            app, subcommand, tok[j]);
+                        if (opt == nullptr) {
+                            break;
+                        }
+                        if (opt->get_expected_min() > 0) {
+                            if (j + 1 == tok.size()) {
+                                i += static_cast<size_t>(opt->get_expected_min());
+                            }
+                            break;
+                        }
+                    }
+                }
+            } else if (subcommand == nullptr) {
+                for (const CLI::App *sub : app.get_subcommands({})) {
+                    if (sub->check_name(tok)) {
+                        subcommand = sub;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     static void initialize_subcommands(LFortranCommandLineParser &parser) {
         parser.fmt = parser.app.add_subcommand("fmt", "Format Fortran source files.");
         parser.fmt->add_option("file", parser.opts.arg_fmt_file,
@@ -518,9 +610,26 @@ namespace LCompilers::CommandLineInterface {
         }
 
         if (argv != nullptr) {
-            app.parse(argc, argv);
+            std::vector<std::string> normalized_args;
+            if (argc > 1) {
+                normalized_args.reserve(static_cast<size_t>(argc - 1));
+                for (int i = 1; i < argc; ++i) {
+                    normalized_args.emplace_back(argv[i]);
+                }
+                normalize_single_dash_link_flags(app, normalized_args);
+            }
+            std::vector<const char *> normalized_argv;
+            normalized_argv.reserve(normalized_args.size() + 1);
+            normalized_argv.push_back(argc > 0 ? argv[0] : "lfortran");
+            for (const std::string &arg : normalized_args) {
+                normalized_argv.push_back(arg.c_str());
+            }
+            app.parse(static_cast<int>(normalized_argv.size()), normalized_argv.data());
         } else {
-            app.parse(args);
+            std::vector<std::string> normalized_args(args.rbegin(), args.rend());
+            normalize_single_dash_link_flags(app, normalized_args);
+            std::reverse(normalized_args.begin(), normalized_args.end());
+            app.parse(normalized_args);
         }
 
         // Keep the -D and -U options in command line order, which the

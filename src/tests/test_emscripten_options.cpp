@@ -322,3 +322,96 @@ TEST_CASE("--mcmodel option")
             LCompilers::LCompilersException);
     }
 }
+
+TEST_CASE("-shared and -static single-dash link flags")
+{
+    {
+        const char *argv[] = {"lfortran", "-shared", "m2.o", "-o", "libm2.so"};
+        LFortranCommandLineParser parser(5, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.shared_link);
+        CHECK(!parser.opts.static_link);
+        CHECK(parser.opts.emscripten_settings.empty());
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"m2.o"});
+        CHECK(parser.opts.compiler_options.arg_o == "libm2.so");
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-static", "m2.o", "-o", "m2"};
+        LFortranCommandLineParser parser(5, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.static_link);
+        CHECK(!parser.opts.shared_link);
+        CHECK(parser.opts.emscripten_settings.empty());
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"m2.o"});
+        CHECK(parser.opts.compiler_options.arg_o == "m2");
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--", "-shared", "-static"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(!parser.opts.shared_link);
+        CHECK(!parser.opts.static_link);
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"-shared", "-static"});
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-o", "-shared", "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(!parser.opts.shared_link);
+        CHECK(parser.opts.compiler_options.arg_o == "-shared");
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-co", "-static", "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.arg_c);
+        CHECK(!parser.opts.static_link);
+        CHECK(parser.opts.compiler_options.arg_o == "-static");
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--sysroot", "-shared", "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(!parser.opts.shared_link);
+        CHECK(parser.opts.sysroot == "-shared");
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--cpp", "-D", "-shared", "input.f90"};
+        LFortranCommandLineParser parser(5, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(!parser.opts.shared_link);
+        REQUIRE(parser.opts.compiler_options.c_preprocessor_macro_options.size() == 1);
+        CHECK(parser.opts.compiler_options.c_preprocessor_macro_options[0].text == "-shared");
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--target=wasm32-unknown-emscripten",
+            "-s", "-shared", "-s", "SHARED=1", "-sMODULARIZE", "-shared", "input.f90"};
+        LFortranCommandLineParser parser(9, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.shared_link);
+        CHECK(parser.opts.emscripten_settings == std::vector<std::string>{
+            "-shared", "SHARED=1", "MODULARIZE"});
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+
+    {
+        // CLI11's vector overload expects arguments in reverse order.
+        std::vector<std::string> args = {"input.f90", "-static", "-o", "-shared"};
+        LFortranCommandLineParser parser(args);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.shared_link);
+        CHECK(!parser.opts.static_link);
+        CHECK(parser.opts.compiler_options.arg_o == "-static");
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+}
