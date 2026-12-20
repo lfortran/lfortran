@@ -1840,6 +1840,71 @@ std::string relocation_model_flag(LCompilers::RelocationModel model)
     return "";
 }
 
+bool user_provided_caffeine_lib(const std::vector<std::string> &infiles,
+        const std::vector<std::string> &libraries)
+{
+    for (const auto &lib : libraries) {
+        if (lib == "caffeine" || LCompilers::startswith(lib, "caffeine-")) {
+            return true;
+        }
+    }
+    for (const auto &infile : infiles) {
+        std::string fname = std::filesystem::path(infile).filename().string();
+        if (LCompilers::startswith(fname, "libcaffeine")
+                && (LCompilers::endswith(fname, ".a")
+                    || LCompilers::endswith(fname, ".so")
+                    || LCompilers::endswith(fname, ".dylib"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool dir_has_caffeine_lib(const std::filesystem::path &dir)
+{
+    std::error_code ec;
+    return !dir.empty() && std::filesystem::is_regular_file(dir / "libcaffeine.a", ec);
+}
+
+std::string resolve_coarray_lib_dir(const std::string &explicit_dir,
+        const std::string &runtime_library_dir)
+{
+    std::string chosen = explicit_dir;
+    if (chosen.empty()) {
+        if (const char *env_dir = std::getenv("LFORTRAN_COARRAY_LIB_DIR")) {
+            chosen = env_dir;
+        }
+    }
+    if (chosen == "none") {
+        return "";
+    }
+    if (!chosen.empty()) {
+        std::filesystem::path p(chosen);
+        if (dir_has_caffeine_lib(p)) {
+            return p.string();
+        }
+        if (dir_has_caffeine_lib(p / "lib")) {
+            return (p / "lib").string();
+        }
+        return chosen;
+    }
+
+    std::vector<std::filesystem::path> candidates;
+    if (!runtime_library_dir.empty()) {
+        std::filesystem::path rt_dir(runtime_library_dir);
+        // Bundled conda layout: <prefix>/share/lfortran/lib -> <prefix>/share/lfortran/caffeine/lib
+        candidates.push_back((rt_dir / ".." / "caffeine" / "lib").lexically_normal());
+        candidates.push_back(rt_dir / "caffeine" / "lib");
+        candidates.push_back(rt_dir);
+    }
+    for (const auto &dir : candidates) {
+        if (dir_has_caffeine_lib(dir)) {
+            return dir.string();
+        }
+    }
+    return "";
+}
+
 int compile_to_object_file_cpp(const std::string &infile,
         const std::string &outfile, bool verbose,
         bool assembly, bool kokkos, const std::string &rtlib_header_dir,
@@ -2267,6 +2332,24 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 compiler_options.openmp_lib_dir, runtime_library_dir,
                 compiler_options.platform);
         }
+        std::vector<std::string> coarray_archives;
+        if (compiler_options.po.coarray
+                && !user_provided_caffeine_lib(infiles, libraries)) {
+            std::string coarray_dir = resolve_coarray_lib_dir(
+                compiler_options.coarray_lib_dir, runtime_library_dir);
+            if (!coarray_dir.empty()) {
+                std::error_code ec;
+                std::filesystem::path cdir(coarray_dir);
+                std::filesystem::path caf_lib = cdir / "libcaffeine.a";
+                if (std::filesystem::is_regular_file(caf_lib, ec)) {
+                    coarray_archives.push_back(caf_lib.string());
+                    std::filesystem::path gasnet_lib = cdir / "libgasnet-smp-seq.a";
+                    if (std::filesystem::is_regular_file(gasnet_lib, ec)) {
+                        coarray_archives.push_back(gasnet_lib.string());
+                    }
+                }
+            }
+        }
         if (t == "x86_64-pc-windows-msvc") {
             compile_cmd = "link /NOLOGO /OUT:" + outfile + " "
                 + LCompilers::msvc_link_args(inputs);
@@ -2356,9 +2439,20 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 options += " -shared ";
             }
             compile_cmd = CC + options + " -o " + outfile + ordered_link_args;
+            for (const auto &archive : coarray_archives) {
+                compile_cmd += " " + quote_path(archive);
+                lld_extra_objects.push_back(archive);
+            }
             compile_cmd += " -L"
                 + base_path + " -Wl,-rpath," + base_path;
             compile_cmd += " -l" + runtime_lib + " -lm";
+            if (!coarray_archives.empty()
+                    && compiler_options.platform != LCompilers::Platform::macOS_Intel
+                    && compiler_options.platform != LCompilers::Platform::macOS_ARM
+                    && compiler_options.platform != LCompilers::Platform::macOS_PowerPC) {
+                compile_cmd += " -lrt";
+                lld_extra_libs.push_back("-lrt");
+            }
             lld_runtime_lib = runtime_lib;
             if (compiler_options.openmp) {
                 if (!resolved_openmp_lib_dir.empty()) {
@@ -2688,6 +2782,14 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                     "could not be found, specify its directory with "
                     "--openmp-lib-dir=<PATH> or set the environment variable "
                     "`export LFORTRAN_OPENMP_LIB_DIR=<PATH>`" << std::endl;
+            }
+            if (compiler_options.po.coarray) {
+                std::cerr << "Tip: If the coarray runtime library (libcaffeine.a) "
+                    "could not be found, specify its directory with "
+                    "--coarray-lib-dir=<PATH> or set "
+                    "`export LFORTRAN_COARRAY_LIB_DIR=<PATH>`, or pass "
+                    "`--coarray-lib-dir=none` with explicit `-L/-lcaffeine` flags"
+                    << std::endl;
             }
             return 10;
         }
