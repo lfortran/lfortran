@@ -3203,7 +3203,7 @@ public:
     template <typename T>
     void verify_frame_actuals(const T &x) {
         ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_name);
-        if (s == nullptr || !ASR::is_a<ASR::Function_t>(*s)) {
+        if (s == nullptr || !ASR::is_a<ASR::Function_t>(*s) || _inside_template) {
             return;
         }
         ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(s);
@@ -4057,7 +4057,11 @@ public:
                 ASR::expr_t* passed_arg_expr = x.m_args[i].m_value;
 
                 if (passed_arg_expr == nullptr) {
-                    if (callee_param->m_presence != ASR::presenceType::Optional) {
+                    // A template is never compiled: the nested_vars pass
+                    // gives the frame dummy to the internal procedures of
+                    // a host, its instances, but not to its definition.
+                    if (callee_param->m_presence != ASR::presenceType::Optional &&
+                            !_inside_template) {
                         require(false, "Required argument " +
                                     std::string(callee_param->m_name) +
                                     " cannot be nullptr.");
@@ -4229,7 +4233,11 @@ public:
                 ASR::symbol_t* arg_sym = ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v;
                 if (ASR::is_a<ASR::Variable_t>(*arg_sym)) {
                     ASR::Variable_t* callee_param = ASR::down_cast<ASR::Variable_t>(arg_sym);
-                    if (callee_param->m_presence != ASR::presenceType::Optional) {
+                    // A template is never compiled: the nested_vars pass
+                    // gives the frame dummy to the internal procedures of
+                    // a host, its instances, but not to its definition.
+                    if (callee_param->m_presence != ASR::presenceType::Optional &&
+                            !_inside_template) {
                         require(false, "Required argument " +
                                     std::string(callee_param->m_name) +
                                     " cannot be nullptr.");

@@ -5468,6 +5468,7 @@ RUN(NAME template_class_procedure_instance_01 LABELS llvm)
 RUN(NAME template_do_concurrent_01 LABELS llvm)
 RUN(NAME declaration_copy_01 LABELS gfortran llvm)
 RUN(NAME template_copy_order_01 LABELS llvm NO_STD_F23)
+RUN(NAME template_nested_vars_01 LABELS llvm)
 
 RUN(NAME statement1 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
