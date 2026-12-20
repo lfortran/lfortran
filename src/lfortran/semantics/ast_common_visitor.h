@@ -18242,8 +18242,8 @@ public:
                 } else {
                     Location &attr_loc = sym_type->base.base.loc;
                     diag.add(Diagnostic(
-                        "Procedure declarations without an explicit interface (procedure()) are not yet supported. "
-                        "Please use procedure(interface_name) or declare an interface block.",
+                        "procedure interface must be specified explicitly; "
+                        "use `procedure(interface_name)` or enable implicit interfaces with `--implicit-interface`",
                         Level::Error, Stage::Semantic, {
                             Label("",{attr_loc})
                         }));
