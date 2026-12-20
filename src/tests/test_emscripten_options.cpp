@@ -1,6 +1,7 @@
 #include <tests/doctest.h>
 #include <bin/lfortran_command_line_parser.h>
 #include <bin/emscripten_link_options.h>
+#include <libasr/diagnostics.h>
 
 #include <cstdio>
 
@@ -448,4 +449,195 @@ TEST_CASE("--pic, --pie, -fPIC, and -fPIE select the relocation model")
     CHECK(parse_reloc({"--pie", "--pic=false", "input.f90"}) == RelocationModel::PIE);
     CHECK(parse_reloc({"--pic", "--pie=false", "input.f90"}) == RelocationModel::PIC);
     CHECK(parse_reloc({"--pic", "--pie=true", "input.f90"}) == RelocationModel::PIE);
+}
+
+TEST_CASE("Warning control precedence and option suffixes")
+{
+    using LCompilers::WarningControl;
+    using LCompilers::WarningControlKind;
+    using LCompilers::WarningName;
+    using LCompilers::warning_enabled;
+    using LCompilers::warning_is_error;
+    using LCompilers::warning_option_suffix;
+
+    // Empty controls follow default_enabled and never promote to error.
+    const std::vector<WarningControl> empty;
+    CHECK(warning_enabled(empty, WarningName::Unnamed, true));
+    CHECK(!warning_enabled(empty, WarningName::Unnamed, false));
+    CHECK(warning_enabled(empty, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(empty, WarningName::ImplicitSave, false));
+    CHECK(warning_enabled(empty, WarningName::DeprecatedOption, true));
+    CHECK(!warning_enabled(empty, WarningName::DeprecatedOption, false));
+    CHECK(!warning_is_error(empty, WarningName::Unnamed));
+    CHECK(!warning_is_error(empty, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(empty, WarningName::DeprecatedOption));
+
+    // Global --warnings restores default_enabled; --no-warnings hides all.
+    const std::vector<WarningControl> global_show = {
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(warning_enabled(global_show, WarningName::DeprecatedOption, true));
+    CHECK(!warning_enabled(global_show, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> global_hide_then_show = {
+        {WarningControlKind::Hide, ""},
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(warning_enabled(global_hide_then_show, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(global_hide_then_show, WarningName::DeprecatedOption, false));
+
+    // Group overrides global regardless of order, and enables default_enabled=false.
+    const std::vector<WarningControl> group_vs_global = {
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Hide, ""},
+    };
+    CHECK(warning_enabled(group_vs_global, WarningName::Unnamed, true));
+    CHECK(warning_enabled(group_vs_global, WarningName::ImplicitSave, false));
+    CHECK(warning_enabled(group_vs_global, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> extra_only = {
+        {WarningControlKind::Hide, ""},
+        {WarningControlKind::Show, "extra"},
+    };
+    CHECK(!warning_enabled(extra_only, WarningName::Unnamed, true));
+    CHECK(!warning_enabled(extra_only, WarningName::ImplicitSave, true));
+    CHECK(warning_enabled(extra_only, WarningName::DeprecatedOption, false));
+
+    // Same-specificity groups follow last-one-wins.
+    const std::vector<WarningControl> all_then_no_extra = {
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Hide, "extra"},
+    };
+    CHECK(warning_enabled(all_then_no_extra, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(all_then_no_extra, WarningName::DeprecatedOption, true));
+
+    // Specific selector overrides both global and group regardless of order.
+    const std::vector<WarningControl> specific_vs_group = {
+        {WarningControlKind::Hide, "implicit-save"},
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(!warning_enabled(specific_vs_group, WarningName::ImplicitSave, true));
+    CHECK(warning_enabled(specific_vs_group, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> specific_show_vs_hide = {
+        {WarningControlKind::Show, "deprecated-option"},
+        {WarningControlKind::Hide, "extra"},
+        {WarningControlKind::Hide, ""},
+    };
+    CHECK(warning_enabled(specific_show_vs_hide, WarningName::DeprecatedOption, false));
+
+    // Same-specificity selector follows last-one-wins.
+    const std::vector<WarningControl> specific_flip = {
+        {WarningControlKind::Hide, "implicit-save"},
+        {WarningControlKind::Show, "implicit-save"},
+    };
+    CHECK(warning_enabled(specific_flip, WarningName::ImplicitSave, false));
+
+    // warning_is_error precedence: selector (3) > group (2) > global (1).
+    const std::vector<WarningControl> error_precedence = {
+        {WarningControlKind::NoError, "deprecated-option"},
+        {WarningControlKind::Error, "extra"},
+        {WarningControlKind::NoError, "all"},
+        {WarningControlKind::Error, ""},
+    };
+    CHECK(!warning_is_error(error_precedence, WarningName::DeprecatedOption));
+    CHECK(!warning_is_error(error_precedence, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(error_precedence, WarningName::Unnamed));
+
+    const std::vector<WarningControl> error_group_over_global = {
+        {WarningControlKind::Error, "extra"},
+        {WarningControlKind::NoError, ""},
+    };
+    CHECK(warning_is_error(error_group_over_global, WarningName::DeprecatedOption));
+    CHECK(!warning_is_error(error_group_over_global, WarningName::ImplicitSave));
+
+    const std::vector<WarningControl> error_selector_over_group = {
+        {WarningControlKind::Error, "implicit-save"},
+        {WarningControlKind::NoError, "all"},
+    };
+    CHECK(warning_is_error(error_selector_over_group, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(error_selector_over_group, WarningName::DeprecatedOption));
+
+    // is_warning_selector and unknown selector handling.
+    CHECK(LCompilers::is_warning_selector("implicit-save"));
+    CHECK(LCompilers::is_warning_selector("deprecated-option"));
+    CHECK(LCompilers::is_warning_selector("all"));
+    CHECK(LCompilers::is_warning_selector("extra"));
+    CHECK(!LCompilers::is_warning_selector(""));
+    CHECK(!LCompilers::is_warning_selector("unknown-warning"));
+    const std::vector<WarningControl> unknown_only = {
+        {WarningControlKind::Hide, "unknown-warning"},
+        {WarningControlKind::Error, "unknown-warning"},
+    };
+    CHECK(warning_enabled(unknown_only, WarningName::ImplicitSave, true));
+    CHECK(!warning_is_error(unknown_only, WarningName::ImplicitSave));
+
+    // warning_option_suffix for named and unnamed warnings.
+    CHECK(warning_option_suffix(WarningName::Unnamed, false) == "");
+    CHECK(warning_option_suffix(WarningName::Unnamed, true)
+        == " [--warnings-as-errors]");
+    CHECK(warning_option_suffix(WarningName::ImplicitSave, false)
+        == " [--warnings=implicit-save]");
+    CHECK(warning_option_suffix(WarningName::ImplicitSave, true)
+        == " [--warnings-as-errors=implicit-save]");
+    CHECK(warning_option_suffix(WarningName::DeprecatedOption, false)
+        == " [--warnings=deprecated-option]");
+    CHECK(warning_option_suffix(WarningName::DeprecatedOption, true)
+        == " [--warnings-as-errors=deprecated-option]");
+}
+
+TEST_CASE("Diagnostics::apply_warning_controls suppresses, promotes, and is idempotent")
+{
+    using LCompilers::WarningControl;
+    using LCompilers::WarningControlKind;
+    using LCompilers::WarningName;
+    using LCompilers::diag::Diagnostic;
+    using LCompilers::diag::Diagnostics;
+    using LCompilers::diag::Level;
+    using LCompilers::diag::Stage;
+
+    Diagnostics diags;
+    LCompilers::Location loc;
+    diags.semantic_warning_label("implicit save", {loc}, "here", WarningName::ImplicitSave);
+    Diagnostic w_dep("old option", Level::Warning, Stage::Semantic);
+    w_dep.warning_name = WarningName::DeprecatedOption;
+    diags.add(w_dep);
+    Diagnostic w_opt_in("opt-in warning", Level::Warning, Stage::Semantic);
+    w_opt_in.warning_name = WarningName::DeprecatedOption;
+    w_opt_in.default_enabled = false;
+    diags.add(w_opt_in);
+    Diagnostic w_keep("kept warning", Level::Warning, Stage::Semantic);
+    w_keep.warning_name = WarningName::Unnamed;
+    diags.add(w_keep);
+    diags.add(Diagnostic("style hint", Level::Style, Stage::Semantic));
+
+    const std::vector<WarningControl> controls = {
+        {WarningControlKind::Hide, "deprecated-option"},
+        {WarningControlKind::Error, "implicit-save"},
+    };
+    CHECK(diags.apply_warning_controls(controls) == 1);
+    REQUIRE(diags.diagnostics.size() == 3);
+    CHECK(diags.diagnostics[0].level == Level::Error);
+    CHECK(diags.diagnostics[0].message == "implicit save [--warnings-as-errors=implicit-save]");
+    CHECK(diags.diagnostics[1].level == Level::Warning);
+    CHECK(diags.diagnostics[1].message == "kept warning");
+    CHECK(diags.diagnostics[2].level == Level::Style);
+    CHECK(diags.diagnostics[2].message == "style hint");
+
+    // Re-applying controls (even stricter ones) is a no-op because
+    // controls_applied is set on surviving Level::Warning diagnostics.
+    const std::vector<WarningControl> strict = {
+        {WarningControlKind::Error, ""},
+    };
+    CHECK(diags.apply_warning_controls(strict) == 0);
+    CHECK(diags.diagnostics[0].message == "implicit save [--warnings-as-errors=implicit-save]");
+    CHECK(diags.diagnostics[1].level == Level::Warning);
+    CHECK(diags.diagnostics[1].message == "kept warning");
+
+    // default_enabled = false is suppressed under empty controls.
+    Diagnostics diags_default_off;
+    diags_default_off.add(w_opt_in);
+    CHECK(diags_default_off.apply_warning_controls({}) == 0);
+    CHECK(diags_default_off.diagnostics.empty());
 }
