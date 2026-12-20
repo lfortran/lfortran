@@ -1,0 +1,23 @@
+semantic error: a type-bound binding must name a procedure
+  --> tests/errors/continue_compilation_tbp_non_procedure.f90:23:9
+   |
+23 |         procedure(x), deferred :: f_def
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a type-bound binding must name a procedure
+  --> tests/errors/continue_compilation_tbp_non_procedure.f90:17:9
+   |
+17 |         procedure :: f_gen => g
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a type-bound binding must name a procedure
+  --> tests/errors/continue_compilation_tbp_non_procedure.f90:16:9
+   |
+16 |         procedure :: f_type => other
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a type-bound binding must name a procedure
+  --> tests/errors/continue_compilation_tbp_non_procedure.f90:15:9
+   |
+15 |         procedure :: f_var => x
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^ 
