@@ -2418,9 +2418,9 @@ end subroutine unsupported_intrinsic_procedure_interface_error
 ! as the interface, not the intrinsic function of that name.
 subroutine type_spec_procedure_interface_error()
     implicit none
-    procedure(real) :: f  ! {Error} Procedure declarations without an explicit interface (procedure()) are not yet supported. Please use procedure(interface_name) or declare an interface block.
-    procedure(logical) :: g  ! {Error} Procedure declarations without an explicit interface (procedure()) are not yet supported. Please use procedure(interface_name) or declare an interface block.
-    procedure(complex) :: h  ! {Error} Procedure declarations without an explicit interface (procedure()) are not yet supported. Please use procedure(interface_name) or declare an interface block.
+    procedure(real) :: f  ! {Error} procedure interface must be specified explicitly; use `procedure(interface_name)` or enable implicit interfaces with `--implicit-interface`
+    procedure(logical) :: g  ! {Error} procedure interface must be specified explicitly; use `procedure(interface_name)` or enable implicit interfaces with `--implicit-interface`
+    procedure(complex) :: h  ! {Error} procedure interface must be specified explicitly; use `procedure(interface_name)` or enable implicit interfaces with `--implicit-interface`
 end subroutine type_spec_procedure_interface_error
 
 ! A procedure pointer component value in a module's specification part may
