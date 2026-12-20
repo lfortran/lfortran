@@ -419,6 +419,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit evaluation of logical .and./.or. (permitted, not required, by the standard)")->group(group_language_options);
         app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
         app.add_flag("--coarray", compiler_options.po.coarray, "Enable coarray")->group(group_language_options);
+        app.add_option("--coarray-lib-dir", compiler_options.coarray_lib_dir, "Path to coarray runtime library directory (overrides LFORTRAN_COARRAY_LIB_DIR; pass 'none' to disable auto-linking)")->capture_default_str()->group(group_language_options);
 
         // Preprocessing-related flags
         app.add_flag("--cpp", opts.cpp, "Enable C preprocessing")->group(group_preprocessing_options);

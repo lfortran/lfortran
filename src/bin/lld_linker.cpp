@@ -704,6 +704,7 @@ struct ElfToolchain {
     std::string runtime_libmvec;
     std::string runtime_libpthread;
     std::string runtime_libdl;
+    std::string runtime_librt;
     std::string runtime_libgcc_s;
 };
 
@@ -1227,6 +1228,9 @@ ElfToolchain resolve_elf_toolchain(
         if (file_exists(libc_dir + "/libdl.so.2")) {
             tc.runtime_libdl = libc_dir + "/libdl.so.2";
         }
+        if (file_exists(libc_dir + "/librt.so.1")) {
+            tc.runtime_librt = libc_dir + "/librt.so.1";
+        }
         tc.use_runtime_so_libc = true;
         // Pixi launchers can expose the environment through PATH alone. Keep
         // the first matching GCC prefix for project libraries and RUNPATH,
@@ -1482,7 +1486,14 @@ int link_elf(
         }
     }
     for (const std::string &library : extra_libs) {
-        args.add(library);
+        if (library == "-lrt" && !static_executable && tc.use_runtime_so_libc) {
+            args.add("--push-state");
+            args.add("--as-needed");
+            add_lib_if_present(args, dirs, "rt", false, tc.runtime_librt);
+            args.add("--pop-state");
+        } else {
+            args.add(library);
+        }
     }
 
     if (!tc.builtins_lib.empty()) {

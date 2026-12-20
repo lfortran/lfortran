@@ -279,6 +279,7 @@ struct CompilerOptions {
     // stream finishes (programmatic dependent launch, `--gpu-overlap`).
     bool gpu_overlap = false;
     std::string openmp_lib_dir = "";
+    std::string coarray_lib_dir = "";
     bool lookup_name = false;
     bool rename_symbol = false;
     std::string line = "";
