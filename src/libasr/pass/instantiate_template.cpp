@@ -1204,6 +1204,31 @@ static ASR::asr_t* construct_local_type(Allocator& al, ASR::asr_t* result,
     return result;
 }
 
+// Ensures the derived type symbol of a structure constructor or constant is
+// visible from `scope`, importing it as an ExternalSymbol when a template
+// defined in another module is instantiated where the type is not in scope.
+template <typename T>
+static ASR::asr_t* make_constructor_dt_visible(Allocator& al, ASR::asr_t* result,
+        SymbolTable* scope) {
+    T* copy = ASR::down_cast2<T>(result);
+    ASR::symbol_t* dt_sym = copy->m_dt_sym;
+    if (dt_sym == nullptr || ASRUtils::is_visible_from(dt_sym, scope)) {
+        return result;
+    }
+    ASR::symbol_t* definition = ASRUtils::symbol_get_past_external(dt_sym);
+    ASR::symbol_t* reference = ASRUtils::import_symbol(al, definition, scope,
+        ASR::accessType::Private, "1_");
+    if (reference != dt_sym) {
+        copy->m_dt_sym = reference;
+        if (copy->m_type != nullptr && ASR::is_a<ASR::StructType_t>(*copy->m_type)) {
+            copy->m_type = ASRUtils::make_StructType_t_util(al,
+                copy->base.base.loc, reference,
+                ASR::down_cast<ASR::StructType_t>(copy->m_type)->m_is_cstruct);
+        }
+    }
+    return result;
+}
+
 class SymbolInstantiator : public ASR::BaseExprStmtDuplicator<SymbolInstantiator>
 {
 public:
@@ -2429,22 +2454,42 @@ public:
             && is_in_template(ASRUtils::symbol_parent_symtab(s));
     }
 
+    SymbolTable* import_host_scope() {
+        SymbolTable* host = target_scope;
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+        if (owner != nullptr && ASR::is_a<ASR::Struct_t>(*owner)
+                && host->parent != nullptr) {
+            host = host->parent;
+            SymbolTable* source_host = ASRUtils::symbol_parent_symtab(owner);
+            while (host->parent != nullptr && is_template_scope(
+                    host->asr_owner != nullptr ? host : source_host)) {
+                host = host->parent;
+                source_host = source_host != nullptr ? source_host->parent : nullptr;
+            }
+        }
+        return host;
+    }
+
     // A structure constructor of a procedure-local type, e.g. in the
     // initializer of a named constant, constructs the instantiated type.
     ASR::asr_t* duplicate_StructConstructor(ASR::StructConstructor_t* x) {
         ASR::asr_t* result = BaseExprStmtDuplicator<SymbolInstantiator>
             ::duplicate_StructConstructor(x);
         ASR::symbol_t* dt_sym = ASRUtils::symbol_get_past_external(x->m_dt_sym);
-        return construct_local_type<ASR::StructConstructor_t>(al, result,
+        result = construct_local_type<ASR::StructConstructor_t>(al, result,
             is_procedure_local_type(dt_sym) ? instantiate_local_type(dt_sym) : nullptr);
+        return make_constructor_dt_visible<ASR::StructConstructor_t>(
+            al, result, import_host_scope());
     }
 
     ASR::asr_t* duplicate_StructConstant(ASR::StructConstant_t* x) {
         ASR::asr_t* result = BaseExprStmtDuplicator<SymbolInstantiator>
             ::duplicate_StructConstant(x);
         ASR::symbol_t* dt_sym = ASRUtils::symbol_get_past_external(x->m_dt_sym);
-        return construct_local_type<ASR::StructConstant_t>(al, result,
+        result = construct_local_type<ASR::StructConstant_t>(al, result,
             is_procedure_local_type(dt_sym) ? instantiate_local_type(dt_sym) : nullptr);
+        return make_constructor_dt_visible<ASR::StructConstant_t>(
+            al, result, import_host_scope());
     }
 
     // The instance of the procedure-local type `struct_sym` in the
@@ -3547,7 +3592,8 @@ public:
             ::duplicate_StructConstructor(x);
         ASR::symbol_t* local_type = instantiated_local_type(
             ASRUtils::symbol_get_past_external(x->m_dt_sym));
-        return construct_local_type<ASR::StructConstructor_t>(al, result, local_type);
+        result = construct_local_type<ASR::StructConstructor_t>(al, result, local_type);
+        return make_constructor_dt_visible<ASR::StructConstructor_t>(al, result, new_scope);
     }
 
     ASR::asr_t* duplicate_StructConstant(ASR::StructConstant_t* x) {
@@ -3555,7 +3601,8 @@ public:
             ::duplicate_StructConstant(x);
         ASR::symbol_t* local_type = instantiated_local_type(
             ASRUtils::symbol_get_past_external(x->m_dt_sym));
-        return construct_local_type<ASR::StructConstant_t>(al, result, local_type);
+        result = construct_local_type<ASR::StructConstant_t>(al, result, local_type);
+        return make_constructor_dt_visible<ASR::StructConstant_t>(al, result, new_scope);
     }
 
     /* stmt */
