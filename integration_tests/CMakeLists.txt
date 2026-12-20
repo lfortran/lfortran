@@ -2648,6 +2648,7 @@ RUN(NAME intrinsics_518 LABELS gfortran llvm) # real(16) parameter gamma/log_gam
 RUN(NAME intrinsics_519 LABELS gfortran llvm) # digits/maxexponent/minexponent of x87 kind 10 (#15050)
 RUN(NAME eoshift_default_boundary_complex_01 LABELS gfortran llvm) # eoshift of a complex array without BOUNDARY (#16933)
 RUN(NAME eoshift_default_boundary_char_01 LABELS gfortran llvm) # eoshift of a character array without BOUNDARY (#14677)
+RUN(NAME eoshift_array_boundary_01 LABELS gfortran llvm) # eoshift with an array-valued BOUNDARY (#16028, #19060)
 RUN(NAME intrinsics_520 LABELS gfortran llvm) # x= keyword for sind and atand (#17843)
 RUN(NAME intrinsics_522 LABELS gfortran llvm) # pack/cshift/eoshift/maxval/transpose of characters of non-constant length
 RUN(NAME intrinsics_523 LABELS gfortran llvm) # is_contiguous on derived-type pointer component

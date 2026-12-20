@@ -8305,6 +8305,18 @@ semantic error: the coindexed array 'm2' needs a section subscript list before i
 6766 |         b2 = m2[1]
      |              ^^^^^ 
 
+semantic error: The argument `boundary` in `eoshift` must be scalar or have rank one less than `array`
+    --> tests/errors/continue_compilation_1.f90:6787:38
+     |
+6787 |         r1 = eoshift(a1, 1, boundary=b1)
+     |                                      ^^ 
+
+semantic error: The argument `boundary` in `eoshift` must be scalar or have rank one less than `array`
+    --> tests/errors/continue_compilation_1.f90:6788:38
+     |
+6788 |         r2 = eoshift(a2, 1, boundary=b2)
+     |                                      ^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
