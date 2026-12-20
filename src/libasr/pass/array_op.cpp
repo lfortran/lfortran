@@ -1799,7 +1799,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         ASR::expr_t** target_address, ASR::expr_t** value_address,
         const Location& loc) {
         ASR::expr_t** whole_target_address = target_address;
+        ASR::expr_t** whole_value_address = value_address;
         target_address = indexed_array_address(target_address);
+        value_address = indexed_array_address(value_address);
         ASR::expr_t* target = *target_address;
         ASR::expr_t* value = *value_address;
         size_t var_rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(target));
@@ -1879,6 +1881,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             FixTypeVisitor fix_types(al);
             fix_types.current_scope = current_scope;
             fix_types.visit_expr(**whole_target_address);
+        }
+        if( value_address != whole_value_address ) {
+            // The components selected from the indexed element are scalars
+            FixTypeVisitor fix_types(al);
+            fix_types.current_scope = current_scope;
+            fix_types.visit_expr(**whole_value_address);
         }
 
         size_t vars_expr_size = vars_expr.size();
@@ -3835,11 +3843,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             !ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value) ) {
             is_target_section_indexed_through_base = true;
         }
-        // `w(idx)%u = ...` is assigned through `w(idx(i))%u` in the same way.
+        // `w(idx)%u = ...` and `... = w(idx)%u` index through `w(idx(i))%u`
+        // in the same way.
         if( ( is_array_indexed_with_array_indices_check(xx.m_value) ) ||
             ( is_array_indexed_with_array_indices_check(xx.m_target) &&
               !is_target_section_indexed_through_base ) ||
-            ASRUtils::vector_subscripted_struct_base(&xx.m_target) != nullptr ) {
+            ASRUtils::vector_subscripted_struct_base(&xx.m_target) != nullptr ||
+            ASRUtils::vector_subscripted_struct_base(&xx.m_value) != nullptr ) {
             // For an allocatable LHS that needs (re)allocation, emit
             // an explicit ReAlloc using the value's per-dimension sizes
             // (computed from the vector subscripts / section bounds)
