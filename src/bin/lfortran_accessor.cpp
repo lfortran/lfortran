@@ -37,11 +37,15 @@ namespace LCompilers::LLanguageServer {
                     fe.get_asr2(text, lm, diagnostics);
         }
 
+        // The warnings that are reported, with their severity, as the
+        // compiler reports them
+        diagnostics.apply_warning_controls(compiler_options.warning_controls);
         std::vector<LCompilers::error_highlight> diag_lists;
         diag_lists.reserve(diagnostics.diagnostics.size());
         LCompilers::error_highlight h;
         for (auto &d : diagnostics.diagnostics) {
-            if (!compiler_options.show_warnings && d.level != LCompilers::diag::Level::Error) {
+            if (!compiler_options.show_style_suggestions
+                    && d.level == LCompilers::diag::Level::Style) {
                 continue;
             }
             h.message = d.message;

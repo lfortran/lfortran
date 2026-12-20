@@ -756,7 +756,7 @@ semantic error: deferred type 't' is not abstract, so its instantiation argument
 1200 |         instantiate t_plain {abstract_t}, only: n4 => nothing_plain  ! {Error} deferred type 't' is not abstract, so its instantiation argument must not be the abstract type abstract_t
      |                              ^^^^^^^^^^ 
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_templates_01.f90:1243:24
      |
 1243 |             integer :: counter = 0
