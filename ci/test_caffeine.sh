@@ -24,8 +24,6 @@ case "$reference" in
   *) echo "ERROR: invalid coarray reference selection: $reference" >&2; exit 2 ;;
 esac
 
-caffeine_patch="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/caffeine_0.8.4_lfortran_options.patch"
-
 # Fail before dependency setup if registrations cannot be understood.
 tests=$(python3 ci/coarray_tests.py list)
 
@@ -78,10 +76,11 @@ fi # reference
 git clone -b main https://github.com/BerkeleyLab/caffeine.git
 cd caffeine
 
-# Release 0.8.4
-git checkout 0f9ca691cbe6782838266a9bb5005ae187f253a2
-# Pass LFortran only its own options; see the patch for when to remove it
-git apply "$caffeine_patch"
+# Release 0.9.0
+# Note that ci/caffeine_build.sh and ci/test_third_party_codes.sh
+# also rely on pattern-matching the following line:
+caffeine_commit=086ac1815f02396329bdaa22c538351f8a11a263
+git checkout $caffeine_commit
 
 # Toolchain setup
 

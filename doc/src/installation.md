@@ -197,11 +197,7 @@ pixi run -e llvm11 caf_run integration_tests/coarrays_02.f90 --coarray=false
 `caffeine --force` rebuilds it, e.g. after changes to the compiler that might
 impact the Fortran code in Caffeine. A rebuild re-uses the GASNet already
 installed there. Other arguments are passed to Caffeine's `install.sh`, for
-example `pixi run caffeine --force --verbose`. It applies
-`ci/caffeine_0.8.4_lfortran_options.patch`, like the CI scripts that build
-Caffeine: Caffeine 0.8.4 passes `-O0` and the warning options of GASNet's C
-compiler to LFortran, which rejects them. Remove the patch once the pinned
-Caffeine release passes LFortran only its own options.
+example `pixi run caffeine --force --verbose`.
 
 `caf_run [-n images] file.f90 [lfortran args...]` passes the arguments after
 the source file, such as extra source files and `--coarray=true` or
