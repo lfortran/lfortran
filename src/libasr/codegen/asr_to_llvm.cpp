@@ -5337,7 +5337,7 @@ public:
                         module.get());
                     if (!dt->getType()->isPointerTy()) {
                         llvm::Value* dt_val = dt;
-                        llvm::Value* alloca_tmp = builder->CreateAlloca(dt_val->getType());
+                        llvm::Value* alloca_tmp = llvm_utils->CreateAlloca(dt_val->getType());
                         builder->CreateStore(dt_val, alloca_tmp);
                         dt = alloca_tmp;
                     }
@@ -5364,7 +5364,7 @@ public:
                     llvm::ConstantInt::get(context, llvm::APInt(32, dt_idx))};
                 if (dt->getType() != name2dertype[curr_struct]->getPointerTo()) {
                     llvm::Value* dt_val = dt;
-                    llvm::Value* alloca_tmp = builder->CreateAlloca(name2dertype[curr_struct]);
+                    llvm::Value* alloca_tmp = llvm_utils->CreateAlloca(name2dertype[curr_struct]);
                     builder->CreateStore(dt_val, alloca_tmp);
                     dt = alloca_tmp;
                 }
@@ -22353,7 +22353,7 @@ public:
             llvm::BasicBlock *elseBB = llvm::BasicBlock::Create(context, "else");
 
             llvm::Value* cond = nullptr;
-            cond = llvm_utils->CreateAlloca(*builder, llvm::Type::getInt1Ty(context));
+            cond = llvm_utils->CreateAlloca(llvm::Type::getInt1Ty(context));
             ASR::stmt_t** type_block = nullptr;
             size_t n_type_block = 0;
             switch( select_type_stmts[i]->type ) {
@@ -22403,7 +22403,7 @@ public:
                             llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), llvm::APInt(64, 0)));
                         llvm_utils->create_if_else(is_selector_null, [=]() {
                             llvm::Value* ptr_to_method = struct_api->get_pointer_to_method(selector_sym, module.get());
-                            llvm::Value* vptr = llvm_utils->CreateAlloca(*builder, llvm_utils->vptr_type);
+                            llvm::Value* vptr = llvm_utils->CreateAlloca(llvm_utils->vptr_type);
                             builder->CreateStore(ptr_to_method, vptr);
                             llvm::Value* val = lfortran_dynamic_cast(
                                 vptr, struct_api->newclass2typeinfo.at(type_sym), true);
@@ -22462,7 +22462,7 @@ public:
                             llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), llvm::APInt(64, 0)));
                         llvm_utils->create_if_else(is_selector_null, [=]() {
                             llvm::Value* ptr_to_method = struct_api->get_pointer_to_method(selector_sym, module.get());
-                            llvm::Value* vptr = llvm_utils->CreateAlloca(*builder, llvm_utils->vptr_type);
+                            llvm::Value* vptr = llvm_utils->CreateAlloca(llvm_utils->vptr_type);
                             builder->CreateStore(ptr_to_method, vptr);
                             llvm::Value* val = lfortran_dynamic_cast(
                                 vptr, struct_api->newclass2typeinfo.at(class_sym), false);
@@ -33877,7 +33877,7 @@ public:
                         llvm::Type* poly_elem_type = llvm_utils->get_el_type(
                             nullptr,
                             ASRUtils::type_get_past_array(orig_arg_type_past_pointer), module.get(), orig_arg->m_type_declaration);
-                        llvm::Value* poly_wrapper = llvm_utils->CreateAlloca(*builder, poly_elem_type);
+                        llvm::Value* poly_wrapper = llvm_utils->CreateAlloca(poly_elem_type);
                     
                         bool dummy_is_assumed_type = ASRUtils::is_assumed_type_dummy(orig_arg);
                         if (!ASR::is_a<ASR::StructType_t>(*arg_type_unwrapped)) {
@@ -34783,7 +34783,7 @@ public:
                 // If dest_type is Pointer(Array(...)), we need an extra level of indirection
                 // so that when the caller loads from the returned value, they get the descriptor pointer
                 if (LLVM::is_llvm_pointer(*dest_type)) {
-                    llvm::Value* desc_ptr_ptr = llvm_utils->CreateAlloca(*builder, dest_llvm_type->getPointerTo(), nullptr, "array_descriptor_ptr");
+                    llvm::Value* desc_ptr_ptr = llvm_utils->CreateAlloca(dest_llvm_type->getPointerTo(), nullptr, "array_descriptor_ptr");
                     builder->CreateStore(new_descriptor, desc_ptr_ptr);
                     return desc_ptr_ptr;
             }
@@ -35068,7 +35068,7 @@ public:
                         nullptr, ASRUtils::extract_type(s_m_args0_type), module.get(), dummy->m_type_declaration);
                     llvm::Value* unlimited_polymorphic_type_array = arr_descr->create_descriptor_alloca(
                         array_type);
-                    llvm::Value* array_data = llvm_utils->CreateAlloca(*builder, array_data_type);
+                    llvm::Value* array_data = llvm_utils->CreateAlloca(array_data_type);
                     builder->CreateStore(
                         array_data, arr_descr->get_pointer_to_data(array_type, unlimited_polymorphic_type_array));
                     arr_descr->fill_array_details(arg_expr,
@@ -35454,7 +35454,7 @@ public:
                     nullptr, ASRUtils::extract_type(s_m_args0_type), module.get(), dummy->m_type_declaration);
 
                 // ONE-wrapper layout: alloca single {vptr, i8*} wrapper on stack
-                llvm::Value* array_data = llvm_utils->CreateAlloca(*builder, array_data_type);
+                llvm::Value* array_data = llvm_utils->CreateAlloca(array_data_type);
 
                 // Create polymorphic array descriptor
                 llvm::Value* unlimited_polymorphic_type_array =
@@ -36892,7 +36892,7 @@ public:
             // If the parameter is a POINTER, we need an extra level of indirection
             if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(func->m_args[self_idx]))) {
                 // Allocate space for a pointer on the stack
-                llvm::Value* ptr_storage = llvm_utils->CreateAlloca(*builder, target_struct_type->getPointerTo());
+                llvm::Value* ptr_storage = llvm_utils->CreateAlloca(target_struct_type->getPointerTo());
                 // Store the loaded class descriptor pointer into it
                 builder->CreateStore(llvm_dt, ptr_storage);
                 // Pass the address of the storage (which is now a pointer-to-pointer)
