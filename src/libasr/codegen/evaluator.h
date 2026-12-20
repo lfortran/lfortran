@@ -56,6 +56,7 @@ struct LLVMTargetConfig {
     std::string features;
     std::string data_layout;
     CodeModel code_model = CodeModel::Default;
+    RelocationModel relocation = RelocationModel::Default;
     bool emit_cpu_attribute = false;
     bool host_target = false;
     bool fast = false;

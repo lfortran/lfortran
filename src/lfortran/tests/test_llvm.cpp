@@ -641,6 +641,85 @@ TEST_CASE("LLVM code model selection") {
 #endif
 }
 
+TEST_CASE("LLVM relocation model selection") {
+    CompilerOptions default_options;
+    LCompilers::LLVMTargetConfig default_config
+        = LCompilers::resolve_llvm_target_config(default_options);
+    CHECK(default_config.relocation == LCompilers::RelocationModel::Default);
+
+    // Leaving `--pic`/`--pie` unset must leave generated LLVM IR unchanged.
+    {
+        llvm::LLVMContext context;
+        llvm::Module module("default_relocation_model", context);
+        default_config.apply_target_attributes(module);
+        CHECK(!module.getModuleFlag("PIC Level"));
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // `--pic` sets `PIC Level` = BigPIC without `PIE Level` and is idempotent.
+    {
+        CompilerOptions pic_options;
+        pic_options.relocation_model = LCompilers::RelocationModel::PIC;
+        LCompilers::LLVMTargetConfig pic_config
+            = LCompilers::resolve_llvm_target_config(pic_options);
+        CHECK(pic_config.relocation == LCompilers::RelocationModel::PIC);
+        llvm::LLVMContext context;
+        llvm::Module module("pic_relocation_model", context);
+        auto *gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
+            "pic_counter");
+        pic_config.apply_target_attributes(module);
+        pic_config.apply_target_attributes(module);
+        CHECK(module.getPICLevel() == llvm::PICLevel::BigPIC);
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!gv->isDSOLocal());
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // `--pie` sets `PIC Level` = BigPIC, `PIE Level` = Large, and marks
+    // defined non-interposable globals `dso_local`.
+    {
+        CompilerOptions pie_options;
+        pie_options.relocation_model = LCompilers::RelocationModel::PIE;
+        LCompilers::LLVMTargetConfig pie_config
+            = LCompilers::resolve_llvm_target_config(pie_options);
+        CHECK(pie_config.relocation == LCompilers::RelocationModel::PIE);
+        llvm::LLVMContext context;
+        llvm::Module module("pie_relocation_model", context);
+        auto *defined_gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
+            "pie_counter");
+        auto *decl_gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage, nullptr, "ext_counter");
+        pie_config.apply_target_attributes(module);
+        pie_config.apply_target_attributes(module);
+        CHECK(module.getPICLevel() == llvm::PICLevel::BigPIC);
+        CHECK(module.getPIELevel() == llvm::PIELevel::Large);
+        CHECK(defined_gv->isDSOLocal());
+        CHECK(!decl_gv->isDSOLocal());
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // WebAssembly stays static regardless of `--pic`/`--pie`.
+    {
+        LCompilers::LLVMTargetConfig wasm_config;
+        wasm_config.triple = "wasm32-unknown-emscripten";
+        wasm_config.relocation = LCompilers::RelocationModel::PIE;
+        llvm::LLVMContext context;
+        llvm::Module module("wasm_relocation_model", context);
+        wasm_config.apply_target_attributes(module);
+        CHECK(!module.getModuleFlag("PIC Level"));
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!llvm::verifyModule(module));
+    }
+}
+
 TEST_CASE("LLVM large COMMON block lowering for x86-64 ELF medium/large code models") {
     const std::string src = R"(
 module bind_c_chars
