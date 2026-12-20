@@ -2989,6 +2989,7 @@ RUN(NAME bindc_55 LABELS gfortran llvm)
 RUN(NAME bindc_56 LABELS gfortran llvm)
 RUN(NAME bindc_cptr_array_value_01 LABELS gfortran llvm)
 RUN(NAME bindc_complex_value_01 LABELS gfortran llvm)
+RUN(NAME c_associated_pointer_01 LABELS gfortran llvm llvm_wasm_emcc) # c_associated of a c_ptr with the POINTER attribute
 RUN(NAME bindc_iso_fb_01 LABELS gfortran llvm flang EXTRAFILES bindc_iso_fb_01c.c)
 RUN(NAME bindc_iso_fb_02 LABELS gfortran llvm flang EXTRAFILES bindc_iso_fb_02c.c)
 RUN(NAME bindc_iso_fb_03 LABELS gfortran llvm flang EXTRAFILES bindc_iso_fb_03c.c)
