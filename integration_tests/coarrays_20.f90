@@ -1,4 +1,4 @@
-! run with 2 images
+! run with 2 or more images
 program coarrays_20
     integer :: a(3)[*]
     integer :: i

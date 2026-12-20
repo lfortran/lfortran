@@ -4,8 +4,9 @@
 #
 # With --coarray=true, the program is linked with the Caffeine
 # built by `pixi run caffeine` and runs on `-n` images (default $CAF_IMAGES,
-# or 2). Without it, or with --coarray=false, LFortran compiles coarrays for a
-# single image, so the program runs directly and `-n` must be 1.
+# or 4, as in ci/test_caffeine.sh). Without it, or with --coarray=false,
+# LFortran compiles coarrays for a single image, so the program runs directly
+# and `-n` must be 1.
 #
 # Usage: pixi run -e llvm11 caf_run [-n images] file.f90 [lfortran args...]
 set -euo pipefail
@@ -66,4 +67,4 @@ if [[ $(uname -s) == Linux ]] ; then
 fi
 
 "$build/src/bin/lfortran" "$file" "$@" -o "$exe" -L"$prefix/lib" "${libs[@]}"
-"$prefix/bin/gasnetrun_smp" -n "${images:-${CAF_IMAGES:-2}}" "$exe"
+"$prefix/bin/gasnetrun_smp" -n "${images:-${CAF_IMAGES:-4}}" "$exe"
