@@ -4202,6 +4202,10 @@ filename = "errors/continue_compilation_private_component.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_extends_non_derived_type.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_block_interface.f90"
 semantics_only_cc = true
 

@@ -16015,6 +16015,14 @@ public:
                         diag::Label("", {attr_extend->base.base.loc})}));
                 throw SemanticAbort();
             }
+            ASR::symbol_t *parent = ASRUtils::symbol_get_past_external(parent_sym);
+            if (parent == nullptr || !ASR::is_a<ASR::Struct_t>(*parent)) {
+                diag.add(diag::Diagnostic(
+                    "extends requires a derived type",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {attr_extend->base.base.loc})}));
+                throw SemanticAbort();
+            }
         }
 
         // Parameterized Derived Type: store as template for later monomorphization
