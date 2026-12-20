@@ -3727,24 +3727,6 @@ public:
             ASR::down_cast<ASR::Struct_t>(sym), declared);
     }
 
-    // True when `name` is a type in the parent chain of `struct_type`, which
-    // is what an implicit parent component is named after.
-    bool struct_extends(ASR::Struct_t *struct_type, const std::string &name) {
-        ASR::symbol_t *parent = struct_type->m_parent;
-        std::set<ASR::Struct_t*> seen;
-        while (parent != nullptr) {
-            parent = ASRUtils::symbol_get_past_external(parent);
-            if (parent == nullptr || !ASR::is_a<ASR::Struct_t>(*parent)) {
-                return false;
-            }
-            ASR::Struct_t *s = ASR::down_cast<ASR::Struct_t>(parent);
-            if (!seen.insert(s).second) return false;
-            if (name == std::string(s->m_name)) return true;
-            parent = s->m_parent;
-        }
-        return false;
-    }
-
     // Verify that the method being called is actually a member of the struct
     // that dt points to.
     template <typename T>
@@ -3792,11 +3774,26 @@ public:
                   x.m_m)->m_original_name)
             : std::string(ASRUtils::symbol_name(x.m_m));
         ASR::Struct_t *struct_type = ASR::down_cast<ASR::Struct_t>(struct_sym);
-        // An extended type has an implicit parent component named after the
-        // type it extends, and that component is the parent type's symbol
-        // rather than an entry in this type's scope.
-        require_id(struct_has_member(struct_type, member_name) ||
-                struct_extends(struct_type, member_name),
+        ASR::symbol_t *resolved_m = ASRUtils::symbol_get_past_external(x.m_m);
+        bool belongs_to_struct = false;
+        if (resolved_m != nullptr) {
+            if (ASR::is_a<ASR::Struct_t>(*resolved_m)) {
+                // An extended type has an implicit parent component named
+                // after the type it extends, and that component is the parent
+                // type's symbol rather than an entry in this type's scope.
+                ASR::Struct_t *parent_struct =
+                    ASR::down_cast<ASR::Struct_t>(resolved_m);
+                belongs_to_struct = parent_struct != struct_type &&
+                    struct_is_or_extends(struct_type, parent_struct);
+            } else {
+                ASR::symbol_t *m_owner = ASRUtils::get_asr_owner(resolved_m);
+                belongs_to_struct = m_owner != nullptr &&
+                    ASR::is_a<ASR::Struct_t>(*m_owner) &&
+                    struct_is_or_extends(
+                        struct_type, ASR::down_cast<ASR::Struct_t>(m_owner));
+            }
+        }
+        require_id(belongs_to_struct,
             "asr.verify.struct_member.belongs_to_struct",
             "'" + std::string(struct_type->m_name) +
             "' has no member named '" + member_name + "'");
