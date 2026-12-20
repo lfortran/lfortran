@@ -14032,10 +14032,37 @@ public:
 
     // F is the function that we are generating and we go over all arguments
     // (F.args()) and handle three cases:
+    // True when `fn_type` carries a hidden first pointer parameter for the
+    // return value (Windows complex(kind=8) or a bind(c) struct returned via
+    // sret), while ASR still models `sym` as a function with a return variable.
+    bool has_hidden_sret_param(llvm::FunctionType* fn_type,
+            const ASR::symbol_t* sym) const {
+        if (fn_type == nullptr || !fn_type->getReturnType()->isVoidTy() ||
+                sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) {
+            return false;
+        }
+        const ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(sym);
+        if (fn_type->getNumParams() != fn->n_args + 1) {
+            return false;
+        }
+        if (ASRUtils::is_bindc_struct_return_function(fn)) {
+            return true;
+        }
+        return compiler_options.platform == Platform::Windows &&
+            fn->m_return_var != nullptr &&
+            ASR::is_a<ASR::Complex_t>(*ASRUtils::expr_type(fn->m_return_var)) &&
+            ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(fn->m_return_var)) == 8;
+    }
+
+    size_t hidden_sret_param_offset(llvm::FunctionType* fn_type,
+            const ASR::symbol_t* sym) const {
+        return has_hidden_sret_param(fn_type, sym) ? 1 : 0;
+    }
+
     void add_bindc_sret_fn_attr(llvm::Function* F, const ASR::Function_t& x) {
         if (!ASRUtils::is_bindc_struct_return_function(&x) ||
-                !F->getReturnType()->isVoidTy() ||
-                F->arg_size() != x.n_args + 1) {
+                !has_hidden_sret_param(F->getFunctionType(), &x.base) ||
+                F->hasParamAttribute(0, llvm::Attribute::StructRet)) {
             return;
         }
         llvm::StructType* st = llvm::cast<llvm::StructType>(
@@ -14053,16 +14080,29 @@ public:
             llvm::FunctionType* fnty, llvm::Value* callee,
             std::vector<llvm::Value*>& args,
             const ASR::Function_t* s) {
-        ASR::ttype_t* ret_asr_type = EXPR2VAR(s->m_return_var)->m_type;
+        ASR::Variable_t* ret_var = EXPR2VAR(s->m_return_var);
         llvm::StructType* st = llvm::cast<llvm::StructType>(
             llvm_utils->get_type_from_ttype_t_util(
-                s->m_return_var, ret_asr_type, module.get()));
+                s->m_return_var, ret_var->m_type, module.get()));
+        if (ret_var->m_type_declaration != nullptr) {
+            current_der_type_name = get_type_key(ret_var->m_type_declaration);
+        }
         if (fnty->getReturnType()->isVoidTy()) {
             llvm::AllocaInst* sret_tmp = llvm_utils->CreateAlloca(
                 st, nullptr, "bindc_struct_ret");
-            args.insert(args.begin(), sret_tmp);
+            llvm::Value* sret_arg = sret_tmp;
+            llvm::Type* sret_param_type = fnty->getParamType(0);
+            if (sret_arg->getType() != sret_param_type) {
+                sret_arg = builder->CreateBitCast(sret_arg, sret_param_type);
+            }
+            args.insert(args.begin(), sret_arg);
             llvm::CallInst* call = builder->CreateCall(fnty, callee, args);
-            for (const llvm::Attribute &attr : llvm_utils->get_bindc_sret_attributes(st)) {
+#if LLVM_VERSION_MAJOR < 15
+            llvm::Type* sret_attr_type = sret_param_type->getPointerElementType();
+#else
+            llvm::Type* sret_attr_type = st;
+#endif
+            for (const llvm::Attribute &attr : llvm_utils->get_bindc_sret_attributes(sret_attr_type)) {
                 call->addParamAttr(0, attr);
             }
             return sret_tmp;
@@ -14083,13 +14123,7 @@ public:
         // Windows complex(kind=8) and bind(c) struct returns that use the
         // target's sret ABI have a hidden first pointer argument to store the
         // return value, while ASR still models them as functions with a return var.
-        if (F.getReturnType()->isVoidTy() &&
-            F.arg_size() == x.n_args + 1 &&
-            ((compiler_options.platform == Platform::Windows &&
-              x.m_return_var != nullptr &&
-              ASR::is_a<ASR::Complex_t>(*ASRUtils::expr_type(x.m_return_var)) &&
-              ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x.m_return_var)) == 8) ||
-             ASRUtils::is_bindc_struct_return_function(&x))) {
+        if (has_hidden_sret_param(F.getFunctionType(), &x.base)) {
             llvm::Argument* sret = &*arg_it;
             sret->setName("_sret");
             current_sret_arg = sret;
@@ -34342,8 +34376,9 @@ public:
                     // integer(c_int) passed to type(*) formal parameter).
                     llvm::FunctionType* fn_type = get_callee_llvm_function_type(
                         callee_fn_type, func_subrout, call_through_variable);
-                    if (fn_type && i < fn_type->getNumParams()) {
-                        llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(i));
+                    size_t param_idx = i + hidden_sret_param_offset(fn_type, func_subrout);
+                    if (fn_type && param_idx < fn_type->getNumParams()) {
+                        llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(param_idx));
                         if (tmp->getType() != expected_type) {
                             tmp = builder->CreateBitCast(tmp, expected_type);
                         }
@@ -34527,20 +34562,7 @@ public:
             if (x_abi == ASR::abiType::BindC && callee_fn_type) {
                 llvm::FunctionType* fn_type = get_callee_llvm_function_type(
                     callee_fn_type, func_subrout, call_through_variable);
-                size_t param_idx = i;
-                if (fn_type && fn_type->getReturnType()->isVoidTy() &&
-                        ASR::is_a<ASR::Function_t>(*func_subrout)) {
-                    const ASR::Function_t* callee_fn = ASR::down_cast<ASR::Function_t>(func_subrout);
-                    bool has_sret = fn_type->getNumParams() == callee_fn->n_args + 1 &&
-                        (ASRUtils::is_bindc_struct_return_function(callee_fn) ||
-                         (compiler_options.platform == Platform::Windows &&
-                          callee_fn->m_return_var != nullptr &&
-                          ASR::is_a<ASR::Complex_t>(*ASRUtils::expr_type(callee_fn->m_return_var)) &&
-                          ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(callee_fn->m_return_var)) == 8));
-                    if (has_sret) {
-                        param_idx = i + 1;
-                    }
-                }
+                size_t param_idx = i + hidden_sret_param_offset(fn_type, func_subrout);
                 if (fn_type && param_idx < fn_type->getNumParams()) {
                     llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(param_idx));
                     if (tmp->getType() != expected_type) {

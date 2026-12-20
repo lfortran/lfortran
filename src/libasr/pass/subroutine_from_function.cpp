@@ -778,6 +778,18 @@ public :
             return;
         }
         if (func && ASRUtils::is_bindc_struct_return_function(func)) {
+            // Hoist expression-position bind(c) struct calls into a local
+            // temporary assignment so downstream passes (e.g. print_struct_type)
+            // evaluate the call once and operate on a variable.
+            ASR::expr_t* result_var = PassUtils::create_var(
+                result_counter++, "return_slot", x->base.base.loc,
+                create_type_for_return_slot_var(x->m_type), al,
+                current_scope, func->m_return_var);
+            ASR::stmt_t* assign = ASRUtils::STMT(ASR::make_Assignment_t(
+                al, x->base.base.loc, result_var,
+                ASRUtils::EXPR((ASR::asr_t*)x), nullptr, false, false, false, false));
+            *current_expr = result_var;
+            pass_result.push_back(al, assign);
             return;
         }
         if (PassUtils::is_result_returned_through_argument(x->m_type)) {
@@ -1580,6 +1592,20 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
 
             ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
             if (func != nullptr) {
+                if (ASRUtils::is_bindc_struct_return_function(func)) {
+                    // Keep direct Assignment/Associate statements intact without
+                    // converting the call to a subroutine or adding a redundant
+                    // temporary, while still replacing nested calls in target.
+                    ASR::expr_t** current_expr_copy = current_expr;
+                    if (ASR::is_a<ASR::Assignment_t>(xx)) {
+                        current_expr = &ASR::down_cast<ASR::Assignment_t>(&xx)->m_target;
+                    } else {
+                        current_expr = &ASR::down_cast<ASR::Associate_t>(&xx)->m_target;
+                    }
+                    call_replacer();
+                    current_expr = current_expr_copy;
+                    return true;
+                }
                 ASR::FunctionType_t* func_type_type = ASRUtils::get_FunctionType(func);
                 if (func_type_type->m_abi == ASR::abiType::BindC) {
                     return false; // Skip transformation for bind(C) functions

@@ -6,10 +6,11 @@
 module bindc_struct_return_01_mod
     use iso_c_binding, only: c_int, c_int32_t, c_int64_t, c_short, &
         c_signed_char, c_float, c_double, c_ptr, c_null_ptr, c_loc, &
-        c_associated
+        c_associated, c_funptr, c_funloc, c_f_procpointer
     implicit none
 
     integer(c_int), bind(c, name="bsr01_banana"), target :: bsr01_banana(2)
+    integer(c_int) :: bsr01_call_count = 0_c_int
 
     type, bind(c) :: sptr_t
         type(c_ptr) :: p = c_null_ptr
@@ -89,6 +90,9 @@ module bindc_struct_return_01_mod
     end type
     type, bind(c) :: sll3_t
         integer(c_int64_t) :: a, b, c
+    end type
+    type, bind(c) :: sll3_alt_t
+        integer(c_int64_t) :: x, y, z
     end type
 
     interface
@@ -217,6 +221,11 @@ module bindc_struct_return_01_mod
             integer(c_int64_t), value :: a, b, c
         end function
     end interface
+
+    type :: fn_holder_t
+        procedure(ptr_fn_t), pointer, nopass :: pfn => null()
+        procedure(ll3_fn_t), pointer, nopass :: lfn => null()
+    end type
 
 contains
 
@@ -365,6 +374,68 @@ contains
         bsr01_f_sret_with_val%c = s%a * s%b
     end function
 
+    function bsr01_f_sret_with_cfi(n, arr) bind(c) result(r)
+        integer(c_int), value :: n
+        integer(c_int), intent(in) :: arr(:)
+        type(sll3_t) :: r
+        r%a = int(n, c_int64_t)
+        r%b = int(size(arr), c_int64_t)
+        r%c = int(sum(arr), c_int64_t)
+    end function
+
+    function bsr01_f_early_reg(flag) bind(c) result(r)
+        integer(c_int), value :: flag
+        type(si4_t) :: r
+        if (flag == 0_c_int) then
+            r%a = 111_c_int32_t
+            return
+        end if
+        r%a = 222_c_int32_t
+    end function
+
+    function bsr01_f_early_sret(flag) bind(c) result(r)
+        integer(c_int), value :: flag
+        type(sll3_t) :: r
+        if (flag == 0_c_int) then
+            r%a = 1_c_int64_t
+            r%b = 2_c_int64_t
+            r%c = 3_c_int64_t
+            return
+        end if
+        r%a = 4_c_int64_t
+        r%b = 5_c_int64_t
+        r%c = 6_c_int64_t
+    end function
+
+    function bsr01_f_counted_f2(x, y) bind(c) result(r)
+        real(c_float), value :: x, y
+        type(sf2_t) :: r
+        bsr01_call_count = bsr01_call_count + 1_c_int
+        r%x = x
+        r%y = y
+    end function
+
+    function bsr01_f_counted_ll3(a, b, c) bind(c) result(r)
+        integer(c_int64_t), value :: a, b, c
+        type(sll3_t) :: r
+        bsr01_call_count = bsr01_call_count + 1_c_int
+        r%a = a
+        r%b = b
+        r%c = c
+    end function
+
+    subroutine call_alt_sret_iface()
+        interface
+            type(sll3_alt_t) function alt_ll3(a, b, c) bind(c, name="bsr01_c_ll3")
+                import :: sll3_alt_t, c_int64_t
+                integer(c_int64_t), value :: a, b, c
+            end function
+        end interface
+        type(sll3_alt_t) :: alt
+        alt = alt_ll3(17_c_int64_t, 18_c_int64_t, 19_c_int64_t)
+        if (alt%x /= 17_c_int64_t .or. alt%y /= 18_c_int64_t .or. alt%z /= 19_c_int64_t) error stop 103
+    end subroutine
+
     subroutine call_through_dummy(pfn, lfn)
         procedure(ptr_fn_t) :: pfn
         procedure(ll3_fn_t) :: lfn
@@ -408,6 +479,9 @@ program bindc_struct_return_01
     type(sll3_t) :: ll3
     procedure(ptr_fn_t), pointer :: pfp => null()
     procedure(ll3_fn_t), pointer :: lfp => null()
+    type(fn_holder_t) :: holder
+    type(c_funptr) :: cfp
+    integer(c_int) :: cfi_arr(3)
 
     ! 1. Fortran calling C functions returning structs of every ABI class
     sp = bsr01_c_ptr(2_c_int, 1_c_int)
@@ -523,6 +597,50 @@ program bindc_struct_return_01
     if (.not. c_associated(sp%p, c_loc(bsr01_banana(2)))) error stop 33
     ll3 = lfp(10_c_int64_t, 20_c_int64_t, 30_c_int64_t)
     if (ll3%a /= 10 .or. ll3%b /= 20 .or. ll3%c /= 30) error stop 34
+
+    ! 7. Procedure-pointer components of a derived type
+    holder%pfn => bsr01_c_ptr
+    holder%lfn => bsr01_c_ll3
+    sp = holder%pfn(2_c_int, 1_c_int)
+    if (.not. c_associated(sp%p, c_loc(bsr01_banana(2)))) error stop 35
+    ll3 = holder%lfn(41_c_int64_t, 42_c_int64_t, 43_c_int64_t)
+    if (ll3%a /= 41 .or. ll3%b /= 42 .or. ll3%c /= 43) error stop 36
+
+    ! 8. c_funloc / c_f_procpointer round-trip
+    cfp = c_funloc(bsr01_f_ptr)
+    call c_f_procpointer(cfp, pfp)
+    sp = pfp(2_c_int, 1_c_int)
+    if (.not. c_associated(sp%p, c_loc(bsr01_banana(2)))) error stop 37
+    cfp = c_funloc(bsr01_f_ll3)
+    call c_f_procpointer(cfp, lfp)
+    ll3 = lfp(51_c_int64_t, 52_c_int64_t, 53_c_int64_t)
+    if (ll3%a /= 51 .or. ll3%b /= 52 .or. ll3%c /= 53) error stop 38
+
+    ! 9. sret combined with an assumed-shape (CFI descriptor) array argument
+    cfi_arr = [10_c_int, 20_c_int, 30_c_int]
+    ll3 = bsr01_f_sret_with_cfi(7_c_int, cfi_arr)
+    if (ll3%a /= 7 .or. ll3%b /= 3 .or. ll3%c /= 60) error stop 39
+
+    ! 10. Early return + RESULT(r) for both register and sret returns
+    i4 = bsr01_f_early_reg(0_c_int)
+    if (i4%a /= 111_c_int32_t) error stop 40
+    i4 = bsr01_f_early_reg(1_c_int)
+    if (i4%a /= 222_c_int32_t) error stop 41
+    ll3 = bsr01_f_early_sret(0_c_int)
+    if (ll3%a /= 1 .or. ll3%b /= 2 .or. ll3%c /= 3) error stop 42
+    ll3 = bsr01_f_early_sret(1_c_int)
+    if (ll3%a /= 4 .or. ll3%b /= 5 .or. ll3%c /= 6) error stop 43
+
+    ! 11. Expression-position print evaluates bind(c) struct call once
+    bsr01_call_count = 0_c_int
+    print *, bsr01_f_counted_f2(1.5_c_float, 2.5_c_float)
+    if (bsr01_call_count /= 1_c_int) error stop 44
+    bsr01_call_count = 0_c_int
+    print *, bsr01_f_counted_ll3(1_c_int64_t, 2_c_int64_t, 3_c_int64_t)
+    if (bsr01_call_count /= 1_c_int) error stop 45
+
+    ! 12. Distinct Fortran bind(c) struct type sharing the same C sret link name
+    call call_alt_sret_iface()
 
     print *, "ok"
 end program
