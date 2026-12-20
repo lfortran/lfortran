@@ -758,16 +758,15 @@ TEST_CASE("--code-model option and last-wins with --mcmodel")
     CHECK(parse_ok({"--code-model=large", "--mcmodel=small", "input.f90"})
         .compiler_options.code_model == LCompilers::CodeModel::Small);
 
-    {
-        const char *argv[] = {"lfortran", "--code-model=invalid", "input.f90"};
-        LFortranCommandLineParser parser(3, argv);
-        CHECK_THROWS_AS(parser.parse(), CLI::ValidationError);
-    }
-    {
-        const char *argv[] = {"lfortran", "--code-model", "", "input.f90"};
-        LFortranCommandLineParser parser(4, argv);
-        CHECK_THROWS_AS(parser.parse(), CLI::ValidationError);
-    }
+    CHECK(parse_error({"--code-model=invalid", "input.f90"})
+        == "unsupported code model 'invalid'; valid values are: tiny, small, "
+           "kernel, medium, large");
+    CHECK(parse_error({"--code-model=1", "input.f90"})
+        == "unsupported code model '1'; valid values are: tiny, small, "
+           "kernel, medium, large");
+    CHECK(parse_error({"--code-model", "", "input.f90"})
+        == "missing code model value in `--code-model`; valid values are: "
+           "tiny, small, kernel, medium, large");
     CHECK(parse_error({"--backend=c", "--code-model=small", "input.f90"})
         == "`--code-model` requires an LLVM-based backend");
 }
@@ -977,6 +976,12 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
                 .compiler_options.*s.value);
         }
     }
+
+    // Explicit --fixed-form=false overrides --fixed-form-infer on .f/.F files
+    CHECK(!parse_ok({"--fixed-form=false", "--fixed-form-infer", "input.f"})
+        .compiler_options.fixed_form);
+    CHECK(parse_ok({"--fixed-form-infer", "input.f"})
+        .compiler_options.fixed_form);
 
     // Repeated --fixed-line-length validates every occurrence
     CHECK(parse_error({"--fixed-line-length=abc", "--fixed-line-length=80",

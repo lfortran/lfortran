@@ -10,7 +10,6 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
-#include <map>
 #include <memory>
 #include <sstream>
 
@@ -69,7 +68,7 @@ namespace LCompilers::CommandLineInterface {
             "'none' (or 0) for unlimited";
         if (value.empty()) {
             throw lc::LCompilersException(is_long_option
-                ? "error: missing value in '--fixed-line-length='" + expected
+                ? "error: missing value in '" + option + "='" + expected
                 : "error: missing argument to '-ffixed-line-length-'");
         }
         long long n = 0;
@@ -77,7 +76,7 @@ namespace LCompilers::CommandLineInterface {
             if (!std::isdigit(static_cast<unsigned char>(c))) {
                 throw lc::LCompilersException(is_long_option
                     ? "error: invalid value '" + value
-                        + "' in '--fixed-line-length'" + expected
+                        + "' in '" + option + "'" + expected
                     : "error: argument to '-ffixed-line-length-' should be a "
                         "non-negative integer or 'none' in '-f" + option + "'");
             }
@@ -85,7 +84,7 @@ namespace LCompilers::CommandLineInterface {
             if (n > std::numeric_limits<int>::max()) {
                 throw lc::LCompilersException(is_long_option
                     ? "error: value '" + value
-                        + "' in '--fixed-line-length' is bigger than "
+                        + "' in '" + option + "' is bigger than "
                         + std::to_string(std::numeric_limits<int>::max())
                     : "error: argument to '-ffixed-line-length-' is bigger "
                         "than " + std::to_string(std::numeric_limits<int>::max())
@@ -95,12 +94,29 @@ namespace LCompilers::CommandLineInterface {
         if (n != 0 && n < 7) {
             throw lc::LCompilersException(is_long_option
                 ? "error: invalid value '" + value
-                    + "' in '--fixed-line-length': fixed-form line length must "
+                    + "' in '" + option + "': fixed-form line length must "
                     "be at least 7"
                 : "error: fixed-form line length must be at least 7 in '-f"
                     + option + "'");
         }
         return static_cast<int>(n);
+    }
+
+    static lc::CodeModel parse_code_model(const std::string &option,
+                                          const std::string &value) {
+        if (value == "tiny") return lc::CodeModel::Tiny;
+        if (value == "small") return lc::CodeModel::Small;
+        if (value == "kernel") return lc::CodeModel::Kernel;
+        if (value == "medium") return lc::CodeModel::Medium;
+        if (value == "large") return lc::CodeModel::Large;
+        if (value.empty()) {
+            throw lc::LCompilersException(
+                "missing code model value in `" + option + "`; "
+                "valid values are: tiny, small, kernel, medium, large");
+        }
+        throw lc::LCompilersException(
+            "unsupported code model '" + value
+            + "'; valid values are: tiny, small, kernel, medium, large");
     }
 
     LFortranCommandLineParser::LFortranCommandLineParser(std::vector<std::string> &args)
@@ -383,6 +399,7 @@ namespace LCompilers::CommandLineInterface {
         std::string march_val, mcpu_val, mtune_val;
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
+        std::vector<std::string> code_model_args;
         std::vector<std::string> mcmodel_args;
         std::vector<std::string> linker_arg_args;
 
@@ -549,16 +566,9 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *march_opt = app.add_option("--march", march_val, "Generate code for the selected instruction-set architecture (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
         CLI::Option *mcpu_opt = app.add_option("--mcpu", mcpu_val, "Generate and tune code for the selected CPU (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
         CLI::Option *mtune_opt = app.add_option("--mtune", mtune_val, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
-        static const std::map<std::string, lc::CodeModel> code_model_map{
-            {"tiny", lc::CodeModel::Tiny}, {"small", lc::CodeModel::Small},
-            {"kernel", lc::CodeModel::Kernel}, {"medium", lc::CodeModel::Medium},
-            {"large", lc::CodeModel::Large},
-        };
-        CLI::Option *code_model_opt = app.add_option("--code-model", compiler_options.code_model,
+        CLI::Option *code_model_opt = app.add_option("--code-model", code_model_args,
             "Select the LLVM code model (tiny, small, kernel, medium, large)")
-            ->transform(CLI::CheckedTransformer(code_model_map))
-            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
-            ->group(group_backend_codegen_options);
+            ->allow_extra_args(false)->group(group_backend_codegen_options);
         CLI::Option *mcmodel_opt = app.add_option("--mcmodel", mcmodel_args, "Select the LLVM code model (tiny, small, kernel, medium, large)")->allow_extra_args(false)->group(group_backend_codegen_options);
         CLI::Option *pic_opt = app.add_flag("--pic", arg_pic, "Generate position independent code, as for a shared library")->group(group_backend_codegen_options);
         CLI::Option *pie_opt = app.add_flag("--pie", arg_pie, "Generate position independent code for an executable; it does not select a position independent executable link")->group(group_backend_codegen_options);
@@ -812,33 +822,19 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.po.default_real_kind = effective_default_real_kind;
         }
 
-        // Validate every --mcmodel value in command line order; the last one
-        // wins across --mcmodel and --code-model
+        // Validate every --code-model and --mcmodel value; the last one wins
+        // across both spellings
+        lc::CodeModel code_model_value = lc::CodeModel::Default;
+        for (const std::string &value : code_model_args) {
+            code_model_value = parse_code_model("--code-model", value);
+        }
         lc::CodeModel mcmodel_value = lc::CodeModel::Default;
         for (const std::string &value : mcmodel_args) {
-            if (value == "tiny") {
-                mcmodel_value = lc::CodeModel::Tiny;
-            } else if (value == "small") {
-                mcmodel_value = lc::CodeModel::Small;
-            } else if (value == "kernel") {
-                mcmodel_value = lc::CodeModel::Kernel;
-            } else if (value == "medium") {
-                mcmodel_value = lc::CodeModel::Medium;
-            } else if (value == "large") {
-                mcmodel_value = lc::CodeModel::Large;
-            } else if (value.empty()) {
-                throw lc::LCompilersException(
-                    "missing code model value in `--mcmodel`; "
-                    "valid values are: tiny, small, kernel, medium, large");
-            } else {
-                throw lc::LCompilersException(
-                    "unsupported code model '" + value
-                    + "'; valid values are: tiny, small, kernel, medium, large");
-            }
+            mcmodel_value = parse_code_model("--mcmodel", value);
         }
-        if (mcmodel_opt->count() > 0
-                && last_seen({code_model_opt, mcmodel_opt}) == mcmodel_opt) {
-            compiler_options.code_model = mcmodel_value;
+        if (auto *last_cm = last_seen({code_model_opt, mcmodel_opt})) {
+            compiler_options.code_model = (last_cm == mcmodel_opt)
+                ? mcmodel_value : code_model_value;
         }
 
         if (compiler_options.code_model != lc::CodeModel::Default
@@ -1191,7 +1187,8 @@ namespace LCompilers::CommandLineInterface {
 
         // Decide if a file is fixed format based on the extension
         // Gfortran does the same thing
-        if (opts.fixed_form_infer && (endswith(source_file, ".f") || endswith(source_file, ".F"))) {
+        if (fixed_form_opt->count() == 0 && opts.fixed_form_infer
+                && (endswith(source_file, ".f") || endswith(source_file, ".F"))) {
             compiler_options.fixed_form = true;
         }
 
