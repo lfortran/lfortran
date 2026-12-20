@@ -1742,6 +1742,71 @@ namespace LCompilers {
         }
     }
 
+    llvm::Type* LLVMUtils::get_bindc_struct_return_type(llvm::StructType* st) {
+        const llvm::DataLayout& dl = module->getDataLayout();
+        if (dl.getTypeAllocSize(st) == 0) {
+            return nullptr;
+        }
+        if (get_c_struct_abi() == CStructABI::X86_64_SysV) {
+            std::vector<std::pair<uint64_t, llvm::Type*>> fields;
+            flatten_scalar_fields(st, 0, dl, fields);
+            if (fields.size() == 1 && fields[0].second->isX86_FP80Ty()) {
+                return fields[0].second;
+            }
+        }
+        // Return values have 2 integer and 2 SSE registers on x86-64 System V,
+        // and follow the same aggregate classification as by-value arguments on
+        // AArch64, x86-64 System V, and Windows x64; a pointer result means
+        // returned via a hidden first `sret` parameter.
+        int free_int_regs = 2, free_sse_regs = 2;
+        llvm::Type* ret = get_bindc_value_struct_arg_type(
+            st, free_int_regs, free_sse_regs);
+        if (ret->isPointerTy()) {
+            return nullptr;
+        }
+        return ret;
+    }
+
+    bool LLVMUtils::is_bindc_struct_sret_function(const ASR::Function_t& x,
+            llvm::Module* module) {
+        if (!ASRUtils::is_bindc_struct_return_function(&x)) {
+            return false;
+        }
+        ASR::ttype_t* ret_type = ASRUtils::EXPR2VAR(x.m_return_var)->m_type;
+        llvm::StructType* st = llvm::cast<llvm::StructType>(
+            get_type_from_ttype_t_util(x.m_return_var, ret_type, module));
+        return get_bindc_struct_return_type(st) == nullptr;
+    }
+
+    llvm::Value* LLVMUtils::bindc_struct_to_ret(llvm::Value* struct_ptr,
+            llvm::StructType* st, llvm::Type* ret_type) {
+        const llvm::DataLayout& dl = module->getDataLayout();
+        uint64_t size = dl.getTypeAllocSize(st);
+        uint64_t ret_size = dl.getTypeAllocSize(ret_type);
+        if (struct_ptr->getType() != st->getPointerTo()) {
+            struct_ptr = builder->CreateBitCast(struct_ptr, st->getPointerTo());
+        }
+        llvm::AllocaInst* coerced = CreateAlloca(ret_type, nullptr,
+            "bindc_ret_coerced");
+        if (size < ret_size) {
+            builder->CreateStore(llvm::Constant::getNullValue(ret_type), coerced);
+        }
+        builder->CreateMemCpy(coerced, llvm::MaybeAlign(), struct_ptr,
+            llvm::MaybeAlign(), std::min<uint64_t>(size, ret_size));
+        return CreateLoad2(ret_type, coerced);
+    }
+
+    std::vector<llvm::Attribute> LLVMUtils::get_bindc_sret_attributes(llvm::Type* t) {
+#if LLVM_VERSION_MAJOR >= 12
+        llvm::Attribute sret = llvm::Attribute::getWithStructRetType(context, t);
+#else
+        llvm::Attribute sret = llvm::Attribute::get(context, llvm::Attribute::StructRet);
+#endif
+        return {sret,
+            llvm::Attribute::getWithAlignment(context, llvm::Align(
+                abi_type_align(module->getDataLayout(), t)))};
+    }
+
     std::vector<llvm::Type*> LLVMUtils::convert_args(const ASR::Function_t& x, llvm::Module* module) {
         std::vector<llvm::Type*> args;
         // The x86-64 System V registers left for the arguments of a bind(c)
@@ -1758,6 +1823,10 @@ namespace LCompilers {
                     count_sysv_regs = get_c_struct_abi() == CStructABI::X86_64_SysV;
                     break;
                 }
+            }
+            if (count_sysv_regs && is_bindc_struct_sret_function(x, module)) {
+                // Hidden first sret pointer occupies rdi on x86-64 System V.
+                free_int_regs--;
             }
         }
         for (size_t i=0; i<x.n_args; i++) {
@@ -1987,6 +2056,18 @@ namespace LCompilers {
                         return llvm::FunctionType::get(
                             llvm::Type::getVoidTy(context),
                             {llvm::Type::getInt8Ty(context)->getPointerTo()}, false);
+                    }
+                    if (ASRUtils::is_bindc_struct_return_function(&x)) {
+                        llvm::StructType* st = llvm::cast<llvm::StructType>(
+                            get_type_from_ttype_t_util(x.m_return_var, return_var_type0, module));
+                        return_type = get_bindc_struct_return_type(st);
+                        if (return_type == nullptr) {
+                            std::vector<llvm::Type*> args = convert_args(x, module);
+                            args.insert(args.begin(), st->getPointerTo());
+                            return llvm::FunctionType::get(
+                                llvm::Type::getVoidTy(context), args, false);
+                        }
+                        break;
                     }
                     throw CodeGenError("StructType return type not implemented yet");
                     break;

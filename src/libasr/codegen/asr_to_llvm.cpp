@@ -14032,6 +14032,86 @@ public:
 
     // F is the function that we are generating and we go over all arguments
     // (F.args()) and handle three cases:
+    // True when `fn_type` carries a hidden first pointer parameter for the
+    // return value (Windows complex(kind=8) or a bind(c) struct returned via
+    // sret), while ASR still models `sym` as a function with a return variable.
+    bool has_hidden_sret_param(llvm::FunctionType* fn_type,
+            const ASR::symbol_t* sym) const {
+        if (fn_type == nullptr || !fn_type->getReturnType()->isVoidTy() ||
+                sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) {
+            return false;
+        }
+        const ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(sym);
+        if (fn_type->getNumParams() != fn->n_args + 1) {
+            return false;
+        }
+        if (ASRUtils::is_bindc_struct_return_function(fn)) {
+            return true;
+        }
+        return compiler_options.platform == Platform::Windows &&
+            fn->m_return_var != nullptr &&
+            ASR::is_a<ASR::Complex_t>(*ASRUtils::expr_type(fn->m_return_var)) &&
+            ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(fn->m_return_var)) == 8;
+    }
+
+    size_t hidden_sret_param_offset(llvm::FunctionType* fn_type,
+            const ASR::symbol_t* sym) const {
+        return has_hidden_sret_param(fn_type, sym) ? 1 : 0;
+    }
+
+    void add_bindc_sret_fn_attr(llvm::Function* F, const ASR::Function_t& x) {
+        if (!ASRUtils::is_bindc_struct_return_function(&x) ||
+                !has_hidden_sret_param(F->getFunctionType(), &x.base) ||
+                F->hasParamAttribute(0, llvm::Attribute::StructRet)) {
+            return;
+        }
+        llvm::StructType* st = llvm::cast<llvm::StructType>(
+            llvm_utils->get_type_from_ttype_t_util(
+                x.m_return_var, ASRUtils::expr_type(x.m_return_var), module.get()));
+        for (const llvm::Attribute &attr : llvm_utils->get_bindc_sret_attributes(st)) {
+            F->addParamAttr(0, attr);
+        }
+    }
+
+    // Call a bind(c) function returning a scalar interoperable derived type
+    // using the target C ABI and return a pointer to a local alloca holding
+    // the returned structure.
+    llvm::Value* call_bindc_struct_return(
+            llvm::FunctionType* fnty, llvm::Value* callee,
+            std::vector<llvm::Value*>& args,
+            const ASR::Function_t* s) {
+        ASR::Variable_t* ret_var = EXPR2VAR(s->m_return_var);
+        llvm::StructType* st = llvm::cast<llvm::StructType>(
+            llvm_utils->get_type_from_ttype_t_util(
+                s->m_return_var, ret_var->m_type, module.get()));
+        if (ret_var->m_type_declaration != nullptr) {
+            current_der_type_name = get_type_key(ret_var->m_type_declaration);
+        }
+        if (fnty->getReturnType()->isVoidTy()) {
+            llvm::AllocaInst* sret_tmp = llvm_utils->CreateAlloca(
+                st, nullptr, "bindc_struct_ret");
+            llvm::Value* sret_arg = sret_tmp;
+            llvm::Type* sret_param_type = fnty->getParamType(0);
+            if (sret_arg->getType() != sret_param_type) {
+                sret_arg = builder->CreateBitCast(sret_arg, sret_param_type);
+            }
+            args.insert(args.begin(), sret_arg);
+            llvm::CallInst* call = builder->CreateCall(fnty, callee, args);
+#if LLVM_VERSION_MAJOR < 15
+            llvm::Type* sret_attr_type = sret_param_type->getPointerElementType();
+#else
+            llvm::Type* sret_attr_type = st;
+#endif
+            for (const llvm::Attribute &attr : llvm_utils->get_bindc_sret_attributes(sret_attr_type)) {
+                call->addParamAttr(0, attr);
+            }
+            return sret_tmp;
+        }
+        llvm::Value* raw_ret = builder->CreateCall(fnty, callee, args);
+        return llvm_utils->bindc_value_struct_from_arg(
+            raw_ret, st, "bindc_struct_ret");
+    }
+
     //     * Variable (`integer :: x`)
     //     * Function (callback) Variable (`procedure(fn) :: x`)
     //     * Function (`fn`)
@@ -14040,15 +14120,10 @@ public:
         auto arg_it = F.arg_begin();
         const bool noalias_dummies = dummies_may_be_noalias(x);
 
-        // Windows complex(kind=8) uses "pass-as-subroutine" (sret-style) ABI:
-        // the LLVM function has an extra hidden first argument to store the
-        // return value, while ASR still models it as a function with a return var.
-        if (compiler_options.platform == Platform::Windows &&
-            x.m_return_var != nullptr &&
-            ASR::is_a<ASR::Complex_t>(*ASRUtils::expr_type(x.m_return_var)) &&
-            ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x.m_return_var)) == 8 &&
-            F.getReturnType()->isVoidTy() &&
-            F.arg_size() == x.n_args + 1) {
+        // Windows complex(kind=8) and bind(c) struct returns that use the
+        // target's sret ABI have a hidden first pointer argument to store the
+        // return value, while ASR still models them as functions with a return var.
+        if (has_hidden_sret_param(F.getFunctionType(), &x.base)) {
             llvm::Argument* sret = &*arg_it;
             sret->setName("_sret");
             current_sret_arg = sret;
@@ -14593,6 +14668,7 @@ public:
                 F->setDSOLocal(true);
             }
             llvm_symtab_fn[h] = F;
+            add_bindc_sret_fn_attr(F, x);
 
             // Under --fast (alias_info_enabled), attach nocapture, readonly,
             // nonnull, and dereferenceable parameter attributes to known
@@ -14846,6 +14922,7 @@ public:
                     if (llvm_symtab_fn_names.find(fn_name) == llvm_symtab_fn_names.end()) {
                         llvm::Function* F = get_or_create_llvm_function(
                             fn_name, function_type, false, v->base.base.loc);
+                        add_bindc_sret_fn_attr(F, *var);
                         llvm_symtab_fn_names[fn_name] = h;
                         llvm_symtab_fn[h] = F;
                     } else {
@@ -15842,7 +15919,7 @@ public:
             write_back_bindc_string_descriptor_dummies();
             llvm::Function* fn = builder->GetInsertBlock()->getParent();
             if (fn->getReturnType()->isVoidTy()) {
-                // On Windows, complex(kind=8) returns use the "pass-as-subroutine" ABI:
+                // Windows complex(kind=8) and bind(c) struct sret returns
                 // write the return value into the hidden first argument.
                 ASR::ttype_t* ret_type = ASRUtils::expr_type(x.m_return_var);
                 if (compiler_options.platform == Platform::Windows &&
@@ -15854,6 +15931,17 @@ public:
                     llvm::Value *ret_val_ptr = llvm_symtab[h];
                     llvm::Value *ret_val = llvm_utils->CreateLoad2(complex_type_8, ret_val_ptr);
                     builder->CreateStore(ret_val, current_sret_arg);
+                } else if (ASRUtils::is_bindc_struct_return_function(&x)) {
+                    LCOMPILERS_ASSERT(current_sret_arg != nullptr);
+                    ASR::Variable_t *asr_retval = EXPR2VAR(x.m_return_var);
+                    uint64_t h = get_hash((ASR::asr_t*)asr_retval);
+                    llvm::Value *ret_val_ptr = llvm_symtab[h];
+                    llvm::StructType* st = llvm::cast<llvm::StructType>(
+                        llvm_utils->get_type_from_ttype_t_util(
+                            x.m_return_var, asr_retval->m_type, module.get()));
+                    uint64_t size = module->getDataLayout().getTypeAllocSize(st);
+                    builder->CreateMemCpy(current_sret_arg, llvm::MaybeAlign(),
+                        ret_val_ptr, llvm::MaybeAlign(), size);
                 }
                 builder->CreateRetVoid();
                 return;
@@ -15861,6 +15949,14 @@ public:
             ASR::Variable_t *asr_retval = EXPR2VAR(x.m_return_var);
             uint64_t h = get_hash((ASR::asr_t*)asr_retval);
             llvm::Value *ret_val = llvm_symtab[h];
+            if (ASRUtils::is_bindc_struct_return_function(&x)) {
+                llvm::StructType* st = llvm::cast<llvm::StructType>(
+                    llvm_utils->get_type_from_ttype_t_util(
+                        x.m_return_var, asr_retval->m_type, module.get()));
+                builder->CreateRet(llvm_utils->bindc_struct_to_ret(
+                    ret_val, st, fn->getReturnType()));
+                return;
+            }
             llvm::Value *ret_val2 = ret_val;
             if (!ASRUtils::is_class_type(ASRUtils::extract_type(asr_retval->m_type)) &&
                 !(ASR::is_a<ASR::Pointer_t>(*asr_retval->m_type) && ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(asr_retval->m_type))) ) {
@@ -34280,8 +34376,9 @@ public:
                     // integer(c_int) passed to type(*) formal parameter).
                     llvm::FunctionType* fn_type = get_callee_llvm_function_type(
                         callee_fn_type, func_subrout, call_through_variable);
-                    if (fn_type && i < fn_type->getNumParams()) {
-                        llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(i));
+                    size_t param_idx = i + hidden_sret_param_offset(fn_type, func_subrout);
+                    if (fn_type && param_idx < fn_type->getNumParams()) {
+                        llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(param_idx));
                         if (tmp->getType() != expected_type) {
                             tmp = builder->CreateBitCast(tmp, expected_type);
                         }
@@ -34465,8 +34562,9 @@ public:
             if (x_abi == ASR::abiType::BindC && callee_fn_type) {
                 llvm::FunctionType* fn_type = get_callee_llvm_function_type(
                     callee_fn_type, func_subrout, call_through_variable);
-                if (fn_type && i < fn_type->getNumParams()) {
-                    llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(i));
+                size_t param_idx = i + hidden_sret_param_offset(fn_type, func_subrout);
+                if (fn_type && param_idx < fn_type->getNumParams()) {
+                    llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(param_idx));
                     if (tmp->getType() != expected_type) {
                         if (!tmp->getType()->isPointerTy() && expected_type->isPointerTy()) {
                             // Non-pointer value (e.g. loaded struct) needs to become
@@ -36811,8 +36909,12 @@ public:
             this->visit_expr_wrapper(x.m_dt, true);
             llvm::Value* callee = tmp;
             args = convert_call_args(x, false);
-            tmp = builder->CreateCall(llvm_utils->get_function_type(*func, module.get()),
-                callee, args);
+            llvm::FunctionType* fntype = llvm_utils->get_function_type(*func, module.get());
+            if (ASRUtils::is_bindc_struct_return_function(func)) {
+                tmp = call_bindc_struct_return(fntype, callee, args, func);
+            } else {
+                tmp = builder->CreateCall(fntype, callee, args);
+            }
             apply_call_writebacks(func);
             wrap_string_function_result(x.m_type);
             return;
@@ -36838,7 +36940,11 @@ public:
             args = convert_call_args(x, false);
             llvm::FunctionType* fntype = llvm_utils->get_function_type(
                 *func, module.get());
-            tmp = builder->CreateCall(fntype, callee, args);
+            if (ASRUtils::is_bindc_struct_return_function(func)) {
+                tmp = call_bindc_struct_return(fntype, callee, args, func);
+            } else {
+                tmp = builder->CreateCall(fntype, callee, args);
+            }
             apply_call_writebacks(func);
             wrap_string_function_result(x.m_type);
             return ;
@@ -36940,7 +37046,11 @@ public:
             }
             args = convert_call_args(x, is_method /* skip_self */);
 
-            tmp = builder->CreateCall(fntype, fn, args);
+            if (ASRUtils::is_bindc_struct_return_function(s)) {
+                tmp = call_bindc_struct_return(fntype, fn, args, s);
+            } else {
+                tmp = builder->CreateCall(fntype, fn, args);
+            }
             apply_call_writebacks(s);
         } else if (ASRUtils::is_symbol_procedure_variable(ASRUtils::symbol_get_past_external(proc_sym)) && llvm_symtab.find(h) != llvm_symtab.end()) {
             // This is the case were a function pointer ( procedure variable ) is associated and used
@@ -36951,7 +37061,11 @@ public:
             fn = llvm_utils->CreateLoad2(fn_type, fn);
             args = convert_call_args(x, is_method /* skip_self */);
 
-            tmp = builder->CreateCall(fntype, fn, args);
+            if (ASRUtils::is_bindc_struct_return_function(s)) {
+                tmp = call_bindc_struct_return(fntype, fn, args, s);
+            } else {
+                tmp = builder->CreateCall(fntype, fn, args);
+            }
             apply_call_writebacks(s);
         } else if (llvm_symtab_fn.find(h) == llvm_symtab_fn.end()) {
             throw CodeGenError("Function code not generated for '"
@@ -36961,7 +37075,9 @@ public:
             std::string m_name = std::string(((ASR::Function_t*)(&(x.m_name->base)))->m_name);
             args = convert_call_args(x, false);
             ASR::ttype_t *return_var_type0 = EXPR2VAR(s->m_return_var)->m_type;
-            if (ASRUtils::get_FunctionType(s)->m_abi == ASR::abiType::BindC) {
+            if (ASRUtils::is_bindc_struct_return_function(s)) {
+                tmp = call_bindc_struct_return(fn->getFunctionType(), fn, args, s);
+            } else if (ASRUtils::get_FunctionType(s)->m_abi == ASR::abiType::BindC) {
                 if (is_a<ASR::Complex_t>(*return_var_type0)) {
                     int a_kind = checked_integer_cast<int>(down_cast<ASR::Complex_t>(return_var_type0)->m_kind);
                     if (a_kind == 8) {
