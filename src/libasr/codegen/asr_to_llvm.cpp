@@ -28843,6 +28843,10 @@ public:
                                         int a_kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
                                         llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32, a_kind));
                                         builder->CreateCall(fn, {section_ptr, size, kind_val, stride_val, unit_val, iostat});
+                                    } else if (ASR::is_a<ASR::String_t>(*elem_type)) {
+                                        auto [arr_data, elem_len_llvm] = llvm_utils->get_string_length_data(
+                                            ASR::down_cast<ASR::String_t>(elem_type), section_ptr);
+                                        builder->CreateCall(fn, {arr_data, elem_len_llvm, size, unit_val, iostat});
                                     } else {
                                         builder->CreateCall(fn, {section_ptr, size, stride_val, unit_val, iostat});
                                     }
@@ -33731,7 +33735,13 @@ public:
                         llvm::Type* elem_llvm_chk = llvm_utils->get_el_type(
                             x.m_args[i].m_value, elem_asr_chk, module.get());
                         llvm::Value* poly_scalar_ptr = tmp;
-                        if (LLVM::is_llvm_pointer(*arg_type)) {
+                        // For a variable passed to a dummy that is not a pointer or
+                        // allocatable, `tmp` already holds the address of the data,
+                        // so it must not be loaded again. A component is still
+                        // reached through the address of the pointer.
+                        if (LLVM::is_llvm_pointer(*arg_type) &&
+                                (LLVM::is_llvm_pointer(*orig_arg->m_type) ||
+                                 !ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value))) {
                             poly_scalar_ptr = llvm_utils->CreateLoad2(
                                 elem_llvm_chk->getPointerTo(), tmp);
                         }
@@ -36326,6 +36336,18 @@ public:
                     }
                 }
             }
+#if LLVM_VERSION_MAJOR < 15
+            llvm::FunctionType *fn_type = fn->getFunctionType();
+            for (size_t i = 0; i < args.size() && i < fn_type->getNumParams(); i++) {
+                llvm::Type *param_ty = fn_type->getParamType(i);
+                if (args[i]->getType() != param_ty &&
+                        args[i]->getType()->isPointerTy() && param_ty->isPointerTy() &&
+                        args[i]->getType()->getPointerElementType()->isStructTy() &&
+                        param_ty->getPointerElementType()->isStructTy()) {
+                    args[i] = builder->CreateBitCast(args[i], param_ty);
+                }
+            }
+#endif
             builder->CreateCall(fn, args);
             fixup_scalar_alloc_after_bind_c_call(x, s, args);
             for (auto& fc : pending_flat_copybacks) {

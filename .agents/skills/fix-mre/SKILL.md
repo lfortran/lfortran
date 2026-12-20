@@ -109,6 +109,9 @@ you have not observed is a guess.
 
 ### Phase 3: Implement the Fix
 
+Before adding or changing a compiler option or warning name, read and
+apply the [compiler option naming guide](references/compiler-options.md).
+
 1. Make the code change in the LFortran source. Keep changes minimal and
    focused on the bug. Match the formatting of the file you are editing;
    do not reformat surrounding code.

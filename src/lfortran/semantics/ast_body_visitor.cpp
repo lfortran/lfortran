@@ -2444,13 +2444,39 @@ public:
                 throw SemanticAbort();
             }
         }
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, a_iostat);
         tmp = ASR::make_FileOpen_t(
             al, x.base.base.loc, x.m_label, a_newunit, a_filename, a_status, a_form, a_access, a_iostat, a_iomsg, a_action, a_delim, a_recl, a_position, a_blank, a_encoding, a_sign, a_decimal, a_round, a_pad, a_asynchronous, a_convert);
         tmp_vec.push_back(tmp);
+        emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, a_iostat, tmp_vec);
         if (err_label != -1) {
-            emit_err_label_jump(err_label, a_iostat, x.base.base.loc, tmp_vec);
+            emit_err_label_jump(err_label, orig_iostat ? orig_iostat : a_iostat, x.base.base.loc, tmp_vec);
         }
         tmp = nullptr;
+    }
+
+    ASR::expr_t* prepare_i32_iostat_temp(const Location &loc, ASR::expr_t *&iostat_arg) {
+        if (!iostat_arg || !ASRUtils::is_integer(*ASRUtils::expr_type(iostat_arg)) ||
+                ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(iostat_arg)) == 4) {
+            return nullptr;
+        }
+        ASR::expr_t *orig_iostat = iostat_arg;
+        ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        ASRUtils::ASRBuilder b(al, loc);
+        std::string temp_name = current_scope->get_unique_name("__lfortran_iostat");
+        iostat_arg = b.Variable(current_scope, temp_name, int32_type, ASRUtils::intent_local);
+        return orig_iostat;
+    }
+
+    void emit_i32_iostat_copyback(const Location &loc, ASR::expr_t *orig_iostat,
+            ASR::expr_t *temp_iostat, std::vector<ASR::asr_t*> &stmts) {
+        if (!orig_iostat) return;
+        ASR::expr_t *value = temp_iostat;
+        ImplicitCastRules::set_converted_value(al, loc, &value,
+            ASRUtils::expr_type(value),
+            ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(orig_iostat)), diag);
+        stmts.push_back(ASRUtils::make_Assignment_t_util(
+            al, loc, orig_iostat, value, nullptr, false, false));
     }
 
     void visit_Close(const AST::Close_t& x) {
@@ -2599,7 +2625,13 @@ public:
                 }));
             throw SemanticAbort();
         }
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, a_iostat);
         tmp = ASR::make_FileClose_t(al, x.base.base.loc, x.m_label, a_unit, a_iostat, a_iomsg, a_err, a_status);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, a_iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     void visit_Backspace(const AST::Backspace_t& x) {
@@ -2733,7 +2765,13 @@ public:
                 }));
             throw SemanticAbort();
         }
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, a_iostat);
         tmp = ASR::make_FileBackspace_t(al, x.base.base.loc, x.m_label, a_unit, a_iostat, a_iomsg, a_err);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, a_iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     static void collect_implied_do_vars(ASR::expr_t* e, std::vector<ASR::symbol_t*>& vars) {
@@ -5490,7 +5528,13 @@ public:
         ASR::expr_t *unit = args[0], *iostat = args[1], *err = args[2], *iomsg = args[3];
         check_io_specifier_is_variable(iostat, "iostat");
         check_io_specifier_is_variable(iomsg, "iomsg");
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, iostat);
         tmp = ASR::make_FileRewind_t(al, x.base.base.loc, x.m_label, unit, iostat, err, iomsg);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     void visit_Endfile(const AST::Endfile_t& x) {
@@ -5502,7 +5546,13 @@ public:
         ASR::expr_t *unit = args[0], *iostat = args[1], *iomsg  = args[2], *err = args[3];
         check_io_specifier_is_variable(iostat, "iostat");
         check_io_specifier_is_variable(iomsg, "iomsg");
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, iostat);
         tmp = ASR::make_FileEndfile_t(al, x.base.base.loc, x.m_label, unit, iostat, iomsg, err);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     void visit_Instantiate(const AST::Instantiate_t &x) {
@@ -5711,26 +5761,40 @@ public:
         check_inquire_integer_variable(size, "size");
         check_inquire_integer_variable(pos, "pos");
 
-        // SIZE= and POS= are queried as integer(8); a variable of another
-        // kind is assigned from a statement-local integer(8) temporary.
+        // UNIT= is passed to the runtime as integer(4).
+        if (unit && ASRUtils::is_integer(*ASRUtils::expr_type(unit)) &&
+                ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(unit)) != 4) {
+            ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 4));
+            ImplicitCastRules::set_converted_value(al, x.base.base.loc, &unit,
+                ASRUtils::expr_type(unit), int32_type, diag);
+        }
+
+        // SIZE= and POS= are queried as integer(8), while RECL=, NUMBER=,
+        // IOSTAT=, and NEXTREC= are queried as integer(4); a variable of
+        // another kind is assigned from a statement-local temporary.
         SymbolTable *int64_scope = nullptr;
         std::vector<std::pair<ASR::expr_t*, ASR::expr_t*>> int64_targets;
-        auto query_as_int64 = [&](ASR::expr_t *&arg, const char *temp_name) {
-            if (!arg || ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(arg)) == 8) {
+        auto query_as_int_kind = [&](ASR::expr_t *&arg, const char *temp_name, int target_kind) {
+            if (!arg || !ASRUtils::is_integer(*ASRUtils::expr_type(arg)) ||
+                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(arg)) == target_kind) {
                 return;
             }
             if (!int64_scope) {
                 int64_scope = al.make_new<SymbolTable>(current_scope);
             }
-            ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 8));
+            ASR::ttype_t *target_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, target_kind));
             ASRUtils::ASRBuilder b(al, x.base.base.loc);
             ASR::expr_t *temp = b.Variable(int64_scope, temp_name,
-                int64_type, ASRUtils::intent_local);
+                target_type, ASRUtils::intent_local);
             int64_targets.push_back({arg, temp});
             arg = temp;
         };
-        query_as_int64(size, "__lfortran_inquire_size");
-        query_as_int64(pos, "__lfortran_inquire_pos");
+        query_as_int_kind(size, "__lfortran_inquire_size", 8);
+        query_as_int_kind(pos, "__lfortran_inquire_pos", 8);
+        query_as_int_kind(recl, "__lfortran_inquire_recl", 4);
+        query_as_int_kind(number, "__lfortran_inquire_number", 4);
+        query_as_int_kind(iostat, "__lfortran_inquire_iostat", 4);
+        query_as_int_kind(nextrec, "__lfortran_inquire_nextrec", 4);
 
         tmp = ASR::make_FileInquire_t(al, x.base.base.loc, x.m_label,
                                   unit, file, iostat, err,
@@ -5784,7 +5848,13 @@ public:
         ASR::expr_t *unit = args[0], *err = args[1], *iomsg = args[2], *iostat = args[3];
         check_io_specifier_is_variable(iostat, "iostat");
         check_io_specifier_is_variable(iomsg, "iomsg");
+        ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, iostat);
         tmp = ASR::make_Flush_t(al, x.base.base.loc, x.m_label, unit, err, iomsg, iostat);
+        if (orig_iostat) {
+            tmp_vec.push_back(tmp);
+            emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
+            tmp = nullptr;
+        }
     }
 
     // F2018 R1035 and R1036: a bound of a pointer bounds-spec or
@@ -13984,7 +14054,83 @@ public:
         head.m_start = start;
         head.m_end = end;
         head.m_increment = increment;
-        if (head.m_v != nullptr) {
+        if (head.m_v != nullptr && ASRUtils::is_real(
+                *ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(head.m_v)))) {
+            // Legacy Fortran 77/90 real-valued DO loop:
+            //   m1 = start; m2 = end; m3 = step (default 1.0)
+            //   cnt = max(int((m2 - m1 + m3) / m3, kind=8), 0_8)
+            //   var = m1
+            //   do idx = 1_8, cnt
+            //       if (idx > 1_8) var = var + m3
+            //       <body>
+            //   end do
+            //   if (cnt > 0_8 .and. idx > cnt) var = var + m3
+            const Location &loc = x.base.base.loc;
+            ASR::ttype_t *real_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(head.m_v));
+            ASR::ttype_t *i64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+
+            ASR::expr_t *m1 = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_start"), real_type, ASRUtils::intent_local);
+            ASR::expr_t *m2 = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_end"), real_type, ASRUtils::intent_local);
+            ASR::expr_t *m3 = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_step"), real_type, ASRUtils::intent_local);
+            ASR::expr_t *cnt = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_count"), i64_type, ASRUtils::intent_local);
+            ASR::expr_t *idx = b.Variable(current_scope,
+                current_scope->get_unique_name("__do_real_idx"), i64_type, ASRUtils::intent_local);
+
+            ASR::expr_t *step_expr = head.m_increment
+                ? head.m_increment
+                : ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, 1.0, real_type));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(m1, head.m_start));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(m2, head.m_end));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(m3, step_expr));
+
+            ASR::expr_t *num = b.Add(b.Sub(m2, m1), m3);
+            ASR::expr_t *quot = b.Div(num, m3);
+            ASR::expr_t *cnt_expr = ASRUtils::EXPR(ASR::make_Cast_t(
+                al, loc, quot, ASR::cast_kindType::RealToInteger, i64_type, nullptr, nullptr));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(cnt, cnt_expr));
+            tmp_vec.push_back((ASR::asr_t*)b.If(b.Lt(cnt, b.i64(0)), {
+                b.Assignment(cnt, b.i64(0))
+            }, {}));
+            tmp_vec.push_back((ASR::asr_t*)b.Assignment(dup.duplicate_expr(head.m_v), m1));
+
+            Vec<ASR::stmt_t*> new_body;
+            new_body.reserve(al, body.size() + 1);
+            new_body.push_back(al, b.If(b.Gt(idx, b.i64(1)), {
+                b.Assignment(dup.duplicate_expr(head.m_v),
+                    b.Add(dup.duplicate_expr(head.m_v), m3))
+            }, {}));
+            for (size_t i = 0; i < body.size(); i++) {
+                new_body.push_back(al, body[i]);
+            }
+
+            ASR::do_loop_head_t int_head;
+            int_head.loc = head.m_v->base.loc;
+            int_head.m_v = idx;
+            int_head.m_start = b.i64(1);
+            int_head.m_end = cnt;
+            int_head.m_increment = nullptr;
+            ASR::asr_t *loop_asr = ASRUtils::make_DoLoop_t_util(al, loc, x.m_stmt_name,
+                int_head, new_body.p, new_body.size(), nullptr, 0);
+            do_loop_ended(*ASR::down_cast2<ASR::DoLoop_t>(loop_asr));
+            tmp_vec.push_back(loop_asr);
+
+            tmp_vec.push_back((ASR::asr_t*)b.If(b.And(b.Gt(cnt, b.i64(0)), b.Gt(idx, cnt)), {
+                b.Assignment(dup.duplicate_expr(head.m_v),
+                    b.Add(dup.duplicate_expr(head.m_v), m3))
+            }, {}));
+
+            if (do_loop_variables.size() > 0) {
+                do_loop_variables.pop_back();
+            }
+            tmp = nullptr;
+        } else if (head.m_v != nullptr) {
             head.loc = head.m_v->base.loc;
             tmp = ASRUtils::make_DoLoop_t_util(al, x.base.base.loc, x.m_stmt_name,
                 head, body.p, body.size(), nullptr, 0);
