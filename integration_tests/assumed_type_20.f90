@@ -11,6 +11,7 @@ module assumed_type_20_m
     end type
     type :: holder
         integer, pointer :: p => null()
+        integer, allocatable :: q
         type(pair), pointer :: s => null()
     end type
     interface
@@ -48,13 +49,16 @@ program assumed_type_20
     if (q /= 42) error stop 3
     deallocate(q)
 
-    allocate(h%p, h%s)
+    allocate(h%p, h%q, h%s)
     h%p = 0
+    h%q = 0
     h%s = pair(0, 7)
     call fwd(h%p)
     if (h%p /= 42) error stop 4
     call fwd(h%s)
     if (h%s%a /= 42 .or. h%s%b /= 7) error stop 5
+    call fwd(h%q)
+    if (h%q /= 42) error stop 6
     deallocate(h%p, h%s)
 
     print *, "ok"
