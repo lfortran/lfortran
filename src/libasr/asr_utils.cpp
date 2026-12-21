@@ -2002,10 +2002,26 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
 
     if (mod->m_has_submodules) {
         std::vector<ASR::Module_t*> pending;
+        std::unordered_set<ASR::Module_t*> visited_submods;
         pending.push_back(mod);
+        visited_submods.insert(mod);
         while (!pending.empty()) {
             ASR::Module_t* current = pending.back();
             pending.pop_back();
+            // Include any child submodules already present in memory (e.g.
+            // compiled in the same monolithic invocation) so their own
+            // disk-only descendants are still discovered without reading
+            // stale .smod files for in-memory submodules.
+            for (const auto &kv : symtab->get_scope()) {
+                if (ASR::is_a<ASR::Module_t>(*kv.second)) {
+                    ASR::Module_t *existing = ASR::down_cast<ASR::Module_t>(kv.second);
+                    if (existing->m_parent_module != nullptr
+                            && std::string(existing->m_parent_module) == std::string(current->m_name)
+                            && visited_submods.insert(existing).second) {
+                        pending.push_back(existing);
+                    }
+                }
+            }
             std::vector<ASR::TranslationUnit_t*> submods;
             Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> res
                 = ASRUtils::find_and_load_submodules(al, std::string(current->m_name), *symtab, pass_options, lm);
@@ -2021,7 +2037,9 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
                     symtab->add_symbol(std::string(submod->m_name), (ASR::symbol_t*)submod);
                     submod->m_symtab->parent = symtab;
                     submod->m_loaded_from_mod = true;
-                    pending.push_back(submod);
+                    if (visited_submods.insert(submod).second) {
+                        pending.push_back(submod);
+                    }
                 }
             }
         }
@@ -2589,6 +2607,12 @@ Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodu
         for (auto &file : std::filesystem::directory_iterator(path)) {
             std::string submod_filename = file.path().filename().string();
             if (startswith(submod_filename, smod_prefix) && endswith(submod_filename, ".smod")) {
+                std::string submod_name = submod_filename.substr(
+                    smod_prefix.size(),
+                    submod_filename.size() - smod_prefix.size() - 5);
+                if (symtab.get_symbol(submod_name) != nullptr) {
+                    continue;
+                }
                 std::string submodfile;
                 if (read_file(file.path().string(), submodfile) && !submodfile.empty()) {
                     Result<ASR::TranslationUnit_t*, ErrorMessage> sub_res = load_modfile(al, submodfile, false, symtab, lm);

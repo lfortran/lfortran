@@ -6,8 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <filesystem>
+#include <queue>
 #include <set>
 #include <random>
+#include <unordered_map>
 #include <vector>
 #ifndef CLI11_HAS_FILESYSTEM
 #define CLI11_HAS_FILESYSTEM 0
@@ -1174,7 +1176,32 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
                 && !m->m_intrinsic
                 && !m->m_has_submodules
                 && !m->m_parent_module;
-            std::string modfile_binary = LCompilers::save_modfile(*tu, lm, omit_function_bodies);
+            LCompilers::LocationManager mod_lm = lm;
+            uint32_t loc_offset = 0;
+            uint32_t loc_end = 0;
+            if (lm.files.size() > 1 && !lm.file_ends.empty()) {
+                uint32_t pos = m->base.base.loc.first;
+                uint32_t idx = LCompilers::bisection(lm.file_ends, pos);
+                if (idx != 0 && idx >= lm.file_ends.size()) {
+                    idx = static_cast<uint32_t>(lm.file_ends.size() - 1);
+                }
+                if (idx < lm.files.size()) {
+                    loc_offset = (idx > 0) ? lm.file_ends[idx - 1] : 0;
+                    loc_end = (idx < lm.file_ends.size()) ? lm.file_ends[idx] : 0;
+                    LCompilers::LocationManager::FileLocations fl = lm.files[idx];
+                    for (uint32_t &p : fl.out_start) {
+                        p = (p >= loc_offset) ? (p - loc_offset) : 0;
+                    }
+                    mod_lm.files.clear();
+                    mod_lm.file_ends.clear();
+                    mod_lm.files.push_back(std::move(fl));
+                    if (loc_end >= loc_offset) {
+                        mod_lm.file_ends.push_back(loc_end - loc_offset);
+                    }
+                }
+            }
+            std::string modfile_binary = LCompilers::save_modfile(
+                *tu, mod_lm, omit_function_bodies, loc_offset, loc_end);
 
             m->m_symtab->parent = orig_symtab;
 
@@ -2163,6 +2190,616 @@ int compile_to_object_file_c(const std::string &infile,
 
     return 0;
 }
+
+namespace {
+
+bool is_fortran_source_file(const std::string &path) {
+    return LCompilers::endswith(path, ".f90")
+        || LCompilers::endswith(path, ".f")
+        || LCompilers::endswith(path, ".F90")
+        || LCompilers::endswith(path, ".F");
+}
+
+void shift_diagnostics_locations(LCompilers::diag::Diagnostics &diags,
+        uint32_t offset) {
+    if (offset == 0) return;
+    for (auto &d : diags.diagnostics) {
+        for (auto &label : d.labels) {
+            for (auto &span : label.spans) {
+                if (!span.located) {
+                    span.loc.first = LCompilers::LFortran::source_offset(
+                        span.loc.first + offset);
+                    span.loc.last = LCompilers::LFortran::source_offset(
+                        span.loc.last + offset);
+                }
+            }
+        }
+    }
+}
+
+struct ProjectASTUnit {
+    enum class Kind {
+        Module,
+        Submodule,
+        Program,
+        ExternalProcedure,
+        BlockData,
+        Other
+    };
+    Kind kind = Kind::Other;
+    std::string name;
+    std::string root_module;
+    std::string parent_name;
+    size_t source_index = 0;
+    LCompilers::LFortran::AST::ast_t *node = nullptr;
+    std::vector<std::string> used_modules;
+};
+
+// Keeps shared units (modules, submodules, external procedures, block data)
+// separate from Program units so future multi-binary drivers (e.g. fpm) can
+// share the parsed/sorted module graph across multiple Program targets.
+struct ProjectASTUnits {
+    std::vector<ProjectASTUnit> shared_units;
+    std::vector<ProjectASTUnit> programs;
+};
+
+class ASTUseCollector
+    : public LCompilers::LFortran::AST::BaseWalkVisitor<ASTUseCollector>
+{
+public:
+    std::vector<std::string> used_modules;
+
+    void visit_Use(const LCompilers::LFortran::AST::Use_t &x) {
+        for (size_t i = 0; i < x.n_nature; i++) {
+            if (LCompilers::LFortran::AST::is_a<
+                        LCompilers::LFortran::AST::SimpleAttribute_t>(*x.m_nature[i])
+                    && LCompilers::LFortran::AST::down_cast<
+                        LCompilers::LFortran::AST::SimpleAttribute_t>(x.m_nature[i])->m_attr
+                        == LCompilers::LFortran::AST::simple_attributeType::AttrIntrinsic) {
+                return;
+            }
+        }
+        used_modules.push_back(LCompilers::to_lower(x.m_module));
+    }
+};
+
+void collect_ast_unit(LCompilers::LFortran::AST::ast_t *item,
+        size_t source_index, ProjectASTUnits &project) {
+    namespace AST = LCompilers::LFortran::AST;
+    ProjectASTUnit unit;
+    unit.source_index = source_index;
+    unit.node = item;
+
+    ASTUseCollector collector;
+    collector.visit_ast(*item);
+    unit.used_modules = std::move(collector.used_modules);
+
+    if (item->type == AST::astType::mod) {
+        AST::mod_t *mod = AST::down_cast<AST::mod_t>(item);
+        switch (mod->type) {
+            case AST::modType::Module: {
+                AST::Module_t *m = AST::down_cast<AST::Module_t>(mod);
+                unit.kind = ProjectASTUnit::Kind::Module;
+                unit.name = LCompilers::to_lower(m->m_name);
+                project.shared_units.push_back(std::move(unit));
+                return;
+            }
+            case AST::modType::Submodule: {
+                AST::Submodule_t *sm = AST::down_cast<AST::Submodule_t>(mod);
+                unit.kind = ProjectASTUnit::Kind::Submodule;
+                unit.name = LCompilers::to_lower(sm->m_name);
+                unit.root_module = LCompilers::to_lower(sm->m_id);
+                unit.parent_name = sm->m_parent_name
+                    ? LCompilers::to_lower(sm->m_parent_name)
+                    : unit.root_module;
+                project.shared_units.push_back(std::move(unit));
+                return;
+            }
+            case AST::modType::Program: {
+                AST::Program_t *p = AST::down_cast<AST::Program_t>(mod);
+                unit.kind = ProjectASTUnit::Kind::Program;
+                unit.name = LCompilers::to_lower(p->m_name);
+                project.programs.push_back(std::move(unit));
+                return;
+            }
+            case AST::modType::BlockData: {
+                AST::BlockData_t *bd = AST::down_cast<AST::BlockData_t>(mod);
+                unit.kind = ProjectASTUnit::Kind::BlockData;
+                unit.name = bd->m_name ? LCompilers::to_lower(bd->m_name) : "";
+                project.shared_units.push_back(std::move(unit));
+                return;
+            }
+        }
+    } else if (item->type == AST::astType::program_unit) {
+        AST::program_unit_t *pu = AST::down_cast<AST::program_unit_t>(item);
+        unit.kind = ProjectASTUnit::Kind::ExternalProcedure;
+        switch (pu->type) {
+            case AST::program_unitType::Function:
+                unit.name = LCompilers::to_lower(
+                    AST::down_cast<AST::Function_t>(pu)->m_name);
+                break;
+            case AST::program_unitType::Subroutine:
+                unit.name = LCompilers::to_lower(
+                    AST::down_cast<AST::Subroutine_t>(pu)->m_name);
+                break;
+            case AST::program_unitType::Procedure:
+                unit.name = LCompilers::to_lower(
+                    AST::down_cast<AST::Procedure_t>(pu)->m_name);
+                break;
+        }
+        project.shared_units.push_back(std::move(unit));
+        return;
+    }
+
+    unit.kind = ProjectASTUnit::Kind::Other;
+    project.shared_units.push_back(std::move(unit));
+}
+
+LCompilers::LFortran::AST::TranslationUnit_t *build_ordered_translation_unit(
+        Allocator &al, const ProjectASTUnits &project) {
+    namespace AST = LCompilers::LFortran::AST;
+
+    std::vector<const ProjectASTUnit *> providers;
+    std::vector<const ProjectASTUnit *> consumers;
+    for (const ProjectASTUnit &u : project.shared_units) {
+        if (u.kind == ProjectASTUnit::Kind::Module
+                || u.kind == ProjectASTUnit::Kind::Submodule) {
+            providers.push_back(&u);
+        } else {
+            consumers.push_back(&u);
+        }
+    }
+    for (const ProjectASTUnit &p : project.programs) {
+        consumers.push_back(&p);
+    }
+
+    const size_t n_prov = providers.size();
+    std::unordered_map<std::string, size_t> module_to_provider;
+    std::unordered_map<std::string, size_t> submod_to_provider;
+    std::unordered_map<std::string, size_t> submod_bare_to_provider;
+    for (size_t i = 0; i < n_prov; i++) {
+        const ProjectASTUnit *u = providers[i];
+        if (u->kind == ProjectASTUnit::Kind::Module) {
+            module_to_provider.emplace(u->name, i);
+        } else {
+            submod_to_provider.emplace(u->root_module + ":" + u->name, i);
+            submod_bare_to_provider.emplace(u->name, i);
+        }
+    }
+
+    std::vector<std::vector<size_t>> adj(n_prov);
+    std::vector<size_t> in_degree(n_prov, 0);
+    std::set<std::pair<size_t, size_t>> edges;
+    auto add_edge = [&](size_t dep, size_t consumer) {
+        if (dep == consumer) return;
+        if (edges.insert({dep, consumer}).second) {
+            adj[dep].push_back(consumer);
+            in_degree[consumer]++;
+        }
+    };
+
+    for (size_t i = 0; i < n_prov; i++) {
+        const ProjectASTUnit *u = providers[i];
+        for (const std::string &used : u->used_modules) {
+            auto it = module_to_provider.find(used);
+            if (it != module_to_provider.end()) {
+                add_edge(it->second, i);
+            }
+        }
+        if (u->kind == ProjectASTUnit::Kind::Submodule) {
+            auto root_it = module_to_provider.find(u->root_module);
+            if (root_it != module_to_provider.end()) {
+                add_edge(root_it->second, i);
+            }
+            if (u->parent_name != u->root_module) {
+                auto parent_it = submod_to_provider.find(
+                    u->root_module + ":" + u->parent_name);
+                if (parent_it != submod_to_provider.end()) {
+                    add_edge(parent_it->second, i);
+                } else {
+                    auto bare_it = submod_bare_to_provider.find(u->parent_name);
+                    if (bare_it != submod_bare_to_provider.end()) {
+                        add_edge(bare_it->second, i);
+                    }
+                }
+            }
+        }
+    }
+
+    using QueueItem = std::pair<size_t, size_t>; // (source_index, provider_idx)
+    std::priority_queue<QueueItem, std::vector<QueueItem>, std::greater<QueueItem>> ready;
+    for (size_t i = 0; i < n_prov; i++) {
+        if (in_degree[i] == 0) {
+            ready.push({providers[i]->source_index, i});
+        }
+    }
+
+    std::vector<bool> emitted(n_prov, false);
+    LCompilers::Vec<AST::ast_t *> ordered_items;
+    ordered_items.reserve(al, n_prov + consumers.size());
+    while (!ready.empty()) {
+        size_t idx = ready.top().second;
+        ready.pop();
+        emitted[idx] = true;
+        ordered_items.push_back(al, providers[idx]->node);
+        for (size_t next : adj[idx]) {
+            if (--in_degree[next] == 0) {
+                ready.push({providers[next]->source_index, next});
+            }
+        }
+    }
+    // Preserve relative source order for any remaining cyclic provider nodes so
+    // ast_to_asr reports its normal semantic diagnostic.
+    for (size_t i = 0; i < n_prov; i++) {
+        if (!emitted[i]) {
+            ordered_items.push_back(al, providers[i]->node);
+        }
+    }
+
+    std::sort(consumers.begin(), consumers.end(),
+        [](const ProjectASTUnit *a, const ProjectASTUnit *b) {
+            return a->source_index < b->source_index;
+        });
+    for (const ProjectASTUnit *u : consumers) {
+        ordered_items.push_back(al, u->node);
+    }
+
+    LCompilers::Location loc;
+    if (ordered_items.size() == 0) {
+        loc.first = 0;
+        loc.last = 0;
+    } else {
+        loc.first = ordered_items[0]->loc.first;
+        loc.last = ordered_items[ordered_items.size() - 1]->loc.last;
+    }
+    return AST::down_cast2<AST::TranslationUnit_t>(AST::make_TranslationUnit_t(
+        al, loc, ordered_items.p, ordered_items.size()));
+}
+
+LCompilers::Result<LCompilers::ASR::TranslationUnit_t *> assemble_monolithic_asr(
+        const std::vector<std::string> &fortran_files,
+        const LCompilers::CommandLineInterface::LFortranCommandLineOpts &opts,
+        CompilerOptions &compiler_options,
+        LCompilers::FortranEvaluator &fe,
+        LCompilers::LocationManager &lm,
+        LCompilers::diag::Diagnostics &diagnostics,
+        int64_t *time_file_read_us = nullptr,
+        int64_t *time_src_to_asr_us = nullptr) {
+    Allocator &al = fe.get_al();
+    ProjectASTUnits project;
+    size_t unit_counter = 0;
+    bool any_parse_error = false;
+    int64_t total_read_us = 0;
+    int64_t total_src_to_asr_us = 0;
+
+    for (const std::string &infile : fortran_files) {
+        auto t_read1 = std::chrono::high_resolution_clock::now();
+        std::string input = read_file_ok(infile);
+        auto t_read2 = std::chrono::high_resolution_clock::now();
+        total_read_us += std::chrono::duration_cast<std::chrono::microseconds>(
+            t_read2 - t_read1).count();
+
+        auto t_parse1 = std::chrono::high_resolution_clock::now();
+        CompilerOptions file_co = compiler_options;
+        CompilerOptions inferred = opts.compiler_options_for_file(infile);
+        file_co.fixed_form = inferred.fixed_form;
+        file_co.c_preprocessor = inferred.c_preprocessor;
+
+        uint32_t base = lm.file_ends.empty() ? 0 : lm.file_ends.back();
+        LCompilers::LocationManager file_lm;
+        {
+            LCompilers::LocationManager::FileLocations fl;
+            fl.in_filename = infile;
+            file_lm.files.push_back(std::move(fl));
+            file_lm.file_ends.push_back(
+                LCompilers::LFortran::source_offset(input.size()));
+        }
+
+        LCompilers::diag::Diagnostics file_diag;
+        const std::string *code = &input;
+        std::string tmp;
+        bool prescan_ok = true;
+
+        if (file_co.c_preprocessor) {
+            LCompilers::LFortran::CPreprocessor cpp(file_co);
+            const std::string *cpp_input = &input;
+            std::string cpp_input_with_newline;
+            if (!input.empty() && input.back() != '\n') {
+                cpp_input_with_newline = input;
+                cpp_input_with_newline.push_back('\n');
+                cpp_input = &cpp_input_with_newline;
+            }
+            LCompilers::Result<std::string> res = cpp.run(
+                *cpp_input, file_lm, cpp.macro_definitions, file_diag);
+            if (!res.ok
+                    || file_diag.apply_warning_controls(
+                        compiler_options.warning_controls) > 0) {
+                prescan_ok = false;
+            } else {
+                tmp = std::move(res.result);
+                code = &tmp;
+            }
+        }
+
+        if (prescan_ok && (file_co.prescan || file_co.fixed_form)) {
+            std::vector<std::filesystem::path> include_dirs;
+            include_dirs.push_back(LCompilers::parent_path(infile));
+            include_dirs.insert(include_dirs.end(),
+                file_co.po.include_dirs.begin(),
+                file_co.po.include_dirs.end());
+            LCompilers::Result<std::string> prescan_res =
+                LCompilers::LFortran::prescan(*code, file_lm,
+                    file_co.fixed_form, file_co.fixed_form_line_length,
+                    file_co.openmp, file_co.c_preprocessor,
+                    include_dirs, file_diag);
+            if (!prescan_res.ok
+                    || file_diag.apply_warning_controls(
+                        compiler_options.warning_controls) > 0) {
+                prescan_ok = false;
+            } else {
+                tmp = std::move(prescan_res.result);
+                code = &tmp;
+            }
+        }
+
+        LCompilers::LocationManager::FileLocations fl = std::move(file_lm.files[0]);
+        if (fl.out_start.empty()) {
+            fl.out_start = {0, LCompilers::LFortran::source_offset(code->size())};
+            fl.in_start = {0, LCompilers::LFortran::source_offset(code->size())};
+            file_lm.get_newlines(input, fl.in_newlines);
+        }
+        for (uint32_t &p : fl.out_start) {
+            p = LCompilers::LFortran::source_offset(p + base);
+        }
+        uint32_t file_span = std::max<uint32_t>(
+            LCompilers::LFortran::source_offset(code->size()),
+            file_lm.file_ends.empty() ? 0 : file_lm.file_ends[0]);
+        lm.files.push_back(std::move(fl));
+        lm.file_ends.push_back(
+            LCompilers::LFortran::source_offset(base + file_span + 1));
+
+        shift_diagnostics_locations(file_diag, base);
+        for (auto &d : file_diag.diagnostics) {
+            diagnostics.diagnostics.push_back(std::move(d));
+        }
+
+        if (!prescan_ok) {
+            any_parse_error = true;
+            if (!compiler_options.continue_compilation) {
+                return LCompilers::Error();
+            }
+            continue;
+        }
+
+        LCompilers::diag::Diagnostics parse_diag;
+        LCompilers::Result<LCompilers::LFortran::AST::TranslationUnit_t *>
+            ast_res = LCompilers::LFortran::parse(
+                al, *code, parse_diag, file_co, base);
+        bool parse_promoted = parse_diag.apply_warning_controls(
+            compiler_options.warning_controls) > 0;
+        bool parse_failed = !ast_res.ok || parse_promoted || parse_diag.has_error();
+        for (auto &d : parse_diag.diagnostics) {
+            diagnostics.diagnostics.push_back(std::move(d));
+        }
+        auto t_parse2 = std::chrono::high_resolution_clock::now();
+        total_src_to_asr_us += std::chrono::duration_cast<std::chrono::microseconds>(
+            t_parse2 - t_parse1).count();
+
+        if (parse_failed) {
+            any_parse_error = true;
+            if (!compiler_options.continue_compilation) {
+                return LCompilers::Error();
+            }
+            if (!ast_res.ok) continue;
+        }
+
+        LCompilers::LFortran::AST::TranslationUnit_t *tu = ast_res.result;
+        for (size_t i = 0; i < tu->n_items; i++) {
+            collect_ast_unit(tu->m_items[i], unit_counter++, project);
+        }
+    }
+
+    if (any_parse_error && !compiler_options.continue_compilation) {
+        return LCompilers::Error();
+    }
+
+    auto t_asr1 = std::chrono::high_resolution_clock::now();
+    LCompilers::LFortran::AST::TranslationUnit_t *combined_ast =
+        build_ordered_translation_unit(al, project);
+    LCompilers::Result<LCompilers::ASR::TranslationUnit_t *> asr_res =
+        fe.get_asr3(*combined_ast, diagnostics, lm);
+    auto t_asr2 = std::chrono::high_resolution_clock::now();
+    total_src_to_asr_us += std::chrono::duration_cast<std::chrono::microseconds>(
+        t_asr2 - t_asr1).count();
+
+    if (time_file_read_us) *time_file_read_us = total_read_us;
+    if (time_src_to_asr_us) *time_src_to_asr_us = total_src_to_asr_us;
+
+    if (!asr_res.ok || diagnostics.has_error()) {
+        return LCompilers::Error();
+    }
+    return asr_res.result;
+}
+
+int compile_c_source_to_object_file(const std::string &src,
+        const std::string &outfile, bool verbose,
+        const std::string &rtlib_header_dir,
+        const CompilerOptions &compiler_options) {
+    std::string cfile = temp_dir.file(
+        std::filesystem::path(outfile).filename().string() + ".c");
+    {
+        std::ofstream out;
+        out.open(cfile);
+        out << src;
+    }
+
+    std::string CC = get_c_compiler("gcc");
+    std::string options = " -I" + rtlib_header_dir
+        + relocation_model_flag(compiler_options.relocation_model);
+    std::string cmd = CC + " " + options + " -o " + quote_path(outfile)
+        + " -c " + quote_path(cfile);
+    if (verbose) {
+        std::cout << cmd << std::endl;
+    }
+    int err = system(cmd.c_str());
+    if (err) {
+        std::cout << "The command '" + cmd + "' failed." << std::endl;
+        return 11;
+    }
+    return 0;
+}
+
+int compile_cpp_source_to_object_file(const std::string &src,
+        const std::string &outfile, bool verbose, bool kokkos,
+        const std::string &rtlib_header_dir,
+        const CompilerOptions &compiler_options) {
+    std::string cppfile = temp_dir.file(
+        std::filesystem::path(outfile).filename().string() + ".cpp");
+    {
+        std::ofstream out;
+        out.open(cppfile);
+        out << src;
+    }
+
+    std::string CXX = "g++";
+    std::string options;
+    if (compiler_options.openmp) {
+        options += "-fopenmp ";
+    }
+    if (kokkos) {
+        std::string kokkos_includedir = LCompilers::LFortran::get_kokkos_includedir();
+        options += "-std=c++17 -I" + kokkos_includedir;
+    }
+    options += " -I" + rtlib_header_dir;
+    options += relocation_model_flag(compiler_options.relocation_model);
+    std::string cmd = CXX + " " + options + " -o " + quote_path(outfile)
+        + " -c " + quote_path(cppfile);
+    if (verbose) {
+        std::cout << cmd << std::endl;
+    }
+    int err = system(cmd.c_str());
+    if (err) {
+        std::cout << "The command '" + cmd + "' failed." << std::endl;
+        return 11;
+    }
+    return 0;
+}
+
+int compile_monolithic_fortran_to_object_file(
+        const std::vector<std::string> &fortran_files,
+        const std::string &outfile,
+        const LCompilers::CommandLineInterface::LFortranCommandLineOpts &opts,
+        CompilerOptions &compiler_options,
+        LCompilers::PassManager &lpm,
+        Backend backend,
+        const std::string &rtlib_c_header_dir,
+        bool require_main_program) {
+    int64_t time_file_read = 0;
+    int64_t time_src_to_asr = 0;
+    int64_t time_save_mod = 0;
+    int64_t time_opt = 0;
+    int64_t time_llvm_to_bin = 0;
+
+    LCompilers::FortranEvaluator fe(compiler_options);
+    LCompilers::LocationManager lm;
+    LCompilers::diag::Diagnostics diagnostics;
+
+    LCompilers::Result<LCompilers::ASR::TranslationUnit_t *> result =
+        assemble_monolithic_asr(fortran_files, opts, compiler_options, fe, lm,
+            diagnostics, &time_file_read, &time_src_to_asr);
+    lcompilers_unique_ID_separate_compilation = "";
+    // True monolithic mode lowers the whole program in one TranslationUnit,
+    // so never trigger the legacy per-file global-procedure fallback.
+    compiler_options.generate_code_for_global_procedures = false;
+
+    std::cerr << diagnostics.render(lm, compiler_options);
+    if (!result.ok || diagnostics.has_error()) {
+        LCOMPILERS_ASSERT(diagnostics.has_error())
+        return 1;
+    }
+    LCompilers::ASR::TranslationUnit_t *asr = result.result;
+
+    {
+        auto t1 = std::chrono::high_resolution_clock::now();
+        int err = save_mod_files(*asr, compiler_options, lm);
+        auto t2 = std::chrono::high_resolution_clock::now();
+        time_save_mod = std::chrono::duration_cast<std::chrono::microseconds>(
+            t2 - t1).count();
+        if (err) return err;
+    }
+
+    bool found_main = LCompilers::ASRUtils::main_program_present(*asr);
+    if (require_main_program && !found_main) {
+        std::cerr << "semantic error: no main program found; "
+            "cannot build an executable. To compile this file as a "
+            "library, use the `-c` option." << std::endl;
+        return 1;
+    }
+
+    diagnostics.diagnostics.clear();
+    if (backend == Backend::llvm) {
+#ifdef HAVE_LFORTRAN_LLVM
+        LCompilers::ASRObjectResult pipeline_result =
+            LCompilers::compile_asr_to_object(
+                *asr, fortran_files[0], outfile, false, compiler_options, lpm,
+                fe, lm, diagnostics);
+        std::cerr << diagnostics.render(lm, compiler_options);
+        if (!pipeline_result.ok) {
+            return pipeline_result.status;
+        }
+        time_opt = pipeline_result.optimization_time_us;
+        time_llvm_to_bin = pipeline_result.object_time_us;
+#else
+        std::cerr << "Compiling Fortran files to object files requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
+        return 1;
+#endif
+    } else if (backend == Backend::c) {
+        LCompilers::Result<std::string> res = fe.get_c3(*asr, diagnostics, lpm, 1);
+        std::cerr << diagnostics.render(lm, compiler_options);
+        if (!res.ok) {
+            LCOMPILERS_ASSERT(diagnostics.has_error())
+            return 5;
+        }
+        int err = compile_c_source_to_object_file(res.result, outfile, opts.arg_v,
+            rtlib_c_header_dir, compiler_options);
+        if (err) return err;
+    } else if (backend == Backend::cpp) {
+        LCompilers::Result<std::string> res = fe.get_cpp2(*asr, diagnostics, 1);
+        std::cerr << diagnostics.render(lm, compiler_options);
+        if (!res.ok) {
+            LCOMPILERS_ASSERT(diagnostics.has_error())
+            return 5;
+        }
+        int err = compile_cpp_source_to_object_file(res.result, outfile, opts.arg_v,
+            true, rtlib_c_header_dir, compiler_options);
+        if (err) return err;
+    } else {
+        throw LCompilers::LCompilersException("Backend not supported");
+    }
+
+    if (compiler_options.time_report) {
+        std::string message;
+        message = "Allocator usage of last chunk (MB): " +
+            std::to_string(fe.get_al().size_current() / (1024. * 1024));
+        compiler_options.po.vector_of_time_report.push_back(message);
+        message = "Allocator chunks: " + std::to_string(fe.get_al().num_chunks());
+        compiler_options.po.vector_of_time_report.push_back(message);
+        message = "File reading: " + std::to_string(time_file_read / 1000) + "." + std::to_string(time_file_read % 1000) + " ms";
+        compiler_options.po.vector_of_time_report.push_back(message);
+        message = "Src -> ASR:  " + std::to_string(time_src_to_asr / 1000) + "." + std::to_string(time_src_to_asr % 1000) + " ms";
+        compiler_options.po.vector_of_time_report.push_back(message);
+        message = "ASR -> mod:  " + std::to_string(time_save_mod / 1000) + "." + std::to_string(time_save_mod % 1000) + " ms";
+        compiler_options.po.vector_of_time_report.push_back(message);
+        message = "LLVM opt:    " + std::to_string(time_opt / 1000) + "." + std::to_string(time_opt % 1000) + " ms";
+        compiler_options.po.vector_of_time_report.push_back(message);
+        message = "LLVM -> BIN: " + std::to_string(time_llvm_to_bin / 1000) + "." + std::to_string(time_llvm_to_bin % 1000) + " ms";
+        compiler_options.po.vector_of_time_report.push_back(message);
+    }
+
+    return 0;
+}
+
+} // namespace
 
 int compile_to_binary_fortran(const std::string &infile,
         const std::string &outfile,
@@ -3599,18 +4236,61 @@ int main_app(int argc, char *argv[]) {
     bool found_main = false;
     bool any_fortran_src = false;
     bool any_asr_src = false;
+    size_t temp_obj_counter = 0;
+    auto make_temp_object_file = [&](const std::string &path_hint) {
+        std::string stem = std::filesystem::path(path_hint).filename()
+            .replace_extension(".o").string();
+        return temp_dir.file(std::to_string(temp_obj_counter++) + "_" + stem);
+    };
+
+    std::vector<std::string> fortran_files;
+    bool has_foreign_native_file = false;
+    bool has_foreign_native_library = false;
+    for (const LCompilers::LinkInput &input : opts.link_inputs) {
+        if (input.kind == LCompilers::LinkInput::Kind::Library) {
+            has_foreign_native_library = true;
+        } else if (input.kind == LCompilers::LinkInput::Kind::File) {
+            if (is_fortran_source_file(input.value)) {
+                fortran_files.push_back(input.value);
+            } else if (!(opts.from_asr && input.value == opts.arg_file)) {
+                has_foreign_native_file = true;
+            }
+        }
+    }
+
+    bool use_monolithic_single_invocation =
+        !compiler_options.separate_compilation
+        && !opts.from_asr
+        && !fortran_files.empty()
+        && (backend == Backend::llvm || backend == Backend::c || backend == Backend::cpp);
+
+    std::string monolithic_o;
+    if (use_monolithic_single_invocation) {
+        any_fortran_src = true;
+        if (opts.shared_link || has_foreign_native_file || has_foreign_native_library) {
+            compiler_options.po.export_public_symbols = true;
+            compiler_options.po.skip_removal_of_unused_procedures_in_pass_array_by_data = true;
+        }
+        if (opts.shared_link
+                && compiler_options.relocation_model == LCompilers::RelocationModel::Default) {
+            compiler_options.relocation_model = LCompilers::RelocationModel::PIC;
+        }
+        monolithic_o = make_temp_object_file(fortran_files[0]);
+        bool require_main = !opts.shared_link && !has_foreign_native_file;
+        int mono_err = compile_monolithic_fortran_to_object_file(
+            fortran_files, monolithic_o, opts, compiler_options,
+            lfortran_pass_manager, backend, rtlib_c_header_dir, require_main);
+        if (mono_err) return mono_err;
+        found_main = true;
+    }
+
+    bool placed_monolithic_o = false;
     for (const auto &arg_file : opts.arg_files) {
         int err = 0;
-        // The object of a source file goes to the temporary directory, which
-        // is removed with it after the link
-        auto temp_object_file = [&]() {
-            return temp_dir.file(std::filesystem::path(arg_file).filename()
-                .replace_extension(".o").string());
-        };
         std::string tmp_o;
         if (opts.from_asr && arg_file == opts.arg_file) {
             any_asr_src = true;
-            tmp_o = temp_object_file();
+            tmp_o = make_temp_object_file(arg_file);
 #ifdef HAVE_LFORTRAN_LLVM
             err = compile_src_to_object_file(arg_file, tmp_o,
                 compiler_options.time_report, false, compiler_options,
@@ -3621,38 +4301,52 @@ int main_app(int argc, char *argv[]) {
                 << std::endl;
             return 1;
 #endif
-        } else if (endswith(arg_file, ".f90") || endswith(arg_file, ".f") ||
-            endswith(arg_file, ".F90") || endswith(arg_file, ".F")) {
+        } else if (is_fortran_source_file(arg_file)) {
+            if (use_monolithic_single_invocation) {
+                if (!placed_monolithic_o) {
+                    placed_monolithic_o = true;
+                    tmp_o = monolithic_o;
+                    object_files.push_back(tmp_o);
+                    file_objects.push_back(tmp_o);
+                } else {
+                    file_objects.push_back("");
+                }
+                continue;
+            }
             any_fortran_src = true;
+            CompilerOptions file_co = compiler_options;
+            CompilerOptions inferred = opts.compiler_options_for_file(arg_file);
+            file_co.fixed_form = inferred.fixed_form;
+            file_co.c_preprocessor = inferred.c_preprocessor;
             if (backend == Backend::x86) {
                 return compile_to_binary_x86(arg_file, outfile,
-                        compiler_options.time_report, compiler_options);
+                        file_co.time_report, file_co);
             }
             if (backend != Backend::wasm) {
-                tmp_o = temp_object_file();
+                tmp_o = make_temp_object_file(arg_file);
             }
             if (backend == Backend::llvm) {
 #ifdef HAVE_LFORTRAN_LLVM
-                err = compile_src_to_object_file(arg_file, tmp_o, compiler_options.time_report, false,
-                    compiler_options, lfortran_pass_manager, true, &found_main);
+                err = compile_src_to_object_file(arg_file, tmp_o, file_co.time_report, false,
+                    file_co, lfortran_pass_manager, true, &found_main);
 #else
                 std::cerr << "Compiling Fortran files to object files requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
                 return 1;
 #endif
             } else if (backend == Backend::cpp) {
                 err = compile_to_object_file_cpp(arg_file, tmp_o, opts.arg_v, false,
-                        true, rtlib_c_header_dir, compiler_options, true, &found_main);
+                        true, rtlib_c_header_dir, file_co, true, &found_main);
             } else if (backend == Backend::c) {
                 err = compile_to_object_file_c(arg_file, tmp_o, opts.arg_v,
-                        false, rtlib_c_header_dir, lfortran_pass_manager, compiler_options, true, &found_main);
+                        false, rtlib_c_header_dir, lfortran_pass_manager, file_co, true, &found_main);
             } else if (backend == Backend::fortran) {
-                err = compile_to_binary_fortran(arg_file, tmp_o, compiler_options, lfortran_pass_manager);
+                err = compile_to_binary_fortran(arg_file, tmp_o, file_co, lfortran_pass_manager);
             } else if (backend == Backend::wasm) {
                 err = compile_to_binary_wasm(arg_file, outfile,
-                        compiler_options.time_report, compiler_options);
+                        file_co.time_report, file_co);
             } else if (backend == Backend::mlir) {
 #ifdef HAVE_LFORTRAN_MLIR
-                err = handle_mlir(arg_file, tmp_o, compiler_options, false, false);
+                err = handle_mlir(arg_file, tmp_o, file_co, false, false);
 #else
                 std::cerr << "Compiling Fortran files to object files using "
                     "`--backend=mlir` requires the MLIR backend to be enabled. "
@@ -3665,7 +4359,7 @@ int main_app(int argc, char *argv[]) {
         } else if (endswith(arg_file, ".ll")) {
             // this way we can execute LLVM IR files directly
 #ifdef HAVE_LFORTRAN_LLVM
-            tmp_o = temp_object_file();
+            tmp_o = make_temp_object_file(arg_file);
             err = compile_llvm_to_object_file(arg_file, tmp_o, compiler_options);
             if (err) return err;
 #else
@@ -3689,7 +4383,8 @@ int main_app(int argc, char *argv[]) {
     if (object_files.size() == 0) {
         return err_;
     } else {
-        if ((any_fortran_src || any_asr_src) && !found_main && err_ == 0
+        if ((any_fortran_src || any_asr_src) && !found_main && !opts.shared_link
+                && !has_foreign_native_file && err_ == 0
                 && (backend == Backend::llvm || backend == Backend::c
                     || backend == Backend::cpp)) {
             std::cerr << "semantic error: no main program found; "

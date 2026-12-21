@@ -236,6 +236,26 @@ public:
     // When true, serialize separate-compilation module interfaces without
     // procedure bodies, dead locals, or unreferenced private symbols.
     bool omit_function_bodies = false;
+    // When saving a module from a multi-file LocationManager, normalize
+    // locations within [loc_offset, loc_end] back to 0-based file-relative
+    // offsets (and clamp out-of-range/synthetic locations to 0).
+    uint32_t loc_offset = 0;
+    uint32_t loc_end = 0;
+
+    void write_location(const Location &loc) {
+        Location adj = loc;
+        if (loc_offset != 0 || loc_end != 0) {
+            if (loc.first >= loc_offset && (loc_end == 0 || loc.first <= loc_end)
+                    && loc.last >= loc_offset && (loc_end == 0 || loc.last <= loc_end)) {
+                adj.first = loc.first - loc_offset;
+                adj.last = loc.last - loc_offset;
+            } else {
+                adj.first = 0;
+                adj.last = 0;
+            }
+        }
+        ASR::SerializationBaseVisitor<ASRSerializationVisitor>::write_location(adj);
+    }
 
     // A string is written as 2*n+1 if it is the string numbered n, and as
     // 2*length followed by its characters otherwise.
@@ -604,16 +624,20 @@ public:
     }
 };
 
-std::string serialize(const ASR::asr_t &asr, bool omit_function_bodies) {
+std::string serialize(const ASR::asr_t &asr, bool omit_function_bodies,
+        uint32_t loc_offset, uint32_t loc_end) {
     ASRSerializationVisitor v;
     v.omit_function_bodies = omit_function_bodies;
+    v.loc_offset = loc_offset;
+    v.loc_end = loc_end;
     v.write_int8(asr.type);
     v.visit_asr(asr);
     return v.get_str();
 }
 
-std::string serialize(const ASR::TranslationUnit_t &unit, bool omit_function_bodies) {
-    return serialize((ASR::asr_t&)(unit), omit_function_bodies);
+std::string serialize(const ASR::TranslationUnit_t &unit, bool omit_function_bodies,
+        uint32_t loc_offset, uint32_t loc_end) {
+    return serialize((ASR::asr_t&)(unit), omit_function_bodies, loc_offset, loc_end);
 }
 
 class ASRDeserializationVisitor :

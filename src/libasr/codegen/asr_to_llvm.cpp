@@ -9988,7 +9988,8 @@ public:
                     ptr = llvm::cast<llvm::Constant>(llvm_utils->handle_global_nonallocatable_stringArray(al,
                         ASR::down_cast<ASR::Array_t>(x.m_type), value, llvm_var_name));
                     if (compiler_options.separate_compilation
-                            || compiler_options.interactive) {
+                            || compiler_options.interactive
+                            || compiler_options.po.export_public_symbols) {
                         // Other translation units (or later interactive
                         // cells) reference the descriptor by name.
                         llvm::cast<llvm::GlobalVariable>(ptr)->setLinkage(llvm::GlobalValue::ExternalLinkage);
@@ -10091,7 +10092,9 @@ public:
                         initial_string_value = "";
                     }
                     llvm::GlobalValue::LinkageTypes string_linkage;
-                    if (x.m_abi == ASR::abiType::BindC || compiler_options.separate_compilation) {
+                    if (x.m_abi == ASR::abiType::BindC
+                            || compiler_options.separate_compilation
+                            || compiler_options.po.export_public_symbols) {
                         string_linkage = llvm::GlobalValue::ExternalLinkage;
                     } else {
                         string_linkage = llvm::GlobalValue::PrivateLinkage;
@@ -14749,6 +14752,7 @@ public:
                             && ftype->m_abi == ASR::abiType::Source)
                         || (compiler_options.po.fast
                             && !compiler_options.interactive
+                            && !compiler_options.po.export_public_symbols
                             && !prototype_only
                             && fn_name.rfind("_lcompiler_", 0) != 0
                             && ftype->m_abi == ASR::abiType::Source

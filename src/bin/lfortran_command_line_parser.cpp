@@ -106,6 +106,30 @@ namespace LCompilers::CommandLineInterface {
             + "'; valid values are: tiny, small, kernel, medium, large");
     }
 
+    CompilerOptions LFortranCommandLineOpts::compiler_options_for_file(
+            const std::string &source_file) const {
+        CompilerOptions co = compiler_options;
+        if (!fixed_form_explicit) {
+            if (fixed_form_infer) {
+                co.fixed_form = endswith(source_file, ".f")
+                    || endswith(source_file, ".F");
+            } else {
+                co.fixed_form = false;
+            }
+        }
+        if (cpp) {
+            co.c_preprocessor = true;
+        } else if (no_cpp) {
+            co.c_preprocessor = false;
+        } else if (cpp_infer) {
+            co.c_preprocessor = endswith(source_file, ".F90")
+                || endswith(source_file, ".F");
+        } else {
+            co.c_preprocessor = false;
+        }
+        return co;
+    }
+
     LFortranCommandLineParser::LFortranCommandLineParser(std::vector<std::string> &args)
         : args(args)
     {
@@ -1279,24 +1303,15 @@ namespace LCompilers::CommandLineInterface {
 
         // Decide if a file is fixed format based on the extension
         // Gfortran does the same thing
-        if (fixed_form_opt->count() == 0 && opts.fixed_form_infer
-                && (endswith(source_file, ".f") || endswith(source_file, ".F"))) {
-            compiler_options.fixed_form = true;
-        }
+        opts.fixed_form_explicit = fixed_form_opt->count() > 0
+            || opts.arg_standard == "legacy";
+        opts.cpp_explicit = opts.cpp || opts.no_cpp;
 
         if (opts.cpp && opts.no_cpp) {
             throw LCompilers::LCompilersException("Cannot use --cpp and --no-cpp at the same time");
-        } else if(opts.cpp) {
-            compiler_options.c_preprocessor = true;
-        } else if(opts.no_cpp) {
-            compiler_options.c_preprocessor = false;
-        // Decide if a file gets preprocessing based on the extension
-        // Gfortran does the same thing
-        } else if (opts.cpp_infer && (endswith(source_file, ".F90") || endswith(source_file, ".F"))) {
-            compiler_options.c_preprocessor = true;
-        } else {
-            compiler_options.c_preprocessor = false;
         }
+
+        compiler_options = opts.compiler_options_for_file(source_file);
 
         // Propagate descriptor_index_64 to PassOptions
         if (compiler_options.descriptor_index_64) {

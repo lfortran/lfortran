@@ -122,6 +122,11 @@ struct PassOptions {
     // read back from a `.mod` file is defined elsewhere and this translation
     // unit only refers to it.
     bool separate_compilation = false;
+    // Keep externally visible module/global/bind(c) procedures and module
+    // character globals exported, e.g. when building a shared library or
+    // linking monolithic Fortran sources alongside foreign native objects,
+    // archives, or libraries.
+    bool export_public_symbols = false;
     // The code generator only declares a procedure that another translation
     // unit defines (`ASRUtils::is_defined_elsewhere`) and never emits its
     // body, so the passes need not lower that body. Only the LLVM backend

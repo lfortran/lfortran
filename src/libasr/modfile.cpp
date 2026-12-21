@@ -52,7 +52,7 @@ void load_includes(Reader &b, LocationManager::FileLocations &file) {
 }
 
 inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, LCompilers::LocationManager lm,
-        bool omit_function_bodies = false) {
+        bool omit_function_bodies = false, uint32_t loc_offset = 0, uint32_t loc_end = 0) {
     #ifdef WITH_LFORTRAN_BINARY_MODFILES
     BinaryWriter b;
 #else
@@ -150,7 +150,7 @@ inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, L
     }
 
     // Full ASR (or interface-only ASR when omit_function_bodies is set):
-    b.write_string(serialize(m, omit_function_bodies));
+    b.write_string(serialize(m, omit_function_bodies, loc_offset, loc_end));
 
     asr_string = b.get_str();
 }
@@ -168,7 +168,7 @@ inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, L
     Comments below show some possible future improvements to the mod format.
 */
 std::string save_modfile(const ASR::TranslationUnit_t &m, LCompilers::LocationManager lm,
-        bool omit_function_bodies) {
+        bool omit_function_bodies, uint32_t loc_offset, uint32_t loc_end) {
     LCOMPILERS_ASSERT(m.m_symtab->get_scope().size()== 1);
     for (auto &a : m.m_symtab->get_scope()) {
         LCOMPILERS_ASSERT(ASR::is_a<ASR::Module_t>(*a.second));
@@ -176,7 +176,7 @@ std::string save_modfile(const ASR::TranslationUnit_t &m, LCompilers::LocationMa
     }
 
     std::string asr_string;
-    save_asr(m, asr_string, lm, omit_function_bodies);
+    save_asr(m, asr_string, lm, omit_function_bodies, loc_offset, loc_end);
     return asr_string;
 }
 
