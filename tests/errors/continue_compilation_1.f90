@@ -6788,3 +6788,24 @@ contains
         r2 = eoshift(a2, 1, boundary=b2)
     end subroutine
 end module
+
+module cc1_data_struct_ctor_nonconst_m
+    implicit none
+    type :: cc1_dsc_t
+        integer :: a
+    end type
+    type :: cc1_dsc_alloc_t
+        integer, allocatable :: a
+    end type
+contains
+    subroutine cc1_data_struct_ctor_nonconst()
+        integer :: n, i
+        type(cc1_dsc_t) :: x, arr1(2), arr2(2), arr3(2)
+        type(cc1_dsc_alloc_t) :: xa
+        data x / cc1_dsc_t(n) /
+        data arr1(1) / cc1_dsc_t(n) /
+        data arr2 / cc1_dsc_t(1), cc1_dsc_t(n) /
+        data (arr3(i), i=1,2) / cc1_dsc_t(1), cc1_dsc_t(n) /
+        data xa / cc1_dsc_alloc_t(1) /
+    end subroutine
+end module

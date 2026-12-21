@@ -8317,6 +8317,36 @@ semantic error: The argument `boundary` in `eoshift` must be scalar or have rank
 6788 |         r2 = eoshift(a2, 1, boundary=b2)
      |                                      ^^ 
 
+semantic error: The value in data must be a constant
+    --> tests/errors/continue_compilation_1.f90:6805:9
+     |
+6805 |         data x / cc1_dsc_t(n) /
+     |         ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The value in data must be a constant
+    --> tests/errors/continue_compilation_1.f90:6806:9
+     |
+6806 |         data arr1(1) / cc1_dsc_t(n) /
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The value in data must be a constant
+    --> tests/errors/continue_compilation_1.f90:6807:9
+     |
+6807 |         data arr2 / cc1_dsc_t(1), cc1_dsc_t(n) /
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The value in data must be a constant
+    --> tests/errors/continue_compilation_1.f90:6808:9
+     |
+6808 |         data (arr3(i), i=1,2) / cc1_dsc_t(1), cc1_dsc_t(n) /
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: an initialization expression cannot specify a value for allocatable component 'a' of a structure constructor
+    --> tests/errors/continue_compilation_1.f90:6809:35
+     |
+6809 |         data xa / cc1_dsc_alloc_t(1) /
+     |                                   ^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
