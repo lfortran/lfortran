@@ -10009,13 +10009,30 @@ private:
 
     ASR::expr_t* logical_not(ASR::expr_t* mask) {
         return ASRUtils::EXPR(ASR::make_LogicalNot_t(al, mask->base.loc,
-            duplicate(mask), ASRUtils::expr_type(mask), nullptr));
+            duplicate(mask),
+            ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(mask)),
+            nullptr));
     }
 
     ASR::expr_t* logical_and(ASR::expr_t* left, ASR::expr_t* right) {
         return ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, left->base.loc,
             duplicate(left), ASR::logicalbinopType::And, right,
-            ASRUtils::expr_type(left), nullptr));
+            ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(left)),
+            nullptr));
+    }
+
+    ASR::expr_t* cast_logical_kind(ASR::expr_t* expr, ASR::ttype_t* target_type) {
+        ASR::ttype_t* src_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(expr));
+        int src_kind = ASRUtils::extract_kind_from_ttype_t(src_type);
+        int dst_kind = ASRUtils::extract_kind_from_ttype_t(target_type);
+        if (src_kind == dst_kind) {
+            return expr;
+        }
+        ASR::ttype_t* cast_type = ASRUtils::with_changed<ASR::Logical_t>(
+            al, src_type, [dst_kind](ASR::Logical_t& l) { l.m_kind = dst_kind; });
+        return ASRUtils::EXPR(ASR::make_Cast_t(al, expr->base.loc, expr,
+            ASR::cast_kindType::LogicalToLogical, cast_type, nullptr, nullptr));
     }
 
     // Saves the mask `test`. Its elemental operations are evaluated only
@@ -10029,7 +10046,9 @@ private:
         ASR::expr_t* mask = save(duplicate(control), "_where_mask_");
         Vec<ASR::stmt_t*> body; body.reserve(al, 1);
         ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-            al, test->base.loc, duplicate(mask), test, nullptr, false, false));
+            al, test->base.loc, duplicate(mask),
+            cast_logical_kind(test, ASRUtils::expr_type(mask)),
+            nullptr, false, false));
         assignments_in_place.insert(assign);
         body.push_back(al, assign);
         emit_masked(control, body);
