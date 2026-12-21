@@ -7613,6 +7613,9 @@ RUN(NAME openmp_nested_proc_call_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS 
 RUN(NAME openmp_fast_alias_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_proc_ptr_component_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_proc_ptr_component_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_external_runtime_01 LABELS gfortran llvm_omp
+    EXTRA_ARGS --implicit-interface --mangle-underscore-external
+    GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME nullify_01 LABELS gfortran fortran llvm)
 RUN(NAME nullify_02 LABELS gfortran fortran llvm)
