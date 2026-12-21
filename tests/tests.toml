@@ -4491,32 +4491,32 @@ ast = true
 filename = "errors/fixed_form_8.f"
 ast = true
 
-# -ffixed-line-length-N: the unterminated literal is reported at column N,
+# --fixed-line-length=N: the unterminated literal is reported at column N,
 # and invalid values of the option are rejected
 [[test]]
 filename = "errors/fixed_form_line_length_1.f"
 ast = true
-options = "-ffixed-line-length-80"
+options = "--fixed-line-length=80"
 
 [[test]]
 filename = "errors/fixed_form_line_length_2.f"
 ast = true
-options = "-ffixed-line-length-abc"
+options = "--fixed-line-length=abc"
 
 [[test]]
 filename = "errors/fixed_form_line_length_3.f"
 ast = true
-options = "-ffixed-line-length-5"
+options = "--fixed-line-length=5"
 
 [[test]]
 filename = "errors/fixed_form_line_length_4.f"
 ast = true
-options = "-ffixed-line-length-99999999999"
+options = "--fixed-line-length=99999999999"
 
 [[test]]
 filename = "errors/fixed_form_line_length_5.f"
 ast = true
-options = "-ffixed-line-length-"
+options = "--fixed-line-length="
 
 [[test]]
 filename = "errors/fixed_form_9.f"
@@ -7450,7 +7450,7 @@ asr = true
 [[test]]
 filename = "errors/specific_default_real8_01.f90"
 semantics_only_cc = true
-options = "-fdefault-real-8"
+options = "--default-real-kind=8"
 
 [[test]]
 filename = "errors/intrinsics14.f90"
@@ -9286,3 +9286,15 @@ options = "--style-suggestions --warnings-as-errors"
 filename = "errors/warning_options_02.f90"
 semantics_only_cc = true
 options = "--error-format=short --warnings-as-errors=implicit-save"
+
+# A temporary option spelling is an error under its promoted warning
+[[test]]
+filename = "errors/deprecated_option_01.f90"
+asr = true
+options = "-fdefault-real-8 --disable-realloc-lhs-arrays --warnings-as-errors=deprecated-option"
+
+# A temporary option spelling warns by default
+[[test]]
+filename = "errors/deprecated_option_02.f90"
+semantics_only_cc = true
+options = "-fdefault-real-8 --disable-realloc-lhs-arrays"

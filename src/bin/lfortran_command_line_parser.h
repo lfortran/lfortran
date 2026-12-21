@@ -94,14 +94,15 @@ namespace LCompilers::CommandLineInterface {
 
         std::string arg_pywrap_file;
         std::string arg_pywrap_array_order="f";
-        std::vector<std::string> linker_flags;
         // The arguments of `--linker-arg` and `-Wl,` in command line order
         std::vector<std::string> linker_args;
         // The files, `-L`, `-l` and linker arguments in command line order
         std::vector<LinkInput> link_inputs;
         std::vector<std::string> emscripten_settings;
-        std::vector<std::string> f_flags;
         std::vector<std::string> O_flags;
+        // Warnings about the command line itself (such as the temporary
+        // spellings of options), already filtered by the warning options
+        std::vector<std::string> option_warnings;
 
         CompilerOptions compiler_options;
     }; // struct LFortranCommandLineOpts
