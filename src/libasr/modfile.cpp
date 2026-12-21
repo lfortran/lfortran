@@ -1,16 +1,23 @@
 #include <algorithm>
+#include <set>
 #include <string>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include <libasr/config.h>
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
 #include <libasr/modfile.h>
 #include <libasr/serialization.h>
+#include <libasr/string_utils.h>
 #include <libasr/bwriter.h>
 
 namespace LCompilers {
 
 const std::string lfortran_modfile_type_string = "LCompilers Modfile";
+const std::string lfortran_asr_object_type_string = "LFortran Monolithic ASR Object";
+constexpr uint32_t lfortran_asr_object_format_version = 1;
 
 // The INCLUDE files of `file`, recursively. An INCLUDE file is not
 // preprocessed, so only the locations of the prescanner are saved.
@@ -52,7 +59,8 @@ void load_includes(Reader &b, LocationManager::FileLocations &file) {
 }
 
 inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, LCompilers::LocationManager lm,
-        bool omit_function_bodies = false, uint32_t loc_offset = 0, uint32_t loc_end = 0) {
+        bool omit_function_bodies = false, uint32_t loc_offset = 0, uint32_t loc_end = 0,
+        size_t max_lm_files = 1) {
     #ifdef WITH_LFORTRAN_BINARY_MODFILES
     BinaryWriter b;
 #else
@@ -74,12 +82,10 @@ inline void save_asr(const ASR::TranslationUnit_t &m, std::string& asr_string, L
     // Export ASR:
     // Currently empty.
 
-    // The LocationManager of the module's own source file. lm.files[0] is
-    // that file; the others are the files of the modules this compilation
-    // loaded, which their own module files describe. load_modfile() uses
-    // only the first file, and writing all of them made each module file
-    // repeat the line tables of every module it depends on.
-    size_t n_files = std::min<size_t>(lm.files.size(), 1);
+    // The LocationManager of the module's own source file(s). lm.files[0] is
+    // that file for single-file compilations; the others are the files of the
+    // modules this compilation loaded, which their own module files describe.
+    size_t n_files = std::min<size_t>(lm.files.size(), max_lm_files);
     b.write_int32(checked_integer_cast<uint32_t>(n_files));
     for (size_t i_file = 0; i_file < n_files; i_file++) {
         const LCompilers::LocationManager::FileLocations &file = lm.files[i_file];
@@ -268,20 +274,24 @@ inline bool load_serialised_asr(const std::string &s, std::string& asr_binary,
         serialized_lm.file_ends.push_back(b.read_int32());
     }
 
-    // Append the module's location information into the current LocationManager.
-    // The serialized LocationManager was built with the module starting at 0,
-    // so we shift its output positions by the current global offset while
-    // keeping input positions unchanged.
+    // Append the serialized location information into the current LocationManager.
+    // The serialized LocationManager was built starting at 0, so we shift its
+    // output positions by the current global offset while keeping input
+    // positions unchanged.
     const uint32_t offset = lm.file_ends.empty() ? 0 : lm.file_ends.back();
-    LCompilers::LocationManager::FileLocations adjusted_file = serialized_lm.files[0];
-    for (size_t i = 0; i < adjusted_file.out_start.size(); i++) {
-        adjusted_file.out_start[i] += offset;
+    for (size_t i_file = 0; i_file < serialized_lm.files.size(); i_file++) {
+        LCompilers::LocationManager::FileLocations adjusted_file = serialized_lm.files[i_file];
+        for (size_t i = 0; i < adjusted_file.out_start.size(); i++) {
+            adjusted_file.out_start[i] += offset;
+        }
+        // Note: we do NOT adjust out_start0 because the preprocessor remapping
+        // operates on positions that are already file-relative (after the first
+        // level of remapping via out_start/in_start).
+        lm.files.push_back(std::move(adjusted_file));
+        if (i_file < serialized_lm.file_ends.size()) {
+            lm.file_ends.push_back(serialized_lm.file_ends[i_file] + offset);
+        }
     }
-    // Note: we do NOT adjust out_start0 because the preprocessor remapping
-    // operates on positions that are already file-relative (after the first
-    // level of remapping via out_start/in_start).
-    lm.files.push_back(adjusted_file);
-    lm.file_ends.push_back(serialized_lm.file_ends[0] + offset);
 
     asr_binary = b.read_string();
     return true;
@@ -315,6 +325,385 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> load_pycfile(Allocator &al, const 
     uint32_t offset = 0;
     ASR::asr_t *asr = deserialize_asr(al, asr_binary, load_symtab_id, offset);
 
+    ASR::TranslationUnit_t *tu = ASR::down_cast2<ASR::TranslationUnit_t>(asr);
+    return tu;
+}
+
+namespace {
+
+std::string resolve_root_module_name(const ASR::Module_t &m, SymbolTable &tu_symtab) {
+    std::string root = m.m_parent_module ? std::string(m.m_parent_module) : std::string(m.m_name);
+    const ASR::Module_t *cur = &m;
+    std::set<std::string> visited;
+    while (cur && cur->m_parent_module != nullptr) {
+        std::string pname(cur->m_parent_module);
+        root = pname;
+        if (!visited.insert(pname).second) break;
+        ASR::symbol_t *psym = tu_symtab.get_symbol(pname);
+        if (psym && ASR::is_a<ASR::Module_t>(*psym)) {
+            cur = ASR::down_cast<ASR::Module_t>(psym);
+        } else {
+            break;
+        }
+    }
+    return root;
+}
+
+class ManifestRefCollector : public ASR::BaseWalkVisitor<ManifestRefCollector> {
+public:
+    SymbolTable &tu_symtab;
+    std::set<std::string> needed_modules;
+    std::set<std::string> needed_intrinsic_modules;
+    std::set<std::string> needed_globals;
+    std::unordered_set<const ASR::symbol_t *> dummy_arg_syms;
+
+    explicit ManifestRefCollector(SymbolTable &tu_symtab_) : tu_symtab(tu_symtab_) {}
+
+    void record_module_ref(const std::string &mod_name) {
+        ASR::symbol_t *sym = tu_symtab.get_symbol(mod_name);
+        if (!sym || !ASR::is_a<ASR::Module_t>(*sym)) return;
+        ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
+        if (ASRUtils::is_header_only_runtime_module(*m)) {
+            needed_intrinsic_modules.insert(mod_name);
+        } else if (m->m_parent_module != nullptr) {
+            needed_modules.insert(resolve_root_module_name(*m, tu_symtab));
+        } else {
+            needed_modules.insert(mod_name);
+        }
+    }
+
+    void visit_ExternalSymbol(const ASR::ExternalSymbol_t &x) {
+        if (x.m_module_name != nullptr) {
+            record_module_ref(std::string(x.m_module_name));
+        }
+    }
+
+    void visit_Function(const ASR::Function_t &x) {
+        ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(&x);
+        if (ft->m_deftype != ASR::deftypeType::Implementation
+                && dummy_arg_syms.find(reinterpret_cast<const ASR::symbol_t *>(&x))
+                    == dummy_arg_syms.end()) {
+            needed_globals.insert(to_lower(x.m_name));
+            if (ft->m_abi == ASR::abiType::BindC
+                    && ft->m_bindc_name != nullptr
+                    && ft->m_bindc_name[0] != '\0') {
+                needed_globals.insert(std::string(ft->m_bindc_name));
+            }
+        }
+        std::vector<const ASR::symbol_t *> added_args;
+        for (size_t i = 0; i < x.n_args; i++) {
+            if (x.m_args[i] && ASR::is_a<ASR::Var_t>(*x.m_args[i])) {
+                const ASR::symbol_t *arg_sym = ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v;
+                if (arg_sym && dummy_arg_syms.insert(arg_sym).second) {
+                    added_args.push_back(arg_sym);
+                }
+            }
+        }
+        ASR::BaseWalkVisitor<ManifestRefCollector>::visit_Function(x);
+        for (const ASR::symbol_t *arg_sym : added_args) {
+            dummy_arg_syms.erase(arg_sym);
+        }
+    }
+
+    void visit_Variable(const ASR::Variable_t &x) {
+        if (x.m_abi == ASR::abiType::BindC
+                && x.m_storage == ASR::storage_typeType::Default) {
+            if (x.m_bindc_name != nullptr && x.m_bindc_name[0] != '\0') {
+                needed_globals.insert(std::string(x.m_bindc_name));
+            } else {
+                needed_globals.insert(to_lower(x.m_name));
+            }
+        }
+        ASR::BaseWalkVisitor<ManifestRefCollector>::visit_Variable(x);
+    }
+
+    void visit_CommonBlock(const ASR::CommonBlock_t &x) {
+        needed_globals.insert("common:" + to_lower(x.m_name));
+        ASR::BaseWalkVisitor<ManifestRefCollector>::visit_CommonBlock(x);
+    }
+};
+
+ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
+    ASRObjectManifest manifest;
+    std::set<std::string> defined_modules;
+    std::set<std::string> defined_programs;
+    std::set<std::string> defined_globals;
+    std::set<std::string> needed_modules;
+    std::set<std::string> needed_intrinsic_modules;
+    std::set<std::string> needed_globals;
+
+    ManifestRefCollector refs(*tu.m_symtab);
+
+    auto record_dep_name = [&](const std::string &dep) {
+        ASR::symbol_t *dsym = tu.m_symtab->get_symbol(dep);
+        if (dsym && ASR::is_a<ASR::Module_t>(*dsym)) {
+            ASR::Module_t *dm = ASR::down_cast<ASR::Module_t>(dsym);
+            if (ASRUtils::is_header_only_runtime_module(*dm)) {
+                needed_intrinsic_modules.insert(dep);
+            } else if (dm->m_parent_module != nullptr) {
+                needed_modules.insert(resolve_root_module_name(*dm, *tu.m_symtab));
+            } else {
+                needed_modules.insert(dep);
+            }
+        } else {
+            needed_modules.insert(dep);
+        }
+    };
+
+    for (const auto &kv : tu.m_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Module_t>(*kv.second)) {
+            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(kv.second);
+            if (m->m_loaded_from_mod) {
+                if (ASRUtils::is_header_only_runtime_module(*m)) {
+                    needed_intrinsic_modules.insert(kv.first);
+                } else if (m->m_parent_module == nullptr) {
+                    needed_modules.insert(kv.first);
+                }
+                continue;
+            }
+            if (m->m_parent_module != nullptr) {
+                std::string parent_name(m->m_parent_module);
+                std::string root_name = resolve_root_module_name(*m, *tu.m_symtab);
+                manifest.defined_submodules.push_back(
+                    {root_name, parent_name, std::string(m->m_name)});
+                needed_modules.insert(root_name);
+                needed_modules.insert(parent_name);
+            } else {
+                defined_modules.insert(kv.first);
+            }
+            for (size_t i = 0; i < m->n_dependencies; i++) {
+                record_dep_name(std::string(m->m_dependencies[i]));
+            }
+            // Record any bind(c) definitions inside this module so callers
+            // linking via an explicit bind(c) interface without USE still pull
+            // the defining archive member.
+            for (const auto &mkv : m->m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Function_t>(*mkv.second)) {
+                    ASR::Function_t *mf = ASR::down_cast<ASR::Function_t>(mkv.second);
+                    ASR::FunctionType_t *mft = ASRUtils::get_FunctionType(mf);
+                    if (mft->m_abi == ASR::abiType::BindC
+                            && mft->m_deftype == ASR::deftypeType::Implementation) {
+                        std::string cname = (mft->m_bindc_name && mft->m_bindc_name[0] != '\0')
+                            ? std::string(mft->m_bindc_name) : to_lower(mf->m_name);
+                        defined_globals.insert(cname);
+                    }
+                } else if (ASR::is_a<ASR::Variable_t>(*mkv.second)) {
+                    ASR::Variable_t *mv = ASR::down_cast<ASR::Variable_t>(mkv.second);
+                    if (mv->m_abi == ASR::abiType::BindC
+                            && mv->m_storage == ASR::storage_typeType::Default) {
+                        std::string cname = (mv->m_bindc_name && mv->m_bindc_name[0] != '\0')
+                            ? std::string(mv->m_bindc_name) : to_lower(mv->m_name);
+                        defined_globals.insert(cname);
+                    }
+                }
+            }
+            refs.visit_Module(*m);
+        } else if (ASR::is_a<ASR::Program_t>(*kv.second)) {
+            ASR::Program_t *p = ASR::down_cast<ASR::Program_t>(kv.second);
+            defined_programs.insert(kv.first);
+            for (size_t i = 0; i < p->n_dependencies; i++) {
+                record_dep_name(std::string(p->m_dependencies[i]));
+            }
+            refs.visit_Program(*p);
+        } else if (ASR::is_a<ASR::Function_t>(*kv.second)) {
+            ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(kv.second);
+            ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(f);
+            if (ft->m_deftype == ASR::deftypeType::Implementation) {
+                defined_globals.insert(to_lower(f->m_name));
+                if (ft->m_abi == ASR::abiType::BindC
+                        && ft->m_bindc_name != nullptr
+                        && ft->m_bindc_name[0] != '\0') {
+                    defined_globals.insert(std::string(ft->m_bindc_name));
+                }
+            } else {
+                needed_globals.insert(to_lower(f->m_name));
+                if (ft->m_abi == ASR::abiType::BindC
+                        && ft->m_bindc_name != nullptr
+                        && ft->m_bindc_name[0] != '\0') {
+                    needed_globals.insert(std::string(ft->m_bindc_name));
+                }
+            }
+            refs.visit_Function(*f);
+        } else if (ASR::is_a<ASR::BlockData_t>(*kv.second)) {
+            ASR::BlockData_t *bd = ASR::down_cast<ASR::BlockData_t>(kv.second);
+            defined_globals.insert(to_lower(bd->m_name));
+            defined_globals.insert("blockdata:" + to_lower(bd->m_name));
+            for (const auto &bkv : bd->m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::CommonBlock_t>(*bkv.second)) {
+                    ASR::CommonBlock_t *cb = ASR::down_cast<ASR::CommonBlock_t>(bkv.second);
+                    defined_globals.insert("common:" + to_lower(cb->m_name));
+                }
+            }
+            refs.visit_BlockData(*bd);
+        } else {
+            refs.visit_symbol(*kv.second);
+        }
+    }
+
+    needed_modules.insert(refs.needed_modules.begin(), refs.needed_modules.end());
+    needed_intrinsic_modules.insert(
+        refs.needed_intrinsic_modules.begin(), refs.needed_intrinsic_modules.end());
+    needed_globals.insert(refs.needed_globals.begin(), refs.needed_globals.end());
+
+    for (const std::string &dm : defined_modules) {
+        needed_modules.erase(dm);
+    }
+    for (const std::string &dg : defined_globals) {
+        needed_globals.erase(dg);
+    }
+
+    manifest.defined_modules.assign(defined_modules.begin(), defined_modules.end());
+    manifest.defined_programs.assign(defined_programs.begin(), defined_programs.end());
+    manifest.defined_globals.assign(defined_globals.begin(), defined_globals.end());
+    manifest.needed_modules.assign(needed_modules.begin(), needed_modules.end());
+    manifest.needed_intrinsic_modules.assign(
+        needed_intrinsic_modules.begin(), needed_intrinsic_modules.end());
+    manifest.needed_globals.assign(needed_globals.begin(), needed_globals.end());
+    return manifest;
+}
+
+template <typename Writer>
+void write_string_vec(Writer &b, const std::vector<std::string> &vec) {
+    b.write_int32(checked_integer_cast<uint32_t>(vec.size()));
+    for (const std::string &s : vec) {
+        b.write_string(s);
+    }
+}
+
+template <typename Reader>
+void read_string_vec(Reader &b, std::vector<std::string> &vec) {
+    uint32_t n = b.read_int32();
+    vec.reserve(n);
+    for (uint32_t i = 0; i < n; i++) {
+        vec.push_back(b.read_string());
+    }
+}
+
+template <typename Reader>
+bool read_asr_object_header_and_manifest(Reader &b,
+        ASRObjectManifest &manifest, std::string &error_message) {
+    std::string magic = b.read_string();
+    if (magic != lfortran_asr_object_type_string) {
+        error_message = "Monolithic ASR object format not recognized";
+        return false;
+    }
+    uint32_t fmt_version = b.read_int32();
+    if (fmt_version != lfortran_asr_object_format_version) {
+        error_message = "Incompatible monolithic ASR object format version";
+        return false;
+    }
+    std::string version = b.read_string();
+    if (version != LFORTRAN_VERSION) {
+        error_message = "Incompatible format: monolithic ASR object was generated using version '"
+            + version + "', but current LFortran version is '" + LFORTRAN_VERSION + "'";
+        return false;
+    }
+
+    read_string_vec(b, manifest.defined_modules);
+    uint32_t n_submods = b.read_int32();
+    manifest.defined_submodules.reserve(n_submods);
+    for (uint32_t i = 0; i < n_submods; i++) {
+        ASRObjectSubmoduleEntry entry;
+        entry.root_module = b.read_string();
+        entry.parent_module = b.read_string();
+        entry.name = b.read_string();
+        manifest.defined_submodules.push_back(std::move(entry));
+    }
+    read_string_vec(b, manifest.defined_programs);
+    read_string_vec(b, manifest.defined_globals);
+    read_string_vec(b, manifest.needed_modules);
+    read_string_vec(b, manifest.needed_intrinsic_modules);
+    read_string_vec(b, manifest.needed_globals);
+    return true;
+}
+
+} // namespace
+
+std::string save_asr_object_payload(const ASR::TranslationUnit_t &tu,
+        const LCompilers::LocationManager &lm, size_t max_lm_files) {
+    ASRObjectManifest manifest = build_asr_object_manifest(tu);
+
+    Allocator filter_al(4 * 1024);
+    SymbolTable *filtered_symtab = filter_al.make_new<SymbolTable>(nullptr);
+    std::vector<std::pair<SymbolTable *, SymbolTable *>> saved_parents;
+    for (const auto &kv : tu.m_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Module_t>(*kv.second)) {
+            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(kv.second);
+            if (m->m_loaded_from_mod) continue;
+        }
+        filtered_symtab->add_symbol(kv.first, kv.second);
+        if (SymbolTable *child_st = ASRUtils::symbol_symtab(kv.second)) {
+            saved_parents.emplace_back(child_st, child_st->parent);
+            child_st->parent = filtered_symtab;
+        }
+    }
+
+    ASR::asr_t *filtered_asr = ASR::make_TranslationUnit_t(
+        filter_al, tu.base.base.loc, filtered_symtab, tu.m_items, tu.n_items,
+        tu.m_global_init);
+    ASR::TranslationUnit_t *filtered_tu =
+        ASR::down_cast2<ASR::TranslationUnit_t>(filtered_asr);
+
+    std::string asr_stream;
+    save_asr(*filtered_tu, asr_stream, lm, false, 0, 0, max_lm_files);
+
+    for (auto &sp : saved_parents) {
+        sp.first->parent = sp.second;
+    }
+
+    BinaryWriter b;
+    b.write_string(lfortran_asr_object_type_string);
+    b.write_int32(lfortran_asr_object_format_version);
+    b.write_string(LFORTRAN_VERSION);
+    write_string_vec(b, manifest.defined_modules);
+    b.write_int32(checked_integer_cast<uint32_t>(manifest.defined_submodules.size()));
+    for (const ASRObjectSubmoduleEntry &entry : manifest.defined_submodules) {
+        b.write_string(entry.root_module);
+        b.write_string(entry.parent_module);
+        b.write_string(entry.name);
+    }
+    write_string_vec(b, manifest.defined_programs);
+    write_string_vec(b, manifest.defined_globals);
+    write_string_vec(b, manifest.needed_modules);
+    write_string_vec(b, manifest.needed_intrinsic_modules);
+    write_string_vec(b, manifest.needed_globals);
+    b.write_string(asr_stream);
+    return b.get_str();
+}
+
+Result<ASRObjectManifest, ErrorMessage> read_asr_object_manifest(
+        const std::string &payload) {
+    if (payload.empty()) {
+        return ErrorMessage("Monolithic ASR object payload is empty");
+    }
+    BinaryReader b(payload);
+    ASRObjectManifest manifest;
+    std::string error_message;
+    if (!read_asr_object_header_and_manifest(b, manifest, error_message)) {
+        return ErrorMessage(error_message);
+    }
+    return manifest;
+}
+
+Result<ASR::TranslationUnit_t*, ErrorMessage> load_asr_object_payload(
+        Allocator &al, const std::string &payload, SymbolTable &symtab,
+        LCompilers::LocationManager &lm) {
+    if (payload.empty()) {
+        return ErrorMessage("Monolithic ASR object payload is empty");
+    }
+    BinaryReader b(payload);
+    ASRObjectManifest manifest;
+    std::string error_message;
+    if (!read_asr_object_header_and_manifest(b, manifest, error_message)) {
+        return ErrorMessage(error_message);
+    }
+    std::string asr_stream = b.read_string();
+    const uint32_t base_offset = lm.file_ends.empty() ? 0 : lm.file_ends.back();
+    std::string asr_binary;
+    if (!load_serialised_asr(asr_stream, asr_binary, lm, error_message)) {
+        return ErrorMessage(error_message);
+    }
+    ASR::asr_t *asr = deserialize_asr(al, asr_binary, false, symtab, base_offset);
     ASR::TranslationUnit_t *tu = ASR::down_cast2<ASR::TranslationUnit_t>(asr);
     return tu;
 }

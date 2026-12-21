@@ -48,6 +48,7 @@
 #include <llvm/Transforms/Scalar/InstSimplifyPass.h>
 #include <llvm/Transforms/IPO.h>
 #include <llvm/Transforms/IPO/AlwaysInliner.h>
+#include <llvm/Transforms/Utils/ModuleUtils.h>
 #if LLVM_VERSION_MAJOR >= 9
 #include <llvm/Transforms/Instrumentation/AddressSanitizer.h>
 #include <llvm/Transforms/Instrumentation/ThreadSanitizer.h>
@@ -1494,6 +1495,49 @@ void LLVMEvaluator::save_object_file(llvm::Module &m, const std::string &filenam
 void LLVMEvaluator::create_empty_object_file(const std::string &filename) {
     std::string source;
     std::unique_ptr<llvm::Module> module = parse_module(source);
+    save_object_file(*module, filename);
+}
+
+void LLVMEvaluator::create_asr_object_file(const std::string &filename,
+        const std::string &payload) {
+    auto module = std::make_unique<llvm::Module>("lfortran_asr", *context);
+    const llvm::Triple triple(TM->getTargetTriple());
+    const char *section_name = ".lfortran_asr";
+    if (triple.isOSBinFormatMachO()) {
+        section_name = "__DATA,__lfortran_asr";
+    } else if (triple.isOSBinFormatCOFF()) {
+        section_name = ".lfrtasr";
+    }
+
+    llvm::Type *i8_ty = llvm::Type::getInt8Ty(*context);
+    llvm::ArrayType *payload_ty = llvm::ArrayType::get(i8_ty, payload.size());
+    llvm::Constant *payload_init = llvm::ConstantDataArray::getString(
+        *context, llvm::StringRef(payload.data(), payload.size()), false);
+    auto *payload_gv = new llvm::GlobalVariable(
+        *module, payload_ty, true, llvm::GlobalValue::InternalLinkage,
+        payload_init, "__lfortran_asr_payload");
+    payload_gv->setSection(section_name);
+#if LLVM_VERSION_MAJOR >= 10
+    payload_gv->setAlignment(llvm::Align(1));
+#else
+    payload_gv->setAlignment(1);
+#endif
+    llvm::appendToCompilerUsed(*module, {payload_gv});
+
+    // Emit an undefined reference to a descriptive guard symbol while defining
+    // zero global symbols. Passing this stub object directly to an external
+    // linker (gcc/clang/ld) fails with the guard name explaining how to link,
+    // while mixed C+Fortran static archives never extract stub members into
+    // C-only links.
+    auto *guard_decl = new llvm::GlobalVariable(
+        *module, i8_ty, true, llvm::GlobalValue::ExternalLinkage, nullptr,
+        "__lfortran_monolithic_object_must_be_linked_with_lfortran_or_compiled_with_separate_compilation");
+    llvm::Type *i8_ptr_ty = llvm::PointerType::getUnqual(i8_ty);
+    auto *guard_ref = new llvm::GlobalVariable(
+        *module, i8_ptr_ty, true, llvm::GlobalValue::InternalLinkage,
+        guard_decl, "__lfortran_asr_guard_ref");
+    llvm::appendToUsed(*module, {guard_ref});
+
     save_object_file(*module, filename);
 }
 

@@ -898,9 +898,26 @@ public:
 
     void visit_TranslationUnit(const TranslationUnit_t &x) {
         global_symtab = x.m_symtab;
+        SymbolTable* current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
         for (auto &a : x.m_symtab->get_scope()) {
             this->visit_symbol(*a.second);
         }
+        current_scope = current_scope_copy;
+    }
+
+    void visit_Program(const Program_t& x) {
+        SymbolTable* current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
+        BaseWalkVisitor<FixExternalSymbolsVisitor>::visit_Program(x);
+        current_scope = current_scope_copy;
+    }
+
+    void visit_BlockData(const BlockData_t& x) {
+        SymbolTable* current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
+        BaseWalkVisitor<FixExternalSymbolsVisitor>::visit_BlockData(x);
+        current_scope = current_scope_copy;
     }
 
     void visit_Module(const Module_t& x) {
@@ -914,6 +931,27 @@ public:
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
         BaseWalkVisitor<FixExternalSymbolsVisitor>::visit_Function(x);
+        current_scope = current_scope_copy;
+    }
+
+    void visit_Struct(const Struct_t& x) {
+        SymbolTable* current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
+        BaseWalkVisitor<FixExternalSymbolsVisitor>::visit_Struct(x);
+        current_scope = current_scope_copy;
+    }
+
+    void visit_Enum(const Enum_t& x) {
+        SymbolTable* current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
+        BaseWalkVisitor<FixExternalSymbolsVisitor>::visit_Enum(x);
+        current_scope = current_scope_copy;
+    }
+
+    void visit_Union(const Union_t& x) {
+        SymbolTable* current_scope_copy = current_scope;
+        current_scope = x.m_symtab;
+        BaseWalkVisitor<FixExternalSymbolsVisitor>::visit_Union(x);
         current_scope = current_scope_copy;
     }
 
@@ -984,9 +1022,16 @@ public:
                 global_symtab->get_symbol(module_name) == nullptr &&
                 external_symtab->get_symbol(module_name) == nullptr) {
             module_name = module_name.substr(19);
+        } else if (!startswith(module_name, "lfortran_intrinsic_") &&
+                global_symtab->get_symbol(module_name) == nullptr &&
+                external_symtab->get_symbol(module_name) == nullptr &&
+                (global_symtab->get_symbol("lfortran_intrinsic_" + module_name) != nullptr ||
+                 external_symtab->get_symbol("lfortran_intrinsic_" + module_name) != nullptr)) {
+            module_name = "lfortran_intrinsic_" + module_name;
         }
 
-        if (global_symtab->get_symbol(module_name) != nullptr) {
+        if (global_symtab->get_symbol(module_name) != nullptr
+                && ASR::is_a<Module_t>(*global_symtab->get_symbol(module_name))) {
             Module_t *m = down_cast<Module_t>(global_symtab->get_symbol(module_name));
             symbol_t *sym = m->m_symtab->find_scoped_symbol(original_name, x.n_scope_names, x.m_scope_names);
             if (sym) {
@@ -998,7 +1043,8 @@ public:
                     + original_name + "' was not found in the module '"
                     + module_name + "' (but the module was found)");
             }
-        } else if (external_symtab->get_symbol(module_name) != nullptr) {
+        } else if (external_symtab->get_symbol(module_name) != nullptr
+                && ASR::is_a<Module_t>(*external_symtab->get_symbol(module_name))) {
             Module_t *m = down_cast<Module_t>(external_symtab->get_symbol(module_name));
             symbol_t *sym = m->m_symtab->find_scoped_symbol(original_name, x.n_scope_names, x.m_scope_names);
             if (sym) {
@@ -1082,12 +1128,13 @@ public:
 void fix_external_symbols(ASR::TranslationUnit_t &unit,
         SymbolTable &external_symtab) {
     ASR::FixExternalSymbolsVisitor e(external_symtab);
-    e.fixed_external_syms = true;
-    e.attempt = 1;
-    e.visit_TranslationUnit(unit);
-    if( !e.fixed_external_syms ) {
-        e.attempt = 2;
+    for (int pass = 1; pass <= 3; pass++) {
+        e.fixed_external_syms = true;
+        e.attempt = (pass == 3) ? 2 : 1;
         e.visit_TranslationUnit(unit);
+        if (e.fixed_external_syms) {
+            break;
+        }
     }
 }
 

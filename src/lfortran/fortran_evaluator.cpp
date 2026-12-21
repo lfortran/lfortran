@@ -1823,10 +1823,6 @@ Result<std::unique_ptr<LLVMModule>> FortranEvaluator::get_llvm3(
         compiler_options.po.skip_removal_of_unused_procedures_in_pass_array_by_data = true;
     }
 
-    if (compiler_options.generate_code_for_global_procedures) {
-        compiler_options.po.intrinsic_symbols_mangling = true;
-    }
-
 #ifdef __EMSCRIPTEN__
     llvm::LLVMContext &ctx = get_wasm_executor().get_context();
     LLVMTargetConfig target_config

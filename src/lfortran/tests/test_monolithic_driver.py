@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -110,6 +111,139 @@ def test_missing_second_file_reports_error(lfortran, workdir):
     return failures
 
 
+def test_monolithic_c_and_link_end_to_end(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "m.f90"), "w") as f:
+            f.write(
+                "module m_e2e\n"
+                "    implicit none\n"
+                "    integer :: v = 40\n"
+                "contains\n"
+                "    subroutine inc()\n"
+                "        v = v + 2\n"
+                "    end subroutine\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "s.f90"), "w") as f:
+            f.write(
+                "subroutine run_e2e(out)\n"
+                "    use m_e2e, only: v, inc\n"
+                "    implicit none\n"
+                "    integer, intent(out) :: out\n"
+                "    call inc()\n"
+                "    out = v\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "empty.f90"), "w") as f:
+            f.write("! empty file\n")
+        with open(os.path.join(cwd, "p.f90"), "w") as f:
+            f.write(
+                "program p_e2e\n"
+                "    implicit none\n"
+                "    interface\n"
+                "        subroutine run_e2e(out)\n"
+                "            integer, intent(out) :: out\n"
+                "        end subroutine\n"
+                "    end interface\n"
+                "    integer :: x\n"
+                "    call run_e2e(x)\n"
+                "    if (x /= 42) error stop 1\n"
+                "end program\n"
+            )
+
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "m.f90", "s.f90", "empty.f90", "p.f90"],
+            cwd,
+            "monolithic multi-file -c",
+        )
+        exe = os.path.join(cwd, "app.exe" if os.name == "nt" else "app")
+        failures += expect_ok(
+            [lfortran, "--no-color", "m.o", "s.o", "empty.o", "p.o", "-o", exe],
+            cwd,
+            "monolithic link",
+        )
+        if not failures:
+            failures += expect_ok([exe], cwd, "run monolithic executable")
+
+        # Linking only an empty monolithic object must still report no main program
+        p_empty = run_cmd(
+            [lfortran, "--no-color", "empty.o", "-o", exe + ".empty"],
+            cwd,
+        )
+        if p_empty.returncode == 0:
+            failures.append("expected linking only empty.o to fail")
+        elif "no main program found" not in p_empty.stdout:
+            failures.append(
+                "unexpected diagnostic when linking only empty.o:\n"
+                + p_empty.stdout
+            )
+    return failures
+
+
+def test_monolithic_object_sentinel_with_external_linker(lfortran, workdir):
+    if os.name == "nt":
+        return []
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    if not cc:
+        return []
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "main.f90"), "w") as f:
+            f.write("program p\n    print *, 1\nend program\n")
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "main.f90", "-o", "main.o"],
+            cwd,
+            "compile monolithic main.o",
+        )
+        p = run_cmd([cc, "main.o", "-o", "app"], cwd)
+        sentinel = (
+            "__lfortran_monolithic_object_must_be_linked_with_lfortran_"
+            "or_compiled_with_separate_compilation"
+        )
+        if p.returncode == 0:
+            failures.append("expected system C linker to reject monolithic stub object")
+        elif sentinel not in p.stdout:
+            failures.append(
+                f"expected sentinel '{sentinel}' in external linker output:\n"
+                + p.stdout
+            )
+    return failures
+
+
+def test_separate_compilation_rejects_monolithic_object(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "main.f90"), "w") as f:
+            f.write("program p\n    print *, 1\nend program\n")
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "main.f90", "-o", "main.o"],
+            cwd,
+            "compile monolithic main.o",
+        )
+        p = run_cmd(
+            [
+                lfortran,
+                "--no-color",
+                "--separate-compilation",
+                "main.o",
+                "-o",
+                "app",
+            ],
+            cwd,
+        )
+        if p.returncode == 0:
+            failures.append(
+                "expected --separate-compilation link to reject monolithic main.o"
+            )
+        elif "--separate-compilation" not in p.stdout:
+            failures.append(
+                "expected clear --separate-compilation mismatch diagnostic:\n"
+                + p.stdout
+            )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -121,6 +255,13 @@ def main():
     failures += test_multi_file_c_compiles_all_inputs(args.lfortran, args.workdir)
     failures += test_multi_file_c_rejects_output_flag(args.lfortran, args.workdir)
     failures += test_missing_second_file_reports_error(args.lfortran, args.workdir)
+    failures += test_monolithic_c_and_link_end_to_end(args.lfortran, args.workdir)
+    failures += test_monolithic_object_sentinel_with_external_linker(
+        args.lfortran, args.workdir
+    )
+    failures += test_separate_compilation_rejects_monolithic_object(
+        args.lfortran, args.workdir
+    )
 
     if failures:
         for failure in failures:
