@@ -24259,12 +24259,24 @@ public:
             if (mod_name == mod->m_parent_module) {
                 return true;
             }
-            ASR::symbol_t *parent = ASRUtils::symbol_get_past_external(
-                scope->resolve_symbol(mod->m_parent_module));
+            ASR::symbol_t *parent = mod->m_symtab->parent != nullptr
+                ? ASRUtils::symbol_get_past_external(
+                    mod->m_symtab->parent->resolve_symbol(mod->m_parent_module))
+                : nullptr;
             mod = (parent != nullptr && ASR::is_a<ASR::Module_t>(*parent))
                 ? ASR::down_cast<ASR::Module_t>(parent) : nullptr;
         }
         return false;
+    }
+
+    // Whether `v` is a PROTECTED variable defined in a module outside
+    // `current_scope` (i.e., `current_scope` is neither its defining module
+    // nor a descendant submodule of that module; F2018 8.5.15).
+    bool is_protected_in_current_scope(const ASR::Variable_t *v) {
+        if (!v->m_is_protected) return false;
+        ASR::Module_t *owner = ASRUtils::get_sym_module0(&v->base);
+        return owner == nullptr
+            || !is_scope_in_module(current_scope, owner->m_name);
     }
 
     // The binding `b` of a derived type as declared: an extension type holds
@@ -29814,11 +29826,9 @@ public:
                 // Outside its module and that module's descendants, a
                 // nonpointer PROTECTED variable is not definable (F2018
                 // 8.5.15); a submodule is a descendant.
-                ASR::Module_t *owner = ASRUtils::get_sym_module0(resolved);
-                bool protected_here = sym != resolved && v->m_is_protected
+                bool protected_here = sym != resolved
                     && !ASRUtils::is_pointer(v->m_type)
-                    && !(owner != nullptr
-                        && is_scope_in_module(current_scope, owner->m_name));
+                    && is_protected_in_current_scope(v);
                 return v->m_storage != ASR::storage_typeType::Parameter
                     && (v->m_intent != ASR::intentType::In
                         || ASRUtils::is_pointer(v->m_type))

@@ -2013,6 +2013,8 @@ RUN(NAME submodule_58 LABELS gfortran llvm)
 RUN(NAME submodule_59 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # IMPLICIT of a submodule ends with it
 RUN(NAME submodule_60 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # IMPLICIT of a separate module procedure
 RUN(NAME submodule_61 LABELS gfortran llvm) # private binding to a separate module procedure declared in a named generic interface (#5393)
+RUN(NAME submodule_62 LABELS gfortran llvm) # PROTECTED ancestor module variable modifiable in direct and nested submodules
+RUN(NAME submodule_63 LABELS gfortran llvm_submodule EXTRAFILES submodule_63_m.f90 submodule_63_sm.f90 submodule_63_sm2.f90) # PROTECTED ancestor module variable modifiable in separately compiled submodules
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)
