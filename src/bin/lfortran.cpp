@@ -4007,8 +4007,17 @@ int main_app(int argc, char *argv[]) {
     }
 
 
-    if (CLI::NonexistentPath(opts.arg_file).empty()) {
-        std::cerr << "error: no such file or directory: '" + opts.arg_file + "'" << std::endl;
+    for (const std::string &arg_file : opts.arg_files) {
+        if (CLI::NonexistentPath(arg_file).empty()) {
+            std::cerr << "error: no such file or directory: '" + arg_file + "'" << std::endl;
+            return 1;
+        }
+    }
+
+    if ((opts.arg_c || opts.arg_S || opts.arg_E) && opts.arg_files.size() > 1
+            && !compiler_options.arg_o.empty()) {
+        std::cerr << "error: cannot specify -o with -c, -S or -E with multiple files"
+                  << std::endl;
         return 1;
     }
 
@@ -4185,39 +4194,70 @@ int main_app(int argc, char *argv[]) {
         }
     }
     if (opts.arg_c) {
-        int result;
-        if (backend == Backend::llvm) {
+        int result = 0;
+        const bool single_file = opts.arg_files.size() == 1;
+        for (const std::string &arg_file : opts.arg_files) {
+            std::string file_outfile = single_file
+                ? outfile
+                : std::filesystem::path(arg_file).filename()
+                      .replace_extension(".o").string();
+            CompilerOptions file_co = compiler_options;
+            file_co.po.vector_of_time_report.clear();
+            CompilerOptions inferred = opts.compiler_options_for_file(arg_file);
+            file_co.fixed_form = inferred.fixed_form;
+            file_co.c_preprocessor = inferred.c_preprocessor;
+            int file_result = 0;
+            if (backend == Backend::llvm) {
 #ifdef HAVE_LFORTRAN_LLVM
-            result = compile_src_to_object_file(opts.arg_file, outfile, compiler_options.time_report, false,
-                compiler_options, lfortran_pass_manager, opts.arg_c, nullptr,
-                opts.from_asr);
+                file_result = compile_src_to_object_file(arg_file, file_outfile,
+                    file_co.time_report, false, file_co, lfortran_pass_manager,
+                    opts.arg_c, nullptr, opts.from_asr);
 #else
-            std::cerr << "The -c option requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
-            return 1;
+                std::cerr << "The -c option requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
+                return 1;
 #endif
-        } else if (backend == Backend::c) {
-            result = compile_to_object_file_c(opts.arg_file, outfile, opts.arg_v, false,
-                    rtlib_c_header_dir, lfortran_pass_manager, compiler_options, opts.arg_c, nullptr);
-        } else if (backend == Backend::cpp) {
-            result = compile_to_object_file_cpp(opts.arg_file, outfile, opts.arg_v, false,
-                    true, rtlib_c_header_dir, compiler_options, opts.arg_c, nullptr);
-        } else if (backend == Backend::x86) {
-            result = compile_to_binary_x86(opts.arg_file, outfile, compiler_options.time_report, compiler_options);
-        } else if (backend == Backend::wasm) {
-            result = compile_to_binary_wasm(opts.arg_file, outfile, compiler_options.time_report, compiler_options);
-        } else if (backend == Backend::fortran) {
-            result = compile_to_binary_fortran(opts.arg_file, outfile, compiler_options, lfortran_pass_manager);
-        } else if (backend == Backend::mlir) {
+            } else if (backend == Backend::c) {
+                file_result = compile_to_object_file_c(arg_file, file_outfile,
+                    opts.arg_v, false, rtlib_c_header_dir, lfortran_pass_manager,
+                    file_co, opts.arg_c, nullptr);
+            } else if (backend == Backend::cpp) {
+                file_result = compile_to_object_file_cpp(arg_file, file_outfile,
+                    opts.arg_v, false, true, rtlib_c_header_dir, file_co,
+                    opts.arg_c, nullptr);
+            } else if (backend == Backend::x86) {
+                file_result = compile_to_binary_x86(arg_file, file_outfile,
+                    file_co.time_report, file_co);
+            } else if (backend == Backend::wasm) {
+                file_result = compile_to_binary_wasm(arg_file, file_outfile,
+                    file_co.time_report, file_co);
+            } else if (backend == Backend::fortran) {
+                file_result = compile_to_binary_fortran(arg_file, file_outfile,
+                    file_co, lfortran_pass_manager);
+            } else if (backend == Backend::mlir) {
 #ifdef HAVE_LFORTRAN_MLIR
-            result = handle_mlir(opts.arg_file, outfile, compiler_options, false, false);
+                file_result = handle_mlir(arg_file, file_outfile, file_co,
+                    false, false);
 #else
-            std::cerr << "The -c option with `--backend=mlir` requires the "
-                "MLIR backend to be enabled. Recompile with `WITH_MLIR=yes`."
-                << std::endl;
-            return 1;
+                std::cerr << "The -c option with `--backend=mlir` requires the "
+                    "MLIR backend to be enabled. Recompile with `WITH_MLIR=yes`."
+                    << std::endl;
+                return 1;
 #endif
-        } else {
-            throw LCompilers::LCompilersException("Unsupported backend.");
+            } else {
+                throw LCompilers::LCompilersException("Unsupported backend.");
+            }
+            if (file_co.time_report) {
+                compiler_options.po.vector_of_time_report.insert(
+                    compiler_options.po.vector_of_time_report.end(),
+                    file_co.po.vector_of_time_report.begin(),
+                    file_co.po.vector_of_time_report.end());
+            }
+            if (file_result != 0) {
+                if (result == 0) result = file_result;
+                if (!compiler_options.continue_compilation) {
+                    break;
+                }
+            }
         }
         if (compiler_options.time_report) {
             auto end_time = std::chrono::high_resolution_clock::now();
