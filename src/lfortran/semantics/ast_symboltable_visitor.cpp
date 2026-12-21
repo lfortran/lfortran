@@ -1231,6 +1231,7 @@ public:
         }
         complete_common_blocks(x.m_items, x.n_items);
         report_untyped_attribute_symbols();
+        validate_pending_protected();
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (!is_equivalence_declaration(x.m_items[i])) continue;

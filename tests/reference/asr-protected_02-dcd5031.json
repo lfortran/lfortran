@@ -1,0 +1,13 @@
+{
+    "basename": "asr-protected_02-dcd5031",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/protected_02.f90",
+    "infile_hash": "013260c074a01db53dbb17de0610cc57378dbb4fe729100922fb8d73",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-protected_02-dcd5031.stdout",
+    "stdout_hash": "5c41e288562806144d5109fb5b8cab748e1ae1d8366f17e632e2b2f2",
+    "stderr": "asr-protected_02-dcd5031.stderr",
+    "stderr_hash": "a29d9e651e1e80ee303b0db20fb90812926b6b98ea211777bf29e903",
+    "returncode": 1
+}

@@ -2824,6 +2824,109 @@ public:
     std::set<std::string> assgnd_volatile;
     std::set<std::string> assgnd_asynchronous;
     std::vector<std::pair<std::string, Location>> assgnd_contiguous;
+    std::vector<std::pair<std::string, Location>> assgnd_protected;
+
+    bool has_pending_protected(const std::string &name) const {
+        for (const auto &entry : assgnd_protected) {
+            if (entry.first == name) return true;
+        }
+        return false;
+    }
+
+    bool take_pending_protected(const std::string &name) {
+        auto end = std::remove_if(assgnd_protected.begin(),
+            assgnd_protected.end(),
+            [&](const std::pair<std::string, Location> &entry) {
+                return entry.first == name;
+            });
+        bool found = end != assgnd_protected.end();
+        assgnd_protected.erase(end, assgnd_protected.end());
+        return found;
+    }
+
+    bool is_in_module_spec_part() const {
+        if (!in_module || in_Subroutine || is_derived_type) {
+            return false;
+        }
+        if (current_scope == nullptr || current_scope->asr_owner == nullptr
+                || !ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner)) {
+            return false;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner);
+        return ASR::is_a<ASR::Module_t>(*owner)
+            && ASR::down_cast<ASR::Module_t>(owner)->m_parent_module == nullptr;
+    }
+
+    bool apply_protected_to_symbol(ASR::symbol_t *sym_, const std::string &sym,
+            const Location &loc) {
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*sym_)) {
+            diag.add(Diagnostic(
+                "`protected` attribute cannot be applied to use-associated symbol '" + sym + "'",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            return false;
+        }
+        if (!ASR::is_a<ASR::Variable_t>(*sym_)) {
+            diag.add(Diagnostic(
+                "`protected` attribute can only be applied to variables",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            return false;
+        }
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym_);
+        if (v->m_storage == ASR::storage_typeType::Parameter) {
+            diag.add(Diagnostic(
+                "`parameter` attribute conflicts with `protected` attribute",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            return false;
+        }
+        if (v->m_common_block != nullptr) {
+            diag.add(Diagnostic(
+                "protected variable '" + sym + "' cannot be in a common block",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            return false;
+        }
+        v->m_is_protected = true;
+        return true;
+    }
+
+    void validate_pending_protected() {
+        std::vector<std::pair<std::string, Location>> pending;
+        pending.swap(assgnd_protected);
+        bool has_error = false;
+        for (const auto &entry : pending) {
+            ASR::symbol_t *sym_ = current_scope->get_symbol(entry.first);
+            if (!sym_) {
+                if (compiler_options.implicit_typing && !entry.first.empty()
+                        && implicit_dictionary[std::string(1, entry.first[0])] != nullptr) {
+                    sym_ = declare_implicit_variable2(entry.second, entry.first,
+                        ASR::intentType::Local,
+                        implicit_dictionary[std::string(1, entry.first[0])]);
+                    ASR::down_cast<ASR::Variable_t>(sym_)->m_is_protected = true;
+                    continue;
+                }
+                diag.add(Diagnostic(
+                    "`protected` attribute can only be applied to declared variables",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {entry.second})
+                    }));
+                has_error = true;
+                continue;
+            }
+            if (!apply_protected_to_symbol(sym_, entry.first, entry.second)) {
+                has_error = true;
+            }
+        }
+        if (has_error && !compiler_options.continue_compilation) {
+            throw SemanticAbort();
+        }
+    }
 
     bool has_pending_contiguous(const std::string &name) const {
         for (const auto &entry : assgnd_contiguous) {
@@ -2923,6 +3026,7 @@ public:
         std::set<std::string> volatile_;
         std::set<std::string> asynchronous;
         std::vector<std::pair<std::string, Location>> contiguous;
+        std::vector<std::pair<std::string, Location>> protected_;
         std::map<std::string, ASR::symbol_t*> only_attributes_without_type;
         std::set<std::string> allocatable_stmt;
         std::set<std::string> pointer_stmt;
@@ -2936,6 +3040,7 @@ public:
             volatile_.swap(v.assgnd_volatile);
             asynchronous.swap(v.assgnd_asynchronous);
             contiguous.swap(v.assgnd_contiguous);
+            protected_.swap(v.assgnd_protected);
             only_attributes_without_type.swap(
                 v.symbols_having_only_attributes_without_type);
             allocatable_stmt.swap(v.allocatable_stmt_names);
@@ -2955,6 +3060,7 @@ public:
             v.assgnd_volatile.swap(volatile_);
             v.assgnd_asynchronous.swap(asynchronous);
             v.assgnd_contiguous.swap(contiguous);
+            v.assgnd_protected.swap(protected_);
             v.symbols_having_only_attributes_without_type.swap(
                 only_attributes_without_type);
             v.allocatable_stmt_names.swap(allocatable_stmt);
@@ -8564,6 +8670,9 @@ public:
         if (v.m_storage == ASR::storage_typeType::Parameter) {
             reject("named constant '" + name + "' cannot be in a common block");
         }
+        if (v.m_is_protected) {
+            reject("protected variable '" + name + "' cannot be in a common block");
+        }
         if (ASRUtils::is_allocatable(v.m_type)) {
             reject("allocatable variable '" + name + "' cannot be in a "
                 "common block");
@@ -11867,6 +11976,16 @@ public:
                                 Level::Error, Stage::Semantic, {
                                     Label("",{x.base.base.loc})
                                 }));
+                        } else if (sa->m_attr == AST::simple_attributeType
+                                ::AttrProtected) {
+                            diag.add(Diagnostic(
+                                "the protected statement requires a list of entities",
+                                Level::Error, Stage::Semantic, {
+                                    Label("",{x.base.base.loc})
+                                }));
+                            if (!compiler_options.continue_compilation) {
+                                throw SemanticAbort();
+                            }
                         } else {
                             diag.add(Diagnostic(
                                 "Attribute declaration not supported yet",
@@ -11885,6 +12004,14 @@ public:
                                 check_access_id_given_once(s, true);
                             }
                             if (s.m_name == nullptr) {
+                                if (sa->m_attr == AST::simple_attributeType::AttrProtected) {
+                                    diag.add(Diagnostic(
+                                        "`protected` attribute can only be applied to variables",
+                                        Level::Error, Stage::Semantic, {
+                                            Label("", {x.base.base.loc})
+                                        }));
+                                    throw SemanticAbort();
+                                }
                                 if (s.m_spec->type == AST::decl_attributeType::AttrIntrinsicOperator) {
                                     // Operator Overloading Encountered
                                     if( sa->m_attr != AST::simple_attributeType::AttrPublic &&
@@ -11994,6 +12121,18 @@ public:
                                     if (!sym_) {
                                         assgnd_storage[sym] = std::make_pair(ASR::storage_typeType::Parameter, s.m_initializer);
                                     } else {
+                                        ASR::symbol_t *sym_past_ext =
+                                            ASRUtils::symbol_get_past_external(sym_);
+                                        if (ASR::is_a<ASR::Variable_t>(*sym_past_ext)
+                                                && ASR::down_cast<ASR::Variable_t>(
+                                                    sym_past_ext)->m_is_protected) {
+                                            diag.add(Diagnostic(
+                                                "`parameter` attribute conflicts with `protected` attribute",
+                                                Level::Error, Stage::Semantic, {
+                                                    Label("", {x.base.base.loc})
+                                                }));
+                                            throw SemanticAbort();
+                                        }
                                         // Try to evaluate the parameter initializer
                                         // If it fails (e.g., semantic error), don't create the parameter
                                         // to avoid creating parameters without symbolic_value in continue-compilation mode
@@ -12416,6 +12555,35 @@ public:
                                 } else if (sa->m_attr == AST::simple_attributeType::AttrVolatile) {
                                     assgnd_volatile.insert(to_lower(sym));
                                     set_scoped_variable_attribute(sym, false, x.base.base.loc);
+                                } else if (sa->m_attr == AST::simple_attributeType::AttrProtected) {
+                                    if (!is_in_module_spec_part()) {
+                                        diag.add(Diagnostic(
+                                            "`protected` attribute is only allowed in specification part of a module",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {x.base.base.loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
+                                    if (s.n_dim > 0 || s.m_initializer != nullptr) {
+                                        diag.add(Diagnostic(
+                                            "`protected` statement entity '" + sym + "' must be a variable name",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {s.loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
+                                    ASR::symbol_t *sym_ = current_scope->get_symbol(sym);
+                                    if (sym_) {
+                                        if (!apply_protected_to_symbol(sym_, sym, s.loc)) {
+                                            if (!compiler_options.continue_compilation) {
+                                                throw SemanticAbort();
+                                            }
+                                        }
+                                    } else {
+                                        if (!has_pending_protected(sym)) {
+                                            assgnd_protected.emplace_back(sym, s.loc);
+                                        }
+                                    }
                                 } else {
                                     diag.add(Diagnostic(
                                         "Attribute declaration not supported",
@@ -12427,7 +12595,8 @@ public:
                                 ASR::symbol_t* sym_ = current_scope->resolve_symbol(sym);
                                 if (!sym_ && compiler_options.implicit_typing &&
                                     sa->m_attr != AST::simple_attributeType::AttrExternal &&
-                                    sa->m_attr != AST::simple_attributeType::AttrContiguous
+                                    sa->m_attr != AST::simple_attributeType::AttrContiguous &&
+                                    sa->m_attr != AST::simple_attributeType::AttrProtected
                                 ) {
                                     ASR::expr_t* value = nullptr;
                                     if (sa->m_attr == AST::simple_attributeType::AttrParameter) {
@@ -13732,6 +13901,9 @@ public:
                 if (!is_derived_type && has_pending_contiguous(sym)) {
                     contig_attr = true;
                 }
+                if (!is_derived_type && has_pending_protected(sym)) {
+                    is_protected = true;
+                }
                 std::vector<std::string> shadowed_attributes;
                 for (auto &item: current_scope->get_scope()) {
                     if (!ASR::is_a<ASR::ScopedVariableAttribute_t>(*item.second)) continue;
@@ -13852,6 +14024,7 @@ public:
                         throw SemanticAbort();
                     }
                 };
+                bool is_kind_parameter = false;
                 if (x.n_attributes > 0) {
                     for (size_t i=0; i < x.n_attributes; i++) {
                         AST::decl_attribute_t *a = x.m_attributes[i];
@@ -13888,7 +14061,6 @@ public:
                         }
                     }
 
-                    bool is_kind_parameter = false;
                     for (size_t i=0; i < x.n_attributes; i++) {
                         AST::decl_attribute_t *a = x.m_attributes[i];
                         if (AST::is_a<AST::SimpleAttribute_t>(*a)) {
@@ -14062,27 +14234,33 @@ public:
                             throw SemanticAbort();
                         }
                     }
-
-                    if (is_protected && !in_module) {
-                        diag.add((Diagnostic(
-                            "`protected` attribute is only allowed in specification part of a module",
-                            Level::Error, Stage::Semantic, {
-                                Label("",{x.base.base.loc})
-                            }
-                        )));
-                        throw SemanticAbort();
+                }
+                if (is_protected && !is_in_module_spec_part()) {
+                    if (!is_derived_type) {
+                        take_pending_protected(sym);
                     }
-                    if (is_protected && storage_type == ASR::storage_typeType::Parameter) {
-                        diag.add((Diagnostic(
-                            "`parameter` attribute conflicts with `protected` attribute",
-                            Level::Error, Stage::Semantic, {
-                                Label("",{x.base.base.loc})
-                            }
-                        )));
-                        throw SemanticAbort();
+                    diag.add((Diagnostic(
+                        "`protected` attribute is only allowed in specification part of a module",
+                        Level::Error, Stage::Semantic, {
+                            Label("",{x.base.base.loc})
+                        }
+                    )));
+                    throw SemanticAbort();
+                }
+                if (is_protected && storage_type == ASR::storage_typeType::Parameter) {
+                    if (!is_derived_type) {
+                        take_pending_protected(sym);
                     }
-
-                    check_allocatable_pointer_conflicts();
+                    diag.add((Diagnostic(
+                        "`parameter` attribute conflicts with `protected` attribute",
+                        Level::Error, Stage::Semantic, {
+                            Label("",{x.base.base.loc})
+                        }
+                    )));
+                    throw SemanticAbort();
+                }
+                check_allocatable_pointer_conflicts();
+                if (x.n_attributes > 0) {
                     if (s_intent == ASRUtils::intent_out && value_attr) {
                         diag.add(Diagnostic(
                             "`value` attribute conflicts with `intent(out)` attribute",
@@ -14101,8 +14279,6 @@ public:
                             }));
                         throw SemanticAbort();
                     }
-                } else {
-                    check_allocatable_pointer_conflicts();
                 }
                 // Per Fortran 2018 Section 8.5.8.1, an array-spec in an
                 // entity-decl overrides the array-spec in a DIMENSION
@@ -14545,6 +14721,12 @@ public:
                                     take_pending_contiguous(sym);
                                 }
                             }
+                            if (is_protected) {
+                                symbol_variable->m_is_protected = true;
+                                if (!is_derived_type) {
+                                    take_pending_protected(sym);
+                                }
+                            }
                             if (corank > 0) {
                                 symbol_variable->m_codims = codims.p;
                                 symbol_variable->n_codims = codims.n;
@@ -14575,6 +14757,9 @@ public:
                             variable_added_to_symtab = ASR::down_cast<ASR::Variable_t>(ASR::down_cast<ASR::symbol_t>(v));
                             if (contig_attr && !is_derived_type) {
                                 take_pending_contiguous(sym);
+                            }
+                            if (is_protected && !is_derived_type) {
+                                take_pending_protected(sym);
                             }
                         }
                         if( is_derived_type ) {
@@ -16092,6 +16277,12 @@ public:
                         variable_added_to_symtab->m_contiguous_attr = true;
                         if (!is_derived_type) {
                             take_pending_contiguous(sym);
+                        }
+                    }
+                    if (is_protected) {
+                        variable_added_to_symtab->m_is_protected = true;
+                        if (!is_derived_type) {
+                            take_pending_protected(sym);
                         }
                     }
                     ASRUtils::anchor_cptr_null_constant_to_type_declaration(

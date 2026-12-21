@@ -7818,6 +7818,11 @@ filename = "errors/protected_01.f90"
 asr = true
 
 [[test]]
+filename = "errors/protected_02.f90"
+asr = true
+options = "--continue-compilation"
+
+[[test]]
 filename = "errors/interface_01.f90"
 asr = true
 
