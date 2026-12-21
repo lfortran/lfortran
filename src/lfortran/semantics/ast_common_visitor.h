@@ -2562,7 +2562,6 @@ public:
         {"range", IntrinsicSignature({"x"}, 1, 1)},
         {"tiny", IntrinsicSignature({"x"}, 1, 1)},
         {"huge", IntrinsicSignature({"x"}, 1, 1)},
-        {"loc", IntrinsicSignature({"x"}, 1, 1)},
         {"epsilon", IntrinsicSignature({"x"}, 1, 1)},
         {"digits", IntrinsicSignature({"x"}, 1, 1)},
         {"present", IntrinsicSignature({"a"}, 1, 1)},
@@ -27130,6 +27129,7 @@ public:
         }
         return var_name == "dble" || var_name == "float" ||
             var_name == "dfloat" || var_name == "sizeof" ||
+            var_name == "loc" ||
             is_intrinsic_registry_function(var_name);
     }
 
@@ -27649,6 +27649,11 @@ public:
             tmp = create_SizeOf(x);
             return nullptr;
         }
+        if (var_name == "loc") {
+            is_function = false;
+            tmp = create_Loc(x);
+            return nullptr;
+        }
         std::string specific_var_name = var_name;
         bool is_specific_type_intrinsic = intrinsic_mapping.count(var_name);
         if( is_intrinsic_registry_function(var_name)) {
@@ -27779,7 +27784,7 @@ public:
 
                     std::vector<size_t> array_indices_in_args = find_array_indices_in_args(args);
                     std::vector<std::string> inquiry_functions = {"epsilon", "radix", "range", "precision", "rank", "tiny", "huge", "bit_size", "new_line", "digits",
-                        "maxexponent", "minexponent", "storage_size", "kind", "is_contiguous", "loc"};
+                        "maxexponent", "minexponent", "storage_size", "kind", "is_contiguous"};
                     if (are_all_args_evaluated &&
                         (std::find(inquiry_functions.begin(), inquiry_functions.end(), var_name) == inquiry_functions.end()) &&
                         !array_indices_in_args.empty())
@@ -28152,6 +28157,96 @@ public:
         }
         return ASR::make_SizeOfType_t(al, x.base.base.loc, arg_type,
             size_type, value);
+    }
+
+    static bool is_loc_addressable(ASR::expr_t* expr) {
+        if (!expr) return false;
+        switch (expr->type) {
+            case ASR::exprType::Var: {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(expr)->m_v);
+                if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                    return ASR::down_cast<ASR::Variable_t>(sym)->m_storage !=
+                        ASR::storage_typeType::Parameter;
+                }
+                return ASR::is_a<ASR::Function_t>(*sym);
+            }
+            case ASR::exprType::StructInstanceMember:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v);
+            case ASR::exprType::UnionInstanceMember:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::UnionInstanceMember_t>(expr)->m_v);
+            case ASR::exprType::ArrayItem:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v);
+            case ASR::exprType::ArraySection:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ArraySection_t>(expr)->m_v);
+            case ASR::exprType::StringSection:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::StringSection_t>(expr)->m_arg);
+            case ASR::exprType::StringItem:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::StringItem_t>(expr)->m_arg);
+            case ASR::exprType::ComplexRe:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+            case ASR::exprType::ComplexIm:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+            case ASR::exprType::CoarrayRef:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::CoarrayRef_t>(expr)->m_var);
+            case ASR::exprType::GetPointer:
+                return true;
+            case ASR::exprType::FunctionCall:
+                return ASRUtils::is_pointer(ASRUtils::expr_type(expr));
+            default:
+                return false;
+        }
+    }
+
+    ASR::asr_t* create_Loc(const AST::FuncCallOrArray_t& x) {
+        const Location& loc = x.base.base.loc;
+        Vec<ASR::expr_t*> args;
+        std::vector<std::string> kwarg_names = {"X"};
+        handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("loc"));
+        ASR::expr_t* arg = args[0];
+        if (!is_loc_addressable(arg)) {
+            diag.add(Diagnostic(
+                "the 'x' argument of 'loc' intrinsic must be a variable or procedure",
+                Level::Error, Stage::Semantic, {
+                    Label("", {arg->base.loc})
+                }));
+            throw SemanticAbort();
+        }
+        ASR::expr_t* orig_arg = arg;
+        if (!ASR::is_a<ASR::GetPointer_t>(*arg) &&
+                !ASRUtils::is_pointer(ASRUtils::expr_type(arg))) {
+            ASR::ttype_t* ptr_type = ASRUtils::make_Pointer_t_util(al, loc,
+                ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(arg)));
+            arg = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, arg, ptr_type, nullptr));
+        }
+        ASR::ttype_t* intptr_type = ASRUtils::TYPE(
+            ASR::make_Integer_t(al, loc, compiler_options.po.c_pointer_kind));
+        if (ASRUtils::is_class_type(ASRUtils::extract_type(ASRUtils::expr_type(orig_arg))) &&
+                !ASRUtils::is_assumed_type_dummy(orig_arg)) {
+            return ASR::make_Cast_t(
+                al, loc, arg, ASR::cast_kindType::PointerToInteger, intptr_type,
+                nullptr, nullptr);
+        }
+        ASR::ttype_t* cptr_type = ASRUtils::TYPE(ASR::make_CPtr_t(
+            al, loc, ASR::cptr_kindType::CPointer));
+        ASR::expr_t* cptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(
+            al, loc, arg, cptr_type, nullptr));
+        ASR::ttype_t* u64_type = ASRUtils::TYPE(ASR::make_UnsignedInteger_t(al, loc, 8));
+        ASR::expr_t* u64 = ASRUtils::EXPR(ASR::make_Cast_t(
+            al, loc, cptr, ASR::cast_kindType::CPtrToUnsignedInteger, u64_type,
+            nullptr, nullptr));
+        return ASR::make_Cast_t(
+            al, loc, u64, ASR::cast_kindType::UnsignedIntegerToInteger, intptr_type,
+            nullptr, nullptr);
     }
     
     ASR::asr_t* handle_intrinsic_float_dfloat(Allocator &al, Vec<ASR::call_arg_t> args,
@@ -31616,7 +31711,7 @@ public:
                 !ASRUtils::is_intrinsic_symbol(parent_sym);
             if (!is_v_dummy_arg && !user_function_found &&
                     (intrinsic_procedures.is_intrinsic(var_name) ||
-                    is_intrinsic_registry_function(var_name))) {
+                    is_fortran_intrinsic_function(var_name))) {
                 if (compiler_options.implicit_interface) {
                     bool is_function = true;
                     if ( !is_external_procedure ) {

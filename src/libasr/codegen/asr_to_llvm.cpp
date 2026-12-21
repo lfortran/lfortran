@@ -16485,10 +16485,7 @@ public:
         // double pointer, so we need to load one time and then
         // use it later on.
         ASR::ttype_t* asr_type = ASRUtils::expr_type(asr_expr);
-        if(LLVM::is_llvm_pointer(*asr_type) &&
-            (LLVM::is_llvm_pointer(*ASRUtils::type_get_past_allocatable_pointer(asr_type))
-             || ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(asr_type))
-             || ASR::is_a<ASR::Pointer_t>(*asr_type))) {
+        if (LLVM::is_llvm_pointer(*asr_type)) {
             ASR::ttype_t* contained_type = ASRUtils::type_get_past_allocatable_pointer(asr_type);
             llvm::Type* llvm_ty = llvm_utils->get_type_from_ttype_t_util(asr_expr, contained_type, module.get());
             // FunctionType already maps to a pointer type (fntype*) in LLVM,
@@ -16574,40 +16571,50 @@ public:
     // unlimited-polymorphic box that holds the actual argument's dynamic type
     // and address (for an array, by a descriptor whose elements are such
     // boxes), so return the box's data pointer rather than the box's own
-    // address.
-    llvm::Value* assumed_type_actual_address(ASR::expr_t* expr, llvm::Value* value) {
-        if (!ASR::is_a<ASR::GetPointer_t>(*expr)) {
+    // address. When `unwrap_all_polymorphic` is true (used by `loc()` via
+    // `PointerToInteger`), also unwrap `class(t)` and `class(*)` boxes while
+    // keeping `PointerToCPtr` intact for OpenMP/internal box passing.
+    llvm::Value* polymorphic_actual_address(ASR::expr_t* target, llvm::Value* value,
+            bool unwrap_all_polymorphic) {
+        ASR::ttype_t* target_type = ASRUtils::expr_type(target);
+        ASR::ttype_t* elem_type = ASRUtils::extract_type(target_type);
+        if (!ASRUtils::is_class_type(elem_type)) {
             return value;
         }
-        ASR::expr_t* target = ASR::down_cast<ASR::GetPointer_t>(expr)->m_arg;
-        if (!ASR::is_a<ASR::Var_t>(*target)) {
+        ASR::symbol_t* type_decl = nullptr;
+        bool is_assumed_type = false;
+        if (ASR::is_a<ASR::Var_t>(*target)) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(target)->m_v);
+            if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                is_assumed_type = ASRUtils::is_assumed_type_dummy(v) &&
+                    ASRUtils::is_unlimited_polymorphic_type(elem_type);
+                if (is_assumed_type &&
+                        ASRUtils::is_array(v->m_type) &&
+                        !ASRUtils::is_assumed_rank_array(v->m_type) &&
+                        ASRUtils::extract_physical_type(v->m_type) !=
+                            ASR::array_physical_typeType::DescriptorArray) {
+                    // A `type(*) a(*)` dummy is already the plain data address.
+                    return value;
+                }
+                type_decl = v->m_type_declaration;
+            }
+        }
+        if (!unwrap_all_polymorphic && !is_assumed_type) {
             return value;
         }
-        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-            ASR::down_cast<ASR::Var_t>(target)->m_v);
-        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
-            return value;
-        }
-        ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
-        if (!ASRUtils::is_assumed_type_dummy(v) ||
-                !ASRUtils::is_unlimited_polymorphic_type(ASRUtils::extract_type(v->m_type))) {
-            return value;
-        }
-        if (ASRUtils::is_array(v->m_type) &&
-                !ASRUtils::is_assumed_rank_array(v->m_type) &&
-                ASRUtils::extract_physical_type(v->m_type) !=
-                    ASR::array_physical_typeType::DescriptorArray) {
-            // A `type(*) a(*)` dummy is already the plain data address.
-            return value;
-        }
-        ASR::ttype_t* t = ASRUtils::type_get_past_allocatable_pointer(v->m_type);
+        ASR::ttype_t* t = ASRUtils::type_get_past_allocatable_pointer(target_type);
         llvm::Type* box_type = ASRUtils::is_array(t)
-            ? llvm_utils->get_el_type(target, ASRUtils::extract_type(t),
-                module.get(), v->m_type_declaration)
-            : llvm_utils->get_type_from_ttype_t_util(
-                t, v->m_type_declaration, module.get());
-        return unwrap_polymorphic_box_data(box_type,
-            builder->CreateBitCast(value, box_type->getPointerTo()));
+            ? llvm_utils->get_el_type(target, elem_type, module.get(), type_decl)
+            : (type_decl
+                ? llvm_utils->get_type_from_ttype_t_util(t, type_decl, module.get())
+                : llvm_utils->get_type_from_ttype_t_util(target, t, module.get()));
+        llvm::Value* box_ptr = builder->CreateBitCast(value, box_type->getPointerTo());
+        llvm::Value* data_field = llvm_utils->create_gep2(
+            box_type, box_ptr, POLYMORPHIC_BOX_DATA_FIELD);
+        llvm::Type* data_ptr_type = box_type->getStructElementType(POLYMORPHIC_BOX_DATA_FIELD);
+        return llvm_utils->CreateLoad2(data_ptr_type, data_field);
     }
 
     void visit_PointerToCPtr(const ASR::PointerToCPtr_t& x) {
@@ -16615,6 +16622,7 @@ public:
         ptr_loads = 0;
         this->visit_expr(*x.m_arg);
         ptr_loads = ptr_loads_copy;
+        ASR::expr_t* target_expr = x.m_arg;
         if( !ASR::is_a<ASR::GetPointer_t>(*x.m_arg) ) {
             note_address_taken(tmp);
             if (builder->GetInsertBlock() != nullptr) {
@@ -16629,16 +16637,15 @@ public:
                 }
             }
             tmp = GetPointerCPtrUtil(tmp, x.m_arg);
+        } else {
+            target_expr = ASR::down_cast<ASR::GetPointer_t>(x.m_arg)->m_arg;
         }
-        ASR::expr_t* target_expr = ASR::is_a<ASR::GetPointer_t>(*x.m_arg)
-            ? ASR::down_cast<ASR::GetPointer_t>(x.m_arg)->m_arg : x.m_arg;
-        if (ASRUtils::is_character(*expr_type(x.m_arg))
+        if( ASRUtils::is_character(*expr_type(x.m_arg))
                 // An inline bind(C)/SEQUENCE member already points to its bytes
-                && !ASRUtils::is_inline_character_struct_member(target_expr)) {
-            // Targetted physicalType is `char*`
+                && !ASRUtils::is_inline_character_struct_member(target_expr) ){ // Targetted physicalType is `char*`
             tmp = llvm_utils->get_string_data(ASRUtils::get_string_type(x.m_arg), tmp);
-        } else if (ASR::is_a<ASR::GetPointer_t>(*x.m_arg)) {
-            tmp = assumed_type_actual_address(x.m_arg, tmp);
+        } else {
+            tmp = polymorphic_actual_address(target_expr, tmp, false);
         }
         tmp = builder->CreateBitCast(tmp,
                     llvm::Type::getVoidTy(context)->getPointerTo());
@@ -26455,18 +26462,6 @@ public:
         }
     }
 
-    llvm::Value* get_pointer_to_variable(ASR::expr_t* var) {
-        if (llvm_symtab.find((uint64_t)var) != llvm_symtab.end()) {
-            return llvm_symtab[(uint64_t)var];
-        }
-        this->visit_expr_wrapper(var, true);
-        llvm::Value *val = tmp;
-        llvm::AllocaInst *alloc = builder->CreateAlloca(val->getType(), nullptr);
-        builder->CreateStore(val, alloc);
-        llvm_symtab[(uint64_t)var] = alloc;
-        return alloc;
-    }
-
     // The address of procedure `fn`, typed by its own ASR signature. The
     // LLVM function that owns the link name may have been declared with
     // another signature, e.g. a definition in this file for an external
@@ -27091,17 +27086,20 @@ public:
                 break;
             }
             case (ASR::cast_kindType::PointerToInteger): {
-                llvm::Value *ptr = nullptr;
-                if (ASR::is_a<ASR::Var_t>(*x.m_arg)) {
-                    ptr = get_pointer_to_variable(x.m_arg);
+                int64_t ptr_loads_copy = ptr_loads;
+                ptr_loads = 0;
+                this->visit_expr(*x.m_arg);
+                ptr_loads = ptr_loads_copy;
+                ASR::expr_t* target_expr = x.m_arg;
+                if (!ASR::is_a<ASR::GetPointer_t>(*x.m_arg)) {
+                    note_address_taken(tmp);
+                    tmp = GetPointerCPtrUtil(tmp, x.m_arg);
                 } else {
-                    this->visit_expr(*x.m_arg);
-                    llvm::Value *val = tmp;
-                    llvm::AllocaInst *alloc = builder->CreateAlloca(val->getType(), nullptr);
-                    builder->CreateStore(val, alloc);
-                    ptr = alloc;
+                    target_expr = ASR::down_cast<ASR::GetPointer_t>(x.m_arg)->m_arg;
                 }
-                tmp = builder->CreatePtrToInt(ptr, llvm::Type::getInt64Ty(context));
+                tmp = polymorphic_actual_address(target_expr, tmp, true);
+                int dest_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+                tmp = builder->CreatePtrToInt(tmp, llvm_utils->getIntType(dest_kind));
                 break;
             }
             case (ASR::cast_kindType::ClassToStruct): {
