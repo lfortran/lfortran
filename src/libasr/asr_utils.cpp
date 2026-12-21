@@ -15002,9 +15002,14 @@ ASR::asr_t* make_ArrayConstructor_t_util(Allocator &al, const Location &a_loc,
         dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
             al, a_loc, 1, ASRUtils::TYPE(ASR::make_Integer_t(al, a_loc, 4))));
         dims.push_back(al, dim);
+        ASR::array_physical_typeType phys_type =
+            (n_args > 0 && !ASRUtils::is_character(*a_type) &&
+             !ASRUtils::is_class_type(a_type))
+                ? ASR::array_physical_typeType::FixedSizeArray
+                : ASR::array_physical_typeType::PointerArray;
         a_type = ASRUtils::make_Array_t_util(al, dim.loc,
             a_type, dims.p, dims.size(), ASR::abiType::Source,
-            false, ASR::array_physical_typeType::PointerArray, true);
+            false, phys_type, true);
     } else if( ASR::is_a<ASR::Allocatable_t>(*a_type) ) {
         ASR::dimension_t* m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(a_type, m_dims);
