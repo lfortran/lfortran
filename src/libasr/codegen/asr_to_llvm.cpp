@@ -14213,13 +14213,11 @@ public:
                     LCOMPILERS_ASSERT(is_arg_dummy(arg->m_intent));
 
                     llvm::Value* llvm_sym = &llvm_arg;
-                    // A scalar `type(*)` dummy of a bind(c) procedure
-                    // receives the address of the actual. It is boxed here
-                    // with that address as its data, so that the body uses
-                    // it like any other `type(*)` dummy; an absent optional
-                    // dummy stays a null pointer.
-                    if (is_bindc_scalar_assumed_type_dummy(
-                            ASRUtils::get_FunctionType(x)->m_abi, arg)) {
+                    // A scalar `type(*)` dummy receives the address of the
+                    // actual. It is boxed here with that address as its data,
+                    // so that the body uses it like any other `type(*)` dummy;
+                    // an absent optional dummy stays a null pointer.
+                    if (is_scalar_assumed_type_dummy(arg)) {
                         llvm::Type* box_type = llvm_utils->get_type_from_ttype_t_util(
                             arg->m_type, arg->m_type_declaration, module.get());
                         llvm::Value* box = builder->CreateAlloca(
@@ -15128,14 +15126,14 @@ public:
             v->m_presence == ASR::presenceType::Optional;
     }
 
-    // Whether `v` is a scalar `type(*)` dummy of a procedure with the ABI
-    // `abi` that is bind(c). Such a dummy is the address of its actual
-    // (F2023 18.3.6), a C `void *`, not the polymorphic box that
-    // represents other `type(*)` dummies. The caller passes the address of
-    // the actual's data and the callee boxes it on entry.
-    static bool is_bindc_scalar_assumed_type_dummy(ASR::abiType abi,
-            const ASR::Variable_t* v) {
-        return abi == ASR::abiType::BindC && v != nullptr &&
+    // Whether `v` is a scalar `type(*)` dummy. A `type(*)` dummy has no
+    // dynamic type, so its ABI is the address of its actual argument (a C
+    // `void *`), both for bind(c) procedures (F2023 18.3.6) and for
+    // non-bind(c) procedures (such as Fortran interfaces to C libraries).
+    // The caller passes the address of the actual's data and the callee
+    // boxes it on entry.
+    static bool is_scalar_assumed_type_dummy(const ASR::Variable_t* v) {
+        return v != nullptr &&
             ASRUtils::is_assumed_type_dummy(v) &&
             !ASRUtils::is_array(v->m_type);
     }
@@ -34038,30 +34036,28 @@ public:
                         ASRUtils::type_get_past_pointer(orig_arg->m_type)),
                     ASRUtils::type_get_past_allocatable(
                         ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x.m_args[i].m_value))));
-                if (is_bindc_scalar_assumed_type_dummy(x_abi, orig_arg)) {
+                if (is_scalar_assumed_type_dummy(orig_arg)) {
                     // The dummy is the address of the actual's data, which
                     // the box holds. An absent actual of an optional dummy
                     // is a null box, however it was forwarded (an optional
                     // dummy, a host-associated one, or the local pointer that
-                    // replaces it), and its address is null too.
+                    // replaces it — including non-bind(c) optional dummies
+                    // whose m_presence was lowered to Required), and its
+                    // address is null too.
                     llvm::Type* box_type = llvm_utils->get_type_from_ttype_t_util(
                         orig_arg->m_type, orig_arg->m_type_declaration, module.get());
                     llvm::Value* box = builder->CreateBitCast(tmp,
                         box_type->getPointerTo());
-                    if (orig_arg->m_presence == ASR::presenceType::Optional) {
-                        llvm::Value* data = llvm_utils->CreateAlloca(
-                            *builder, llvm_utils->i8_ptr);
-                        builder->CreateStore(
-                            llvm::ConstantPointerNull::get(llvm_utils->i8_ptr), data);
-                        llvm_utils->create_if_else(builder->CreateIsNotNull(box),
-                            [&]() {
-                                builder->CreateStore(
-                                    unwrap_polymorphic_box_data(box_type, box), data);
-                            }, []() {});
-                        tmp = llvm_utils->CreateLoad2(llvm_utils->i8_ptr, data);
-                    } else {
-                        tmp = unwrap_polymorphic_box_data(box_type, box);
-                    }
+                    llvm::Value* data = llvm_utils->CreateAlloca(
+                        *builder, llvm_utils->i8_ptr);
+                    builder->CreateStore(
+                        llvm::ConstantPointerNull::get(llvm_utils->i8_ptr), data);
+                    llvm_utils->create_if_else(builder->CreateIsNotNull(box),
+                        [&]() {
+                            builder->CreateStore(
+                                unwrap_polymorphic_box_data(box_type, box), data);
+                        }, []() {});
+                    tmp = llvm_utils->CreateLoad2(llvm_utils->i8_ptr, data);
                     tmp = builder->CreateBitCast(tmp, box_type->getPointerTo());
                 }
             }
