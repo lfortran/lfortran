@@ -289,7 +289,7 @@ compilation options, output options, link options and so on.
 
 * `--fixed-form`, Parse the file assuming Fortran 66 format (6 spaces)
 * `--fixed-form-infer`, Use heuristics to infer if a file is in fixed form
-* `-ffixed-line-length-<n>`, Ignore text after column `<n>` (at least 7, default 72) of fixed-form lines; `-ffixed-line-length-none` (or `-ffixed-line-length-0`) uses the whole line
+* `--fixed-line-length=<n>`, Ignore text after column `<n>` (at least 7, default 72) of fixed-form lines; `--fixed-line-length=none` (or `--fixed-line-length=0`) uses the whole line. It does not select fixed form
 
 ### Source code processing
 
@@ -326,25 +326,30 @@ builtin macro values, not parser diagnostic remapping.
 * `-I <value>`, Include path for `include` statements
 * `-L <value>`, Library path for shared libraries
 * `-l <value>`, Link library naming a linkable shared library
+* `--linker-arg=<arg>`, Pass `<arg>` to the linker. Repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`. The files, `-L`, `-l` and `--linker-arg` reach the linker in command line order, so `--linker-arg=--whole-archive -lfoo --linker-arg=--no-whole-archive` applies to `foo` only. A file after `--` stays a file for the linker even if its name starts with `-`
 
 ### Compiler feature selections
 
-* `--fast`, Optimize for best performance on the host CPU (disable strict standard compliance). This implies native CPU selection unless `--march`, `--mcpu`, `--mtune`, or `--target` is specified. Without `--fast`, the LLVM backend runs no optimizations, like `-O0` in Clang and Flang (WebAssembly targets keep LLVM's default code generation level, which keeps the number of locals per function within engine limits); `-O<level>` is currently accepted and ignored. Runtime checks are off, and LLVM is told that the corresponding errors cannot happen (`nsw`, `noalias`, TBAA, and fast-math `nnan`/`ninf`).
+* `--fast`, Optimize for best performance on the host CPU (disable strict standard compliance). This implies native CPU selection unless `--arch`, `--cpu`, `--tune`, or `--target` is specified. Without `--fast`, the LLVM backend runs no optimizations, like `-O0` in Clang and Flang (WebAssembly targets keep LLVM's default code generation level, which keeps the number of locals per function within engine limits); `-O1`, `-O2` and `-O3` (or `-O 2`) are currently accepted and ignored; other levels, such as `-O0`, `-Os` or `-Ofast`, are rejected. Runtime checks are off, and LLVM is told that the corresponding errors cannot happen (`nsw`, `noalias`, TBAA, and fast-math `nnan`/`ninf`).
 * `--fast-safe`, The optimizations of `--fast`, with every runtime check still on. LLVM is not told that a runtime error cannot happen, so a failing check is reported instead of becoming undefined behavior. It selects the native CPU the same way `--fast` does. It cannot be combined with `--fast`. `--array-bounds-checking` and `--no-array-bounds-checking` override the check either mode would select.
-* `--implicit-argument-casting`, Allow implicit argument casting
+* `--implicit-argument-casting`, Allow implicit argument casting; `--no-implicit-argument-casting` disables it
+* `--default-integer-kind=<kind>`, Kind of the default integer type (`4` or `8`). Kind 8 also selects `--descriptor-index-64`
+* `--default-real-kind=<kind>`, Kind of the default real type (`4` or `8`). Double precision stays kind 8
 * `--internal-procedure-thunks <K>`, The number of instances of a procedure that can be active at the same time while holding procedure values of its internal procedures (default 8); see [Procedure values of internal procedures](#procedure-values-of-internal-procedures)
 * `--implicit-interface`, Allow implicit interface
-* `--implicit-typing`, Allow implicit typing
+* `--implicit-typing`, Allow implicit typing; `--no-implicit-typing` disables it
 * `--openmp`, Enable OpenMP
 * `--print-leading-space`, Print leading white space if format is unspecified
 * `--realloc-lhs-arrays`, Reallocate left hand side automatically for arrays
-* `--disable-realloc-lhs-arrays`, Disables reallocating left hand side automatically for arrays
+* `--no-realloc-lhs-arrays`, Do not reallocate left hand side automatically for arrays
 * `--target <value>`, Generate code for the given target
-* `-sSETTING[=VALUE]` or `-s SETTING[=VALUE]`, Forward a setting to the Emscripten driver when linking with an LLVM-based backend and `--target=wasm32-unknown-emscripten`. Repeat for multiple settings, for example `-sMODULARIZE -sEXPORT_ES6`. User settings follow the default stack and memory settings, so they can override them. Quote list or string values as single shell arguments, for example `"-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"`. These settings are not host linker flags; `-W` forwarding is unchanged.
-* `--march <value>`, Select the instruction-set architecture. Use `native` for the host ISA.
-* `--mcpu <value>`, Select both the CPU instruction set and scheduling model. Use `native` for the host CPU.
-* `--mtune <value>`, Select the CPU scheduling model without changing the instruction set. Use `native` for the host CPU.
-* `--mcmodel <model>`, Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`; target-dependent, e.g. `--mcmodel=medium` on x86-64 for programs with more than 2 GB of static data).
+* `-sSETTING[=VALUE]` or `-s SETTING[=VALUE]`, Forward a setting to the Emscripten driver when linking with an LLVM-based backend and `--target=wasm32-unknown-emscripten`. Repeat for multiple settings, for example `-sMODULARIZE -sEXPORT_ES6`. User settings follow the default stack and memory settings, so they can override them. Quote list or string values as single shell arguments, for example `"-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"`. These settings are not host linker arguments; `--linker-arg` forwarding is unchanged.
+* `--arch <value>`, Select the instruction-set architecture. Use `native` for the host ISA.
+* `--cpu <value>`, Select both the CPU instruction set and scheduling model. Use `native` for the host CPU. An explicit `--arch` or `--tune` overrides the corresponding part, in either order.
+* `--tune <value>`, Select the CPU scheduling model without changing the instruction set. Use `native` for the host CPU.
+* `--code-model <model>`, Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`; target-dependent, e.g. `--code-model=medium` on x86-64 for programs with more than 2 GB of static data). Every value given is validated; the last one is used.
+* `--pic`, Generate position independent code, as for a shared library.
+* `--pie`, Generate position independent code for an executable. It does not select a position independent executable link; add `--linker-arg=-pie` for that. WebAssembly targets keep their static relocation model.
 * `--backend` flag is used to specify the target backend for code generation in LFortran. The supported backends are:
   
   - `llvm`: The most advanced and default backend, used for generating LLVM IR or machine code through LLVM.
@@ -359,7 +364,9 @@ builtin macro values, not parser diagnostic remapping.
 
 * `--error-format <value>`, Control how errors are produced (human, short)
 * `--no-error-banner`, Turn off error banner
-* `--no-warnings`, Turn off all warnings
+* `--warnings[=<selector>]`, `--no-warnings[=<selector>]`, Report or hide the selected warning or group of warnings; see [Warnings](#warnings)
+* `--warnings-as-errors[=<selector>]`, `--no-warnings-as-errors[=<selector>]`, Make the selected reported warnings errors, or keep them warnings
+* `--style-suggestions`, `--no-style-suggestions`, Enable or turn off style suggestions
 * `-S`, Emit assembly, do not assemble or link
 * `--time-report`, Show compilation time report
 * `-v`, Be more verbose
@@ -378,6 +385,85 @@ builtin macro values, not parser diagnostic remapping.
 
 A number of command-line options select various text outputs useful
 for debugging the compiler.  See `lfortran --help` for a list.
+
+### Warnings
+
+`lfortran --help=warnings` lists every warning, its group and its default.
+A selector is a warning name or a group:
+
+* `implicit-save`, a variable is initialized in its declaration and therefore
+  has the `save` attribute implicitly (on by default)
+* `deprecated-option`, a temporary compatibility spelling of a command line
+  option is used (on by default, except for the quiet spellings that are
+  reported only on request; see
+  [Migrating from older options](#migrating-from-older-options))
+* `all`, every warning, including the ones that are off by default
+* `extra`, the warnings that are off by default in some cases
+
+Without a selector, `--warnings` restores the default of every warning and
+the other options apply to every warning. A warning name takes precedence over
+a group, and a group over the global options; among options of the same
+precedence, the last one wins. A hidden warning is never made an error. For
+example, `--no-warnings --warnings=implicit-save` reports only that warning,
+and `--warnings-as-errors --no-warnings-as-errors=deprecated-option` makes
+every reported warning an error except the deprecated options. Each
+diagnostic names the option that selects it:
+
+```text
+warning: '--mcpu=native' is deprecated; use '--cpu=native' instead [--warnings=deprecated-option]
+```
+
+Style suggestions are controlled separately by `--style-suggestions` and
+`--no-style-suggestions`, and are never made errors.
+
+### Migrating from older options
+
+The following spellings are deprecated and will be removed. They select the
+same setting as their canonical replacements, with identical validation. Each
+one is diagnosed at most once per invocation under the `deprecated-option`
+warning:
+
+| Deprecated option | Canonical replacement | Warning behavior |
+|---|---|---|
+| `--march=VALUE` | `--arch=VALUE` | Warns by default |
+| `--mcpu=VALUE` | `--cpu=VALUE` | Warns by default |
+| `--mtune=VALUE` | `--tune=VALUE` | Warns by default |
+| `--disable-implicit-argument-casting` | `--no-implicit-argument-casting` | Warns by default |
+| `--disable-realloc-lhs-arrays` | `--no-realloc-lhs-arrays` | Warns by default |
+| `-fdefault-real-8` | `--default-real-kind=8` | Warns by default |
+| `-fdefault-double-8` | omit it; double precision already stays kind 8, even with `--default-real-kind=8` | Warns by default |
+| `--generate-object-code` | `--separate-compilation` (not `-c`) | Warns by default |
+| `-fPIC` | `--pic` | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
+| `-fPIE` | `--pie` | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
+| `-Wl,ARG1,ARG2` | `--linker-arg=ARG1 --linker-arg=ARG2`, one per argument, in order | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
+| `-fdefault-integer-8` | `--default-integer-kind=8` | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
+| `--disable-implicit-typing` | `--no-implicit-typing` | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
+
+The five quiet spellings are still generated by build tools and wrappers
+(CMake, fpm, Spack, LAPACK ILP64 builds and the Fortran Playground), so they
+do not emit a warning unless explicitly requested. Each one will begin warning
+by default once the tools that generate it have released the replacement,
+independently of the others. An old spelling is removed once its producers use
+the replacement; the schedule is tracked in
+[#21043](https://github.com/lfortran/lfortran/issues/21043).
+
+Control deprecation diagnostics with the `deprecated-option` selector:
+
+* `--no-warnings=deprecated-option` suppresses all deprecated-option warnings.
+* `--warnings=deprecated-option` (or `--warnings=extra` / `--warnings=all`)
+  enables reporting for all deprecated options, including the five quiet ones.
+* `--warnings-as-errors=deprecated-option` (or `--warnings-as-errors`) turns
+  reported deprecated-option warnings into errors; combine with
+  `--warnings=deprecated-option` to make the quiet spellings errors too.
+
+`--mcmodel=VALUE` is now `--code-model=VALUE`, and
+`-ffixed-line-length-N` is now `--fixed-line-length=N`
+(`-ffixed-line-length-none` and `-ffixed-line-length-0` are
+`--fixed-line-length=none`). The old spellings of these two options are
+already retired and rejected with a hint naming the replacement. Other `-f`,
+`-m` and `-W` options, such as `-Wall` or `-Werror`, are rejected; use the
+warning options above and `--linker-arg`. An empty linker argument, as in
+`-Wl,-rpath,,`, `-Wl,a,,b` or `--linker-arg=`, is rejected.
 
 ## Examples
 
@@ -486,7 +572,7 @@ For mixed-language programs that need GCC-specific helpers such as
 compiler-rt if one is installed.
 
 For default dynamic links, LLD searches user library directories, including
-those passed with `-Wl,-L`, before the system directories. If a development
+those passed with `--linker-arg=-L<dir>`, before the system directories. If a development
 file such as `librt.so` or `librt.a` is missing, the linker scripts in
 `crt/host-libs/` beside the LFortran runtime resolve `-lrt` to the installed
 `librt.so.1`. This also works for library requests in linker scripts and
@@ -496,7 +582,7 @@ files remain valid for incremental builds.
 Legacy `.init` and `.fini` code runs as with the system C startup files on
 x86_64, AArch64 and ppc64le; RISC-V glibc does not use legacy
 `DT_INIT`/`DT_FINI` by default. An executable's explicit
-`-Wl,--init=setup` selects `setup` instead of `_init`, including for PIE
+`--linker-arg=--init=setup` selects `setup` instead of `_init`, including for PIE
 links. LFortran's `crt1.o` also supplies glibc's
 `__data_start` and weak `data_start` symbols. The bundled CRT objects and
 nonshared fallback archive remain native objects even when the compiler itself
