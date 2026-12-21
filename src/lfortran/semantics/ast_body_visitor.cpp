@@ -74,17 +74,22 @@ private:
     }
 
     bool is_intrinsic_team(ASR::expr_t *team) {
-        ASR::ttype_t *team_type = ASRUtils::expr_type(team);
-        if (!ASRUtils::is_struct(*team_type)) {
+        return is_intrinsic_iso_fortran_env_type(team, "team_type");
+    }
+
+    // Whether `e` is of the derived type `type_name` of iso_fortran_env
+    bool is_intrinsic_iso_fortran_env_type(ASR::expr_t *e, const std::string &type_name) {
+        ASR::ttype_t *e_type = ASRUtils::expr_type(e);
+        if (!ASRUtils::is_struct(*e_type)) {
             return false;
         }
 
-        ASR::symbol_t *team_sym = ASRUtils::get_struct_sym_from_struct_expr(team);
-        if (team_sym) {
-            team_sym = ASRUtils::symbol_get_past_external(team_sym);
+        ASR::symbol_t *type_sym = ASRUtils::get_struct_sym_from_struct_expr(e);
+        if (type_sym) {
+            type_sym = ASRUtils::symbol_get_past_external(type_sym);
         }
-        if (team_sym && ASR::is_a<ASR::Struct_t>(*team_sym)) {
-            ASR::Struct_t *struct_sym = ASR::down_cast<ASR::Struct_t>(team_sym);
+        if (type_sym && ASR::is_a<ASR::Struct_t>(*type_sym)) {
+            ASR::Struct_t *struct_sym = ASR::down_cast<ASR::Struct_t>(type_sym);
             SymbolTable *parent_scope = struct_sym->m_symtab->parent;
             if (parent_scope && parent_scope->asr_owner) {
                 ASR::asr_t *owner = parent_scope->asr_owner;
@@ -92,7 +97,7 @@ private:
                     ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
                     ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(ASR::down_cast<ASR::symbol_t>(owner));
                     return std::string(mod->m_name) == "lfortran_intrinsic_iso_fortran_env" &&
-                           std::string(struct_sym->m_name) == "team_type";
+                           std::string(struct_sym->m_name) == type_name;
                 }
             }
         }
@@ -14759,9 +14764,26 @@ public:
             args.p, args.n, 0);
     }
 
+    // `previous` is what an earlier specifier `name` of the same image
+    // control statement set, or null if there was none.
+    void check_specifier_once(ASR::expr_t *previous, const std::string &name,
+            const Location &loc, const std::string &stmt_name) {
+        if (previous) {
+            diag.add(Diagnostic(
+                "`" + name + "` specifier of `" + stmt_name + "` must not appear more than once",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+    }
+
     void check_stat(AST::event_attribute_t *attr, const Location &loc, const std::string &stmt_name, ASR::expr_t *&stat) {
+        check_specifier_once(stat, "stat", attr->base.loc, stmt_name);
         auto *s = AST::down_cast<AST::AttrStat_t>(attr);
         stat = ASRUtils::EXPR(resolve_variable(loc, to_lower(s->m_variable)));
+        check_stat_type(stat, loc, stmt_name);
+    }
+
+    void check_stat_type(ASR::expr_t *stat, const Location &loc, const std::string &stmt_name) {
         ASR::ttype_t *stat_type = ASRUtils::expr_type(stat);
         if (ASRUtils::is_array(stat_type)) {
             diag.add(Diagnostic(
@@ -14782,8 +14804,13 @@ public:
     }
 
     void check_errmsg(AST::event_attribute_t *attr, const Location &loc, const std::string &stmt_name, ASR::expr_t *&errmsg) {
+        check_specifier_once(errmsg, "errmsg", attr->base.loc, stmt_name);
         auto *e = AST::down_cast<AST::AttrErrmsg_t>(attr);
         errmsg = ASRUtils::EXPR(resolve_variable(loc, to_lower(e->m_variable)));
+        check_errmsg_type(errmsg, loc, stmt_name);
+    }
+
+    void check_errmsg_type(ASR::expr_t *errmsg, const Location &loc, const std::string &stmt_name) {
         ASR::ttype_t *errmsg_type = ASRUtils::expr_type(errmsg);
         if (ASRUtils::is_array(errmsg_type)) {
             diag.add(Diagnostic(
@@ -14804,6 +14831,7 @@ public:
     }
 
     void check_newindex(AST::event_attribute_t *attr, const Location &loc, const std::string &stmt_name, ASR::expr_t *&new_index) {
+        check_specifier_once(new_index, "new_index", attr->base.loc, stmt_name);
         auto *n = AST::down_cast<AST::AttrNewIndex_t>(attr);
         visit_expr(*n->m_value);
         new_index = ASRUtils::EXPR(tmp);
@@ -14837,6 +14865,11 @@ public:
                 check_stat(attr, loc, stmt_name, stat);
             } else if (AST::is_a<AST::AttrErrmsg_t>(*attr)) {
                 check_errmsg(attr, loc, stmt_name, errmsg);
+            } else {
+                diag.add(Diagnostic(
+                    "`new_index` is not a valid specifier of `" + stmt_name + "`",
+                    Level::Error, Stage::Semantic, {Label("", {attr->base.loc})}));
+                throw SemanticAbort();
             }
         }
     }
@@ -15288,6 +15321,135 @@ public:
         resolve_stat_errmsg_newindex(x.m_sync_stat, x.n_sync_stat, x.base.base.loc, "form team", stat, errmsg, new_index);
 
         tmp = ASR::make_FormTeam_t(al, x.base.base.loc, team_number, team, new_index, stat, errmsg);
+    }
+
+    // The checks shared by EVENT POST and EVENT WAIT: the event variable
+    // is a scalar of type event_type from iso_fortran_env that is a coarray,
+    // an element of one, or, only if `allow_coindexed`, coindexed.
+    ASR::expr_t* resolve_event_variable(AST::expr_t *ast_event_var,
+            const Location &loc, const std::string &stmt_name, bool allow_coindexed) {
+        if (!compiler_options.po.coarray) {
+            diag.add(Diagnostic(
+                "`" + stmt_name + "` is only supported with --coarray=true",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        visit_expr(*ast_event_var);
+        ASR::expr_t *event_var = ASRUtils::EXPR(tmp);
+        ASR::ttype_t *event_type = ASRUtils::expr_type(event_var);
+        if (ASRUtils::is_array(event_type)
+                || !is_intrinsic_iso_fortran_env_type(event_var, "event_type")) {
+            diag.add(Diagnostic(
+                "event variable of `" + stmt_name + "` must be a scalar of type "
+                "`event_type` from `iso_fortran_env`, found "
+                + ASRUtils::type_to_str_fortran_expr(event_type, event_var),
+                Level::Error, Stage::Semantic,
+                {Label("", {ast_event_var->base.loc})}));
+            throw SemanticAbort();
+        }
+        ASR::expr_t *base = event_var;
+        if (ASR::is_a<ASR::CoarrayRef_t>(*base)) {
+            if (!allow_coindexed) {
+                diag.add(Diagnostic(
+                    "event variable of `" + stmt_name + "` must not be coindexed",
+                    Level::Error, Stage::Semantic,
+                    {Label("", {ast_event_var->base.loc})}));
+                throw SemanticAbort();
+            }
+            base = ASR::down_cast<ASR::CoarrayRef_t>(base)->m_var;
+        }
+        if (ASR::is_a<ASR::ArrayItem_t>(*base)) {
+            base = ASR::down_cast<ASR::ArrayItem_t>(base)->m_v;
+        }
+        bool is_coarray = false;
+        if (ASR::is_a<ASR::Var_t>(*base)) {
+            ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(base)->m_v);
+            is_coarray = ASR::is_a<ASR::Variable_t>(*sym)
+                && ASR::down_cast<ASR::Variable_t>(sym)->n_codims > 0;
+        }
+        if (!is_coarray) {
+            diag.add(Diagnostic(
+                "event variable of `" + stmt_name + "` that is not a coarray "
+                "or an element of one is not supported yet",
+                Level::Error, Stage::Semantic,
+                {Label("", {ast_event_var->base.loc})}));
+            throw SemanticAbort();
+        }
+        return event_var;
+    }
+
+    // Resolves the STAT= and ERRMSG= of EVENT POST and the STAT=, ERRMSG=
+    // and, if `until_count` is not null, UNTIL_COUNT= of EVENT WAIT.
+    void resolve_event_specifiers(AST::event_attribute_t **attrs, size_t n_attrs,
+            const std::string &stmt_name, ASR::expr_t *&stat, ASR::expr_t *&errmsg,
+            ASR::expr_t **until_count) {
+        stat = nullptr;
+        errmsg = nullptr;
+        for (size_t i = 0; i < n_attrs; i++) {
+            AST::event_attribute_t *attr = attrs[i];
+            const Location &loc = attr->base.loc;
+            if (AST::is_a<AST::AttrStat_t>(*attr)) {
+                check_stat(attr, loc, stmt_name, stat);
+            } else if (AST::is_a<AST::AttrErrmsg_t>(*attr)) {
+                check_errmsg(attr, loc, stmt_name, errmsg);
+            } else if (AST::is_a<AST::AttrEventWaitKwArg_t>(*attr)) {
+                auto *kw = AST::down_cast<AST::AttrEventWaitKwArg_t>(attr);
+                std::string name = to_lower(kw->m_id);
+                visit_expr(*kw->m_value);
+                ASR::expr_t *value = ASRUtils::EXPR(tmp);
+                if (name == "stat") {
+                    check_specifier_once(stat, name, loc, stmt_name);
+                    check_stat_type(value, loc, stmt_name);
+                    stat = value;
+                } else if (name == "errmsg") {
+                    check_specifier_once(errmsg, name, loc, stmt_name);
+                    check_errmsg_type(value, loc, stmt_name);
+                    errmsg = value;
+                } else if (name == "until_count" && until_count) {
+                    check_specifier_once(*until_count, name, loc, stmt_name);
+                    ASR::ttype_t *value_type = ASRUtils::expr_type(value);
+                    if (ASRUtils::is_array(value_type) || !ASRUtils::is_integer(*value_type)) {
+                        diag.add(Diagnostic(
+                            "`until_count` argument of `" + stmt_name
+                            + "` must be a scalar integer, found "
+                            + ASRUtils::type_to_str_fortran_expr(value_type, value),
+                            Level::Error, Stage::Semantic, {Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
+                    *until_count = value;
+                } else {
+                    diag.add(Diagnostic(
+                        "`" + name + "` is not a valid specifier of `" + stmt_name + "`",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+            } else {
+                diag.add(Diagnostic(
+                    "`new_index` is not a valid specifier of `" + stmt_name + "`",
+                    Level::Error, Stage::Semantic, {Label("", {loc})}));
+                throw SemanticAbort();
+            }
+        }
+    }
+
+    void visit_EventPost(const AST::EventPost_t &x) {
+        ASR::expr_t *event_var = resolve_event_variable(x.m_variable,
+            x.base.base.loc, "event post", true);
+        ASR::expr_t *stat = nullptr;
+        ASR::expr_t *errmsg = nullptr;
+        resolve_event_specifiers(x.m_stat, x.n_stat, "event post", stat, errmsg, nullptr);
+        tmp = ASR::make_EventPost_t(al, x.base.base.loc, event_var, stat, errmsg);
+    }
+
+    void visit_EventWait(const AST::EventWait_t &x) {
+        ASR::expr_t *event_var = resolve_event_variable(x.m_variable,
+            x.base.base.loc, "event wait", false);
+        ASR::expr_t *until_count = nullptr;
+        ASR::expr_t *stat = nullptr;
+        ASR::expr_t *errmsg = nullptr;
+        resolve_event_specifiers(x.m_spec, x.n_spec, "event wait", stat, errmsg, &until_count);
+        tmp = ASR::make_EventWait_t(al, x.base.base.loc, event_var, until_count, stat, errmsg);
     }
 
     void visit_Nullify(const AST::Nullify_t &x) {

@@ -7180,6 +7180,25 @@ filename = "errors/coarray_02.f90"
 asr = true
 
 [[test]]
+filename = "errors/coarray_event_01.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/coarray_event_02.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/coarray_event_03.f90"
+asr = true
+
+[[test]]
+filename = "errors/coarray_event_04.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
 filename = "errors/get_team_01.f90"
 asr = true
 options = "--coarray=true"
@@ -8116,6 +8135,12 @@ options = "--coarray=true"
 
 [[test]]
 filename = "coarray_sync_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_events_01.f90"
 fortran = true
 pass = "coarray"
 options = "--coarray=true"

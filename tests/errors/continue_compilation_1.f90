@@ -6788,3 +6788,28 @@ contains
         r2 = eoshift(a2, 1, boundary=b2)
     end subroutine
 end module
+
+module cc1_image_control_specifiers_m
+    use iso_fortran_env, only: team_type
+contains
+    subroutine cc1_sync_all_stat_twice()
+        integer :: s, t
+        sync all (stat=s, stat=t)  ! {Error} `stat` specifier of `sync all` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_memory_errmsg_twice()
+        character(len=20) :: m1, m2
+        sync memory (errmsg=m1, errmsg=m2)  ! {Error} `errmsg` specifier of `sync memory` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_images_stat_twice()
+        integer :: s, t
+        character(len=20) :: m1
+        sync images (*, stat=s, errmsg=m1, stat=t)  ! {Error} `stat` specifier of `sync images` must not appear more than once
+    end subroutine
+    subroutine cc1_form_team_new_index_twice()
+        type(team_type) :: tm
+        form team (1, tm, new_index=1, new_index=2)  ! {Error} `new_index` specifier of `form team` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_all_new_index()
+        sync all (new_index=1)  ! {Error} `new_index` is not a valid specifier of `sync all`
+    end subroutine
+end module

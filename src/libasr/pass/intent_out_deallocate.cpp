@@ -1333,6 +1333,23 @@ public:
             out_stmts, !ASRUtils::is_array(ASRUtils::expr_type(entity)));
     }
 
+    void emit_entity_default_init(ASR::expr_t *entity, SymbolTable *scope,
+            Vec<ASR::stmt_t*> &out_stmts) {
+        ASR::symbol_t* decl_sym = ASRUtils::symbol_get_past_external(
+            ASRUtils::get_struct_sym_from_struct_expr(entity));
+        LCOMPILERS_ASSERT(decl_sym != nullptr &&
+            ASR::is_a<ASR::Struct_t>(*decl_sym));
+        ASR::Struct_t* struct_type = ASR::down_cast<ASR::Struct_t>(decl_sym);
+        const Location &loc = entity->base.loc;
+        if (ASRUtils::is_array(ASRUtils::expr_type(entity))) {
+            emit_array_component_default_init_stmts(entity, struct_type,
+                nullptr, scope, loc, out_stmts);
+        } else {
+            emit_struct_default_init_stmts(entity, struct_type, scope, loc,
+                out_stmts);
+        }
+    }
+
     // Compiler-generated intrinsic implementations handle their own
     // intent(out) dummies.  They are recognized by a compiler-generated
     // name, or as an implementation in a lfortran_intrinsic_* module.
@@ -1620,6 +1637,12 @@ void finalize_entity(Allocator &al, ASR::expr_t *entity, SymbolTable *scope,
                      Vec<ASR::stmt_t*> &out) {
     IntentOutDeallocateVisitor iod(al);
     iod.emit_entity_finalization(entity, scope, out);
+}
+
+void default_initialize_entity(Allocator &al, ASR::expr_t *entity,
+                               SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+    IntentOutDeallocateVisitor iod(al);
+    iod.emit_entity_default_init(entity, scope, out);
 }
 
 void apply_intent_out_on_entry(Allocator &al, ASR::Function_t &fn,

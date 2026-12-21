@@ -68,6 +68,13 @@ type :: team_type
     type(__module_prif_prif_dummy_team_descriptor), pointer :: info => null()
 end type team_type
 
+! Has the size of PRIF's prif_event_type, whose only component is an
+! integer(PRIF_ATOMIC_INT_KIND) counter, initially zero
+type :: event_type
+    private
+    integer(atomic_int_kind) :: count = 0
+end type event_type
+
 contains
 function compiler_version() result(version)
     character(len=:), allocatable :: version
