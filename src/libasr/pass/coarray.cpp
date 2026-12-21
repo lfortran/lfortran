@@ -5801,7 +5801,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             ASR::stmt_t* call_tmp = make_call(tmp_var);
 
             Vec<ASR::stmt_t*> then_body; then_body.reserve(replacer.al, 5);
-            // Localized workaround for lfortran issue #2979: pack a
+            // Localized workaround for lfortran issues #2979 and #21198: pack a
             // non-contiguous CoBroadcast array into a contiguous temp at
             // the call site. This handles the `contiguous a(..)` dummy
             // inside `contiguous_co_broadcast` when the generic
