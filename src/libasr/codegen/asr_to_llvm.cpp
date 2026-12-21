@@ -27328,86 +27328,83 @@ public:
 
         add_struct_members = [&](const std::string &prefix, ASR::Struct_t* struct_sym,
                                  llvm::Value* struct_ptr) {
-            ASR::Struct_t* current_struct = struct_sym;
-            llvm::Value* current_ptr = struct_ptr;
-            while (current_struct) {
-                std::string struct_name = get_type_key(current_struct);
-                llvm::StructType* llvm_struct_type = name2dertype[struct_name];
-                if (current_ptr->getType() != llvm_struct_type->getPointerTo()) {
-                    current_ptr = builder->CreateBitCast(current_ptr, llvm_struct_type->getPointerTo());
-                }
+            std::string struct_name = get_type_key(struct_sym);
+            llvm::StructType* llvm_struct_type = name2dertype[struct_name];
+            if (struct_ptr->getType() != llvm_struct_type->getPointerTo()) {
+                struct_ptr = builder->CreateBitCast(struct_ptr, llvm_struct_type->getPointerTo());
+            }
 
-                for (auto item: current_struct->m_symtab->get_scope()) {
-                    if (name2memidx[struct_name].find(item.first) == name2memidx[struct_name].end()) {
-                        continue;
-                    }
-                    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(item.second);
-                    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*sym) ||
-                        ASR::is_a<ASR::GenericProcedure_t>(*sym) ||
-                        ASR::is_a<ASR::Union_t>(*sym) ||
-                        ASR::is_a<ASR::Struct_t>(*sym) ||
-                        ASR::is_a<ASR::CustomOperator_t>(*sym)) {
-                        continue;
-                    }
-                    if (!ASR::is_a<ASR::Variable_t>(*sym)) {
-                        continue;
-                    }
-                    ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(sym);
-                    std::string member_name = prefix + "%" + LCompilers::to_lower(member_var->m_name);
-                    int member_idx = name2memidx[struct_name][member_var->m_name];
-                    llvm::Value* member_ptr = llvm_utils->create_gep2(llvm_struct_type, current_ptr, member_idx);
-                    ASR::ttype_t *member_type = member_var->m_type;
-                    if (!levels.empty() && ASRUtils::is_allocatable_or_pointer(member_type)) {
-                        if (!for_write) {
-                            continue;
-                        }
-                        throw CodeGenError("namelist arrays of derived types with allocatable or pointer components are not supported");
-                    }
-                    if (levels.empty() || ASR::is_a<ASR::StructType_t>(
-                            *ASRUtils::type_get_past_array(member_type))) {
-                        add_namelist_item(member_name, member_type, member_ptr,
-                                          member_var->m_type_declaration);
-                        continue;
-                    }
-                    if (ASRUtils::is_character(*member_type) && ASRUtils::is_array(member_type)) {
-                        if (!for_write) {
-                            continue;
-                        }
-                        throw CodeGenError("namelist character array components of derived-type arrays are not supported yet");
-                    }
-                    // Described with its enclosing derived-type array levels so the
-                    // runtime can walk elements in array-element order for READ and WRITE.
-                    add_namelist_item(member_name, member_type, member_ptr, nullptr);
-                    // The extents and lower bounds of descriptor arrays are
-                    // only known at run time, so fill the levels in there
-                    llvm::ArrayType* levels_arr_type = llvm::ArrayType::get(level_type, levels.size());
-                    llvm::Value* levels_arr = llvm_utils->CreateAlloca(levels_arr_type);
-                    for (size_t l = 0; l < levels.size(); l++) {
-                        llvm::Value* level_ptr = builder->CreateConstGEP2_32(
-                            levels_arr_type, levels_arr, 0, checked_integer_cast<unsigned>(l));
-                        std::vector<llvm::Value*> fields = {
-                            LCompilers::create_global_string_ptr(context, *module, *builder, levels[l].name),
-                            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), levels[l].rank),
-                            levels[l].stride, levels[l].shape, levels[l].lbound};
-                        for (size_t f = 0; f < fields.size(); f++) {
-                            builder->CreateStore(fields[f], builder->CreateStructGEP(
-                                level_type, level_ptr, checked_integer_cast<unsigned>(f)));
-                        }
-                    }
-                    llvm::Value *nml_item = nml_items.back();
-                    builder->CreateStore(llvm::ConstantInt::get(
-                        llvm::Type::getInt32Ty(context), levels.size()),
-                        builder->CreateStructGEP(item_type, nml_item, 7));
-                    builder->CreateStore(builder->CreateConstGEP2_32(levels_arr_type, levels_arr, 0, 0),
-                        builder->CreateStructGEP(item_type, nml_item, 8));
-                }
+            // Fortran 2018 13.11.3.1 / 13.11.4.1: parent components precede
+            // child components, and components appear in declaration order.
+            if (struct_sym->m_parent) {
+                llvm::Value* parent_ptr = llvm_utils->create_gep2(llvm_struct_type, struct_ptr, 0);
+                ASR::Struct_t* parent_struct = ASR::down_cast<ASR::Struct_t>(
+                    ASRUtils::symbol_get_past_external(struct_sym->m_parent));
+                add_struct_members(prefix, parent_struct, parent_ptr);
+            }
 
-                if (!current_struct->m_parent) {
-                    break;
+            const auto &mem_indices = name2memidx[struct_name];
+            for (size_t i = 0; i < struct_sym->n_members; i++) {
+                ASR::symbol_t* raw_sym = struct_sym->m_symtab->get_symbol(struct_sym->m_members[i]);
+                if (!raw_sym) {
+                    continue;
                 }
-                current_ptr = llvm_utils->create_gep2(llvm_struct_type, current_ptr, 0);
-                current_struct = ASR::down_cast<ASR::Struct_t>(
-                    ASRUtils::symbol_get_past_external(current_struct->m_parent));
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(raw_sym);
+                if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+                    continue;
+                }
+                ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(sym);
+                auto idx_it = mem_indices.find(member_var->m_name);
+                if (idx_it == mem_indices.end()) {
+                    continue;
+                }
+                std::string member_name = prefix + "%" + LCompilers::to_lower(member_var->m_name);
+                int member_idx = idx_it->second;
+                llvm::Value* member_ptr = llvm_utils->create_gep2(llvm_struct_type, struct_ptr, member_idx);
+                ASR::ttype_t *member_type = member_var->m_type;
+                if (!levels.empty() && ASRUtils::is_allocatable_or_pointer(member_type)) {
+                    if (!for_write) {
+                        continue;
+                    }
+                    throw CodeGenError("namelist arrays of derived types with allocatable or pointer components are not supported");
+                }
+                if (levels.empty() || ASR::is_a<ASR::StructType_t>(
+                        *ASRUtils::type_get_past_array(member_type))) {
+                    add_namelist_item(member_name, member_type, member_ptr,
+                                      member_var->m_type_declaration);
+                    continue;
+                }
+                if (ASRUtils::is_character(*member_type) && ASRUtils::is_array(member_type)) {
+                    if (!for_write) {
+                        continue;
+                    }
+                    throw CodeGenError("namelist character array components of derived-type arrays are not supported yet");
+                }
+                // Described with its enclosing derived-type array levels so the
+                // runtime can walk elements in array-element order for READ and WRITE.
+                add_namelist_item(member_name, member_type, member_ptr, nullptr);
+                // The extents and lower bounds of descriptor arrays are
+                // only known at run time, so fill the levels in there
+                llvm::ArrayType* levels_arr_type = llvm::ArrayType::get(level_type, levels.size());
+                llvm::Value* levels_arr = llvm_utils->CreateAlloca(levels_arr_type);
+                for (size_t l = 0; l < levels.size(); l++) {
+                    llvm::Value* level_ptr = builder->CreateConstGEP2_32(
+                        levels_arr_type, levels_arr, 0, checked_integer_cast<unsigned>(l));
+                    std::vector<llvm::Value*> fields = {
+                        LCompilers::create_global_string_ptr(context, *module, *builder, levels[l].name),
+                        llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), levels[l].rank),
+                        levels[l].stride, levels[l].shape, levels[l].lbound};
+                    for (size_t f = 0; f < fields.size(); f++) {
+                        builder->CreateStore(fields[f], builder->CreateStructGEP(
+                            level_type, level_ptr, checked_integer_cast<unsigned>(f)));
+                    }
+                }
+                llvm::Value *nml_item = nml_items.back();
+                builder->CreateStore(llvm::ConstantInt::get(
+                    llvm::Type::getInt32Ty(context), levels.size()),
+                    builder->CreateStructGEP(item_type, nml_item, 7));
+                builder->CreateStore(builder->CreateConstGEP2_32(levels_arr_type, levels_arr, 0, 0),
+                    builder->CreateStructGEP(item_type, nml_item, 8));
             }
         };
 
