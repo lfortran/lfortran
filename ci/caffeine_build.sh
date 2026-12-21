@@ -62,7 +62,7 @@ fi
 if [[ "${LFORTRAN_LINKER:-}" == gcc ]] ; then
   # The LLVM 7 and 8 environments: see ci/test_caffeine.sh.
   toolchain="--target=x86_64-conda-linux-gnu --gcc-toolchain=$CONDA_PREFIX"
-  toolchain+=" --sysroot=$CONDA_PREFIX/x86_64-conda-linux-gnu/sysroot -fPIC "
+  toolchain+=" --sysroot=$CONDA_PREFIX/x86_64-conda-linux-gnu/sysroot -fPIC"
   export CFLAGS="${CFLAGS:-} $toolchain"
   export CXXFLAGS="${CXXFLAGS:-} $toolchain"
 fi
@@ -71,6 +71,6 @@ command -v "$FC"
 "$FC" --version
 
 cd "$src"
-./install.sh --prefix="$prefix" --enable-rpath --enable-debug ${install_args[@]+"${install_args[@]}"}
+./install.sh --prefix="$prefix" --enable-rpath --enable-debug --without-cxx ${install_args[@]+"${install_args[@]}"}
 
 echo "Caffeine installed in $prefix"

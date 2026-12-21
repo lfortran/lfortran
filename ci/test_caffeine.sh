@@ -89,33 +89,27 @@ if [[ $(uname -s) == Darwin ]] ; then
   # The macOS environments select Xcode's Clang (pixi.toml), which LFortran
   # also links with; the environment's own clang may be older than the SDK.
   export CC="${CC:-clang}"
-  export CXX="${CXX:-clang++}"
 else
   export CC=clang
-  export CXX=clang++
 fi
 if [[ "${LFORTRAN_LINKER:-}" == gcc ]] ; then
   # LFortran links with Pixi's GCC (the LLVM 7 and 8 environments), against
   # the conda sysroot and with default PIE links. Clang 7 and 8 find neither
   # that GCC nor its sysroot, so they would compile against the system's
-  # newer glibc headers (__isoc23_strtol) and without -fPIC. The trailing
-  # space separates the flags from the include flag that run-fpm.sh appends
-  # to CFLAGS.
+  # newer glibc headers (__isoc23_strtol) and without -fPIC.
   toolchain="--target=x86_64-conda-linux-gnu --gcc-toolchain=$CONDA_PREFIX"
-  toolchain+=" --sysroot=$CONDA_PREFIX/x86_64-conda-linux-gnu/sysroot -fPIC "
+  toolchain+=" --sysroot=$CONDA_PREFIX/x86_64-conda-linux-gnu/sysroot -fPIC"
   export CFLAGS="${CFLAGS:-} $toolchain"
-  export CXXFLAGS="${CXXFLAGS:-} $toolchain"
 fi
 
 echo "FC=${FC}"
 echo "CC=${CC}"
-echo "CXX=${CXX}"
 command -v "$CC"
 "$CC" --version
 
 # Build caffeine
 
-./install.sh --yes --prefix=$PWD/inst --verbose --enable-rpath --enable-debug
+./install.sh --yes --prefix=$PWD/inst --verbose --enable-rpath --enable-debug --without-cxx
 
 # Output Caffeine configuration information
 
