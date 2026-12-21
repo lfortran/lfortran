@@ -343,13 +343,13 @@ class ASRToLLVMVisitor;
                 !is_cptr_dummy_passed_by_reference(v);
         }
 
-        // A type(c_ptr) dummy of a non-bind(c) procedure that is passed by
-        // value (VALUE, or intent(in) without TARGET) is copied into local
-        // storage on entry, so, like a local variable, it is held as a
-        // `void**`.
+        // A type(c_ptr) dummy passed by value (VALUE, or intent(in) without
+        // TARGET) of a non-bind(c) procedure, or a VALUE type(c_ptr) dummy
+        // of a bind(c) procedure, is copied into local storage on entry, so,
+        // like a local variable, it is held as a `void**`.
         static inline bool is_cptr_dummy_in_local_storage(const ASR::Variable_t& v) {
             return is_cptr_dummy_passed_by_value(v) &&
-                v.m_abi != ASR::abiType::BindC;
+                (v.m_abi != ASR::abiType::BindC || v.m_value_attr);
         }
 
         // Any other type(c_ptr) dummy passed by value is held as the

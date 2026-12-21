@@ -25540,7 +25540,8 @@ public:
         LCOMPILERS_ASSERT(llvm_symtab.find(x_h) != llvm_symtab.end());
         x_v = llvm_symtab[x_h];
         if (x->m_abi == ASR::abiType::BindC && x->m_value_attr &&
-                !LLVM::is_scalar_value_dummy_held_in_local(*x)) {
+                !LLVM::is_scalar_value_dummy_held_in_local(*x) &&
+                !LLVM::is_cptr_dummy_in_local_storage(*x)) {
             // Already a value, such as value argument to bind(c)
             tmp = x_v;
             return;
@@ -33095,7 +33096,8 @@ public:
                                 }
                                 if (!orig_arg->m_value_attr && arg->m_value_attr
                                         && arg->m_abi == ASR::abiType::BindC
-                                        && !LLVM::is_scalar_value_dummy_held_in_local(*arg)) {
+                                        && !LLVM::is_scalar_value_dummy_held_in_local(*arg)
+                                        && !LLVM::is_cptr_dummy_in_local_storage(*arg)) {
                                     pass_bindc_value_arg(orig_arg, arg->m_type);
                                 }
                             } else {
@@ -33161,7 +33163,8 @@ public:
                                 }
                                 if (orig_arg && !orig_arg->m_value_attr && arg->m_value_attr
                                         && arg->m_abi == ASR::abiType::BindC
-                                        && !LLVM::is_scalar_value_dummy_held_in_local(*arg)) {
+                                        && !LLVM::is_scalar_value_dummy_held_in_local(*arg)
+                                        && !LLVM::is_cptr_dummy_in_local_storage(*arg)) {
                                     pass_bindc_value_arg(orig_arg, arg->m_type);
                                 }
                             }
