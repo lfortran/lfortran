@@ -599,6 +599,12 @@ RUN(NAME warning_options_01 LABELS gfortran llvm
     EXTRA_ARGS --warnings-as-errors --no-warnings-as-errors=implicit-save)
 RUN(NAME warning_options_02 FILE warning_options_01 LABELS llvm
     EXTRA_ARGS --warnings-as-errors --no-warnings=implicit-save)
+RUN(NAME default_kind_options_01 LABELS gfortran llvm
+    EXTRA_ARGS --default-integer-kind=8 --default-real-kind=8
+    GFORTRAN_ARGS -fdefault-integer-8 -fdefault-real-8 -fdefault-double-8)
+RUN(NAME default_kind_options_02 FILE default_kind_options_01 LABELS gfortran llvm
+    EXTRA_ARGS -fdefault-integer-8 -fdefault-real-8 -fdefault-double-8
+    GFORTRAN_ARGS -fdefault-integer-8 -fdefault-real-8 -fdefault-double-8)
 RUN(NAME default_real_8_01 LABELS gfortran llvm
     EXTRA_ARGS --implicit-typing -fdefault-real-8 -fdefault-double-8
     GFORTRAN_ARGS -fdefault-real-8 -fdefault-double-8)
@@ -4063,6 +4069,7 @@ RUN(NAME line_continuation_07 LABELS lean gfortran llvm)
 RUN(NAME line_continuation_08 LABELS gfortran llvm)
 RUN(NAME line_continuation_09 LABELS gfortran llvm)
 RUN(NAME free_form_directive_01 LABELS gfortran llvm)
+RUN(NAME free_form_std_legacy_01 LABELS gfortran llvm NO_STD_F23 EXTRA_ARGS --std=legacy --fixed-form=false) # an explicit source form overrides the preset
 
 RUN(NAME program_01 LABELS gfortran)
 RUN(NAME program_02 LABELS gfortran llvm)

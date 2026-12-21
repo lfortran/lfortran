@@ -58,37 +58,65 @@ namespace LCompilers::CommandLineInterface {
         return true;
     }
 
-    // The line length of `-ffixed-line-length-<value>` (`f_flag` is the flag
-    // without `-f`): `none` and 0 mean that the whole line is used, as in
-    // GFortran
-    static int parse_fixed_line_length(const std::string &f_flag,
-                                       const std::string &value) {
+    // Parse the line length of `-ffixed-line-length-<value>` or
+    // `--fixed-line-length=<value>`: `none` and 0 mean unlimited
+    static int parse_fixed_line_length(const std::string &option,
+                                       const std::string &value,
+                                       bool is_long_option = false) {
         if (value == "none") return 0;
+        const std::string expected = "; use an integer of at least 7, or "
+            "'none' (or 0) for unlimited";
         if (value.empty()) {
-            throw lc::LCompilersException(
-                "error: missing argument to '-ffixed-line-length-'");
+            throw lc::LCompilersException(is_long_option
+                ? "error: missing value in '" + option + "='" + expected
+                : "error: missing argument to '-ffixed-line-length-'");
         }
         long long n = 0;
         for (char c : value) {
             if (!std::isdigit(static_cast<unsigned char>(c))) {
-                throw lc::LCompilersException(
-                    "error: argument to '-ffixed-line-length-' should be a "
-                    "non-negative integer or 'none' in '-f" + f_flag + "'");
+                throw lc::LCompilersException(is_long_option
+                    ? "error: invalid value '" + value
+                        + "' in '" + option + "'" + expected
+                    : "error: argument to '-ffixed-line-length-' should be a "
+                        "non-negative integer or 'none' in '-f" + option + "'");
             }
             n = n * 10 + (c - '0');
             if (n > std::numeric_limits<int>::max()) {
-                throw lc::LCompilersException(
-                    "error: argument to '-ffixed-line-length-' is bigger "
-                    "than " + std::to_string(std::numeric_limits<int>::max())
-                    + " in '-f" + f_flag + "'");
+                throw lc::LCompilersException(is_long_option
+                    ? "error: value '" + value
+                        + "' in '" + option + "' is bigger than "
+                        + std::to_string(std::numeric_limits<int>::max())
+                    : "error: argument to '-ffixed-line-length-' is bigger "
+                        "than " + std::to_string(std::numeric_limits<int>::max())
+                        + " in '-f" + option + "'");
             }
         }
         if (n != 0 && n < 7) {
-            throw lc::LCompilersException(
-                "error: fixed-form line length must be at least 7 in '-f"
-                + f_flag + "'");
+            throw lc::LCompilersException(is_long_option
+                ? "error: invalid value '" + value
+                    + "' in '" + option + "': fixed-form line length must "
+                    "be at least 7"
+                : "error: fixed-form line length must be at least 7 in '-f"
+                    + option + "'");
         }
         return static_cast<int>(n);
+    }
+
+    static lc::CodeModel parse_code_model(const std::string &option,
+                                          const std::string &value) {
+        if (value == "tiny") return lc::CodeModel::Tiny;
+        if (value == "small") return lc::CodeModel::Small;
+        if (value == "kernel") return lc::CodeModel::Kernel;
+        if (value == "medium") return lc::CodeModel::Medium;
+        if (value == "large") return lc::CodeModel::Large;
+        if (value.empty()) {
+            throw lc::LCompilersException(
+                "missing code model value in `" + option + "`; "
+                "valid values are: tiny, small, kernel, medium, large");
+        }
+        throw lc::LCompilersException(
+            "unsupported code model '" + value
+            + "'; valid values are: tiny, small, kernel, medium, large");
     }
 
     LFortranCommandLineParser::LFortranCommandLineParser(std::vector<std::string> &args)
@@ -344,19 +372,34 @@ namespace LCompilers::CommandLineInterface {
         std::string group_miscellaneous_options = "Miscellaneous Options";
         std::string group_lsp_options = "LSP Options";
         bool disable_bounds_checking = false;
-        bool style_suggestions = false;
         std::vector<std::string> warnings_args;
         std::vector<std::string> no_warnings_args;
         std::vector<std::string> warnings_as_errors_args;
         std::vector<std::string> no_warnings_as_errors_args;
-        bool disable_implicit_argument_casting = false;
         bool disable_error_banner = false;
-        bool disable_realloc_lhs = false;
+        bool arg_implicit_typing = false;
+        bool arg_no_implicit_typing = false;
+        bool arg_disable_implicit_typing = false;
+        bool arg_implicit_argument_casting = false;
+        bool arg_no_implicit_argument_casting = false;
+        bool arg_disable_implicit_argument_casting = false;
+        bool arg_realloc_lhs = false;
+        bool arg_no_realloc_lhs = false;
+        bool arg_disable_realloc_lhs = false;
+        bool arg_style_suggestions = false;
+        bool arg_no_style_suggestions = false;
+        bool arg_separate_compilation = false;
+        bool arg_generate_object_code = false;
         bool arg_pic = false;
         bool arg_pie = false;
+        int default_integer_kind = 0;
+        int default_real_kind = 0;
+        std::vector<std::string> fixed_line_length_args;
         std::string fpe_traps_str;
+        std::string march_val, mcpu_val, mtune_val;
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
+        std::vector<std::string> code_model_args;
         std::vector<std::string> mcmodel_args;
         std::vector<std::string> linker_arg_args;
 
@@ -369,7 +412,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("-c", opts.arg_c, "Compile and assemble, do not link");
         // TODO(2025-09-14; CMake <= 4.1.1; https://gitlab.kitware.com/cmake/cmake/-/issues/27225): remove legacy alias when fix is widely available.
         CLI::Option *legacy_generate_object_code = app.add_flag(
-            "--generate-object-code", compiler_options.separate_compilation,
+            "--generate-object-code", arg_generate_object_code,
             "DEPRECATED: legacy alias for --separate-compilation");
         app.add_option("-o", compiler_options.arg_o, "Specify the file to place the compiler's output into");
         app.add_flag("-v", opts.arg_v, "Be more verbose");
@@ -400,24 +443,40 @@ namespace LCompilers::CommandLineInterface {
             "Make the selected reported warnings errors; without SELECTOR, all of them")->group(group_warning_options);
         CLI::Option *no_warnings_as_errors_option = app.add_flag("--no-warnings-as-errors" + global_flag, no_warnings_as_errors_args,
             "Keep the selected reported warnings warnings; without SELECTOR, all of them")->group(group_warning_options);
-        app.add_flag("--no-style-suggestions", opts.disable_style_suggestions, "Turn off style suggestions")->group(group_warning_options);
-        app.add_flag("--style-suggestions", style_suggestions, "Enable style suggestions")->group(group_warning_options);
+        CLI::Option *no_style_suggestions_opt = app.add_flag("--no-style-suggestions", arg_no_style_suggestions, "Turn off style suggestions")->group(group_warning_options);
+        CLI::Option *style_suggestions_opt = app.add_flag("--style-suggestions", arg_style_suggestions, "Enable style suggestions")->group(group_warning_options);
         app.add_flag("--no-error-banner", disable_error_banner, "Turn off error banner")->group(group_warning_options);
         app.add_option("--error-format", compiler_options.error_format, "Control how errors are produced (human, short)")->capture_default_str()->group(group_warning_options);
 
         // Language-related flags (affecting Fortran language behavior, typing, and interfaces)
-        app.add_flag("--fixed-form", compiler_options.fixed_form, "Use fixed form Fortran source parsing")->group(group_language_options);
+        CLI::Option *fixed_form_opt = app.add_flag("--fixed-form", compiler_options.fixed_form, "Use fixed form Fortran source parsing")->group(group_language_options);
         app.add_flag("--fixed-form-infer", opts.fixed_form_infer, "Use heuristics to infer if a file is in fixed form")->group(group_language_options);
         app.add_option("--std", opts.arg_standard, "Select standard conformance (lf, f23, legacy)")->group(group_language_options);
-        app.add_flag("--implicit-typing", compiler_options.implicit_typing, "Allow implicit typing")->group(group_language_options);
-        app.add_flag("--disable-implicit-typing", opts.disable_implicit_typing, "Disable implicit typing")->group(group_language_options);
-        app.add_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit interface")->group(group_language_options);
-        app.add_flag("--implicit-argument-casting", compiler_options.implicit_argument_casting, "Allow implicit argument casting")->group(group_language_options);
+        CLI::Option *implicit_typing_opt = app.add_flag("--implicit-typing", arg_implicit_typing, "Allow implicit typing")->group(group_language_options);
+        CLI::Option *no_implicit_typing_opt = app.add_flag("--no-implicit-typing", arg_no_implicit_typing, "Disable implicit typing")->group(group_language_options);
+        CLI::Option *disable_implicit_typing_opt = app.add_flag("--disable-implicit-typing", arg_disable_implicit_typing, "Disable implicit typing")->group(group_language_options);
+        CLI::Option *implicit_interface_opt = app.add_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit interface")->group(group_language_options);
+        CLI::Option *implicit_argument_casting_opt = app.add_flag("--implicit-argument-casting", arg_implicit_argument_casting, "Allow implicit argument casting")->group(group_language_options);
         app.add_flag("--infer", opts.arg_infer, "Enable infer mode")->group(group_language_options);
-        app.add_flag("--disable-implicit-argument-casting", disable_implicit_argument_casting, "Disable implicit argument casting")->group(group_language_options);
-        app.add_flag("--logical-casting", compiler_options.logical_casting, "Allow logical casting")->group(group_language_options);
+        CLI::Option *no_implicit_argument_casting_opt = app.add_flag("--no-implicit-argument-casting", arg_no_implicit_argument_casting, "Disable implicit argument casting")->group(group_language_options);
+        CLI::Option *disable_implicit_argument_casting_opt = app.add_flag("--disable-implicit-argument-casting", arg_disable_implicit_argument_casting, "Disable implicit argument casting")->group(group_language_options);
+        CLI::Option *default_integer_kind_opt = app.add_option("--default-integer-kind", default_integer_kind,
+            "Kind of the default integer type (4, 8); kind 8 also selects --descriptor-index-64")
+            ->check(CLI::IsMember({4, 8}))
+            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
+            ->group(group_language_options);
+        CLI::Option *default_real_kind_opt = app.add_option("--default-real-kind", default_real_kind,
+            "Kind of the default real type (4, 8); double precision stays kind 8")
+            ->check(CLI::IsMember({4, 8}))
+            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
+            ->group(group_language_options);
+        CLI::Option *fixed_line_length_opt = app.add_option("--fixed-line-length", fixed_line_length_args,
+            "Length of a fixed-form source line: at least 7, or none (or 0) for unlimited; the default is 72. It does not select fixed form")
+            ->allow_extra_args(false)
+            ->group(group_language_options);
+        CLI::Option *logical_casting_opt = app.add_flag("--logical-casting", compiler_options.logical_casting, "Allow logical casting")->group(group_language_options);
         app.add_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit evaluation of logical .and./.or. (permitted, not required, by the standard)")->group(group_language_options);
-        app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
+        CLI::Option *legacy_array_sections_opt = app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
         app.add_flag("--coarray", compiler_options.po.coarray, "Enable coarray")->group(group_language_options);
         app.add_option("--coarray-lib-dir", compiler_options.coarray_lib_dir, "Path to coarray runtime library directory (overrides LFORTRAN_COARRAY_LIB_DIR; pass 'none' to disable auto-linking)")->capture_default_str()->group(group_language_options);
 
@@ -491,7 +550,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--openmp", compiler_options.openmp, "Enable openmp")->group(group_backend_codegen_options);
         app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library (overrides LFORTRAN_OPENMP_LIB_DIR)")->capture_default_str()->group(group_backend_codegen_options);
         app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
-        app.add_flag("--separate-compilation", compiler_options.separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
+        CLI::Option *separate_compilation_opt = app.add_flag("--separate-compilation", arg_separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
         CLI::Option *linker_arg_option = app.add_option("--linker-arg", linker_arg_args,
             "Pass ARG to the linker, in command line order with the files and libraries; repeat it for each argument")
             ->allow_extra_args(false)->type_name("ARG")->group(group_backend_codegen_options);
@@ -502,10 +561,16 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--linker-crt", opts.linker_crt, "C runtime startup and builtins for the built-in Linux LLD linker: lfortran (default, bundled or installed compiler-rt with GCC fallback), gcc, or compiler-rt")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--sysroot", opts.sysroot, "Use a third-party sysroot directory for C runtime startup files and libraries when linking with the built-in LLD linker")->capture_default_str()->group(group_backend_codegen_options);
         app.add_option("--target", compiler_options.target, "Generate code for the given target")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_option("--march", compiler_options.march, "Generate code for the selected instruction-set architecture (`native` for the host)")->group(group_backend_codegen_options);
-        app.add_option("--mcpu", compiler_options.mcpu, "Generate and tune code for the selected CPU (`native` for the host)")->group(group_backend_codegen_options);
-        app.add_option("--mtune", compiler_options.mtune, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->group(group_backend_codegen_options);
-        app.add_option("--mcmodel", mcmodel_args, "Select the LLVM code model (tiny, small, kernel, medium, large)")->allow_extra_args(false)->group(group_backend_codegen_options);
+        CLI::Option *arch_opt = app.add_option("--arch", compiler_options.march, "Generate code for the selected instruction-set architecture (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
+        CLI::Option *cpu_opt = app.add_option("--cpu", compiler_options.mcpu, "Generate and tune code for the selected CPU (`native` for the host); --arch and --tune override its parts")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
+        CLI::Option *tune_opt = app.add_option("--tune", compiler_options.mtune, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
+        CLI::Option *march_opt = app.add_option("--march", march_val, "Generate code for the selected instruction-set architecture (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
+        CLI::Option *mcpu_opt = app.add_option("--mcpu", mcpu_val, "Generate and tune code for the selected CPU (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
+        CLI::Option *mtune_opt = app.add_option("--mtune", mtune_val, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
+        CLI::Option *code_model_opt = app.add_option("--code-model", code_model_args,
+            "Select the LLVM code model (tiny, small, kernel, medium, large)")
+            ->allow_extra_args(false)->group(group_backend_codegen_options);
+        CLI::Option *mcmodel_opt = app.add_option("--mcmodel", mcmodel_args, "Select the LLVM code model (tiny, small, kernel, medium, large)")->allow_extra_args(false)->group(group_backend_codegen_options);
         CLI::Option *pic_opt = app.add_flag("--pic", arg_pic, "Generate position independent code, as for a shared library")->group(group_backend_codegen_options);
         CLI::Option *pie_opt = app.add_flag("--pie", arg_pie, "Generate position independent code for an executable; it does not select a position independent executable link")->group(group_backend_codegen_options);
         app.add_flag("--print-targets", opts.print_targets, "Print the registered targets")->group(group_backend_codegen_options);
@@ -548,14 +613,15 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--clean-temp", opts.clean_temp, "Remove the temporary directories of killed compiler runs and exit")->group(group_miscellaneous_options);
         app.add_flag("--continue-compilation", compiler_options.continue_compilation, "collect error message and continue compilation")->group(group_miscellaneous_options);
         app.add_flag("--semantics-only", compiler_options.semantics_only, "do parsing and semantics, and report all the errors")->group(group_miscellaneous_options);
-        app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
+        CLI::Option *print_leading_space_opt = app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
         app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
         app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
         app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance)")->group(group_miscellaneous_options);
         app.add_flag("--fast-safe", compiler_options.po.fast_safe, "Optimizations of --fast, with runtime checks on")->group(group_miscellaneous_options);
         app.add_flag("--no-fast-math", compiler_options.po.no_fast_math, "Disable fast-math optimizations (preserve NaN/Inf semantics)")->group(group_miscellaneous_options);
-        app.add_flag("--realloc-lhs-arrays", compiler_options.po.realloc_lhs_arrays, "Reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
-        app.add_flag("--disable-realloc-lhs-arrays", disable_realloc_lhs, "Disables reallocating left hand side automatically for arrays")->group(group_miscellaneous_options);
+        CLI::Option *realloc_lhs_opt = app.add_flag("--realloc-lhs-arrays", arg_realloc_lhs, "Reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
+        CLI::Option *no_realloc_lhs_opt = app.add_flag("--no-realloc-lhs-arrays", arg_no_realloc_lhs, "Do not reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
+        CLI::Option *disable_realloc_lhs_opt = app.add_flag("--disable-realloc-lhs-arrays", arg_disable_realloc_lhs, "Disables reallocating left hand side automatically for arrays")->group(group_miscellaneous_options);
         app.add_flag("--ignore-pragma", compiler_options.ignore_pragma, "Ignores all the pragmas")->group(group_miscellaneous_options);
         app.add_flag("--stack-arrays", compiler_options.po.stack_arrays, "Allocate memory for arrays on stack")->group(group_miscellaneous_options);
         app.add_flag("--descriptor-index-64", compiler_options.descriptor_index_64, "Use 64-bit indices in array descriptors (implied by -fdefault-integer-8)")->group(group_miscellaneous_options);
@@ -592,12 +658,22 @@ namespace LCompilers::CommandLineInterface {
             throw;
         }
 
-        // Keep the -D/-U options, warning controls, link inputs, and relocation
-        // model options in command line order, which the parse order has: one
-        // entry per option value
+        // Keep the -D/-U options, warning controls, link inputs, relocation
+        // model, and default-kind/fixed-line-length options in command line
+        // order, which the parse order has: one entry per option value
         auto add_linker_arg = [&](const std::string &arg) {
             opts.linker_args.push_back(arg);
             opts.link_inputs.push_back({LinkInput::Kind::LinkerArg, arg});
+        };
+        const auto &parse_order = app.parse_order();
+        auto last_seen = [&](std::initializer_list<const CLI::Option *> candidates) -> const CLI::Option * {
+            const CLI::Option *last = nullptr;
+            for (const CLI::Option *o : parse_order) {
+                for (const CLI::Option *c : candidates) {
+                    if (o == c) last = c;
+                }
+            }
+            return last;
         };
         size_t n_defines = 0;
         size_t n_undefines = 0;
@@ -611,7 +687,11 @@ namespace LCompilers::CommandLineInterface {
         size_t n_linker_args = 0;
         size_t n_w_flags = 0;
         size_t n_f_flags = 0;
-        for (const CLI::Option *option : app.parse_order()) {
+        bool last_int_kind_from_f = false;
+        bool last_real_kind_from_f = false;
+        bool last_fixed_line_length_from_f = false;
+        int f_fixed_line_length = 0;
+        for (const CLI::Option *option : parse_order) {
             if (option == define_option) {
                 compiler_options.c_preprocessor_macro_options.push_back(
                     {false, defines[n_defines++]});
@@ -674,44 +754,96 @@ namespace LCompilers::CommandLineInterface {
                 if (arg_pie) {
                     compiler_options.relocation_model = lc::RelocationModel::PIE;
                 }
+            } else if (option == default_integer_kind_opt) {
+                last_int_kind_from_f = false;
+            } else if (option == default_real_kind_opt) {
+                last_real_kind_from_f = false;
+            } else if (option == fixed_line_length_opt) {
+                last_fixed_line_length_from_f = false;
             } else if (option == f_option && n_f_flags < opts.f_flags.size()) {
                 const std::string &f_flag = opts.f_flags[n_f_flags++];
                 if (f_flag == "PIC") {
                     compiler_options.relocation_model = lc::RelocationModel::PIC;
                 } else if (f_flag == "PIE") {
                     compiler_options.relocation_model = lc::RelocationModel::PIE;
+                } else if (f_flag == "default-integer-8") {
+                    last_int_kind_from_f = true;
+                } else if (f_flag == "default-real-8") {
+                    last_real_kind_from_f = true;
+                } else if (startswith(f_flag, "fixed-line-length-")) {
+                    // Only affects fixed-form source; it does not select it
+                    f_fixed_line_length = parse_fixed_line_length(f_flag,
+                        f_flag.substr(std::string("fixed-line-length-").size()));
+                    last_fixed_line_length_from_f = true;
                 }
             }
         }
 
-        // Validate every --mcmodel value in command line order; the last one
-        // wins
-        for (const std::string &value : mcmodel_args) {
-            if (value == "tiny") {
-                compiler_options.code_model = lc::CodeModel::Tiny;
-            } else if (value == "small") {
-                compiler_options.code_model = lc::CodeModel::Small;
-            } else if (value == "kernel") {
-                compiler_options.code_model = lc::CodeModel::Kernel;
-            } else if (value == "medium") {
-                compiler_options.code_model = lc::CodeModel::Medium;
-            } else if (value == "large") {
-                compiler_options.code_model = lc::CodeModel::Large;
-            } else if (value.empty()) {
-                throw lc::LCompilersException(
-                    "missing code model value in `--mcmodel`; "
-                    "valid values are: tiny, small, kernel, medium, large");
-            } else {
-                throw lc::LCompilersException(
-                    "unsupported code model '" + value
-                    + "'; valid values are: tiny, small, kernel, medium, large");
+        if (march_opt->count() > 0 && last_seen({arch_opt, march_opt}) == march_opt) {
+            compiler_options.march = march_val;
+        }
+        if (mcpu_opt->count() > 0 && last_seen({cpu_opt, mcpu_opt}) == mcpu_opt) {
+            compiler_options.mcpu = mcpu_val;
+        }
+        if (mtune_opt->count() > 0 && last_seen({tune_opt, mtune_opt}) == mtune_opt) {
+            compiler_options.mtune = mtune_val;
+        }
+
+        int opt_fixed_line_length = 0;
+        for (const std::string &value : fixed_line_length_args) {
+            opt_fixed_line_length = parse_fixed_line_length("--fixed-line-length", value, true);
+        }
+        if (last_fixed_line_length_from_f) {
+            compiler_options.fixed_form_line_length = f_fixed_line_length;
+        } else if (fixed_line_length_opt->count() > 0) {
+            compiler_options.fixed_form_line_length = opt_fixed_line_length;
+        }
+
+        int effective_default_integer_kind = 0;
+        if (last_int_kind_from_f) {
+            effective_default_integer_kind = 8;
+        } else if (default_integer_kind_opt->count() > 0) {
+            effective_default_integer_kind = default_integer_kind;
+        }
+        if (effective_default_integer_kind != 0) {
+            compiler_options.po.default_integer_kind = effective_default_integer_kind;
+            // Kind 8 integers index arrays of more than 2**31 elements
+            if (effective_default_integer_kind == 8) {
+                compiler_options.descriptor_index_64 = true;
             }
+        }
+
+        int effective_default_real_kind = 0;
+        if (last_real_kind_from_f) {
+            effective_default_real_kind = 8;
+        } else if (default_real_kind_opt->count() > 0) {
+            effective_default_real_kind = default_real_kind;
+        }
+        if (effective_default_real_kind != 0) {
+            compiler_options.po.default_real_kind = effective_default_real_kind;
+        }
+
+        // Validate every --code-model and --mcmodel value; the last one wins
+        // across both spellings
+        lc::CodeModel code_model_value = lc::CodeModel::Default;
+        for (const std::string &value : code_model_args) {
+            code_model_value = parse_code_model("--code-model", value);
+        }
+        lc::CodeModel mcmodel_value = lc::CodeModel::Default;
+        for (const std::string &value : mcmodel_args) {
+            mcmodel_value = parse_code_model("--mcmodel", value);
+        }
+        if (auto *last_cm = last_seen({code_model_opt, mcmodel_opt})) {
+            compiler_options.code_model = (last_cm == mcmodel_opt)
+                ? mcmodel_value : code_model_value;
         }
 
         if (compiler_options.code_model != lc::CodeModel::Default
                 && opts.arg_backend != "llvm" && opts.arg_backend != "mlir") {
+            std::string opt_name = (last_seen({code_model_opt, mcmodel_opt}) == mcmodel_opt)
+                ? "--mcmodel" : "--code-model";
             throw lc::LCompilersException(
-                "`--mcmodel` requires an LLVM-based backend");
+                "`" + opt_name + "` requires an LLVM-based backend");
         }
 
         if (!opts.emscripten_settings.empty()
@@ -726,10 +858,6 @@ namespace LCompilers::CommandLineInterface {
         // main input files, which these subcommands do not use
         if ((*fmt || *pywrap) && !opts.arg_files.empty()) {
             throw CLI::ExtrasError(opts.arg_files);
-        }
-
-        if (opts.disable_style_suggestions) {
-            compiler_options.show_style_suggestions = false;
         }
 
         if (disable_error_banner) {
@@ -758,52 +886,60 @@ namespace LCompilers::CommandLineInterface {
             throw lc::LCompilersException("Cannot use --infer and --std at the same time");
         }
 
+        auto set_default = [](const CLI::Option *opt, bool &field, bool value) {
+            if (opt->count() == 0) field = value;
+        };
         if (opts.arg_standard == "" || opts.arg_standard == "lf") {
             // The default LFortran behavior, do nothing
         } else if (opts.arg_standard == "f23") {
             compiler_options.show_style_suggestions = false;
-            if (style_suggestions) {
-                compiler_options.show_style_suggestions = true;
-            }
             compiler_options.implicit_typing = true;
-            if (opts.disable_implicit_typing) {
-                compiler_options.implicit_typing = false;
-            }
             compiler_options.implicit_argument_casting = true;
-            if (disable_implicit_argument_casting) {
-                compiler_options.implicit_argument_casting = false;
-            }
-            compiler_options.implicit_interface = true;
-            compiler_options.print_leading_space = true;
-            compiler_options.logical_casting = false;
+            set_default(implicit_interface_opt, compiler_options.implicit_interface, true);
+            set_default(print_leading_space_opt, compiler_options.print_leading_space, true);
+            set_default(logical_casting_opt, compiler_options.logical_casting, false);
             compiler_options.po.realloc_lhs_arrays = true;
             compiler_options.std_f23_conformance = true;
         } else if (opts.arg_standard == "legacy") {
             // f23
             compiler_options.show_style_suggestions = false;
-            if (style_suggestions) {
-                compiler_options.show_style_suggestions = true;
-            }
             compiler_options.implicit_typing = true;
-            if (opts.disable_implicit_typing) {
-                compiler_options.implicit_typing = false;
-            }
             compiler_options.implicit_argument_casting = true;
-            if (disable_implicit_argument_casting) {
-                compiler_options.implicit_argument_casting = false;
-            }
-            compiler_options.implicit_interface = true;
-            compiler_options.print_leading_space = true;
-            compiler_options.logical_casting = false;
+            set_default(implicit_interface_opt, compiler_options.implicit_interface, true);
+            set_default(print_leading_space_opt, compiler_options.print_leading_space, true);
+            set_default(logical_casting_opt, compiler_options.logical_casting, false);
 
             // legacy options
-            compiler_options.fixed_form = true;
-            compiler_options.legacy_array_sections = true;
+            set_default(fixed_form_opt, compiler_options.fixed_form, true);
+            set_default(legacy_array_sections_opt, compiler_options.legacy_array_sections, true);
             compiler_options.separate_compilation = true;
         } else {
             throw lc::LCompilersException(
                 "The option `--std=" + opts.arg_standard + "` is not supported"
             );
+        }
+
+        // An explicit setting takes precedence over the preset of `--std`,
+        // in either order
+        if (auto *o = last_seen({style_suggestions_opt, no_style_suggestions_opt})) {
+            compiler_options.show_style_suggestions = (o == style_suggestions_opt)
+                ? arg_style_suggestions : !arg_no_style_suggestions;
+        }
+        if (auto *o = last_seen({implicit_typing_opt, no_implicit_typing_opt, disable_implicit_typing_opt})) {
+            compiler_options.implicit_typing = (o == implicit_typing_opt) ? arg_implicit_typing
+                : (o == no_implicit_typing_opt ? !arg_no_implicit_typing : !arg_disable_implicit_typing);
+        }
+        if (auto *o = last_seen({implicit_argument_casting_opt, no_implicit_argument_casting_opt, disable_implicit_argument_casting_opt})) {
+            compiler_options.implicit_argument_casting = (o == implicit_argument_casting_opt) ? arg_implicit_argument_casting
+                : (o == no_implicit_argument_casting_opt ? !arg_no_implicit_argument_casting : !arg_disable_implicit_argument_casting);
+        }
+        if (auto *o = last_seen({realloc_lhs_opt, no_realloc_lhs_opt, disable_realloc_lhs_opt})) {
+            compiler_options.po.realloc_lhs_arrays = (o == realloc_lhs_opt) ? arg_realloc_lhs
+                : (o == no_realloc_lhs_opt ? !arg_no_realloc_lhs : !arg_disable_realloc_lhs);
+        }
+        if (auto *o = last_seen({separate_compilation_opt, legacy_generate_object_code})) {
+            compiler_options.separate_compilation = (o == separate_compilation_opt)
+                ? arg_separate_compilation : arg_generate_object_code;
         }
 
         if (compiler_options.po.fast && compiler_options.po.fast_safe) {
@@ -829,10 +965,6 @@ namespace LCompilers::CommandLineInterface {
                     && !compiler_options.po.fast_safe)) {
             compiler_options.po.bounds_checking = false;
             compiler_options.po.strict_bounds_checking = false;
-        }
-
-        if (disable_realloc_lhs) {
-            compiler_options.po.realloc_lhs_arrays = false;
         }
 
         if (opts.arg_no_color) {
@@ -936,24 +1068,16 @@ namespace LCompilers::CommandLineInterface {
         }
 
         for (auto &f_flag : opts.f_flags) {
-            if (f_flag == "PIC" || f_flag == "PIE") {
-                // Handled in command line order with --pic and --pie above
-            } else if (f_flag == "default-integer-8") {
-                compiler_options.po.default_integer_kind = 8;
-                compiler_options.descriptor_index_64 = true;
-                compiler_options.po.descriptor_index_64 = true;
-            } else if (f_flag == "default-real-8") {
-                compiler_options.po.default_real_kind = 8;
+            if (f_flag == "PIC" || f_flag == "PIE"
+                    || f_flag == "default-integer-8"
+                    || f_flag == "default-real-8"
+                    || startswith(f_flag, "fixed-line-length-")) {
+                // Handled in command line order with canonical spellings above
             } else if (f_flag == "default-double-8") {
                 // Accepted so a build can pass the flag. Double precision
                 // stays kind 8. -fdefault-real-8 does not promote it to
                 // kind 16.
                 compiler_options.po.default_double_kind = 8;
-            } else if (startswith(f_flag, "fixed-line-length-")) {
-                // Only affects fixed-form source; it does not select it
-                compiler_options.fixed_form_line_length =
-                    parse_fixed_line_length(f_flag,
-                        f_flag.substr(std::string("fixed-line-length-").size()));
             } else {
                 throw lc::LCompilersException(
                     "The flag `-f" + f_flag + "` is not supported"
@@ -1036,16 +1160,21 @@ namespace LCompilers::CommandLineInterface {
 
         compiler_options.infer_mode = opts.arg_infer;
 
-        if (opts.disable_style_suggestions && style_suggestions) {
+        if (arg_no_style_suggestions && arg_style_suggestions) {
             throw lc::LCompilersException("Cannot use --no-style-suggestions and --style-suggestions at the same time");
         }
 
-        if (opts.disable_implicit_typing && compiler_options.implicit_typing) {
-            throw lc::LCompilersException("Cannot use --disable-implicit-typing and --implicit-typing at the same time");
+        if ((arg_disable_implicit_typing || arg_no_implicit_typing) && arg_implicit_typing) {
+            std::string neg = arg_disable_implicit_typing
+                ? "--disable-implicit-typing" : "--no-implicit-typing";
+            throw lc::LCompilersException("Cannot use " + neg + " and --implicit-typing at the same time");
         }
 
-        if (disable_implicit_argument_casting && compiler_options.implicit_argument_casting) {
-            throw lc::LCompilersException("Cannot use --disable-implicit-argument-casting and --implicit-argument-casting at the same time");
+        if ((arg_disable_implicit_argument_casting || arg_no_implicit_argument_casting)
+                && arg_implicit_argument_casting) {
+            std::string neg = arg_disable_implicit_argument_casting
+                ? "--disable-implicit-argument-casting" : "--no-implicit-argument-casting";
+            throw lc::LCompilersException("Cannot use " + neg + " and --implicit-argument-casting at the same time");
         }
 
         // The source file whose extension selects the fixed form and
@@ -1059,16 +1188,9 @@ namespace LCompilers::CommandLineInterface {
 
         // Decide if a file is fixed format based on the extension
         // Gfortran does the same thing
-        if (opts.fixed_form_infer && (endswith(source_file, ".f") || endswith(source_file, ".F"))) {
+        if (fixed_form_opt->count() == 0 && opts.fixed_form_infer
+                && (endswith(source_file, ".f") || endswith(source_file, ".F"))) {
             compiler_options.fixed_form = true;
-        }
-
-        if (opts.disable_implicit_typing) {
-            compiler_options.implicit_typing = false;
-        }
-
-        if (disable_implicit_argument_casting) {
-            compiler_options.implicit_argument_casting = false;
         }
 
         if (opts.cpp && opts.no_cpp) {

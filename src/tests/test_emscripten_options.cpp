@@ -721,3 +721,278 @@ TEST_CASE("--generate-object-code respects deprecated-option warning controls")
         "--no-warnings-as-errors=deprecated-option", "-c", "input.f90"});
     CHECK(demoted.compiler_options.separate_compilation);
 }
+
+TEST_CASE("--code-model option and last-wins with --mcmodel")
+{
+    CHECK(parse_ok({"input.f90"}).compiler_options.code_model
+        == LCompilers::CodeModel::Default);
+
+    struct Case {
+        const char *flag;
+        LCompilers::CodeModel expected;
+    };
+    const Case cases[] = {
+        {"--code-model=tiny", LCompilers::CodeModel::Tiny},
+        {"--code-model=small", LCompilers::CodeModel::Small},
+        {"--code-model=kernel", LCompilers::CodeModel::Kernel},
+        {"--code-model=medium", LCompilers::CodeModel::Medium},
+        {"--code-model=large", LCompilers::CodeModel::Large},
+    };
+    for (const auto &c : cases) {
+        auto opts = parse_ok({"-c", c.flag, "input.f90"});
+        CHECK(opts.arg_c);
+        CHECK(opts.arg_files == std::vector<std::string>{"input.f90"});
+        CHECK(opts.compiler_options.code_model == c.expected);
+    }
+
+    CHECK(parse_ok({"--code-model", "medium", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Medium);
+    CHECK(parse_ok({"--code-model=small", "--code-model=medium", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Medium);
+    CHECK(parse_ok({"--code-model=medium", "--code-model=small", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Small);
+
+    // Last-wins across --code-model and --mcmodel
+    CHECK(parse_ok({"--mcmodel=small", "--code-model=large", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Large);
+    CHECK(parse_ok({"--code-model=large", "--mcmodel=small", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Small);
+
+    CHECK(parse_error({"--code-model=invalid", "input.f90"})
+        == "unsupported code model 'invalid'; valid values are: tiny, small, "
+           "kernel, medium, large");
+    CHECK(parse_error({"--code-model=1", "input.f90"})
+        == "unsupported code model '1'; valid values are: tiny, small, "
+           "kernel, medium, large");
+    CHECK(parse_error({"--code-model", "", "input.f90"})
+        == "missing code model value in `--code-model`; valid values are: "
+           "tiny, small, kernel, medium, large");
+    CHECK(parse_error({"--backend=c", "--code-model=small", "input.f90"})
+        == "`--code-model` requires an LLVM-based backend");
+}
+
+TEST_CASE("Canonical spellings and last-wins across old and new spellings")
+{
+    // Default integer and real kinds
+    auto kinds = parse_ok({"-fdefault-integer-8", "-fdefault-real-8",
+        "input.f90"});
+    auto new_kinds = parse_ok({"--default-integer-kind=8",
+        "--default-real-kind", "8", "input.f90"});
+    for (auto *p : {&kinds, &new_kinds}) {
+        const auto &co = p->compiler_options;
+        CHECK(co.po.default_integer_kind == 8);
+        CHECK(co.po.default_real_kind == 8);
+        CHECK(co.po.default_double_kind == 8);
+        CHECK(co.descriptor_index_64);
+        CHECK(co.po.descriptor_index_64);
+    }
+    // Last setting wins across spellings, even with unrelated -f flags after
+    auto back = parse_ok({"-fdefault-integer-8", "--default-integer-kind=4",
+        "-fPIC", "input.f90"});
+    CHECK(back.compiler_options.po.default_integer_kind == 4);
+    CHECK(!back.compiler_options.descriptor_index_64);
+    CHECK(!back.compiler_options.po.descriptor_index_64);
+    auto back_f = parse_ok({"--default-integer-kind=4", "-fdefault-integer-8",
+        "input.f90"});
+    CHECK(back_f.compiler_options.po.default_integer_kind == 8);
+    CHECK(back_f.compiler_options.descriptor_index_64);
+    CHECK(back_f.compiler_options.po.descriptor_index_64);
+
+    CHECK(parse_ok({"-fdefault-real-8", "--default-real-kind=4", "-fPIC",
+        "input.f90"}).compiler_options.po.default_real_kind == 4);
+    CHECK(parse_ok({"--default-real-kind=4", "-fdefault-real-8",
+        "input.f90"}).compiler_options.po.default_real_kind == 8);
+    {
+        const char *argv[] = {"lfortran", "--default-integer-kind=2", "input.f90"};
+        LFortranCommandLineParser p(3, argv);
+        CHECK_THROWS_AS(p.parse(), CLI::ValidationError);
+    }
+    {
+        const char *argv[] = {"lfortran", "--default-real-kind=16", "input.f90"};
+        LFortranCommandLineParser p(3, argv);
+        CHECK_THROWS_AS(p.parse(), CLI::ValidationError);
+    }
+
+    // --arch/--cpu/--tune alongside --march/--mcpu/--mtune
+    auto target = parse_ok({"--march", "x86-64", "--cpu=haswell",
+        "--mtune=generic", "--tune", "znver1", "input.f90"});
+    CHECK(target.compiler_options.march == "x86-64");
+    CHECK(target.compiler_options.mcpu == "haswell");
+    CHECK(target.compiler_options.mtune == "znver1");
+
+    auto target_rev = parse_ok({"--arch=znver2", "--march=x86-64",
+        "--cpu=haswell", "--mcpu=skylake", "--tune=znver1", "--mtune=generic",
+        "input.f90"});
+    CHECK(target_rev.compiler_options.march == "x86-64");
+    CHECK(target_rev.compiler_options.mcpu == "skylake");
+    CHECK(target_rev.compiler_options.mtune == "generic");
+
+    auto target_new = parse_ok({"--march=x86-64", "--arch=native",
+        "--mcpu=skylake", "--cpu=native", "--mtune=generic", "--tune=native",
+        "input.f90"});
+    CHECK(target_new.compiler_options.march == "native");
+    CHECK(target_new.compiler_options.mcpu == "native");
+    CHECK(target_new.compiler_options.mtune == "native");
+
+    // --fixed-line-length alongside -ffixed-line-length-<N>
+    CHECK(parse_ok({"--fixed-line-length=132", "input.f90"})
+        .compiler_options.fixed_form_line_length == 132);
+    CHECK(parse_ok({"--fixed-line-length", "none", "input.f90"})
+        .compiler_options.fixed_form_line_length == 0);
+    CHECK(parse_ok({"--fixed-line-length=0", "input.f90"})
+        .compiler_options.fixed_form_line_length == 0);
+    CHECK(parse_ok({"-ffixed-line-length-80", "--fixed-line-length=132",
+        "-fPIC", "input.f90"}).compiler_options.fixed_form_line_length == 132);
+    CHECK(parse_ok({"--fixed-line-length=132", "-ffixed-line-length-80",
+        "input.f90"}).compiler_options.fixed_form_line_length == 80);
+    CHECK(parse_ok({"--fixed-line-length=80", "--fixed-line-length=none",
+        "input.f90"}).compiler_options.fixed_form_line_length == 0);
+    CHECK(parse_error({"--fixed-line-length=6", "input.f90"})
+        == "error: invalid value '6' in '--fixed-line-length': fixed-form line length must be at least 7");
+    CHECK(parse_error({"--fixed-line-length=abc", "input.f90"})
+        == "error: invalid value 'abc' in '--fixed-line-length'; use an integer of at least 7, or 'none' (or 0) for unlimited");
+    CHECK(parse_error({"--fixed-line-length", "", "input.f90"})
+        == "error: missing value in '--fixed-line-length='; use an integer of at least 7, or 'none' (or 0) for unlimited");
+}
+
+TEST_CASE("Boolean options take the last explicit value across spellings")
+{
+    struct Pair {
+        const char *canonical;
+        const char *old;
+        bool (*value)(const LFortranCommandLineOpts &);
+    };
+    const Pair pairs[] = {
+        {"--no-implicit-typing", "--disable-implicit-typing",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.implicit_typing; }},
+        {"--no-implicit-argument-casting", "--disable-implicit-argument-casting",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.implicit_argument_casting; }},
+        {"--no-realloc-lhs-arrays", "--disable-realloc-lhs-arrays",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.po.realloc_lhs_arrays; }},
+    };
+    for (const Pair &p : pairs) {
+        std::string canonical_false = std::string(p.canonical) + "=false";
+        std::string old_false = std::string(p.old) + "=false";
+        for (const char *first : {p.canonical, p.old}) {
+            CAPTURE(first);
+            // A final explicit false of the negative option allows it
+            CHECK(p.value(parse_ok({"--std=f23", first,
+                canonical_false.c_str(), "input.f90"})));
+            CHECK(!p.value(parse_ok({"--std=f23",
+                canonical_false.c_str(), first, "input.f90"})));
+        }
+        for (const std::string &first : {canonical_false, old_false}) {
+            CAPTURE(first);
+            CHECK(!p.value(parse_ok({"--std=f23",
+                first.c_str(), p.canonical, "input.f90"})));
+            CHECK(!p.value(parse_ok({"--std=f23",
+                first.c_str(), p.old, "input.f90"})));
+            CHECK(p.value(parse_ok({"--std=f23", p.old,
+                first.c_str(), "input.f90"})));
+        }
+    }
+
+    // Explicit --no-* / --disable-* override --std in either order
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"--std=f23", "--disable-implicit-typing", "input.f90"},
+            {"--no-implicit-typing", "--std=f23", "input.f90"},
+            {"--std=legacy", "--no-implicit-typing", "input.f90"}}) {
+        CHECK(!parse_ok(argv).compiler_options.implicit_typing);
+    }
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"--disable-implicit-argument-casting", "--std=f23", "input.f90"},
+            {"--no-implicit-argument-casting", "--std=f23", "input.f90"},
+            {"--std=legacy", "--no-implicit-argument-casting", "input.f90"}}) {
+        CHECK(!parse_ok(argv).compiler_options.implicit_argument_casting);
+    }
+    CHECK(parse_ok({"--std=lf", "--implicit-typing", "input.f90"})
+        .compiler_options.implicit_typing);
+    CHECK(!parse_ok({"--realloc-lhs-arrays", "--disable-realloc-lhs-arrays",
+        "input.f90"}).compiler_options.po.realloc_lhs_arrays);
+    CHECK(!parse_ok({"--no-realloc-lhs-arrays", "--std=f23",
+        "input.f90"}).compiler_options.po.realloc_lhs_arrays);
+    CHECK(parse_ok({"--no-realloc-lhs-arrays", "--realloc-lhs-arrays",
+        "input.f90"}).compiler_options.po.realloc_lhs_arrays);
+    CHECK(parse_ok({"--style-suggestions", "--std=f23", "input.f90"})
+        .compiler_options.show_style_suggestions);
+    CHECK(parse_ok({"--std=f23", "--style-suggestions", "input.f90"})
+        .compiler_options.show_style_suggestions);
+    CHECK(!parse_ok({"--no-style-suggestions", "--std=lf", "input.f90"})
+        .compiler_options.show_style_suggestions);
+
+    auto separate = [](std::vector<const char *> argv) {
+        argv.push_back("input.f90");
+        return parse_ok(argv).compiler_options.separate_compilation;
+    };
+    CHECK(!separate({"--generate-object-code", "--separate-compilation=false"}));
+    CHECK(!separate({"--separate-compilation", "--generate-object-code=0"}));
+    CHECK(!separate({"--separate-compilation", "--separate-compilation=no"}));
+    CHECK(separate({"--separate-compilation=false", "--generate-object-code"}));
+    CHECK(separate({"--generate-object-code=0", "--separate-compilation"}));
+    // An explicit setting overrides the `--std=legacy` preset in either order
+    CHECK(!separate({"--std=legacy", "--separate-compilation=false"}));
+    CHECK(!separate({"--generate-object-code=false", "--std=legacy"}));
+    CHECK(separate({"--std=legacy"}));
+}
+
+TEST_CASE("Explicit language settings override the --std preset in either order")
+{
+    using Options = LCompilers::CompilerOptions;
+    struct Setting {
+        const char *option;
+        bool Options::*value;
+        // The values of the `--std=f23` and `--std=legacy` presets
+        bool f23;
+        bool legacy;
+    };
+    const Setting settings[] = {
+        {"--fixed-form", &Options::fixed_form, false, true},
+        {"--implicit-interface", &Options::implicit_interface, true, true},
+        {"--print-leading-space", &Options::print_leading_space, true, true},
+        {"--logical-casting", &Options::logical_casting, false, false},
+        {"--legacy-array-sections", &Options::legacy_array_sections,
+            false, true},
+    };
+    for (const Setting &s : settings) {
+        CAPTURE(s.option);
+        CHECK(parse_ok({"--std=f23", "input.f90"}).compiler_options.*s.value
+            == s.f23);
+        CHECK(parse_ok({"--std=legacy", "input.f90"}).compiler_options
+            .*s.value == s.legacy);
+        for (const char *std : {"--std=lf", "--std=f23", "--std=legacy"}) {
+            CAPTURE(std);
+            for (bool explicit_value : {false, true}) {
+                std::string option = std::string(s.option)
+                    + (explicit_value ? "=true" : "=false");
+                CHECK(parse_ok({std, option.c_str(), "input.f90"})
+                    .compiler_options.*s.value == explicit_value);
+                CHECK(parse_ok({option.c_str(), std, "input.f90"})
+                    .compiler_options.*s.value == explicit_value);
+            }
+            CHECK(parse_ok({s.option, std, "input.f90"})
+                .compiler_options.*s.value);
+        }
+    }
+
+    // Explicit --fixed-form=false overrides --fixed-form-infer on .f/.F files
+    CHECK(!parse_ok({"--fixed-form=false", "--fixed-form-infer", "input.f"})
+        .compiler_options.fixed_form);
+    CHECK(parse_ok({"--fixed-form-infer", "input.f"})
+        .compiler_options.fixed_form);
+
+    // Repeated --fixed-line-length validates every occurrence
+    CHECK(parse_error({"--fixed-line-length=abc", "--fixed-line-length=80",
+        "input.f90"}) == "error: invalid value 'abc' in '--fixed-line-length'; "
+        "use an integer of at least 7, or 'none' (or 0) for unlimited");
+
+    // Mutual-exclusion checks for --no-* flags
+    CHECK(parse_error({"--no-implicit-typing", "--implicit-typing", "input.f90"})
+        == "Cannot use --no-implicit-typing and --implicit-typing at the same time");
+    CHECK(parse_error({"--no-implicit-argument-casting",
+        "--implicit-argument-casting", "input.f90"})
+        == "Cannot use --no-implicit-argument-casting and "
+           "--implicit-argument-casting at the same time");
+}
