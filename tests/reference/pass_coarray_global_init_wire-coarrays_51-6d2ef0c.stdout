@@ -1481,32 +1481,6 @@
                                     []
                                     pts
                                     Public
-                                ),
-                            stat:
-                                (Variable
-                                    2
-                                    stat
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (Integer 4)
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
                                 )
                         })
                     coarrays_51
@@ -1522,7 +1496,7 @@
                     (SubroutineCall
                         1 __module_prif_prif_init
                         ()
-                        [((Var 2 stat))]
+                        [(())]
                         ()
                         .false.
                     )

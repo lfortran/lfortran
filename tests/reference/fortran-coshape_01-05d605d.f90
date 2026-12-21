@@ -4,9 +4,8 @@ end type prif_coarray_handle
 
 program coshape_01
 implicit none
-integer(4) :: stat
 integer(4), pointer :: x
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 if (Any(lcompilers_prif_coshape_corank1_k8(__cac_x__coarray_handle) /= [2_8])) then
     call __module_prif_prif_error_stop(.false.)
@@ -17,10 +16,9 @@ contains
 
 subroutine __lfortran_global_init_coshape_01()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(), __cac_x__coarray_handle,&
          __cac_x__coarray_data)
         call c_f_pointer(__cac_x__coarray_data, x)

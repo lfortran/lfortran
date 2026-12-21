@@ -12,12 +12,11 @@ end type prif_coarray_handle
 
 program coarray_team_number_01
 implicit none
-integer(4) :: stat
 type(__module_prif_prif_team_type) :: team
 integer(4) :: tn_current
 integer(4) :: tn_initial
 integer(4) :: tn_team
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 tn_initial = int(lcompilers_prif_team_number(), kind=4)
 call __module_prif_prif_form_team(int(Mod(lcompilers_prif_this_image() - 1, 2) + 1, kind=8), team)

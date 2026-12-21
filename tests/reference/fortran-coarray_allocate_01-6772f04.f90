@@ -25,9 +25,8 @@ integer(4), dimension(:), pointer :: q
 integer(4), dimension(10) :: ref
 integer(4) :: s
 integer(4) :: stat
-integer(4) :: stat1
 integer(4), pointer :: x
-call __module_prif_prif_init(stat1)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 if (associated(a)) then
     stat = 1

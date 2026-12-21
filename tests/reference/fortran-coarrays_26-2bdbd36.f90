@@ -6,10 +6,9 @@ contains
 
 subroutine __lfortran_global_init_coarrays_26_m()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_coarrays_26_m_x__coarray_handle, __module_coarrays_26_m_x__coarray_data)
         call c_f_pointer(__module_coarrays_26_m_x__coarray_data, x)
@@ -26,10 +25,9 @@ contains
 
 subroutine __lfortran_global_init_coarrays_26_m2()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_coarrays_26_m2_x__coarray_handle, __module_coarrays_26_m2_x__coarray_data)
         call c_f_pointer(__module_coarrays_26_m2_x__coarray_data, x)
@@ -46,10 +44,9 @@ contains
 
 subroutine __lfortran_global_init_coarrays_26_m3()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_coarrays_26_m3_x__coarray_handle, __module_coarrays_26_m3_x__coarray_data)
         call c_f_pointer(__module_coarrays_26_m3_x__coarray_data, x)
@@ -112,11 +109,10 @@ use coarrays_26_m, only: module_x => x
 use coarrays_26_m2, only: module_x2 => x
 use coarrays_26_m3, only: module_x3 => x
 implicit none
-integer(4) :: stat
 integer(4), pointer :: x
 integer(4), save :: x__coarray_ptr = 7
 call __lfortran_global_init_coarrays_26()
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 module_x = lcompilers_prif_this_image()
 module_x2 = lcompilers_prif_this_image() + 1
@@ -150,13 +146,12 @@ subroutine __lfortran_global_init_coarrays_26()
     use coarrays_26_m2, only: __lfortran_global_init_coarrays_26_m2
     use coarrays_26_m3, only: __lfortran_global_init_coarrays_26_m3
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
         call __lfortran_global_init_coarrays_26_m()
         call __lfortran_global_init_coarrays_26_m2()
         call __lfortran_global_init_coarrays_26_m3()
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(), __cac_x__coarray_handle,&
          __cac_x__coarray_data)
         call c_f_pointer(__cac_x__coarray_data, x)
@@ -175,8 +170,7 @@ subroutine coarrays_26_prog_inner()
 end subroutine coarrays_26_prog_inner
 
 subroutine __lfortran_coarray_init_coarrays_26_inner_coarrays_26_sub_coarrays_26_sub2()
-    integer(4) :: stat
-    call __module_prif_prif_init(stat)
+    call __module_prif_prif_init()
     call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(), __cac_x__coarray_handle2,&
          __cac_x__coarray_data2)
     call c_f_pointer(__cac_x__coarray_data2, __cac_x__coarray_ptr1)

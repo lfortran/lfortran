@@ -164,8 +164,7 @@ use scope_dealloc_mod, only: two_coarrays
 use scope_dealloc_mod, only: with_result
 implicit none
 integer(4) :: r
-integer(4) :: stat
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 call early_return(.true.)
 call early_return(.false.)

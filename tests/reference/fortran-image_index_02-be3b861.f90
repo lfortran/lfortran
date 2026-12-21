@@ -14,10 +14,9 @@ program image_index_02
 implicit none
 integer(4) :: n
 integer(8) :: n8
-integer(4) :: stat
 type(__module_prif_prif_team_type) :: t
 integer(4), pointer :: x
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 t = lcompilers_prif_get_team()
 n = 1
@@ -38,10 +37,9 @@ contains
 
 subroutine __lfortran_global_init_image_index_02()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([int(1, kind=8), 1_8], [int(2, kind=8)], 4_8, null(),&
          __cac_x__coarray_handle, __cac_x__coarray_data)
         call c_f_pointer(__cac_x__coarray_data, x)

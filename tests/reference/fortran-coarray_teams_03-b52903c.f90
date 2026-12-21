@@ -15,10 +15,9 @@ implicit none
 integer(4), dimension(4) :: expected_image
 type(__module_prif_prif_team_type) :: initial
 integer(4) :: old_image
-integer(4) :: stat
 type(__module_prif_prif_team_type) :: team
 integer(4) :: team_num
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 expected_image = [1, 2, 1, 2]
 old_image = lcompilers_prif_this_image()

@@ -17,9 +17,8 @@ integer(4) :: me_team
 integer(4) :: n
 integer(4) :: n_number
 integer(4) :: n_team
-integer(4) :: stat
 type(__module_prif_prif_team_type) :: team
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 me = lcompilers_prif_this_image()
 n = lcompilers_prif_num_images()

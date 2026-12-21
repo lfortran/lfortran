@@ -5,8 +5,7 @@ end type prif_coarray_handle
 program coarray_var_name_collision_01
 implicit none
 integer(4) :: stat
-integer(4) :: stat1
-call __module_prif_prif_init(stat1)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 stat = 0
 call __module_prif_prif_sync_all(stat)

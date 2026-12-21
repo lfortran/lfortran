@@ -15,11 +15,10 @@ implicit none
 character(len=64, kind=1) :: errmsg
 integer(4) :: iostat
 integer(4) :: new_index
-integer(4) :: stat
 type(__module_prif_prif_team_type) :: team1
 type(__module_prif_prif_team_type) :: team2
 integer(4) :: team_num
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 team_num = Mod(lcompilers_prif_this_image() - 1, 2) + 1
 call __module_prif_prif_form_team(int(1, kind=8), team1)

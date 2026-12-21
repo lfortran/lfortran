@@ -92,8 +92,7 @@ integer(4) :: lfortran_implied_do_i
 integer(4) :: lfortran_implied_do_i1
 integer(4) :: n
 integer(4), pointer :: s
-integer(4) :: stat
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 n = lcompilers_prif_num_images()
 a = [(lfortran_implied_do_i, lfortran_implied_do_i = 1, 10)]
@@ -134,10 +133,9 @@ contains
 
 subroutine __lfortran_global_init_coarray_dummy_01()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8*int(10, kind=8), null(),&
          __cac_a__coarray_handle, __cac_a__coarray_data)
         call c_f_pointer(__cac_a__coarray_data, a, [10], [1])

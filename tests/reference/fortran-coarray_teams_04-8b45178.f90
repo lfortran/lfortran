@@ -18,9 +18,8 @@ end type holder
 type(holder) :: h
 integer(4) :: n
 integer(4) :: s
-integer(4) :: stat
 type(__module_prif_prif_team_type), dimension(2) :: ts
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 n = Mod(lcompilers_prif_this_image() - 1, 2) + 1
 call __module_prif_prif_form_team(int(n, kind=8), ts(1))

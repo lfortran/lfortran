@@ -9,10 +9,9 @@ contains
 
 subroutine __lfortran_global_init_coarray_saved_mod()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_coarray_saved_mod_w__coarray_handle, __module_coarray_saved_mod_w__coarray_data)
         call c_f_pointer(__module_coarray_saved_mod_w__coarray_data, w)
@@ -48,9 +47,8 @@ integer(4), pointer, save :: a
 integer(4), dimension(:), pointer, save :: b
 integer(4), pointer :: c
 integer(4), dimension(:), pointer :: d
-integer(4) :: stat
 call __lfortran_global_init_coarray_saved_01()
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 call mod_sub()
 call coarray_saved_sub()
@@ -61,11 +59,10 @@ contains
 subroutine __lfortran_global_init_coarray_saved_01()
     use coarray_saved_mod, only: __lfortran_global_init_coarray_saved_mod
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
         call __lfortran_global_init_coarray_saved_mod()
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(), __cac_a__coarray_handle,&
          __cac_a__coarray_data)
         call c_f_pointer(__cac_a__coarray_data, a)
@@ -82,8 +79,7 @@ subroutine __lfortran_global_init_coarray_saved_01()
 end subroutine __lfortran_global_init_coarray_saved_01
 
 subroutine __lfortran_coarray_init_coarray_saved_sub()
-    integer(4) :: stat
-    call __module_prif_prif_init(stat)
+    call __module_prif_prif_init()
     call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(), __cac_w__coarray_handle,&
          __cac_w__coarray_data)
     call c_f_pointer(__cac_w__coarray_data, __cac_w__coarray_ptr)

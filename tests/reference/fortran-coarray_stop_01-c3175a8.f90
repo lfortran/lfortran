@@ -9,8 +9,7 @@ integer(4) :: k
 character(len=5, kind=1) :: msg
 integer(4) :: n
 integer(4) :: stat
-integer(4) :: stat1
-call __module_prif_prif_init(stat1)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 k = 1
 msg = "boom"

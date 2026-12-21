@@ -4,8 +4,7 @@ end type prif_coarray_handle
 
 program coarray_block_exit_01
 implicit none
-integer(4) :: stat
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 print *, f_if(1) + f_select(1)
 call __module_prif_prif_stop(.false.)

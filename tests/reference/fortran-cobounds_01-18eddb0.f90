@@ -7,10 +7,9 @@ implicit none
 integer(4) :: a
 integer(4) :: b
 integer(4), dimension(1) :: lc
-integer(4) :: stat
 integer(4), dimension(1) :: uc
 integer(4), dimension(:), pointer :: x
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 a = lcompilers_prif_lcobound_with_dim_k4(__cac_x__coarray_handle, 1)
 b = lcompilers_prif_ucobound_with_dim_k4(__cac_x__coarray_handle, 1)
@@ -22,10 +21,9 @@ contains
 
 subroutine __lfortran_global_init_cobounds_01()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([int(2, kind=8)], [integer(8) :: ], 4_8*int(5, kind=8), null(),&
          __cac_x__coarray_handle, __cac_x__coarray_data)
         call c_f_pointer(__cac_x__coarray_data, x, [5], [1])

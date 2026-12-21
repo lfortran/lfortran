@@ -5,10 +5,9 @@ contains
 
 subroutine __lfortran_global_init_coarrays_50_m()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_coarrays_50_m_mod_bump_i__coarray_handle, __module_coarrays_50_m_mod_bump_i__coarray_data)
         call c_f_pointer(__module_coarrays_50_m_mod_bump_i__coarray_data, __module_coarrays_50_m_mod_bump_i__coarray_ptr)
@@ -59,9 +58,8 @@ use coarrays_50_m, only: mod_remote
 implicit none
 integer(4) :: a
 integer(4) :: b
-integer(4) :: stat
 call __lfortran_global_init_coarrays_50()
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 if (lcompilers_prif_this_image() /= 2) then
     call mod_bump(a)
@@ -99,11 +97,10 @@ contains
 subroutine __lfortran_global_init_coarrays_50()
     use coarrays_50_m, only: __lfortran_global_init_coarrays_50_m
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
         call __lfortran_global_init_coarrays_50_m()
-        call __module_prif_prif_init(stat)
+        call __module_prif_prif_init()
         call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(), __cac_i__coarray_handle,&
          __cac_i__coarray_data)
         call c_f_pointer(__cac_i__coarray_data, __cac_i__coarray_ptr)

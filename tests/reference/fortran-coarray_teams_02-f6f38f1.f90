@@ -12,9 +12,8 @@ end type prif_coarray_handle
 
 program coarray_teams_02
 implicit none
-integer(4) :: stat
 type(__module_prif_prif_team_type) :: team
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 call __module_prif_prif_form_team(int(1, kind=8), team)
 call __module_prif_prif_sync_team(team)
