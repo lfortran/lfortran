@@ -62,3 +62,28 @@ foreach(unit ${units})
 endforeach()
 run_command(${COMPILER} ${objects} -o ${WORKDIR}/separate_compilation_91)
 run_command(${WORKDIR}/separate_compilation_91)
+
+# --dump-all-passes under --separate-compilation must also run with the
+# deterministic unit ID so unique_symbols mangles per-unit helpers.
+file(MAKE_DIRECTORY "${WORKDIR}/dump")
+execute_process(
+    COMMAND "${COMPILER}" --dump-all-passes --separate-compilation -c
+        "${SOURCE_DIR}/separate_compilation_91b.f90"
+        -o "${WORKDIR}/dump/separate_compilation_91b.o"
+        -I "${WORKDIR}/1" -J "${WORKDIR}/dump"
+    WORKING_DIRECTORY "${WORKDIR}/dump"
+    RESULT_VARIABLE rc
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+if (NOT rc EQUAL 0)
+    message(FATAL_ERROR "--dump-all-passes failed (${rc}): ${out}${err}")
+endif()
+file(GLOB unique_dump "${WORKDIR}/dump/pass_*_unique_symbols.clj")
+list(LENGTH unique_dump ndumps)
+if (NOT ndumps EQUAL 1)
+    message(FATAL_ERROR "expected 1 unique_symbols dump, got: ${unique_dump}")
+endif()
+file(READ "${unique_dump}" dump_content)
+if (NOT dump_content MATCHES "_lcompilers_optimization_modulo_i32_[0-9]+_[A-Za-z0-9]+")
+    message(FATAL_ERROR "unique_symbols dump did not mangle modulo helper with unit ID")
+endif()

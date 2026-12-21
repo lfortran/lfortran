@@ -691,6 +691,7 @@ namespace LCompilers {
         void dump_all_passes(Allocator& al, ASR::TranslationUnit_t* asr,
                            PassOptions &pass_options,
                            diag::Diagnostics &diagnostics, LocationManager &lm) {
+            UnitIDScope unit_ID_scope(*asr, pass_options);
             struct DiagnosticsGuard {
                 PassOptions &po;
                 diag::Diagnostics *prev;
