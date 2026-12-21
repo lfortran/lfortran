@@ -7104,7 +7104,7 @@ ASR::Function_t* declared_module_interface(SymbolTable *tu_scope,
     while (parent_module != nullptr && tu_scope != nullptr) {
         std::string ancestor = parent_module;
         if (!seen.insert(ancestor).second) return nullptr;
-        ASR::symbol_t *sym = tu_scope->get_symbol(ancestor);
+        ASR::symbol_t *sym = tu_scope->resolve_symbol(ancestor);
         if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) {
             return nullptr;
         }
@@ -7115,6 +7115,22 @@ ASR::Function_t* declared_module_interface(SymbolTable *tu_scope,
             if (ASRUtils::get_FunctionType(f)->m_deftype ==
                     ASR::deftypeType::Interface) {
                 return f;
+            }
+        } else if (declared != nullptr &&
+                ASR::is_a<ASR::GenericProcedure_t>(*declared)) {
+            ASR::GenericProcedure_t *gp =
+                ASR::down_cast<ASR::GenericProcedure_t>(declared);
+            for (size_t i = 0; i < gp->n_procs; i++) {
+                if (ASR::is_a<ASR::Function_t>(*gp->m_procs[i])) {
+                    ASR::Function_t *f =
+                        ASR::down_cast<ASR::Function_t>(gp->m_procs[i]);
+                    if (f->m_symtab->parent == m->m_symtab &&
+                            std::string(f->m_name) == name &&
+                            ASRUtils::get_FunctionType(f)->m_deftype ==
+                                ASR::deftypeType::Interface) {
+                        return f;
+                    }
+                }
             }
         }
         parent_module = m->m_parent_module;
