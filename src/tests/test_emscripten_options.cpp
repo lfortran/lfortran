@@ -785,6 +785,25 @@ TEST_CASE("-O optimization levels and -Ofast")
         CHECK(!o2_nobounds.compiler_options.po.fast);
         CHECK(!o2_nobounds.compiler_options.po.bounds_checking);
 
+        auto fast_o2 = parse_ok({"--fast", "-O2", "-c", "input.f90"});
+        CHECK(fast_o2.compiler_options.po.fast);
+        CHECK(fast_o2.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(!fast_o2.compiler_options.po.bounds_checking);
+
+        auto o2_fast = parse_ok({"-O2", "--fast", "-c", "input.f90"});
+        CHECK(o2_fast.compiler_options.po.fast);
+        CHECK(o2_fast.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(!o2_fast.compiler_options.po.bounds_checking);
+
+        auto o2_cpu = parse_ok({"-O2", "--cpu=native", "-c", "input.f90"});
+        CHECK(o2_cpu.compiler_options.po.opt_level == LCompilers::OptLevel::O2);
+        CHECK(!o2_cpu.compiler_options.po.fast);
+        CHECK(o2_cpu.compiler_options.po.bounds_checking);
+        CHECK(o2_cpu.compiler_options.mcpu == "native");
+
+        CHECK(parse_error({"--linker-arg", "", "-c", "input.f90"})
+            == "error: empty linker argument in '--linker-arg'");
+
         CHECK(parse_error({"-Ofast", "--fast-safe", "-c", "input.f90"})
             == "error: --fast and --fast-safe cannot be used together");
         CHECK(parse_error({"--fast-safe", "-Ofast", "-c", "input.f90"})

@@ -1724,15 +1724,13 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     llvm::FunctionAnalysisManager FAM;
     llvm::CGSCCAnalysisManager CGAM;
     llvm::ModuleAnalysisManager MAM;
-    // The default tuning options leave the SLP vectorizer off; clang and
-    // flang enable vectorization at -O2 and -O3, as the legacy pipeline below does.
+    // Set loop/SLP tuning options explicitly for parity with the legacy
+    // PassManagerBuilder pipeline below (LLVM 17+ defaults LoopUnrolling and
+    // LoopVectorization to true and SLPVectorization to false).
     llvm::PipelineTuningOptions PTO;
-    if (level == OptLevel::O2 || level == OptLevel::O3) {
-        PTO.LoopVectorization = true;
-        PTO.SLPVectorization = true;
-    } else if (level == OptLevel::Os) {
-        PTO.SLPVectorization = true;
-    }
+    PTO.LoopUnrolling = (level != OptLevel::O1);
+    PTO.LoopVectorization = (level == OptLevel::O2 || level == OptLevel::O3);
+    PTO.SLPVectorization = (level != OptLevel::O1);
     llvm::PassBuilder PB = llvm::PassBuilder(TM.get(), PTO);
 #if defined(__linux__) && defined(__GLIBC__)
     const llvm::Triple &triple = TM->getTargetTriple();
