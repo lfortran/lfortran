@@ -97,6 +97,11 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
     }
 
     void replace_ArrayItem(ASR::ArrayItem_t* x) {
+        if( collect_sections && ASRUtils::is_array(x->m_type) &&
+            ASRUtils::is_array_indexed_with_array_indices(x->m_args, x->n_args) ) {
+            vars.push_back(al, current_expr);
+            return ;
+        }
         // `w%u(2)` with `w` an array is an array although its subscripts are
         // scalar: they select one element of the component out of every
         // element of the base, so the shape comes from the base. Descend
@@ -1260,39 +1265,69 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         return builder.i2i_t(expr, get_index_type(expr->base.loc));
     }
 
+    static bool is_vector_subscript(const ASR::array_index_t& index) {
+        return index.m_left == nullptr && index.m_step == nullptr &&
+            index.m_right != nullptr &&
+            ASRUtils::is_array(ASRUtils::expr_type(index.m_right));
+    }
+
     static bool is_scalar_subscript(const ASR::array_index_t& index) {
-        return index.m_left == nullptr && index.m_step == nullptr;
+        return index.m_left == nullptr && index.m_step == nullptr &&
+            !is_vector_subscript(index);
     }
 
     // The bounds and step that dimension `dim` (0-based) of the array `var`
-    // is traversed with: those of its subscript triplet for a section, which
-    // is indexed through its base array, and its own bounds otherwise.
+    // is traversed with: those of its subscript triplet or vector subscript
+    // for a section or vector-subscripted reference indexed through its base
+    // array, and its own bounds otherwise.
     // `step` is nullptr for a unit step.
     void get_loop_bounds(ASR::expr_t* var, size_t dim, ASR::expr_t*& start,
             ASR::expr_t*& end, ASR::expr_t*& step) {
         step = nullptr;
-        if( !ASR::is_a<ASR::ArraySection_t>(*var) ) {
+        ASR::expr_t* base = nullptr;
+        ASR::array_index_t* m_args = nullptr;
+        size_t n_args = 0;
+        if( ASR::is_a<ASR::ArraySection_t>(*var) ) {
+            ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(var);
+            base = section->m_v;
+            m_args = section->m_args;
+            n_args = section->n_args;
+        } else if( ASR::is_a<ASR::ArrayItem_t>(*var) ) {
+            ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(var);
+            if( ASRUtils::is_array_indexed_with_array_indices(
+                    item->m_args, item->n_args) ) {
+                base = item->m_v;
+                m_args = item->m_args;
+                n_args = item->n_args;
+            }
+        }
+        if( base == nullptr ) {
             start = PassUtils::get_bound(var, dim + 1, "lbound", al, get_index_kind());
             end = PassUtils::get_bound(var, dim + 1, "ubound", al, get_index_kind());
             return ;
         }
-        ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(var);
         size_t arg = 0;
-        for( size_t rank_dim = 0; arg < section->n_args; arg++ ) {
-            if( !is_scalar_subscript(section->m_args[arg]) ) {
+        for( size_t rank_dim = 0; arg < n_args; arg++ ) {
+            if( !is_scalar_subscript(m_args[arg]) ) {
                 if( rank_dim == dim ) {
                     break;
                 }
                 rank_dim++;
             }
         }
-        LCOMPILERS_ASSERT(arg < section->n_args);
-        ASR::array_index_t& triplet = section->m_args[arg];
+        LCOMPILERS_ASSERT(arg < n_args);
+        ASR::array_index_t& triplet = m_args[arg];
+        if( is_vector_subscript(triplet) ) {
+            ASR::expr_t* bound_expr = vector_subscript_bound_source(triplet.m_right);
+            start = PassUtils::get_bound(bound_expr, 1, "lbound", al, get_index_kind());
+            end = PassUtils::get_bound(bound_expr, 1, "ubound", al, get_index_kind());
+            return ;
+        }
         ASRUtils::ExprStmtDuplicator duplicator(al);
         start = triplet.m_left ? to_index_kind(duplicator.duplicate_expr(triplet.m_left))
-            : PassUtils::get_bound(section->m_v, arg + 1, "lbound", al, get_index_kind());
+            : PassUtils::get_bound(base, arg + 1, "lbound", al, get_index_kind());
         end = triplet.m_right ? to_index_kind(duplicator.duplicate_expr(triplet.m_right))
-            : PassUtils::get_bound(section->m_v, arg + 1, "ubound", al, get_index_kind());
+            : PassUtils::get_bound(base, arg + 1, "ubound", al, get_index_kind());
         int64_t step_value = 0;
         if( triplet.m_step != nullptr && !(ASRUtils::extract_value(
                 ASRUtils::expr_value(triplet.m_step), step_value) && step_value == 1) ) {
@@ -1583,27 +1618,41 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         }
     }
 
-    // The element of the base array of `section` that the loop indices
-    // `indices` select, one index for each subscript triplet.
-    ASR::expr_t* index_section_through_base(ASR::ArraySection_t* section,
+    // The element of the base array of a section or vector-subscripted array
+    // reference that the loop indices `indices` select, one index for each
+    // subscript triplet or vector subscript.
+    ASR::expr_t* index_array_ref_through_base(ASR::expr_t* base,
+            ASR::array_index_t* m_args, size_t n_args, ASR::ttype_t* ref_type,
             Vec<ASR::expr_t*>& indices, const Location& loc, bool in_bounds) {
         Vec<ASR::array_index_t> args;
-        args.reserve(al, section->n_args);
+        args.reserve(al, n_args);
         size_t k = 0;
-        for( size_t i = 0; i < section->n_args; i++ ) {
+        for( size_t i = 0; i < n_args; i++ ) {
             ASR::array_index_t arg;
             arg.loc = loc;
             arg.m_left = nullptr;
             arg.m_step = nullptr;
-            arg.m_right = is_scalar_subscript(section->m_args[i]) ?
-                section->m_args[i].m_right : indices[k++];
+            if( is_scalar_subscript(m_args[i]) ) {
+                arg.m_right = m_args[i].m_right;
+            } else if( is_vector_subscript(m_args[i]) ) {
+                arg.m_right = vector_subscript_element(
+                    m_args[i].m_right, indices[k++], loc);
+            } else {
+                arg.m_right = indices[k++];
+            }
             args.push_back(al, arg);
         }
         return contiguous_array_item(ASRUtils::EXPR(
             ASRUtils::make_ArrayItem_t_util(al, loc,
-            section->m_v, args.p, args.size(),
-            ASRUtils::extract_type(section->m_type),
+            base, args.p, args.size(),
+            ASRUtils::extract_type(ref_type),
             ASR::arraystorageType::ColMajor, nullptr, in_bounds)), loc);
+    }
+
+    ASR::expr_t* index_section_through_base(ASR::ArraySection_t* section,
+            Vec<ASR::expr_t*>& indices, const Location& loc, bool in_bounds) {
+        return index_array_ref_through_base(section->m_v, section->m_args,
+            section->n_args, section->m_type, indices, loc, in_bounds);
     }
 
     enum IndexType {
@@ -2166,6 +2215,17 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 *vars[i] = index_section_through_base(section, var2indices[i], loc,
                     section_in_bounds);
                 continue;
+            }
+            if (ASR::is_a<ASR::ArrayItem_t>(*vars_expr[i])) {
+                ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(
+                    vars_expr[i]);
+                if (ASRUtils::is_array_indexed_with_array_indices(
+                        item->m_args, item->n_args)) {
+                    *vars[i] = index_array_ref_through_base(item->m_v,
+                        item->m_args, item->n_args, item->m_type,
+                        var2indices[i], loc, false);
+                    continue;
+                }
             }
             Vec<ASR::array_index_t> indices;
             indices.reserve(al, var_ranks[i]);
@@ -4612,7 +4672,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);
-        ArrayVarAddressCollector array_var_adress_collector_target(al, vars);
+        ArrayVarAddressCollector array_var_adress_collector_target(al, vars, true);
         array_var_adress_collector_target.visit_If(x);
 
         if( vars.size() == 0 ) {
