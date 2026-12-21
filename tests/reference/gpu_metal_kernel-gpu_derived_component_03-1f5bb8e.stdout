@@ -77,7 +77,7 @@ kernel void __lfortran_gpu_kernel_1_26gpu_derived_component_03_m1s(
     __gpu_private_self_k_gpu = i__dc_gpu;
     self_gpu.k_gpu = __gpu_private_self_k_gpu;
     a_gpu[((int)(i__dc_gpu) - (__lb_a_0_gpu))] = __gpu_private_self_k_gpu;
-    __data_self_w_gpu[((int)(i__dc_gpu) - (__lb_self_w_dim1_gpu))] = (__data_self_w_gpu[((int)(i__dc_gpu) - (__lb_self_w_dim1_gpu))] + ((float)1));
+    __data_self_w_gpu[((int)(i__dc_gpu) - (__lb_self_w_dim1_gpu))] = (__data_self_w_gpu[((int)(i__dc_gpu) - (__lb_self_w_dim1_gpu))] +   1.00000000000000000e+00);
     if ((i__dc_gpu == (1 * ((int)__dim_a_0_gpu)))) {
         __gpu_private_self_last_gpu = (2 * i__dc_gpu);
         self_gpu.last_gpu = __gpu_private_self_last_gpu;

@@ -5,7 +5,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
     float* __restrict__ y)
 {
     int __flat_idx;
-    const float a =   2.50000000000000000e+00f;
     int i__dc;
     const int tbl[3] = {7, 8, 9};
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 12)) {
@@ -13,6 +12,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc = (__flat_idx + 1);
-    y[((int)(i__dc) - (1))] = ((a * x[((int)(i__dc) - (1))]) + ((float)tbl[((int)(((((i__dc - 1)) % (3)) + 1)) - (1))]));
+    y[((int)(i__dc) - (1))] = ((  2.50000000000000000e+00f * x[((int)(i__dc) - (1))]) + ((float)tbl[((int)(((((i__dc - 1)) % (3)) + 1)) - (1))]));
 }
 

@@ -324,7 +324,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_13gpu_
 
 __device__ inline float get_a_gpu_26(float* a, long __1a, long i, long __lb_a_0) {
     float r{};
-    r = (a[((long)(i) - (__lb_a_0))] + ((float)7));
+    r = (a[((long)(i) - (__lb_a_0))] +   7.00000000000000000e+00f);
     return r;
 }
 
@@ -421,7 +421,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_7_13gpu_
 
 __device__ inline float get_a_gpu_35(float* a, long __1a, long i, long __lb_a_0) {
     float r{};
-    r = (a[((long)(i) - (__lb_a_0))] + ((float)7));
+    r = (a[((long)(i) - (__lb_a_0))] +   7.00000000000000000e+00f);
     return r;
 }
 

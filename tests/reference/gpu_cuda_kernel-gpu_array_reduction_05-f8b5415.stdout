@@ -422,7 +422,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_22gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     __gpu_array_i1 = (__flat_idx + 1);
-    dmx[((int)(((((int)1) + __gpu_array_i1) - 1)) - (1))] = ((double)(-(1000)));
+    dmx[((int)(((((int)1) + __gpu_array_i1) - 1)) - (1))] = ((double)-1000);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_4_22gpu_array_reduction_05 {
@@ -467,13 +467,13 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_22gpu_
             __flat_idx = __gpu_iteration;
             i__dc2 = (__flat_idx + 1);
             __gpu_accumulator = max(__gpu_accumulator, x[((int)(i__dc2) - (__lb_x_0))]);
-            __gpu_accumulator2 = min(__gpu_accumulator2, (x[((int)(i__dc2) - (__lb_x_0))] - ((float)1)));
+            __gpu_accumulator2 = min(__gpu_accumulator2, (x[((int)(i__dc2) - (__lb_x_0))] -   1.00000000000000000e+00f));
             __gpu_accumulator1 = max(__gpu_accumulator1, (d[((int)(i__dc2) - (__lb_d_0))] *   5.00000000000000000e-01));
             __gpu_iteration = (__gpu_iteration + __gpu_stride);
             __flat_idx = __gpu_iteration;
             i__dc2 = (__flat_idx + 1);
             __gpu_accumulator = max(__gpu_accumulator, x[((int)(i__dc2) - (__lb_x_0))]);
-            __gpu_accumulator2 = min(__gpu_accumulator2, (x[((int)(i__dc2) - (__lb_x_0))] - ((float)1)));
+            __gpu_accumulator2 = min(__gpu_accumulator2, (x[((int)(i__dc2) - (__lb_x_0))] -   1.00000000000000000e+00f));
             __gpu_accumulator1 = max(__gpu_accumulator1, (d[((int)(i__dc2) - (__lb_d_0))] *   5.00000000000000000e-01));
         }
         #pragma unroll 16
@@ -481,7 +481,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_22gpu_
             __flat_idx = __gpu_iteration;
             i__dc2 = (__flat_idx + 1);
             __gpu_accumulator = max(__gpu_accumulator, x[((int)(i__dc2) - (__lb_x_0))]);
-            __gpu_accumulator2 = min(__gpu_accumulator2, (x[((int)(i__dc2) - (__lb_x_0))] - ((float)1)));
+            __gpu_accumulator2 = min(__gpu_accumulator2, (x[((int)(i__dc2) - (__lb_x_0))] -   1.00000000000000000e+00f));
             __gpu_accumulator1 = max(__gpu_accumulator1, (d[((int)(i__dc2) - (__lb_d_0))] *   5.00000000000000000e-01));
         }
     }
@@ -563,7 +563,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_24gpu_
                     a = (a + (w[((int)(c) - (__lb_w_0)) + (__dim_w_0 * ((int)(i__dc) - (__lb_w_1)))] * x[((int)(c) - (__lb_x_0))]));
                 }
             }
-            r = ((float)(((double)ss[((int)(k) - (__lb_ss_0))]) / pow(  2.00000000000000000e+00, 24)));
+            r = ((float)(((double)ss[((int)(k) - (__lb_ss_0))]) /   1.67772160000000000e+07));
             if ((__gpu_lane == 0)) {
                 y[((int)(i__dc) - (__lb_y_0))] = (a * r);
                 if ((i__dc == 1)) {
@@ -615,7 +615,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_24gpu_
                     a = (a + (w[((int)(c) - (__lb_w_0)) + (__dim_w_0 * ((int)(i__dc) - (__lb_w_1)))] * x[((int)(c) - (__lb_x_0))]));
                 }
             }
-            r = ((float)(((double)ss[((int)(k) - (__lb_ss_0))]) / pow(  2.00000000000000000e+00, 24)));
+            r = ((float)(((double)ss[((int)(k) - (__lb_ss_0))]) /   1.67772160000000000e+07));
             if ((__gpu_lane == 0)) {
                 y[((int)(i__dc) - (__lb_y_0))] = (a * r);
                 if ((i__dc == 1)) {
@@ -751,7 +751,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_24gpu_
                 x[((int)((n + 1)) - (__lb_x_0))] = a2;
                 x[((int)((n + 2)) - (__lb_x_0))] = a3;
                 x[((int)((n + 3)) - (__lb_x_0))] = a4;
-                __gpu_accumulator = (__gpu_accumulator + ((long)round(((((x[((int)(n) - (__lb_x_0))] * x[((int)(n) - (__lb_x_0))]) + (x[((int)((n + 1)) - (__lb_x_0))] * x[((int)((n + 1)) - (__lb_x_0))])) + ((x[((int)((n + 2)) - (__lb_x_0))] * x[((int)((n + 2)) - (__lb_x_0))]) + (x[((int)((n + 3)) - (__lb_x_0))] * x[((int)((n + 3)) - (__lb_x_0))]))) * pow(  2.00000000000000000e+00f, 24)))));
+                __gpu_accumulator = (__gpu_accumulator + ((long)round(((((x[((int)(n) - (__lb_x_0))] * x[((int)(n) - (__lb_x_0))]) + (x[((int)((n + 1)) - (__lb_x_0))] * x[((int)((n + 1)) - (__lb_x_0))])) + ((x[((int)((n + 2)) - (__lb_x_0))] * x[((int)((n + 2)) - (__lb_x_0))]) + (x[((int)((n + 3)) - (__lb_x_0))] * x[((int)((n + 3)) - (__lb_x_0))]))) *   1.67772160000000000e+07f))));
             }
         }
         {
@@ -867,7 +867,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_24gpu_
                 x[((int)((n + 1)) - (__lb_x_0))] = a2;
                 x[((int)((n + 2)) - (__lb_x_0))] = a3;
                 x[((int)((n + 3)) - (__lb_x_0))] = a4;
-                __gpu_accumulator = (__gpu_accumulator + ((long)round(((((x[((int)(n) - (__lb_x_0))] * x[((int)(n) - (__lb_x_0))]) + (x[((int)((n + 1)) - (__lb_x_0))] * x[((int)((n + 1)) - (__lb_x_0))])) + ((x[((int)((n + 2)) - (__lb_x_0))] * x[((int)((n + 2)) - (__lb_x_0))]) + (x[((int)((n + 3)) - (__lb_x_0))] * x[((int)((n + 3)) - (__lb_x_0))]))) * pow(  2.00000000000000000e+00f, 24)))));
+                __gpu_accumulator = (__gpu_accumulator + ((long)round(((((x[((int)(n) - (__lb_x_0))] * x[((int)(n) - (__lb_x_0))]) + (x[((int)((n + 1)) - (__lb_x_0))] * x[((int)((n + 1)) - (__lb_x_0))])) + ((x[((int)((n + 2)) - (__lb_x_0))] * x[((int)((n + 2)) - (__lb_x_0))]) + (x[((int)((n + 3)) - (__lb_x_0))] * x[((int)((n + 3)) - (__lb_x_0))]))) *   1.67772160000000000e+07f))));
             }
         }
         {

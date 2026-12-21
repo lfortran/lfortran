@@ -228,7 +228,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_25gpu_
                     ss = (ss + (qk[((int)(i__dc1) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))] * qk[((int)(i__dc1) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))]));
                 }
             }
-            rrms = (((float)1) / sqrt(((ss / ((float)kdh)) +   9.99999997475242708e-07f)));
+            rrms = (  1.00000000000000000e+00f / sqrt(((ss / ((float)kdh)) +   9.99999997475242708e-07f)));
             i__dc2 = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_1 = kdh >= i__dc2 ? (int)((unsigned)(kdh - i__dc2) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
@@ -306,7 +306,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_25gpu_
                     ss = (ss + (qk[((int)(i__dc1) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))] * qk[((int)(i__dc1) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))]));
                 }
             }
-            rrms = (((float)1) / sqrt(((ss / ((float)kdh)) +   9.99999997475242708e-07f)));
+            rrms = (  1.00000000000000000e+00f / sqrt(((ss / ((float)kdh)) +   9.99999997475242708e-07f)));
             i__dc2 = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_1 = kdh >= i__dc2 ? (int)((unsigned)(kdh - i__dc2) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16

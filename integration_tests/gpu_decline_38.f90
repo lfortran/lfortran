@@ -1,9 +1,9 @@
 ! gpu decline reason: StructArrayConstant
 ! an element of a named constant array of a derived type passed as an
-! actual argument in the loop body. Checked with --fast: --fast does
-! not put the value of an array element actual argument in its place, so
-! the loop reads the array and is declined, rather than given device code
-! that names an array it does not declare.
+! actual argument in the loop body, declined in every mode. The reference
+! uses --fast, which does not put the value of an array element actual
+! argument in its place either, so the loop is declined rather than given
+! device code that names an array it does not declare.
 module gpu_decline_38_m
     implicit none
     type :: pt

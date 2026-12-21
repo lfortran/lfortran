@@ -11,7 +11,7 @@ struct poly_t {
 };
 
 __device__ inline void eval_gpu_14(float x, float& y) {
-    y = (((float)2) * x);
+    y = (  2.00000000000000000e+00f * x);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_0_16gpu_liveout_14_m3run {
@@ -46,7 +46,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_16gpu_
 }
 
 __device__ inline void eval_poly_gpu_20(float x, float& y) {
-    y = (((float)2) * x);
+    y = (  2.00000000000000000e+00f * x);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_1_16gpu_liveout_14_m8run_poly {

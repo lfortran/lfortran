@@ -115,9 +115,9 @@ __device__ inline void values_gpu_18(tensor_t self, float* __data_self_values_, 
     int __libasr_index_0_;
     int __libasr_index_0_1;
     __libasr_index_0_1 = __lb_self_values__dim1;
-    const int __lfortran_end_0 = ((((int)__size_self_values_) + ((int)1)) - 1);
+    const int __lfortran_end_0 = ((((int)__size_self_values_) + 1) - 1);
     #pragma unroll 16
-    for (__libasr_index_0_ = ((int)1); __libasr_index_0_ <= __lfortran_end_0; __libasr_index_0_++) {
+    for (__libasr_index_0_ = 1; __libasr_index_0_ <= __lfortran_end_0; __libasr_index_0_++) {
         r[((int)(__libasr_index_0_) - (1))] = __data_self_values_[((int)(__libasr_index_0_1) - (__lb_self_values__dim1))];
         __libasr_index_0_1 = (__libasr_index_0_1 + 1);
     }
@@ -157,7 +157,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         int __gpu_sec_i;
         int __gpu_sum_k;
         float __gpu_sum_res;
-        const int n = 3;
         int p__dc;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 2)) {
             return;
@@ -190,7 +189,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
             __libasr_index_0_1 = __lfortran_lane_broadcast_block(__libasr_index_0_1, __gpu_lanes_n, __gpu_lane_mask);
             __gpu_sum_res =   0.00000000000000000e+00f;
             #pragma unroll 16
-            for (__gpu_sum_k = 1; __gpu_sum_k <= n; __gpu_sum_k++) {
+            for (__gpu_sum_k = 1; __gpu_sum_k <= 3; __gpu_sum_k++) {
                 __gpu_power_base = (y[((int)(__gpu_sum_k) - (1))] - a[((int)(__gpu_sum_k) - (1)) + (3 * ((int)(p__dc) - (1)))]);
                 __gpu_sum_res = (__gpu_sum_res + (__gpu_power_base * __gpu_power_base));
             }
@@ -199,10 +198,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
             }
             __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
             __gpu_sec_i = (1 + (((int)__gpu_lane) * 1));
-            const int __lfortran_trips_2 = n >= __gpu_sec_i ? (int)((unsigned)(n - __gpu_sec_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            const int __lfortran_trips_2 = 3 >= __gpu_sec_i ? (int)((unsigned)(3 - __gpu_sec_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 1
             for (int __lfortran_count_2 = 0; __lfortran_count_2 < __lfortran_trips_2; __lfortran_count_2++, __gpu_sec_i += (1 * ((int)__gpu_lanes))) {
-                d[((int)(__gpu_sec_i) - (1)) + (3 * ((int)(p__dc) - (1)))] = ((a[((int)(__gpu_sec_i) - (1)) + (3 * ((int)(p__dc) - (1)))] - y[((int)(__gpu_sec_i) - (1))]) * ((float)2));
+                d[((int)(__gpu_sec_i) - (1)) + (3 * ((int)(p__dc) - (1)))] = ((a[((int)(__gpu_sec_i) - (1)) + (3 * ((int)(p__dc) - (1)))] - y[((int)(__gpu_sec_i) - (1))]) *   2.00000000000000000e+00f);
             }
         }
     } else {
@@ -219,7 +218,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         int __gpu_sec_i;
         int __gpu_sum_k;
         float __gpu_sum_res;
-        const int n = 3;
         int p__dc;
         if ((((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread) >= 2)) {
             return;
@@ -252,7 +250,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
             __libasr_index_0_1 = __lfortran_lane_broadcast_block(__libasr_index_0_1, __gpu_lanes_n, __gpu_lane_mask);
             __gpu_sum_res =   0.00000000000000000e+00f;
             #pragma unroll 16
-            for (__gpu_sum_k = 1; __gpu_sum_k <= n; __gpu_sum_k++) {
+            for (__gpu_sum_k = 1; __gpu_sum_k <= 3; __gpu_sum_k++) {
                 __gpu_power_base = (y[((int)(__gpu_sum_k) - (1))] - a[((int)(__gpu_sum_k) - (1)) + (3 * ((int)(p__dc) - (1)))]);
                 __gpu_sum_res = (__gpu_sum_res + (__gpu_power_base * __gpu_power_base));
             }
@@ -261,10 +259,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
             }
             __lfortran_lane_barrier_block(__gpu_lanes_n, __gpu_lane_mask);
             __gpu_sec_i = (1 + (((int)__gpu_lane) * 1));
-            const int __lfortran_trips_2 = n >= __gpu_sec_i ? (int)((unsigned)(n - __gpu_sec_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
+            const int __lfortran_trips_2 = 3 >= __gpu_sec_i ? (int)((unsigned)(3 - __gpu_sec_i) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 1
             for (int __lfortran_count_2 = 0; __lfortran_count_2 < __lfortran_trips_2; __lfortran_count_2++, __gpu_sec_i += (1 * ((int)__gpu_lanes))) {
-                d[((int)(__gpu_sec_i) - (1)) + (3 * ((int)(p__dc) - (1)))] = ((a[((int)(__gpu_sec_i) - (1)) + (3 * ((int)(p__dc) - (1)))] - y[((int)(__gpu_sec_i) - (1))]) * ((float)2));
+                d[((int)(__gpu_sec_i) - (1)) + (3 * ((int)(p__dc) - (1)))] = ((a[((int)(__gpu_sec_i) - (1)) + (3 * ((int)(p__dc) - (1)))] - y[((int)(__gpu_sec_i) - (1))]) *   2.00000000000000000e+00f);
             }
         }
     }
