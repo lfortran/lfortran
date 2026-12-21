@@ -28671,7 +28671,7 @@ public:
                     llvm::Type::getInt32Ty(context), llvm::APInt(32, -1, true));
         } else {
             is_string = ASRUtils::is_character(*expr_type(x.m_unit));
-            this->visit_expr_load_wrapper(x.m_unit, (is_string ? 0 : 1), true);
+            this->visit_expr_load_wrapper(x.m_unit, (is_string ? 0 : 2), true);
             unit_val = tmp;
             if (is_string && !ASRUtils::is_array(expr_type(x.m_unit))) {
                 unit_val = inline_char_member_as_string_descriptor(
