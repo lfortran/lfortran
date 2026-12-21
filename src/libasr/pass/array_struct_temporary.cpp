@@ -8269,12 +8269,37 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArrayItem(x);
     }
 
+    void replace_PointerToCPtr(ASR::PointerToCPtr_t* x) {
+        if (ASR::is_a<ASR::GetPointer_t>(*x->m_arg)) {
+            ASR::GetPointer_t* gp = ASR::down_cast<ASR::GetPointer_t>(x->m_arg);
+            if (ASR::is_a<ASR::ArraySection_t>(*gp->m_arg)) {
+                ASR::ArraySection_t* sec = ASR::down_cast<ASR::ArraySection_t>(gp->m_arg);
+                if (!ASRUtils::is_array_indexed_with_array_indices(sec)) {
+                    ASR::expr_t** current_expr_copy = current_expr;
+                    current_expr = &gp->m_arg;
+                    ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArraySection(sec);
+                    ASR::expr_t* ptr = generate_associate_for_array_section(
+                        current_expr, al, sec->base.base.loc, current_scope, current_body);
+                    current_expr = current_expr_copy;
+                    x->m_arg = ptr;
+                    return;
+                }
+            }
+        }
+        ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_PointerToCPtr(x);
+    }
+
     // The argument of GetPointer is storage, e.g. `dst(lv(1))` passed by
     // sequence association, so it must not be replaced by a copy.
     void replace_GetPointer(ASR::GetPointer_t* x) {
         bool saved_context = in_array_context;
         in_array_context = false;
-        ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_GetPointer(x);
+        if (ASR::is_a<ASR::StringSection_t>(*x->m_arg)) {
+            ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_StringSection(
+                ASR::down_cast<ASR::StringSection_t>(x->m_arg));
+        } else {
+            ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_GetPointer(x);
+        }
         in_array_context = saved_context;
     }
 

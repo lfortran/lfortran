@@ -1422,7 +1422,8 @@ public:
                 (is_intrinsic_registry_function(name) ||
                  is_intrinsic_registry_subroutine(name) ||
                  intrinsic_procedures.is_intrinsic(name) ||
-                 name == "dble" || name == "float" || name == "dfloat");
+                 name == "dble" || name == "float" || name == "dfloat" ||
+                 name == "loc");
         };
         std::set<std::string> intrinsic_names;
         bool use_without_only = false;

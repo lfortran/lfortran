@@ -188,7 +188,6 @@ inline std::string get_intrinsic_name(int64_t x) {
         INTRINSIC_NAME_CASE(NewLine)
         INTRINSIC_NAME_CASE(Conjg)
         INTRINSIC_NAME_CASE(Huge)
-        INTRINSIC_NAME_CASE(Loc)
         INTRINSIC_NAME_CASE(Dprod)
         INTRINSIC_NAME_CASE(SymbolicSymbol)
         INTRINSIC_NAME_CASE(SymbolicAdd)
@@ -556,8 +555,6 @@ namespace IntrinsicElementalFunctionRegistry {
             {nullptr, &UnaryIntrinsicFunction::verify_args, &NewLine::create_NewLine}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::Huge),
             {nullptr, &UnaryIntrinsicFunction::verify_args, &Huge::create_Huge}},
-        {static_cast<int64_t>(IntrinsicElementalFunctions::Loc),
-            {nullptr, &UnaryIntrinsicFunction::verify_args, &Loc::create_Loc}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::SelectedIntKind),
             {&SelectedIntKind::instantiate_SelectedIntKind, &SelectedIntKind::verify_args, &SelectedIntKind::create_SelectedIntKind}},
         {static_cast<int64_t>(IntrinsicElementalFunctions::Present),
@@ -819,7 +816,6 @@ namespace IntrinsicElementalFunctionRegistry {
                 {"new_line", {&NewLine::create_NewLine, &NewLine::eval_NewLine}},
                 {"conjg", {&Conjg::create_Conjg, &Conjg::eval_Conjg}},
                 {"huge", {&Huge::create_Huge, &Huge::eval_Huge}},
-                {"loc", {&Loc::create_Loc, &Loc::eval_Loc}},
                 {"Symbol", {&SymbolicSymbol::create_SymbolicSymbol, &SymbolicSymbol::eval_SymbolicSymbol}},
                 {"SymbolicAdd", {&SymbolicAdd::create_SymbolicAdd, &SymbolicAdd::eval_SymbolicAdd}},
                 {"SymbolicSub", {&SymbolicSub::create_SymbolicSub, &SymbolicSub::eval_SymbolicSub}},
@@ -1038,7 +1034,6 @@ namespace IntrinsicElementalFunctionRegistry {
             case IntrinsicElementalFunctions::NewLine: return &NewLine::eval_NewLine;
             case IntrinsicElementalFunctions::Conjg: return &Conjg::eval_Conjg;
             case IntrinsicElementalFunctions::Huge: return &Huge::eval_Huge;
-            case IntrinsicElementalFunctions::Loc: return &Loc::eval_Loc;
             case IntrinsicElementalFunctions::Popcnt: return &Popcnt::eval_Popcnt;
             case IntrinsicElementalFunctions::Poppar: return &Poppar::eval_Poppar;
             case IntrinsicElementalFunctions::Real: return &Real::eval_Real;
