@@ -166,6 +166,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lfortran", required=True)
     parser.add_argument("--workdir", required=True)
+    parser.add_argument("--runtime-stacktrace", action="store_true",
+        help="LFortran was built with WITH_RUNTIME_STACKTRACE")
     args = parser.parse_args()
     lfortran = os.path.abspath(args.lfortran)
     os.makedirs(args.workdir, exist_ok=True)
@@ -239,7 +241,7 @@ def main():
             elif (ESCAPE in output) != colored:
                 failures.append("%s: %s is %scolored:\n%r" % (description,
                     checked, "not " if colored else "", output))
-        if pty is not None:
+        if pty is not None and args.runtime_stacktrace:
             failures += check_stacktrace(lfortran, cwd)
     if failures:
         sys.exit("\n".join(failures))

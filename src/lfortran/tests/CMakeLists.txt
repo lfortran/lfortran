@@ -406,6 +406,7 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_color_output.py
                 --lfortran $<TARGET_FILE:lfortran>
                 --workdir ${PROJECT_BINARY_DIR}/color-output
+                $<$<BOOL:${HAVE_RUNTIME_STACKTRACE}>:--runtime-stacktrace>
         )
         add_test(
             NAME test_asr_llvm_constructor_coverage
