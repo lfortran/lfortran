@@ -1,0 +1,5 @@
+ASR pass error: threadprivate variable 'p' of a derived type that is not declared in a module is not supported yet
+ --> tests/errors/openmp_threadprivate_type_01.f90:8:30
+  |
+8 |     type(ott_point), save :: p
+  |                              ^ not supported yet

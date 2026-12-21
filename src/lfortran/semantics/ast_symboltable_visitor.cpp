@@ -4,6 +4,7 @@
 #include <string>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 #include <lfortran/ast.h>
 #include <lfortran/ast_kind.h>
 #include <libasr/asr.h>
@@ -804,6 +805,8 @@ public:
                     if ( !compiler_options.continue_compilation ) throw e;
                 }
             }
+            resolve_omp_threadprivate_vars(global_declarations.data(),
+                global_declarations.size());
         }
         // The operator interfaces of external procedures that are not
         // followed by a module or a main program.
@@ -1237,6 +1240,7 @@ public:
                 if ( !compiler_options.continue_compilation ) throw e;
             }
         }
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         // Update access of use-associated ExternalSymbol entries based on the
         // final dflt_access (set by private/public statements processed above).
         // use statements are processed before private/public, so ExternalSymbols
@@ -1816,6 +1820,7 @@ public:
             throw SemanticAbort();
         }
         handle_save();
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         finalize_interfaces();
         try {
             add_assignment_procedures();
@@ -1928,10 +1933,10 @@ public:
                         this->visit_expr(*func->m_return_var);
                     }
                 }
-                scope = parent_scope;
                 for (auto &item: func->m_symtab->get_scope()) {
                     this->visit_symbol(*item.second);
                 }
+                scope = parent_scope;
             }
         };
 
@@ -2067,6 +2072,12 @@ public:
                 ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(item.second);
                 if (var->m_type) {
                     rebind_dims.visit_ttype(*var->m_type);
+                }
+                if (var->m_symbolic_value) {
+                    rebind_dims.visit_expr(*var->m_symbolic_value);
+                }
+                if (var->m_value) {
+                    rebind_dims.visit_expr(*var->m_value);
                 }
                 if (std::find(current_procedure_args.begin(), current_procedure_args.end(), item.first) != current_procedure_args.end()) {
                     var->m_intent = ASR::intentType::Unspecified;
@@ -3082,6 +3093,7 @@ public:
             to_lower(x.m_name), diag, compiler_options);
         tmp = complete_instantiation_procedure(tmp, parent_scope, x.base);
         handle_save();
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         parent_scope->add_or_overwrite_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(tmp));
 
         // Self referencing procedure declarations
@@ -3756,6 +3768,33 @@ public:
                     }
                     break;
                 }
+                case (AST::decl_typeType::TypeClass) : {
+                    bool is_alloc = assgnd_allocatable.count(return_var_name) > 0;
+                    bool is_ptr = assgnd_pointer.count(return_var_name) > 0;
+                    for (size_t i = 0; i < x.n_attributes; i++) {
+                        if (AST::is_a<AST::SimpleAttribute_t>(*x.m_attributes[i])) {
+                            auto *sa = AST::down_cast<AST::SimpleAttribute_t>(x.m_attributes[i]);
+                            if (sa->m_attr == AST::simple_attributeType::AttrAllocatable) {
+                                is_alloc = true;
+                            } else if (sa->m_attr == AST::simple_attributeType::AttrPointer) {
+                                is_ptr = true;
+                            }
+                        }
+                    }
+                    if (!is_alloc && !is_ptr) {
+                        diag.add(diag::Diagnostic(
+                            "CLASS variable '" + return_var_name + "' must be dummy, allocatable or pointer",
+                            diag::Level::Error, diag::Stage::Semantic, {
+                                diag::Label("", {return_type->base.base.loc})}));
+                        throw SemanticAbort();
+                    }
+                    Vec<ASR::dimension_t> dims;
+                    dims.reserve(al, 0);
+                    type = determine_type(x.base.base.loc, return_var_name,
+                        (AST::decl_attribute_t*)return_type, is_ptr, is_alloc, dims, nullptr,
+                        type_decl, current_procedure_abi_type);
+                    break;
+                }
                 default :
                     diag.add(diag::Diagnostic(
                         "Return type not supported",
@@ -3863,6 +3902,14 @@ public:
                             was_pointer = true;
                         }
                     }
+                }
+                if (return_type->m_type == AST::decl_typeType::TypeClass &&
+                        !was_allocatable && !was_pointer) {
+                    diag.add(diag::Diagnostic(
+                        "CLASS variable '" + return_var_name + "' must be dummy, allocatable or pointer",
+                        diag::Level::Error, diag::Stage::Semantic, {
+                            diag::Label("", {return_type->base.base.loc})}));
+                    throw SemanticAbort();
                 }
                 if (return_variable->m_type && ASRUtils::is_array_t(return_variable->m_type)) {
                     return_variable->m_type = make_array_of_declared_element_type(
@@ -4098,6 +4145,7 @@ public:
         }
         tmp = complete_instantiation_procedure(tmp, parent_scope, x.base);
         handle_save();
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         parent_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(tmp));
 
         // Self referencing procedure declarations
@@ -4359,9 +4407,47 @@ public:
     }
 
     void visit_DerivedType(const AST::DerivedType_t &x) {
-        dt_name = to_lower(x.m_name);
+        const std::string name = to_lower(x.m_name);
+        dt_name = name;
         binding_dflt_access = ASR::accessType::Public;
-        visit_DerivedTypeUtil(x);
+        std::string deferred_name = name;
+        if (current_module_sym) {
+            auto *module = ASR::down_cast<ASR::Module_t>(
+                ASRUtils::symbol_get_past_external(current_module_sym));
+            deferred_name = std::string(module->m_name) + "_" + name;
+        }
+        // These queues belong to the declaration, although their bindings are
+        // resolved only when its enclosing unit is complete. A rejected type
+        // must not leave work targeting its abandoned nominal identity.
+        auto saved_entry = [](const auto &bindings, const std::string &key) {
+            auto it = bindings.find(key);
+            using Map = std::decay_t<decltype(bindings)>;
+            return it == bindings.end() ? typename Map::mapped_type{} : it->second;
+        };
+        auto procedures = saved_entry(class_procedures, name);
+        auto attributes = saved_entry(class_deferred_procedures, deferred_name);
+        auto generics = saved_entry(generic_class_procedures, name);
+        auto generic_access = saved_entry(generic_class_procedure_access, name);
+        auto constructors = saved_entry(generic_procedures, name);
+        try {
+            visit_DerivedTypeUtil(x);
+        } catch (const SemanticAbort &) {
+            auto restore_entry = [](auto &bindings, const std::string &key,
+                    auto &saved) {
+                if (saved.empty()) {
+                    bindings.erase(key);
+                } else {
+                    bindings[key] = std::move(saved);
+                }
+            };
+            restore_entry(class_procedures, name, procedures);
+            restore_entry(class_deferred_procedures, deferred_name, attributes);
+            restore_entry(generic_class_procedures, name, generics);
+            restore_entry(generic_class_procedure_access, name, generic_access);
+            restore_entry(generic_procedures, name, constructors);
+            binding_dflt_access = ASR::accessType::Public;
+            throw;
+        }
         binding_dflt_access = ASR::accessType::Public;
     }
 
@@ -4454,11 +4540,15 @@ public:
         bool old_is_interface = is_interface;
         bool old_in_Subroutine = in_Subroutine;
         std::vector<std::string> old_procedure_args = current_procedure_args;
+        // The interface body builds and then clears its own implicit typing
+        // rules; the scope containing the interface block keeps its rules.
+        std::map<std::string, ASR::ttype_t*> implicit_dictionary_copy = implicit_dictionary;
         is_interface = true;
         visit_program_unit(*x.m_proc);
         is_interface = old_is_interface;
         in_Subroutine = old_in_Subroutine;
         current_procedure_args = old_procedure_args;
+        implicit_dictionary = implicit_dictionary_copy;
         // An `optional :: q` statement that precedes the interface body of
         // the dummy procedure `q` is recorded in assgnd_presence; apply it
         // now that `q` has been declared.
@@ -4959,6 +5049,7 @@ public:
         // otherwise, so their objects are checked here.
         complete_common_blocks(x.m_items, x.n_items);
         report_untyped_attribute_symbols();
+        resolve_omp_threadprivate_vars(x.m_items, x.n_items);
         for (size_t i=0; i<x.n_items; i++) {
             if (!is_equivalence_declaration(x.m_items[i])) continue;
             AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(x.m_items[i]);
@@ -6663,11 +6754,16 @@ public:
                 ASR::make_Var_t(al, item.loc, proc_sym));
             ASR::symbol_t *iface = item.var->m_type_declaration;
             if (!is_pending_proc_placeholder(proc_sym)
-                    && !(iface && is_pending_proc_placeholder(iface))
-                    && !check_initializer_type(item.var->m_type,
-                        ASRUtils::expr_type(init_expr), init_expr)) {
-                init_mismatch = true;
-                continue;
+                    && !(iface && is_pending_proc_placeholder(iface))) {
+                SymbolTable *saved_scope = current_scope;
+                current_scope = item.var->m_parent_symtab;
+                bool ok = check_and_cast_proc_ptr_initializer(item.var->m_type,
+                    iface, init_expr, ASRUtils::expr_type(init_expr));
+                current_scope = saved_scope;
+                if (!ok) {
+                    init_mismatch = true;
+                    continue;
+                }
             }
             item.var->m_symbolic_value = init_expr;
             item.var->m_value = nullptr;
@@ -6908,8 +7004,21 @@ public:
                         throw SemanticAbort();
                     }
                 }
-                    ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(
-                        ASRUtils::symbol_get_past_external(proc_sym));
+                ASR::symbol_t *resolved_proc_sym =
+                    ASRUtils::symbol_get_past_external(proc_sym);
+                if (resolved_proc_sym == nullptr
+                        || !ASR::is_a<ASR::Function_t>(*resolved_proc_sym)) {
+                    diag.add(diag::Diagnostic(
+                        "a type-bound binding must name a procedure",
+                        diag::Level::Error, diag::Stage::Semantic, {
+                            diag::Label("", {loc})}));
+                    if (compiler_options.continue_compilation) {
+                        continue;
+                    }
+                    throw SemanticAbort();
+                }
+                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(
+                    resolved_proc_sym);
                 // FIXME: pname.second["procedure"].name is set to the UseSymbol remote_sym if there is no interface.
                 //        If the UseSymbol remote_sym is declared in an interface and defined in another submodule, this throws on valid code
                 // if (!is_deferred &&

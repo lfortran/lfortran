@@ -600,11 +600,11 @@
             __module_prif_prif_initial_team_index:
                 (Function
                     (SymbolTable
-                        21
+                        19
                         {
                             coarray_handle:
                                 (Variable
-                                    21
+                                    19
                                     coarray_handle
                                     []
                                     In
@@ -637,7 +637,7 @@
                                 ),
                             initial_team_index:
                                 (Variable
-                                    21
+                                    19
                                     initial_team_index
                                     []
                                     Out
@@ -663,7 +663,7 @@
                                 ),
                             stat:
                                 (Variable
-                                    21
+                                    19
                                     stat
                                     []
                                     Out
@@ -689,7 +689,7 @@
                                 ),
                             sub:
                                 (Variable
-                                    21
+                                    19
                                     sub
                                     []
                                     In
@@ -753,10 +753,10 @@
                         Host
                     )
                     []
-                    [(Var 21 coarray_handle)
-                    (Var 21 sub)
-                    (Var 21 initial_team_index)
-                    (Var 21 stat)]
+                    [(Var 19 coarray_handle)
+                    (Var 19 sub)
+                    (Var 19 initial_team_index)
+                    (Var 19 stat)]
                     []
                     ()
                     Private
@@ -1185,14 +1185,118 @@
                                     x
                                     Private
                                 ),
+                            __caf_buffer:
+                                (Variable
+                                    2
+                                    __caf_buffer
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            __caf_buffer1:
+                                (Variable
+                                    2
+                                    __caf_buffer1
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            __caf_image:
+                                (Variable
+                                    2
+                                    __caf_image
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            __caf_image1:
+                                (Variable
+                                    2
+                                    __caf_image1
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
                             __lfortran_global_init_coarrays_51:
                                 (Function
                                     (SymbolTable
-                                        22
+                                        21
                                         {
                                             __lfortran_global_init_coarrays_51_a:
                                                 (ExternalSymbol
-                                                    22
+                                                    21
                                                     __lfortran_global_init_coarrays_51_a
                                                     4 __lfortran_global_init_coarrays_51_a
                                                     coarrays_51_a
@@ -1202,7 +1306,7 @@
                                                 ),
                                             __lfortran_global_init_coarrays_51_b:
                                                 (ExternalSymbol
-                                                    22
+                                                    21
                                                     __lfortran_global_init_coarrays_51_b
                                                     6 __lfortran_global_init_coarrays_51_b
                                                     coarrays_51_b
@@ -1212,7 +1316,7 @@
                                                 ),
                                             __lfortran_global_init_done:
                                                 (Variable
-                                                    22
+                                                    21
                                                     __lfortran_global_init_done
                                                     []
                                                     Local
@@ -1264,12 +1368,12 @@
                                     [(If
                                         ()
                                         (LogicalNot
-                                            (Var 22 __lfortran_global_init_done)
+                                            (Var 21 __lfortran_global_init_done)
                                             (Logical 4)
                                             ()
                                         )
                                         [(Assignment
-                                            (Var 22 __lfortran_global_init_done)
+                                            (Var 21 __lfortran_global_init_done)
                                             (LogicalConstant
                                                 .true.
                                                 (Logical 4)
@@ -1281,15 +1385,15 @@
                                             .false.
                                         )
                                         (SubroutineCall
-                                            22 __lfortran_global_init_coarrays_51_a
-                                            22 __lfortran_global_init_coarrays_51_a
+                                            21 __lfortran_global_init_coarrays_51_a
+                                            21 __lfortran_global_init_coarrays_51_a
                                             []
                                             ()
                                             .false.
                                         )
                                         (SubroutineCall
-                                            22 __lfortran_global_init_coarrays_51_b
-                                            22 __lfortran_global_init_coarrays_51_b
+                                            21 __lfortran_global_init_coarrays_51_b
+                                            21 __lfortran_global_init_coarrays_51_b
                                             []
                                             ()
                                             .false.
@@ -1638,21 +1742,29 @@
                         ()
                         .false.
                     )
-                    (If
+                    (SubroutineCall
+                        1 __module_prif_prif_initial_team_index
                         ()
-                        (IntegerCompare
-                            (FunctionCall
-                                1 lcompilers_prif_get_integer(4)
-                                1 lcompilers_prif_get_integer(4)
-                                [((Var 1 __module_coarrays_51_a_ca__coarray_handle))
-                                ((ArrayConstructor
-                                    [(Cast
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        IntegerToInteger
-                                        (Integer 8)
-                                        (IntegerConstant 1 (Integer 8) Decimal)
-                                        ()
-                                    )]
+                        [((Var 1 __module_coarrays_51_a_ca__coarray_handle))
+                        ((ArrayPhysicalCast
+                            (ArrayConstructor
+                                [(Cast
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    IntegerToInteger
+                                    (Integer 8)
+                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                    ()
+                                )]
+                                (Array
+                                    (Integer 8)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 1 (Integer 4) Decimal))]
+                                    FixedSizeArray
+                                    Global
+                                )
+                                (ArrayConstant
+                                    8
+                                    [1]
                                     (Array
                                         (Integer 8)
                                         [((IntegerConstant 1 (Integer 4) Decimal)
@@ -1660,32 +1772,57 @@
                                         FixedSizeArray
                                         Global
                                     )
-                                    (ArrayConstant
-                                        8
-                                        [1]
-                                        (Array
-                                            (Integer 8)
-                                            [((IntegerConstant 1 (Integer 4) Decimal)
-                                            (IntegerConstant 1 (Integer 4) Decimal))]
-                                            FixedSizeArray
-                                            Global
-                                        )
-                                        ColMajor
-                                    )
                                     ColMajor
-                                    ()
-                                ))
-                                ((Cast
-                                    (IntegerConstant 0 (Integer 4) Decimal)
-                                    IntegerToInteger
-                                    (Integer 8)
-                                    (IntegerConstant 0 (Integer 8) Decimal)
-                                    ()
-                                ))]
-                                (Integer 4)
-                                ()
+                                )
+                                ColMajor
                                 ()
                             )
+                            FixedSizeArray
+                            DescriptorArray
+                            (Array
+                                (Integer 8)
+                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                (IntegerConstant 1 (Integer 4) Decimal))]
+                                DescriptorArray
+                                Global
+                            )
+                            ()
+                        ))
+                        ((Var 2 __caf_image))
+                        (())]
+                        ()
+                        .false.
+                    )
+                    (SubroutineCall
+                        1 __module_prif_prif_get
+                        ()
+                        [((Var 2 __caf_image))
+                        ((Var 1 __module_coarrays_51_a_ca__coarray_handle))
+                        ((IntegerConstant 0 (Integer 8) Decimal))
+                        ((PointerToCPtr
+                            (GetPointer
+                                (Var 2 __caf_buffer)
+                                (Pointer
+                                    (Integer 4)
+                                )
+                                ()
+                            )
+                            (CPtr
+                                CPtrUnspecified
+                            )
+                            ()
+                        ))
+                        ((IntegerConstant 4 (Integer 8) Decimal))
+                        (())
+                        (())
+                        (())]
+                        ()
+                        .false.
+                    )
+                    (If
+                        ()
+                        (IntegerCompare
+                            (Var 2 __caf_buffer)
                             NotEq
                             (IntegerConstant 12 (Integer 4) Decimal)
                             (Logical 4)
@@ -1705,21 +1842,29 @@
                         )]
                         []
                     )
-                    (If
+                    (SubroutineCall
+                        1 __module_prif_prif_initial_team_index
                         ()
-                        (IntegerCompare
-                            (FunctionCall
-                                1 lcompilers_prif_get_integer(4)
-                                1 lcompilers_prif_get_integer(4)
-                                [((Var 1 __module_coarrays_51_b_cb__coarray_handle))
-                                ((ArrayConstructor
-                                    [(Cast
-                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                        IntegerToInteger
-                                        (Integer 8)
-                                        (IntegerConstant 1 (Integer 8) Decimal)
-                                        ()
-                                    )]
+                        [((Var 1 __module_coarrays_51_b_cb__coarray_handle))
+                        ((ArrayPhysicalCast
+                            (ArrayConstructor
+                                [(Cast
+                                    (IntegerConstant 1 (Integer 4) Decimal)
+                                    IntegerToInteger
+                                    (Integer 8)
+                                    (IntegerConstant 1 (Integer 8) Decimal)
+                                    ()
+                                )]
+                                (Array
+                                    (Integer 8)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 1 (Integer 4) Decimal))]
+                                    FixedSizeArray
+                                    Global
+                                )
+                                (ArrayConstant
+                                    8
+                                    [1]
                                     (Array
                                         (Integer 8)
                                         [((IntegerConstant 1 (Integer 4) Decimal)
@@ -1727,32 +1872,57 @@
                                         FixedSizeArray
                                         Global
                                     )
-                                    (ArrayConstant
-                                        8
-                                        [1]
-                                        (Array
-                                            (Integer 8)
-                                            [((IntegerConstant 1 (Integer 4) Decimal)
-                                            (IntegerConstant 1 (Integer 4) Decimal))]
-                                            FixedSizeArray
-                                            Global
-                                        )
-                                        ColMajor
-                                    )
                                     ColMajor
-                                    ()
-                                ))
-                                ((Cast
-                                    (IntegerConstant 0 (Integer 4) Decimal)
-                                    IntegerToInteger
-                                    (Integer 8)
-                                    (IntegerConstant 0 (Integer 8) Decimal)
-                                    ()
-                                ))]
-                                (Integer 4)
-                                ()
+                                )
+                                ColMajor
                                 ()
                             )
+                            FixedSizeArray
+                            DescriptorArray
+                            (Array
+                                (Integer 8)
+                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                (IntegerConstant 1 (Integer 4) Decimal))]
+                                DescriptorArray
+                                Global
+                            )
+                            ()
+                        ))
+                        ((Var 2 __caf_image1))
+                        (())]
+                        ()
+                        .false.
+                    )
+                    (SubroutineCall
+                        1 __module_prif_prif_get
+                        ()
+                        [((Var 2 __caf_image1))
+                        ((Var 1 __module_coarrays_51_b_cb__coarray_handle))
+                        ((IntegerConstant 0 (Integer 8) Decimal))
+                        ((PointerToCPtr
+                            (GetPointer
+                                (Var 2 __caf_buffer1)
+                                (Pointer
+                                    (Integer 4)
+                                )
+                                ()
+                            )
+                            (CPtr
+                                CPtrUnspecified
+                            )
+                            ()
+                        ))
+                        ((IntegerConstant 4 (Integer 8) Decimal))
+                        (())
+                        (())
+                        (())]
+                        ()
+                        .false.
+                    )
+                    (If
+                        ()
+                        (IntegerCompare
+                            (Var 2 __caf_buffer1)
                             NotEq
                             (IntegerConstant 23 (Integer 4) Decimal)
                             (Logical 4)
@@ -2165,230 +2335,6 @@
                     .false.
                     .false.
                     __lfortran_global_init_coarrays_51_b
-                ),
-            lcompilers_prif_get_integer(4):
-                (Function
-                    (SymbolTable
-                        19
-                        {
-                            coarray_handle:
-                                (Variable
-                                    19
-                                    coarray_handle
-                                    []
-                                    In
-                                    ()
-                                    ()
-                                    Default
-                                    (StructType
-                                        [(CPtr
-                                            CPtrUnspecified
-                                        )]
-                                        []
-                                        .true.
-                                        .false.
-                                    )
-                                    1 prif_coarray_handle
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            image_num:
-                                (Variable
-                                    19
-                                    image_num
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (Integer 4)
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            offset:
-                                (Variable
-                                    19
-                                    offset
-                                    []
-                                    In
-                                    ()
-                                    ()
-                                    Default
-                                    (Integer 8)
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .true.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            result:
-                                (Variable
-                                    19
-                                    result
-                                    []
-                                    ReturnVar
-                                    ()
-                                    ()
-                                    Default
-                                    (Integer 4)
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .true.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            sub:
-                                (Variable
-                                    19
-                                    sub
-                                    []
-                                    In
-                                    ()
-                                    ()
-                                    Default
-                                    (Array
-                                        (Integer 8)
-                                        [(()
-                                        ())]
-                                        DescriptorArray
-                                        Global
-                                    )
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .true.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                )
-                        })
-                    lcompilers_prif_get_integer(4)
-                    (FunctionType
-                        [(StructType
-                            [(CPtr
-                                CPtrUnspecified
-                            )]
-                            []
-                            .true.
-                            .false.
-                        )
-                        (Array
-                            (Integer 8)
-                            [(()
-                            ())]
-                            DescriptorArray
-                            Global
-                        )
-                        (Integer 8)]
-                        (Integer 4)
-                        Source
-                        Implementation
-                        ()
-                        .false.
-                        .false.
-                        .false.
-                        .false.
-                        .false.
-                        []
-                        .false.
-                        Host
-                    )
-                    [__module_prif_prif_initial_team_index
-                    __module_prif_prif_get]
-                    [(Var 19 coarray_handle)
-                    (Var 19 sub)
-                    (Var 19 offset)]
-                    [(SubroutineCall
-                        1 __module_prif_prif_initial_team_index
-                        ()
-                        [((Var 19 coarray_handle))
-                        ((Var 19 sub))
-                        ((Var 19 image_num))
-                        (())]
-                        ()
-                        .false.
-                    )
-                    (SubroutineCall
-                        1 __module_prif_prif_get
-                        ()
-                        [((Var 19 image_num))
-                        ((Var 19 coarray_handle))
-                        ((Var 19 offset))
-                        ((PointerToCPtr
-                            (GetPointer
-                                (Var 19 result)
-                                (Pointer
-                                    (Integer 4)
-                                )
-                                ()
-                            )
-                            (CPtr
-                                CPtrUnspecified
-                            )
-                            ()
-                        ))
-                        ((IntegerConstant 4 (Integer 8) Decimal))]
-                        ()
-                        .false.
-                    )]
-                    (Var 19 result)
-                    Private
-                    .false.
-                    .false.
-                    ()
                 ),
             lcompilers_prif_this_image:
                 (Function

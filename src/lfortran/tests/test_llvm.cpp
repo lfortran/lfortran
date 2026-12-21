@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <tuple>
 #include <vector>
 
 #include <lfortran/fortran_evaluator.h>
@@ -122,6 +123,52 @@ TEST_CASE("LLVM pointer GEP indices preserve signed offsets") {
         CHECK(index->getZExtValue() == static_cast<std::uint32_t>(offset));
     }
     builder.CreateRetVoid();
+}
+
+TEST_CASE("LLVM complex(4) C ABI follows the target triple") {
+    // How a complex(4) value is returned from a C function: in a vector on
+    // x86-64 System V, as a homogeneous floating-point aggregate in two
+    // registers on AArch64 (any OS) and in an i64 on Windows.
+    using LCompilers::Platform;
+    const std::vector<std::tuple<Platform, std::string, std::string>> targets = {
+        {Platform::Linux, "x86_64-unknown-linux-gnu", "<2 x float>"},
+        {Platform::macOS_Intel, "x86_64-apple-darwin", "<2 x float>"},
+        {Platform::macOS_ARM, "x86_64-apple-darwin", "<2 x float>"},
+        {Platform::FreeBSD, "x86_64-unknown-freebsd", "<2 x float>"},
+        {Platform::Linux, "wasm32-unknown-wasi", "<2 x float>"},
+        {Platform::Linux, "aarch64-unknown-linux-gnu", "%complex_4"},
+        {Platform::Linux, "aarch64_be-unknown-linux-gnu", "%complex_4"},
+        {Platform::Linux, "aarch64-linux-android", "%complex_4"},
+        {Platform::FreeBSD, "aarch64-unknown-freebsd", "%complex_4"},
+        {Platform::macOS_ARM, "arm64-apple-macosx14.0.0", "%complex_4"},
+        {Platform::macOS_ARM, "aarch64-apple-darwin", "%complex_4"},
+        {Platform::Windows, "x86_64-pc-windows-msvc", "i64"},
+        {Platform::Windows, "aarch64-pc-windows-msvc", "i64"},
+    };
+    for (auto &t : targets) {
+        INFO(std::get<1>(t));
+        llvm::LLVMContext context;
+        llvm::IRBuilder<> builder(context);
+        CompilerOptions options;
+        options.platform = std::get<0>(t);
+        options.target = std::get<1>(t);
+        std::string derived_name;
+        std::map<std::string, llvm::StructType*> derived_types, derived_contexts;
+        std::vector<std::string> struct_stack;
+        std::map<std::string, std::string> parents;
+        std::map<std::string, std::map<std::string, int>> members;
+        std::unordered_map<std::uint64_t,
+            std::unordered_map<std::string, llvm::Type*>> array_arguments;
+        std::map<std::string, std::pair<llvm::Type*, llvm::Type*>> function_arguments;
+        std::map<uint64_t, llvm::Value*> symbols;
+        LCompilers::LLVMUtils utils(context, &builder, derived_name, derived_types,
+            derived_contexts, struct_stack, parents, members, options, array_arguments,
+            function_arguments, symbols);
+        std::string type;
+        llvm::raw_string_ostream os(type);
+        utils.get_complex_return_type(4)->print(os, false, true);
+        CHECK(os.str() == std::get<2>(t));
+    }
 }
 
 TEST_CASE("JIT code sections share one reservation") {
@@ -378,6 +425,445 @@ TEST_CASE("LLVM target configuration") {
     CHECK_THROWS_AS(
         LCompilers::resolve_llvm_target_config(invalid_cpu_options),
         LCompilers::LCompilersException);
+}
+
+TEST_CASE("LLVM code model selection") {
+    CompilerOptions default_options;
+    LCompilers::LLVMTargetConfig default_config
+        = LCompilers::resolve_llvm_target_config(default_options);
+    CHECK(default_config.code_model == LCompilers::CodeModel::Default);
+
+    // Leaving `--mcmodel` unset must leave generated LLVM IR unchanged (no
+    // `Code Model` module flag added).
+    {
+        llvm::LLVMContext context;
+        llvm::Module module("default_code_model", context);
+        default_config.apply_target_attributes(module);
+#if LLVM_VERSION_MAJOR >= 8
+        CHECK(!module.getCodeModel());
+#endif
+#if LLVM_VERSION_MAJOR >= 18
+        CHECK(!module.getLargeDataThreshold());
+#endif
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    CompilerOptions small_options;
+    small_options.code_model = LCompilers::CodeModel::Small;
+    LCompilers::LLVMEvaluator small_evaluator(small_options);
+    CHECK(small_evaluator.get_target_config().code_model
+        == LCompilers::CodeModel::Small);
+    CHECK(small_evaluator.get_target_machine().getCodeModel()
+        == llvm::CodeModel::Small);
+    {
+        llvm::LLVMContext context;
+        llvm::Module module("small_code_model", context);
+        small_evaluator.get_target_config().apply_target_attributes(module);
+        // Calling apply_target_attributes again (e.g. via configure_module)
+        // must not duplicate the `Code Model` module flag.
+        small_evaluator.get_target_config().apply_target_attributes(module);
+#if LLVM_VERSION_MAJOR >= 8
+        REQUIRE(module.getCodeModel());
+        CHECK(*module.getCodeModel() == llvm::CodeModel::Small);
+#endif
+#if LLVM_VERSION_MAJOR >= 18
+        CHECK(!module.getLargeDataThreshold());
+#endif
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // Verify `uses_x86_64_elf_large_data()` and idempotent module flags for
+    // x86-64 ELF medium/large code models regardless of host architecture.
+    {
+        LCompilers::LLVMTargetConfig x86_medium_config;
+        x86_medium_config.triple = "x86_64-unknown-linux-gnu";
+        x86_medium_config.code_model = LCompilers::CodeModel::Medium;
+        CHECK(x86_medium_config.uses_x86_64_elf_large_data());
+        llvm::LLVMContext context;
+        llvm::Module module("x86_medium_code_model", context);
+        x86_medium_config.apply_target_attributes(module);
+        x86_medium_config.apply_target_attributes(module);
+#if LLVM_VERSION_MAJOR >= 8
+        REQUIRE(module.getCodeModel());
+        CHECK(*module.getCodeModel() == llvm::CodeModel::Medium);
+#endif
+#if LLVM_VERSION_MAJOR >= 18
+        REQUIRE(module.getLargeDataThreshold());
+        CHECK(*module.getLargeDataThreshold()
+            == LCompilers::x86_64_large_data_threshold);
+#endif
+        CHECK(!llvm::verifyModule(module));
+
+        LCompilers::LLVMTargetConfig x86_default_config = x86_medium_config;
+        x86_default_config.code_model = LCompilers::CodeModel::Default;
+        CHECK(!x86_default_config.uses_x86_64_elf_large_data());
+
+        LCompilers::LLVMTargetConfig x86_small_config = x86_medium_config;
+        x86_small_config.code_model = LCompilers::CodeModel::Small;
+        CHECK(!x86_small_config.uses_x86_64_elf_large_data());
+
+        LCompilers::LLVMTargetConfig arm64_large_config;
+        arm64_large_config.triple = "arm64-apple-darwin";
+        arm64_large_config.code_model = LCompilers::CodeModel::Large;
+        CHECK(!arm64_large_config.uses_x86_64_elf_large_data());
+    }
+
+    llvm::Triple triple(default_config.triple);
+    if (triple.isAArch64()) {
+        CompilerOptions kernel_options;
+        kernel_options.code_model = LCompilers::CodeModel::Kernel;
+        CHECK_THROWS_AS(
+            LCompilers::resolve_llvm_target_config(kernel_options),
+            LCompilers::LCompilersException);
+
+        CompilerOptions medium_options;
+        medium_options.code_model = LCompilers::CodeModel::Medium;
+        CHECK_THROWS_AS(
+            LCompilers::resolve_llvm_target_config(medium_options),
+            LCompilers::LCompilersException);
+
+        CompilerOptions tiny_options;
+        tiny_options.code_model = LCompilers::CodeModel::Tiny;
+        if (triple.isOSBinFormatELF()) {
+#if LLVM_VERSION_MAJOR >= 8
+            LCompilers::LLVMEvaluator tiny_evaluator(tiny_options);
+            CHECK(tiny_evaluator.get_target_machine().getCodeModel()
+                == llvm::CodeModel::Tiny);
+#else
+            CHECK_THROWS_AS(
+                LCompilers::resolve_llvm_target_config(tiny_options),
+                LCompilers::LCompilersException);
+#endif
+        } else {
+            CHECK_THROWS_AS(
+                LCompilers::resolve_llvm_target_config(tiny_options),
+                LCompilers::LCompilersException);
+        }
+
+        CompilerOptions large_options;
+        large_options.code_model = LCompilers::CodeModel::Large;
+        if (triple.isOSBinFormatCOFF()) {
+            CHECK_THROWS_AS(
+                LCompilers::resolve_llvm_target_config(large_options),
+                LCompilers::LCompilersException);
+        } else {
+            LCompilers::LLVMEvaluator large_evaluator(large_options);
+            CHECK(large_evaluator.get_target_machine().getCodeModel()
+                == llvm::CodeModel::Large);
+        }
+    } else if (triple.getArch() == llvm::Triple::x86_64) {
+        CompilerOptions tiny_options;
+        tiny_options.code_model = LCompilers::CodeModel::Tiny;
+        CHECK_THROWS_AS(
+            LCompilers::resolve_llvm_target_config(tiny_options),
+            LCompilers::LCompilersException);
+
+        const std::pair<LCompilers::CodeModel, llvm::CodeModel::Model> valid[] = {
+            {LCompilers::CodeModel::Small, llvm::CodeModel::Small},
+            {LCompilers::CodeModel::Kernel, llvm::CodeModel::Kernel},
+            {LCompilers::CodeModel::Medium, llvm::CodeModel::Medium},
+            {LCompilers::CodeModel::Large, llvm::CodeModel::Large},
+        };
+        for (const auto &entry : valid) {
+            CompilerOptions co;
+            co.code_model = entry.first;
+#if LLVM_VERSION_MAJOR < 11
+            if (entry.first == LCompilers::CodeModel::Medium
+                    && llvm::Triple(LCompilers::resolve_llvm_target_config(
+                        CompilerOptions()).triple).getArch()
+                        == llvm::Triple::x86_64) {
+                CHECK_THROWS_AS(LCompilers::resolve_llvm_target_config(co),
+                    LCompilers::LCompilersException);
+                continue;
+            }
+#endif
+            LCompilers::LLVMEvaluator evaluator(co);
+            CHECK(evaluator.get_target_machine().getCodeModel()
+                == entry.second);
+        }
+    }
+
+#ifdef HAVE_TARGET_X86
+    {
+        CompilerOptions x86_medium;
+        x86_medium.target = "x86_64-unknown-linux-gnu";
+        x86_medium.code_model = LCompilers::CodeModel::Medium;
+#if LLVM_VERSION_MAJOR < 11
+        // LLVM 7-10 crash compiling x86-64 position independent code under
+        // the medium model.
+        CHECK_THROWS_AS(LCompilers::resolve_llvm_target_config(x86_medium),
+            LCompilers::LCompilersException);
+#else
+        LCompilers::LLVMEvaluator evaluator(x86_medium);
+        CHECK(evaluator.get_target_machine().getCodeModel()
+            == llvm::CodeModel::Medium);
+#endif
+
+        CompilerOptions x86_tiny;
+        x86_tiny.target = "x86_64-unknown-linux-gnu";
+        x86_tiny.code_model = LCompilers::CodeModel::Tiny;
+        CHECK_THROWS_AS(
+            LCompilers::resolve_llvm_target_config(x86_tiny),
+            LCompilers::LCompilersException);
+
+        // 32-bit x86 supports only `small`; x86-64 code models (`kernel`,
+        // `medium`, `large`) and `tiny` must be rejected before LLVM codegen.
+        CompilerOptions i386_small;
+        i386_small.target = "i386-unknown-linux-gnu";
+        i386_small.code_model = LCompilers::CodeModel::Small;
+        LCompilers::LLVMEvaluator i386_evaluator(i386_small);
+        CHECK(i386_evaluator.get_target_machine().getCodeModel()
+            == llvm::CodeModel::Small);
+
+        for (LCompilers::CodeModel cm : {LCompilers::CodeModel::Tiny,
+                LCompilers::CodeModel::Kernel,
+                LCompilers::CodeModel::Medium,
+                LCompilers::CodeModel::Large}) {
+            CompilerOptions i386_invalid;
+            i386_invalid.target = "i386-unknown-linux-gnu";
+            i386_invalid.code_model = cm;
+            CHECK_THROWS_AS(
+                LCompilers::resolve_llvm_target_config(i386_invalid),
+                LCompilers::LCompilersException);
+        }
+    }
+#endif
+
+#ifdef HAVE_TARGET_AARCH64
+    {
+        CompilerOptions aarch64_medium;
+        aarch64_medium.target = "arm64-apple-darwin";
+        aarch64_medium.code_model = LCompilers::CodeModel::Medium;
+        CHECK_THROWS_AS(
+            LCompilers::resolve_llvm_target_config(aarch64_medium),
+            LCompilers::LCompilersException);
+    }
+#endif
+}
+
+TEST_CASE("LLVM relocation model selection") {
+    CompilerOptions default_options;
+    LCompilers::LLVMTargetConfig default_config
+        = LCompilers::resolve_llvm_target_config(default_options);
+    CHECK(default_config.relocation == LCompilers::RelocationModel::Default);
+
+    // Leaving `--pic`/`--pie` unset must leave generated LLVM IR unchanged.
+    {
+        llvm::LLVMContext context;
+        llvm::Module module("default_relocation_model", context);
+        default_config.apply_target_attributes(module);
+        CHECK(!module.getModuleFlag("PIC Level"));
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // `--pic` sets `PIC Level` = BigPIC without `PIE Level` and is idempotent.
+    {
+        CompilerOptions pic_options;
+        pic_options.relocation_model = LCompilers::RelocationModel::PIC;
+        LCompilers::LLVMTargetConfig pic_config
+            = LCompilers::resolve_llvm_target_config(pic_options);
+        CHECK(pic_config.relocation == LCompilers::RelocationModel::PIC);
+        llvm::LLVMContext context;
+        llvm::Module module("pic_relocation_model", context);
+        auto *gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
+            "pic_counter");
+        pic_config.apply_target_attributes(module);
+        pic_config.apply_target_attributes(module);
+        CHECK(module.getPICLevel() == llvm::PICLevel::BigPIC);
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!gv->isDSOLocal());
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // `--pie` sets `PIC Level` = BigPIC, `PIE Level` = Large, and marks
+    // defined non-interposable globals `dso_local`.
+    {
+        CompilerOptions pie_options;
+        pie_options.relocation_model = LCompilers::RelocationModel::PIE;
+        LCompilers::LLVMTargetConfig pie_config
+            = LCompilers::resolve_llvm_target_config(pie_options);
+        CHECK(pie_config.relocation == LCompilers::RelocationModel::PIE);
+        llvm::LLVMContext context;
+        llvm::Module module("pie_relocation_model", context);
+        auto *defined_gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
+            "pie_counter");
+        auto *decl_gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage, nullptr, "ext_counter");
+        pie_config.apply_target_attributes(module);
+        pie_config.apply_target_attributes(module);
+        CHECK(module.getPICLevel() == llvm::PICLevel::BigPIC);
+        CHECK(module.getPIELevel() == llvm::PIELevel::Large);
+        CHECK(defined_gv->isDSOLocal());
+        CHECK(!decl_gv->isDSOLocal());
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // WebAssembly stays static regardless of `--pic`/`--pie`.
+    {
+        LCompilers::LLVMTargetConfig wasm_config;
+        wasm_config.triple = "wasm32-unknown-emscripten";
+        wasm_config.relocation = LCompilers::RelocationModel::PIE;
+        llvm::LLVMContext context;
+        llvm::Module module("wasm_relocation_model", context);
+        wasm_config.apply_target_attributes(module);
+        CHECK(!module.getModuleFlag("PIC Level"));
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!llvm::verifyModule(module));
+    }
+}
+
+TEST_CASE("LLVM large COMMON block lowering for x86-64 ELF medium/large code models") {
+    const std::string src = R"(
+module bind_c_chars
+    use iso_c_binding, only: c_char
+    implicit none
+    character(kind=c_char), bind(C, name="small_c_buf") :: small_c_buf(100)
+    character(kind=c_char), bind(C, name="big_c_buf") :: big_c_buf(300000000)
+    character(kind=c_char), bind(C, name="init_c_buf") :: init_c_buf(4) = ['a', 'b', 'c', 'd']
+end module bind_c_chars
+
+block data init_bd
+    implicit none
+    integer(4) :: c_head, c_mid(19998), c_tail
+    common /init_blk/ c_head, c_mid, c_tail
+    data c_head / 42 /
+    data c_tail / 99 /
+end block data init_bd
+
+program test_large_common
+    use bind_c_chars, only: small_c_buf, big_c_buf, init_c_buf
+    implicit none
+    real(8) :: s(100)
+    real(8) :: a(300000000)
+    integer(4) :: c_head, c_mid(19998), c_tail
+    common /small_blk/ s
+    common /big_blk/ a
+    common /init_blk/ c_head, c_mid, c_tail
+    s(1) = 1.0d0
+    a(1) = 2.0d0
+    a(300000000) = 3.0d0
+    small_c_buf(1) = init_c_buf(1)
+    big_c_buf(1) = init_c_buf(2)
+    big_c_buf(300000000) = init_c_buf(3)
+    if (c_head /= 42) error stop
+end program test_large_common
+)";
+    const std::string x86_64_linux_dl
+        = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128";
+    const std::string arm64_darwin_dl
+        = "e-m:o-i64:64-i128:128-n32:64-S128";
+
+    auto emit_module = [&](const std::string &triple,
+                           const std::string &data_layout,
+                           LCompilers::CodeModel code_model,
+                           llvm::LLVMContext &context) {
+        Allocator al(4 * 1024 * 1024);
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.code_model = code_model;
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::LocationManager lm;
+        {
+            LCompilers::LocationManager::FileLocations fl;
+            fl.in_filename = "test_large_common.f90";
+            lm.files.push_back(fl);
+            lm.file_ends.push_back(src.size());
+        }
+        auto ast_res = LCompilers::LFortran::parse(al, src, diagnostics, co);
+        REQUIRE(ast_res.ok);
+        auto asr_res = LCompilers::LFortran::ast_to_asr(al, *ast_res.result,
+            diagnostics, nullptr, false, co, lm);
+        REQUIRE(asr_res.ok);
+
+        LCompilers::LLVMTargetConfig target_config;
+        target_config.triple = triple;
+        target_config.data_layout = data_layout;
+        target_config.code_model = code_model;
+
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        auto llvm_res = LCompilers::asr_to_llvm(*asr_res.result, diagnostics,
+            context, target_config, al, lpm, co, "main", "", "", lm);
+        REQUIRE(llvm_res.ok);
+        return std::move(llvm_res.result);
+    };
+
+    // x86-64 ELF medium & large: uninitialized COMMON and bind(C) arrays
+    // > 64 KiB use WeakAny + COMDAT; small tentative globals stay CommonLinkage;
+    // initialized definitions (BLOCK DATA, initialized bind(C)) stay ExternalLinkage.
+    for (LCompilers::CodeModel cm :
+            {LCompilers::CodeModel::Medium, LCompilers::CodeModel::Large}) {
+        llvm::LLVMContext context;
+        auto m = emit_module("x86_64-unknown-linux-gnu", x86_64_linux_dl, cm, context);
+        llvm::GlobalVariable *small_blk = m->get_global("small_blk_");
+        llvm::GlobalVariable *big_blk = m->get_global("big_blk_");
+        llvm::GlobalVariable *init_blk = m->get_global("init_blk_");
+        llvm::GlobalVariable *small_c_buf = m->get_global("small_c_buf");
+        llvm::GlobalVariable *big_c_buf = m->get_global("big_c_buf");
+        llvm::GlobalVariable *init_c_buf = m->get_global("init_c_buf");
+        REQUIRE(small_blk != nullptr);
+        REQUIRE(big_blk != nullptr);
+        REQUIRE(init_blk != nullptr);
+        REQUIRE(small_c_buf != nullptr);
+        REQUIRE(big_c_buf != nullptr);
+        REQUIRE(init_c_buf != nullptr);
+
+        CHECK(small_blk->getLinkage() == llvm::GlobalValue::CommonLinkage);
+        CHECK(!small_blk->hasComdat());
+
+        CHECK(big_blk->getLinkage() == llvm::GlobalValue::WeakAnyLinkage);
+        REQUIRE(big_blk->hasComdat());
+        CHECK(big_blk->getComdat()->getName() == "big_blk_");
+
+        CHECK(init_blk->getLinkage() == llvm::GlobalValue::ExternalLinkage);
+        CHECK(!init_blk->hasComdat());
+
+        CHECK(small_c_buf->getLinkage() == llvm::GlobalValue::CommonLinkage);
+        CHECK(!small_c_buf->hasComdat());
+
+        CHECK(big_c_buf->getLinkage() == llvm::GlobalValue::WeakAnyLinkage);
+        REQUIRE(big_c_buf->hasComdat());
+        CHECK(big_c_buf->getComdat()->getName() == "big_c_buf");
+
+        CHECK(init_c_buf->getLinkage() == llvm::GlobalValue::ExternalLinkage);
+        CHECK(!init_c_buf->hasComdat());
+    }
+
+    // Default and Small on x86-64 ELF, and Large on non-ELF (macOS ARM64):
+    // large uninitialized COMMON and bind(C) globals remain CommonLinkage
+    // without COMDAT.
+    struct TargetCase {
+        const char *triple;
+        const char *data_layout;
+        LCompilers::CodeModel code_model;
+    };
+    const TargetCase unchanged[] = {
+        {"x86_64-unknown-linux-gnu", x86_64_linux_dl.c_str(), LCompilers::CodeModel::Default},
+        {"x86_64-unknown-linux-gnu", x86_64_linux_dl.c_str(), LCompilers::CodeModel::Small},
+        {"arm64-apple-darwin", arm64_darwin_dl.c_str(), LCompilers::CodeModel::Large},
+    };
+    for (const auto &entry : unchanged) {
+        llvm::LLVMContext context;
+        auto m = emit_module(entry.triple, entry.data_layout,
+            entry.code_model, context);
+        llvm::GlobalVariable *big_blk = m->get_global("big_blk_");
+        llvm::GlobalVariable *big_c_buf = m->get_global("big_c_buf");
+        REQUIRE(big_blk != nullptr);
+        REQUIRE(big_c_buf != nullptr);
+        CHECK(big_blk->getLinkage() == llvm::GlobalValue::CommonLinkage);
+        CHECK(!big_blk->hasComdat());
+        CHECK(big_c_buf->getLinkage() == llvm::GlobalValue::CommonLinkage);
+        CHECK(!big_c_buf->hasComdat());
+    }
 }
 
 TEST_CASE("LLVM code generation optimization level") {
@@ -5209,6 +5695,80 @@ TEST_CASE("FortranEvaluator Windows complex result ABI") {
         CHECK(r.result.c64.re == (swapped ? -2.5 : 1.25));
         CHECK(r.result.c64.im == (swapped ? 1.25 : -2.5));
     }
+}
+#endif
+
+#if defined(HAVE_TARGET_AARCH64) || defined(HAVE_TARGET_X86)
+static std::string complex4_c_abi_llvm(const std::string &target) {
+    // A complex(4) runtime function (exp) and a bind(c) function with a
+    // complex(4) value argument and result, defined and called from Fortran
+    const std::string source = R"(
+module complex4_c_abi_m
+    use iso_c_binding, only: c_float_complex
+    implicit none
+contains
+    function c4_twice(x) bind(c, name="c4_twice") result(r)
+        complex(c_float_complex), value :: x
+        complex(c_float_complex) :: r
+        r = 2 * x
+    end function
+end module
+
+program complex4_c_abi
+    use complex4_c_abi_m, only: c4_twice
+    implicit none
+    complex(4) :: z
+    z = cmplx(0.5, 0.25, 4)
+    print *, exp(z), c4_twice(z)
+end program
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    cu.platform = LCompilers::Platform::Linux;
+    cu.target = target;
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "complex4_c_abi.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    INFO(diagnostics.render2());
+    REQUIRE(llvm_res.ok);
+    return llvm_res.result;
+}
+#endif
+
+#ifdef HAVE_TARGET_AARCH64
+TEST_CASE("LLVM complex(4) values use the AArch64 C ABI on Linux") {
+    // AAPCS64 passes and returns `float _Complex` as a homogeneous
+    // floating-point aggregate in s0 and s1, as clang lowers it to
+    // `{ float, float } f([2 x float])`, not in the lanes of one vector.
+    std::string ir = complex4_c_abi_llvm("aarch64-unknown-linux-gnu");
+    CAPTURE(ir);
+    CHECK(ir.find("declare %complex_4 @_lfortran_cexp([2 x float])")
+        != std::string::npos);
+    CHECK(ir.find("define %complex_4 @c4_twice([2 x float] %x)")
+        != std::string::npos);
+    CHECK(ir.find("call %complex_4 @c4_twice([2 x float] ")
+        != std::string::npos);
+    CHECK(ir.find("<2 x float>") == std::string::npos);
+}
+#endif
+
+#ifdef HAVE_TARGET_X86
+TEST_CASE("LLVM complex(4) values use the x86-64 System V C ABI") {
+    std::string ir = complex4_c_abi_llvm("x86_64-unknown-linux-gnu");
+    CAPTURE(ir);
+    CHECK(ir.find("declare <2 x float> @_lfortran_cexp(<2 x float>)")
+        != std::string::npos);
+    CHECK(ir.find("define <2 x float> @c4_twice(<2 x float> %x)")
+        != std::string::npos);
+    CHECK(ir.find("call <2 x float> @c4_twice(<2 x float> ")
+        != std::string::npos);
 }
 #endif
 
@@ -13623,6 +14183,76 @@ end module sepcomp_reset_b
     }
 
     std::remove("sepcomp_reset_a.mod");
+}
+
+TEST_CASE("intent(out) reset of a scalar array default is a loop") {
+    // Each array component defaults to one value for its 1001 elements;
+    // storing them one by one would take over 1000 instructions for each.
+    const char *src = R"(module reset_loop_mod
+    implicit none
+    integer, parameter :: n = 1001
+    type :: table_t
+        real(8) :: t(n) = 0d0
+        integer :: k(n) = 7
+    end type table_t
+    type :: tables_t
+        type(table_t) :: tbl(20)
+    end type tables_t
+contains
+    subroutine fill(x)
+        type(tables_t), intent(out) :: x
+        x%tbl(1)%t(1) = 1d0
+    end subroutine fill
+end module reset_loop_mod
+)";
+
+    auto n_instructions = [](llvm::Function &f) {
+        size_t n = 0;
+        for (llvm::BasicBlock &bb : f) n += bb.size();
+        return n;
+    };
+
+    for (bool separate : {false, true}) {
+        CAPTURE(separate);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = separate;
+        co.po.separate_compilation = separate;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "reset_loop_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        size_t n_checked = 0;
+        for (llvm::Function &f : *res.result->m_m) {
+            std::string name = f.getName().str();
+            if (f.isDeclaration() ||
+                    (name.find("intent_out_reset_table") == std::string::npos &&
+                     name.find("reset_loop_mod_fill") == std::string::npos)) {
+                continue;
+            }
+            CAPTURE(name);
+            CHECK(n_instructions(f) < 300);
+            n_checked++;
+        }
+        CHECK(n_checked == 3);
+    }
 }
 
 TEST_CASE("--fast optimizes out dead assertions and no-op calls") {

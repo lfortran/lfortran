@@ -4,6 +4,7 @@
 #include <tuple>
 #include <libasr/location.h>
 #include <libasr/stacktrace.h>
+#include <libasr/warning_controls.h>
 
 namespace LCompilers {
 
@@ -111,6 +112,12 @@ struct Diagnostic {
     std::vector<Label> labels;
     std::vector<Diagnostic> children;
     std::vector<StacktraceItem> stacktrace = get_stacktrace_addresses();
+    // The name that selects a warning in the warning options
+    WarningName warning_name = WarningName::Unnamed;
+    // Whether the warning is reported without a warning option
+    bool default_enabled = true;
+    // Set once the warning options have been applied to this diagnostic
+    bool controls_applied = false;
 
     Diagnostic(const std::string &message, const Level &level,
         const Stage &stage)
@@ -136,6 +143,12 @@ struct Diagnostics {
     bool has_warning() const;
     bool has_style() const;
 
+    // Removes the warnings that `controls` do not report, turns the ones
+    // they make errors into errors and shows the controlling option in the
+    // message of each named warning. Each diagnostic is processed once.
+    // Returns the number of warnings turned into errors.
+    size_t apply_warning_controls(const std::vector<WarningControl> &controls);
+
     void add(const Diagnostic &d) {
         diagnostics.push_back(d);
     }
@@ -157,6 +170,14 @@ struct Diagnostics {
             const std::vector<Location> &locations, const std::string &error_label) {
         message_label(message, locations, error_label,
             Level::Warning, Stage::Semantic);
+    }
+
+    void semantic_warning_label(const std::string &message,
+            const std::vector<Location> &locations, const std::string &error_label,
+            WarningName warning_name) {
+        message_label(message, locations, error_label,
+            Level::Warning, Stage::Semantic);
+        diagnostics.back().warning_name = warning_name;
     }
 
     void semantic_error_label(const std::string &message,

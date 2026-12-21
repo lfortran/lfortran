@@ -1,0 +1,2 @@
+tests/errors/warning_options_02.f90:5-5:11-14: style suggestion: Use '==' instead of '.eq.'
+tests/errors/warning_options_02.f90:3-3:16-20: semantic error: Assuming implicit save attribute for variable declaration [--warnings-as-errors=implicit-save]

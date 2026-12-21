@@ -770,20 +770,9 @@ Result<FortranEvaluator::EvalResult> FortranEvaluator::evaluate(
             result.c32.re = parts[0];
             result.c32.im = parts[1];
         } else {
-#if defined(__aarch64__) && defined(__linux__)
-            // On Linux/AArch64 the JIT function returns complex_4 as <2 x float>
-            // in V0 (see get_function_type() in llvm_utils.cpp), while
-            // std::complex<float> follows the HFA convention (S0+S1), so the
-            // imaginary part came back as garbage. Read the vector lanes.
-            typedef float v2f32 __attribute__((vector_size(8)));
-            v2f32 r = run_cell_code<v2f32>(e, trap, run_fn);
-            result.c32.re = r[0];
-            result.c32.im = r[1];
-#else
             std::complex<float> r = run_cell_code<std::complex<float>>(e, trap, run_fn);
             result.c32.re = r.real();
             result.c32.im = r.imag();
-#endif
         }
     } else if (return_type == "complex8") {
         result.type = EvalResult::complex8;
@@ -1237,7 +1226,8 @@ Result<std::string> FortranEvaluator::get_prescan(
                             compiler_options.po.include_dirs.begin(),
                             compiler_options.po.include_dirs.end());
         Result<std::string> prescan_res = LFortran::prescan(*code, lm,
-            compiler_options.fixed_form, compiler_options.openmp,
+            compiler_options.fixed_form,
+            compiler_options.fixed_form_line_length, compiler_options.openmp,
             compiler_options.c_preprocessor, include_dirs, diagnostics);
         if (prescan_res.ok) {
             tmp = prescan_res.result;

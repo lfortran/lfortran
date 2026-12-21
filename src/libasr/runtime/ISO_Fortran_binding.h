@@ -452,7 +452,9 @@ static inline int CFI_is_contiguous(const CFI_cdesc_t *desc) {
  * CFI_select_part — select a component of each element in the source array.
  *
  * `displacement` is the byte offset of the component within each element.
- * `elem_len` is the size in bytes of the selected component.
+ * `elem_len` is the length in bytes of the selected component if the result
+ * has a character type; otherwise it is ignored and the result keeps the
+ * element length of its type (F2023 18.5.5.8).
  * The result descriptor must be established first with the correct rank and type.
  */
 static inline int CFI_select_part(CFI_cdesc_t *result,
@@ -462,7 +464,7 @@ static inline int CFI_select_part(CFI_cdesc_t *result,
     if (!source->base_addr) return CFI_ERROR_BASE_ADDR_NULL;
 
     result->base_addr = (char *)source->base_addr + displacement;
-    result->elem_len = (int64_t)elem_len;
+    if (result->type == CFI_type_char) result->elem_len = (int64_t)elem_len;
 
     for (int i = 0; i < result->rank; i++) {
         result->dim[i].lower_bound = 0;

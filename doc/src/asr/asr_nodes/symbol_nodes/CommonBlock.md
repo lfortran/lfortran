@@ -24,7 +24,7 @@ CommonBlock(symbol_table parent_symtab, identifier name,
 | `members` | the variables that the COMMON statements of the unit give the block, in order. They are laid out one after another from the start of the block. |
 | `associations` | the other variables of the unit that EQUIVALENCE places in the block; see [common_association](../helper_nodes/common_association.md). |
 | `abi` | `Source`, or `BindC` for a block with the `bind(c)` attribute. |
-| `storage` | `Save` when the unit gives the block the save attribute, `Default` otherwise. |
+| `storage` | `Threadprivate` when an OpenMP `threadprivate` directive of the unit names the block, `Save` when the unit gives the block the save attribute, `Default` otherwise. |
 | `role` | how the view provides the storage of the block; see [common_block_role](../enum_nodes/common_block_role.md). |
 
 ### Return values
@@ -57,6 +57,13 @@ that uses the module and also declares the block has a view of its own. A
 module file stores the views of the module like any other symbol, so a unit
 compiled later sees the layout the module was compiled with, whatever other
 units have declared since.
+
+A `Threadprivate` view gives each thread its own copy of the storage of the
+block: a backend makes the global of its `link_name` thread-local. OpenMP
+requires every unit that declares the block to name it in a `threadprivate`
+directive too. The `openmp` pass moves such a view of a procedure or a main
+program, with its variables, into the translation unit, so that the
+procedures it outlines from parallel regions refer to them directly.
 
 In interactive use, the first cell that declares a block defines its storage.
 A later cell refers to that storage through an `External` view, which cannot

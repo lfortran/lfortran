@@ -1,0 +1,13 @@
+{
+    "basename": "asr-common_block_parameter_storage-8ffd9fc",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/common_block_parameter_storage.asr",
+    "infile_hash": "2036b4552b66bc589d48f4385b183c74daae3ff211b602de3b32818e",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-common_block_parameter_storage-8ffd9fc.stderr",
+    "stderr_hash": "1335f6d37bce595103adedef7579055db2d46b6b0f1bd43f6558a153",
+    "returncode": 2
+}

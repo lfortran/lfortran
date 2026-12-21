@@ -922,7 +922,7 @@ namespace LCompilers {
                 (curr_idx == (int) do_loop_variables.size() - 2 &&
                     dim == (int) do_loop_variables.size())) {
                 return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(mask, curr_idx + 1), b.GetUBound(mask, curr_idx + 1), {
-                    b.Assignment(c, ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, 0, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4))))),
+                    b.Assignment(c, ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, 0, ASRUtils::expr_type(c)))),
                     inner_most_do_loop,
                     b.Assignment(b.ArrayItem_01(res, {res_idx}), c)
                 });
@@ -1094,21 +1094,34 @@ namespace LCompilers {
                     ASRUtils::expr_type(value)))) {
                 return nullptr;
             }
-            ASR::expr_t* mold = ASRUtils::get_past_array_physical_cast(value);
+            auto unwrap_mold = [](ASR::expr_t* e) {
+                e = ASRUtils::get_past_array_physical_cast(e);
+                if (ASR::is_a<ASR::Cast_t>(*e) &&
+                        ASR::down_cast<ASR::Cast_t>(e)->m_kind ==
+                            ASR::cast_kindType::ClassToClass) {
+                    e = ASRUtils::get_past_array_physical_cast(
+                        ASR::down_cast<ASR::Cast_t>(e)->m_arg);
+                }
+                return e;
+            };
+            ASR::expr_t* mold = unwrap_mold(value);
             if (ASR::is_a<ASR::ArraySection_t>(*mold)) {
-                mold = ASRUtils::get_past_array_physical_cast(
-                    ASR::down_cast<ASR::ArraySection_t>(mold)->m_v);
+                mold = unwrap_mold(ASR::down_cast<ASR::ArraySection_t>(mold)->m_v);
             } else if (ASR::is_a<ASR::ArrayItem_t>(*mold)) {
-                mold = ASRUtils::get_past_array_physical_cast(
-                    ASR::down_cast<ASR::ArrayItem_t>(mold)->m_v);
+                mold = unwrap_mold(ASR::down_cast<ASR::ArrayItem_t>(mold)->m_v);
             }
             ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
             if (!(ASR::is_a<ASR::Var_t>(*mold) ||
-                    ASR::is_a<ASR::StructInstanceMember_t>(*mold)) ||
-                    !ASRUtils::is_array(mold_type) ||
-                    ASRUtils::extract_physical_type(mold_type) !=
-                        ASR::array_physical_typeType::DescriptorArray) {
+                    ASR::is_a<ASR::StructInstanceMember_t>(*mold))) {
                 return nullptr;
+            }
+            if (ASRUtils::is_array(mold_type)) {
+                ASR::array_physical_typeType phys =
+                    ASRUtils::extract_physical_type(mold_type);
+                if (phys != ASR::array_physical_typeType::DescriptorArray &&
+                        phys != ASR::array_physical_typeType::AssumedRankArray) {
+                    return nullptr;
+                }
             }
             ASRUtils::ExprStmtDuplicator d(al);
             return d.duplicate_expr(mold);
@@ -1198,45 +1211,6 @@ namespace LCompilers {
             }
             return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(array, actual_dim), b.GetUBound(array, actual_dim), {
                 create_do_loop_helper_cshift(al, loc, do_loop_variables, array_var, res_var, array, res, curr_idx + 1, shifting_dim)
-            }, nullptr);
-        }
-
-        ASR::stmt_t* create_do_loop_helper_eoshift_fill(Allocator &al, const Location &loc,
-                    std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* res_var,
-                    ASR::expr_t* boundary, ASR::expr_t* array, ASR::expr_t* res,
-                    int curr_idx, int shifting_dim) {
-            ASRUtils::ASRBuilder b(al, loc);
-            if ( do_loop_variables.size() == 0 ) {
-                return b.Assignment(b.ArrayItem_01(res, {res_var}), boundary);
-            }
-            if (shifting_dim == 0) shifting_dim = 1;
-            int rank = (int)do_loop_variables.size() + 1;
-            int actual_dim = -1;
-            int count = 0;
-            for(int i=1; i<=rank; i++) {
-                if(i == shifting_dim) continue;
-                if(count == curr_idx) {
-                    actual_dim = i;
-                    break;
-                }
-                count++;
-            }
-
-            if (curr_idx == (int)do_loop_variables.size() - 1) {
-                std::vector<ASR::expr_t*> res_vars(rank);
-                res_vars[shifting_dim - 1] = res_var;
-                int k = 0;
-                for(int i=0; i<rank; i++) {
-                    if (i == shifting_dim - 1) continue;
-                    res_vars[i] = do_loop_variables[k];
-                    k++;
-                }
-                return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(array, actual_dim), b.GetUBound(array, actual_dim), {
-                    b.Assignment(b.ArrayItem_01(res, res_vars), boundary),
-                }, nullptr);
-            }
-            return b.DoLoop(do_loop_variables[curr_idx], b.GetLBound(array, actual_dim), b.GetUBound(array, actual_dim), {
-                create_do_loop_helper_eoshift_fill(al, loc, do_loop_variables, res_var, boundary, array, res, curr_idx + 1, shifting_dim)
             }, nullptr);
         }
 

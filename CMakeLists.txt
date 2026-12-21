@@ -391,6 +391,8 @@ if (WITH_LLVM)
     # MLIR's imported targets link the shared libLLVM.so. Statically linking
     # LLD pulls a second copy of LLVM into the same process and corrupts the
     # heap, so an MLIR build keeps the external compiler driver.
+    # Shared LLD libraries (Fedora, Arch) load the shared libLLVM next to
+    # the static one in the same way, so those builds keep it too.
     if (NOT EMSCRIPTEN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
             AND LLVM_VERSION_MAJOR GREATER_EQUAL 10
             AND NOT WITH_MLIR)
@@ -402,8 +404,17 @@ if (WITH_LLVM)
                 "${CMAKE_PREFIX_PATH}/lib/cmake/lld"
         )
         if (TARGET lldELF)
-            set(HAVE_LFORTRAN_LLD yes)
-            message(STATUS "Linking the LFortran driver with LLD ${LLVM_PACKAGE_VERSION}")
+            get_target_property(_lld_elf_type lldELF TYPE)
+            get_target_property(_lld_common_type lldCommon TYPE)
+            if (_lld_elf_type STREQUAL "STATIC_LIBRARY"
+                    AND _lld_common_type STREQUAL "STATIC_LIBRARY")
+                set(HAVE_LFORTRAN_LLD yes)
+                message(STATUS "Linking the LFortran driver with LLD ${LLVM_PACKAGE_VERSION}")
+            else()
+                get_target_property(_lld_elf_location lldELF LOCATION)
+                message(STATUS "LLD libraries are shared (${_lld_elf_location}); "
+                    "the LFortran driver links with the external compiler driver")
+            endif()
         else()
             find_library(LFORTRAN_LLD_ELF NAMES liblldELF.a
                 HINTS "${LLVM_LIBRARY_DIR}" "$ENV{CONDA_PREFIX}/lib"

@@ -504,9 +504,10 @@ namespace LCompilers {
         ASR::expr_t* make_shape_differs(Allocator &al, const Location &loc,
             const ASR::alloc_arg_t& alloc_arg, ASR::ttype_t* idx_type);
 
-        // The variable whose dynamic type a polymorphic array `value` has,
-        // or nullptr when the value is not polymorphic or that variable is
-        // not known. A section of an array has the dynamic type of the array.
+        // The variable or component whose dynamic type a polymorphic value
+        // (scalar or array) has, or nullptr when the value is not polymorphic
+        // or that mold expression is not known. A section or element of an
+        // array has the dynamic type of the array.
         ASR::expr_t* get_polymorphic_array_mold(Allocator &al, ASR::expr_t* value);
 
         ASR::stmt_t* create_do_loop_helper_unpack(Allocator &al, const Location &loc,
@@ -516,11 +517,6 @@ namespace LCompilers {
         ASR::stmt_t* create_do_loop_helper_cshift(Allocator &al, const Location &loc,
             std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* array_var,
             ASR::expr_t* res_var, ASR::expr_t* array, ASR::expr_t* res, int curr_idx,
-            int shifting_dim = 0);
-
-        ASR::stmt_t* create_do_loop_helper_eoshift_fill(Allocator &al, const Location &loc,
-            std::vector<ASR::expr_t*> do_loop_variables, ASR::expr_t* res_var,
-            ASR::expr_t* boundary, ASR::expr_t* array, ASR::expr_t* res, int curr_idx,
             int shifting_dim = 0);
 
         ASR::stmt_t* create_do_loop_helper_count(Allocator &al, const Location &loc,
@@ -1977,7 +1973,8 @@ namespace LCompilers {
 
     static inline bool handle_fn_return_var(Allocator &al, ASR::Function_t *x,
             bool (*is_array_or_struct_or_symbolic)(ASR::expr_t*)) {
-        if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::BindPython) return false;
+        if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::BindPython ||
+                ASRUtils::is_bindc_struct_return_function(x)) return false;
 
         bool success = false; // Function Transformed INTO Subroutine
         if (x->m_return_var) {

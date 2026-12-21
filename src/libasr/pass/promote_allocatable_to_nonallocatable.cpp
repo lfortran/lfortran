@@ -547,6 +547,20 @@ class PromoteAllocatableToNonAllocatable:
             }
         }
 
+        // Whether every lower bound and extent of `dims` is known at
+        // compile time.
+        static bool is_compile_time_shape(ASR::dimension_t* dims,
+                size_t n_dims) {
+            for( size_t i = 0; i < n_dims; i++ ) {
+                int64_t value = 0;
+                if( dims[i].m_start && !ASRUtils::extract_value(
+                        ASRUtils::expr_value(dims[i].m_start), value) ) {
+                    return false;
+                }
+            }
+            return ASRUtils::is_fixed_size_array(dims, n_dims);
+        }
+
         template <typename T>
         void promote_allocation(T& xx) {
             const T& x = xx;
@@ -590,6 +604,19 @@ class PromoteAllocatableToNonAllocatable:
                     || ASR::is_a<ASR::Module_t>(*owner);
                 SymbolTable* var_scope = (var_sym != nullptr)
                     ? ASRUtils::symbol_parent_symtab(var_sym) : nullptr;
+                // A SAVE variable keeps its value between calls, so it can
+                // only become an array of a shape known at compile time,
+                // which has static storage. An array whose shape is taken
+                // from the arguments would be created anew on every call.
+                // Device code has no heap, so an allocatable there is
+                // promoted whatever its storage.
+                bool is_saved_with_runtime_shape = !in_device &&
+                    var_sym != nullptr &&
+                    ASR::is_a<ASR::Variable_t>(*var_sym) &&
+                    ASR::down_cast<ASR::Variable_t>(var_sym)->m_storage ==
+                        ASR::storage_typeType::Save &&
+                    !is_compile_time_shape(alloc_arg.m_dims,
+                        alloc_arg.n_dims);
                 bool var_disqualified = var_sym != nullptr && (
                     std::find(scope2var[current_scope].begin(),
                         scope2var[current_scope].end(), var_sym) !=
@@ -608,6 +635,7 @@ class PromoteAllocatableToNonAllocatable:
                     ASRUtils::has_own_storage(*ASR::down_cast<ASR::Variable_t>(
                         var_sym)) &&
                     !is_global &&
+                    !is_saved_with_runtime_shape &&
                     (!device_only || in_device) &&
                     (ASRUtils::expr_intent(alloc_arg.m_a) == ASRUtils::intent_local ||
                      (in_device && ASRUtils::expr_intent(alloc_arg.m_a) ==

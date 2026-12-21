@@ -761,7 +761,17 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
     }
 
     void replace_StructInstanceMember(ASR::StructInstanceMember_t* x) {
-        x->m_m = symbol_in_copy(x->m_m);
+        ASR::symbol_t* copied = symbol_in_copy(x->m_m);
+        if (copied != x->m_m) {
+            x->m_m = copied;
+        } else if (ASR::is_a<ASR::ExternalSymbol_t>(*x->m_m)) {
+            ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x->m_m);
+            ASR::symbol_t* copy_target = symbol_in_copy(target);
+            if (copy_target != target) {
+                x->m_m = ASRUtils::import_struct_instance_member(
+                    v.al, copy_target, current_scope);
+            }
+        }
         ASR::BaseExprReplacer<EditProcedureReplacer>::replace_StructInstanceMember(x);
     }
 
@@ -2201,69 +2211,6 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
                 || !ASRUtils::is_compiler_generated_name(fn->m_name);
         }
 
-        // `sym` as reached by walking from a component up to `old_proc`,
-        // looked up along the same names in `new_proc`.
-        static ASR::symbol_t* corresponding_symbol(ASR::symbol_t* sym,
-                ASR::symbol_t* old_proc, ASR::symbol_t* new_proc) {
-            std::vector<std::string> path;
-            ASR::symbol_t* s = sym;
-            while (s != nullptr && s != old_proc) {
-                path.push_back(ASRUtils::symbol_name(s));
-                s = ASRUtils::get_asr_owner(s);
-            }
-            if (s != old_proc) {
-                return nullptr;
-            }
-            SymbolTable* scope = ASRUtils::symbol_symtab(new_proc);
-            for (size_t i = path.size(); i > 0; i--) {
-                if (scope == nullptr) {
-                    return nullptr;
-                }
-                ASR::symbol_t* resolved = scope->get_symbol(path[i - 1]);
-                if (resolved == nullptr) {
-                    return nullptr;
-                }
-                if (i == 1) {
-                    return resolved;
-                }
-                scope = ASRUtils::symbol_symtab(resolved);
-            }
-            return nullptr;
-        }
-
-        // A component of a procedure-local derived type is named from the
-        // enclosing module, with a scope path through the procedure. The
-        // specialised procedure has its own copy of the type. Once the
-        // original procedure is removed, that module symbol has to name
-        // the copy.
-        void retarget_local_type_members(SymbolTable* scope,
-                ASR::symbol_t* old_proc, ASR::symbol_t* new_proc) {
-            for (SymbolTable* s = scope; s != nullptr; s = s->parent) {
-                for (auto& item : s->get_scope()) {
-                    if (!ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
-                        continue;
-                    }
-                    ASR::ExternalSymbol_t* e = ASR::down_cast<ASR::ExternalSymbol_t>(
-                        item.second);
-                    if (e->m_external == nullptr) {
-                        continue;
-                    }
-                    ASR::symbol_t* target = ASRUtils::symbol_get_past_external(
-                        e->m_external);
-                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
-                    if (owner == nullptr || !ASR::is_a<ASR::Struct_t>(*owner)) {
-                        continue;
-                    }
-                    ASR::symbol_t* repl = corresponding_symbol(target, old_proc, new_proc);
-                    if (repl == nullptr) {
-                        continue;
-                    }
-                    e->m_external = repl;
-                    ASRUtils::set_struct_member_owner_path(al, e);
-                }
-            }
-        }
-
     public:
 
         RemoveArrayByDescriptorProceduresVisitor(Allocator& al_, PassArrayByDataProcedureVisitor& v_,
@@ -2335,11 +2282,6 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
                         }
                     }
                     if (!protect) {
-                        auto it = v.proc2newproc.find(item.second);
-                        if (it != v.proc2newproc.end()) {
-                            retarget_local_type_members(current_scope,
-                                item.second, it->second.first);
-                        }
                         // `item.second` is the procedure. A scope that only
                         // has an ExternalSymbol of that name still drops
                         // that symbol, as before. The procedure itself stays,

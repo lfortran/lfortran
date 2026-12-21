@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_strided_01-d092d9b",
+    "cmd": "lfortran --pass=array_struct_temporary,coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/coarray_strided_01.f90",
+    "infile_hash": "96369c1a1a5d323212c6fba9f320885413c07a28a4af8f9e06d1a030",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_strided_01-d092d9b.f90",
+    "stdout_hash": "c015786f6646c5c04fd804a00b1110ff1ebe81184342a8164a7b5e6a",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

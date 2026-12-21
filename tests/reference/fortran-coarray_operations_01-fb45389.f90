@@ -11,6 +11,10 @@ end type prif_coarray_handle
 
 program coarray_operations_01
 implicit none
+integer(4) :: __caf_buffer
+integer(4) :: __caf_buffer1
+integer(4) :: __caf_image
+integer(4) :: __caf_image1
 integer(4), pointer :: a
 integer(4) :: me
 integer(4) :: stat
@@ -20,8 +24,12 @@ me = lcompilers_prif_this_image()
 a = me
 call __module_prif_prif_sync_all()
 if (me == 1) then
-    a = lcompilers_prif_get_integer(4)(__cac_a__coarray_handle, [int(2, kind=8)], int(0, kind=8))
-    call lcompilers_prif_put_integer(4)(__cac_a__coarray_handle, [int(2, kind=8)], int(0, kind=8), me)
+    call __module_prif_prif_initial_team_index(__cac_a__coarray_handle, [int(2, kind=8)], __caf_image1)
+    call __module_prif_prif_get(__caf_image1, __cac_a__coarray_handle, 0_8, c_loc(__caf_buffer1), 4_8)
+    a = __caf_buffer1
+    call __module_prif_prif_initial_team_index(__cac_a__coarray_handle, [int(2, kind=8)], __caf_image)
+    __caf_buffer = me
+    call __module_prif_prif_put(__caf_image, __cac_a__coarray_handle, 0_8, c_loc(__caf_buffer), 4_8)
 end if
 call __module_prif_prif_sync_all()
 call __module_prif_prif_stop(.false.)
@@ -120,25 +128,6 @@ interface
         integer(4), intent(out) :: this_image
     end subroutine __module_prif_prif_this_image_no_coarray
 end interface
-
-integer(4) function lcompilers_prif_get_integer(4)(coarray_handle, sub, offset) result(result)
-    type(prif_coarray_handle), intent(in) :: coarray_handle
-    integer(4) :: image_num
-    integer(8), intent(in), value :: offset
-    integer(8), dimension(:), intent(in), value :: sub
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_get(image_num, coarray_handle, offset, c_loc(result), 4_8)
-end function lcompilers_prif_get_integer(4)
-
-subroutine lcompilers_prif_put_integer(4)(coarray_handle, sub, offset, value)
-    type(prif_coarray_handle), intent(in) :: coarray_handle
-    integer(4) :: image_num
-    integer(8), intent(in), value :: offset
-    integer(8), dimension(:), intent(in), value :: sub
-    integer(4), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_put(image_num, coarray_handle, offset, c_loc(value), 4_8)
-end subroutine lcompilers_prif_put_integer(4)
 
 integer(4) function lcompilers_prif_this_image()
     call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)

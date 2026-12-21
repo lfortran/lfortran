@@ -1991,7 +1991,7 @@ namespace Scale {
         int clamped_I = (value_I > 100000) ? 100000 : ((value_I < -100000) ? -100000 : static_cast<int>(value_I));
         ASRUtils::ASRBuilder b(al, loc);
         if (kind == 4) {
-            float result = std::ldexpf(static_cast<float>(value_X), clamped_I);
+            float result = std::ldexp(static_cast<float>(value_X), clamped_I);
             return b.f_t(result, arg_type);
         }
         double result = std::ldexp(value_X, clamped_I);
@@ -5135,7 +5135,7 @@ namespace Exponent {
                     std::numeric_limits<int32_t>::max(), arg_type, loc);
             }
             int exponent = 0;
-            std::frexpf(x, &exponent);
+            std::frexp(x, &exponent);
             return make_ConstantWithType(make_IntegerConstant_t, exponent, arg_type, loc);
         }
         else if (kind == 8) {
@@ -5273,7 +5273,7 @@ namespace Fraction {
                 return ASRUtils::make_RealConstant_util(al, loc, x, arg_type);
             }
             int exponent = 0;
-            float result = std::frexpf(x, &exponent);
+            float result = std::frexp(x, &exponent);
             return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
         }
         else if (kind == 8) {
@@ -5360,9 +5360,9 @@ namespace SetExponent {
                 return ASRUtils::make_RealConstant_util(al, loc, x, arg_type);
             }
             int exponent = 0;
-            float frac = std::frexpf(x, &exponent);
+            float frac = std::frexp(x, &exponent);
             int clamped_I = (I > 100000) ? 100000 : ((I < -100000) ? -100000 : static_cast<int>(I));
-            float result = std::ldexpf(frac, clamped_I);
+            float result = std::ldexp(frac, clamped_I);
             return ASRUtils::make_RealConstant_util(al, loc, result, arg_type);
         }
         else if (kind == 8) {
@@ -6619,8 +6619,8 @@ namespace Nearest {
         if (kind == 4) {
             float x = static_cast<float>(ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r);
             float result = 0.0;
-            if (s_is_pos) result = x + std::fabs(std::nextafterf(x, std::numeric_limits<float>::infinity()) - x);
-            else result = x - std::fabs(std::nextafterf(x, -std::numeric_limits<float>::infinity()) - x);
+            if (s_is_pos) result = x + std::fabs(std::nextafter(x, std::numeric_limits<float>::infinity()) - x);
+            else result = x - std::fabs(std::nextafter(x, -std::numeric_limits<float>::infinity()) - x);
             return ASRUtils::make_RealConstant_util(al, loc, result, t1);
         } else {
             double x = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
@@ -6776,10 +6776,10 @@ namespace Spacing {
             }
             int exponent = -126 + 24;
             if (x != 0.0f) {
-                std::frexpf(x, &exponent);
+                std::frexp(x, &exponent);
             }
             int power = std::max(exponent - 24, -126);
-            float result = std::ldexpf(1.0f, power);
+            float result = std::ldexp(1.0f, power);
             return ASRUtils::make_RealConstant_util(al, loc, result, t1);
         } else {
             double x = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
@@ -9563,7 +9563,7 @@ namespace StringContainsSet {
             + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("str", ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
         fill_func_arg("set", ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
-        fill_func_arg("back", ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)));
+        fill_func_arg("back", arg_types[2]);
         fill_func_arg("kind", arg_types[3]);
         auto result = declare(fn_name, return_type, ReturnVar);
         auto matched = declare("matched", logical, Local);
@@ -9615,7 +9615,7 @@ namespace StringContainsSet {
             end function
         */
         body.push_back(al, b.Assignment(result, b.i_t(0, return_type)));
-        body.push_back(al, b.If(b.Eq(args[2], b.bool_t(1, logical)), {
+        body.push_back(al, b.If(b.Eq(args[2], b.bool_t(1, arg_types[2])), {
             b.Assignment(i, b.StringLen(args[0])),
             b.While(b.GtE(i, b.i32(1)), {
                 b.Assignment(matched, b.bool_t(0, logical)),
@@ -9707,7 +9707,7 @@ namespace StringFindSet {
             + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("str", ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
         fill_func_arg("set", ASRUtils::TYPE(ASR::make_String_t(al, loc, char_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
-        fill_func_arg("back", ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)));
+        fill_func_arg("back", arg_types[2]);
         fill_func_arg("kind", arg_types[3]);
         auto result = declare(fn_name, return_type, ReturnVar);
         auto i = declare("i", int32, Local);
@@ -9853,7 +9853,7 @@ namespace SubstrIndex {
         int64_t character_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
         fill_func_arg("str",   ASRUtils::TYPE(ASR::make_String_t(al, loc, character_kind, nullptr,  ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
         fill_func_arg("substr", ASRUtils::TYPE(ASR::make_String_t(al, loc, character_kind, nullptr, ASR::string_length_kindType::AssumedLength, ASR::string_physical_typeType::DescriptorString)));
-        fill_func_arg("back", ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)));
+        fill_func_arg("back", arg_types[2]);
         fill_func_arg("kind", arg_types[3]);
         auto idx = declare(fn_name, return_type, ReturnVar);
         auto found = declare("found", arg_types[2], Local);

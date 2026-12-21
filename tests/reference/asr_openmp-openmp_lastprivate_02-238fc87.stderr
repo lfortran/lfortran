@@ -1,0 +1,5 @@
+semantic error: the clause lastprivate is not supported for parallel sections
+ --> tests/errors/openmp_lastprivate_02.f90:5:1
+  |
+5 | !$omp parallel sections lastprivate(x)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

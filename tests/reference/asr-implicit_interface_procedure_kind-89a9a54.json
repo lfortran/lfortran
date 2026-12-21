@@ -2,12 +2,12 @@
     "basename": "asr-implicit_interface_procedure_kind-89a9a54",
     "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
     "infile": "tests/errors/implicit_interface_procedure_kind.f90",
-    "infile_hash": "abcb77b0ae8e6db920fd1922dffff4a240196b95e1a97f3261b4006f",
+    "infile_hash": "a3642b1ab9f0609ac1fe57a2d4c638286a30fd3ba20cd9fca8cdb79d",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-implicit_interface_procedure_kind-89a9a54.stderr",
-    "stderr_hash": "24b149192234722d5b4fa7393956f43933eefd9c04c791ee84d78fa9",
+    "stderr_hash": "99a504d498462864c0de4b428b87fd2ed75c1dcb6f72e1703812b5c3",
     "returncode": 1
 }

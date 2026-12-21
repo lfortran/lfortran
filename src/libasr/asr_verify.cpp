@@ -246,6 +246,19 @@ public:
     }
 
     void visit_FileInquire(const FileInquire_t &x) {
+        for (auto *output : {x.m_iostat, x.m_exist, x.m_opened, x.m_number,
+                x.m_named, x.m_name, x.m_access, x.m_sequential, x.m_direct,
+                x.m_form, x.m_formatted, x.m_unformatted, x.m_recl, x.m_nextrec,
+                x.m_blank, x.m_position, x.m_action, x.m_read, x.m_write,
+                x.m_readwrite, x.m_delim, x.m_pad, x.m_flen, x.m_blocksize,
+                x.m_convert, x.m_carriagecontrol, x.m_size, x.m_pos, x.m_iolength,
+                x.m_decimal, x.m_sign, x.m_encoding, x.m_stream, x.m_iomsg,
+                x.m_round, x.m_pending, x.m_asynchronous}) {
+            verify_association_definable(output);
+        }
+        for (size_t i = 0; i < x.n_iolength_vars; i++) {
+            verify_io_item_definable(x.m_iolength_vars[i], false);
+        }
         if (x.m_size) {
             ASR::ttype_t *type = ASRUtils::expr_type(x.m_size);
             require(ASRUtils::is_integer(*type) && !ASRUtils::is_array(type)
@@ -458,9 +471,10 @@ public:
             "asr.verify.common_block.abi",
             view + " must have the Source or the BindC ABI");
         require_id(x.m_storage == ASR::storage_typeType::Default ||
-                x.m_storage == ASR::storage_typeType::Save,
+                x.m_storage == ASR::storage_typeType::Save ||
+                x.m_storage == ASR::storage_typeType::Threadprivate,
             "asr.verify.common_block.storage",
-            view + " must have Default or Save storage");
+            view + " must have Default, Save or Threadprivate storage");
         require_id(x.n_members > 0,
             "asr.verify.common_block.members",
             view + " must have at least one member");
@@ -745,12 +759,86 @@ public:
         }
     }
 
+    static bool same_variable(ASR::expr_t *left, ASR::expr_t *right) {
+        return left && right && ASR::is_a<ASR::Var_t>(*left) &&
+            ASR::is_a<ASR::Var_t>(*right) &&
+            ASR::down_cast<ASR::Var_t>(left)->m_v ==
+                ASR::down_cast<ASR::Var_t>(right)->m_v;
+    }
+
+    bool guarded_data_association(const Variable_t &variable, const Cast_t &cast) {
+        auto *scope = variable.m_parent_symtab;
+        auto *parent = scope ? scope->parent : nullptr;
+        auto *owner = parent ? parent->asr_owner : nullptr;
+        if (!owner || !ASR::is_a<symbol_t>(*owner)) return false;
+        stmt_t **body = nullptr;
+        size_t n = 0;
+        auto *symbol = ASR::down_cast<symbol_t>(owner);
+        if (ASR::is_a<Block_t>(*symbol)) {
+            auto *block = ASR::down_cast<Block_t>(symbol);
+            body = block->m_body; n = block->n_body;
+        } else if (ASR::is_a<AssociateBlock_t>(*symbol)) {
+            auto *block = ASR::down_cast<AssociateBlock_t>(symbol);
+            body = block->m_body; n = block->n_body;
+        }
+        if (!cast.m_dest || !ASR::is_a<Var_t>(*cast.m_dest) ||
+                ASR::down_cast<Var_t>(cast.m_dest)->m_v != &variable.base) return false;
+        for (size_t i = 0; i < n; i++) {
+            if (!ASR::is_a<SelectType_t>(*body[i])) continue;
+            auto *selection = ASR::down_cast<SelectType_t>(body[i]);
+            if (!same_variable(selection->m_selector, cast.m_arg)) continue;
+            for (size_t j = 0; j < selection->n_body; j++) {
+                auto *guard = selection->m_body[j];
+                symbol_t *declaration = nullptr;
+                stmt_t **statements = nullptr;
+                size_t count = 0;
+                if (ASR::is_a<TypeStmtName_t>(*guard) &&
+                        cast.m_kind == cast_kindType::ClassToStruct) {
+                    auto *g = ASR::down_cast<TypeStmtName_t>(guard);
+                    declaration = g->m_sym; statements = g->m_body; count = g->n_body;
+                } else if (ASR::is_a<ClassStmt_t>(*guard) &&
+                        cast.m_kind == cast_kindType::ClassToClass) {
+                    auto *g = ASR::down_cast<ClassStmt_t>(guard);
+                    declaration = g->m_sym; statements = g->m_body; count = g->n_body;
+                }
+                if (count == 1 && statements && ASR::is_a<BlockCall_t>(*statements[0]) &&
+                        (asr_t*)ASR::down_cast<BlockCall_t>(statements[0])->m_m == scope->asr_owner &&
+                        ASRUtils::symbol_get_past_external(declaration) ==
+                            ASRUtils::symbol_get_past_external(variable.m_type_declaration)) return true;
+            }
+        }
+        return false;
+    }
+
     // Associating a procedure pointer fixes what every later call through it
     // is compiled against, so the procedure has to have the interface the
     // pointer was declared with.
     void visit_Associate(const Associate_t &x) {
         BaseWalkVisitor<VerifyVisitor>::visit_Associate(x);
         if (!check_external || x.m_target == nullptr || x.m_value == nullptr) {
+            return;
+        }
+        if (ASR::is_a<Var_t>(*x.m_target) &&
+                ASRUtils::EXPR2VAR(x.m_target)->m_storage == storage_typeType::Association) {
+            auto *variable = ASRUtils::EXPR2VAR(x.m_target);
+            require_id(variable->m_parent_symtab == current_symtab &&
+                    ASRUtils::association_value(*variable) == x.m_value,
+                "asr.verify.association.binding",
+                "A data association must be bound exactly once in its own construct");
+            require_id(ASRUtils::types_equal(variable->m_type,
+                    typed_expr_type(x.m_value), x.m_target, x.m_value),
+                "asr.verify.association.type",
+                "A data association must have the explicit type of its view");
+            if (ASR::is_a<Cast_t>(*x.m_value)) {
+                require_id(guarded_data_association(*variable,
+                        *ASR::down_cast<Cast_t>(x.m_value)),
+                    "asr.verify.association.guarded_type",
+                    "A narrowed data association requires its matching nominal SELECT TYPE guard");
+            } else {
+                require_id(ASRUtils::association_variable(x.m_value),
+                    "asr.verify.association.source",
+                    "A data association must preserve a captured or explicitly inspected view");
+            }
             return;
         }
         ASR::ttype_t *target = typed_expr_type(x.m_target);
@@ -954,6 +1042,10 @@ public:
 
     void visit_Assignment(const Assignment_t& x) {
         ASR::expr_t* target = x.m_target;
+        auto *association = ASRUtils::association_variable(target);
+        require_id(!association || association->m_intent != intentType::In,
+            "asr.verify.association.definable",
+            "A read-only construct association cannot appear in a variable definition context");
         if( ASR::is_a<ASR::Var_t>(*target) ) {
             ASR::Var_t* target_Var = ASR::down_cast<ASR::Var_t>(target);
             bool is_target_const = false;
@@ -2069,6 +2161,27 @@ public:
                 (x.m_intent == intentType::Out || x.m_intent == intentType::InOut),
                 "result argument must be an output dummy of a lowered function");
         }
+        if (x.m_storage == storage_typeType::Association) {
+            auto *value = ASRUtils::association_value(x);
+            require_id(x.m_type && !ASRUtils::is_array(x.m_type) &&
+                    !ASRUtils::is_pointer(x.m_type) && !ASRUtils::is_allocatable(x.m_type) &&
+                    (ASR::is_a<StructType_t>(*x.m_type) ||
+                     ASR::is_a<Integer_t>(*x.m_type) || ASR::is_a<Real_t>(*x.m_type) ||
+                     ASR::is_a<Complex_t>(*x.m_type) || ASR::is_a<Logical_t>(*x.m_type) ||
+                     ASR::is_a<String_t>(*x.m_type) || ASR::is_a<CPtr_t>(*x.m_type)) &&
+                    (x.m_intent == intentType::Local || x.m_intent == intentType::In) &&
+                    x.m_presence == presenceType::Required && !x.m_symbolic_value &&
+                    !x.m_value && !x.m_value_attr && !x.n_codims && value,
+                "asr.verify.association.storage",
+                "A data association is a once-bound scalar construct local, not an owner or pointer");
+            require_id(!check_external || ASRUtils::association_is_definable(value) ||
+                    x.m_intent == intentType::In,
+                "asr.verify.association.definable",
+                "A data association must preserve its selector's nondefinability");
+            require_id(!check_external || !x.m_target_attr || ASRUtils::association_has_target(value),
+                "asr.verify.association.target",
+                "A data association cannot acquire TARGET from a selector without TARGET or POINTER");
+        }
         if (x.m_storage == storage_typeType::TemporaryValue) {
             asr_t *owner = x.m_parent_symtab->asr_owner;
             bool valid_owner = owner != nullptr && (
@@ -3090,7 +3203,7 @@ public:
     template <typename T>
     void verify_frame_actuals(const T &x) {
         ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_name);
-        if (s == nullptr || !ASR::is_a<ASR::Function_t>(*s)) {
+        if (s == nullptr || !ASR::is_a<ASR::Function_t>(*s) || _inside_template) {
             return;
         }
         ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(s);
@@ -3226,9 +3339,44 @@ public:
         }
     }
 
+    template <typename T>
+    void verify_association_deallocation(const T &x) {
+        for (size_t i = 0; i < x.n_vars; i++) {
+            auto *association = ASRUtils::association_variable(x.m_vars[i]);
+            require_id(!association || (association->m_intent != intentType::In &&
+                    !ASR::is_a<Var_t>(*x.m_vars[i])),
+                "asr.verify.association.deallocate",
+                "A data association owns no storage and cannot deallocate a read-only subobject");
+        }
+    }
+
     void visit_ImplicitDeallocate(const ImplicitDeallocate_t &x) {
+        verify_association_deallocation(x);
         // TODO: check that every allocated variable is deallocated.
         BaseWalkVisitor::visit_ImplicitDeallocate(x);
+    }
+
+    void visit_PointerAssociated(const PointerAssociated_t &x) {
+        require_id(!x.m_ptr || !ASR::is_a<Var_t>(*x.m_ptr) ||
+                !ASRUtils::association_variable(x.m_ptr),
+            "asr.verify.association.pointer_attribute",
+            "A construct association is not a pointer inquiry's POINTER argument");
+        require_id(!check_external || !ASRUtils::association_variable(x.m_tgt) ||
+                ASRUtils::is_valid_pointer_assignment_target(x.m_tgt),
+            "asr.verify.association.target",
+            "An association used as a pointer target must retain TARGET");
+        BaseWalkVisitor::visit_PointerAssociated(x);
+    }
+
+    void visit_Nullify(const Nullify_t &x) {
+        for (size_t i = 0; i < x.n_vars; i++) {
+            auto *association = ASRUtils::association_variable(x.m_vars[i]);
+            require_id(!association || (!ASR::is_a<Var_t>(*x.m_vars[i]) &&
+                    association->m_intent != intentType::In),
+                "asr.verify.association.pointer_attribute",
+                "A construct association is not a pointer and cannot nullify a read-only subobject");
+        }
+        BaseWalkVisitor::visit_Nullify(x);
     }
 
     void check_var_external(const ASR::expr_t &x) {
@@ -3579,24 +3727,6 @@ public:
             ASR::down_cast<ASR::Struct_t>(sym), declared);
     }
 
-    // True when `name` is a type in the parent chain of `struct_type`, which
-    // is what an implicit parent component is named after.
-    bool struct_extends(ASR::Struct_t *struct_type, const std::string &name) {
-        ASR::symbol_t *parent = struct_type->m_parent;
-        std::set<ASR::Struct_t*> seen;
-        while (parent != nullptr) {
-            parent = ASRUtils::symbol_get_past_external(parent);
-            if (parent == nullptr || !ASR::is_a<ASR::Struct_t>(*parent)) {
-                return false;
-            }
-            ASR::Struct_t *s = ASR::down_cast<ASR::Struct_t>(parent);
-            if (!seen.insert(s).second) return false;
-            if (name == std::string(s->m_name)) return true;
-            parent = s->m_parent;
-        }
-        return false;
-    }
-
     // Verify that the method being called is actually a member of the struct
     // that dt points to.
     template <typename T>
@@ -3644,11 +3774,26 @@ public:
                   x.m_m)->m_original_name)
             : std::string(ASRUtils::symbol_name(x.m_m));
         ASR::Struct_t *struct_type = ASR::down_cast<ASR::Struct_t>(struct_sym);
-        // An extended type has an implicit parent component named after the
-        // type it extends, and that component is the parent type's symbol
-        // rather than an entry in this type's scope.
-        require_id(struct_has_member(struct_type, member_name) ||
-                struct_extends(struct_type, member_name),
+        ASR::symbol_t *resolved_m = ASRUtils::symbol_get_past_external(x.m_m);
+        bool belongs_to_struct = false;
+        if (resolved_m != nullptr) {
+            if (ASR::is_a<ASR::Struct_t>(*resolved_m)) {
+                // An extended type has an implicit parent component named
+                // after the type it extends, and that component is the parent
+                // type's symbol rather than an entry in this type's scope.
+                ASR::Struct_t *parent_struct =
+                    ASR::down_cast<ASR::Struct_t>(resolved_m);
+                belongs_to_struct = parent_struct != struct_type &&
+                    struct_is_or_extends(struct_type, parent_struct);
+            } else {
+                ASR::symbol_t *m_owner = ASRUtils::get_asr_owner(resolved_m);
+                belongs_to_struct = m_owner != nullptr &&
+                    ASR::is_a<ASR::Struct_t>(*m_owner) &&
+                    struct_is_or_extends(
+                        struct_type, ASR::down_cast<ASR::Struct_t>(m_owner));
+            }
+        }
+        require_id(belongs_to_struct,
             "asr.verify.struct_member.belongs_to_struct",
             "'" + std::string(struct_type->m_name) +
             "' has no member named '" + member_name + "'");
@@ -3887,6 +4032,19 @@ public:
                     continue;
                 }
                 ASR::Variable_t* callee_param = ASR::down_cast<ASR::Variable_t>(arg_sym);
+                auto *actual = x.m_args[i].m_value;
+                auto *association = ASRUtils::association_variable(actual);
+                require_id(!association || association->m_intent != intentType::In ||
+                        (callee_param->m_intent != intentType::Out &&
+                         callee_param->m_intent != intentType::InOut),
+                    "asr.verify.association.definable",
+                    "A read-only data association cannot be a defining actual argument");
+                require_id(!association || !ASR::is_a<Var_t>(*actual) ||
+                        (!ASRUtils::is_allocatable(callee_param->m_type) &&
+                         (!ASRUtils::is_pointer(callee_param->m_type) ||
+                          callee_param->m_intent == intentType::In)),
+                    "asr.verify.association.actual_attributes",
+                    "A data association is neither an allocation slot nor a defining pointer slot");
 
                 // Skip detailed checks for self argument (args[0] in method calls)
                 if (i == 0 && is_method && !nopass) {
@@ -3896,7 +4054,11 @@ public:
                 ASR::expr_t* passed_arg_expr = x.m_args[i].m_value;
 
                 if (passed_arg_expr == nullptr) {
-                    if (callee_param->m_presence != ASR::presenceType::Optional) {
+                    // A template is never compiled: the nested_vars pass
+                    // gives the frame dummy to the internal procedures of
+                    // a host, its instances, but not to its definition.
+                    if (callee_param->m_presence != ASR::presenceType::Optional &&
+                            !_inside_template) {
                         require(false, "Required argument " +
                                     std::string(callee_param->m_name) +
                                     " cannot be nullptr.");
@@ -4068,7 +4230,11 @@ public:
                 ASR::symbol_t* arg_sym = ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v;
                 if (ASR::is_a<ASR::Variable_t>(*arg_sym)) {
                     ASR::Variable_t* callee_param = ASR::down_cast<ASR::Variable_t>(arg_sym);
-                    if (callee_param->m_presence != ASR::presenceType::Optional) {
+                    // A template is never compiled: the nested_vars pass
+                    // gives the frame dummy to the internal procedures of
+                    // a host, its instances, but not to its definition.
+                    if (callee_param->m_presence != ASR::presenceType::Optional &&
+                            !_inside_template) {
                         require(false, "Required argument " +
                                     std::string(callee_param->m_name) +
                                     " cannot be nullptr.");
@@ -5580,7 +5746,41 @@ public:
         }
     }
 
+    void verify_association_definable(expr_t *value) {
+        auto *association = ASRUtils::association_variable(value);
+        if (association) {
+            require_with_loc_id(association->m_intent != intentType::In,
+                "asr.verify.association.definable",
+                "A read-only construct association cannot appear in a variable definition context",
+                value->base.loc);
+        }
+    }
+
+    void verify_io_item_definable(expr_t *item, bool input) {
+        if (!item) return;
+        if (ASR::is_a<ImpliedDoLoop_t>(*item)) {
+            auto *loop = ASR::down_cast<ImpliedDoLoop_t>(item);
+            verify_association_definable(loop->m_var);
+            for (size_t i = 0; i < loop->n_values; i++) {
+                verify_io_item_definable(loop->m_values[i], input);
+            }
+        } else if (!input && ASR::is_a<StringFormat_t>(*item)) {
+            auto *format = ASR::down_cast<StringFormat_t>(item);
+            for (size_t i = 0; i < format->n_args; i++) {
+                verify_io_item_definable(format->m_args[i], false);
+            }
+        } else if (input) {
+            verify_association_definable(item);
+        }
+    }
+
     void visit_FileWrite(const FileWrite_t& x) {
+        for (auto *output : {x.m_iostat, x.m_iomsg, x.m_id}) {
+            verify_association_definable(output);
+        }
+        auto *unit_type = typed_expr_type(x.m_unit);
+        if (unit_type && ASRUtils::is_character(*unit_type)) verify_association_definable(x.m_unit);
+        for (size_t i = 0; i < x.n_values; i++) verify_io_item_definable(x.m_values[i], false);
         // Formatted output writes derived-type items with defined output
         // through StringFormat::m_dtio_bindings; m_overloaded is only for
         // unformatted output.
@@ -5611,10 +5811,63 @@ public:
     void visit_FileRead(const FileRead_t& x) {
         require(x.m_overloaded == nullptr || x.n_values == 0,
             "FileRead::m_values must be empty when m_overloaded is set");
+        for (auto *output : {x.m_iostat, x.m_iomsg, x.m_size, x.m_id}) {
+            verify_association_definable(output);
+        }
+        for (size_t i = 0; i < x.n_values; i++) verify_io_item_definable(x.m_values[i], true);
+        if (x.m_nml && check_external) {
+            auto *group = ASRUtils::symbol_get_past_external(x.m_nml);
+            require(group && ASR::is_a<Namelist_t>(*group), "FileRead requires a namelist group");
+            auto *namelist = ASR::down_cast<Namelist_t>(group);
+            for (size_t i = 0; i < namelist->n_var_list; i++) {
+                auto *variable = ASRUtils::get_variable_from_symbol(
+                    ASRUtils::symbol_get_past_external(namelist->m_var_list[i]));
+                require_id(!variable || variable->m_storage != storage_typeType::Association ||
+                        variable->m_intent != intentType::In,
+                    "asr.verify.association.definable",
+                    "A read-only construct association cannot be a namelist input item");
+            }
+        }
         if (check_string_format_array_args && !x.m_overloaded && !x.m_nml) {
             verify_transfer_arrays(x.m_unit, x.m_values, x.n_values, true);
         }
         BaseWalkVisitor<VerifyVisitor>::visit_FileRead(x);
+    }
+
+    void visit_FileOpen(const FileOpen_t &x) {
+        verify_association_definable(x.m_iostat);
+        verify_association_definable(x.m_iomsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_FileOpen(x);
+    }
+
+    void visit_FileClose(const FileClose_t &x) {
+        verify_association_definable(x.m_iostat);
+        verify_association_definable(x.m_iomsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_FileClose(x);
+    }
+
+    void visit_FileBackspace(const FileBackspace_t &x) {
+        verify_association_definable(x.m_iostat);
+        verify_association_definable(x.m_iomsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_FileBackspace(x);
+    }
+
+    void visit_FileRewind(const FileRewind_t &x) {
+        verify_association_definable(x.m_iostat);
+        verify_association_definable(x.m_iomsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_FileRewind(x);
+    }
+
+    void visit_FileEndfile(const FileEndfile_t &x) {
+        verify_association_definable(x.m_iostat);
+        verify_association_definable(x.m_iomsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_FileEndfile(x);
+    }
+
+    void visit_Flush(const Flush_t &x) {
+        verify_association_definable(x.m_iostat);
+        verify_association_definable(x.m_iomsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_Flush(x);
     }
 
     // After the string_format_array_args pass, an array that a StringFormat
@@ -6489,6 +6742,10 @@ public:
     void visit_Allocate(const Allocate_t &x) {
         if(check_external){
             for( size_t i = 0; i < x.n_args; i++ ) {
+                auto *association = ASRUtils::association_variable(x.m_args[i].m_a);
+                require_id(!association || association->m_intent != intentType::In,
+                    "asr.verify.association.definable",
+                    "A read-only data association cannot allocate a subobject");
                 require(ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(x.m_args[i].m_a)) ||
                         ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(x.m_args[i].m_a)),
                     "Allocate should only be called with  Allocatable or Pointer type inputs, found " +
@@ -6560,6 +6817,7 @@ public:
     }
 
     void visit_ExplicitDeallocate(const ExplicitDeallocate_t &x) {
+        verify_association_deallocation(x);
         verify_sync_stat_list("ExplicitDeallocate", x.base.base.loc, x.m_stat, x.m_errmsg);
         BaseWalkVisitor<VerifyVisitor>::visit_ExplicitDeallocate(x);
     }
@@ -6618,6 +6876,32 @@ public:
     void visit_ChangeTeam(const ChangeTeam_t &x) {
         verify_sync_stat_list("ChangeTeam", x.base.base.loc, x.m_stat, x.m_errmsg);
         verify_sync_stat_list("ChangeTeam", x.base.base.loc, x.m_end_stat, x.m_end_errmsg, "m_end_stat", "m_end_errmsg");
+        if (x.n_coarray_associations > 0) {
+            ASR::asr_t *owner = current_symtab->asr_owner;
+            require(owner != nullptr && ASR::is_a<ASR::symbol_t>(*owner) &&
+                    ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner)),
+                "ChangeTeam with coarray associations must be in an AssociateBlock");
+        }
+        for (size_t i = 0; i < x.n_coarray_associations; i++) {
+            const ASR::coarray_association_t &assoc = x.m_coarray_associations[i];
+            require(assoc.m_associate_name != nullptr &&
+                    ASR::is_a<ASR::Var_t>(*assoc.m_associate_name),
+                "ChangeTeam::m_coarray_associations[i].m_associate_name must be a Var");
+            ASR::symbol_t *name_sym = ASR::down_cast<ASR::Var_t>(assoc.m_associate_name)->m_v;
+            require(ASR::is_a<ASR::Variable_t>(*name_sym) &&
+                    ASR::down_cast<ASR::Variable_t>(name_sym)->n_codims > 0 &&
+                    ASRUtils::symbol_parent_symtab(name_sym) == current_symtab,
+                "ChangeTeam::m_coarray_associations[i].m_associate_name must be a coarray "
+                "declared in the AssociateBlock that encloses the ChangeTeam");
+            require(assoc.m_selector != nullptr &&
+                    ASR::is_a<ASR::Var_t>(*assoc.m_selector),
+                "ChangeTeam::m_coarray_associations[i].m_selector must be a Var");
+            ASR::symbol_t *selector_sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(assoc.m_selector)->m_v);
+            require(ASR::is_a<ASR::Variable_t>(*selector_sym) &&
+                    ASR::down_cast<ASR::Variable_t>(selector_sym)->n_codims > 0,
+                "ChangeTeam::m_coarray_associations[i].m_selector must be a coarray");
+        }
         BaseWalkVisitor<VerifyVisitor>::visit_ChangeTeam(x);
     }
 

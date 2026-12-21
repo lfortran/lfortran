@@ -635,12 +635,76 @@ static ASR::expr_t* make_shared_descriptor_member_expr(Allocator &al,
         ASRUtils::symbol_type(member_sym), nullptr));
 }
 
+// The symbol in `current_scope` that names `component`, a procedure pointer
+// component called by code moved into `current_scope`. It refers to the
+// component of the derived type that `import_struct_declaration` makes
+// visible there.
+static ASR::symbol_t* import_procedure_component(Allocator &al,
+        OpenMPOutlineState &copies, SymbolTable* current_scope,
+        SymbolTable* outermost_scope, ASR::symbol_t* component) {
+    ASR::symbol_t* member = ASRUtils::symbol_get_past_external(component);
+    ASR::symbol_t* owner = ASRUtils::get_asr_owner(member);
+    LCOMPILERS_ASSERT(owner != nullptr && ASR::is_a<ASR::Struct_t>(*owner));
+    ASR::symbol_t* struct_decl = import_struct_declaration(al, copies,
+        current_scope, owner);
+    if (copies.failed || struct_decl == nullptr) return nullptr;
+    ASR::symbol_t* struct_def = ASRUtils::symbol_get_past_external(struct_decl);
+    bool copied = struct_def != owner;
+    if (copied) {
+        member = ASR::down_cast<ASR::Struct_t>(struct_def)->m_symtab->get_symbol(
+            ASRUtils::symbol_name(member));
+        LCOMPILERS_ASSERT(member != nullptr);
+    }
+    std::string name = ASRUtils::symbol_name(component);
+    ASR::symbol_t* sym = resolve_symbol_within(current_scope, outermost_scope, name);
+    if (sym != nullptr && ASRUtils::symbol_get_past_external(sym) == member) {
+        return sym;
+    }
+    if (current_scope->get_symbol(name) != nullptr) {
+        name = current_scope->get_unique_name(name, false);
+    }
+    char* module_name = ASR::down_cast<ASR::Struct_t>(struct_def)->m_name;
+    char** scope_names = nullptr;
+    size_t n_scope_names = 0;
+    ASR::accessType access = ASR::accessType::Public;
+    if (ASR::is_a<ASR::ExternalSymbol_t>(*component)) {
+        ASR::ExternalSymbol_t* ext = ASR::down_cast<ASR::ExternalSymbol_t>(component);
+        access = ext->m_access;
+        if (!copied) {
+            module_name = ext->m_module_name;
+            scope_names = ext->m_scope_names;
+            n_scope_names = ext->n_scope_names;
+        }
+    }
+    sym = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
+        component->base.loc, current_scope, s2c(al, name), member,
+        module_name, scope_names, n_scope_names,
+        ASRUtils::symbol_name(member), access));
+    current_scope->add_symbol(name, sym);
+    return sym;
+}
+
 template <typename T>
 static void import_call_target(Allocator &al, OpenMPOutlineState &copies,
         SymbolTable* current_scope, SymbolTable* outermost_scope, const T &x) {
     if (copies.failed) return;
     T* x_copy = const_cast<T*>(&x);
     ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
+    if (ASR::is_a<ASR::Variable_t>(*target) && x.m_dt != nullptr) {
+        // A call through a procedure pointer component of `x.m_dt`.
+        ASR::symbol_t* component = import_procedure_component(al, copies,
+            current_scope, outermost_scope, x.m_name);
+        if (copies.failed) return;
+        LCOMPILERS_ASSERT(component != nullptr);
+        x_copy->m_name = component;
+        if (x_copy->m_original_name) {
+            ASR::symbol_t* original = import_procedure_declaration(al, copies,
+                current_scope, x_copy->m_original_name);
+            if (copies.failed) return;
+            x_copy->m_original_name = original ? original : component;
+        }
+        return;
+    }
     if (ASR::is_a<ASR::Variable_t>(*target)) {
         // A call through a procedure variable, which is either declared in
         // the visited scopes or is a module-scope procedure pointer.
@@ -746,6 +810,7 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
         bool array_physical_changed = false;
         const std::set<std::string>* skip_shared_descriptors = nullptr;
         bool in_omp_var_clause = false;
+        bool in_nested_region = false;
 
         ReplaceExpression(Allocator& al_, OpenMPOutlineState& copies_) :
             al(al_), copies(copies_) {}
@@ -755,7 +820,7 @@ class ReplaceExpression: public ASR::BaseExprReplacer<ReplaceExpression> {
             std::string name = ASRUtils::symbol_name(x->m_v);
             ASR::symbol_t* sym = resolve_symbol_within(current_scope, outermost_scope,
                 name);
-            if (sym != nullptr && !in_omp_var_clause
+            if (sym != nullptr && !in_omp_var_clause && !in_nested_region
                     && (skip_shared_descriptors == nullptr || !skip_shared_descriptors->count(name))
                     && ASRUtils::symbol_parent_symtab(sym) == outermost_scope) {
                 if (ASR::expr_t* member = make_shared_descriptor_member_expr(
@@ -908,6 +973,24 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
 
     void set_skip_shared_descriptors(const std::set<std::string>* skip) {
         replacer.skip_shared_descriptors = skip;
+    }
+
+    // Inside any nested OpenMP construct (parallel, critical, atomic, task,
+    // ...), resolve symbols in this scope (so the enclosing construct's
+    // private and reduction copies apply to it), but keep shared descriptor
+    // arrays as plain variables. A nested parallel region packs them into
+    // its own thread data when it is outlined, where referring to this
+    // scope's thread data would be invalid; the remaining plain references
+    // are rewritten later by SharedDescriptorArrayVisitor.
+    bool keep_descriptors_in_nested_regions = false;
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        bool saved = replacer.in_nested_region;
+        if (keep_descriptors_in_nested_regions) {
+            replacer.in_nested_region = true;
+        }
+        ASR::CallReplacerOnExpressionsVisitor<DoConcurrentStatementVisitor>::visit_OMPRegion(x);
+        replacer.in_nested_region = saved;
     }
 
     void visit_OMPPrivate(const ASR::OMPPrivate_t &x) {
@@ -1478,6 +1561,10 @@ class InvolvedSymbolsCollector:
         // Named constants used in the region. They are not data passed to
         // the region; its procedure declares them with their values.
         std::map<std::string, ASR::symbol_t*> named_constants;
+        // Threadprivate module variables used in the region. They are not
+        // data passed to the region: its procedure refers to them directly,
+        // so that every thread accesses its own copy.
+        std::map<std::string, ASR::symbol_t*> threadprivate_vars;
         InvolvedSymbolsCollector(Allocator& al_, std::map<std::string, std::pair<ASR::ttype_t*, ASR::expr_t*>> &symbols) :
             al(al_), symbols(symbols) {}
 
@@ -1528,6 +1615,36 @@ class InvolvedSymbolsCollector:
             return true;
         }
 
+        // Records `sym` if it is a threadprivate module variable, or a
+        // variable of a threadprivate common block of a module, see
+        // `threadprivate_vars`. A threadprivate variable of the translation
+        // unit (see make_threadprivate_variables_global) is visible in the
+        // region's procedure as it is, so it is not recorded, but it is not
+        // data passed to the region either.
+        bool add_threadprivate_var(ASR::symbol_t* sym) {
+            ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
+            if (!ASR::is_a<ASR::Variable_t>(*target)) {
+                return false;
+            }
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(target);
+            bool threadprivate = v->m_common_block != nullptr
+                ? ASR::down_cast<ASR::CommonBlock_t>(v->m_common_block)->m_storage
+                    == ASR::storage_typeType::Threadprivate
+                : v->m_storage == ASR::storage_typeType::Threadprivate;
+            if (!threadprivate) {
+                return false;
+            }
+            if (ASRUtils::is_tu_scope(ASRUtils::symbol_parent_symtab(target))) {
+                return true;
+            }
+            ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
+            if (owner == nullptr || !ASR::is_a<ASR::Module_t>(*owner)) {
+                return false;
+            }
+            threadprivate_vars[ASRUtils::symbol_name(sym)] = sym;
+            return true;
+        }
+
         void visit_Allocate(const ASR::Allocate_t &x) {
             for (size_t i = 0; i < x.n_args; i++) {
                 record_mutated_descriptor_var(x.m_args[i].m_a);
@@ -1560,7 +1677,7 @@ class InvolvedSymbolsCollector:
                 // is moved to (see import_procedure_declaration).
                 return;
             }
-            if (add_named_constant(x.m_v)) {
+            if (add_named_constant(x.m_v) || add_threadprivate_var(x.m_v)) {
                 return;
             }
             ASR::ttype_t* type = ASRUtils::symbol_type(x.m_v);
@@ -1581,11 +1698,17 @@ class InvolvedSymbolsCollector:
             return;
         }
 
-        // A call through a procedure variable involves the variable.
+        // A call through a procedure variable involves the variable. A call
+        // through a procedure pointer component (`x.m_dt` set, e.g. `h%g`)
+        // involves only the objects `x.m_dt` refers to (`h`), which the walk
+        // visits; the component is not a variable of the region.
         template <typename T>
         void visit_procedure_variable_call(const T &x) {
             ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x.m_name);
             if (ASR::is_a<ASR::Variable_t>(*target)) {
+                if (x.m_dt != nullptr) {
+                    return;
+                }
                 visit_Var(*ASR::down_cast<ASR::Var_t>(ASRUtils::EXPR(
                     ASR::make_Var_t(al, x.base.base.loc, x.m_name))));
             } else if (ASR::is_a<ASR::Function_t>(*target)) {
@@ -1621,7 +1744,8 @@ class InvolvedSymbolsCollector:
 
         void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
             if (x.m_var && ASR::is_a<ASR::Var_t>(*x.m_var) &&
-                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_var)->m_v)) {
+                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_var)->m_v) &&
+                    !add_threadprivate_var(ASR::down_cast<ASR::Var_t>(x.m_var)->m_v)) {
                 ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(x.m_var);
                 std::string key = ASRUtils::symbol_name(var->m_v);
                 variable_accessibility[key] = ASR::omp_clauseType::OMPPrivate;
@@ -1650,7 +1774,8 @@ class InvolvedSymbolsCollector:
         void visit_do_loop_head(const ASR::do_loop_head_t &x) {
             ASR::Var_t* var;
             if (ASR::is_a<ASR::Var_t>(*x.m_v) &&
-                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_v)->m_v)) {
+                    !is_block_local(ASR::down_cast<ASR::Var_t>(x.m_v)->m_v) &&
+                    !add_threadprivate_var(ASR::down_cast<ASR::Var_t>(x.m_v)->m_v)) {
                 var = ASR::down_cast<ASR::Var_t>(x.m_v);
                 std::string key = ASRUtils::symbol_name(var->m_v);
                 if(symbols.find(key) != symbols.end()) {
@@ -1933,11 +2058,12 @@ class ParallelRegionVisitor :
         }
 
         // Declares the named constants used in region `x` in `current_scope`,
-        // the scope of the region's procedure, with their values. The scope
+        // the scope of the region's procedure, with their values, and imports
+        // the threadprivate module variables used in `x` there. The scope
         // already has symbols of its own, such as the imported iso_c_binding
-        // and omp_lib entities and the `data` argument: a constant whose name
-        // is taken by another entity is declared under a new name, to which
-        // the references of the region are renamed.
+        // and omp_lib entities and the `data` argument: a constant or variable
+        // whose name is taken by another entity is declared under a new name,
+        // to which the references of the region are renamed.
         void declare_named_constants(const Location &loc, const ASR::OMPRegion_t &x,
                 InvolvedSymbolsCollector* c) {
             std::map<ASR::symbol_t*, ASR::symbol_t*> renamed;
@@ -1974,6 +2100,13 @@ class ParallelRegionVisitor :
                 current_scope->add_symbol(name, decl);
                 if (name != it.first) {
                     renamed[sym] = decl;
+                }
+            }
+            for (auto &it : c->threadprivate_vars) {
+                ASR::symbol_t* decl = import_module_variable(al, current_scope, it.second);
+                LCOMPILERS_ASSERT(decl != nullptr);
+                if (ASRUtils::symbol_name(decl) != it.first) {
+                    renamed[it.second] = decl;
                 }
             }
             if (!renamed.empty()) {
@@ -2224,11 +2357,34 @@ class ParallelRegionVisitor :
             return module_sym;
         }
 
-        void import_omp_lib(const Location &loc) {
+        // Imports a single runtime procedure from `omp_lib` into `current_scope`
+        // under a compiler-reserved local name so lowered OpenMP constructs never
+        // collide with user-declared EXTERNAL OpenMP routines or local symbols.
+        ASR::symbol_t* import_omp_runtime_symbol(const Location &loc,
+                const std::string &name) {
             ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
             LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            ASR::Module_t* omp_mod = ASR::down_cast<ASR::Module_t>(mod_sym);
+            ASR::symbol_t* target = omp_mod->m_symtab->get_symbol(name);
+            LCOMPILERS_ASSERT(target != nullptr);
+            std::string local_name = "__lcompilers_omp_" + name;
+            if (ASR::symbol_t* existing = current_scope->get_symbol(local_name)) {
+                if (ASRUtils::symbol_get_past_external(existing) == target) {
+                    return existing;
+                }
+                local_name = current_scope->get_unique_name(local_name, false);
+            }
+            ASR::symbol_t* ext = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+                al, target->base.loc,
+                current_scope,
+                s2c(al, local_name),
+                target,
+                omp_mod->m_name,
+                nullptr, 0,
+                ASRUtils::symbol_name(target),
+                ASR::accessType::Public));
+            current_scope->add_symbol(local_name, ext);
+            return ext;
         }
 
         std::vector<ASR::symbol_t*> create_modules_for_lcompilers_function(const Location &loc) {
@@ -4531,7 +4687,7 @@ class ParallelRegionVisitor :
                 bool atomic = parallel && can_use_atomic_sums(reduction_clauses);
                 if (!atomic) {
                     nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                        current_scope->get_symbol("gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
+                        import_omp_runtime_symbol(loc, "gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
                 }
                 auto collector_it = involved_symbols_collector_map.find(current_scope);
                 for(size_t j=0; j<reduction_clauses.size(); j++) {
@@ -4556,7 +4712,7 @@ class ParallelRegionVisitor :
                 }
                 if (!atomic) {
                     nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                        current_scope->get_symbol("gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
+                        import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
                 }
             }
         }
@@ -4576,8 +4732,10 @@ class ParallelRegionVisitor :
             // load modules
             std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(module_symbols[0]));
             LCOMPILERS_ASSERT(unsupported_sym_name == "");
-            unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(module_symbols[1]));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            // Import a reserved omp_lib marker instead of all of omp_lib so
+            // outlined bodies are recognized as OpenMP procedures without
+            // shadowing user-declared EXTERNAL OpenMP routines.
+            import_omp_runtime_symbol(loc, "gomp_parallel");
             ASR::symbol_t* mod_sym = create_module(loc, thread_data_module_name);
             LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
             unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
@@ -4973,6 +5131,69 @@ class ParallelRegionVisitor :
             }
         }
 
+        // Collects the names of the variables that lastprivate clauses of
+        // worksharing loops name, without looking inside regions that start
+        // a data environment of their own for the variables.
+        class WorksharingLastPrivateCollector :
+            public ASRUtils::BlockBodyWalkVisitor<WorksharingLastPrivateCollector>
+        {
+        public:
+            std::set<std::string> names;
+
+            void collect(const ASR::OMPRegion_t &x) {
+                for (size_t i = 0; i < x.n_clauses; i++) {
+                    if (x.m_clauses[i]->type != ASR::omp_clauseType::OMPLastPrivate) continue;
+                    ASR::OMPLastPrivate_t* c = ASR::down_cast<ASR::OMPLastPrivate_t>(x.m_clauses[i]);
+                    for (size_t j = 0; j < c->n_vars; j++) {
+                        if (ASR::is_a<ASR::Var_t>(*c->m_vars[j])) {
+                            names.insert(ASRUtils::symbol_name(
+                                ASR::down_cast<ASR::Var_t>(c->m_vars[j])->m_v));
+                        }
+                    }
+                }
+            }
+
+            void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+                switch (x.m_region) {
+                    case ASR::omp_region_typeType::Do:
+                        collect(x);
+                        break;
+                    case ASR::omp_region_typeType::Parallel:
+                    case ASR::omp_region_typeType::ParallelDo:
+                    case ASR::omp_region_typeType::ParallelSections:
+                    case ASR::omp_region_typeType::Task:
+                    case ASR::omp_region_typeType::Taskloop:
+                    case ASR::omp_region_typeType::Teams:
+                    case ASR::omp_region_typeType::TeamsDistribute:
+                    case ASR::omp_region_typeType::DistributeParallelDo:
+                    case ASR::omp_region_typeType::Target:
+                        return;
+                    default:
+                        break;
+                }
+                for (size_t i = 0; i < x.n_body; i++) {
+                    visit_stmt(*x.m_body[i]);
+                }
+            }
+        };
+
+        // The variables that lastprivate clauses of the parallel region `x`,
+        // a combined parallel do, or of the worksharing loops that bind to
+        // it name. The thread that executes the last iteration of such a
+        // loop assigns the original, so the region shares it, even when it
+        // is the iteration variable of the loop (see
+        // make_lastprivate_copies).
+        std::set<std::string> worksharing_lastprivate_names(const ASR::OMPRegion_t &x) {
+            WorksharingLastPrivateCollector collector;
+            if (x.m_region == ASR::omp_region_typeType::ParallelDo) {
+                collector.collect(x);
+            }
+            for (size_t i = 0; i < x.n_body; i++) {
+                collector.visit_stmt(*x.m_body[i]);
+            }
+            return collector.names;
+        }
+
         void visit_OMPParallel(const ASR::OMPRegion_t &x,
                 std::vector<ASR::stmt_t*> *hoisted_present_target = nullptr,
                 SymbolTable *hoist_scope_override = nullptr) {
@@ -4995,6 +5216,11 @@ class ParallelRegionVisitor :
                             && local_var->m_presence != ASR::presenceType::Optional)
                         || local_var->m_storage == ASR::storage_typeType::Parameter) {
                     c.variable_accessibility[it.first] = ASR::omp_clauseType::OMPPrivate;
+                }
+            }
+            for (const std::string &name : worksharing_lastprivate_names(x)) {
+                if (involved_symbols.count(name)) {
+                    c.variable_accessibility[name] = ASR::omp_clauseType::OMPShared;
                 }
             }
             mark_optional_and_present_vars(c, hoisted_present_flags);
@@ -5050,11 +5276,21 @@ class ParallelRegionVisitor :
 
             ASR::OMPNumThreads_t *num_threads_clause = nullptr;
             ASR::expr_t *if_cond = nullptr;
+            // The flags argument of GOMP_parallel carries the proc_bind
+            // policy of the region in its low three bits, numbered like
+            // omp_proc_bind_kind (0 when the region has no proc_bind clause).
+            int64_t gomp_flags = 0;
             for (size_t i = 0; i < x.n_clauses; i++) {
                 if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) {
                     num_threads_clause = ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]);
                 } else if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) {
                     if_cond = ASR::down_cast<ASR::OMPIf_t>(x.m_clauses[i])->m_condition;
+                } else if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPProcBind) {
+                    switch (ASR::down_cast<ASR::OMPProcBind_t>(x.m_clauses[i])->m_kind) {
+                        case ASR::proc_bind_kindType::ProcBindPrimary: gomp_flags = 2; break;
+                        case ASR::proc_bind_kindType::ProcBindClose: gomp_flags = 3; break;
+                        case ASR::proc_bind_kindType::ProcBindSpread: gomp_flags = 4; break;
+                    }
                 }
             }
 
@@ -5106,17 +5342,13 @@ class ParallelRegionVisitor :
             ASR::call_arg_t arg1; arg1.loc = x.base.base.loc; arg1.m_value = c_funloc;
             ASR::call_arg_t arg2; arg2.loc = x.base.base.loc; arg2.m_value = tdata_expr;
             ASR::call_arg_t arg3; arg3.loc = x.base.base.loc; arg3.m_value = num_threads_arg;
-            ASR::call_arg_t arg4; arg4.loc = x.base.base.loc; arg4.m_value = b.i32(0);
+            ASR::call_arg_t arg4; arg4.loc = x.base.base.loc; arg4.m_value = b.i32(gomp_flags);
 
             call_args.push_back(al, arg1); call_args.push_back(al, arg2);
             call_args.push_back(al, arg3); call_args.push_back(al, arg4);
 
-            ASR::symbol_t* mod_sym = create_module(x.base.base.loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
-
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, x.base.base.loc, current_scope->get_symbol("gomp_parallel"), nullptr,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, x.base.base.loc,
+                                import_omp_runtime_symbol(x.base.base.loc, "gomp_parallel"), nullptr,
                                 call_args.p, call_args.n, nullptr, false)));
             ASR::symbol_t* thread_data_sym = thread_data_module.second;
             emit_reduction_writeback(x.base.base.loc, thread_data_sym, data_expr, c);
@@ -5138,10 +5370,6 @@ class ParallelRegionVisitor :
             nested_lowered_body={};
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
-
-            // An orphaned do construct is not in an outlined function, which
-            // imports omp_lib, so import it here.
-            import_omp_lib(loc);
 
             if (outline_depth > 0) {
                 std::set<std::string> do_reduction_vars;
@@ -5165,6 +5393,7 @@ class ParallelRegionVisitor :
                 }
                 DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
                 stmt_visitor.current_expr = nullptr;
+                stmt_visitor.keep_descriptors_in_nested_regions = true;
                 for (size_t i = 0; i < x.n_clauses; i++) {
                     if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) continue;
                     if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPNumThreads) continue;
@@ -5312,7 +5541,8 @@ class ParallelRegionVisitor :
             // The enclosing parallel region lowers the private clauses of a
             // combined `parallel do`. The iteration variables of the
             // partitioned loops are assigned by name below, and are private
-            // to the thread already.
+            // to the thread already, unless the region shares them for a
+            // lastprivate clause (see make_lastprivate_copies).
             if (x.m_region == ASR::omp_region_typeType::Do) {
                 std::set<std::string> loop_variables;
                 for (auto &head : heads) {
@@ -5329,6 +5559,52 @@ class ParallelRegionVisitor :
                 }
             }
             ASR::stmt_t* bounds_block = evaluate_result_bounds_once(heads, loc);
+            std::vector<LastPrivateVar> lastprivates;
+            ASR::expr_t* last_chunk_flag = nullptr;
+            {
+                std::vector<ASR::stmt_t*> copy_in;
+                bool needs_barrier = false;
+                if (!make_lastprivate_copies(x, heads, private_copies, copy_in,
+                        needs_barrier, lastprivates)) {
+                    return;
+                }
+                // The parallel region shares the variables that lastprivate
+                // clauses of its loops name (see
+                // worksharing_lastprivate_names), and one of them may be the
+                // iteration variable of this loop without being listed here.
+                // The iteration variable of a worksharing loop is private to
+                // the loop anyway, so it gets storage of its own.
+                for (auto &head : heads) {
+                    std::string name = ASRUtils::symbol_name(
+                        ASR::down_cast<ASR::Var_t>(head.m_v)->m_v);
+                    ASR::symbol_t* sym = current_scope->resolve_symbol(name);
+                    if (sym == nullptr || private_copies.count(sym)
+                            || !is_shared_by_enclosing_region(sym, name)) {
+                        continue;
+                    }
+                    ASR::expr_t* copy = b.Variable(current_scope,
+                        current_scope->get_unique_name(name + "_private"),
+                        ASRUtils::type_get_past_pointer(ASRUtils::symbol_type(sym)),
+                        ASR::intentType::Local);
+                    private_copies[sym] = copy;
+                    head.m_v = copy;
+                }
+                for (ASR::stmt_t* stmt : copy_in) {
+                    nested_lowered_body.push_back(stmt);
+                }
+                if (needs_barrier) {
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                        import_omp_runtime_symbol(loc, "gomp_barrier"), nullptr, nullptr, 0, nullptr, false)));
+                }
+                if (!lastprivates.empty()) {
+                    last_chunk_flag = b.Variable(current_scope,
+                        current_scope->get_unique_name("omp_last_chunk"),
+                        ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)),
+                        ASR::intentType::Local);
+                    nested_lowered_body.push_back(b.Assignment(last_chunk_flag,
+                        b.logical_false()));
+                }
+            }
             if (!private_copies.empty()) {
                 AssociateVarResolverVisitor private_copy_replacer(al, private_copies);
                 for (size_t i = 0; i < innermost_loop->n_body; i++) {
@@ -5339,10 +5615,23 @@ class ParallelRegionVisitor :
             bool is_scheduled_loop = has_schedule_clause && schedule_kind != ASR::schedule_typeType::Auto;
             if (is_scheduled_loop) {
                 // Instead of manual partitioning, use GOMP loop constructs
-                handle_scheduled_loop(heads, schedule_kind, chunk_size, innermost_loop, loc);
+                handle_scheduled_loop(heads, schedule_kind, chunk_size, innermost_loop, loc,
+                    last_chunk_flag);
             } else {
                 // Keep existing manual partitioning logic for default case
-                handle_default_loop_partitioning(heads, innermost_loop, loc);
+                handle_default_loop_partitioning(heads, innermost_loop, loc,
+                    last_chunk_flag);
+            }
+            if (!lastprivates.empty()) {
+                // The chunks of a thread follow each other in the order of
+                // the iterations, so the thread that executed the last
+                // iteration executed no other one after it.
+                std::vector<ASR::stmt_t*> assign_last;
+                for (const LastPrivateVar &lp : lastprivates) {
+                    assign_last.push_back(b.Assignment(b.Var(lp.original),
+                        lp.step != nullptr ? b.Add(lp.copy, lp.step) : lp.copy));
+                }
+                nested_lowered_body.push_back(b.If(last_chunk_flag, assign_last, {}));
             }
             end_result_bounds_scope(bounds_block);
 
@@ -5351,12 +5640,12 @@ class ParallelRegionVisitor :
             // have passed the barrier.
             if (!reduction_combines.empty()) {
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                    current_scope->get_symbol("gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
+                    import_omp_runtime_symbol(loc, "gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
                 for (ASR::stmt_t* combine : reduction_combines) {
                     nested_lowered_body.push_back(combine);
                 }
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                    current_scope->get_symbol("gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
+                    import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
             }
             for (ASR::expr_t* array_copy : reduction_array_copies) {
                 ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
@@ -5380,19 +5669,19 @@ class ParallelRegionVisitor :
                     // so only emit the implicit barrier when nowait is absent.
                     if (!has_nowait) {
                         nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                            current_scope->get_symbol("gomp_barrier"),
+                            import_omp_runtime_symbol(loc, "gomp_barrier"),
                             nullptr, nullptr, 0, nullptr, false)));
                     }
                 } else {
                     // GOMP_loop_end is the implicit barrier of the scheduled loop;
                     // GOMP_loop_end_nowait cleans up without synchronizing.
                     nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                        current_scope->get_symbol(has_nowait ? "gomp_loop_end_nowait" : "gomp_loop_end"),
+                        import_omp_runtime_symbol(loc, has_nowait ? "gomp_loop_end_nowait" : "gomp_loop_end"),
                         nullptr, nullptr, 0, nullptr, false)));
                 }
             } else if (x.m_region == ASR::omp_region_typeType::Do && !has_nowait) {
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                    current_scope->get_symbol("gomp_barrier"), nullptr, nullptr, 0, nullptr, false)));
+                    import_omp_runtime_symbol(loc, "gomp_barrier"), nullptr, nullptr, 0, nullptr, false)));
             }
 
             clauses_heirarchial[nesting_lvl].clear();
@@ -5553,8 +5842,12 @@ class ParallelRegionVisitor :
             }
         }
 
+        // When `last_chunk_flag` is given, the thread sets it after
+        // executing a chunk of iterations that ends with the sequentially
+        // last iteration of the loop.
         void handle_scheduled_loop(const std::vector<ASR::do_loop_head_t> &heads, ASR::schedule_typeType schedule_kind, ASR::expr_t* chunk_size,
-                ASR::DoLoop_t* innermost_loop, const Location &loc) {
+                ASR::DoLoop_t* innermost_loop, const Location &loc,
+                ASR::expr_t* last_chunk_flag) {
             // This function would handle the scheduled loop using GOMP constructs
             ASRUtils::ASRBuilder b(al, loc);
                 ASR::ttype_t* long_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
@@ -5596,11 +5889,13 @@ class ParallelRegionVisitor :
                     ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                     chunk_var = b.Variable(current_scope, current_scope->get_unique_name("chunk"), long_type, ASR::intentType::Local);
                     stride_var = b.Variable(current_scope, current_scope->get_unique_name("stride"), long_type, ASR::intentType::Local);
+                    ASR::symbol_t* num_threads_sym = import_omp_runtime_symbol(loc, "omp_get_num_threads");
+                    ASR::symbol_t* thread_num_sym = import_omp_runtime_symbol(loc, "omp_get_thread_num");
                     ASR::expr_t* num_threads = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
-                        current_scope->get_symbol("omp_get_num_threads"), current_scope->get_symbol("omp_get_num_threads"),
+                        num_threads_sym, num_threads_sym,
                         nullptr, 0, int_type, nullptr, nullptr));
                     ASR::expr_t* thread_num = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
-                        current_scope->get_symbol("omp_get_thread_num"), current_scope->get_symbol("omp_get_thread_num"),
+                        thread_num_sym, thread_num_sym,
                         nullptr, 0, int_type, nullptr, nullptr));
                     nested_lowered_body.push_back(b.Assignment(chunk_var, chunk_long));
                     nested_lowered_body.push_back(b.Assignment(stride_var, b.Mul(chunk_var, b.i2i_t(num_threads, long_type))));
@@ -5652,7 +5947,7 @@ class ParallelRegionVisitor :
                 if (!is_static_chunked) {
                     nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_Assignment_t(al, loc, while_condition,
                         ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
-                            current_scope->get_symbol(gomp_start_func), nullptr, start_args.p, start_args.n,
+                            import_omp_runtime_symbol(loc, gomp_start_func), nullptr, start_args.p, start_args.n,
                             ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1)), nullptr,  nullptr)), nullptr, 0, false, false, false)));
                 }
                 
@@ -5688,23 +5983,35 @@ class ParallelRegionVisitor :
                 // Create the inner loop that processes the assigned chunk
                 ASR::stmt_t* inner_loop = b.DoLoop(I, start_iter, b.Sub(end_iter, b.i64(1)),
                     iteration_body, nullptr, innermost_loop->m_name);
+                ASR::stmt_t* set_last_chunk_flag = nullptr;
+                if (last_chunk_flag != nullptr) {
+                    set_last_chunk_flag = b.If(
+                        b.Eq(end_iter, b.Var(loop_info.total_iterations_sym)),
+                        {b.Assignment(last_chunk_flag, b.logical_true())}, {});
+                }
                 if (is_static_chunked) {
                     // do while (start_iter < total_iterations)
                     //     end_iter = min(start_iter + chunk, total_iterations)
                     //     <inner_loop>
                     //     start_iter = start_iter + chunk * num_threads
-                    while_body.reserve(al, 4);
+                    while_body.reserve(al, 5);
                     while_body.push_back(al, b.Assignment(end_iter, b.Add(start_iter, chunk_var)));
                     while_body.push_back(al, b.If(b.Gt(end_iter, b.Var(loop_info.total_iterations_sym)),
                         {b.Assignment(end_iter, b.Var(loop_info.total_iterations_sym))}, {}));
                     while_body.push_back(al, inner_loop);
+                    if (set_last_chunk_flag != nullptr) {
+                        while_body.push_back(al, set_last_chunk_flag);
+                    }
                     while_body.push_back(al, b.Assignment(start_iter, b.Add(start_iter, stride_var)));
                     nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_WhileLoop_t(al, loc, nullptr,
                         b.Lt(start_iter, b.Var(loop_info.total_iterations_sym)), while_body.p, while_body.n, nullptr, 0)));
                     return;
                 }
-                while_body.reserve(al, 1);
+                while_body.reserve(al, 3);
                 while_body.push_back(al, inner_loop);
+                if (set_last_chunk_flag != nullptr) {
+                    while_body.push_back(al, set_last_chunk_flag);
+                }
                 
                 // Create arguments for GOMP_loop_*_next call
                 Vec<ASR::call_arg_t> next_args; next_args.reserve(al, 2);
@@ -5714,8 +6021,9 @@ class ParallelRegionVisitor :
                 next_args.push_back(al, next_arg2);
                 
                 // Create the while loop: while (GOMP_loop_*_next(&start_iter, &end_iter))
+                ASR::symbol_t* gomp_next_sym = import_omp_runtime_symbol(loc, gomp_next_func);
                 ASR::expr_t* loop_condition = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
-                    current_scope->get_symbol(gomp_next_func), current_scope->get_symbol(gomp_next_func),
+                    gomp_next_sym, gomp_next_sym,
                     next_args.p, next_args.n, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1)), nullptr, nullptr));
                 while_body.push_back(al, b.Assignment(while_condition, loop_condition));
                 ASR::stmt_t* while_stmt = ASRUtils::STMT(ASR::make_WhileLoop_t(al, loc, nullptr, while_condition, 
@@ -5776,7 +6084,11 @@ class ParallelRegionVisitor :
             nested_lowered_body.erase(it + 1, nested_lowered_body.end());
         }
 
-        void handle_default_loop_partitioning(const std::vector<ASR::do_loop_head_t> &heads, ASR::DoLoop_t* innermost_loop, const Location &loc) {
+        // When `last_chunk_flag` is given, the thread sets it after
+        // executing a nonempty chunk of iterations that ends with the
+        // sequentially last iteration of the loop.
+        void handle_default_loop_partitioning(const std::vector<ASR::do_loop_head_t> &heads, ASR::DoLoop_t* innermost_loop, const Location &loc,
+                ASR::expr_t* last_chunk_flag) {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             ASR::ttype_t* i64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
@@ -5794,10 +6106,12 @@ class ParallelRegionVisitor :
 
 
             // Step 6: Add partitioning logic to fn_body
+            ASR::symbol_t* num_threads_sym = import_omp_runtime_symbol(loc, "omp_get_num_threads");
+            ASR::symbol_t* thread_num_sym = import_omp_runtime_symbol(loc, "omp_get_thread_num");
             nested_lowered_body.push_back(b.Assignment(num_threads,
                 cast_to_integer_type(b,
-                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, current_scope->get_symbol("omp_get_num_threads"),
-                        current_scope->get_symbol("omp_get_num_threads"), nullptr, 0, i32_type, nullptr, nullptr)),
+                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, num_threads_sym,
+                        num_threads_sym, nullptr, 0, i32_type, nullptr, nullptr)),
                     i64_type)));
             nested_lowered_body.push_back(b.Assignment(chunk, b.Div(b.Var(loop_info.total_iterations_sym), num_threads)));
             Vec<ASR::expr_t*> mod_args; mod_args.reserve(al, 2);
@@ -5807,8 +6121,8 @@ class ParallelRegionVisitor :
                 ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al, loc, 2, mod_args.p, 2, 0, i64_type, nullptr))));
             nested_lowered_body.push_back(b.Assignment(thread_num,
                 cast_to_integer_type(b,
-                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, current_scope->get_symbol("omp_get_thread_num"),
-                        current_scope->get_symbol("omp_get_thread_num"), nullptr, 0, i32_type, nullptr, nullptr)),
+                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, thread_num_sym,
+                        thread_num_sym, nullptr, 0, i32_type, nullptr, nullptr)),
                     i64_type)));
             nested_lowered_body.push_back(b.Assignment(start, b.Mul(chunk, thread_num)));
             nested_lowered_body.push_back(b.If(b.Lt(thread_num, leftovers),
@@ -5844,6 +6158,7 @@ class ParallelRegionVisitor :
             ASR::ttype_t *index_type = narrow ? i32_type : i64_type;
             ASR::expr_t* I = b.Variable(current_scope, current_scope->get_unique_name("I"), index_type, ASR::intentType::Local, nullptr, ASR::abiType::BindC);
             std::vector<ASR::stmt_t*> loop_body;
+            ASR::expr_t* chunk_start = start;
             ASR::expr_t *last = b.Sub(end, b.i64(1));
             if (narrow) {
                 start = cast_to_integer_type(b, start, i32_type);
@@ -5874,6 +6189,12 @@ class ParallelRegionVisitor :
             ASR::stmt_t* do_loop_stmt = b.DoLoop(I, start, last,
                 loop_body, nullptr, innermost_loop->m_name);
             nested_lowered_body.push_back(do_loop_stmt);
+            if (last_chunk_flag != nullptr) {
+                nested_lowered_body.push_back(b.If(
+                    b.And(b.Lt(chunk_start, end),
+                        b.Eq(end, b.Var(loop_info.total_iterations_sym))),
+                    {b.Assignment(last_chunk_flag, b.logical_true())}, {}));
+            }
         }
 
         static constexpr int64_t DO_CONCURRENT_PARALLEL_THRESHOLD = 1024;
@@ -6398,8 +6719,7 @@ class ParallelRegionVisitor :
                 ASR::make_BlockCall_t(al, loc, -1, parallel_block_sym));
 
             ASRUtils::ASRBuilder b(al, loc);
-            import_omp_lib(loc);
-            ASR::symbol_t* omp_in_parallel_sym = current_scope->get_symbol("omp_in_parallel");
+            ASR::symbol_t* omp_in_parallel_sym = import_omp_runtime_symbol(loc, "omp_in_parallel");
             LCOMPILERS_ASSERT(omp_in_parallel_sym != nullptr);
 
             ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
@@ -6547,15 +6867,9 @@ class ParallelRegionVisitor :
             task_call_args.push_back(al, arg5); task_call_args.push_back(al, arg6);
             task_call_args.push_back(al, arg7); task_call_args.push_back(al, arg8);
             
-            // Import omp_lib module for GOMP_task
-            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
-            
             // Generate GOMP_task call
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc, 
-                current_scope->get_symbol("gomp_task"), nullptr, task_call_args.p, task_call_args.n, nullptr, false)));
+                import_omp_runtime_symbol(loc, "gomp_task"), nullptr, task_call_args.p, task_call_args.n, nullptr, false)));
             
             clauses_heirarchial[nesting_lvl].clear();
             remove_original_statement = true;
@@ -6579,8 +6893,7 @@ class ParallelRegionVisitor :
             // Load required modules
             std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(module_symbols[0]));
             LCOMPILERS_ASSERT(unsupported_sym_name == "");
-            unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(module_symbols[1]));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            import_omp_runtime_symbol(loc, "gomp_task");
             ASR::symbol_t* mod_sym = create_module(loc, thread_data_module_name);
             LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
             unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
@@ -6670,10 +6983,6 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
-            // An orphaned sections construct is not in an outlined function,
-            // which imports omp_lib, so import it here.
-            import_omp_lib(loc);
-
             DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
             stmt_visitor.current_expr = nullptr;
             
@@ -6706,7 +7015,7 @@ class ParallelRegionVisitor :
             
             nested_lowered_body.push_back(b.Assignment(section_id,
                 ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, 
-                    current_scope->get_symbol("gomp_sections_start"),
+                    import_omp_runtime_symbol(loc, "gomp_sections_start"),
                     nullptr, 
                     start_args.p, start_args.n, int_type, nullptr, nullptr))));
             
@@ -6743,7 +7052,7 @@ class ParallelRegionVisitor :
             // Call GOMP_sections_next() to get next section
             while_body.push_back(al, b.Assignment(section_id,
                 ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
-                    current_scope->get_symbol("gomp_sections_next"),
+                    import_omp_runtime_symbol(loc, "gomp_sections_next"),
                     nullptr,
                     nullptr, 0, int_type, nullptr, nullptr))));
             
@@ -6770,7 +7079,7 @@ class ParallelRegionVisitor :
             
             // Call GOMP_sections_end()
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                current_scope->get_symbol("gomp_sections_end"), nullptr, nullptr, 0, nullptr, false)));
+                import_omp_runtime_symbol(loc, "gomp_sections_end"), nullptr, nullptr, 0, nullptr, false)));
             
             clauses_heirarchial[nesting_lvl].clear();
             remove_original_statement = true;
@@ -6791,14 +7100,11 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
-            // An orphaned single/master/workshare construct is not in an
-            // outlined function, which imports omp_lib, so import it here.
-            import_omp_lib(loc);
-
             // Restrict execution to thread 0
+            ASR::symbol_t* thread_num_sym = import_omp_runtime_symbol(loc, "omp_get_thread_num");
             ASR::expr_t* condition = b.Eq(b.i32(0),
-                            ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, current_scope->get_symbol("omp_get_thread_num"),
-                            current_scope->get_symbol("omp_get_thread_num"), nullptr, 0, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr, nullptr)));
+                            ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, thread_num_sym,
+                            thread_num_sym, nullptr, 0, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr, nullptr)));
             Vec<ASR::stmt_t*> single_body;
             single_body.reserve(al, x.n_body);
             // Process body, handling nested OMPRegions recursively
@@ -6841,12 +7147,37 @@ class ParallelRegionVisitor :
                     Vec<ASR::call_arg_t> barrier_args;
                     barrier_args.reserve(al, 0);
                     nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(
-                        al, loc, current_scope->get_symbol("gomp_barrier"),
+                        al, loc, import_omp_runtime_symbol(loc, "gomp_barrier"),
                         nullptr, barrier_args.p, barrier_args.n, nullptr, false)));
                 }
             }
 
             remove_original_statement = true;
+        }
+
+        // Whether `sym`, named `name` in the current scope, is the original
+        // shared by the threads of an enclosing region. The region was
+        // outlined into a function, whose scope may enclose the current one
+        // through BLOCKs. A variable of such a BLOCK is not the shared
+        // original.
+        bool is_shared_by_enclosing_region(ASR::symbol_t* sym,
+                const std::string &name) {
+            SymbolTable* region_scope = current_scope;
+            bool block_local = false;
+            while (is_block_scope(region_scope)) {
+                if (ASRUtils::symbol_parent_symtab(sym) == region_scope) {
+                    block_local = true;
+                }
+                region_scope = region_scope->parent;
+            }
+            auto collector = involved_symbols_collector_map.find(region_scope);
+            if (block_local || collector == involved_symbols_collector_map.end()
+                    || collector->second == nullptr) {
+                return false;
+            }
+            auto accessibility = collector->second->variable_accessibility.find(name);
+            return accessibility != collector->second->variable_accessibility.end()
+                && accessibility->second == ASR::omp_clauseType::OMPShared;
         }
 
         // The private and firstprivate clauses of a construct that the
@@ -6894,27 +7225,7 @@ class ParallelRegionVisitor :
                     ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
                     if (!ASR::is_a<ASR::Variable_t>(*target)) continue;
                     ASR::ttype_t* type = ASRUtils::symbol_type(target);
-                    // Whether the variable is the original shared by the
-                    // threads of an enclosing region. The region was outlined
-                    // into a function, whose scope may enclose the current
-                    // one through BLOCKs. A variable of such a BLOCK is not
-                    // the shared original.
-                    bool shared = false;
-                    SymbolTable* region_scope = current_scope;
-                    bool block_local = false;
-                    while (is_block_scope(region_scope)) {
-                        if (ASRUtils::symbol_parent_symtab(sym) == region_scope) {
-                            block_local = true;
-                        }
-                        region_scope = region_scope->parent;
-                    }
-                    auto collector = involved_symbols_collector_map.find(region_scope);
-                    if (!block_local && collector != involved_symbols_collector_map.end()
-                            && collector->second != nullptr) {
-                        auto accessibility = collector->second->variable_accessibility.find(name);
-                        shared = accessibility != collector->second->variable_accessibility.end()
-                            && accessibility->second == ASR::omp_clauseType::OMPShared;
-                    }
+                    bool shared = is_shared_by_enclosing_region(sym, name);
                     // In an outlined function, a shared scalar is a pointer
                     // to the original
                     if (shared && ASR::is_a<ASR::Pointer_t>(*type)) {
@@ -6972,6 +7283,132 @@ class ParallelRegionVisitor :
             return true;
         }
 
+        // A variable that a lastprivate clause of a worksharing loop names.
+        // The thread that executes the sequentially last iteration of the
+        // loop assigns `copy`, its own storage for the variable, plus `step`
+        // when that is not null, to `original` (OpenMP 5.2, 5.4.5).
+        struct LastPrivateVar {
+            ASR::symbol_t* original;
+            ASR::expr_t* copy;
+            ASR::expr_t* step;
+        };
+
+        // The lastprivate clauses of the worksharing loop `x`, a do or a
+        // combined parallel do, give each thread storage of its own for each
+        // listed scalar, added to `private_copies` for the loop body to use
+        // instead of the original. The enclosing parallel region shares the
+        // original (see worksharing_lastprivate_names). A copy that
+        // make_private_scalar_copies made for a firstprivate clause of a do
+        // is reused; for a combined parallel do, the copy of a variable that
+        // a firstprivate clause names too is initialized by a statement
+        // added to `copy_in`. Either way `needs_barrier` is set: every thread
+        // must have read the original before the thread that executes the
+        // last iteration assigns it. A sequential loop leaves its iteration
+        // variable one step past the value of its last iteration, so the
+        // head in `heads` of a partitioned loop whose iteration variable is
+        // listed iterates the copy instead, and the step is recorded,
+        // evaluated by a statement added to `copy_in` unless it is a
+        // constant. Returns false after reporting an error.
+        bool make_lastprivate_copies(const ASR::OMPRegion_t &x,
+                std::vector<ASR::do_loop_head_t> &heads,
+                std::map<ASR::symbol_t*, ASR::expr_t*> &private_copies,
+                std::vector<ASR::stmt_t*> &copy_in, bool &needs_barrier,
+                std::vector<LastPrivateVar> &lastprivates) {
+            const Location &loc = x.base.base.loc;
+            ASRUtils::ASRBuilder b(al, loc);
+            std::string construct = x.m_region == ASR::omp_region_typeType::Do
+                ? "do" : "parallel do";
+            std::set<std::string> firstprivate_names;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type != ASR::omp_clauseType::OMPFirstPrivate) continue;
+                ASR::OMPFirstPrivate_t* c = ASR::down_cast<ASR::OMPFirstPrivate_t>(x.m_clauses[i]);
+                for (size_t j = 0; j < c->n_vars; j++) {
+                    if (ASR::is_a<ASR::Var_t>(*c->m_vars[j])) {
+                        firstprivate_names.insert(ASRUtils::symbol_name(
+                            ASR::down_cast<ASR::Var_t>(c->m_vars[j])->m_v));
+                    }
+                }
+            }
+            std::set<ASR::symbol_t*> listed;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type != ASR::omp_clauseType::OMPLastPrivate) continue;
+                ASR::OMPLastPrivate_t* c = ASR::down_cast<ASR::OMPLastPrivate_t>(x.m_clauses[i]);
+                for (size_t j = 0; j < c->n_vars; j++) {
+                    ASR::expr_t* var = c->m_vars[j];
+                    ASR::symbol_t* sym = nullptr;
+                    ASR::ttype_t* type = nullptr;
+                    std::string name;
+                    if (ASR::is_a<ASR::Var_t>(*var)) {
+                        name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(var)->m_v);
+                        sym = current_scope->resolve_symbol(name);
+                    }
+                    if (sym != nullptr && ASR::is_a<ASR::Variable_t>(
+                            *ASRUtils::symbol_get_past_external(sym))) {
+                        type = ASRUtils::symbol_type(ASRUtils::symbol_get_past_external(sym));
+                        // In an outlined function, a shared scalar is a
+                        // pointer to the original
+                        if (is_shared_by_enclosing_region(sym, name)
+                                && ASR::is_a<ASR::Pointer_t>(*type)) {
+                            type = ASR::down_cast<ASR::Pointer_t>(type)->m_type;
+                        }
+                    }
+                    if (type == nullptr || !(ASR::is_a<ASR::Integer_t>(*type)
+                            || ASR::is_a<ASR::Real_t>(*type)
+                            || ASR::is_a<ASR::Complex_t>(*type)
+                            || ASR::is_a<ASR::Logical_t>(*type))) {
+                        program_procedure_copies.failed = true;
+                        program_procedure_copies.diagnostics.message_label(
+                            "lastprivate variable " + (name.empty() ? "" : "'" + name + "' ")
+                            + "of a " + construct + " construct is not supported yet",
+                            {var->base.loc},
+                            "only an integer, real, complex or logical scalar is supported here",
+                            diag::Level::Error, diag::Stage::ASRPass);
+                        return false;
+                    }
+                    if (!listed.insert(sym).second) continue;
+                    bool first_private = firstprivate_names.count(name) > 0;
+                    ASR::expr_t* copy = nullptr;
+                    auto existing = private_copies.find(sym);
+                    if (existing != private_copies.end()) {
+                        copy = existing->second;
+                    } else {
+                        copy = b.Variable(current_scope,
+                            current_scope->get_unique_name(name + "_lastprivate"),
+                            type, ASR::intentType::Local);
+                        private_copies[sym] = copy;
+                        if (first_private) {
+                            copy_in.push_back(b.Assignment(copy, b.Var(sym)));
+                        }
+                    }
+                    if (first_private) {
+                        needs_barrier = true;
+                    }
+                    ASR::expr_t* step = nullptr;
+                    for (auto &head : heads) {
+                        if (ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(
+                                head.m_v)->m_v) != name) {
+                            continue;
+                        }
+                        head.m_v = copy;
+                        if (head.m_increment == nullptr) {
+                            step = b.i_t(1, type);
+                        } else if (ASRUtils::expr_value(head.m_increment) != nullptr) {
+                            step = cast_to_integer_type(b,
+                                ASRUtils::expr_value(head.m_increment), type);
+                        } else {
+                            step = b.Variable(current_scope,
+                                current_scope->get_unique_name(name + "_lastprivate_step"),
+                                type, ASR::intentType::Local);
+                            copy_in.push_back(b.Assignment(step,
+                                cast_to_integer_type(b, head.m_increment, type)));
+                        }
+                    }
+                    lastprivates.push_back({sym, copy, step});
+                }
+            }
+            return true;
+        }
+
         // The iterations of a SIMD loop may run concurrently in SIMD lanes of
         // one thread. Running them one after another, in order, is one way to
         // do that: a reduction then accumulates directly into its variable,
@@ -7014,10 +7451,6 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
-            // A critical construct outside any parallel region is not in an
-            // outlined function, which imports omp_lib, so import it here
-            import_omp_lib(loc);
-
             // An unnamed critical construct uses the one global lock of the
             // runtime. A named one uses the lock of its name, which the
             // runtime keeps in a zero-initialized pointer-sized variable.
@@ -7041,7 +7474,7 @@ class ParallelRegionVisitor :
 
             // Generate gomp_critical_start call
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                current_scope->get_symbol(lock ? "gomp_critical_name_start" : "gomp_critical_start"),
+                import_omp_runtime_symbol(loc, lock ? "gomp_critical_name_start" : "gomp_critical_start"),
                 nullptr, lock_args.p, lock_args.n, nullptr, false)));
 
             // Process the critical section body
@@ -7059,7 +7492,7 @@ class ParallelRegionVisitor :
 
             // Generate gomp_critical_end call
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                current_scope->get_symbol(lock ? "gomp_critical_name_end" : "gomp_critical_end"),
+                import_omp_runtime_symbol(loc, lock ? "gomp_critical_name_end" : "gomp_critical_end"),
                 nullptr, lock_args.p, lock_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
@@ -7229,12 +7662,10 @@ class ParallelRegionVisitor :
             }
 
             // Fallback: wrap general atomic constructs in gomp_atomic_start/end.
-            import_omp_lib(loc);
-
             Vec<ASR::call_arg_t> start_args;
             start_args.reserve(al, 0);
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                current_scope->get_symbol("gomp_atomic_start"), nullptr, start_args.p, start_args.n, nullptr, false)));
+                import_omp_runtime_symbol(loc, "gomp_atomic_start"), nullptr, start_args.p, start_args.n, nullptr, false)));
 
             for (size_t i = 0; i < atomic_body.size(); i++) {
                 nested_lowered_body.push_back(atomic_body[i]);
@@ -7243,7 +7674,7 @@ class ParallelRegionVisitor :
             Vec<ASR::call_arg_t> end_args;
             end_args.reserve(al, 0);
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                current_scope->get_symbol("gomp_atomic_end"), nullptr, end_args.p, end_args.n, nullptr, false)));
+                import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, end_args.p, end_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
             remove_original_statement = true;
@@ -7254,15 +7685,11 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
-            // An orphaned barrier construct is not in an outlined function,
-            // which imports omp_lib, so import it here.
-            import_omp_lib(loc);
-
             // Generate gomp_barrier call
             Vec<ASR::call_arg_t> barrier_args;
             barrier_args.reserve(al, 0);
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                current_scope->get_symbol("gomp_barrier"), nullptr, barrier_args.p, barrier_args.n, nullptr, false)));
+                import_omp_runtime_symbol(loc, "gomp_barrier"), nullptr, barrier_args.p, barrier_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
             remove_original_statement = true;
@@ -7273,15 +7700,11 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
-            // An orphaned taskwait construct is not in an outlined function,
-            // which imports omp_lib, so import it here.
-            import_omp_lib(loc);
-
             // Generate gomp_taskwait call
             Vec<ASR::call_arg_t> taskwait_args;
             taskwait_args.reserve(al, 0);
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                current_scope->get_symbol("gomp_taskwait"), nullptr, taskwait_args.p, taskwait_args.n, nullptr, false)));
+                import_omp_runtime_symbol(loc, "gomp_taskwait"), nullptr, taskwait_args.p, taskwait_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
             remove_original_statement = true;
@@ -7370,17 +7793,10 @@ class ParallelRegionVisitor :
             // Load modules
             std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(module_symbols[0]));
             LCOMPILERS_ASSERT(unsupported_sym_name == "");
-            unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(module_symbols[1]));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
+            import_omp_runtime_symbol(loc, "gomp_teams");
             ASR::symbol_t* mod_sym = create_module(loc, thread_data_module_name);
             LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
             unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
-            
-            // Import omp_lib for team functions
-            ASR::symbol_t* omp_mod = create_module(loc, "omp_lib");
-            LCOMPILERS_ASSERT(omp_mod != nullptr && ASR::is_a<ASR::Module_t>(*omp_mod));
-            unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(omp_mod));
             LCOMPILERS_ASSERT(unsupported_sym_name == "");
             
             // Create data parameter
@@ -7656,16 +8072,8 @@ class ParallelRegionVisitor :
             call_args.push_back(al, arg3);
             call_args.push_back(al, arg4);
             
-            // Import runtime functions
-            // create_teams_runtime_functions(x.base.base.loc);
-            ASR::symbol_t* mod_sym = create_module(x.base.base.loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(mod_sym));
-            LCOMPILERS_ASSERT(unsupported_sym_name == "");
-
-
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, 
-                x.base.base.loc, current_scope->get_symbol("gomp_teams"), nullptr,
+                x.base.base.loc, import_omp_runtime_symbol(x.base.base.loc, "gomp_teams"), nullptr,
                 call_args.p, call_args.n, nullptr, false)));
             
             // Handle reduction variables if any
@@ -7695,17 +8103,17 @@ class ParallelRegionVisitor :
             Location loc = x.base.base.loc;
             ASRUtils::ASRBuilder b(al, loc);
 
-            import_omp_lib(loc);
-            
             // Get team information
+            ASR::symbol_t* team_num_sym = import_omp_runtime_symbol(loc, "omp_get_team_num");
             ASR::expr_t* team_num = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, 
-                current_scope->get_symbol("omp_get_team_num"),
-                current_scope->get_symbol("omp_get_team_num"), nullptr, 0, 
+                team_num_sym,
+                team_num_sym, nullptr, 0, 
                 ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr, nullptr));
             
+            ASR::symbol_t* num_teams_sym = import_omp_runtime_symbol(loc, "omp_get_num_teams");
             ASR::expr_t* num_teams = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, 
-                current_scope->get_symbol("omp_get_num_teams"),
-                current_scope->get_symbol("omp_get_num_teams"), nullptr, 0, 
+                num_teams_sym,
+                num_teams_sym, nullptr, 0, 
                 ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr, nullptr));
             
             // Similar to OMPDo but distribute iterations across teams
@@ -8530,10 +8938,108 @@ public:
     }
 };
 
+// A threadprivate variable has static storage, one instance of it for each
+// thread, which is a thread-local global. A variable of a module is a global
+// already. A saved variable of a procedure, a BLOCK or a main program is moved
+// here into the translation unit, under a new name, as a private global. The
+// procedures outlined from the parallel regions of its scope are in the
+// translation unit too, so they refer to it directly, and each thread then
+// uses its own copy there as well. A view of a threadprivate common block of
+// such a scope is moved with all of its variables in the same way; its
+// storage is the thread-local global of the block either way.
+static void make_threadprivate_variables_global(Allocator &al,
+        OpenMPOutlineState &copies, SymbolTable* tu_scope, SymbolTable* scope) {
+    bool is_global_scope = scope == tu_scope ||
+        ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+    std::vector<ASR::Variable_t*> variables;
+    std::vector<ASR::CommonBlock_t*> blocks;
+    std::vector<SymbolTable*> nested_scopes;
+    for (auto &item : scope->get_scope()) {
+        ASR::symbol_t* sym = item.second;
+        if (ASR::is_a<ASR::Variable_t>(*sym)) {
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+            if (v->m_storage == ASR::storage_typeType::Threadprivate &&
+                    !is_global_scope) {
+                variables.push_back(v);
+            }
+        } else if (ASR::is_a<ASR::CommonBlock_t>(*sym)) {
+            ASR::CommonBlock_t* block = ASR::down_cast<ASR::CommonBlock_t>(sym);
+            if (block->m_storage == ASR::storage_typeType::Threadprivate &&
+                    !is_global_scope) {
+                blocks.push_back(block);
+                for (size_t i = 0; i < block->n_members; i++) {
+                    variables.push_back(ASR::down_cast<ASR::Variable_t>(
+                        block->m_members[i]));
+                }
+                for (size_t i = 0; i < block->n_associations; i++) {
+                    variables.push_back(ASR::down_cast<ASR::Variable_t>(
+                        block->m_associations[i].m_variable));
+                }
+            }
+        } else if (ASR::is_a<ASR::Module_t>(*sym) ||
+                ASR::is_a<ASR::Program_t>(*sym) ||
+                ASR::is_a<ASR::Function_t>(*sym) ||
+                ASR::is_a<ASR::Block_t>(*sym) ||
+                ASR::is_a<ASR::AssociateBlock_t>(*sym)) {
+            nested_scopes.push_back(ASRUtils::symbol_symtab(sym));
+        }
+    }
+    for (SymbolTable* nested_scope : nested_scopes) {
+        make_threadprivate_variables_global(al, copies, tu_scope, nested_scope);
+        if (copies.failed) return;
+    }
+    for (ASR::Variable_t* v : variables) {
+        if (v->m_type_declaration != nullptr) {
+            // The global could only have a copy of a type declared outside
+            // a module, which is not the type of the scope's other variables.
+            ASR::symbol_t* type_owner = ASRUtils::get_asr_owner(
+                ASRUtils::symbol_get_past_external(v->m_type_declaration));
+            if (type_owner == nullptr || !ASR::is_a<ASR::Module_t>(*type_owner)) {
+                copies.failed = true;
+                copies.diagnostics.message_label(
+                    "threadprivate variable '" + std::string(v->m_name) +
+                    "' of a derived type that is not declared in a module "
+                    "is not supported yet", {v->base.base.loc}, "not supported yet",
+                    diag::Level::Error, diag::Stage::ASRPass);
+                return;
+            }
+        }
+        std::string owner = ASRUtils::symbol_name(ASRUtils::get_asr_owner(&v->base));
+        std::string name = tu_scope->get_unique_name("__lcompilers_threadprivate_"
+            + owner + "_" + std::string(v->m_name), false);
+        scope->erase_symbol(v->m_name);
+        v->m_name = s2c(al, name);
+        v->m_parent_symtab = tu_scope;
+        v->m_access = ASR::accessType::Private;
+        // A global is initialized with the folded value of its initializer,
+        // which refers to nothing out of the scope it is moved from.
+        if (v->m_value != nullptr) {
+            v->m_symbolic_value = v->m_value;
+        }
+        tu_scope->add_symbol(name, &v->base);
+        if (v->m_type_declaration != nullptr) {
+            v->m_type_declaration = import_struct_declaration(al, copies,
+                tu_scope, v->m_type_declaration);
+        }
+    }
+    for (ASR::CommonBlock_t* block : blocks) {
+        std::string owner = ASRUtils::symbol_name(ASRUtils::get_asr_owner(&block->base));
+        std::string name = tu_scope->get_unique_name(std::string(block->m_name)
+            + "~" + owner, false);
+        scope->erase_symbol(block->m_name);
+        block->m_name = s2c(al, name);
+        block->m_parent_symtab = tu_scope;
+        tu_scope->add_symbol(name, &block->base);
+    }
+}
+
 void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
                             const PassOptions &pass_options) {
     if (pass_options.openmp) {
         LCOMPILERS_ASSERT(pass_options.diagnostics != nullptr);
+        OpenMPOutlineState copies(*pass_options.diagnostics);
+        make_threadprivate_variables_global(al, copies, unit.m_symtab, unit.m_symtab);
+        if (copies.failed) return;
         OMPInternalProcedureFinder finder(*pass_options.diagnostics);
         finder.visit_TranslationUnit(unit);
         if (finder.has_error) return;

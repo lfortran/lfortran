@@ -471,12 +471,6 @@ namespace LCompilers {
                 static constexpr int DIM_EXTENT      = 1;
                 static constexpr int DIM_STRIDE      = 2;  // sm (stride multiplier)
 
-            private:
-
-                llvm::LLVMContext& context;
-                LLVMUtils* llvm_utils;
-                llvm::IRBuilder<>* builder;
-
                 // CFI_cdesc_t-compatible field indices
                 static constexpr int FIELD_BASE_ADDR   = 0;  // element_type*
                 static constexpr int FIELD_ELEM_LEN    = 1;  // i64
@@ -488,6 +482,12 @@ namespace LCompilers {
                 static constexpr int FIELD_OFFSET        = 7;  // i64
                 static constexpr int FIELD_FOLDED_OFFSET = 8;  // i64: offset - sum(lbound_k * stride_k)
                 static constexpr int FIELD_DIMS          = 9;  // [rank x {i64,i64,i64}]
+
+            private:
+
+                llvm::LLVMContext& context;
+                LLVMUtils* llvm_utils;
+                llvm::IRBuilder<>* builder;
 
                 llvm::Type* index_type;  // always i64 for descriptor indices
                 llvm::StructType* dim_des;

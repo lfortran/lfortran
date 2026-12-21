@@ -1,0 +1,11 @@
+syntax error: a comma after the type is only allowed after a character length selector `*len`; use `::` to separate attributes
+ --> tests/errors/character_len_comma_01.f90:4:5
+  |
+4 |     integer, x
+  |     ^^^^^^^ 
+
+syntax error: a comma after the type is only allowed after a character length selector `*len`; use `::` to separate attributes
+ --> tests/errors/character_len_comma_01.f90:5:5
+  |
+5 |     character(10), y
+  |     ^^^^^^^^^^^^^ 

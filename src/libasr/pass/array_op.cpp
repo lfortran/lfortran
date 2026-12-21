@@ -220,8 +220,9 @@ class ArrayVarAddressCollector: public ASR::CallReplacerOnExpressionsVisitor<Arr
 class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisitor> {
     public:
 
-    FixTypeVisitor(Allocator& al_) {
-        (void)al_;      // Explicitly mark the parameter as unused
+    Allocator& al;
+
+    FixTypeVisitor(Allocator& al_): al(al_) {
     }
 
     void visit_Cast(const ASR::Cast_t& x) {
@@ -351,10 +352,30 @@ class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisito
         if( !ASRUtils::is_array(x.m_type) ) {
             return ;
         }
-        if( !ASRUtils::is_array(ASRUtils::expr_type(x.m_v)) &&
-            !ASRUtils::is_array(ASRUtils::symbol_type(x.m_m)) ) {
-            ASR::StructInstanceMember_t& xx = const_cast<ASR::StructInstanceMember_t&>(x);
+        if( ASRUtils::is_array(ASRUtils::expr_type(x.m_v)) ) {
+            return ;
+        }
+        ASR::StructInstanceMember_t& xx = const_cast<ASR::StructInstanceMember_t&>(x);
+        ASR::ttype_t* member_type = ASRUtils::symbol_type(x.m_m);
+        if( !ASRUtils::is_array(member_type) ) {
             xx.m_type = ASRUtils::extract_type(x.m_type);
+            return ;
+        }
+        // An array component of a vector-subscripted base, `w(idx)%u` in
+        // `w(idx)%u(2)`, is typed with the shape of its base. Once the loop
+        // has indexed the base, the component is the declared array again.
+        // It has an explicit shape: a component to the right of a vector
+        // subscript cannot be allocatable or a pointer.
+        if( !ASRUtils::is_allocatable_or_pointer(x.m_type) &&
+            !ASRUtils::is_allocatable_or_pointer(member_type) &&
+            ASRUtils::is_fixed_size_array(member_type) ) {
+            ASR::dimension_t* m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                member_type, m_dims);
+            Vec<ASR::dimension_t> dims;
+            dims.from_pointer_n_copy(al, m_dims, n_dims);
+            xx.m_type = ASRUtils::duplicate_type(al, x.m_type, &dims,
+                ASRUtils::extract_physical_type(member_type), true);
         }
     }
 
@@ -872,6 +893,110 @@ class BitCastArrayVisitor: public ASR::CallReplacerOnExpressionsVisitor<BitCastA
     void init_bc_stmts() {
         replacer.bc_stmts.n = 0;
         replacer.bc_stmts.reserve(replacer.al, 1);
+    }
+};
+
+static bool is_hoistable_primitive_scalar_type(ASR::ttype_t* t) {
+    if (t == nullptr) return false;
+    return ASR::is_a<ASR::Integer_t>(*t) ||
+           ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
+           ASR::is_a<ASR::Real_t>(*t) ||
+           ASR::is_a<ASR::Complex_t>(*t) ||
+           ASR::is_a<ASR::Logical_t>(*t);
+}
+
+static bool is_simple_scalar_rhs(ASR::expr_t* expr) {
+    if (expr == nullptr) return true;
+    if (ASRUtils::is_value_constant(expr)) return true;
+    if (ASR::is_a<ASR::Var_t>(*expr)) return true;
+    return false;
+}
+
+class ScalarCallDetector: public ASR::BaseWalkVisitor<ScalarCallDetector> {
+    public:
+
+    bool has_call = false;
+
+    void visit_FunctionCall(const ASR::FunctionCall_t& /*x*/) {
+        has_call = true;
+    }
+
+    void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t& /*x*/) {
+        has_call = true;
+    }
+};
+
+static bool contains_scalar_call(ASR::expr_t* expr) {
+    if (expr == nullptr) return false;
+    ScalarCallDetector detector;
+    detector.visit_expr(*expr);
+    return detector.has_call;
+}
+
+// Hoists scalar call expressions inside array expressions (e.g.
+// `a = b + this_image()` or `a = b + f()`) into scalar temporaries before
+// the element-wise loop so they are evaluated once rather than per element.
+class HoistScalarBroadcastReplacer: public ASR::BaseExprReplacer<HoistScalarBroadcastReplacer> {
+    public:
+
+    Allocator& al;
+    SymbolTable* current_scope;
+    Vec<ASR::stmt_t*>& pass_result;
+
+    HoistScalarBroadcastReplacer(Allocator& al_, SymbolTable* scope_,
+        Vec<ASR::stmt_t*>& pass_result_):
+        al(al_), current_scope(scope_), pass_result(pass_result_) {}
+
+    ASR::expr_t* hoist_expr(ASR::expr_t* expr) {
+        std::string scalar_name = current_scope->get_unique_name(
+            "__libasr_scalar_rhs_");
+        ASR::stmt_t* scalar_assign = nullptr;
+        ASR::expr_t* scalar_var =
+            PassUtils::create_auxiliary_variable_for_expr(
+                expr, scalar_name, al, current_scope, scalar_assign);
+        pass_result.push_back(al, scalar_assign);
+        return scalar_var;
+    }
+
+    void replace_ArraySection(ASR::ArraySection_t* /*x*/) {
+        // Do not hoist calls inside array subscripts.
+    }
+
+    void replace_ArrayItem(ASR::ArrayItem_t* /*x*/) {
+        // Do not hoist calls inside array subscripts.
+    }
+
+    void replace_ArrayBroadcast(ASR::ArrayBroadcast_t* x) {
+        ASR::expr_t* inner = x->m_array;
+        if (inner != nullptr &&
+                !ASR::is_a<ASR::BitCast_t>(*inner) &&
+                !is_simple_scalar_rhs(inner) &&
+                is_hoistable_primitive_scalar_type(ASRUtils::expr_type(inner)) &&
+                contains_scalar_call(inner)) {
+            x->m_array = hoist_expr(inner);
+            return;
+        }
+        ASR::BaseExprReplacer<HoistScalarBroadcastReplacer>::replace_ArrayBroadcast(x);
+    }
+
+    void replace_FunctionCall(ASR::FunctionCall_t* x) {
+        ASR::expr_t* expr = ASRUtils::EXPR((ASR::asr_t*)x);
+        if (!is_simple_scalar_rhs(expr) &&
+                is_hoistable_primitive_scalar_type(ASRUtils::expr_type(expr))) {
+            *current_expr = hoist_expr(expr);
+            return;
+        }
+        ASR::BaseExprReplacer<HoistScalarBroadcastReplacer>::replace_FunctionCall(x);
+    }
+
+    void replace_IntrinsicImpureFunction(ASR::IntrinsicImpureFunction_t* x) {
+        ASR::expr_t* expr = ASRUtils::EXPR((ASR::asr_t*)x);
+        if (!is_simple_scalar_rhs(expr) &&
+                is_hoistable_primitive_scalar_type(ASRUtils::expr_type(expr))) {
+            *current_expr = hoist_expr(expr);
+            return;
+        }
+        ASR::BaseExprReplacer<HoistScalarBroadcastReplacer>::replace_IntrinsicImpureFunction(x);
     }
 };
 
@@ -1703,6 +1828,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
     // The address of the array the loop indexes: `s` in `s%val` with `s` an array.
     ASR::expr_t** indexed_array_address(ASR::expr_t** expr_address) {
+        ASR::expr_t** vector_subscripted_base =
+            ASRUtils::vector_subscripted_struct_base(expr_address);
+        if( vector_subscripted_base != nullptr ) {
+            return vector_subscripted_base;
+        }
         ASR::expr_t* expr = *expr_address;
         if( !ASR::is_a<ASR::StructInstanceMember_t>(*expr) &&
             !(ASR::is_a<ASR::ArrayItem_t>(*expr) &&
@@ -1773,7 +1903,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         ASR::expr_t** target_address, ASR::expr_t** value_address,
         const Location& loc) {
         ASR::expr_t** whole_target_address = target_address;
+        ASR::expr_t** whole_value_address = value_address;
         target_address = indexed_array_address(target_address);
+        value_address = indexed_array_address(value_address);
         ASR::expr_t* target = *target_address;
         ASR::expr_t* value = *value_address;
         size_t var_rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(target));
@@ -1853,6 +1985,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             FixTypeVisitor fix_types(al);
             fix_types.current_scope = current_scope;
             fix_types.visit_expr(**whole_target_address);
+        }
+        if( value_address != whole_value_address ) {
+            // The components selected from the indexed element are scalars
+            FixTypeVisitor fix_types(al);
+            fix_types.current_scope = current_scope;
+            fix_types.visit_expr(**whole_value_address);
         }
 
         size_t vars_expr_size = vars_expr.size();
@@ -3100,6 +3238,20 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             ASRUtils::is_allocatable(target_type);
     }
 
+    bool is_struct_with_owning_component(ASR::expr_t* expr) {
+        if (!ASR::is_a<ASR::StructType_t>(
+                *ASRUtils::extract_type(ASRUtils::expr_type(expr)))) {
+            return false;
+        }
+        ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(
+            ASRUtils::get_struct_sym_from_struct_expr(expr));
+        if (struct_sym == nullptr || !ASR::is_a<ASR::Struct_t>(*struct_sym)) {
+            return true;
+        }
+        return ASRUtils::struct_has_owning_component(
+            ASR::down_cast<ASR::Struct_t>(struct_sym));
+    }
+
     void materialize_scalar_to_array_bitcast(
             const ASR::Assignment_t& x, ASR::BitCast_t* bc, const Location& loc) {
         ASR::ttype_t* elem_type = ASRUtils::extract_type(bc->m_type);
@@ -3248,9 +3400,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         }
     }
 
-    // Size in bytes of one element of `elem_type`, or -1 when it is not
-    // known at compile time.
-    int64_t get_element_byte_size(ASR::ttype_t* elem_type) {
+    // Size in bytes of one element of `expr`, or -1 when it is not known at
+    // compile time.
+    int64_t get_element_byte_size(ASR::expr_t* expr) {
+        ASR::ttype_t* elem_type = ASRUtils::extract_type(ASRUtils::expr_type(expr));
         if( ASR::is_a<ASR::String_t>(*elem_type) ) {
             int64_t len = -1;
             if( !ASRUtils::extract_value(
@@ -3259,7 +3412,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
             return len;
         }
-        int64_t nbytes = ASRUtils::get_type_byte_size(elem_type);
+        int64_t nbytes = ASRUtils::get_expr_element_byte_size(expr);
         return nbytes > 0 ? nbytes : -1;
     }
 
@@ -3298,9 +3451,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         ASR::ttype_t* elem_type = ASRUtils::extract_type(target_type);
         bool target_is_string = ASR::is_a<ASR::String_t>(*elem_type);
         // A scalar source that fills several elements of the result is sliced the same way
-        int64_t target_elem_bytes = get_element_byte_size(elem_type);
+        int64_t target_elem_bytes = get_element_byte_size(target);
         bool source_fills_several_elements = !ASRUtils::is_array(source_type) &&
-            target_elem_bytes > 0 && get_element_byte_size(source_type) > target_elem_bytes;
+            target_elem_bytes > 0 && get_element_byte_size(bc->m_source) > target_elem_bytes;
         if( !source_is_string && !target_is_string && !source_fills_several_elements ) {
             return false;
         }
@@ -3311,7 +3464,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
              ASRUtils::extract_kind_from_ttype_t(elem_type) != 1) ) {
             return false;
         }
-        int64_t elem_bytes = get_element_byte_size(elem_type);
+        int64_t elem_bytes = target_elem_bytes;
         if( elem_bytes <= 0 ) {
             return false;
         }
@@ -3699,6 +3852,24 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             nullptr, x.m_realloc_lhs, false)));
     }
 
+    void hoist_scalar_rhs(ASR::expr_t*& val) {
+        if (val != nullptr &&
+                !ASRUtils::is_array(ASRUtils::expr_type(val)) &&
+                !ASR::is_a<ASR::BitCast_t>(*val) &&
+                !is_simple_scalar_rhs(val) &&
+                is_hoistable_primitive_scalar_type(ASRUtils::expr_type(val)) &&
+                contains_scalar_call(val)) {
+            std::string scalar_name = current_scope->get_unique_name(
+                "__libasr_scalar_rhs_");
+            ASR::stmt_t* scalar_assign = nullptr;
+            ASR::expr_t* scalar_var =
+                PassUtils::create_auxiliary_variable_for_expr(
+                    val, scalar_name, al, current_scope, scalar_assign);
+            pass_result.push_back(al, scalar_assign);
+            val = scalar_var;
+        }
+    }
+
     void visit_Assignment(const ASR::Assignment_t& x) {
         if (ASRUtils::ElementwiseReduction::is_assigned_by_loop(x.m_target, x.m_value,
                 x.m_overloaded)) {
@@ -3794,9 +3965,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             !ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value) ) {
             is_target_section_indexed_through_base = true;
         }
+        // `w(idx)%u = ...` and `... = w(idx)%u` index through `w(idx(i))%u`
+        // in the same way.
         if( ( is_array_indexed_with_array_indices_check(xx.m_value) ) ||
             ( is_array_indexed_with_array_indices_check(xx.m_target) &&
-              !is_target_section_indexed_through_base ) ) {
+              !is_target_section_indexed_through_base ) ||
+            ASRUtils::vector_subscripted_struct_base(&xx.m_target) != nullptr ||
+            ASRUtils::vector_subscripted_struct_base(&xx.m_value) != nullptr ) {
             // For an allocatable LHS that needs (re)allocation, emit
             // an explicit ReAlloc using the value's per-dimension sizes
             // (computed from the vector subscripts / section bounds)
@@ -3827,13 +4002,20 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 emit_bounds_check_for_indexed_value(
                     underlying_target, xx.m_value, loc, xx.m_move_allocation);
             }
+            if (xx.m_overloaded == nullptr) {
+                hoist_scalar_rhs(xx.m_value);
+            }
             generate_loop_for_array_indexed_with_array_indices(
                 x, &(xx.m_target), &(xx.m_value), loc);
             return ;
         }
 
-        if( call_replace_on_expr(xx.m_value->type) ||
-            ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value) ) {
+        // An elemental defined assignment from an array constructor calls
+        // the overloaded subroutine for each element below; storing the
+        // constructor element by element would bypass the subroutine.
+        if( xx.m_overloaded == nullptr &&
+            (call_replace_on_expr(xx.m_value->type) ||
+             ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value)) ) {
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value)) {
                 ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(xx.m_value);
                 Vec<ASR::expr_t*> args;
@@ -4119,20 +4301,37 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             // Don't generate an element-wise loop for transfer() (BitCast) when
             // source and result have different element byte sizes (whether
             // source is an array or a scalar). The element counts differ so
-            // element-wise loop indices would be wrong. Leave the whole-array
-            // BitCast for the LLVM backend to lower as a memcpy.
+            // element-wise loop indices would be wrong. Nor for a derived-type
+            // result into a contiguous target: assigning it element by element
+            // deep-copies components such as string descriptors, whose
+            // transferred bytes need not be valid pointers. Leave the
+            // whole-array BitCast for the LLVM backend to lower as a memcpy.
+            // A derived-type source with components that own storage (string
+            // descriptors, allocatable, array pointer or polymorphic
+            // components) keeps the element-wise copy: a memcpy would make
+            // the result share that storage, which is then freed twice.
             if (ASRUtils::is_array(bc->m_type) &&
                 !ASRUtils::is_string_only(src_type)) {
-                int64_t src_size = ASRUtils::get_type_byte_size(
-                    ASRUtils::extract_type(src_type));
-                int64_t res_size = ASRUtils::get_type_byte_size(
-                    ASRUtils::extract_type(bc->m_type));
-                if (src_size != res_size) {
+                int64_t src_size =
+                    ASRUtils::get_expr_element_byte_size(bc->m_source);
+                int64_t res_size =
+                    ASRUtils::get_expr_element_byte_size(bc->m_mold);
+                if (src_size != res_size || (ASR::is_a<ASR::StructType_t>(
+                        *ASRUtils::extract_type(bc->m_type)) &&
+                        !is_struct_with_owning_component(bc->m_source) &&
+                        is_contiguous_bitcast_target(x.m_target))) {
                     pass_result.push_back(al,
                         const_cast<ASR::stmt_t*>(&(x.base)));
                     return;
                 }
             }
+        }
+
+        // Hoist scalar RHS expressions containing calls (e.g. `a = this_image()`)
+        // into a scalar temporary before the element-wise loop so they are
+        // evaluated once rather than once per array element.
+        if (xx.m_overloaded == nullptr && vars.size() == 1) {
+            hoist_scalar_rhs(xx.m_value);
         }
 
         // Under --fast without bounds checking, flatten whole-array scalar fills
@@ -4306,6 +4505,12 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                         else_body.p, else_body.size())));
                 return;
             }
+        }
+
+        if (xx.m_overloaded == nullptr && vars.size() > 1) {
+            HoistScalarBroadcastReplacer hoist_bc(al, current_scope, pass_result);
+            hoist_bc.current_expr = const_cast<ASR::expr_t**>(&(xx.m_value));
+            hoist_bc.replace_expr(xx.m_value);
         }
 
         Vec<ASR::expr_t**> fix_type_args;

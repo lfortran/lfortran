@@ -1,6 +1,7 @@
 #include <tests/doctest.h>
 #include <bin/lfortran_command_line_parser.h>
 #include <bin/emscripten_link_options.h>
+#include <libasr/diagnostics.h>
 
 #include <cstdio>
 
@@ -231,4 +232,767 @@ TEST_CASE("Unknown -Werror= and -Wno-error= warning names are rejected")
     CHECK(valid_parser.opts.linker_flags == std::vector<std::string>{
         "l,-rpath,/tmp", "l,--as-needed",
         "all", "extra", "no-unused", "error", "no-error"});
+}
+
+namespace {
+
+using LCompilers::LinkInput;
+using LCompilers::CommandLineInterface::LFortranCommandLineOpts;
+
+LFortranCommandLineOpts parse_ok(std::vector<const char *> argv)
+{
+    argv.insert(argv.begin(), "lfortran");
+    LFortranCommandLineParser parser(argv.size(), argv.data());
+    REQUIRE_NOTHROW(parser.parse());
+    return parser.opts;
+}
+
+std::string parse_error(std::vector<const char *> argv)
+{
+    argv.insert(argv.begin(), "lfortran");
+    LFortranCommandLineParser parser(argv.size(), argv.data());
+    try {
+        parser.parse();
+    } catch (const LCompilers::LCompilersException &e) {
+        return e.what();
+    }
+    return "";
+}
+
+}
+
+TEST_CASE("Linker inputs keep their command line order")
+{
+    auto parser = parse_ok({"-Wl,--whole-archive", "a.o", "-L", "lib",
+        "-lprobe", "--linker-arg=--no-whole-archive", "b.o",
+        "-Wl,-rpath,/opt/lib", "-o", "out"});
+    using Kind = LinkInput::Kind;
+    const std::vector<std::pair<Kind, std::string>> expected = {
+        {Kind::LinkerArg, "--whole-archive"}, {Kind::File, "a.o"},
+        {Kind::LibraryDir, "lib"}, {Kind::Library, "probe"},
+        {Kind::LinkerArg, "--no-whole-archive"}, {Kind::File, "b.o"},
+        {Kind::LinkerArg, "-rpath"}, {Kind::LinkerArg, "/opt/lib"}};
+    REQUIRE(parser.link_inputs.size() == expected.size());
+    for (size_t i = 0; i < expected.size(); i++) {
+        CHECK(parser.link_inputs[i].kind == expected[i].first);
+        CHECK(parser.link_inputs[i].value == expected[i].second);
+    }
+
+    // Linker arguments and files stay in command line order
+    auto rpath = parse_ok({"--linker-arg=-rpath", "--linker-arg=a.o", "b.o"});
+    REQUIRE(rpath.link_inputs.size() == 3);
+    CHECK(rpath.link_inputs[0].kind == Kind::LinkerArg);
+    CHECK(rpath.link_inputs[1].kind == Kind::LinkerArg);
+    CHECK(rpath.link_inputs[2].kind == Kind::File);
+    CHECK(parse_ok({"-Wl,-L", "--linker-arg=lib", "a.o"}).link_inputs.size()
+        == 3);
+
+    // `-Wl` / `-Wl,` must supply non-empty arguments
+    for (const char *wl : {"-Wl", "-Wl,"}) {
+        CHECK(parse_error({wl, "a.o"}) == "error: missing linker arguments in '"
+            + std::string(wl) + "'; use '--linker-arg=ARG' for each argument");
+    }
+
+    // `-Wl,` cannot express an empty argument
+    for (const char *wl : {"-Wl,,", "-Wl,,--no-as-needed", "-Wl,-rpath,",
+            "-Wl,a,,b"}) {
+        CHECK(parse_error({wl, "a.o"}) == "error: empty linker argument in '"
+            + std::string(wl) + "'; use '--linker-arg=ARG' for each argument");
+    }
+}
+
+TEST_CASE("A WebAssembly or MSVC link keeps the inputs in command line order")
+{
+    auto inputs = parse_ok({"-Wl,--export=f", "a.o", "-L", "lib", "-lm",
+        "-Wl,--whole-archive", "libb.a", "--linker-arg=--no-whole-archive",
+        "c.o", "-Wl,-z,stack-size=4096", "-o", "out"}).link_inputs;
+    using LCompilers::quote_path;
+    auto q = [](const std::string &s) { return " " + quote_path(s); };
+    CHECK(LCompilers::driver_link_args(inputs, true)
+        == q("a.o") + q("libb.a") + q("c.o"));
+    CHECK(LCompilers::wasm_link_args(inputs, "rt/runtime.o")
+        == q("-Wl,--export=f") + q("a.o") + q("-Llib") + q("-lm")
+        + q("-Wl,--whole-archive") + q("libb.a") + q("-Wl,--no-whole-archive")
+        + q("c.o") + q("-Wl,-z") + q("-Wl,stack-size=4096") + " rt/runtime.o");
+
+    auto msvc = parse_ok({"--linker-arg=/DEBUG", "main.obj", "-Lwinlib",
+        "-lthing", "-lother.lib", "-Wl,/OPT:REF", "helper.obj", "-o",
+        "out.exe"}).link_inputs;
+    auto m = [](const std::string &s) { return quote_path(s) + " "; };
+    CHECK(LCompilers::msvc_link_args(msvc) == m("/DEBUG") + m("main.obj")
+        + "/LIBPATH:" + m("winlib") + m("thing.lib") + m("other.lib")
+        + m("/OPT:REF") + m("helper.obj"));
+}
+
+TEST_CASE("--mcmodel option")
+{
+    {
+        const char *argv[] = {"lfortran", "input.f90"};
+        LFortranCommandLineParser parser(2, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.compiler_options.code_model
+            == LCompilers::CodeModel::Default);
+    }
+
+    struct Case {
+        const char *flag;
+        LCompilers::CodeModel expected;
+    };
+    const Case cases[] = {
+        {"--mcmodel=tiny", LCompilers::CodeModel::Tiny},
+        {"--mcmodel=small", LCompilers::CodeModel::Small},
+        {"--mcmodel=kernel", LCompilers::CodeModel::Kernel},
+        {"--mcmodel=medium", LCompilers::CodeModel::Medium},
+        {"--mcmodel=large", LCompilers::CodeModel::Large},
+    };
+    for (const auto &c : cases) {
+        const char *argv[] = {"lfortran", "-c", c.flag, "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.arg_c);
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+        CHECK(parser.opts.compiler_options.code_model == c.expected);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--mcmodel", "medium", "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.compiler_options.code_model
+            == LCompilers::CodeModel::Medium);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--mcmodel=small", "--mcmodel=medium",
+            "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.compiler_options.code_model
+            == LCompilers::CodeModel::Medium);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--mcmodel=medium", "--mcmodel=small",
+            "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(parser.opts.compiler_options.code_model
+            == LCompilers::CodeModel::Small);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--mcmodel=invalid", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "unsupported code model 'invalid'; valid values are: tiny, small, "
+            "kernel, medium, large",
+            LCompilers::LCompilersException);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--mcmodel", "", "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "missing code model value in `--mcmodel`; valid values are: tiny, "
+            "small, kernel, medium, large",
+            LCompilers::LCompilersException);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "-mcmodel=small", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_AS(parser.parse(), CLI::ExtrasError);
+    }
+
+    {
+        const char *argv[] = {"lfortran", "--backend=c", "--mcmodel=small",
+            "input.f90"};
+        LFortranCommandLineParser parser(4, argv);
+        CHECK_THROWS_WITH_AS(parser.parse(),
+            "`--mcmodel` requires an LLVM-based backend",
+            LCompilers::LCompilersException);
+    }
+}
+
+TEST_CASE("--pic, --pie, -fPIC, and -fPIE select the relocation model")
+{
+    using LCompilers::RelocationModel;
+    auto parse_reloc = [](std::vector<const char *> args) {
+        std::vector<const char *> argv = {"lfortran"};
+        argv.insert(argv.end(), args.begin(), args.end());
+        LFortranCommandLineParser parser(static_cast<int>(argv.size()), argv.data());
+        REQUIRE_NOTHROW(parser.parse());
+        return parser.opts.compiler_options.relocation_model;
+    };
+
+    CHECK(parse_reloc({"input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pic", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"--pie", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"-fPIC", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"-fPIE", "input.f90"}) == RelocationModel::PIE);
+
+    // Last-wins semantics across --pic, --pie, -fPIC, and -fPIE
+    CHECK(parse_reloc({"--pic", "--pie", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"--pie", "--pic", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"--pic", "-fPIE", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"-fPIE", "--pic", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"-fPIC", "-fPIE", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"-fPIE", "-fPIC", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"-fPIC", "--pie", "-fdefault-integer-8", "input.f90"})
+        == RelocationModel::PIE);
+
+    // Explicit boolean false values disable the corresponding flag
+    CHECK(parse_reloc({"--pie=false", "input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pie=0", "input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pie", "--pie=false", "input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pic", "--pic=no", "input.f90"}) == RelocationModel::Default);
+    CHECK(parse_reloc({"--pie", "--pic=false", "input.f90"}) == RelocationModel::PIE);
+    CHECK(parse_reloc({"--pic", "--pie=false", "input.f90"}) == RelocationModel::PIC);
+    CHECK(parse_reloc({"--pic", "--pie=true", "input.f90"}) == RelocationModel::PIE);
+}
+
+TEST_CASE("Warning control precedence and option suffixes")
+{
+    using LCompilers::WarningControl;
+    using LCompilers::WarningControlKind;
+    using LCompilers::WarningName;
+    using LCompilers::warning_enabled;
+    using LCompilers::warning_is_error;
+    using LCompilers::warning_option_suffix;
+
+    // Empty controls follow default_enabled and never promote to error.
+    const std::vector<WarningControl> empty;
+    CHECK(warning_enabled(empty, WarningName::Unnamed, true));
+    CHECK(!warning_enabled(empty, WarningName::Unnamed, false));
+    CHECK(warning_enabled(empty, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(empty, WarningName::ImplicitSave, false));
+    CHECK(warning_enabled(empty, WarningName::DeprecatedOption, true));
+    CHECK(!warning_enabled(empty, WarningName::DeprecatedOption, false));
+    CHECK(!warning_is_error(empty, WarningName::Unnamed));
+    CHECK(!warning_is_error(empty, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(empty, WarningName::DeprecatedOption));
+
+    // Global --warnings restores default_enabled; --no-warnings hides all.
+    const std::vector<WarningControl> global_show = {
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(warning_enabled(global_show, WarningName::DeprecatedOption, true));
+    CHECK(!warning_enabled(global_show, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> global_hide_then_show = {
+        {WarningControlKind::Hide, ""},
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(warning_enabled(global_hide_then_show, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(global_hide_then_show, WarningName::DeprecatedOption, false));
+
+    // Group overrides global regardless of order, and enables default_enabled=false.
+    const std::vector<WarningControl> group_vs_global = {
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Hide, ""},
+    };
+    CHECK(warning_enabled(group_vs_global, WarningName::Unnamed, true));
+    CHECK(warning_enabled(group_vs_global, WarningName::ImplicitSave, false));
+    CHECK(warning_enabled(group_vs_global, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> extra_only = {
+        {WarningControlKind::Hide, ""},
+        {WarningControlKind::Show, "extra"},
+    };
+    CHECK(!warning_enabled(extra_only, WarningName::Unnamed, true));
+    CHECK(!warning_enabled(extra_only, WarningName::ImplicitSave, true));
+    CHECK(warning_enabled(extra_only, WarningName::DeprecatedOption, false));
+
+    // Same-specificity groups follow last-one-wins.
+    const std::vector<WarningControl> all_then_no_extra = {
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Hide, "extra"},
+    };
+    CHECK(warning_enabled(all_then_no_extra, WarningName::ImplicitSave, true));
+    CHECK(!warning_enabled(all_then_no_extra, WarningName::DeprecatedOption, true));
+
+    // Specific selector overrides both global and group regardless of order.
+    const std::vector<WarningControl> specific_vs_group = {
+        {WarningControlKind::Hide, "implicit-save"},
+        {WarningControlKind::Show, "all"},
+        {WarningControlKind::Show, ""},
+    };
+    CHECK(!warning_enabled(specific_vs_group, WarningName::ImplicitSave, true));
+    CHECK(warning_enabled(specific_vs_group, WarningName::DeprecatedOption, false));
+
+    const std::vector<WarningControl> specific_show_vs_hide = {
+        {WarningControlKind::Show, "deprecated-option"},
+        {WarningControlKind::Hide, "extra"},
+        {WarningControlKind::Hide, ""},
+    };
+    CHECK(warning_enabled(specific_show_vs_hide, WarningName::DeprecatedOption, false));
+
+    // Same-specificity selector follows last-one-wins.
+    const std::vector<WarningControl> specific_flip = {
+        {WarningControlKind::Hide, "implicit-save"},
+        {WarningControlKind::Show, "implicit-save"},
+    };
+    CHECK(warning_enabled(specific_flip, WarningName::ImplicitSave, false));
+
+    // warning_is_error precedence: selector (3) > group (2) > global (1).
+    const std::vector<WarningControl> error_precedence = {
+        {WarningControlKind::NoError, "deprecated-option"},
+        {WarningControlKind::Error, "extra"},
+        {WarningControlKind::NoError, "all"},
+        {WarningControlKind::Error, ""},
+    };
+    CHECK(!warning_is_error(error_precedence, WarningName::DeprecatedOption));
+    CHECK(!warning_is_error(error_precedence, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(error_precedence, WarningName::Unnamed));
+
+    const std::vector<WarningControl> error_group_over_global = {
+        {WarningControlKind::Error, "extra"},
+        {WarningControlKind::NoError, ""},
+    };
+    CHECK(warning_is_error(error_group_over_global, WarningName::DeprecatedOption));
+    CHECK(!warning_is_error(error_group_over_global, WarningName::ImplicitSave));
+
+    const std::vector<WarningControl> error_selector_over_group = {
+        {WarningControlKind::Error, "implicit-save"},
+        {WarningControlKind::NoError, "all"},
+    };
+    CHECK(warning_is_error(error_selector_over_group, WarningName::ImplicitSave));
+    CHECK(!warning_is_error(error_selector_over_group, WarningName::DeprecatedOption));
+
+    // is_warning_selector and unknown selector handling.
+    CHECK(LCompilers::is_warning_selector("implicit-save"));
+    CHECK(LCompilers::is_warning_selector("deprecated-option"));
+    CHECK(LCompilers::is_warning_selector("all"));
+    CHECK(LCompilers::is_warning_selector("extra"));
+    CHECK(!LCompilers::is_warning_selector(""));
+    CHECK(!LCompilers::is_warning_selector("unknown-warning"));
+    const std::vector<WarningControl> unknown_only = {
+        {WarningControlKind::Hide, "unknown-warning"},
+        {WarningControlKind::Error, "unknown-warning"},
+    };
+    CHECK(warning_enabled(unknown_only, WarningName::ImplicitSave, true));
+    CHECK(!warning_is_error(unknown_only, WarningName::ImplicitSave));
+
+    // warning_option_suffix for named and unnamed warnings.
+    CHECK(warning_option_suffix(WarningName::Unnamed, false) == "");
+    CHECK(warning_option_suffix(WarningName::Unnamed, true)
+        == " [--warnings-as-errors]");
+    CHECK(warning_option_suffix(WarningName::ImplicitSave, false)
+        == " [--warnings=implicit-save]");
+    CHECK(warning_option_suffix(WarningName::ImplicitSave, true)
+        == " [--warnings-as-errors=implicit-save]");
+    CHECK(warning_option_suffix(WarningName::DeprecatedOption, false)
+        == " [--warnings=deprecated-option]");
+    CHECK(warning_option_suffix(WarningName::DeprecatedOption, true)
+        == " [--warnings-as-errors=deprecated-option]");
+}
+
+TEST_CASE("Diagnostics::apply_warning_controls suppresses, promotes, and is idempotent")
+{
+    using LCompilers::WarningControl;
+    using LCompilers::WarningControlKind;
+    using LCompilers::WarningName;
+    using LCompilers::diag::Diagnostic;
+    using LCompilers::diag::Diagnostics;
+    using LCompilers::diag::Level;
+    using LCompilers::diag::Stage;
+
+    Diagnostics diags;
+    LCompilers::Location loc{};
+    diags.semantic_warning_label("implicit save", {loc}, "here", WarningName::ImplicitSave);
+    Diagnostic w_dep("old option", Level::Warning, Stage::Semantic);
+    w_dep.warning_name = WarningName::DeprecatedOption;
+    diags.add(w_dep);
+    Diagnostic w_opt_in("opt-in warning", Level::Warning, Stage::Semantic);
+    w_opt_in.warning_name = WarningName::DeprecatedOption;
+    w_opt_in.default_enabled = false;
+    diags.add(w_opt_in);
+    Diagnostic w_keep("kept warning", Level::Warning, Stage::Semantic);
+    w_keep.warning_name = WarningName::Unnamed;
+    diags.add(w_keep);
+    diags.add(Diagnostic("style hint", Level::Style, Stage::Semantic));
+
+    const std::vector<WarningControl> controls = {
+        {WarningControlKind::Hide, "deprecated-option"},
+        {WarningControlKind::Error, "implicit-save"},
+    };
+    CHECK(diags.apply_warning_controls(controls) == 1);
+    REQUIRE(diags.diagnostics.size() == 3);
+    CHECK(diags.diagnostics[0].level == Level::Error);
+    CHECK(diags.diagnostics[0].message == "implicit save [--warnings-as-errors=implicit-save]");
+    CHECK(diags.diagnostics[1].level == Level::Warning);
+    CHECK(diags.diagnostics[1].message == "kept warning");
+    CHECK(diags.diagnostics[2].level == Level::Style);
+    CHECK(diags.diagnostics[2].message == "style hint");
+
+    // Re-applying controls (even stricter ones) is a no-op because
+    // controls_applied is set on surviving Level::Warning diagnostics.
+    const std::vector<WarningControl> strict = {
+        {WarningControlKind::Error, ""},
+    };
+    CHECK(diags.apply_warning_controls(strict) == 0);
+    CHECK(diags.diagnostics[0].message == "implicit save [--warnings-as-errors=implicit-save]");
+    CHECK(diags.diagnostics[1].level == Level::Warning);
+    CHECK(diags.diagnostics[1].message == "kept warning");
+
+    // default_enabled = false is suppressed under empty controls.
+    Diagnostics diags_default_off;
+    diags_default_off.add(w_opt_in);
+    CHECK(diags_default_off.apply_warning_controls({}) == 0);
+    CHECK(diags_default_off.diagnostics.empty());
+}
+
+TEST_CASE("Warning options select warnings by name or group")
+{
+    using LCompilers::WarningControl;
+    using LCompilers::WarningControlKind;
+    auto parser = parse_ok({"--warnings", "--no-warnings=extra",
+        "--warnings-as-errors=implicit-save", "--no-warnings-as-errors",
+        "--warnings=all", "-c", "input.f90"});
+    const std::vector<WarningControl> &controls
+        = parser.compiler_options.warning_controls;
+    REQUIRE(controls.size() == 5);
+    CHECK(controls[0].kind == WarningControlKind::Show);
+    CHECK(controls[0].selector.empty());
+    CHECK(controls[1].kind == WarningControlKind::Hide);
+    CHECK(controls[1].selector == "extra");
+    CHECK(controls[2].kind == WarningControlKind::Error);
+    CHECK(controls[2].selector == "implicit-save");
+    CHECK(controls[3].kind == WarningControlKind::NoError);
+    CHECK(controls[3].selector.empty());
+    CHECK(controls[4].selector == "all");
+    CHECK(parser.arg_files == std::vector<std::string>{"input.f90"});
+
+    // A global selector does not take the next argument
+    auto separate = parse_ok({"--no-warnings", "input.f90"});
+    CHECK(separate.arg_files == std::vector<std::string>{"input.f90"});
+    REQUIRE(separate.compiler_options.warning_controls.size() == 1);
+    CHECK(separate.compiler_options.warning_controls[0].kind
+        == WarningControlKind::Hide);
+
+    CHECK(parse_error({"--warnings=unused", "input.f90"})
+        == "error: unknown warning 'unused' in '--warnings=unused'; see "
+            "'--help=warnings'");
+    CHECK(parse_error({"--no-warnings-as-errors=x", "input.f90"})
+        == "error: unknown warning 'x' in '--no-warnings-as-errors=x'; see "
+            "'--help=warnings'");
+}
+
+TEST_CASE("The language server's arguments are in command line order")
+{
+    using LCompilers::WarningName;
+    // The language server passes its flags and then the file
+    for (bool shown : {false, true}) {
+        std::vector<std::string> args = {"--warnings=implicit-save",
+            "--no-warnings=implicit-save", "-DA", "-UA", "input.f90"};
+        if (shown) std::swap(args[0], args[1]);
+        LFortranCommandLineParser parser(args);
+        REQUIRE_NOTHROW(parser.parse());
+        CHECK(LCompilers::warning_enabled(
+            parser.opts.compiler_options.warning_controls,
+            WarningName::ImplicitSave, false) == shown);
+        const auto &macros
+            = parser.opts.compiler_options.c_preprocessor_macro_options;
+        REQUIRE(macros.size() == 2);
+        CHECK(!macros[0].undefine);
+        CHECK(macros[1].undefine);
+        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
+    }
+}
+
+TEST_CASE("--generate-object-code respects deprecated-option warning controls")
+{
+    const std::string expected_error =
+        "error: `--generate-object-code` is deprecated and will be "
+        "removed in a future release; use `--separate-compilation` instead."
+        " [--warnings-as-errors=deprecated-option]";
+    CHECK(parse_error({"--generate-object-code", "--warnings-as-errors",
+        "-c", "input.f90"}) == expected_error);
+    CHECK(parse_error({"--generate-object-code",
+        "--warnings-as-errors=deprecated-option", "-c", "input.f90"})
+        == expected_error);
+
+    auto suppressed = parse_ok({"--generate-object-code",
+        "--no-warnings=deprecated-option", "--warnings-as-errors",
+        "-c", "input.f90"});
+    CHECK(suppressed.compiler_options.separate_compilation);
+
+    auto demoted = parse_ok({"--generate-object-code", "--warnings-as-errors",
+        "--no-warnings-as-errors=deprecated-option", "-c", "input.f90"});
+    CHECK(demoted.compiler_options.separate_compilation);
+}
+
+TEST_CASE("--code-model option and last-wins with --mcmodel")
+{
+    CHECK(parse_ok({"input.f90"}).compiler_options.code_model
+        == LCompilers::CodeModel::Default);
+
+    struct Case {
+        const char *flag;
+        LCompilers::CodeModel expected;
+    };
+    const Case cases[] = {
+        {"--code-model=tiny", LCompilers::CodeModel::Tiny},
+        {"--code-model=small", LCompilers::CodeModel::Small},
+        {"--code-model=kernel", LCompilers::CodeModel::Kernel},
+        {"--code-model=medium", LCompilers::CodeModel::Medium},
+        {"--code-model=large", LCompilers::CodeModel::Large},
+    };
+    for (const auto &c : cases) {
+        auto opts = parse_ok({"-c", c.flag, "input.f90"});
+        CHECK(opts.arg_c);
+        CHECK(opts.arg_files == std::vector<std::string>{"input.f90"});
+        CHECK(opts.compiler_options.code_model == c.expected);
+    }
+
+    CHECK(parse_ok({"--code-model", "medium", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Medium);
+    CHECK(parse_ok({"--code-model=small", "--code-model=medium", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Medium);
+    CHECK(parse_ok({"--code-model=medium", "--code-model=small", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Small);
+
+    // Last-wins across --code-model and --mcmodel
+    CHECK(parse_ok({"--mcmodel=small", "--code-model=large", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Large);
+    CHECK(parse_ok({"--code-model=large", "--mcmodel=small", "input.f90"})
+        .compiler_options.code_model == LCompilers::CodeModel::Small);
+
+    CHECK(parse_error({"--code-model=invalid", "input.f90"})
+        == "unsupported code model 'invalid'; valid values are: tiny, small, "
+           "kernel, medium, large");
+    CHECK(parse_error({"--code-model=1", "input.f90"})
+        == "unsupported code model '1'; valid values are: tiny, small, "
+           "kernel, medium, large");
+    CHECK(parse_error({"--code-model", "", "input.f90"})
+        == "missing code model value in `--code-model`; valid values are: "
+           "tiny, small, kernel, medium, large");
+    CHECK(parse_error({"--backend=c", "--code-model=small", "input.f90"})
+        == "`--code-model` requires an LLVM-based backend");
+}
+
+TEST_CASE("Canonical spellings and last-wins across old and new spellings")
+{
+    // Default integer and real kinds
+    auto kinds = parse_ok({"-fdefault-integer-8", "-fdefault-real-8",
+        "input.f90"});
+    auto new_kinds = parse_ok({"--default-integer-kind=8",
+        "--default-real-kind", "8", "input.f90"});
+    for (auto *p : {&kinds, &new_kinds}) {
+        const auto &co = p->compiler_options;
+        CHECK(co.po.default_integer_kind == 8);
+        CHECK(co.po.default_real_kind == 8);
+        CHECK(co.po.default_double_kind == 8);
+        CHECK(co.descriptor_index_64);
+        CHECK(co.po.descriptor_index_64);
+    }
+    // Last setting wins across spellings, even with unrelated -f flags after
+    auto back = parse_ok({"-fdefault-integer-8", "--default-integer-kind=4",
+        "-fPIC", "input.f90"});
+    CHECK(back.compiler_options.po.default_integer_kind == 4);
+    CHECK(!back.compiler_options.descriptor_index_64);
+    CHECK(!back.compiler_options.po.descriptor_index_64);
+    auto back_f = parse_ok({"--default-integer-kind=4", "-fdefault-integer-8",
+        "input.f90"});
+    CHECK(back_f.compiler_options.po.default_integer_kind == 8);
+    CHECK(back_f.compiler_options.descriptor_index_64);
+    CHECK(back_f.compiler_options.po.descriptor_index_64);
+
+    CHECK(parse_ok({"-fdefault-real-8", "--default-real-kind=4", "-fPIC",
+        "input.f90"}).compiler_options.po.default_real_kind == 4);
+    CHECK(parse_ok({"--default-real-kind=4", "-fdefault-real-8",
+        "input.f90"}).compiler_options.po.default_real_kind == 8);
+    {
+        const char *argv[] = {"lfortran", "--default-integer-kind=2", "input.f90"};
+        LFortranCommandLineParser p(3, argv);
+        CHECK_THROWS_AS(p.parse(), CLI::ValidationError);
+    }
+    {
+        const char *argv[] = {"lfortran", "--default-real-kind=16", "input.f90"};
+        LFortranCommandLineParser p(3, argv);
+        CHECK_THROWS_AS(p.parse(), CLI::ValidationError);
+    }
+
+    // --arch/--cpu/--tune alongside --march/--mcpu/--mtune
+    auto target = parse_ok({"--march", "x86-64", "--cpu=haswell",
+        "--mtune=generic", "--tune", "znver1", "input.f90"});
+    CHECK(target.compiler_options.march == "x86-64");
+    CHECK(target.compiler_options.mcpu == "haswell");
+    CHECK(target.compiler_options.mtune == "znver1");
+
+    auto target_rev = parse_ok({"--arch=znver2", "--march=x86-64",
+        "--cpu=haswell", "--mcpu=skylake", "--tune=znver1", "--mtune=generic",
+        "input.f90"});
+    CHECK(target_rev.compiler_options.march == "x86-64");
+    CHECK(target_rev.compiler_options.mcpu == "skylake");
+    CHECK(target_rev.compiler_options.mtune == "generic");
+
+    auto target_new = parse_ok({"--march=x86-64", "--arch=native",
+        "--mcpu=skylake", "--cpu=native", "--mtune=generic", "--tune=native",
+        "input.f90"});
+    CHECK(target_new.compiler_options.march == "native");
+    CHECK(target_new.compiler_options.mcpu == "native");
+    CHECK(target_new.compiler_options.mtune == "native");
+
+    // --fixed-line-length alongside -ffixed-line-length-<N>
+    CHECK(parse_ok({"--fixed-line-length=132", "input.f90"})
+        .compiler_options.fixed_form_line_length == 132);
+    CHECK(parse_ok({"--fixed-line-length", "none", "input.f90"})
+        .compiler_options.fixed_form_line_length == 0);
+    CHECK(parse_ok({"--fixed-line-length=0", "input.f90"})
+        .compiler_options.fixed_form_line_length == 0);
+    CHECK(parse_ok({"-ffixed-line-length-80", "--fixed-line-length=132",
+        "-fPIC", "input.f90"}).compiler_options.fixed_form_line_length == 132);
+    CHECK(parse_ok({"--fixed-line-length=132", "-ffixed-line-length-80",
+        "input.f90"}).compiler_options.fixed_form_line_length == 80);
+    CHECK(parse_ok({"--fixed-line-length=80", "--fixed-line-length=none",
+        "input.f90"}).compiler_options.fixed_form_line_length == 0);
+    CHECK(parse_error({"--fixed-line-length=6", "input.f90"})
+        == "error: invalid value '6' in '--fixed-line-length': fixed-form line length must be at least 7");
+    CHECK(parse_error({"--fixed-line-length=abc", "input.f90"})
+        == "error: invalid value 'abc' in '--fixed-line-length'; use an integer of at least 7, or 'none' (or 0) for unlimited");
+    CHECK(parse_error({"--fixed-line-length", "", "input.f90"})
+        == "error: missing value in '--fixed-line-length='; use an integer of at least 7, or 'none' (or 0) for unlimited");
+}
+
+TEST_CASE("Boolean options take the last explicit value across spellings")
+{
+    struct Pair {
+        const char *canonical;
+        const char *old;
+        bool (*value)(const LFortranCommandLineOpts &);
+    };
+    const Pair pairs[] = {
+        {"--no-implicit-typing", "--disable-implicit-typing",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.implicit_typing; }},
+        {"--no-implicit-argument-casting", "--disable-implicit-argument-casting",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.implicit_argument_casting; }},
+        {"--no-realloc-lhs-arrays", "--disable-realloc-lhs-arrays",
+            [](const LFortranCommandLineOpts &o) {
+                return o.compiler_options.po.realloc_lhs_arrays; }},
+    };
+    for (const Pair &p : pairs) {
+        std::string canonical_false = std::string(p.canonical) + "=false";
+        std::string old_false = std::string(p.old) + "=false";
+        for (const char *first : {p.canonical, p.old}) {
+            CAPTURE(first);
+            // A final explicit false of the negative option allows it
+            CHECK(p.value(parse_ok({"--std=f23", first,
+                canonical_false.c_str(), "input.f90"})));
+            CHECK(!p.value(parse_ok({"--std=f23",
+                canonical_false.c_str(), first, "input.f90"})));
+        }
+        for (const std::string &first : {canonical_false, old_false}) {
+            CAPTURE(first);
+            CHECK(!p.value(parse_ok({"--std=f23",
+                first.c_str(), p.canonical, "input.f90"})));
+            CHECK(!p.value(parse_ok({"--std=f23",
+                first.c_str(), p.old, "input.f90"})));
+            CHECK(p.value(parse_ok({"--std=f23", p.old,
+                first.c_str(), "input.f90"})));
+        }
+    }
+
+    // Explicit --no-* / --disable-* override --std in either order
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"--std=f23", "--disable-implicit-typing", "input.f90"},
+            {"--no-implicit-typing", "--std=f23", "input.f90"},
+            {"--std=legacy", "--no-implicit-typing", "input.f90"}}) {
+        CHECK(!parse_ok(argv).compiler_options.implicit_typing);
+    }
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"--disable-implicit-argument-casting", "--std=f23", "input.f90"},
+            {"--no-implicit-argument-casting", "--std=f23", "input.f90"},
+            {"--std=legacy", "--no-implicit-argument-casting", "input.f90"}}) {
+        CHECK(!parse_ok(argv).compiler_options.implicit_argument_casting);
+    }
+    CHECK(parse_ok({"--std=lf", "--implicit-typing", "input.f90"})
+        .compiler_options.implicit_typing);
+    CHECK(!parse_ok({"--realloc-lhs-arrays", "--disable-realloc-lhs-arrays",
+        "input.f90"}).compiler_options.po.realloc_lhs_arrays);
+    CHECK(!parse_ok({"--no-realloc-lhs-arrays", "--std=f23",
+        "input.f90"}).compiler_options.po.realloc_lhs_arrays);
+    CHECK(parse_ok({"--no-realloc-lhs-arrays", "--realloc-lhs-arrays",
+        "input.f90"}).compiler_options.po.realloc_lhs_arrays);
+    CHECK(parse_ok({"--style-suggestions", "--std=f23", "input.f90"})
+        .compiler_options.show_style_suggestions);
+    CHECK(parse_ok({"--std=f23", "--style-suggestions", "input.f90"})
+        .compiler_options.show_style_suggestions);
+    CHECK(!parse_ok({"--no-style-suggestions", "--std=lf", "input.f90"})
+        .compiler_options.show_style_suggestions);
+
+    auto separate = [](std::vector<const char *> argv) {
+        argv.push_back("input.f90");
+        return parse_ok(argv).compiler_options.separate_compilation;
+    };
+    CHECK(!separate({"--generate-object-code", "--separate-compilation=false"}));
+    CHECK(!separate({"--separate-compilation", "--generate-object-code=0"}));
+    CHECK(!separate({"--separate-compilation", "--separate-compilation=no"}));
+    CHECK(separate({"--separate-compilation=false", "--generate-object-code"}));
+    CHECK(separate({"--generate-object-code=0", "--separate-compilation"}));
+    // An explicit setting overrides the `--std=legacy` preset in either order
+    CHECK(!separate({"--std=legacy", "--separate-compilation=false"}));
+    CHECK(!separate({"--generate-object-code=false", "--std=legacy"}));
+    CHECK(separate({"--std=legacy"}));
+}
+
+TEST_CASE("Explicit language settings override the --std preset in either order")
+{
+    using Options = LCompilers::CompilerOptions;
+    struct Setting {
+        const char *option;
+        bool Options::*value;
+        // The values of the `--std=f23` and `--std=legacy` presets
+        bool f23;
+        bool legacy;
+    };
+    const Setting settings[] = {
+        {"--fixed-form", &Options::fixed_form, false, true},
+        {"--implicit-interface", &Options::implicit_interface, true, true},
+        {"--print-leading-space", &Options::print_leading_space, true, true},
+        {"--logical-casting", &Options::logical_casting, false, false},
+        {"--legacy-array-sections", &Options::legacy_array_sections,
+            false, true},
+    };
+    for (const Setting &s : settings) {
+        CAPTURE(s.option);
+        CHECK(parse_ok({"--std=f23", "input.f90"}).compiler_options.*s.value
+            == s.f23);
+        CHECK(parse_ok({"--std=legacy", "input.f90"}).compiler_options
+            .*s.value == s.legacy);
+        for (const char *std : {"--std=lf", "--std=f23", "--std=legacy"}) {
+            CAPTURE(std);
+            for (bool explicit_value : {false, true}) {
+                std::string option = std::string(s.option)
+                    + (explicit_value ? "=true" : "=false");
+                CHECK(parse_ok({std, option.c_str(), "input.f90"})
+                    .compiler_options.*s.value == explicit_value);
+                CHECK(parse_ok({option.c_str(), std, "input.f90"})
+                    .compiler_options.*s.value == explicit_value);
+            }
+            CHECK(parse_ok({s.option, std, "input.f90"})
+                .compiler_options.*s.value);
+        }
+    }
+
+    // Explicit --fixed-form=false overrides --fixed-form-infer on .f/.F files
+    CHECK(!parse_ok({"--fixed-form=false", "--fixed-form-infer", "input.f"})
+        .compiler_options.fixed_form);
+    CHECK(parse_ok({"--fixed-form-infer", "input.f"})
+        .compiler_options.fixed_form);
+
+    // Repeated --fixed-line-length validates every occurrence
+    CHECK(parse_error({"--fixed-line-length=abc", "--fixed-line-length=80",
+        "input.f90"}) == "error: invalid value 'abc' in '--fixed-line-length'; "
+        "use an integer of at least 7, or 'none' (or 0) for unlimited");
+
+    // Mutual-exclusion checks for --no-* flags
+    CHECK(parse_error({"--no-implicit-typing", "--implicit-typing", "input.f90"})
+        == "Cannot use --no-implicit-typing and --implicit-typing at the same time");
+    CHECK(parse_error({"--no-implicit-argument-casting",
+        "--implicit-argument-casting", "input.f90"})
+        == "Cannot use --no-implicit-argument-casting and "
+           "--implicit-argument-casting at the same time");
 }

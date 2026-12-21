@@ -488,6 +488,7 @@ std::string GpuOffloadVisitor::unhonoured_clause(
         case ASR::omp_clauseType::OMPIf: return "if";
         case ASR::omp_clauseType::OMPSchedule: return "schedule";
         case ASR::omp_clauseType::OMPNumThreads: return "num_threads";
+        case ASR::omp_clauseType::OMPProcBind: return "proc_bind";
         default: return "";
     }
 }

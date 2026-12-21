@@ -2485,7 +2485,14 @@ std::vector<std::filesystem::path> get_mod_files_dirs(
 bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options) {
     std::filesystem::path filename {msym + ".mod"};
     for (const auto &path : get_mod_files_dirs(pass_options)) {
-        if (std::filesystem::is_regular_file(path / filename)) return true;
+        std::filesystem::path full_path = path / filename;
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(full_path, ec) && !ec) {
+            auto sz = std::filesystem::file_size(full_path, ec);
+            if (!ec && sz > 0) {
+                return true;
+            }
+        }
     }
     return false;
 }
@@ -2948,7 +2955,19 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
             ASR::Variable_t *v_variable_s = ASR::down_cast<ASR::Variable_t>(v);
             ASR::expr_t* parameter_value = v_variable_s->m_value ?
                 v_variable_s->m_value : v_variable_s->m_symbolic_value;
-            if (value == nullptr) {
+            // The component of the named constant's initializer is the value
+            // of the component of the whole constant, and of any element or
+            // section of it of known size if the initializer broadcasts one
+            // value to every element. Otherwise an element or section selected
+            // by a variable subscript is not a constant: its component must be
+            // read from the selected element(s), not taken from the whole
+            // constant.
+            bool value_is_initializer_component = ASR::is_a<ASR::Var_t>(*ASRUtils::EXPR(v_var))
+                || (parameter_value != nullptr
+                    && ASR::is_a<ASR::ArrayBroadcast_t>(*parameter_value)
+                    && (!ASRUtils::is_array(member_type)
+                        || ASRUtils::is_fixed_size_array(member_type)));
+            if (value == nullptr && value_is_initializer_component) {
                 ASR::expr_t* init_value = get_struct_member_value_from_constant_array(
                     al, loc, parameter_value, member, member_type);
                 if (init_value != nullptr) {
@@ -3961,6 +3980,70 @@ bool struct_has_character_member(ASR::Struct_t* struct_type) {
             : nullptr;
     }
     return false;
+}
+
+// `seen` guards against a malformed cyclic type or parent chain, and skips
+// a type already found not to own storage.
+static bool struct_has_owning_component_util(ASR::Struct_t* struct_type,
+        std::set<ASR::Struct_t*>& seen) {
+    while (struct_type != nullptr) {
+        if (!seen.insert(struct_type).second) {
+            return false;
+        }
+        for (size_t i = 0; i < struct_type->n_members; i++) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                struct_type->m_symtab->get_symbol(struct_type->m_members[i]));
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+                continue;
+            }
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+            ASR::ttype_t* member_type = var->m_type;
+            // An array pointer component points to an array descriptor that
+            // the entity owns.
+            if (ASRUtils::is_allocatable(member_type) ||
+                    (ASRUtils::is_pointer(member_type) &&
+                        ASRUtils::is_array(member_type)) ||
+                    ASRUtils::is_class_type(
+                        ASRUtils::extract_type(member_type))) {
+                return true;
+            }
+            if (ASRUtils::is_character(*member_type)) {
+                if (!is_inline_character_struct_member(
+                        struct_type, member_type)) {
+                    return true;
+                }
+                continue;
+            }
+            if (ASRUtils::is_pointer(member_type) ||
+                    var->m_type_declaration == nullptr ||
+                    !ASR::is_a<ASR::StructType_t>(
+                        *ASRUtils::type_get_past_array(member_type))) {
+                continue;
+            }
+            ASR::symbol_t* nested = ASRUtils::symbol_get_past_external(
+                var->m_type_declaration);
+            if (!ASR::is_a<ASR::Struct_t>(*nested) ||
+                    struct_has_owning_component_util(
+                        ASR::down_cast<ASR::Struct_t>(nested), seen)) {
+                return true;
+            }
+        }
+        if (struct_type->m_parent == nullptr) {
+            break;
+        }
+        ASR::symbol_t* parent = ASRUtils::symbol_get_past_external(
+            struct_type->m_parent);
+        if (!ASR::is_a<ASR::Struct_t>(*parent)) {
+            return true;
+        }
+        struct_type = ASR::down_cast<ASR::Struct_t>(parent);
+    }
+    return false;
+}
+
+bool struct_has_owning_component(ASR::Struct_t* struct_type) {
+    std::set<ASR::Struct_t*> seen;
+    return struct_has_owning_component_util(struct_type, seen);
 }
 
 bool is_finalizable_function_result(ASR::ttype_t* type,
@@ -6945,8 +7028,11 @@ ASR::asr_t* make_ArraySize_t_util(
             } else {
                 ASR::expr_t *dim_size_lt = ASRUtils::EXPR(make_ArraySize_t_util(
                     al, a_loc, a_v, a_dim, a_type, nullptr, for_type));
+                ASR::expr_t *dim_plus_one = is_dimension_constant
+                    ? builder.i_t(dim + 1, ASRUtils::expr_type(a_dim))
+                    : builder.Add(a_dim, builder.i_t(1, ASRUtils::expr_type(a_dim)));
                 ASR::expr_t *dim_size_gte = ASRUtils::EXPR(make_ArraySize_t_util(
-                    al, a_loc, a_v, builder.Add(a_dim, builder.i_t(1, ASRUtils::expr_type(a_dim))),
+                    al, a_loc, a_v, dim_plus_one,
                     a_type, nullptr, for_type));
                 Vec<ASR::expr_t*> merge_args; merge_args.reserve(al, 3);
                 merge_args.push_back(al, dim_size_lt); merge_args.push_back(al, dim_size_gte);
@@ -7130,6 +7216,29 @@ ASR::asr_t* make_ArraySize_t_util(
                 return const1;
             }
             return &(triplet_extent(al, a_loc, start, end, d, a_type)->base);
+        }
+    }
+    if( ASR::is_a<ASR::StructInstanceMember_t>(*a_v) ) {
+        ASR::StructInstanceMember_t* sim = ASR::down_cast<ASR::StructInstanceMember_t>(a_v);
+        if( sim->m_v != nullptr &&
+            ASRUtils::is_array(ASRUtils::expr_type(sim->m_v)) &&
+            !ASRUtils::is_array(ASRUtils::symbol_type(sim->m_m)) ) {
+            bool can_unwrap = !for_type;
+            if( for_type ) {
+                ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(sim->m_v);
+                if( ASR::is_a<ASR::Var_t>(*inner) ||
+                    ASR::is_a<ASR::StructInstanceMember_t>(*inner) ||
+                    ASR::is_a<ASR::FunctionParam_t>(*inner) ||
+                    ((ASR::is_a<ASR::ArraySection_t>(*inner) ||
+                      ASR::is_a<ASR::ArrayItem_t>(*inner)) &&
+                     (a_dim == nullptr || is_dimension_constant)) ) {
+                    can_unwrap = true;
+                }
+            }
+            if( can_unwrap ) {
+                return make_ArraySize_t_util(al, a_loc, sim->m_v, a_dim, a_type,
+                    a_value, for_type);
+            }
         }
     }
     if( ASR::is_a<ASR::ArrayItem_t>(*a_v) ) {
@@ -9735,6 +9844,10 @@ bool is_modifiable_actual_argument_expr(ASR::expr_t* a_value) {
             ASR::ArrayPhysicalCast_t* cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(a_value);
             return is_modifiable_actual_argument_expr(cast->m_arg);
         }
+        case ASR::exprType::CoarrayRef: {
+            return is_modifiable_actual_argument_expr(
+                ASR::down_cast<ASR::CoarrayRef_t>(a_value)->m_var);
+        }
         case ASR::exprType::GetPointer: {
             ASR::GetPointer_t* get_ptr = ASR::down_cast<ASR::GetPointer_t>(a_value);
             return is_modifiable_actual_argument_expr(get_ptr->m_arg);
@@ -9917,6 +10030,9 @@ bool is_value_constant(ASR::expr_t *a_value) {
         } case ASR::exprType::Cast: {
             ASR::Cast_t* cast_t = ASR::down_cast<ASR::Cast_t>(a_value);
             return is_constant_operand(cast_t->m_arg);
+        } case ASR::exprType::FunctionPointerCast: {
+            ASR::FunctionPointerCast_t* fpc = ASR::down_cast<ASR::FunctionPointerCast_t>(a_value);
+            return is_constant_operand(fpc->m_arg);
         } case ASR::exprType::ArrayReshape: {
             ASR::ArrayReshape_t*
                 array_reshape = ASR::down_cast<ASR::ArrayReshape_t>(a_value);
@@ -11288,6 +11404,44 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type) {
     }
 }
 
+// Size and alignment of a character component of `struct_type`, matching the
+// member types LLVMUtils::getStructType gives it. A bind(C) or SEQUENCE type
+// stores it inline; otherwise it is a string descriptor {char*, int64}, which
+// for a fixed-size array of characters describes all the elements at once.
+// A pointer or allocatable array is a pointer to its array descriptor.
+static std::pair<int64_t, int64_t> compute_character_member_size_align(
+        ASR::Struct_t* struct_type, ASR::ttype_t* member_type) {
+    if (is_inline_character_struct_member(struct_type, member_type)) {
+        return {inline_character_storage_size(member_type), 1};
+    }
+    ASR::ttype_t* type = type_get_past_allocatable_pointer(member_type);
+    if (ASR::is_a<ASR::Array_t>(*type) && type != member_type) {
+        return compute_struct_member_size_align(member_type);
+    }
+    if (get_string_type(type)->m_physical_type !=
+            ASR::string_physical_typeType::DescriptorString) {
+        return {-1, -1};
+    }
+    // The data pointer and the length of the descriptor are 8 bytes each on
+    // the LP64 targets this layout assumes.
+    std::pair<int64_t, int64_t> descriptor = {16, 8};
+    if (!ASR::is_a<ASR::Array_t>(*type)) {
+        return descriptor;
+    }
+    switch (ASR::down_cast<ASR::Array_t>(type)->m_physical_type) {
+        case ASR::array_physical_typeType::PointerArray:
+        case ASR::array_physical_typeType::UnboundedPointerArray:
+            return descriptor;
+        case ASR::array_physical_typeType::FixedSizeArray: {
+            int64_t n_elem = get_fixed_size_of_array(type);
+            if (n_elem <= 0) return {-1, -1};
+            return {n_elem * descriptor.first, descriptor.second};
+        }
+        default:
+            return {-1, -1};
+    }
+}
+
 std::pair<int64_t, int64_t>
     compute_struct_type_size_align(ASR::Struct_t* struct_type) {
         int64_t offset = 0;
@@ -11319,7 +11473,10 @@ std::pair<int64_t, int64_t>
                 ? nullptr
                 : ASRUtils::symbol_get_past_external(member_var->m_type_declaration);
             std::pair<int64_t, int64_t> member_layout;
-            if (member_struct != nullptr && ASR::is_a<ASR::Struct_t>(*member_struct) &&
+            if (ASRUtils::is_character(*member_type)) {
+                member_layout = compute_character_member_size_align(
+                    struct_type, member_type);
+            } else if (member_struct != nullptr && ASR::is_a<ASR::Struct_t>(*member_struct) &&
                     !ASR::is_a<ASR::Pointer_t>(*member_type) &&
                     !ASR::is_a<ASR::Allocatable_t>(*member_type) &&
                     ASR::is_a<ASR::StructType_t>(*type_get_past_array(member_type))) {
@@ -11367,6 +11524,17 @@ int64_t get_struct_expr_byte_size(ASR::expr_t* expr) {
         (void)_align;
         return size;
     }
+
+int64_t get_expr_element_byte_size(ASR::expr_t* expr) {
+    ASR::ttype_t* elem_type = extract_type(expr_type(expr));
+    if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+        int64_t struct_bytes = get_struct_expr_byte_size(expr);
+        if (struct_bytes > 0) {
+            return struct_bytes;
+        }
+    }
+    return get_type_byte_size(elem_type);
+}
 
 int64_t get_type_byte_size(ASR::ttype_t* type) {
     if (type == nullptr) {
@@ -13121,11 +13289,17 @@ ASR::symbol_t* import_struct_instance_member(Allocator& al,
                        *ASR::down_cast<ASR::symbol_t>(struct_t_import_scope->asr_owner)) ||
                     ASRUtils::is_device_kernel(
                        ASR::down_cast<ASR::symbol_t>(struct_t_import_scope->asr_owner)))) {
-            struct_t_import_scope = struct_t_import_scope->parent;
-            if (struct_t_import_scope->asr_owner != nullptr
-                && !ASR::is_a<ASR::symbol_t>(*struct_t_import_scope->asr_owner)) {
+            // Outside a module the import stays in the outermost procedure
+            // or program. A symbol in the global scope is visible from the
+            // modules of the same file too, and their module files could not
+            // reference it.
+            SymbolTable* parent = struct_t_import_scope->parent;
+            if (parent == nullptr || parent->parent == nullptr
+                || (parent->asr_owner != nullptr
+                    && !ASR::is_a<ASR::symbol_t>(*parent->asr_owner))) {
                 break;
             }
+            struct_t_import_scope = parent;
         }
         LCOMPILERS_ASSERT(struct_t_import_scope != nullptr);
 
@@ -13693,6 +13867,11 @@ bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v) 
         ASR::Variable_t* argi = ASRUtils::EXPR2VAR(x->m_args[i]);
         if( ASR::is_a<ASR::Pointer_t>(*argi->m_type) ) {
             return false;
+        }
+        // A coarray dummy is reached on other images through the storage of
+        // its actual argument, which must not be replaced by a copy.
+        if( argi->n_codims > 0 ) {
+            continue;
         }
 
         // The following if check determines whether the i-th argument
@@ -14531,6 +14710,11 @@ ASR::expr_t* fold_ArrayItem_value(Allocator &al, ASR::expr_t* array,
             return nullptr;
         }
         int64_t index = idx_val - lower_bound;
+        // An element outside the bounds has no value, even when its flat
+        // position lies inside the array, as for `m(3, 1)` of an `m(2, 2)`.
+        if (index < 0 || index >= length) {
+            return nullptr;
+        }
         flat_index += index * stride;
         stride *= length;
     }
@@ -14821,9 +15005,14 @@ ASR::asr_t* make_ArrayConstructor_t_util(Allocator &al, const Location &a_loc,
         dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
             al, a_loc, 1, ASRUtils::TYPE(ASR::make_Integer_t(al, a_loc, 4))));
         dims.push_back(al, dim);
+        ASR::array_physical_typeType phys_type =
+            (n_args > 0 && !ASRUtils::is_character(*a_type) &&
+             !ASRUtils::is_class_type(a_type))
+                ? ASR::array_physical_typeType::FixedSizeArray
+                : ASR::array_physical_typeType::PointerArray;
         a_type = ASRUtils::make_Array_t_util(al, dim.loc,
             a_type, dims.p, dims.size(), ASR::abiType::Source,
-            false, ASR::array_physical_typeType::PointerArray, true);
+            false, phys_type, true);
     } else if( ASR::is_a<ASR::Allocatable_t>(*a_type) ) {
         ASR::dimension_t* m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(a_type, m_dims);
@@ -15020,6 +15209,79 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
         return;
     }
     ASR::Function_t* func = ASRUtils::get_function(a_name);
+
+    struct DeferredCastDims {
+        size_t arg_idx;
+        ASR::expr_t* arg;
+        ASR::Array_t* arg_array_t;
+        ASR::ttype_t* orig_arg_type;
+        ASR::Array_t* orig_arg_array_t;
+        ASR::ttype_t* physical_cast_type;
+        ASR::array_physical_typeType cast_physical_type;
+        bool is_orig_assumed_rank;
+    };
+    std::vector<DeferredCastDims> deferred_cast_dims;
+
+    auto build_cast_target_type = [&](ASR::expr_t* arg, ASR::Array_t* arg_array_t,
+            ASR::ttype_t* orig_arg_type, ASR::ttype_t* physical_cast_type,
+            Vec<ASR::dimension_t>* dimensions,
+            ASR::array_physical_typeType cast_physical_type,
+            bool is_orig_assumed_rank, ASR::ttype_t* raw_param_type) -> ASR::ttype_t* {
+        ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type(al,
+            physical_cast_type, dimensions, cast_physical_type, true);
+        // A `StringArraySinglePointer` actual is one flat buffer of C
+        // characters, while a dummy with string descriptor elements
+        // takes a string descriptor over its characters. The cast
+        // converts the one into the other, so its result has the
+        // dummy's string physical type. The descriptor holds the
+        // element length, which such an actual always declares: an
+        // assumed-length bind(C) array dummy is not one flat buffer
+        // but a C descriptor (is_bindc_string_dummy_with_descriptor).
+        if (arg_array_t->m_physical_type ==
+                ASR::array_physical_typeType::StringArraySinglePointer &&
+            cast_physical_type !=
+                ASR::array_physical_typeType::StringArraySinglePointer &&
+            ASRUtils::is_character(*orig_arg_type) &&
+            ASRUtils::get_string_type(orig_arg_type)->m_physical_type ==
+                ASR::DescriptorString &&
+            ASR::is_a<ASR::Array_t>(*cast_target_type)) {
+            ASR::Array_t* cast_array_t = ASR::down_cast<ASR::Array_t>(
+                cast_target_type);
+            ASR::String_t* cast_str = ASRUtils::get_string_type(
+                cast_target_type);
+            ASR::ttype_t* descriptor_str = ASRUtils::TYPE(ASR::make_String_t(
+                al, cast_str->base.base.loc, cast_str->m_kind,
+                cast_str->m_len, cast_str->m_len_kind,
+                ASR::DescriptorString));
+            cast_target_type = ASRUtils::TYPE(ASR::make_Array_t(al,
+                cast_array_t->base.base.loc, descriptor_str,
+                cast_array_t->m_dims, cast_array_t->n_dims,
+                cast_array_t->m_physical_type,
+                cast_array_t->m_memory_space));
+        }
+        // For assumed-rank allocatable/pointer parameters, preserve the
+        // Allocatable/Pointer wrapper so the LLVM backend knows to use
+        // pointer-to-pointer semantics (%array.15**).
+        // Only wrap if not already wrapped (physical_cast_type may
+        // already include Pointer/Allocatable).
+        // Skip for BindC — CFI descriptors use single-pointer semantics.
+        if (is_orig_assumed_rank &&
+            func_type->m_abi != ASR::abiType::BindC &&
+            ASR::is_a<ASR::Allocatable_t>(*raw_param_type) &&
+            ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(arg)) &&
+            !ASR::is_a<ASR::Allocatable_t>(*cast_target_type)) {
+            cast_target_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al,
+                arg->base.loc, cast_target_type));
+        } else if (is_orig_assumed_rank &&
+                   func_type->m_abi != ASR::abiType::BindC &&
+                   ASR::is_a<ASR::Pointer_t>(*raw_param_type) &&
+                   ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(arg)) &&
+                   !ASR::is_a<ASR::Pointer_t>(*cast_target_type)) {
+            cast_target_type = ASRUtils::TYPE(ASR::make_Pointer_t(al,
+                arg->base.loc, cast_target_type));
+        }
+        return cast_target_type;
+    };
 
     for( size_t i = 0; i < n_args; i++ ) {
         if( i >= func_type->n_arg_types ) {
@@ -15318,76 +15580,41 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     // type is a proper Array, not a bare element type.
                     dimensions = &dimension_;
                 } else if (current_scope) {
-                      // Replace FunctionParam in dimensions and check whether its symbols are accessible from current_scope
-                      // Self is already in a_args (at the PASS position), so
-                      // FunctionParam indices align 1:1 with a_args indices.
-                      ReplaceFunctionParamWithArg r(al, a_args, n_args);
-                      SetChar temp_function_dependencies;
-                      CheckSymbolReplacer c(al, current_scope, temp_function_dependencies);
-    
-                      // 1. Initialize the caller's duplicator
-                      ASRUtils::ExprStmtDuplicator caller_dup(al);
-                      caller_dup.allow_procedure_calls = true;
-                      caller_dup.success = true;
-
-                      bool valid_symbols = true;
-                      for (size_t i = 0; i < dimension_.size(); i++) {
-                          dimension_.p[i].loc = arg->base.loc;
-
-                          // A deferred extent is part of the dummy's declared
-                          // shape, not a symbol that has to be reachable from
-                          // the caller: an explicit-shape dummy substitutes its
-                          // extent here, while an assumed-size `a(*)` and an
-                          // assumed-shape `a(:)` keep it deferred. Keep it for a
-                          // data-pointer cast, which carries no descriptor. A
-                          // descriptor cast still needs concrete extents to be
-                          // built, so it keeps the actual argument's shape.
-                          if (dimension_[i].m_length == nullptr &&
-                                  dimension_[i].m_start == nullptr) {
-                              if (cast_physical_type ==
-                                      ASR::array_physical_typeType::DescriptorArray) {
-                                  valid_symbols = false;
-                                  break;
-                              }
-                              continue;
-                          }
-
-                          // 2. Safely extract the replaced memory (optimized or mutated)
-                          ASR::expr_t* replaced_length = r.replace_FunctionParam_with_arg(dimension_[i].m_length);
-                          ASR::expr_t* replaced_start = r.replace_FunctionParam_with_arg(dimension_[i].m_start);
-        
-                          // 3. Caller takes responsibility for duplication to prevent the DAG crash
-                          dimension_.p[i].m_length = (replaced_length == dimension_.p[i].m_length) ? caller_dup.duplicate_expr(replaced_length) : replaced_length;
-                          dimension_.p[i].m_start = (replaced_start == dimension_.p[i].m_start) ? caller_dup.duplicate_expr(replaced_start) : replaced_start;
-                          valid_symbols = c.check_and_update_symbols(dimension_[i].m_length) &&
-                                          c.check_and_update_symbols(dimension_[i].m_start) &&
-                                          !ASRUtils::has_unbounded_pointer_array_item(dimension_[i].m_length) &&
-                                          !ASRUtils::has_unbounded_pointer_array_item(dimension_[i].m_start);
-
-                          if (!valid_symbols) {
+                    bool has_non_deferred_dim = false;
+                    for (size_t d = 0; d < dimension_.size(); d++) {
+                        if (dimension_[d].m_length != nullptr ||
+                                dimension_[d].m_start != nullptr) {
+                            has_non_deferred_dim = true;
                             break;
-                          }
                         }
-                          // If the symbols are valid then include the dimension in ArrayPhysicalCast
-                       if (valid_symbols) {
-                          dimensions = &dimension_;
-                           if (current_function_dependencies.has_value()) {
-                            for (size_t j = 0; j < temp_function_dependencies.n; j++) {
-                                current_function_dependencies->get().push_back(al, temp_function_dependencies[j]);
+                    }
+                    if (!has_non_deferred_dim) {
+                        // A deferred extent is part of the dummy's declared
+                        // shape, not a symbol that has to be reachable from
+                        // the caller: an assumed-size `a(*)` keeps it deferred
+                        // for a data-pointer cast, while a descriptor cast
+                        // keeps the actual argument's shape.
+                        if (cast_physical_type !=
+                                ASR::array_physical_typeType::DescriptorArray) {
+                            for (size_t d = 0; d < dimension_.size(); d++) {
+                                dimension_.p[d].loc = arg->base.loc;
                             }
-                          }
+                            dimensions = &dimension_;
                         } else {
-                            // The dummy's extent cannot be carried into the
-                            // cast target, which therefore keeps the actual
-                            // argument's dimensions. When a substituted extent
-                            // references a symbol the caller cannot see,
-                            // codegen compares the actual with itself; when the
-                            // extent is deferred and the target is a descriptor
-                            // (a fixed-size actual passed to an assumed-shape
-                            // dummy), the cast is not a checked cast form, so
-                            // codegen emits no check. Both are pre-existing.
                             dimensions = nullptr;
                         }
+                    } else {
+                        // Defer FunctionParam substitution in dependent dummy
+                        // dimensions until all arguments have their physical
+                        // casts so parameter order (e.g. `buf(dims(1))` before
+                        // `dims(*)`) cannot expose un-cast actuals.
+                        dimensions = nullptr;
+                        deferred_cast_dims.push_back({
+                            i, arg, arg_array_t, orig_arg_type, orig_arg_array_t,
+                            physical_cast_type, cast_physical_type,
+                            is_orig_assumed_rank
+                        });
+                    }
                 }
 
                 //TO DO : Add appropriate errors in 'asr_uttils.h'.
@@ -15401,63 +15628,10 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     "Incompatible dimensions passed to " + (std::string)(ASR::down_cast<ASR::Function_t>(a_name_)->m_name)
                     + "(" + std::to_string(get_fixed_size_of_array(arg_array_t->m_dims,arg_array_t->n_dims)) + "/" + std::to_string(get_fixed_size_of_array(orig_arg_array_t->m_dims,orig_arg_array_t->n_dims))+")");
 
-                ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type(al,
-                                                                            physical_cast_type,
-                                                                            dimensions,
-                                                                            cast_physical_type,
-                                                                            true);
-                // A `StringArraySinglePointer` actual is one flat buffer of C
-                // characters, while a dummy with string descriptor elements
-                // takes a string descriptor over its characters. The cast
-                // converts the one into the other, so its result has the
-                // dummy's string physical type. The descriptor holds the
-                // element length, which such an actual always declares: an
-                // assumed-length bind(C) array dummy is not one flat buffer
-                // but a C descriptor (is_bindc_string_dummy_with_descriptor).
-                if (arg_array_t->m_physical_type ==
-                        ASR::array_physical_typeType::StringArraySinglePointer &&
-                    cast_physical_type !=
-                        ASR::array_physical_typeType::StringArraySinglePointer &&
-                    ASRUtils::is_character(*orig_arg_type) &&
-                    ASRUtils::get_string_type(orig_arg_type)->m_physical_type ==
-                        ASR::DescriptorString &&
-                    ASR::is_a<ASR::Array_t>(*cast_target_type)) {
-                    ASR::Array_t* cast_array_t = ASR::down_cast<ASR::Array_t>(
-                        cast_target_type);
-                    ASR::String_t* cast_str = ASRUtils::get_string_type(
-                        cast_target_type);
-                    ASR::ttype_t* descriptor_str = ASRUtils::TYPE(ASR::make_String_t(
-                        al, cast_str->base.base.loc, cast_str->m_kind,
-                        cast_str->m_len, cast_str->m_len_kind,
-                        ASR::DescriptorString));
-                    cast_target_type = ASRUtils::TYPE(ASR::make_Array_t(al,
-                        cast_array_t->base.base.loc, descriptor_str,
-                        cast_array_t->m_dims, cast_array_t->n_dims,
-                        cast_array_t->m_physical_type,
-                        cast_array_t->m_memory_space));
-                }
-                // For assumed-rank allocatable/pointer parameters, preserve the
-                // Allocatable/Pointer wrapper so the LLVM backend knows to use
-                // pointer-to-pointer semantics (%array.15**).
-                // Only wrap if not already wrapped (physical_cast_type may
-                // already include Pointer/Allocatable).
-                // Skip for BindC — CFI descriptors use single-pointer semantics.
-                ASR::ttype_t* raw_param_type = func_type->m_arg_types[i];
-                if (is_orig_assumed_rank &&
-                    func_type->m_abi != ASR::abiType::BindC &&
-                    ASR::is_a<ASR::Allocatable_t>(*raw_param_type) &&
-                    ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(arg)) &&
-                    !ASR::is_a<ASR::Allocatable_t>(*cast_target_type)) {
-                    cast_target_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al,
-                        arg->base.loc, cast_target_type));
-                } else if (is_orig_assumed_rank &&
-                           func_type->m_abi != ASR::abiType::BindC &&
-                           ASR::is_a<ASR::Pointer_t>(*raw_param_type) &&
-                           ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(arg)) &&
-                           !ASR::is_a<ASR::Pointer_t>(*cast_target_type)) {
-                    cast_target_type = ASRUtils::TYPE(ASR::make_Pointer_t(al,
-                        arg->base.loc, cast_target_type));
-                }
+                ASR::ttype_t* cast_target_type = build_cast_target_type(
+                    arg, arg_array_t, orig_arg_type, physical_cast_type,
+                    dimensions, cast_physical_type, is_orig_assumed_rank,
+                    func_type->m_arg_types[i]);
                 physical_cast_arg.m_value = ASRUtils::EXPR(
                                                 ASRUtils::make_ArrayPhysicalCast_t_util(
                                                     al,
@@ -15491,6 +15665,112 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
         if(is_stringToArray_cast_needed(arg_type, orig_arg_type) &&
                 !ASRUtils::is_assumed_rank_array(orig_arg_type)){
             a_args[i].m_value = &cast_string_to_array(al, arg, orig_arg_type)->base;
+        }
+    }
+
+    if (!deferred_cast_dims.empty()) {
+        // Resolve deferred dependent dimensions in dependency order so that
+        // `FunctionParam(k)` always sees the finalized cast of `a_args[k]`.
+        std::map<size_t, size_t> deferred_index_by_arg;
+        for (size_t idx = 0; idx < deferred_cast_dims.size(); idx++) {
+            deferred_index_by_arg[deferred_cast_dims[idx].arg_idx] = idx;
+        }
+        std::vector<int> resolve_state(deferred_cast_dims.size(), 0); // 0=unvisited, 1=visiting, 2=done
+
+        struct CollectParamDeps : public ASR::BaseWalkVisitor<CollectParamDeps> {
+            std::vector<size_t> params;
+            void visit_FunctionParam(const ASR::FunctionParam_t& fp) {
+                if (fp.m_param_number >= 0) {
+                    params.push_back(static_cast<size_t>(fp.m_param_number));
+                }
+            }
+        };
+
+        std::function<void(size_t)> resolve_deferred = [&](size_t idx) {
+            if (resolve_state[idx] != 0) {
+                return;
+            }
+            resolve_state[idx] = 1;
+            const DeferredCastDims& entry = deferred_cast_dims[idx];
+
+            CollectParamDeps param_deps;
+            for (size_t d = 0; d < entry.orig_arg_array_t->n_dims; d++) {
+                if (entry.orig_arg_array_t->m_dims[d].m_start) {
+                    param_deps.visit_expr(*entry.orig_arg_array_t->m_dims[d].m_start);
+                }
+                if (entry.orig_arg_array_t->m_dims[d].m_length) {
+                    param_deps.visit_expr(*entry.orig_arg_array_t->m_dims[d].m_length);
+                }
+            }
+            for (size_t dep_arg : param_deps.params) {
+                auto it = deferred_index_by_arg.find(dep_arg);
+                if (it != deferred_index_by_arg.end() && resolve_state[it->second] == 0) {
+                    resolve_deferred(it->second);
+                }
+            }
+
+            Vec<ASR::dimension_t> dimension_;
+            dimension_.from_pointer_n_copy(al, entry.orig_arg_array_t->m_dims,
+                entry.orig_arg_array_t->n_dims);
+            // Replace FunctionParam in dimensions and check whether its symbols are accessible from current_scope
+            // Self is already in a_args (at the PASS position), so
+            // FunctionParam indices align 1:1 with a_args indices.
+            ReplaceFunctionParamWithArg r(al, a_args, n_args);
+            SetChar temp_function_dependencies;
+            CheckSymbolReplacer c(al, current_scope, temp_function_dependencies);
+            ASRUtils::ExprStmtDuplicator caller_dup(al);
+            caller_dup.allow_procedure_calls = true;
+            caller_dup.success = true;
+
+            bool valid_symbols = true;
+            for (size_t d = 0; d < dimension_.size(); d++) {
+                dimension_.p[d].loc = entry.arg->base.loc;
+                if (dimension_[d].m_length == nullptr &&
+                        dimension_[d].m_start == nullptr) {
+                    if (entry.cast_physical_type ==
+                            ASR::array_physical_typeType::DescriptorArray) {
+                        valid_symbols = false;
+                        break;
+                    }
+                    continue;
+                }
+                ASR::expr_t* replaced_length = r.replace_FunctionParam_with_arg(dimension_[d].m_length);
+                ASR::expr_t* replaced_start = r.replace_FunctionParam_with_arg(dimension_[d].m_start);
+                dimension_.p[d].m_length = (replaced_length == dimension_[d].m_length)
+                    ? caller_dup.duplicate_expr(replaced_length) : replaced_length;
+                dimension_.p[d].m_start = (replaced_start == dimension_[d].m_start)
+                    ? caller_dup.duplicate_expr(replaced_start) : replaced_start;
+                valid_symbols = c.check_and_update_symbols(dimension_[d].m_length) &&
+                                c.check_and_update_symbols(dimension_[d].m_start) &&
+                                !ASRUtils::has_unbounded_pointer_array_item(dimension_[d].m_length) &&
+                                !ASRUtils::has_unbounded_pointer_array_item(dimension_[d].m_start);
+                if (!valid_symbols) {
+                    break;
+                }
+            }
+            if (valid_symbols) {
+                if (current_function_dependencies.has_value()) {
+                    for (size_t j = 0; j < temp_function_dependencies.n; j++) {
+                        current_function_dependencies->get().push_back(
+                            al, temp_function_dependencies[j]);
+                    }
+                }
+                ASR::ttype_t* cast_target_type = build_cast_target_type(
+                    entry.arg, entry.arg_array_t, entry.orig_arg_type,
+                    entry.physical_cast_type, &dimension_,
+                    entry.cast_physical_type, entry.is_orig_assumed_rank,
+                    func_type->m_arg_types[entry.arg_idx]);
+                a_args[entry.arg_idx].m_value = ASRUtils::EXPR(
+                    ASRUtils::make_ArrayPhysicalCast_t_util(
+                        al, entry.arg->base.loc, entry.arg,
+                        entry.arg_array_t->m_physical_type,
+                        entry.cast_physical_type, cast_target_type, nullptr));
+            }
+            resolve_state[idx] = 2;
+        };
+
+        for (size_t idx = 0; idx < deferred_cast_dims.size(); idx++) {
+            resolve_deferred(idx);
         }
     }
 }
@@ -16027,15 +16307,14 @@ ASR::expr_t* struct_base_lending_shape(ASR::ArrayItem_t* x) {
     }
     // The chain has to bottom out in an array variable or an array component
     // of a scalar, or in a section of one, as in `w(2:4)%u(1)`: a section is
-    // an array in its own right, whose shape the reference takes. An element
-    // underneath is a scalar. A section with a vector subscript is not
-    // supported here and is left alone.
+    // an array in its own right, whose shape the reference takes. So is a
+    // selection with a vector subscript, as in `w(idx)%u(1)` or
+    // `w(idx, 2:3)%u(1)`. An element underneath is a scalar.
+    if( is_vector_subscripted_selection(root) ) {
+        return base;
+    }
     if( ASR::is_a<ASR::ArraySection_t>(*root) ) {
-        ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(root);
-        if( is_array_indexed_with_array_indices(section) ) {
-            return nullptr;
-        }
-        root = section->m_v;
+        root = ASR::down_cast<ASR::ArraySection_t>(root)->m_v;
     }
     if( ASR::is_a<ASR::ArrayItem_t>(*root) ) {
         // The chain bottoms out in an element selection of its own, as in
@@ -16060,6 +16339,28 @@ ASR::expr_t* struct_base_lending_shape(ASR::ArrayItem_t* x) {
         return nullptr;
     }
     return base;
+}
+
+ASR::expr_t** vector_subscripted_struct_base(ASR::expr_t** expr_address) {
+    ASR::expr_t** address = expr_address;
+    while( true ) {
+        ASR::expr_t* expr = *address;
+        if( ASR::is_a<ASR::StructInstanceMember_t>(*expr) ) {
+            address = &ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+            continue;
+        }
+        if( address != expr_address && is_vector_subscripted_selection(expr) ) {
+            return address;
+        }
+        // Past the element selection of `w(idx)%u(2)`, which is shaped
+        // like the array below it.
+        if( !ASR::is_a<ASR::ArrayItem_t>(*expr) ||
+            struct_base_lending_shape(
+                ASR::down_cast<ASR::ArrayItem_t>(expr)) == nullptr ) {
+            return nullptr;
+        }
+        address = &ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v;
+    }
 }
 
 ASR::ttype_t* create_array_type_with_empty_dims(Allocator& al,
@@ -16323,7 +16624,8 @@ bool is_side_effect_free_function(ASR::Function_t &fn,
                     if (scope == nullptr || (v->m_intent !=
                             ASR::intentType::Local && v->m_intent !=
                             ASR::intentType::ReturnVar) ||
-                            v->m_storage == ASR::storage_typeType::Save) {
+                            v->m_storage == ASR::storage_typeType::Save ||
+                            v->m_storage == ASR::storage_typeType::Threadprivate) {
                         free = false;
                     }
                 }
@@ -17775,6 +18077,109 @@ bool is_eligible_for_available_externally_body(const ASR::Function_t &x) {
         }
     }
     return true;
+}
+
+ASR::Variable_t *association_variable(ASR::expr_t *expr) {
+    if (!expr) return nullptr;
+    switch (expr->type) {
+        case ASR::exprType::Var: {
+            auto *variable = get_variable_from_symbol(symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v));
+            return variable && variable->m_storage == ASR::storage_typeType::Association
+                ? variable : nullptr;
+        }
+        case ASR::exprType::StructInstanceMember:
+            return association_variable(ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v);
+        case ASR::exprType::ArrayItem:
+            return association_variable(ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v);
+        case ASR::exprType::ArraySection:
+            return association_variable(ASR::down_cast<ASR::ArraySection_t>(expr)->m_v);
+        case ASR::exprType::StringItem:
+            return association_variable(ASR::down_cast<ASR::StringItem_t>(expr)->m_arg);
+        case ASR::exprType::StringSection:
+            return association_variable(ASR::down_cast<ASR::StringSection_t>(expr)->m_arg);
+        case ASR::exprType::ArrayPhysicalCast:
+            return association_variable(ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+        case ASR::exprType::Cast:
+            return association_variable(ASR::down_cast<ASR::Cast_t>(expr)->m_arg);
+        case ASR::exprType::ComplexRe:
+            return association_variable(ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+        case ASR::exprType::ComplexIm:
+            return association_variable(ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+        default: return nullptr;
+    }
+}
+
+ASR::expr_t *association_value(const ASR::Variable_t &variable) {
+    auto *owner = variable.m_parent_symtab ? variable.m_parent_symtab->asr_owner : nullptr;
+    if (!owner || !ASR::is_a<ASR::symbol_t>(*owner)) return nullptr;
+    ASR::stmt_t **body = nullptr;
+    size_t n = 0;
+    auto *symbol = ASR::down_cast<ASR::symbol_t>(owner);
+    if (ASR::is_a<ASR::Block_t>(*symbol)) {
+        auto *block = ASR::down_cast<ASR::Block_t>(symbol);
+        body = block->m_body; n = block->n_body;
+    } else if (ASR::is_a<ASR::AssociateBlock_t>(*symbol)) {
+        auto *block = ASR::down_cast<ASR::AssociateBlock_t>(symbol);
+        body = block->m_body; n = block->n_body;
+    }
+    ASR::expr_t *value = nullptr;
+    for (size_t i = 0; i < n; i++) {
+        if (!ASR::is_a<ASR::Associate_t>(*body[i])) continue;
+        auto *binding = ASR::down_cast<ASR::Associate_t>(body[i]);
+        if (!binding->m_target || !ASR::is_a<ASR::Var_t>(*binding->m_target) ||
+                ASR::down_cast<ASR::Var_t>(binding->m_target)->m_v != &variable.base) continue;
+        if (value) return nullptr;
+        value = binding->m_value;
+    }
+    return value;
+}
+
+static ASR::expr_t *association_source(ASR::expr_t *value) {
+    if (ASR::is_a<ASR::Cast_t>(*value)) {
+        return ASR::down_cast<ASR::Cast_t>(value)->m_arg;
+    }
+    return nullptr;
+}
+
+bool association_is_definable(ASR::expr_t *value) {
+    if (!value) return false;
+    if (auto *source = association_source(value)) return association_is_definable(source);
+    if (ASR::is_a<ASR::StructInstanceMember_t>(*value)) {
+        auto *member = ASR::down_cast<ASR::StructInstanceMember_t>(value);
+        return is_pointer(expr_type(value)) || association_is_definable(member->m_v);
+    }
+    if (ASR::is_a<ASR::ArrayItem_t>(*value)) {
+        return association_is_definable(ASR::down_cast<ASR::ArrayItem_t>(value)->m_v);
+    }
+    if (ASR::is_a<ASR::ArraySection_t>(*value)) {
+        return association_is_definable(ASR::down_cast<ASR::ArraySection_t>(value)->m_v);
+    }
+    if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*value)) {
+        return association_is_definable(ASR::down_cast<ASR::ArrayPhysicalCast_t>(value)->m_arg);
+    }
+    if (auto *variable = association_variable(value)) {
+        return variable->m_intent != ASR::intentType::In;
+    }
+    if (!ASR::is_a<ASR::Var_t>(*value)) return false;
+    auto *variable = get_variable_from_symbol(symbol_get_past_external(
+        ASR::down_cast<ASR::Var_t>(value)->m_v));
+    return variable && variable->m_storage != ASR::storage_typeType::Parameter &&
+        (variable->m_intent != ASR::intentType::In || is_pointer(variable->m_type));
+}
+
+bool association_has_target(ASR::expr_t *value) {
+    if (!value) return false;
+    if (auto *source = association_source(value)) return association_has_target(source);
+    if (association_variable(value)) return is_valid_pointer_assignment_target(value);
+    if (ASR::is_a<ASR::StructInstanceMember_t>(*value) ||
+            ASR::is_a<ASR::ArrayItem_t>(*value)) {
+        return is_valid_pointer_assignment_target(value);
+    }
+    if (!ASR::is_a<ASR::Var_t>(*value)) return false;
+    auto *variable = get_variable_from_symbol(symbol_get_past_external(
+        ASR::down_cast<ASR::Var_t>(value)->m_v));
+    return variable && (variable->m_target_attr || is_pointer(variable->m_type));
 }
 
 } // namespace ASRUtils

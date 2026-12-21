@@ -5,6 +5,7 @@
 #include <vector>
 #include <filesystem>
 #include <libasr/containers.h>
+#include <libasr/warning_controls.h>
 
 namespace LCompilers {
 
@@ -17,6 +18,36 @@ enum Platform {
     FreeBSD,
     OpenBSD,
 };
+
+// The relocation model of the generated code: the target's default,
+// position independent code (`--pic`) or code for a position independent
+// executable (`--pie`). `--pie` does not select a PIE link.
+enum class RelocationModel {
+    Default,
+    PIC,
+    PIE,
+};
+
+enum class CodeModel {
+    Default,
+    Tiny,
+    Small,
+    Kernel,
+    Medium,
+    Large,
+};
+
+inline std::string code_model_to_string(CodeModel cm) {
+    switch (cm) {
+        case CodeModel::Default: return "default";
+        case CodeModel::Tiny: return "tiny";
+        case CodeModel::Small: return "small";
+        case CodeModel::Kernel: return "kernel";
+        case CodeModel::Medium: return "medium";
+        case CodeModel::Large: return "large";
+    }
+    return "default";
+}
 
 std::string pf2s(Platform);
 Platform get_platform();
@@ -196,6 +227,10 @@ struct CompilerOptions {
     PassOptions po;
 
     bool fixed_form = false;
+    // In fixed form, text after this column is ignored and a continued
+    // character literal is padded with blanks to it; 0 means the whole line
+    // is used, without padding (`-ffixed-line-length-N`, `-none`)
+    int fixed_form_line_length = 72;
     bool interactive = false;
     // Emit the polls that let an interactive cell be interrupted (set by
     // FortranEvaluator when it can interrupt cells; see
@@ -244,6 +279,7 @@ struct CompilerOptions {
     // stream finishes (programmatic dependent launch, `--gpu-overlap`).
     bool gpu_overlap = false;
     std::string openmp_lib_dir = "";
+    std::string coarray_lib_dir = "";
     bool lookup_name = false;
     bool rename_symbol = false;
     std::string line = "";
@@ -265,7 +301,8 @@ struct CompilerOptions {
         It is overridden by `generate_object_code` option.
     */
     bool generate_code_for_global_procedures = false;
-    bool show_warnings = true;
+    // The warning options in command line order
+    std::vector<WarningControl> warning_controls;
     bool show_style_suggestions = true;
     bool logical_casting = false;
     bool show_error_banner = true;
@@ -282,6 +319,8 @@ struct CompilerOptions {
     std::string march = "";
     std::string mcpu = "";
     std::string mtune = "";
+    CodeModel code_model = CodeModel::Default;
+    RelocationModel relocation_model = RelocationModel::Default;
     std::string arg_o = "";
     bool emit_debug_info = false;
     bool enable_cpython = false;

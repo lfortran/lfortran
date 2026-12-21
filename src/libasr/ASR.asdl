@@ -128,7 +128,12 @@ stmt
     | SyncMemory(expr? stat, expr? errmsg)
     | SyncTeam(expr team, expr? stat, expr? errmsg)
     | FormTeam(expr team_number, expr team, expr? new_index, expr? stat, expr? errmsg)
-    | ChangeTeam(identifier? name, expr team, expr? stat, expr? errmsg, stmt* body, expr? end_stat, expr? end_errmsg)
+    -- A CHANGE TEAM construct. Each of its coarray associations names an
+    -- associate name and the coarray it is associated with while the
+    -- construct runs. The associate names are construct entities: they are
+    -- declared in the Block whose body is this statement, and the selectors
+    -- in the scopes that enclose it.
+    | ChangeTeam(identifier? name, expr team, coarray_association* coarray_associations, expr? stat, expr? errmsg, stmt* body, expr? end_stat, expr? end_errmsg)
     | ListAppend(expr a, expr ele)
     | AssociateBlockCall(symbol m)
     | SelectType(expr selector, identifier? assoc_name, type_stmt* body, stmt* default)
@@ -385,6 +390,8 @@ cast_kind = RealToInteger | IntegerToReal | LogicalToReal | RealToReal | Integer
 -- `NonExtensible` is a plain `deferred type ::` with no attribute.
 deferred_type_attr = NonExtensible | Extensible | Abstract
 cptr_kind = CPointer | CFunPointer | CPtrUnspecified
+-- Association is a construct-local data alias bound once by Associate.
+-- It owns no storage and confers neither POINTER nor ALLOCATABLE.
 -- Caller-provided storage for a function result lowered to a dummy argument.
 -- A Variable of HostAssociated storage has no storage of its own: it denotes
 -- the variable designated by its symbolic_value, a StructInstanceMember of a
@@ -398,7 +405,7 @@ cptr_kind = CPointer | CFunPointer | CPtrUnspecified
 -- Its storage lasts as long as its scope like Default storage, and its owned
 -- memory is freed on deallocation and at scope exit, without invoking user
 -- FINAL subroutines (F2018 7.5.6.3).
-storage_type = Default | Save | Parameter | Threadprivate | ResultArgument | HostAssociated | TemporaryValue
+storage_type = Default | Save | Parameter | Threadprivate | Association | ResultArgument | HostAssociated | TemporaryValue
 -- How a CommonBlock view provides the block's storage: a Tentative view
 -- gives no initial value, an Initialized one gives initial values (even all
 -- zero ones) through its variables, and an External one (in a module read
@@ -465,6 +472,9 @@ tbind = Bind(string lang, string name)
 array_extent_check = (int left, int right, int dim, expr left_extent, expr right_extent)
 array_index = (expr? left, expr? right, expr? step)
 coarray_index = (expr? index, codimension_type star)
+-- `associate_name` is a Var of a coarray of its own codimensions, and
+-- `selector` a Var of the coarray it is associated with (see ChangeTeam).
+coarray_association = (expr associate_name, expr selector)
 do_loop_head = (expr? v, expr? start, expr? end, expr? increment)
 case_stmt = CaseStmt(expr* test, stmt* body, bool fall_through) | CaseStmt_Range(expr? start, expr? end, stmt* body)
 type_stmt = TypeStmtName(symbol sym, stmt* body) | ClassStmt(symbol sym, stmt* body) | TypeStmtType(ttype type, stmt* body)
@@ -503,6 +513,7 @@ omp_clause
   | OMPIndependent()
   | OMPTargetRequested()
   | OMPCriticalName(identifier name)
+  | OMPProcBind(proc_bind_kind kind)
   -- When `condition` holds on entry to a parallel region assigned to the
   -- device, its iterations together assign every element of `array` before
   -- any of them reads it: what the host holds there need not reach the
@@ -516,5 +527,8 @@ map_type
     
 schedule_type
     = Static | Dynamic | Guided | Auto | Runtime
+
+proc_bind_kind
+    = ProcBindPrimary | ProcBindClose | ProcBindSpread
 
 }
