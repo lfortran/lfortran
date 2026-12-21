@@ -1,0 +1,13 @@
+{
+    "basename": "run-implicit_argument_casting_01-c2d7b2f",
+    "cmd": "lfortran --implicit-argument-casting --no-implicit-argument-casting --no-color {infile}",
+    "infile": "tests/../integration_tests/implicit_argument_casting_01.f90",
+    "infile_hash": "3ed389916666e17233ec1aa288c9e7cfee00c97aacc83db1aeec5c7b",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-implicit_argument_casting_01-c2d7b2f.stderr",
+    "stderr_hash": "526ce82d504ffeb4b6ab6ee5851e6a6df8e2b3cce06626bc1926c360",
+    "returncode": 1
+}

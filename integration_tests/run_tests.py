@@ -96,7 +96,7 @@ def run_test(backend, std, test_pattern=None, smoke=False, exclude=(), select_la
         run_cmd(f"FC=lfortran cmake -DLFORTRAN_BACKEND={backend} "
             f"-DFAST={fast_tests} -DDETECT_LEAKS={detect_leaks_tests} "
             f"-DLLVM_GOC={separate_compilation} "
-            f"-DCMAKE_Fortran_FLAGS=\"-fPIC\" {std_string}" + common,
+            f"-DCMAKE_Fortran_FLAGS=\"--pic\" {std_string}" + common,
                 cwd=cwd)
     else:
         run_cmd(f"FC=lfortran cmake -DLFORTRAN_BACKEND={backend} -DFAST={fast_tests} "
