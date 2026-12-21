@@ -1209,6 +1209,22 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         current_expr = current_expr_copy_161;
     }
 
+    void replace_BitCast(ASR::BitCast_t* x) {
+        ASR::BaseExprReplacer<ReplaceArrayConstant>::replace_BitCast(x);
+        // BitCast constructs its own result type whose dimension length may
+        // reference an ArrayConstructor (e.g. transfer((/ a(1:n) /), mold))
+        // that must still be lowered into a temporary.
+        ASR::BaseExprReplacer<ReplaceArrayConstant>::replace_ttype(x->m_type);
+    }
+
+    void replace_ttype(ASR::ttype_t* /*x*/) {
+        // Do nothing. Array constants that appear inside type metadata
+        // (e.g. FunctionType argument dimensions or dynamic-length strings)
+        // are not executable statements, and type nodes may be shared across
+        // scopes. Replacing them here creates local variables in the wrong
+        // scope or dangling references.
+    }
+
 };
 
 class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayConstantVisitor>
