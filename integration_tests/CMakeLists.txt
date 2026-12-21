@@ -1762,6 +1762,7 @@ RUN(NAME gpu_elemental_reduction_01 LABELS gfortran llvm metal cuda NO_FAST_MATH
 RUN(NAME gpu_private_reduction_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
 RUN(NAME gpu_private_reduction_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_private_map_forwarding_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
+RUN(NAME gpu_private_map_forwarding_02 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-loop-opts=none)
 RUN(NAME gpu_residue_unroll_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_residue_unroll_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_residue_unroll_03 FAIL LABELS gfortran llvm metal cuda)
