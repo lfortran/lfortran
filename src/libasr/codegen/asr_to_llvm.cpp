@@ -16654,24 +16654,29 @@ public:
 
     void visit_CPtrToPointer(const ASR::CPtrToPointer_t& x) {
         ASR::expr_t *cptr = x.m_cptr, *fptr = x.m_ptr, *shape = x.m_shape;
-        int reduce_loads = 0;
+        int64_t ptr_loads_copy = ptr_loads;
+        ASR::ttype_t* cptr_asr_type = ASRUtils::expr_type(cptr);
+        ptr_loads = 2 - !LLVM::is_llvm_pointer(*cptr_asr_type);
         if( ASR::is_a<ASR::Var_t>(*cptr) ) {
             ASR::Variable_t* cptr_var = ASRUtils::EXPR2VAR(cptr);
-            reduce_loads = LLVM::is_cptr_dummy_held_by_value(*cptr_var);
+            if( LLVM::is_cptr_dummy_held_by_value(*cptr_var) ) {
+                ptr_loads = 0;
+            }
         }
+        this->visit_expr_wrapper(cptr, true);
+        llvm::Value* llvm_cptr = tmp;
+        if( LLVM::is_llvm_pointer(*cptr_asr_type) &&
+            (ASR::is_a<ASR::StructInstanceMember_t>(*cptr) ||
+             ASR::is_a<ASR::ArrayItem_t>(*cptr)) ) {
+            llvm::Type* llvm_cptr_type = llvm_utils->get_type_from_ttype_t_util(
+                cptr, ASRUtils::type_get_past_allocatable_pointer(cptr_asr_type),
+                module.get());
+            llvm_cptr = llvm_utils->CreateLoad2(llvm_cptr_type, llvm_cptr);
+        }
+        ptr_loads = ptr_loads_copy;
         if( ASRUtils::is_array(ASRUtils::expr_type(fptr)) &&
             ASRUtils::extract_physical_type(ASRUtils::expr_type(fptr)) !=
                 ASR::array_physical_typeType::UnboundedPointerArray ) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 1 - reduce_loads;
-            this->visit_expr(*cptr);
-            llvm::Value* llvm_cptr = tmp;
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*cptr)) {
-                // `type(c_ptr)` requires an extra load here
-                // TODO: be more explicit about ptr_loads: https://github.com/lfortran/lfortran/issues/4245
-                llvm::Type* llvm_cptr_type = llvm_utils->get_type_from_ttype_t_util(cptr, ASRUtils::expr_type(cptr), module.get());
-                llvm_cptr = llvm_utils->CreateLoad2(llvm_cptr_type, llvm_cptr);
-            }
             ptr_loads = 0;
             this->visit_expr(*fptr);
             llvm::Value* llvm_fptr = tmp;
@@ -16793,18 +16798,6 @@ public:
             }
             builder->CreateStore(folded, arr_descr->get_folded_offset(llvm_fptr_type, llvm_fptr, false));
         } else {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 1 - reduce_loads;
-            this->visit_expr(*cptr);
-            llvm::Value* llvm_cptr = tmp;
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*cptr)) {
-                // Load the actual pointer value for type(c_ptr) members
-                llvm::Type* cptr_llvm_type = llvm::Type::getInt8Ty(context)->getPointerTo(); // void*
-                llvm_cptr = llvm_utils->CreateLoad2(cptr_llvm_type, llvm_cptr);
-            } else if (ASR::is_a<ASR::ArrayItem_t>(*cptr)) {
-                llvm::Type* cptr_llvm_type = llvm_utils->get_type_from_ttype_t_util(cptr, ASRUtils::expr_type(cptr), module.get());
-                llvm_cptr = llvm_utils->CreateLoad2(cptr_llvm_type, llvm_cptr);
-            }
             bool is_unbounded_array = ASRUtils::is_array(ASRUtils::expr_type(fptr)) &&
                 ASRUtils::extract_physical_type(ASRUtils::expr_type(fptr)) ==
                     ASR::array_physical_typeType::UnboundedPointerArray;
@@ -16836,7 +16829,6 @@ public:
                     builder->CreateStore(llvm_cptr, llvm_fptr);
                 }
             }
-            ptr_loads = ptr_loads_copy;
             tmp = nullptr;
         }
     }
