@@ -10030,6 +10030,9 @@ bool is_value_constant(ASR::expr_t *a_value) {
         } case ASR::exprType::Cast: {
             ASR::Cast_t* cast_t = ASR::down_cast<ASR::Cast_t>(a_value);
             return is_constant_operand(cast_t->m_arg);
+        } case ASR::exprType::FunctionPointerCast: {
+            ASR::FunctionPointerCast_t* fpc = ASR::down_cast<ASR::FunctionPointerCast_t>(a_value);
+            return is_constant_operand(fpc->m_arg);
         } case ASR::exprType::ArrayReshape: {
             ASR::ArrayReshape_t*
                 array_reshape = ASR::down_cast<ASR::ArrayReshape_t>(a_value);

@@ -5991,146 +5991,6 @@ public:
         return ASR::pointer_bounds_formType::PointerBoundsSpec;
     }
 
-    // True if the scalar character type `t` has the constant length `len`.
-    static bool constant_character_length(ASR::ttype_t* t, int64_t& len) {
-        if (!ASRUtils::is_character(*t) || ASRUtils::is_array(t)) {
-            return false;
-        }
-        ASR::expr_t* t_len = ASRUtils::get_string_type(t)->m_len;
-        return t_len != nullptr && (ASRUtils::extract_value(t_len, len)
-            || ASRUtils::extract_value(ASRUtils::expr_value(t_len), len));
-    }
-
-    // True if functions with the results `a` and `b` have the same type
-    // and type parameters. Character lengths are compared only when both
-    // are constants: the result of a function with an implicit interface
-    // can have an assumed length.
-    static bool same_function_result_type(ASR::ttype_t* a, ASR::ttype_t* b) {
-        if (ASRUtils::is_character(*a) && ASRUtils::is_character(*b)) {
-            if (ASRUtils::is_array(a) || ASRUtils::is_array(b) ||
-                    ASRUtils::extract_kind_from_ttype_t(a) !=
-                        ASRUtils::extract_kind_from_ttype_t(b)) {
-                return false;
-            }
-            int64_t len_a = 0, len_b = 0;
-            if (constant_character_length(a, len_a) &&
-                    constant_character_length(b, len_b)) {
-                return len_a == len_b;
-            }
-            return true;
-        }
-        return ASRUtils::types_equal(a, b, nullptr, nullptr);
-    }
-
-    // The type of a function result `t` in a diagnostic, with the constant
-    // length of a character result.
-    static std::string function_result_type_str(ASR::ttype_t* t) {
-        int64_t len = 0;
-        if (constant_character_length(t, len)) {
-            return "character(len=" + std::to_string(len) + ")";
-        }
-        return ASRUtils::type_to_str_with_kind(t, nullptr);
-    }
-
-    // The reason a reference to the procedure `f` requires an explicit
-    // interface (F2018 15.4.2.2), or an empty string.
-    static std::string explicit_interface_reason(ASR::Function_t* f) {
-        if (ASRUtils::get_FunctionType(f)->m_abi == ASR::abiType::BindC) {
-            return "the target has the bind attribute";
-        }
-        for (size_t i = 0; i < f->n_args; i++) {
-            if (!ASR::is_a<ASR::Var_t>(*f->m_args[i])) continue;
-            ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(f->m_args[i])->m_v;
-            if (!ASR::is_a<ASR::Variable_t>(*arg)) continue;
-            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(arg);
-            std::string dummy = "the dummy argument '" + std::string(v->m_name)
-                + "' of the target ";
-            if (v->m_presence == ASR::presenceType::Optional) {
-                return dummy + "is optional";
-            }
-            if (ASRUtils::is_allocatable(v->m_type)) {
-                return dummy + "is allocatable";
-            }
-            if (ASRUtils::is_pointer(v->m_type)) {
-                return dummy + "is a pointer";
-            }
-            if (v->m_target_attr) {
-                return dummy + "has the target attribute";
-            }
-            if (v->m_value_attr) {
-                return dummy + "has the value attribute";
-            }
-            if (v->m_is_asynchronous) {
-                return dummy + "is asynchronous";
-            }
-            if (v->m_is_volatile) {
-                return dummy + "is volatile";
-            }
-            if (v->n_codims > 0) {
-                return dummy + "is a coarray";
-            }
-            if (ASRUtils::is_assumed_rank_array(v->m_type)) {
-                return dummy + "is assumed-rank";
-            }
-            if (ASRUtils::is_array(v->m_type) && ASRUtils::extract_physical_type(
-                    v->m_type) == ASR::array_physical_typeType::DescriptorArray) {
-                return dummy + "is assumed-shape";
-            }
-            if (ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type))) {
-                return dummy + "is polymorphic";
-            }
-        }
-        if (f->m_return_var != nullptr) {
-            ASR::ttype_t* result = ASRUtils::expr_type(f->m_return_var);
-            if (ASRUtils::is_array(result)) {
-                return "the result of the target is an array";
-            }
-            if (ASRUtils::is_allocatable(result)) {
-                return "the result of the target is allocatable";
-            }
-            if (ASRUtils::is_pointer(result)) {
-                return "the result of the target is a pointer";
-            }
-            ASR::ttype_t* result_type = ASRUtils::extract_type(result);
-            if (ASR::is_a<ASR::String_t>(*result_type)) {
-                ASR::String_t* str = ASR::down_cast<ASR::String_t>(result_type);
-                if (str->m_len_kind == ASR::string_length_kindType::ExpressionLength
-                        && str->m_len != nullptr
-                        && ASRUtils::expr_value(str->m_len) == nullptr) {
-                    return "the result of the target has a character length "
-                        "that is not a constant expression";
-                }
-            }
-        }
-        return "";
-    }
-
-    // The procedure with an explicit interface that the procedure
-    // designator `value` designates, or null.
-    static ASR::Function_t* designated_explicit_procedure(ASR::expr_t* value) {
-        ASR::symbol_t* sym = nullptr;
-        if (ASR::is_a<ASR::Var_t>(*value)) {
-            sym = ASR::down_cast<ASR::Var_t>(value)->m_v;
-        } else if (ASR::is_a<ASR::StructInstanceMember_t>(*value)) {
-            sym = ASR::down_cast<ASR::StructInstanceMember_t>(value)->m_m;
-        }
-        if (sym == nullptr || ASRUtils::is_intrinsic_symbol(
-                ASRUtils::symbol_get_past_external(sym))) {
-            return nullptr;
-        }
-        sym = ASRUtils::symbol_get_past_external(sym);
-        if (!ASR::is_a<ASR::Function_t>(*sym) && !(ASR::is_a<ASR::Variable_t>(*sym)
-                && ASR::down_cast<ASR::Variable_t>(sym)->m_type_declaration)) {
-            return nullptr;
-        }
-        ASR::Function_t* f = ASRUtils::get_function(sym);
-        if (f == nullptr || ASRUtils::is_opaque_procedure_type(
-                f->m_function_signature)) {
-            return nullptr;
-        }
-        return f;
-    }
-
     void visit_Associate(const AST::Associate_t& x) {
         if (AST::is_a<AST::FuncCallOrArray_t>(*x.m_target)) {
             pointer_bounds_args =
@@ -13064,17 +12924,22 @@ public:
                     }
                     f = ASR::down_cast<ASR::Function_t>(f4);
                 } else if (ASR::is_a<ASR::Variable_t>(*final_sym)) {
-                    if (compiler_options.implicit_interface && v_expr != nullptr &&
+                    if (compiler_options.implicit_interface &&
                             ASRUtils::is_opaque_procedure_type(
                                 ASRUtils::symbol_type(final_sym))) {
-                        // A procedure pointer component of a type of another
+                        // A procedure pointer variable or component of another
                         // module with an implicit interface is called through
                         // an interface built from this call's actuals.
-                        final_sym = implicit_component_call_target(
-                            x.base.base.loc, sub_name, original_sym, v_expr, args,
-                            component_procedure);
-                        original_sym = nullptr;
-                        nopass = true;
+                        if (v_expr != nullptr) {
+                            final_sym = implicit_component_call_target(
+                                x.base.base.loc, sub_name, original_sym, v_expr, args,
+                                component_procedure);
+                            original_sym = nullptr;
+                            nopass = true;
+                            break;
+                        }
+                        final_sym = implicit_call_target(x.base.base.loc, sub_name,
+                            original_sym, args, nullptr, nullptr);
                         break;
                     }
                     // A procedure pointer component receives the passed

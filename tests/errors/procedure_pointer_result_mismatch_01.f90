@@ -107,3 +107,40 @@ contains
         chn = ""
     end function
 end subroutine
+
+module proc_ptr_init_implicit_mismatch
+    implicit none
+    procedure(), pointer :: p_shape => sub_assumed_shape  ! {Error} `a` of the target is assumed-shape
+    procedure(real), pointer :: p_kind => fn_r8  ! {Error} result is real(8), not real(4)
+    procedure(integer), pointer :: p_sub => sub_ok  ! {Error} target is a subroutine
+    type :: t_init_bad
+        procedure(), pointer, nopass :: c_shape => sub_assumed_shape  ! {Error} `a` of the target is assumed-shape
+        procedure(real), pointer, nopass :: c_kind => fn_r8  ! {Error} result is real(8), not real(4)
+    end type
+contains
+    subroutine sub_assumed_shape(a)
+        real(8), intent(inout) :: a(:)
+        a = a + 1.0d0
+    end subroutine
+    real(8) function fn_r8(x)
+        real(8), intent(in) :: x
+        fn_r8 = x
+    end function
+    subroutine sub_ok(x)
+        integer, intent(inout) :: x
+        x = x + 1
+    end subroutine
+end module
+
+subroutine proc_ptr_init_external_mismatch()
+    implicit none
+    interface
+        integer function int_fn(k)
+            integer, intent(in) :: k
+        end function
+    end interface
+    external :: untyped_ext
+    real, external :: real_ext
+    procedure(int_fn), pointer :: p1 => untyped_ext  ! {Error} not a function
+    procedure(int_fn), pointer :: p2 => real_ext  ! {Error} result is real(4), not integer(4)
+end subroutine
