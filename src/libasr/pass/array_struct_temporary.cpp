@@ -3085,6 +3085,13 @@ class ContainsFunctionReference:
         ASR::BaseWalkVisitor<ContainsFunctionReference>::visit_IntrinsicImpureFunction(x);
     }
 
+    // Not skipped with compile-time values, which share its field name
+    void visit_call_arg(const ASR::call_arg_t& x) {
+        if (x.m_value) {
+            visit_expr(*x.m_value);
+        }
+    }
+
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 };
 
@@ -3802,6 +3809,13 @@ class MayReadAssignmentTarget:
         }
     }
 
+    // Not skipped with compile-time values, which share its field name
+    void visit_call_arg(const ASR::call_arg_t& x) {
+        if( x.m_value ) {
+            visit_expr(*x.m_value);
+        }
+    }
+
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 };
 
@@ -3986,6 +4000,17 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
     bool root_is_dummy = false;
     bool root_is_pointer = false;
     bool component_is_pointer = false;
+    bool component_is_composite = false;
+
+    static bool is_composite_type(ASR::ttype_t* type) {
+        if( type == nullptr ) {
+            return false;
+        }
+        type = ASRUtils::extract_type(type);
+        return ASR::is_a<ASR::StructType_t>(*type) ||
+            ASR::is_a<ASR::UnionType_t>(*type) ||
+            ASR::is_a<ASR::Reference_t>(*type);
+    }
 
     bool is_pointer_variable(ASR::symbol_t* sym) {
         return ASR::is_a<ASR::Variable_t>(*sym) &&
@@ -4038,6 +4063,8 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
         }
         if( component != nullptr ) {
             component_is_pointer = is_pointer_variable(component);
+            component_is_composite = is_composite_type(
+                ASRUtils::symbol_type(component));
         }
     }
 
@@ -4052,23 +4079,73 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
 
     void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
         ASR::symbol_t* member = ASRUtils::symbol_get_past_external(x.m_m);
-        if( member == component ||
+        if( (component != nullptr && member == component) ||
             (root_may_be_pointer_target() && is_pointer_variable(member)) ) {
             found = true;
             return;
         }
-        ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(x.m_v);
-        if( ASR::is_a<ASR::Var_t>(*base) ) {
-            ASR::symbol_t* base_sym = ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(base)->m_v);
-            if( is_associate_variable(base_sym) ||
-                (root_may_be_pointer_target() && is_pointer_variable(base_sym)) ||
-                (component == nullptr && may_alias_target_variable(base_sym)) ) {
-                found = true;
-            }
+        // If the target is a whole object (`component == nullptr`) or a
+        // composite component, or if `member` is a composite subobject that
+        // may contain `component` (e.g. `o%in` for `o%in%a`), reading `x`
+        // may read the target through its base.
+        if( component == nullptr || component_is_composite ||
+            is_composite_type(ASRUtils::symbol_type(member)) ) {
+            visit_expr(*x.m_v);
             return;
         }
-        visit_expr(*x.m_v);
+        // `member` is a non-composite component distinct from non-composite
+        // `component`. Only a base reached through an associate name or
+        // pointer, a pointer component along the base chain, or a subscript
+        // reading the target can alias it.
+        ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(x.m_v);
+        while( true ) {
+            if( ASR::is_a<ASR::Var_t>(*base) ) {
+                ASR::symbol_t* base_sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(base)->m_v);
+                if( is_associate_variable(base_sym) ||
+                    (root_may_be_pointer_target() && is_pointer_variable(base_sym)) ) {
+                    found = true;
+                }
+                return;
+            }
+            if( ASR::is_a<ASR::StructInstanceMember_t>(*base) ) {
+                ASR::StructInstanceMember_t* m =
+                    ASR::down_cast<ASR::StructInstanceMember_t>(base);
+                ASR::symbol_t* m_sym = ASRUtils::symbol_get_past_external(m->m_m);
+                if( m_sym == component ||
+                    (root_may_be_pointer_target() && is_pointer_variable(m_sym)) ) {
+                    found = true;
+                    return;
+                }
+                base = ASRUtils::get_past_array_physical_cast(m->m_v);
+                continue;
+            }
+            if( ASR::is_a<ASR::ArrayItem_t>(*base) ) {
+                ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(base);
+                for( size_t i = 0; i < item->n_args; i++ ) {
+                    visit_array_index(item->m_args[i]);
+                }
+                base = ASRUtils::get_past_array_physical_cast(item->m_v);
+                continue;
+            }
+            if( ASR::is_a<ASR::ArraySection_t>(*base) ) {
+                ASR::ArraySection_t* sec = ASR::down_cast<ASR::ArraySection_t>(base);
+                for( size_t i = 0; i < sec->n_args; i++ ) {
+                    visit_array_index(sec->m_args[i]);
+                }
+                base = ASRUtils::get_past_array_physical_cast(sec->m_v);
+                continue;
+            }
+            visit_expr(*base);
+            return;
+        }
+    }
+
+    // Not skipped with compile-time values, which share its field name
+    void visit_call_arg(const ASR::call_arg_t& x) {
+        if( x.m_value ) {
+            visit_expr(*x.m_value);
+        }
     }
 
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
@@ -4195,9 +4272,68 @@ bool may_read_target_storage(ASR::expr_t* x, ASR::symbol_t* root,
 bool function_may_read_target(ASR::Function_t* fn, ASR::symbol_t* root,
         ASR::symbol_t* component, std::set<ASR::Function_t*>& visiting);
 
-bool statements_may_read_target(ASR::stmt_t** body, size_t n_body,
-        ASR::symbol_t* root, ASR::symbol_t* component,
+void collect_type_spec_exprs(ASR::ttype_t* type,
+        std::vector<ASR::expr_t*>& exprs) {
+    while (type != nullptr) {
+        if (ASR::is_a<ASR::Array_t>(*type)) {
+            ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(type);
+            for (size_t i = 0; i < arr->n_dims; i++) {
+                if (arr->m_dims[i].m_start) {
+                    exprs.push_back(arr->m_dims[i].m_start);
+                }
+                if (arr->m_dims[i].m_length) {
+                    exprs.push_back(arr->m_dims[i].m_length);
+                }
+            }
+            type = arr->m_type;
+        } else if (ASR::is_a<ASR::Allocatable_t>(*type)) {
+            type = ASR::down_cast<ASR::Allocatable_t>(type)->m_type;
+        } else if (ASR::is_a<ASR::Pointer_t>(*type)) {
+            type = ASR::down_cast<ASR::Pointer_t>(type)->m_type;
+        } else if (ASR::is_a<ASR::String_t>(*type)) {
+            ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
+            if (str->m_len) {
+                exprs.push_back(str->m_len);
+            }
+            return;
+        } else {
+            return;
+        }
+    }
+}
+
+bool statements_may_read_target(SymbolTable* symtab, ASR::stmt_t** body,
+        size_t n_body, ASR::symbol_t* root, ASR::symbol_t* component,
         std::set<ASR::Function_t*>& visiting) {
+    std::vector<ASR::expr_t*> spec_exprs;
+    if (symtab != nullptr) {
+        for (auto& item: symtab->get_scope()) {
+            if (!ASR::is_a<ASR::Variable_t>(*item.second)) {
+                continue;
+            }
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(item.second);
+            collect_type_spec_exprs(var->m_type, spec_exprs);
+            for (size_t i = 0; i < var->n_codims; i++) {
+                if (var->m_codims[i].m_start) {
+                    spec_exprs.push_back(var->m_codims[i].m_start);
+                }
+                if (var->m_codims[i].m_end) {
+                    spec_exprs.push_back(var->m_codims[i].m_end);
+                }
+            }
+            if (var->m_value == nullptr && var->m_symbolic_value != nullptr &&
+                    var->m_storage == ASR::storage_typeType::Default) {
+                spec_exprs.push_back(var->m_symbolic_value);
+            }
+        }
+    }
+    for (ASR::expr_t* expr: spec_exprs) {
+        TargetStorageReadFinder finder(root, component);
+        finder.visit_expr(*expr);
+        if (finder.found) {
+            return true;
+        }
+    }
     for (size_t i = 0; i < n_body; i++) {
         TargetStorageReadFinder finder(root, component);
         finder.visit_stmt(*body[i]);
@@ -4227,6 +4363,9 @@ bool statements_may_read_target(ASR::stmt_t** body, size_t n_body,
             blocks.push_back(x.m_m);
         }
     } reached;
+    for (ASR::expr_t* expr: spec_exprs) {
+        reached.visit_expr(*expr);
+    }
     for (size_t i = 0; i < n_body; i++) {
         reached.visit_stmt(*body[i]);
     }
@@ -4234,14 +4373,14 @@ bool statements_may_read_target(ASR::stmt_t** body, size_t n_body,
         block = ASRUtils::symbol_get_past_external(block);
         if (ASR::is_a<ASR::Block_t>(*block)) {
             ASR::Block_t* b = ASR::down_cast<ASR::Block_t>(block);
-            if (statements_may_read_target(b->m_body, b->n_body, root,
-                    component, visiting)) {
+            if (statements_may_read_target(b->m_symtab, b->m_body, b->n_body,
+                    root, component, visiting)) {
                 return true;
             }
         } else if (ASR::is_a<ASR::AssociateBlock_t>(*block)) {
             ASR::AssociateBlock_t* b = ASR::down_cast<ASR::AssociateBlock_t>(block);
-            if (statements_may_read_target(b->m_body, b->n_body, root,
-                    component, visiting)) {
+            if (statements_may_read_target(b->m_symtab, b->m_body, b->n_body,
+                    root, component, visiting)) {
                 return true;
             }
         } else {
@@ -4267,8 +4406,8 @@ bool function_may_read_target(ASR::Function_t* fn, ASR::symbol_t* root,
             !visiting.insert(fn).second) {
         return true;
     }
-    bool reads = statements_may_read_target(fn->m_body, fn->n_body, root,
-        component, visiting);
+    bool reads = statements_may_read_target(fn->m_symtab, fn->m_body,
+        fn->n_body, root, component, visiting);
     visiting.erase(fn);
     return reads;
 }
@@ -4532,6 +4671,12 @@ bool contains_associate_variable(ASR::expr_t* x) {
             if( ASR::is_a<ASR::Variable_t>(*sym) &&
                 is_associate_name(ASR::down_cast<ASR::Variable_t>(sym)) ) {
                 found = true;
+            }
+        }
+        // Not skipped with compile-time values, which share its field name
+        void visit_call_arg(const ASR::call_arg_t& x) {
+            if( x.m_value ) {
+                visit_expr(*x.m_value);
             }
         }
         void visit_ttype(const ASR::ttype_t& /*x*/) {}
@@ -9149,38 +9294,6 @@ class ReplaceExprWithTemporaryVisitor:
             reads_target_in_place = true;
             add_elementwise_operations(x.m_value, replacer.operations_in_place);
         }
-        bool unaliased_target = lhs_array_var != nullptr &&
-            ASR::is_a<ASR::Var_t>(*lhs_array_var) &&
-            is_unaliased_variable(ASR::down_cast<ASR::Var_t>(lhs_array_var)->m_v);
-        if (!reads_target_in_place && inside_where && unaliased_target &&
-                x.m_overloaded == nullptr && !x.m_move_allocation &&
-                !ASR::is_a<ASR::ArraySection_t>(*x.m_target) &&
-                !ASR::is_a<ASR::ArrayItem_t>(*x.m_target) &&
-                ASRUtils::ElementwiseReduction::is_elementwise_operation(x.m_value)) {
-            // Inside WHERE, a purely elementwise whole-array assignment to an
-            // unaliased target (e.g. `a = min(max(a, lo), hi)`) whose array
-            // operands are only whole-array variables and nested elementwise
-            // operations reads each element `a(i)` in place, so it must not
-            // hoist a temporary before the WHERE construct.
-            std::function<bool(ASR::expr_t*)> is_pure_elementwise_in_place =
-                [&](ASR::expr_t* expr) -> bool {
-                    expr = ASRUtils::get_past_array_physical_cast(expr);
-                    if (!ASRUtils::is_array(ASRUtils::expr_type(expr))) {
-                        return true;
-                    }
-                    if (ASR::is_a<ASR::Var_t>(*expr)) {
-                        return true;
-                    }
-                    if (ASRUtils::ElementwiseReduction::is_elementwise_operation(expr)) {
-                        return ASRUtils::ElementwiseReduction::is_elementwise_operation_of(
-                            expr, is_pure_elementwise_in_place, true, false);
-                    }
-                    return false;
-                };
-            if (is_pure_elementwise_in_place(x.m_value)) {
-                reads_target_in_place = true;
-            }
-        }
         current_expr = const_cast<ASR::expr_t**>(&(x.m_value));
         // A scalar value is assigned to each element of an array target.
         replacer.in_array_context = ASRUtils::is_array(
@@ -9915,8 +10028,10 @@ private:
         }
         ASR::expr_t* mask = save(duplicate(control), "_where_mask_");
         Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-        body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-            al, test->base.loc, duplicate(mask), test, nullptr, false, false)));
+        ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+            al, test->base.loc, duplicate(mask), test, nullptr, false, false));
+        assignments_in_place.insert(assign);
+        body.push_back(al, assign);
         emit_masked(control, body);
         return mask;
     }
