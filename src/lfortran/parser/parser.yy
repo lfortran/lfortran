@@ -2200,11 +2200,12 @@ elseif_block
 where_statement
     : KW_WHERE "(" expr ")" sep statements elsewhere_block {
             $$ = WHERE3($3, TRIVIA_AFTER($5, @$), $6, $7, @$); }
-    | KW_WHERE "(" expr ")" sep statements KW_ELSEWHERE sep statements endwhere {
-            $$ = WHERE2($3, TRIVIA($5, $8, @$), $6, $9, @$); }
-    | KW_WHERE "(" expr ")" sep statements KW_ELSE KW_WHERE sep statements
+    | KW_WHERE "(" expr ")" sep statements KW_ELSEWHERE id_opt sep statements
         endwhere {
             $$ = WHERE2($3, TRIVIA($5, $9, @$), $6, $10, @$); }
+    | KW_WHERE "(" expr ")" sep statements KW_ELSE KW_WHERE id_opt sep
+        statements endwhere {
+            $$ = WHERE2($3, TRIVIA($5, $10, @$), $6, $11, @$); }
     | KW_WHERE "(" expr ")" sep statements endwhere {
             $$ = WHERE1($3, TRIVIA_AFTER($5, @$), $6, @$); }
     ;
@@ -2214,26 +2215,26 @@ where_statement_single
     ;
 
 elsewhere_block
-    : KW_ELSEWHERE "(" expr ")" sep statements elsewhere_block {
-            $$ = WHERE3($3, TRIVIA_AFTER($5, @$), $6, $7, @$); }
-    | KW_ELSE KW_WHERE "(" expr ")" sep statements elsewhere_block {
-            $$ = WHERE3($4, TRIVIA_AFTER($6, @$), $7, $8, @$); }
-    | KW_ELSEWHERE "(" expr ")" sep statements KW_ELSEWHERE sep statements
-        endwhere {
-            $$ = WHERE2($3, TRIVIA($5, $8, @$), $6, $9, @$); }
-    | KW_ELSEWHERE "(" expr ")" sep statements KW_ELSE KW_WHERE sep statements
-        endwhere {
-            $$ = WHERE2($3, TRIVIA($5, $9, @$), $6, $10, @$); }
-    | KW_ELSE KW_WHERE "(" expr ")" sep statements KW_ELSEWHERE sep statements
-        endwhere {
-            $$ = WHERE2($4, TRIVIA($6, $9, @$), $7, $10, @$); }
-    | KW_ELSE KW_WHERE "(" expr ")" sep statements KW_ELSE KW_WHERE sep
+    : KW_ELSEWHERE "(" expr ")" id_opt sep statements elsewhere_block {
+            $$ = WHERE3($3, TRIVIA_AFTER($6, @$), $7, $8, @$); }
+    | KW_ELSE KW_WHERE "(" expr ")" id_opt sep statements elsewhere_block {
+            $$ = WHERE3($4, TRIVIA_AFTER($7, @$), $8, $9, @$); }
+    | KW_ELSEWHERE "(" expr ")" id_opt sep statements KW_ELSEWHERE id_opt sep
         statements endwhere {
-            $$ = WHERE2($4, TRIVIA($6, $10, @$), $7, $11, @$); }
-    | KW_ELSEWHERE "(" expr ")" sep statements endwhere {
-            $$ = WHERE1($3, TRIVIA_AFTER($5, @$), $6, @$); }
-    | KW_ELSE KW_WHERE "(" expr ")" sep statements endwhere {
-            $$ = WHERE1($4, TRIVIA_AFTER($6, @$), $7, @$); }
+            $$ = WHERE2($3, TRIVIA($6, $10, @$), $7, $11, @$); }
+    | KW_ELSEWHERE "(" expr ")" id_opt sep statements KW_ELSE KW_WHERE id_opt
+        sep statements endwhere {
+            $$ = WHERE2($3, TRIVIA($6, $11, @$), $7, $12, @$); }
+    | KW_ELSE KW_WHERE "(" expr ")" id_opt sep statements KW_ELSEWHERE id_opt
+        sep statements endwhere {
+            $$ = WHERE2($4, TRIVIA($7, $11, @$), $8, $12, @$); }
+    | KW_ELSE KW_WHERE "(" expr ")" id_opt sep statements KW_ELSE KW_WHERE
+        id_opt sep statements endwhere {
+            $$ = WHERE2($4, TRIVIA($7, $12, @$), $8, $13, @$); }
+    | KW_ELSEWHERE "(" expr ")" id_opt sep statements endwhere {
+            $$ = WHERE1($3, TRIVIA_AFTER($6, @$), $7, @$); }
+    | KW_ELSE KW_WHERE "(" expr ")" id_opt sep statements endwhere {
+            $$ = WHERE1($4, TRIVIA_AFTER($7, @$), $8, @$); }
     ;
 
 select_statement
