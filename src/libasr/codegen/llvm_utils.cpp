@@ -12676,8 +12676,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 }
             }
             if (value_snapshot) {
-                builder->CreateCall(finalizer_instnace.get_UPoly_finalize_fn(
-                    snapshot_struct->m_struct_signature, snapshot_struct, false),
+                builder->CreateCall(finalizer_instnace.get_storage_release_fn(
+                    snapshot_struct->m_struct_signature, snapshot_struct),
                     {builder->CreateBitCast(value_snapshot, llvm_utils->i8_ptr)});
             }
         }
