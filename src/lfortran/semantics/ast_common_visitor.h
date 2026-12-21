@@ -32851,28 +32851,34 @@ public:
         return false;
     }
 
+    enum class BodyInstantiationState { Pending, Active, Complete };
+
     // An instantiation that copies a template containing another pending
     // instantiation is built after it, so it copies a complete body.
-    void instantiate_pending_bodies_from(size_t i, std::vector<bool> &started) {
-        if (started[i]) return;
-        started[i] = true;
+    void instantiate_pending_bodies_from(size_t i,
+            std::vector<BodyInstantiationState> &states) {
+        if (states[i] == BodyInstantiationState::Complete) return;
+        LCOMPILERS_ASSERT(states[i] == BodyInstantiationState::Pending);
+        states[i] = BodyInstantiationState::Active;
         for (size_t j = 0; j < pending_body_instantiations.size(); j++) {
-            if (started[j]) continue;
+            if (i == j || states[j] == BodyInstantiationState::Complete) continue;
             bool needed = false;
             for (auto &src : pending_body_instantiations[i].symbols) {
                 for (auto &dst : pending_body_instantiations[j].symbols) {
                     if (is_within(dst.first, src.second)) needed = true;
                 }
             }
-            if (needed) instantiate_pending_bodies_from(j, started);
+            if (needed) instantiate_pending_bodies_from(j, states);
         }
         instantiate_pending_body(pending_body_instantiations[i]);
+        states[i] = BodyInstantiationState::Complete;
     }
 
     void instantiate_pending_bodies() {
-        std::vector<bool> started(pending_body_instantiations.size(), false);
+        std::vector<BodyInstantiationState> states(
+            pending_body_instantiations.size(), BodyInstantiationState::Pending);
         for (size_t i = 0; i < pending_body_instantiations.size(); i++) {
-            instantiate_pending_bodies_from(i, started);
+            instantiate_pending_bodies_from(i, states);
         }
         pending_body_instantiations.clear();
     }
