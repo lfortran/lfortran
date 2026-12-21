@@ -1,3 +1,3 @@
-c Invalid -ffixed-line-length- option: value too large
+c Invalid --fixed-line-length option: value too large
       subroutine s
       end

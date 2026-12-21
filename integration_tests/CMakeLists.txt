@@ -703,10 +703,10 @@ RUN(NAME fixed_form_stmt_func_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GF
 RUN(NAME fixed_form_string_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_string_02 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_line_length_01 LABELS gfortran llvm
-    EXTRA_ARGS --fixed-form -ffixed-line-length-132
+    EXTRA_ARGS --fixed-form --fixed-line-length=132
     GFORTRAN_ARGS -ffixed-form -ffixed-line-length-132)
 RUN(NAME fixed_form_line_length_02 LABELS gfortran llvm
-    EXTRA_ARGS --fixed-form -ffixed-line-length-none
+    EXTRA_ARGS --fixed-form --fixed-line-length=none
     GFORTRAN_ARGS -ffixed-form -ffixed-line-length-none)
 RUN(NAME fixed_form_line_marker_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_semicolon_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
@@ -4089,7 +4089,7 @@ RUN(NAME program_06 LABELS gfortran llvm)
 RUN(NAME llvm_target_options_mcpu_01 FILE llvm_target_options_01 LABELS gfortran llvm EXTRA_ARGS --mcpu=native)
 RUN(NAME llvm_target_options_march_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --march=native)
 RUN(NAME llvm_target_options_mtune_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --mtune=native)
-RUN(NAME mcmodel_01 LABELS gfortran llvm EXTRA_ARGS --mcmodel=small GFORTRAN_ARGS -mcmodel=small)
+RUN(NAME mcmodel_01 LABELS gfortran llvm EXTRA_ARGS --code-model=small GFORTRAN_ARGS -mcmodel=small)
 # LFortran rejects the x86-64 medium code model with LLVM 7-10, whose backend
 # crashes on it.
 execute_process(COMMAND "${CMAKE_Fortran_COMPILER}" --version
@@ -4100,8 +4100,8 @@ if (mcmodel_fc_version MATCHES "LLVM: ([0-9]+)")
 endif()
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64"
         AND (mcmodel_fc_llvm_major STREQUAL "" OR mcmodel_fc_llvm_major GREATER 10))
-    RUN(NAME mcmodel_02 LABELS gfortran llvm EXTRA_ARGS --mcmodel=medium GFORTRAN_ARGS -mcmodel=medium)
-    RUN(NAME mcmodel_03 LABELS gfortran llvm EXTRAFILES mcmodel_03_sub.f90 mcmodel_03_data.f90 EXTRA_ARGS --mcmodel=medium GFORTRAN_ARGS -mcmodel=medium)
+    RUN(NAME mcmodel_02 LABELS gfortran llvm EXTRA_ARGS --code-model=medium GFORTRAN_ARGS -mcmodel=medium)
+    RUN(NAME mcmodel_03 LABELS gfortran llvm EXTRAFILES mcmodel_03_sub.f90 mcmodel_03_data.f90 EXTRA_ARGS --code-model=medium GFORTRAN_ARGS -mcmodel=medium)
 endif()
 RUN(NAME init_values LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME param_pass_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
@@ -5201,6 +5201,7 @@ RUN(NAME test_ieee_infnan LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST)
 RUN(NAME test_format_inf_nan LABELS gfortran llvm)
 RUN(NAME test_ieee_underflow_mode LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME test_ieee_inf_nan_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc NO_FAST_MATH)
+RUN(NAME test_ieee_selected_real_kind_01 LABELS gfortran llvm)
 
 RUN(NAME abs_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm c fortran mlir)
 RUN(NAME abs_02 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran)

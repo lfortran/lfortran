@@ -1,3 +1,3 @@
-c Invalid -ffixed-line-length- option: value missing
+c Invalid --fixed-line-length option: value missing
       subroutine s
       end

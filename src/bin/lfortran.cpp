@@ -3195,6 +3195,9 @@ int main_app(int argc, char *argv[]) {
         std::cerr << e.what() << std::endl;
         return 1;
     }
+    for (const std::string &warning : parser.opts.option_warnings) {
+        std::cerr << warning << std::endl;
+    }
 
     CLI::App &fmt = *parser.fmt;
     CLI::App &kernel = *parser.kernel;
@@ -3260,7 +3263,7 @@ int main_app(int argc, char *argv[]) {
     bool has_code_model = compiler_options.code_model
             != LCompilers::CodeModel::Default;
     if (has_cpu_selection && !uses_llvm_target) {
-        std::cerr << "`--march`, `--mcpu`, and `--mtune` require an LLVM-based backend"
+        std::cerr << "`--arch`, `--cpu`, and `--tune` require an LLVM-based backend"
                   << std::endl;
         return 1;
     }
@@ -3275,7 +3278,7 @@ int main_app(int argc, char *argv[]) {
     }
 #else
     if (compiler_options.code_model != LCompilers::CodeModel::Default) {
-        std::cerr << "`--mcmodel` requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`."
+        std::cerr << "`--code-model` requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`."
                   << std::endl;
         return 1;
     }

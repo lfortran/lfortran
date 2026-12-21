@@ -121,15 +121,15 @@ TEST_CASE("Emscripten settings require an Emscripten LLVM target")
     CHECK_NOTHROW(parser.parse());
 }
 
-TEST_CASE("Emscripten settings keep generic linker flags separate")
+TEST_CASE("Emscripten settings keep linker arguments separate")
 {
     const char *argv[] = {"lfortran", "--target=wasm32-unknown-emscripten",
-        "-sMODULARIZE", "-Wl,--export=main", "-s", "EXPORT_ES6", "-W-sTEST",
-        "input.f90"};
+        "-sMODULARIZE", "-Wl,--export=main", "-s", "EXPORT_ES6",
+        "--linker-arg=-sTEST", "input.f90"};
     LFortranCommandLineParser parser(sizeof(argv) / sizeof(argv[0]), argv);
     REQUIRE_NOTHROW(parser.parse());
-    CHECK(parser.opts.linker_flags ==
-        std::vector<std::string>{"l,--export=main", "-sTEST"});
+    CHECK(parser.opts.linker_args ==
+        std::vector<std::string>{"--export=main", "-sTEST"});
     CHECK(parser.opts.emscripten_settings ==
         std::vector<std::string>{"MODULARIZE", "EXPORT_ES6"});
     const char *missing[] = {"lfortran", "--target=wasm32-unknown-emscripten", "-s"};
@@ -171,67 +171,6 @@ TEST_CASE("Emscripten settings reach the link command in order without shell spl
 #else
     CHECK(options.find(" '-sEXPORT_NAME=\"my module\"'") != std::string::npos);
 #endif
-}
-
-TEST_CASE("Unknown -Werror= and -Wno-error= warning names are rejected")
-{
-    for (const char *mode : {static_cast<const char *>(nullptr), "--fast", "--std=f23"}) {
-        std::vector<const char *> argv = {
-            "lfortran", "-Werror=unknown-flag", "-c", "input.f90", "-o", "input.o"};
-        if (mode != nullptr) {
-            argv.push_back(mode);
-        }
-        LFortranCommandLineParser parser(argv.size(), argv.data());
-        CHECK_THROWS_WITH_AS(parser.parse(),
-            "error: unknown warning option '-Wunknown-flag' in '-Werror=unknown-flag'",
-            LCompilers::LCompilersException);
-    }
-
-    const char *empty_werror[] = {
-        "lfortran", "-Werror=", "-c", "input.f90", "-o", "input.o"};
-    LFortranCommandLineParser empty_werror_parser(6, empty_werror);
-    CHECK_THROWS_WITH_AS(empty_werror_parser.parse(),
-        "error: missing warning name in '-Werror='",
-        LCompilers::LCompilersException);
-
-    const char *unknown_wno_error[] = {
-        "lfortran", "-Wno-error=unknown-flag", "-c", "input.f90", "-o", "input.o"};
-    LFortranCommandLineParser wno_error_parser(6, unknown_wno_error);
-    CHECK_THROWS_WITH_AS(wno_error_parser.parse(),
-        "error: unknown warning option '-Wunknown-flag' in '-Wno-error=unknown-flag'",
-        LCompilers::LCompilersException);
-
-    const char *empty_wno_error[] = {
-        "lfortran", "-Wno-error=", "-c", "input.f90", "-o", "input.o"};
-    LFortranCommandLineParser empty_wno_error_parser(6, empty_wno_error);
-    CHECK_THROWS_WITH_AS(empty_wno_error_parser.parse(),
-        "error: missing warning name in '-Wno-error='",
-        LCompilers::LCompilersException);
-
-    const char *separated_werror[] = {
-        "lfortran", "-W", "error=unknown-flag", "-c", "input.f90"};
-    LFortranCommandLineParser separated_parser(5, separated_werror);
-    CHECK_THROWS_WITH_AS(separated_parser.parse(),
-        "error: unknown warning option '-Wunknown-flag' in '-Werror=unknown-flag'",
-        LCompilers::LCompilersException);
-
-    const char *mixed_with_linker[] = {
-        "lfortran", "-Wl,-rpath,/tmp", "-Werror=unknown-flag", "input.f90"};
-    LFortranCommandLineParser mixed_parser(4, mixed_with_linker);
-    CHECK_THROWS_WITH_AS(mixed_parser.parse(),
-        "error: unknown warning option '-Wunknown-flag' in '-Werror=unknown-flag'",
-        LCompilers::LCompilersException);
-
-    const char *valid[] = {
-        "lfortran", "-Wl,-rpath,/tmp", "-Wl,--as-needed",
-        "-Wall", "-Wextra", "-Wno-unused", "-Werror", "-Wno-error",
-        "-c", "input.f90"};
-    LFortranCommandLineParser valid_parser(
-        sizeof(valid) / sizeof(valid[0]), valid);
-    REQUIRE_NOTHROW(valid_parser.parse());
-    CHECK(valid_parser.opts.linker_flags == std::vector<std::string>{
-        "l,-rpath,/tmp", "l,--as-needed",
-        "all", "extra", "no-unused", "error", "no-error"});
 }
 
 namespace {
@@ -324,94 +263,56 @@ TEST_CASE("A WebAssembly or MSVC link keeps the inputs in command line order")
         + m("/OPT:REF") + m("helper.obj"));
 }
 
-TEST_CASE("--mcmodel option")
+TEST_CASE("Retired -W, -f, and --mcmodel spellings are rejected with their replacements")
 {
-    {
-        const char *argv[] = {"lfortran", "input.f90"};
-        LFortranCommandLineParser parser(2, argv);
-        REQUIRE_NOTHROW(parser.parse());
-        CHECK(parser.opts.compiler_options.code_model
-            == LCompilers::CodeModel::Default);
-    }
-
     struct Case {
-        const char *flag;
-        LCompilers::CodeModel expected;
+        const char *option;
+        const char *message;
     };
     const Case cases[] = {
-        {"--mcmodel=tiny", LCompilers::CodeModel::Tiny},
-        {"--mcmodel=small", LCompilers::CodeModel::Small},
-        {"--mcmodel=kernel", LCompilers::CodeModel::Kernel},
-        {"--mcmodel=medium", LCompilers::CodeModel::Medium},
-        {"--mcmodel=large", LCompilers::CodeModel::Large},
+        {"-Wall", "error: unsupported option '-Wall'; use '--warnings' instead"},
+        {"-Wextra", "error: unsupported option '-Wextra'; use "
+            "'--warnings=extra' instead"},
+        {"-Werror", "error: unsupported option '-Werror'; use "
+            "'--warnings-as-errors' instead"},
+        {"-Wno-error", "error: unsupported option '-Wno-error'; use "
+            "'--no-warnings-as-errors' instead"},
+        {"-Werror=implicit-save", "error: unsupported option "
+            "'-Werror=implicit-save'; use "
+            "'--warnings-as-errors=implicit-save' instead"},
+        {"-Werror=unknown-flag", "error: unsupported option "
+            "'-Werror=unknown-flag'; use '--warnings-as-errors=NAME' instead; "
+            "see '--help=warnings' for the names"},
+        {"-Wno-error=", "error: unsupported option '-Wno-error='; use "
+            "'--no-warnings-as-errors=NAME' instead; see '--help=warnings' "
+            "for the names"},
+        {"-Wno-implicit-save", "error: unsupported option "
+            "'-Wno-implicit-save'; use '--no-warnings=implicit-save' instead"},
+        {"-Wimplicit-save", "error: unsupported option '-Wimplicit-save'; "
+            "use '--warnings=implicit-save' instead"},
+        {"-Wunused", "error: unsupported option '-Wunused'; see "
+            "'--help=warnings' for the warning options and use "
+            "'--linker-arg=ARG' for the linker"},
+        {"-ffixed-line-length-80", "error: unsupported option "
+            "'-ffixed-line-length-80'; use '--fixed-line-length=80' instead"},
+        {"-ffixed-line-length-0", "error: unsupported option "
+            "'-ffixed-line-length-0'; use '--fixed-line-length=none' instead"},
+        {"-ffixed-line-length-none", "error: unsupported option "
+            "'-ffixed-line-length-none'; use '--fixed-line-length=none' instead"},
+        {"-fopenmp", "error: unsupported option '-fopenmp'"},
+        {"--mcmodel=medium", "error: unsupported option '--mcmodel=medium'; "
+            "use '--code-model=medium' instead"},
     };
     for (const auto &c : cases) {
-        const char *argv[] = {"lfortran", "-c", c.flag, "input.f90"};
-        LFortranCommandLineParser parser(4, argv);
-        REQUIRE_NOTHROW(parser.parse());
-        CHECK(parser.opts.arg_c);
-        CHECK(parser.opts.arg_files == std::vector<std::string>{"input.f90"});
-        CHECK(parser.opts.compiler_options.code_model == c.expected);
+        CAPTURE(c.option);
+        CHECK(parse_error({c.option, "-c", "input.f90"}) == c.message);
     }
-
-    {
-        const char *argv[] = {"lfortran", "--mcmodel", "medium", "input.f90"};
-        LFortranCommandLineParser parser(4, argv);
-        REQUIRE_NOTHROW(parser.parse());
-        CHECK(parser.opts.compiler_options.code_model
-            == LCompilers::CodeModel::Medium);
-    }
-
-    {
-        const char *argv[] = {"lfortran", "--mcmodel=small", "--mcmodel=medium",
-            "input.f90"};
-        LFortranCommandLineParser parser(4, argv);
-        REQUIRE_NOTHROW(parser.parse());
-        CHECK(parser.opts.compiler_options.code_model
-            == LCompilers::CodeModel::Medium);
-    }
-
-    {
-        const char *argv[] = {"lfortran", "--mcmodel=medium", "--mcmodel=small",
-            "input.f90"};
-        LFortranCommandLineParser parser(4, argv);
-        REQUIRE_NOTHROW(parser.parse());
-        CHECK(parser.opts.compiler_options.code_model
-            == LCompilers::CodeModel::Small);
-    }
-
-    {
-        const char *argv[] = {"lfortran", "--mcmodel=invalid", "input.f90"};
-        LFortranCommandLineParser parser(3, argv);
-        CHECK_THROWS_WITH_AS(parser.parse(),
-            "unsupported code model 'invalid'; valid values are: tiny, small, "
-            "kernel, medium, large",
-            LCompilers::LCompilersException);
-    }
-
-    {
-        const char *argv[] = {"lfortran", "--mcmodel", "", "input.f90"};
-        LFortranCommandLineParser parser(4, argv);
-        CHECK_THROWS_WITH_AS(parser.parse(),
-            "missing code model value in `--mcmodel`; valid values are: tiny, "
-            "small, kernel, medium, large",
-            LCompilers::LCompilersException);
-    }
-
-    {
-        const char *argv[] = {"lfortran", "-mcmodel=small", "input.f90"};
-        LFortranCommandLineParser parser(3, argv);
-        CHECK_THROWS_AS(parser.parse(), CLI::ExtrasError);
-    }
-
-    {
-        const char *argv[] = {"lfortran", "--backend=c", "--mcmodel=small",
-            "input.f90"};
-        LFortranCommandLineParser parser(4, argv);
-        CHECK_THROWS_WITH_AS(parser.parse(),
-            "`--mcmodel` requires an LLVM-based backend",
-            LCompilers::LCompilersException);
-    }
+    CHECK(parse_error({"-Wl", "-c", "input.f90"})
+        == "error: missing linker arguments in '-Wl'; use "
+            "'--linker-arg=ARG' for each argument");
+    CHECK(parse_error({"--mcmodel", "small", "input.f90"})
+        == "error: unsupported option '--mcmodel=small'; use "
+            "'--code-model=small' instead");
 }
 
 TEST_CASE("--pic, --pie, -fPIC, and -fPIE select the relocation model")
@@ -703,9 +604,9 @@ TEST_CASE("The language server's arguments are in command line order")
 TEST_CASE("--generate-object-code respects deprecated-option warning controls")
 {
     const std::string expected_error =
-        "error: `--generate-object-code` is deprecated and will be "
-        "removed in a future release; use `--separate-compilation` instead."
-        " [--warnings-as-errors=deprecated-option]";
+        "error: '--generate-object-code' is deprecated; use "
+        "'--separate-compilation' instead "
+        "[--warnings-as-errors=deprecated-option]";
     CHECK(parse_error({"--generate-object-code", "--warnings-as-errors",
         "-c", "input.f90"}) == expected_error);
     CHECK(parse_error({"--generate-object-code",
@@ -716,13 +617,111 @@ TEST_CASE("--generate-object-code respects deprecated-option warning controls")
         "--no-warnings=deprecated-option", "--warnings-as-errors",
         "-c", "input.f90"});
     CHECK(suppressed.compiler_options.separate_compilation);
+    CHECK(suppressed.option_warnings.empty());
 
     auto demoted = parse_ok({"--generate-object-code", "--warnings-as-errors",
         "--no-warnings-as-errors=deprecated-option", "-c", "input.f90"});
     CHECK(demoted.compiler_options.separate_compilation);
+    REQUIRE(demoted.option_warnings.size() == 1);
 }
 
-TEST_CASE("--code-model option and last-wins with --mcmodel")
+TEST_CASE("Temporary spellings warn by default or on request")
+{
+    const std::vector<const char *> warned = {"--march=native",
+        "--mcpu=native", "--mtune=native",
+        "--disable-implicit-argument-casting", "--disable-realloc-lhs-arrays",
+        "-fdefault-real-8", "-fdefault-double-8", "--generate-object-code"};
+    const std::vector<const char *> deferred = {"-fPIC", "-fPIE",
+        "-Wl,-rpath,/opt/lib", "-fdefault-integer-8",
+        "--disable-implicit-typing"};
+    std::vector<const char *> all = warned;
+    all.insert(all.end(), deferred.begin(), deferred.end());
+    // Each old name is diagnosed once
+    all.push_back("--march=x86-64");
+    all.push_back("input.f90");
+
+    auto has_warning = [](const std::vector<std::string> &warnings,
+            const std::string &expected) {
+        return std::find(warnings.begin(), warnings.end(), expected)
+            != warnings.end();
+    };
+    auto by_default = parse_ok(all);
+    REQUIRE(by_default.option_warnings.size() == warned.size());
+    CHECK(has_warning(by_default.option_warnings, "warning: '--march=native' "
+        "is deprecated; use '--arch=native' instead "
+        "[--warnings=deprecated-option]"));
+    CHECK(has_warning(by_default.option_warnings, "warning: "
+        "'-fdefault-double-8' is deprecated and has no effect; omit it "
+        "(double precision already stays kind 8, even with "
+        "'--default-real-kind=8') [--warnings=deprecated-option]"));
+    CHECK(has_warning(by_default.option_warnings, "warning: "
+        "'--generate-object-code' is deprecated; use '--separate-compilation' "
+        "instead [--warnings=deprecated-option]"));
+
+    std::vector<const char *> opted_in = all;
+    opted_in.push_back("--warnings=deprecated-option");
+    auto requested = parse_ok(opted_in);
+    REQUIRE(requested.option_warnings.size()
+        == warned.size() + deferred.size());
+    CHECK(has_warning(requested.option_warnings, "warning: "
+        "'-Wl,-rpath,/opt/lib' is deprecated; use '--linker-arg=-rpath "
+        "--linker-arg=/opt/lib' instead [--warnings=deprecated-option]"));
+    CHECK(has_warning(requested.option_warnings, "warning: "
+        "'--disable-implicit-typing' is deprecated; use "
+        "'--no-implicit-typing' instead [--warnings=deprecated-option]"));
+
+    for (const char *hide : {"--no-warnings", "--no-warnings=deprecated-option",
+            "--no-warnings=extra"}) {
+        std::vector<const char *> hidden = all;
+        hidden.push_back(hide);
+        CHECK(parse_ok(hidden).option_warnings.empty());
+    }
+    // A name beats a group, and a group beats the global setting
+    std::vector<const char *> specific = opted_in;
+    specific.push_back("--no-warnings");
+    specific.push_back("--no-warnings=extra");
+    CHECK(parse_ok(specific).option_warnings.size()
+        == warned.size() + deferred.size());
+
+    std::vector<const char *> promoted = warned;
+    promoted.push_back("--warnings-as-errors=deprecated-option");
+    promoted.push_back("input.f90");
+    std::string error = parse_error(promoted);
+    CHECK(error.find("error: '--march=native' is deprecated; use "
+        "'--arch=native' instead [--warnings-as-errors=deprecated-option]")
+        != std::string::npos);
+    // Deferred spellings stay accepted in warnings-as-errors builds
+    CHECK(parse_ok({"-fPIC", "--warnings-as-errors", "input.f90"})
+        .option_warnings.empty());
+
+    // Option values and linker payloads are not options
+    CHECK(parse_ok({"-o", "-fPIC", "-DNAME=-fPIC", "--cpp", "-c",
+        "input.f90"}).option_warnings.empty());
+    CHECK(parse_ok({"--linker-arg=-fPIC", "--linker-arg", "--march=native",
+        "input.f90"}).option_warnings.empty());
+}
+
+TEST_CASE("-O takes exactly one level from 1 to 3")
+{
+    for (const char *level : {"1", "2", "3"}) {
+        std::string attached = std::string("-O") + level;
+        auto a = parse_ok({attached.c_str(), "-c", "input.f90"});
+        auto b = parse_ok({"-O", level, "-c", "input.f90"});
+        CHECK(a.O_flags == std::vector<std::string>{level});
+        CHECK(b.O_flags == a.O_flags);
+        CHECK(b.arg_files == std::vector<std::string>{"input.f90"});
+    }
+    for (auto argv : std::vector<std::vector<const char *>>{
+            {"-c", "-O"}, {"-c", "-O", "input.f90"}, {"-c", "-Oinput.f90"},
+            {"-O0", "input.f90"}, {"-O4", "input.f90"},
+            {"-Obad", "-O3", "input.f90"}}) {
+        argv.insert(argv.begin(), "lfortran");
+        LFortranCommandLineParser parser(argv.size(), argv.data());
+        CHECK_THROWS_AS(parser.parse(), CLI::ParseError);
+    }
+}
+
+TEST_CASE("--code-model option")
 {
     CHECK(parse_ok({"input.f90"}).compiler_options.code_model
         == LCompilers::CodeModel::Default);
@@ -752,12 +751,6 @@ TEST_CASE("--code-model option and last-wins with --mcmodel")
     CHECK(parse_ok({"--code-model=medium", "--code-model=small", "input.f90"})
         .compiler_options.code_model == LCompilers::CodeModel::Small);
 
-    // Last-wins across --code-model and --mcmodel
-    CHECK(parse_ok({"--mcmodel=small", "--code-model=large", "input.f90"})
-        .compiler_options.code_model == LCompilers::CodeModel::Large);
-    CHECK(parse_ok({"--code-model=large", "--mcmodel=small", "input.f90"})
-        .compiler_options.code_model == LCompilers::CodeModel::Small);
-
     CHECK(parse_error({"--code-model=invalid", "input.f90"})
         == "unsupported code model 'invalid'; valid values are: tiny, small, "
            "kernel, medium, large");
@@ -767,6 +760,11 @@ TEST_CASE("--code-model option and last-wins with --mcmodel")
     CHECK(parse_error({"--code-model", "", "input.f90"})
         == "missing code model value in `--code-model`; valid values are: "
            "tiny, small, kernel, medium, large");
+    {
+        const char *argv[] = {"lfortran", "-mcmodel=small", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_AS(parser.parse(), CLI::ExtrasError);
+    }
     CHECK(parse_error({"--backend=c", "--code-model=small", "input.f90"})
         == "`--code-model` requires an LLVM-based backend");
 }
@@ -834,17 +832,13 @@ TEST_CASE("Canonical spellings and last-wins across old and new spellings")
     CHECK(target_new.compiler_options.mcpu == "native");
     CHECK(target_new.compiler_options.mtune == "native");
 
-    // --fixed-line-length alongside -ffixed-line-length-<N>
+    // --fixed-line-length
     CHECK(parse_ok({"--fixed-line-length=132", "input.f90"})
         .compiler_options.fixed_form_line_length == 132);
     CHECK(parse_ok({"--fixed-line-length", "none", "input.f90"})
         .compiler_options.fixed_form_line_length == 0);
     CHECK(parse_ok({"--fixed-line-length=0", "input.f90"})
         .compiler_options.fixed_form_line_length == 0);
-    CHECK(parse_ok({"-ffixed-line-length-80", "--fixed-line-length=132",
-        "-fPIC", "input.f90"}).compiler_options.fixed_form_line_length == 132);
-    CHECK(parse_ok({"--fixed-line-length=132", "-ffixed-line-length-80",
-        "input.f90"}).compiler_options.fixed_form_line_length == 80);
     CHECK(parse_ok({"--fixed-line-length=80", "--fixed-line-length=none",
         "input.f90"}).compiler_options.fixed_form_line_length == 0);
     CHECK(parse_error({"--fixed-line-length=6", "input.f90"})
