@@ -115,9 +115,9 @@ namespace LCompilers {
  * iteration that reads it instead of once. The fusion is made when the
  * extra arithmetic, the cost of the producer's expression (with the bodies
  * of the functions it calls) times the reads beyond the first, is at most
- * 64 operations per byte of memory traffic it removes (a store and a load
- * per element), the order of the ratio of arithmetic to memory throughput
- * of a GPU.
+ * ParallelLoopTuning::fuse_ops_per_byte of the loops' execution target
+ * per byte of memory traffic it removes (a store and a load per element):
+ * on a GPU 64, the order of its ratio of arithmetic to memory throughput.
  */
 
 namespace {
@@ -961,6 +961,8 @@ public:
     struct Fusion {
         // The producer and the consumer.
         GpuLoopNest p, c;
+        // The loop tuning of their execution target.
+        ParallelLoopTuning tuning;
         std::vector<ProducerWrite> writes;
         // The keys of the intermediate arrays.
         std::set<std::string> xkeys;
@@ -1031,10 +1033,13 @@ public:
     bool parse_pair(ASR::stmt_t *producer, ASR::stmt_t *consumer,
             Fusion &f) {
         GpuLoopNest &p = f.p, &c = f.c;
-        if (!gpu_loop_nest(producer, p) || !gpu_loop_nest(consumer, c)
+        if (!gpu_loop_nest(producer, p, po) || !gpu_loop_nest(consumer, c, po)
+                || p.region->m_exec_target != c.region->m_exec_target
                 || p.rank() != c.rank()) {
             return false;
         }
+        f.tuning = parallel_loop_tuning(po, c.region->m_exec_target);
+        if (f.tuning.fuse_ops_per_byte <= 0) return false;
         if (!gpu_simple_body(p.innermost()->m_body, p.innermost()->n_body)
                 || !gpu_simple_body(c.innermost()->m_body,
                     c.innermost()->n_body)) {
@@ -1427,7 +1432,7 @@ public:
             extra_ops += (nreads - 1) * gpu_expr_cost(w.value);
             saved_bytes += 2 * w.element_bytes;
         }
-        return extra_ops <= 64 * saved_bytes;
+        return extra_ops <= f.tuning.fuse_ops_per_byte * saved_bytes;
     }
 
     // Finds the DO loops whose last iteration alone needs the intermediate
@@ -1652,7 +1657,7 @@ public:
                 }
             }
             for (auto &k : f.renamed) {
-                f.swap[k] = gpu_loop_transform_enabled(po, GpuLoopSwap)
+                f.swap[k] = f.tuning.fuse_swap
                     && bounds_fixed
                     && !gpu_key_touched(f.other_writes, k)
                     && !gpu_key_touched(f.other_reads, k);
@@ -1724,7 +1729,7 @@ public:
                 f.hoisted_before.push_back(b.If(is_alloc,
                     {b.Allocate(b.Var(copy), dims),
                      gpu_device_copy_nest(al, loc, fn_scope, b.Var(copy),
-                        des, index_kind)}, {}));
+                        des, index_kind, f.c.region->m_exec_target)}, {}));
             } else {
                 f.hoisted_before.push_back(b.If(is_alloc,
                     {b.Allocate(b.Var(copy), dims)}, {}));
@@ -3276,8 +3281,10 @@ public:
 
 void gpu_loop_fusion(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options, GpuRarelyRun &rarely_run) {
-    if (!gpu_device_capabilities(pass_options).loop_transforms
-            || !gpu_loop_transform_enabled(pass_options, GpuLoopFuse)) {
+    if (!parallel_loop_tuning_on_some_target(pass_options,
+            [](const ParallelLoopTuning &t) {
+                return t.fuse_ops_per_byte > 0;
+            })) {
         return;
     }
     LoopFusion f(al, pass_options, rarely_run);

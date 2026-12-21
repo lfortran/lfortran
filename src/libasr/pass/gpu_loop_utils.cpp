@@ -150,11 +150,26 @@ int GpuLoopNest::position(ASR::symbol_t *v) const {
     return -1;
 }
 
-bool gpu_loop_nest(ASR::stmt_t *s, GpuLoopNest &nest) {
+bool parallel_loop_tuning_on_some_target(const PassOptions &pass_options,
+        const std::function<bool(const ParallelLoopTuning&)> &on) {
+    const ASR::exec_targetType targets[] = {
+        ASR::exec_targetType::ExecAuto,
+        ASR::exec_targetType::ExecSerial,
+        ASR::exec_targetType::ExecHostThreads,
+        ASR::exec_targetType::ExecDevice,
+    };
+    for (ASR::exec_targetType t : targets) {
+        if (on(parallel_loop_tuning(pass_options, t))) return true;
+    }
+    return false;
+}
+
+bool gpu_loop_nest(ASR::stmt_t *s, GpuLoopNest &nest,
+        const PassOptions &pass_options) {
     if (!ASR::is_a<ASR::OMPRegion_t>(*s)) return false;
     ASR::OMPRegion_t *r = ASR::down_cast<ASR::OMPRegion_t>(s);
-    if (r->m_exec_target != ASR::exec_targetType::ExecDevice
-            || r->m_region != ASR::omp_region_typeType::ParallelDo) {
+    if (r->m_region != ASR::omp_region_typeType::ParallelDo
+            || !parallel_loop_tuning(pass_options, r->m_exec_target).any()) {
         return false;
     }
     int64_t collapse = 1;
@@ -279,7 +294,7 @@ ASR::stmt_t *gpu_loop_nest_with_body(Allocator &al, const GpuLoopNest &nest,
 
 ASR::stmt_t *gpu_device_copy_nest(Allocator &al, const Location &loc,
         SymbolTable *scope, ASR::expr_t *dest, ASR::expr_t *src,
-        int index_kind) {
+        int index_kind, ASR::exec_targetType exec_target) {
     ASRUtils::ASRBuilder b(al, loc);
     ASRUtils::ExprStmtDuplicator d(al);
     size_t rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(src));
@@ -339,7 +354,7 @@ ASR::stmt_t *gpu_device_copy_nest(Allocator &al, const Location &loc,
         ASR::make_OMPCollapse_t(al, loc, gpu_i32(al, loc, rank))));
     return ASRUtils::STMT(ASR::make_OMPRegion_t(al, loc,
         ASR::omp_region_typeType::ParallelDo, clauses.p, clauses.n, body.p,
-        body.n, ASR::exec_targetType::ExecDevice));
+        body.n, exec_target));
 }
 
 std::string gpu_array_key(ASR::expr_t *e) {

@@ -74,7 +74,8 @@ loop compile.
 
 Valid Fortran names such as `half`, `kernel`, `int` and `device` need not be
 valid Metal identifiers. The `unique_symbols` pass gives Metal device data
-and derived types collision-free names in their defining scopes, updating
+and derived types collision-free names in their defining scopes
+(`GpuDeviceCapabilities::renames_all_device_data`), updating
 component references and binding scalar record component arguments by symbol.
 It preserves types, layout, host ABI and kernel registration names, without
 enabling otherwise ineligible global mangling. Device helper declarations
@@ -248,7 +249,7 @@ only with `--fast`:
 |---|---|
 | `dead_array_store` | removes a whole-array assignment assigned again before it is read (also on the host) |
 | `gpu_call_guards` | tests the early return of a subroutine before its call |
-| `gpu_loop_transforms` | fuses, skews and splits device loops ([GPU loop optimization passes](gpu_optimization_passes.md)) |
+| `gpu_loop_transforms` | fuses, skews and splits device loops ([GPU loop optimization passes](gpu_optimization_passes.md)); marked `RunFast` alone, as its thresholds are per execution target and every target but the device has them off |
 | `gpu_array_statements` | runs whole-array assignments between launches on the device |
 | `gpu_residue_unroll` | unrolls a loop over packed data by its divisor |
 | `gpu_inline_loop_calls` | inlines the calls of small functions that run a loop |
@@ -277,9 +278,9 @@ folds one slot per thread, as on Metal, HIP and `cuda_cpu`. The other
 tuning fields are read by the passes above: the lanes (`gpu_vector_lanes`,
 whose lanes the code generator then lays out), the wide loads
 (`gpu_wide_loads`), the unroll factor (`gpu_sequential_unroll`), the byte
-dot product and permute (`gpu_dp4a`) and whether the loop transformations
-run (`gpu_loop_transforms`). The capabilities of a device, what it can
-lower, are the same in both modes.
+dot product and permute (`gpu_dp4a`) and the thresholds of the loop
+transformations (`gpu_loop_transforms`). The capabilities of a device, what
+it can lower, are the same in both modes.
 
 `--gpu-loop-opts`, `--gpu-cache-bytes`, `--gpu-split-min` and the warps
 that `--gpu=cuda` selects (`PassOptions::gpu_cuda_warps`) take effect only

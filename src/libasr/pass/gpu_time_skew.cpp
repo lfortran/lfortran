@@ -376,7 +376,11 @@ public:
             switch (s->type) {
                 case ASR::stmtType::OMPRegion: {
                     GpuLoopNest nest;
-                    if (!gpu_loop_nest(s, nest)) return false;
+                    if (!gpu_loop_nest(s, nest, pass_options)
+                            || !parallel_loop_tuning(pass_options,
+                                nest.region->m_exec_target).skew) {
+                        return false;
+                    }
                     loops.push_back(s);
                     break;
                 }
@@ -473,7 +477,7 @@ public:
             LoopAccesses &out,
             std::vector<std::pair<SymbolTable*, std::string>> &added,
             std::vector<GpuInliner> &inliners) {
-        if (!gpu_loop_nest(stmt, out.nest)) return false;
+        if (!gpu_loop_nest(stmt, out.nest, pass_options)) return false;
         out.hot = !rarely_run.count(stmt);
         GpuLoopNest &nest = out.nest;
         ASR::DoLoop_t *inner = nest.innermost();
@@ -863,7 +867,7 @@ public:
     std::vector<ASR::stmt_t*> window_loop(ASR::stmt_t *orig, ASR::stmt_t *s,
             const Names &nm, SymbolTable *fn_scope) {
         GpuLoopNest nest;
-        bool is_nest = gpu_loop_nest(s, nest);
+        bool is_nest = gpu_loop_nest(s, nest, pass_options);
         LCOMPILERS_ASSERT(is_nest);
         (void)is_nest;
         Location loc = s->base.loc;
@@ -1037,7 +1041,7 @@ public:
         // element of an array, which a launch may write).
         for (ASR::stmt_t *s : dev) {
             GpuLoopNest nest;
-            gpu_loop_nest(s, nest);
+            gpu_loop_nest(s, nest, pass_options);
             for (size_t d = 0; d < nest.rank(); d++) {
                 if (!invariant(nest.starts[d]) || !invariant(nest.ends[d])) {
                     return false;
@@ -1055,7 +1059,7 @@ public:
         // cannot fail, on sizes and bounds of arrays the host checks are
         // allocated (below).
         GpuLoopNest first_nest;
-        gpu_loop_nest(dev[0], first_nest);
+        gpu_loop_nest(dev[0], first_nest, pass_options);
         std::vector<ASR::expr_t*> first_arrays;
         {
             bool every = false;
@@ -1400,8 +1404,8 @@ public:
 void gpu_time_skew(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options, GpuRarelyRun &rarely_run,
         GpuWindows &windows) {
-    if (!gpu_device_capabilities(pass_options).loop_transforms
-            || !gpu_loop_transform_enabled(pass_options, GpuLoopSkew)) {
+    if (!parallel_loop_tuning_on_some_target(pass_options,
+            [](const ParallelLoopTuning &t) { return t.skew; })) {
         return;
     }
     Skew s(al, unit.m_symtab, pass_options, rarely_run, windows);

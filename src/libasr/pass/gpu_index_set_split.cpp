@@ -68,15 +68,14 @@ class Split {
 public:
     Allocator &al;
     int splits = 0;
-    bool jam_enabled;
     SymbolTable *unit_scope;
     const PassOptions &pass_options;
     const GpuRarelyRun &rarely_run;
     const GpuWindows &windows;
-    Split(Allocator &al_, bool jam_enabled_, SymbolTable *unit_scope_,
+    Split(Allocator &al_, SymbolTable *unit_scope_,
             const PassOptions &pass_options_, const GpuRarelyRun &rarely_run_,
             const GpuWindows &windows_)
-        : al(al_), jam_enabled(jam_enabled_), unit_scope(unit_scope_),
+        : al(al_), unit_scope(unit_scope_),
           pass_options(pass_options_), rarely_run(rarely_run_),
           windows(windows_) {}
 
@@ -354,7 +353,9 @@ public:
     // the copies below spilling (measured: 2 and 4 rows are slower).
     int64_t jam_factor(ASR::stmt_t **body, size_t n,
             const GpuLoopNest &nest, GpuAffineBuilder &b) {
-        if (!jam_enabled || !stores_contiguous_along(body, n, nest.vars[1])) {
+        if (!parallel_loop_tuning(pass_options,
+                    nest.region->m_exec_target).split_jam
+                || !stores_contiguous_along(body, n, nest.vars[1])) {
             return 1;
         }
         std::string v0 = var_key(nest.vars[0]);
@@ -415,9 +416,12 @@ public:
 
     ASR::stmt_t *try_split(SymbolTable *scope, ASR::stmt_t *stmt) {
         GpuLoopNest nest;
-        if (rarely_run.count(stmt) || !gpu_loop_nest(stmt, nest)) {
+        if (rarely_run.count(stmt) || !gpu_loop_nest(stmt, nest, pass_options)) {
             return nullptr;
         }
+        const int64_t min_iterations = parallel_loop_tuning(pass_options,
+            nest.region->m_exec_target).split_min_iterations;
+        if (min_iterations <= 0) return nullptr;
         size_t rank = nest.rank();
         if (rank < 1 || rank > 2) return nullptr;
         ASR::DoLoop_t *inner = nest.innermost();
@@ -965,7 +969,7 @@ public:
         // on a small one the launch takes as long as its slowest thread,
         // which in the frame computes its indices before it runs the
         // original body, so the split nest only takes longer
-        // (--gpu-split-min-iterations).
+        // (ParallelLoopTuning::split_min_iterations).
         auto has_interior = [&](int64_t jm) {
             ASR::expr_t *cond = nullptr;
             for (size_t d = 0; d < rank; d++) {
@@ -976,9 +980,9 @@ public:
                 cond = cond ? bld.And(cond, t1) : t1;
             }
             if (index_kind < 8) cond = bld.And(cond, rows_fit(jm));
-            if (pass_options.gpu_split_min_iterations > 0) {
+            if (min_iterations > 1) {
                 cond = bld.And(cond, bld.GtE(iterations(),
-                    bld.i64(pass_options.gpu_split_min_iterations)));
+                    bld.i64(min_iterations)));
             }
             return cond;
         };
@@ -1114,12 +1118,13 @@ public:
 void gpu_index_set_split(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options, const GpuRarelyRun &rarely_run,
         const GpuWindows &windows) {
-    if (!gpu_device_capabilities(pass_options).loop_transforms
-            || !gpu_loop_transform_enabled(pass_options, GpuLoopSplit)) {
+    if (!parallel_loop_tuning_on_some_target(pass_options,
+            [](const ParallelLoopTuning &t) {
+                return t.split_min_iterations > 0;
+            })) {
         return;
     }
-    Split s(al, gpu_loop_transform_enabled(pass_options, GpuLoopJam),
-        unit.m_symtab, pass_options, rarely_run, windows);
+    Split s(al, unit.m_symtab, pass_options, rarely_run, windows);
     // A parallel loop in a procedure that a parallel loop calls runs on
     // one thread, one iteration after the other: the offload runs it so
     // in device code (GpuSerialRegionMarker), whatever the target of the
@@ -1161,6 +1166,13 @@ void pass_gpu_index_set_split(Allocator &al, ASR::TranslationUnit_t &unit,
 
 void pass_gpu_loop_transforms(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
+    // The pass runs with --fast whatever the targets are; a compilation
+    // where no target has a transformation on (one without a device, as
+    // host threads have them all off) leaves the program untouched.
+    if (!parallel_loop_tuning_on_some_target(pass_options,
+            [](const ParallelLoopTuning &t) { return t.any(); })) {
+        return;
+    }
     // The set and the map live for this run only: they hold statements of
     // this unit, which no later compilation can see.
     GpuRarelyRun rarely_run;

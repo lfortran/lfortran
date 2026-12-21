@@ -7,6 +7,7 @@
 #include <libasr/pass/unique_symbols.h>
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/gpu_device_struct_storage.h>
+#include <libasr/pass/gpu_decline.h>
 #include <set>
 #include <unordered_map>
 #include<unordered_set>
@@ -603,7 +604,8 @@ class GpuSymbolRenameVisitor:
         public ASR::BaseWalkVisitor<GpuSymbolRenameVisitor> {
     std::map<SymbolTable*, std::set<std::string>> allocated;
     std::set<ASR::symbol_t*> collected;
-    bool metal;
+    // GpuDeviceCapabilities::renames_all_device_data.
+    bool rename_all;
 
     void collect(ASR::symbol_t *symbol) {
         symbol = ASRUtils::symbol_get_past_external(symbol);
@@ -620,7 +622,9 @@ class GpuSymbolRenameVisitor:
         } else {
             return;
         }
-        if (!metal && !is_cpp_keyword(ASRUtils::symbol_name(symbol))) return;
+        if (!rename_all && !is_cpp_keyword(ASRUtils::symbol_name(symbol))) {
+            return;
+        }
         SymbolTable *scope = ASRUtils::symbol_parent_symtab(symbol);
         std::string base = std::string(ASRUtils::symbol_name(symbol)) + "_gpu";
         std::string name = scope->get_unique_name(base, false);
@@ -633,7 +637,7 @@ class GpuSymbolRenameVisitor:
 public:
     std::unordered_map<ASR::symbol_t*, std::string> sym_to_renamed;
 
-    explicit GpuSymbolRenameVisitor(bool metal) : metal(metal) {}
+    explicit GpuSymbolRenameVisitor(bool rename_all_) : rename_all(rename_all_) {}
 
     void visit_Function(const ASR::Function_t &x) {
         if (ASRUtils::runs_on_device(x)) {
@@ -1052,8 +1056,9 @@ void pass_unique_symbols(Allocator &al, ASR::TranslationUnit_t &unit,
         (pass_options.mangle_underscore || pass_options.fortran_mangling ||
          pass_options.mangle_underscore_external ||
          !lcompilers_unique_ID_separate_compilation.empty()));
-    if (!mangle_symbols && !pass_options.gpu_offload_metal
-            && !pass_options.gpu_offload_cuda) {
+    GpuDeviceCapabilities device = gpu_device_capabilities(
+        gpu_device_selected(pass_options));
+    if (!mangle_symbols && !device.device_selected()) {
         return;
     }
     if (mangle_symbols) {
@@ -1074,11 +1079,11 @@ void pass_unique_symbols(Allocator &al, ASR::TranslationUnit_t &unit,
         UniqueSymbolVisitor u(al, v.sym_to_renamed);
         u.visit_TranslationUnit(unit);
     }
-    if (pass_options.gpu_offload_metal || pass_options.gpu_offload_cuda) {
+    if (device.device_selected()) {
         // Allocate target-safe data names by symbol in its defining scope.
         // Procedure names stay intact: kernel lookup strings are already
         // lowered, and device helpers have their own emission names.
-        GpuSymbolRenameVisitor gpu(pass_options.gpu_offload_metal);
+        GpuSymbolRenameVisitor gpu(device.renames_all_device_data);
         gpu.visit_TranslationUnit(unit);
         UniqueSymbolVisitor rename_gpu(al, gpu.sym_to_renamed);
         rename_gpu.visit_TranslationUnit(unit);
