@@ -2,12 +2,12 @@
     "basename": "asr-continue_compilation_1-04b6d40",
     "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
     "infile": "tests/errors/continue_compilation_1.f90",
-    "infile_hash": "5340e6640db84b09ea024c8c16dbafcc00bd198f3d18bdf465eb7648",
+    "infile_hash": "f124b18285d5274b27c665d5d305a0da34e068e01c62fab38fe51a5b",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-continue_compilation_1-04b6d40.stderr",
-    "stderr_hash": "effe6d4037329f95e6278020d7122c5b4663cf378621c699a68d436d",
+    "stderr_hash": "0a60732c482c4944e9d90f49b86ba73e967aceec613754389f2a69df",
     "returncode": 1
 }

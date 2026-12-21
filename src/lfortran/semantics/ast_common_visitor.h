@@ -3170,6 +3170,34 @@ public:
         RestrictedExprScope restricted_scope(*this, context);
         this->visit_expr(e);
     }
+
+    // True while visiting a DATA statement value expression, so structure
+    // constructors with constant arguments fold directly to StructConstant.
+    bool in_data_stmt_value = false;
+
+    // Array variables whose current `m_value` is a full-size ArrayConstant
+    // allocated exclusively by DATA statements in this visitor and safe to
+    // update in place in O(1) per element.
+    std::unordered_set<ASR::Variable_t*> data_owned_array_constants;
+
+    struct DataStmtValueScope {
+        CommonVisitor &v;
+        bool previous;
+        RestrictedExprScope restricted_scope;
+        DataStmtValueScope(CommonVisitor &v_)
+                : v{v_}, previous{v_.in_data_stmt_value},
+                  restricted_scope(v_, RestrictedExprContext::InitExpr) {
+            v.in_data_stmt_value = true;
+        }
+        ~DataStmtValueScope() {
+            v.in_data_stmt_value = previous;
+        }
+    };
+
+    void visit_data_stmt_value(AST::expr_t &e) {
+        DataStmtValueScope data_val_scope(*this);
+        this->visit_expr(e);
+    }
     bool _declaring_variable = false;
     bool _processing_common_block_object = false;
     // The statements run right before the statement being built, where the
@@ -5759,7 +5787,7 @@ public:
             return false;
         }
 
-        this->visit_expr(*values[0]);
+        this->visit_data_stmt_value(*values[0]);
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         ASR::expr_t* expression_value = ASRUtils::expr_value(value);
         if (!expression_value) {
@@ -5767,7 +5795,7 @@ public:
         }
 
         for (size_t i = 1; i < n_values; i++) {
-            this->visit_expr(*values[i]);
+            this->visit_data_stmt_value(*values[i]);
             ASR::expr_t* value_ = ASRUtils::EXPR(tmp);
             ASR::expr_t* expression_value_ = ASRUtils::expr_value(value_);
             if (!expression_value_) {
@@ -6124,6 +6152,7 @@ public:
     // When `v` is in a common block, the view of the block gives initial
     // values to its storage from then on.
     void set_data_initial_value(ASR::Variable_t* v, ASR::expr_t* value) {
+        data_owned_array_constants.erase(v);
         v->m_value = value;
         v->m_symbolic_value = value;
         // DATA gives a local variable static lifetime, just like declaration
@@ -6182,7 +6211,7 @@ public:
             if ((is_real) &&(AST::is_a<AST::BOZ_t>(*a->m_value[curr_value]))) {
                 current_variable_type_ = array_type->m_type;
             }
-            this->visit_expr(*a->m_value[curr_value++]);
+            this->visit_data_stmt_value(*a->m_value[curr_value++]);
             ASR::expr_t* value = ASRUtils::EXPR(tmp);
             current_variable_type_ = temp_current_variable_type_;
             ImplicitCastRules::set_converted_value(al, x.base.base.loc, &value,
@@ -6344,7 +6373,7 @@ public:
                 else{
                     current_variable_type_ = temp_current_variable_type_;
                 }
-                this->visit_expr(*a->m_value[j]);
+                this->visit_data_stmt_value(*a->m_value[j]);
                 ASR::expr_t* value = ASRUtils::EXPR(tmp);
                 if (ASR::is_a<ASR::String_t>(*array_type->m_type)) {
                     ASR::String_t* target_str_type = ASR::down_cast<ASR::String_t>(array_type->m_type);
@@ -6438,7 +6467,7 @@ public:
             ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
             ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, 1, int_type));
             ASR::expr_t* x_n_args = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
-                                a->n_value, int_type));
+                                (int64_t) body.size(), int_type));
             dim.m_start = one;
             dim.m_length = x_n_args;
             dims.push_back(al, dim);
@@ -6551,30 +6580,10 @@ public:
                     for (size_t d = 0; d < ndims; d++) {
                         stride[d] = d == 0 ? 1 : stride[d-1] * sb.extent[d-1];
                     }
-                    std::vector<ASR::expr_t*> init(full_size, nullptr);
-                    if (v2->m_value && ASR::is_a<ASR::ArrayConstant_t>(*v2->m_value)) {
-                        ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(v2->m_value);
-                        if (ASRUtils::get_fixed_size_of_array(ac->m_type) == full_size) {
-                            for (int64_t k = 0; k < full_size; k++) {
-                                init[k] = ASRUtils::fetch_ArrayConstant_value(al, ac, k);
-                            }
-                        }
-                    } else if (v2->m_value && ASR::is_a<ASR::ArrayConstructor_t>(*v2->m_value)) {
-                        ASR::ArrayConstructor_t* ac = ASR::down_cast<ASR::ArrayConstructor_t>(v2->m_value);
-                        if (ac->n_args == (size_t) full_size) {
-                            for (int64_t k = 0; k < full_size; k++) {
-                                init[k] = ac->m_args[k];
-                            }
-                        }
-                    }
-                    for (int64_t k = 0; k < full_size; k++) {
-                        if (init[k] == nullptr) {
-                            init[k] = ASRUtils::get_constant_zero_with_given_type(
-                                al, full_arr->m_type);
-                        }
-                    }
                     // Walk the section in column-major element order and
-                    // drop each DATA value at its linear position.
+                    // collect each DATA value at its linear position.
+                    std::vector<std::pair<int64_t, ASR::expr_t*>> section_elements;
+                    section_elements.reserve(body.size());
                     std::vector<size_t> pos(ndims, 0);
                     for (size_t k = 0; k < body.size(); k++) {
                         int64_t linear = 0;
@@ -6582,23 +6591,13 @@ public:
                             linear += (sb.subscripts[d][pos[d]] - sb.lb[d]) * stride[d];
                         }
                         LCOMPILERS_ASSERT(linear >= 0 && linear < full_size);
-                        init[linear] = body[k];
+                        section_elements.push_back({linear, body[k]});
                         for (size_t d = 0; d < ndims; d++) {
                             if (++pos[d] < sb.subscripts[d].size()) break;
                             pos[d] = 0;
                         }
                     }
-                    Vec<ASR::expr_t*> full_body;
-                    full_body.reserve(al, full_size);
-                    for (int64_t k = 0; k < full_size; k++) {
-                        full_body.push_back(al, init[k]);
-                    }
-                    ASR::expr_t* full_const = ASRUtils::EXPR(
-                        ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc,
-                            full_body.p, full_body.size(),
-                            ASRUtils::duplicate_type(al, var_ttype),
-                            ASR::arraystorageType::ColMajor));
-                    set_data_initial_value(v2, full_const);
+                    set_data_array_elements_value(v2, section_elements, x.base.base.loc);
                 } else {
                     set_data_initial_value(v2, ASRUtils::EXPR(tmp));
                 }
@@ -6960,7 +6959,7 @@ public:
                         (AST::is_a<AST::BOZ_t>(*data_stmt_set->m_value[value_index]))) {
                         current_variable_type_ = ASRUtils::expr_type(duplicatedExpr);
                     }
-                    this->visit_expr(*data_stmt_set->m_value[value_index++]);
+                    this->visit_data_stmt_value(*data_stmt_set->m_value[value_index++]);
                     ASR::expr_t* value = ASRUtils::EXPR(tmp);
                     current_variable_type_ = temp_current_variable_type_;
                     // The value is converted to the type of the object, as
@@ -6977,6 +6976,15 @@ public:
                             || (constant_value && !ASRUtils::expr_value(value))) {
                         data_value_type_error(object_type, value_type,
                             value->base.loc);
+                    }
+                    if (!ASRUtils::expr_value(value)
+                            && !ASRUtils::is_pointer(object_type)) {
+                        diag.add(Diagnostic(
+                            "The value in data must be a constant",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {data_stmt.base.base.loc})
+                            }));
+                        throw SemanticAbort();
                     }
                     if (component_element) {
                         set_data_component_value(component_element,
@@ -7203,11 +7211,47 @@ public:
         return nullptr;
     }
 
+    // Appends any symbol dependencies referenced by `elements` to `v`'s
+    // dependency list without re-scanning the entire array constant.
+    void append_data_element_dependencies(ASR::Variable_t* v,
+            const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements) {
+        SetChar new_deps;
+        new_deps.reserve(al, 1);
+        for (const auto &element : elements) {
+            ASRUtils::collect_variable_dependencies(al, new_deps, nullptr,
+                nullptr, element.second);
+        }
+        if (new_deps.size() == 0) {
+            return;
+        }
+        SetChar merged;
+        merged.from_pointer_n_copy(al, v->m_dependencies, v->n_dependencies);
+        for (size_t i = 0; i < new_deps.size(); i++) {
+            merged.push_back(al, new_deps[i]);
+        }
+        v->m_dependencies = merged.p;
+        v->n_dependencies = merged.size();
+    }
+
+    // Default initial value for an uninitialized element of `arr_var` of
+    // element type `elem_type`, or nullptr when it cannot be constructed.
+    ASR::expr_t* data_default_element_value(ASR::Variable_t* arr_var,
+            ASR::ttype_t* elem_type, const Location &loc) {
+        if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+            if (!arr_var->m_type_declaration) {
+                return nullptr;
+            }
+            return data_default_struct_value(
+                arr_var->m_type_declaration, elem_type, loc);
+        }
+        return ASRUtils::get_constant_zero_with_given_type(al, elem_type);
+    }
+
     // When the array `arr_var` already has a full-size constant initial
     // value from an earlier DATA statement and `elements` are constants of
-    // its numeric or logical element type, gives it a copy of that value with
-    // the elements replaced and returns true. Copying the data of the
-    // constant keeps the cost of a DATA statement on a large array low.
+    // its element type, updates the elements (in place in O(1) when the
+    // ArrayConstant is exclusively owned by DATA statements on `arr_var`,
+    // or in a copy otherwise) and returns true.
     bool update_data_array_constant(ASR::Variable_t* arr_var,
             int64_t total_size, ASR::ttype_t* elem_type,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
@@ -7220,6 +7264,37 @@ public:
                 || !ASRUtils::types_equal(ASRUtils::type_get_past_array(prev->m_type),
                     elem_type, nullptr, nullptr)) {
             return false;
+        }
+        bool in_place = data_owned_array_constants.count(arr_var) > 0;
+        if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+            for (const auto &element : elements) {
+                ASR::expr_t* value = element.second;
+                if (!ASR::is_a<ASR::StructConstant_t>(*value)
+                        || !ASRUtils::types_equal(ASRUtils::expr_type(value),
+                            elem_type, nullptr, nullptr)) {
+                    return false;
+                }
+            }
+            if (in_place) {
+                ASR::expr_t** slots = static_cast<ASR::expr_t**>(prev->m_data);
+                for (const auto &element : elements) {
+                    LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
+                    slots[element.first] = element.second;
+                }
+                append_data_element_dependencies(arr_var, elements);
+                return true;
+            }
+            ASR::expr_t** data = al.allocate<ASR::expr_t*>(total_size);
+            std::memcpy(data, prev->m_data, total_size * sizeof(ASR::expr_t*));
+            for (const auto &element : elements) {
+                LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
+                data[element.first] = element.second;
+            }
+            set_data_initial_value(arr_var, ASRUtils::EXPR(
+                ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
+                    prev->m_storage_format)));
+            data_owned_array_constants.insert(arr_var);
+            return true;
         }
         // The layout of the data of an ArrayConstant (set_ArrayConstant_data)
         int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
@@ -7247,8 +7322,11 @@ public:
                 return false;
             }
         }
-        char* data = al.allocate<char>(total_size * elem_bytes);
-        std::memcpy(data, prev->m_data, total_size * elem_bytes);
+        char* data = in_place ? static_cast<char*>(prev->m_data)
+                              : al.allocate<char>(total_size * elem_bytes);
+        if (!in_place) {
+            std::memcpy(data, prev->m_data, total_size * elem_bytes);
+        }
         for (const auto &element : elements) {
             LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
             char* dst = data + element.first * elem_bytes;
@@ -7285,18 +7363,22 @@ public:
                 put((bool) ASR::down_cast<ASR::LogicalConstant_t>(value)->m_value, 0);
             }
         }
-        set_data_initial_value(arr_var, ASRUtils::EXPR(
-            ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
-                prev->m_storage_format)));
+        if (!in_place) {
+            set_data_initial_value(arr_var, ASRUtils::EXPR(
+                ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
+                    prev->m_storage_format)));
+            data_owned_array_constants.insert(arr_var);
+        }
         return true;
     }
 
     // Sets the elements `elements` (column-major position and value) of
     // the array `arr_var`, of compile-time size, in the initial value of the
     // whole array, whose other elements keep the values earlier DATA
-    // statements gave them or are zero. A later element at the same
-    // position replaces an earlier one.
-    void set_data_array_elements_value(ASR::Variable_t* arr_var,
+    // statements gave them or are zero/default. A later element at the same
+    // position replaces an earlier one. Returns false when uninitialized
+    // elements cannot be given a compile-time default value.
+    bool set_data_array_elements_value(ASR::Variable_t* arr_var,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
             const Location &loc) {
         ASR::ttype_t* arr_ttype = ASRUtils::type_get_past_allocatable(
@@ -7305,7 +7387,7 @@ public:
         ASR::ttype_t* elem_type = ASR::down_cast<ASR::Array_t>(arr_ttype)->m_type;
         if (update_data_array_constant(arr_var, total_size, elem_type,
                 elements, loc)) {
-            return;
+            return true;
         }
         std::vector<ASR::expr_t*> slots(total_size, nullptr);
         // Preserve values from a prior DATA statement
@@ -7315,24 +7397,43 @@ public:
             for (int64_t k = 0; k < prev_size && k < total_size; k++) {
                 slots[k] = ASRUtils::fetch_ArrayConstant_value(al, prev, (int)k);
             }
+        } else if (arr_var->m_value && ASR::is_a<ASR::ArrayConstructor_t>(*arr_var->m_value)) {
+            ASR::ArrayConstructor_t* prev = ASR::down_cast<ASR::ArrayConstructor_t>(arr_var->m_value);
+            if (prev->n_args == (size_t) total_size) {
+                for (int64_t k = 0; k < total_size; k++) {
+                    slots[k] = prev->m_args[k];
+                }
+            }
         }
         for (const auto &element : elements) {
             LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
             slots[element.first] = element.second;
         }
+        ASR::expr_t* default_elem = nullptr;
         Vec<ASR::expr_t*> full_values;
         full_values.reserve(al, (size_t)total_size);
         for (int64_t k = 0; k < total_size; k++) {
             if (slots[k] == nullptr) {
-                slots[k] = ASRUtils::get_constant_zero_with_given_type(al, elem_type);
+                if (default_elem == nullptr) {
+                    default_elem = data_default_element_value(arr_var, elem_type, loc);
+                    if (default_elem == nullptr) {
+                        return false;
+                    }
+                }
+                slots[k] = default_elem;
             }
             full_values.push_back(al, slots[k]);
         }
-        ASR::asr_t* arr_constructor = ASRUtils::make_ArrayConstructor_t_util(
-            al, loc, full_values.p,
-            full_values.size(), arr_var->m_type,
-            ASR::arraystorageType::ColMajor);
-        set_data_initial_value(arr_var, ASRUtils::EXPR(arr_constructor));
+        ASR::expr_t* arr_val = ASRUtils::EXPR(
+            ASRUtils::make_ArrayConstructor_t_util(
+                al, loc, full_values.p,
+                full_values.size(), ASRUtils::duplicate_type(al, arr_ttype),
+                ASR::arraystorageType::ColMajor));
+        set_data_initial_value(arr_var, arr_val);
+        if (ASR::is_a<ASR::ArrayConstant_t>(*arr_val)) {
+            data_owned_array_constants.insert(arr_var);
+        }
+        return true;
     }
 
     // Sets the element `arr_item` of an array in the initial value of the
@@ -7355,8 +7456,7 @@ public:
         if (value == nullptr) {
             return false;
         }
-        set_data_array_elements_value(arr_var, {{flat, value}}, loc);
-        return true;
+        return set_data_array_elements_value(arr_var, {{flat, value}}, loc);
     }
 
     // The element `a(i, j)` of a named array of derived type that the DATA
@@ -7934,7 +8034,7 @@ public:
         } else if (ASRUtils::is_pointer(obj_type)) {
             current_variable_type_ = obj_type;
         }
-        this->visit_expr(*a->m_value[j++]);
+        this->visit_data_stmt_value(*a->m_value[j++]);
         current_variable_type_ = temp_current_variable_type_;
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         // The parser ensures object is a TK_NAME
@@ -22418,7 +22518,7 @@ public:
             }
             ASR::symbol_t* tmp_v = current_scope->resolve_symbol(to_lower(x.m_func));
             if (tmp_v && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(tmp_v))) {
-                return create_DerivedTypeConstructor(x, tmp_v);
+                return create_DerivedTypeConstructor(x, tmp_v, in_data_stmt_value);
             }
 
             bool is_function = true;
@@ -32064,7 +32164,7 @@ public:
                         ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(local_sym);
                         if (struct_sym &&
                                 ASR::is_a<ASR::Struct_t>(*struct_sym)) {
-                            tmp = create_DerivedTypeConstructor(x, local_sym);
+                            tmp = create_DerivedTypeConstructor(x, local_sym, in_data_stmt_value);
                             return;
                         }
                         bool is_function = true;
@@ -32159,7 +32259,7 @@ public:
             }
 
             case(ASR::symbolType::Struct): {
-                tmp = create_DerivedTypeConstructor(x, v);
+                tmp = create_DerivedTypeConstructor(x, v, in_data_stmt_value);
                 break;
             }
             case(ASR::symbolType::StructMethodDeclaration):

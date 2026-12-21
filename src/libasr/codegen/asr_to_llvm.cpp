@@ -13061,6 +13061,10 @@ public:
                             set_VariableInital_value(v, ptr);
                             save_struct_initialized = true;
                         }
+                    } else if (struct_skip_bb != nullptr
+                            && has_static_struct_array_initializer(v)) {
+                        // Already laid out as the global's static initializer.
+                        save_struct_initialized = true;
                     }
                 } else {
                     bool is_intent_out_var = (v->m_intent == ASR::intentType::Out);
