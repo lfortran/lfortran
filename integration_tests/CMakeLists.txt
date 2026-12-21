@@ -1508,6 +1508,7 @@ RUN(NAME select_rank_55 LABELS gfortran llvm EXTRAFILES select_rank_55c.c) # RAN
 RUN(NAME select_rank_56 LABELS gfortran llvm) # nested SELECT RANK on the RANK DEFAULT associate name of an assumed-size selector
 RUN(NAME select_rank_57 LABELS llvm) # forwarding the RANK (*) selector to assumed-rank dummies (gfortran 16 selects the wrong rank)
 RUN(NAME select_rank_58 LABELS gfortran llvm) # unallocated allocatable module arrays passed to allocatable assumed-rank dummies keep their rank (#20522)
+RUN(NAME select_rank_59 LABELS gfortran llvm) # select rank selector passed to explicit-shape dummy with assumed-size dependent bounds
 RUN(NAME select_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME select_rank_logical_02 LABELS llvm)
 RUN(NAME select_rank_component_01 LABELS gfortran llvm)

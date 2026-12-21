@@ -6704,8 +6704,21 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                                 cast->m_type = ASRUtils::duplicate_type(
                                     al, cast->m_type, &arg_dims, cast->m_new, true);
                             } else {
+                                // An AssumedRankArray actual has zero stored
+                                // dimensions; keep the cast's rank with
+                                // deferred bounds instead of dropping the
+                                // array type to a scalar.
+                                Vec<ASR::dimension_t> empty_dims;
+                                empty_dims.reserve(al, cast_array_t->n_dims);
+                                for (size_t d = 0; d < cast_array_t->n_dims; d++) {
+                                    ASR::dimension_t dim;
+                                    dim.loc = cast->base.base.loc;
+                                    dim.m_start = nullptr;
+                                    dim.m_length = nullptr;
+                                    empty_dims.push_back(al, dim);
+                                }
                                 cast->m_type = ASRUtils::duplicate_type(
-                                    al, arg_t, nullptr, cast->m_new, true);
+                                    al, cast->m_type, &empty_dims, cast->m_new, true);
                             }
                         }
                     }
