@@ -1,1 +1,1 @@
-error: fixed-form line length must be at least 7 in '-ffixed-line-length-5'
+error: invalid value '5' in '--fixed-line-length': fixed-form line length must be at least 7

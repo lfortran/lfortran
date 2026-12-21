@@ -1422,7 +1422,8 @@ public:
                 (is_intrinsic_registry_function(name) ||
                  is_intrinsic_registry_subroutine(name) ||
                  intrinsic_procedures.is_intrinsic(name) ||
-                 name == "dble" || name == "float" || name == "dfloat");
+                 name == "dble" || name == "float" || name == "dfloat" ||
+                 name == "loc");
         };
         std::set<std::string> intrinsic_names;
         bool use_without_only = false;
@@ -6754,11 +6755,16 @@ public:
                 ASR::make_Var_t(al, item.loc, proc_sym));
             ASR::symbol_t *iface = item.var->m_type_declaration;
             if (!is_pending_proc_placeholder(proc_sym)
-                    && !(iface && is_pending_proc_placeholder(iface))
-                    && !check_initializer_type(item.var->m_type,
-                        ASRUtils::expr_type(init_expr), init_expr)) {
-                init_mismatch = true;
-                continue;
+                    && !(iface && is_pending_proc_placeholder(iface))) {
+                SymbolTable *saved_scope = current_scope;
+                current_scope = item.var->m_parent_symtab;
+                bool ok = check_and_cast_proc_ptr_initializer(item.var->m_type,
+                    iface, init_expr, ASRUtils::expr_type(init_expr));
+                current_scope = saved_scope;
+                if (!ok) {
+                    init_mismatch = true;
+                    continue;
+                }
             }
             item.var->m_symbolic_value = init_expr;
             item.var->m_value = nullptr;

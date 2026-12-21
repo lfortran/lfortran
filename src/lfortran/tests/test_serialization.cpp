@@ -1578,3 +1578,182 @@ TEST_CASE("storage_typeType::Association verification and serialization") {
         rejects("asr.verify.association.definable");
     }
 }
+
+TEST_CASE("Inherited assignment retains concrete or dynamic binding") {
+    namespace ASR = LCompilers::ASR;
+    namespace ASRUtils = LCompilers::ASRUtils;
+    const std::string source = R"(
+module inherited_assignment_m
+type, abstract :: base
+contains
+    procedure(signature), deferred :: assign
+    generic :: assignment(=) => assign
+end type
+abstract interface
+    subroutine signature(self, other)
+        import base
+        class(base), intent(inout) :: self
+        class(base), intent(in) :: other
+    end subroutine
+end interface
+type, extends(base) :: child
+contains
+    procedure :: assign => assign_child
+end type
+type, extends(child) :: descendant
+end type
+contains
+subroutine assign_child(self, other)
+    class(child), intent(inout) :: self
+    class(base), intent(in) :: other
+end subroutine
+end module
+)";
+    asr_ser(source);
+    asr_mod(source);
+    Allocator al(1024 * 1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::CompilerOptions options;
+    auto parsed = LCompilers::LFortran::parse(al, source, diagnostics, options);
+    REQUIRE(parsed.ok);
+    LCompilers::LocationManager lm;
+    auto result = LCompilers::LFortran::ast_to_asr(
+        al, *parsed.result, diagnostics, nullptr, false, options, lm);
+    INFO(diagnostics.render2());
+    REQUIRE(result.ok);
+    auto* scope = ASR::down_cast<ASR::Module_t>(
+        result.result->m_symtab->get_symbol("inherited_assignment_m"))->m_symtab;
+    auto* base = ASR::down_cast<ASR::Struct_t>(scope->get_symbol("base"));
+    auto* child = ASR::down_cast<ASR::Struct_t>(scope->get_symbol("child"));
+    auto* descendant = ASR::down_cast<ASR::Struct_t>(scope->get_symbol("descendant"));
+    auto* override = ASR::down_cast<ASR::Function_t>(scope->get_symbol("assign_child"));
+    auto* binding = ASR::down_cast<ASR::StructMethodDeclaration_t>(
+        child->m_symtab->get_symbol("assign"));
+    auto exact = ASRUtils::resolve_struct_defined_assignment(child, false);
+    CHECK(exact.procedure == override);
+    CHECK(exact.dispatch_binding == nullptr);
+    auto inherited = ASRUtils::resolve_struct_defined_assignment(descendant, false);
+    CHECK(inherited.procedure == override);
+    CHECK(inherited.dispatch_binding == nullptr);
+    auto dynamic = ASRUtils::resolve_struct_defined_assignment(child, true);
+    CHECK(dynamic.procedure == override);
+    CHECK(dynamic.dispatch_binding == binding);
+    auto abstract = ASRUtils::resolve_struct_defined_assignment(base, false);
+    CHECK(abstract.procedure == nullptr);
+    CHECK(abstract.dispatch_binding == nullptr);
+    auto deferred = ASRUtils::resolve_struct_defined_assignment(base, true);
+    CHECK(deferred.procedure == ASR::down_cast<ASR::Function_t>(
+        scope->get_symbol("signature")));
+    REQUIRE(deferred.dispatch_binding);
+    CHECK(deferred.dispatch_binding->m_is_deferred);
+}
+
+TEST_CASE("Symbol copying remaps complete declarations without capturing host symbols") {
+    namespace ASR = LCompilers::ASR;
+    namespace ASRUtils = LCompilers::ASRUtils;
+    const std::string source = R"(
+module copy_declarations_m
+implicit none
+integer :: host_n
+type :: Bounds
+    integer :: n
+end type
+contains
+function original(n, a, btext, box) result(r)
+    integer, intent(in) :: n(1), a(n(1))
+    character(len=n(1)), intent(in) :: btext
+    type(Bounds), intent(in) :: box
+    integer :: r(n(1)), member(box%n), host_bound(host_n)
+    integer, parameter :: zseed = 3, aseed = zseed + 1
+    r = a
+    block
+        integer :: early(n(1))
+        early = a
+    end block
+end function
+end module
+)";
+    Allocator al(1024 * 1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::CompilerOptions options;
+    auto parsed = LCompilers::LFortran::parse(al, source, diagnostics, options);
+    REQUIRE(parsed.ok);
+    LCompilers::LocationManager lm;
+    auto result = LCompilers::LFortran::ast_to_asr(
+        al, *parsed.result, diagnostics, nullptr, false, options, lm);
+    REQUIRE(result.ok);
+    auto *module = ASR::down_cast<ASR::Module_t>(
+        result.result->m_symtab->get_symbol("copy_declarations_m"));
+    auto *original = ASR::down_cast<ASR::Function_t>(
+        module->m_symtab->get_symbol("original"));
+    auto *original_a = ASRUtils::EXPR2VAR(original->m_args[1]);
+    original_a->m_codims = al.allocate<ASR::codimension_t>(1);
+    original_a->n_codims = 1;
+    original_a->m_codims[0].loc = original_a->base.base.loc;
+    original_a->m_codims[0].m_start =
+        ASR::down_cast<ASR::Array_t>(original_a->m_type)->m_dims[0].m_length;
+    original_a->m_codims[0].m_end = nullptr;
+    original_a->m_codims[0].m_end_star = ASR::codimension_typeType::CodimensionStar;
+    ASRUtils::SymbolDuplicator duplicator(al);
+    auto *copy = ASR::down_cast<ASR::Function_t>(
+        duplicator.duplicate_Function(original, module->m_symtab));
+    copy->m_name = LCompilers::s2c(al, "copied");
+    module->m_symtab->add_symbol("copied", &copy->base);
+    auto variable = [](LCompilers::SymbolTable *scope, const std::string &name) {
+        return ASR::down_cast<ASR::Variable_t>(scope->get_symbol(name));
+    };
+    auto length = [&](LCompilers::SymbolTable *scope, const std::string &name) {
+        return ASR::down_cast<ASR::Array_t>(variable(scope, name)->m_type)->m_dims[0].m_length;
+    };
+    for (auto *procedure : {original, copy}) {
+        auto *scope = procedure->m_symtab;
+        auto *n = scope->get_symbol("n");
+        for (const std::string name : {"a", "r"}) {
+            auto *bound = ASR::down_cast<ASR::ArrayItem_t>(length(scope, name));
+            CHECK(ASR::down_cast<ASR::Var_t>(bound->m_v)->m_v == n);
+        }
+        auto *codim = ASR::down_cast<ASR::ArrayItem_t>(
+            variable(scope, "a")->m_codims[0].m_start);
+        CHECK(ASR::down_cast<ASR::Var_t>(codim->m_v)->m_v == n);
+        auto *text = ASR::down_cast<ASR::String_t>(variable(scope, "btext")->m_type);
+        CHECK(ASR::down_cast<ASR::Var_t>(
+            ASR::down_cast<ASR::ArrayItem_t>(text->m_len)->m_v)->m_v == n);
+        auto *initializer = ASR::down_cast<ASR::IntegerBinOp_t>(
+            variable(scope, "aseed")->m_symbolic_value);
+        CHECK(ASR::down_cast<ASR::Var_t>(initializer->m_left)->m_v ==
+            scope->get_symbol("zseed"));
+        auto *member = ASR::down_cast<ASR::StructInstanceMember_t>(length(scope, "member"));
+        CHECK(ASR::down_cast<ASR::Var_t>(member->m_v)->m_v == scope->get_symbol("box"));
+        CHECK(ASRUtils::symbol_get_past_external(member->m_m) ==
+            ASR::down_cast<ASR::Struct_t>(module->m_symtab->get_symbol("bounds"))->
+                m_symtab->get_symbol("n"));
+        CHECK(ASRUtils::symbol_get_past_external(variable(scope, "box")->m_type_declaration) ==
+            module->m_symtab->get_symbol("bounds"));
+        CHECK(ASR::down_cast<ASR::Var_t>(length(scope, "host_bound"))->m_v ==
+            module->m_symtab->get_symbol("host_n"));
+        size_t blocks = 0;
+        for (const auto &entry : scope->get_scope()) {
+            if (!ASR::is_a<ASR::Block_t>(*entry.second)) continue;
+            blocks++;
+            auto *block = ASR::down_cast<ASR::Block_t>(entry.second);
+            auto *bound = ASR::down_cast<ASR::ArrayItem_t>(length(block->m_symtab, "early"));
+            CHECK(ASR::down_cast<ASR::Var_t>(bound->m_v)->m_v == n);
+        }
+        CHECK(blocks == 1);
+    }
+    CHECK(copy->m_symtab->get_symbol("n") != original->m_symtab->get_symbol("n"));
+    CHECK(LCompilers::asr_verify(*result.result, true, diagnostics));
+    LCompilers::SymbolTable symtab(nullptr);
+    auto *roundtrip = ASR::down_cast2<ASR::TranslationUnit_t>(
+        LCompilers::deserialize_asr(
+            al, LCompilers::serialize(*result.result), true, symtab, 0));
+    fix_external_symbols(*roundtrip, symtab);
+    CHECK(LCompilers::asr_verify(*roundtrip, true, diagnostics));
+
+    auto *destination = al.make_new<LCompilers::SymbolTable>(module->m_symtab);
+    duplicator.duplicate_symbol(module->m_symtab->get_symbol("host_n"), destination);
+    duplicator.duplicate_SymbolTable(original->m_symtab, destination);
+    CHECK(ASR::down_cast<ASR::Var_t>(length(destination, "host_bound"))->m_v ==
+        module->m_symtab->get_symbol("host_n"));
+    CHECK(destination->get_symbol("host_n") != module->m_symtab->get_symbol("host_n"));
+}

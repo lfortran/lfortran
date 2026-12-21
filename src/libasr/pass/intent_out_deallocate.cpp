@@ -1,3 +1,4 @@
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -284,6 +285,40 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
         }
     }
 
+    // The one value every element of the array constant `value` has, or
+    // nullptr unless `value` is such a constant of an intrinsic type whose
+    // elements all have the same bit pattern.  A default initialization
+    // `t(1001) = 0d0` folds to an array constant of 1001 equal elements;
+    // assigning it element by element emits one store per element, whereas
+    // assigning the element broadcasts it in a loop.
+    ASR::expr_t* uniform_array_constant_element(ASR::expr_t* value) {
+        if (!ASR::is_a<ASR::ArrayConstant_t>(*value)) return nullptr;
+        ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(
+            value);
+        ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(
+            ASRUtils::type_get_past_allocatable(ac->m_type));
+        switch (elem_type->type) {
+            case ASR::ttypeType::Integer:
+            case ASR::ttypeType::UnsignedInteger:
+            case ASR::ttypeType::Real:
+            case ASR::ttypeType::Complex:
+            case ASR::ttypeType::Logical:
+                break;
+            default:
+                return nullptr;
+        }
+        int64_t size = ASRUtils::get_fixed_size_of_array(ac->m_type);
+        if (size < 2 || ac->m_n_data % size != 0) return nullptr;
+        int64_t elem_bytes = ac->m_n_data / size;
+        const uint8_t* data = static_cast<const uint8_t*>(ac->m_data);
+        for (int64_t i = 1; i < size; i++) {
+            if (std::memcmp(data, data + i * elem_bytes, elem_bytes) != 0) {
+                return nullptr;
+            }
+        }
+        return ASRUtils::fetch_ArrayConstant_value(al, ac, 0);
+    }
+
     // Assign `value` to `target`, returning false when it cannot be done here.
     // A struct constant is assigned member by member: this pass runs after the
     // passes that would have lowered such a node, so a whole-struct assignment
@@ -315,6 +350,11 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
             return true;
         }
         if (!ASR::is_a<ASR::StructConstant_t>(*value)) {
+            // An array constant whose elements are all equal is assigned
+            // as that one element.
+            if (ASR::expr_t* elem = uniform_array_constant_element(value)) {
+                value = elem;
+            }
             out_stmts.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(
                 al, loc, target,
                 import_expr_references(al, value, current_scope), nullptr,

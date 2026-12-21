@@ -2562,7 +2562,6 @@ public:
         {"range", IntrinsicSignature({"x"}, 1, 1)},
         {"tiny", IntrinsicSignature({"x"}, 1, 1)},
         {"huge", IntrinsicSignature({"x"}, 1, 1)},
-        {"loc", IntrinsicSignature({"x"}, 1, 1)},
         {"epsilon", IntrinsicSignature({"x"}, 1, 1)},
         {"digits", IntrinsicSignature({"x"}, 1, 1)},
         {"present", IntrinsicSignature({"a"}, 1, 1)},
@@ -2746,7 +2745,7 @@ public:
     IntrinsicProceduresAsASRNodes intrinsic_procedures_as_asr_nodes;
     std::set<std::string> intrinsic_module_procedures_as_asr_nodes = {
         "c_loc", "c_f_pointer", "c_f_procpointer", "c_associated", "c_funloc",
-        "c_sizeof"
+        "c_sizeof", "ieee_selected_real_kind"
     };
 
     ASR::accessType dflt_access = ASR::Public;
@@ -9542,11 +9541,13 @@ public:
             bool is_subroutine = false;
             external_procedures.push_back(sym);
             // The EXTERNAL attribute makes `sym` a local name of this scope,
-            // which hides a generic interface or block data unit accessible
-            // from the host/global scope (F2023 19.5.1.4). Such an entity does
-            // not define the characteristics of the external procedure.
-            if (sym_ && !local_sym && (ASR::is_a<ASR::GenericProcedure_t>(
-                    *ASRUtils::symbol_get_past_external(sym_))
+            // which hides a dummy argument's host namesake, generic interface,
+            // block data unit, or non-enclosing module accessible from the
+            // host/global scope (F2023 19.5.1.4). Such an entity does not
+            // define the characteristics of the external procedure.
+            if (sym_ && !local_sym && (is_dummy_arg
+                    || ASR::is_a<ASR::GenericProcedure_t>(
+                        *ASRUtils::symbol_get_past_external(sym_))
                     || sym_is_block_data || is_non_enclosing_module(sym_))) {
                 sym_ = nullptr;
             }
@@ -9578,8 +9579,7 @@ public:
                 ASR::ttype_t *func_type = ASRUtils::make_opaque_procedure_type(
                     al, loc, determined_type);
                 std::string iface_name = "__" + sym + "_iface_implicit";
-                SymbolTable *parent_scope = current_scope->parent;
-                if (!parent_scope) parent_scope = current_scope;
+                SymbolTable *parent_scope = opaque_procedure_interface_scope();
                 ASR::symbol_t *iface_sym = parent_scope->get_symbol(iface_name);
                 if (!iface_sym) {
                     iface_sym = make_opaque_procedure_interface(loc, parent_scope,
@@ -9620,8 +9620,9 @@ public:
                     }
                 }
             } else if (sym_) {
-                if (ASR::is_a<ASR::Function_t>(*sym_)) {
-                    ASR::Function_t* func_sym = ASR::down_cast<ASR::Function_t>(sym_);
+                ASR::symbol_t *sym_past_ext = ASRUtils::symbol_get_past_external(sym_);
+                if (ASR::is_a<ASR::Function_t>(*sym_past_ext)) {
+                    ASR::Function_t* func_sym = ASR::down_cast<ASR::Function_t>(sym_past_ext);
                     if (!func_sym->m_return_var) {
                         is_subroutine = true;
                     }
@@ -10102,6 +10103,146 @@ public:
         return find_pending_proc_placeholder(s) != nullptr;
     }
 
+    // True if the scalar character type `t` has the constant length `len`.
+    static bool constant_character_length(ASR::ttype_t* t, int64_t& len) {
+        if (!ASRUtils::is_character(*t) || ASRUtils::is_array(t)) {
+            return false;
+        }
+        ASR::expr_t* t_len = ASRUtils::get_string_type(t)->m_len;
+        return t_len != nullptr && (ASRUtils::extract_value(t_len, len)
+            || ASRUtils::extract_value(ASRUtils::expr_value(t_len), len));
+    }
+
+    // True if functions with the results `a` and `b` have the same type
+    // and type parameters. Character lengths are compared only when both
+    // are constants: the result of a function with an implicit interface
+    // can have an assumed length.
+    static bool same_function_result_type(ASR::ttype_t* a, ASR::ttype_t* b) {
+        if (ASRUtils::is_character(*a) && ASRUtils::is_character(*b)) {
+            if (ASRUtils::is_array(a) || ASRUtils::is_array(b) ||
+                    ASRUtils::extract_kind_from_ttype_t(a) !=
+                        ASRUtils::extract_kind_from_ttype_t(b)) {
+                return false;
+            }
+            int64_t len_a = 0, len_b = 0;
+            if (constant_character_length(a, len_a) &&
+                    constant_character_length(b, len_b)) {
+                return len_a == len_b;
+            }
+            return true;
+        }
+        return ASRUtils::types_equal(a, b, nullptr, nullptr);
+    }
+
+    // The type of a function result `t` in a diagnostic, with the constant
+    // length of a character result.
+    static std::string function_result_type_str(ASR::ttype_t* t) {
+        int64_t len = 0;
+        if (constant_character_length(t, len)) {
+            return "character(len=" + std::to_string(len) + ")";
+        }
+        return ASRUtils::type_to_str_with_kind(t, nullptr);
+    }
+
+    // The reason a reference to the procedure `f` requires an explicit
+    // interface (F2018 15.4.2.2), or an empty string.
+    static std::string explicit_interface_reason(ASR::Function_t* f) {
+        if (ASRUtils::get_FunctionType(f)->m_abi == ASR::abiType::BindC) {
+            return "the target has the bind attribute";
+        }
+        for (size_t i = 0; i < f->n_args; i++) {
+            if (!ASR::is_a<ASR::Var_t>(*f->m_args[i])) continue;
+            ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(f->m_args[i])->m_v;
+            if (!ASR::is_a<ASR::Variable_t>(*arg)) continue;
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(arg);
+            std::string dummy = "the dummy argument '" + std::string(v->m_name)
+                + "' of the target ";
+            if (v->m_presence == ASR::presenceType::Optional) {
+                return dummy + "is optional";
+            }
+            if (ASRUtils::is_allocatable(v->m_type)) {
+                return dummy + "is allocatable";
+            }
+            if (ASRUtils::is_pointer(v->m_type)) {
+                return dummy + "is a pointer";
+            }
+            if (v->m_target_attr) {
+                return dummy + "has the target attribute";
+            }
+            if (v->m_value_attr) {
+                return dummy + "has the value attribute";
+            }
+            if (v->m_is_asynchronous) {
+                return dummy + "is asynchronous";
+            }
+            if (v->m_is_volatile) {
+                return dummy + "is volatile";
+            }
+            if (v->n_codims > 0) {
+                return dummy + "is a coarray";
+            }
+            if (ASRUtils::is_assumed_rank_array(v->m_type)) {
+                return dummy + "is assumed-rank";
+            }
+            if (ASRUtils::is_array(v->m_type) && ASRUtils::extract_physical_type(
+                    v->m_type) == ASR::array_physical_typeType::DescriptorArray) {
+                return dummy + "is assumed-shape";
+            }
+            if (ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type))) {
+                return dummy + "is polymorphic";
+            }
+        }
+        if (f->m_return_var != nullptr) {
+            ASR::ttype_t* result = ASRUtils::expr_type(f->m_return_var);
+            if (ASRUtils::is_array(result)) {
+                return "the result of the target is an array";
+            }
+            if (ASRUtils::is_allocatable(result)) {
+                return "the result of the target is allocatable";
+            }
+            if (ASRUtils::is_pointer(result)) {
+                return "the result of the target is a pointer";
+            }
+            ASR::ttype_t* result_type = ASRUtils::extract_type(result);
+            if (ASR::is_a<ASR::String_t>(*result_type)) {
+                ASR::String_t* str = ASR::down_cast<ASR::String_t>(result_type);
+                if (str->m_len_kind == ASR::string_length_kindType::ExpressionLength
+                        && str->m_len != nullptr
+                        && ASRUtils::expr_value(str->m_len) == nullptr) {
+                    return "the result of the target has a character length "
+                        "that is not a constant expression";
+                }
+            }
+        }
+        return "";
+    }
+
+    // The procedure with an explicit interface that the procedure
+    // designator `value` designates, or null.
+    static ASR::Function_t* designated_explicit_procedure(ASR::expr_t* value) {
+        ASR::symbol_t* sym = nullptr;
+        if (ASR::is_a<ASR::Var_t>(*value)) {
+            sym = ASR::down_cast<ASR::Var_t>(value)->m_v;
+        } else if (ASR::is_a<ASR::StructInstanceMember_t>(*value)) {
+            sym = ASR::down_cast<ASR::StructInstanceMember_t>(value)->m_m;
+        }
+        if (sym == nullptr || ASRUtils::is_intrinsic_symbol(
+                ASRUtils::symbol_get_past_external(sym))) {
+            return nullptr;
+        }
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (!ASR::is_a<ASR::Function_t>(*sym) && !(ASR::is_a<ASR::Variable_t>(*sym)
+                && ASR::down_cast<ASR::Variable_t>(sym)->m_type_declaration)) {
+            return nullptr;
+        }
+        ASR::Function_t* f = ASRUtils::get_function(sym);
+        if (f == nullptr || ASRUtils::is_opaque_procedure_type(
+                f->m_function_signature)) {
+            return nullptr;
+        }
+        return f;
+    }
+
     // Whether the initializer `init_expr`, of type `init_type` before any
     // conversion, can initialize an entity of type `type`; reports the
     // mismatch otherwise.
@@ -10120,6 +10261,105 @@ public:
                 Label("", {init_expr->base.loc})
             }));
         return false;
+    }
+
+    // Validates a declaration initializer `init_expr` against `type` (whose
+    // interface declaration is `type_declaration`). When initializing a
+    // procedure pointer and either the pointer or the initial target has an
+    // implicit interface, enforces Fortran 2018 10.2.2.4 / 15.4.2.2 and wraps
+    // `init_expr` in a `FunctionPointerCast` when needed; otherwise delegates
+    // to `check_initializer_type`.
+    bool check_and_cast_proc_ptr_initializer(ASR::ttype_t* type,
+            ASR::symbol_t* type_declaration, ASR::expr_t*& init_expr,
+            ASR::ttype_t* init_type) {
+        if (init_expr == nullptr || type == nullptr) {
+            return true;
+        }
+        if (ASR::is_a<ASR::PointerNullConstant_t>(*init_expr)) {
+            return check_initializer_type(type, init_type, init_expr);
+        }
+        ASR::ttype_t* target_past_alloc = ASRUtils::type_get_past_allocatable(type);
+        if (!ASR::is_a<ASR::Pointer_t>(*target_past_alloc)) {
+            return check_initializer_type(type, init_type, init_expr);
+        }
+        ASR::ttype_t* target_underlying = ASRUtils::type_get_past_pointer(target_past_alloc);
+        ASR::ttype_t* value_type = ASRUtils::expr_type(init_expr);
+        ASR::ttype_t* value_underlying = ASRUtils::type_get_past_pointer(value_type);
+        if (!ASR::is_a<ASR::FunctionType_t>(*target_underlying)
+                || !ASR::is_a<ASR::FunctionType_t>(*value_underlying)) {
+            return check_initializer_type(type, init_type, init_expr);
+        }
+        ASR::FunctionType_t* target_ft = ASR::down_cast<ASR::FunctionType_t>(target_underlying);
+        ASR::FunctionType_t* value_ft = ASR::down_cast<ASR::FunctionType_t>(value_underlying);
+        bool target_implicit = ASRUtils::is_opaque_procedure_type(target_past_alloc);
+        bool value_implicit = ASRUtils::is_opaque_procedure_type(value_type);
+        if (!target_implicit && !value_implicit) {
+            return check_initializer_type(type, init_type, init_expr);
+        }
+        if (target_implicit) {
+            ASR::Function_t* value_proc = designated_explicit_procedure(init_expr);
+            std::string reason = value_proc != nullptr
+                ? explicit_interface_reason(value_proc) : "";
+            if (!reason.empty()) {
+                diag.semantic_error_label(
+                    "interface mismatch in procedure pointer initialization",
+                    {init_expr->base.loc}, "the pointer has an implicit interface, "
+                    "but " + reason + ", which requires an explicit interface");
+                return false;
+            }
+            ASR::ttype_t* target_result = target_ft->m_return_var_type;
+            ASR::ttype_t* value_result = value_ft->m_return_var_type;
+            bool value_is_known_subroutine = value_result == nullptr && !value_implicit;
+            if (target_result != nullptr && (value_is_known_subroutine ||
+                    (value_result != nullptr &&
+                        !same_function_result_type(target_result, value_result)))) {
+                std::string target_result_str = function_result_type_str(target_result);
+                std::string label = value_is_known_subroutine
+                    ? "the target is a subroutine, but the pointer is a "
+                      "function of type " + target_result_str
+                    : "the result of the target is "
+                      + function_result_type_str(value_result)
+                      + ", but the pointer is a function of type "
+                      + target_result_str;
+                diag.semantic_error_label(
+                    "interface mismatch in procedure pointer initialization",
+                    {init_expr->base.loc}, label);
+                return false;
+            }
+            init_expr = cast_procedure(init_expr, target_ft, nullptr);
+            return true;
+        }
+        bool target_is_sub = (target_ft->m_return_var_type == nullptr);
+        bool value_is_sub = (value_ft->m_return_var_type == nullptr);
+        if (target_is_sub && !value_is_sub && ASR::is_a<ASR::Var_t>(*init_expr)) {
+            ASR::symbol_t* value_sym = ASR::down_cast<ASR::Var_t>(init_expr)->m_v;
+            check_implicit_procedure_kind(init_expr->base.loc,
+                ASRUtils::symbol_name(value_sym), value_sym, false);
+        }
+        if (!target_is_sub) {
+            if (value_is_sub) {
+                std::string value_name = ASR::is_a<ASR::Var_t>(*init_expr)
+                    ? std::string(ASRUtils::symbol_name(
+                        ASR::down_cast<ASR::Var_t>(init_expr)->m_v))
+                    : std::string("unknown");
+                diag.semantic_error_label(
+                    "interface mismatch in procedure pointer initialization",
+                    {init_expr->base.loc}, "'" + value_name + "' is not a function");
+                return false;
+            }
+            if (!same_function_result_type(target_ft->m_return_var_type,
+                    value_ft->m_return_var_type)) {
+                diag.semantic_error_label(
+                    "interface mismatch in procedure pointer initialization",
+                    {init_expr->base.loc}, "the result of the target is "
+                    + function_result_type_str(value_ft->m_return_var_type)
+                    + ", but the pointer is a function of type "
+                    + function_result_type_str(target_ft->m_return_var_type));
+                return false;
+            }
+        }
+        init_expr = cast_procedure(init_expr, target_ft, type_declaration);
+        return true;
     }
 
     // Reports that `name`, used at `loc` as a variable or a procedure, is
@@ -14923,6 +15163,19 @@ public:
                             // and pick up the component itself.
                             ASR::expr_t *init_expr_direct = ASRUtils::EXPR(
                                 ASR::make_Var_t(al, s.m_initializer->base.loc, init_sym));
+                            ASR::symbol_t *iface =
+                                variable_added_to_symtab->m_type_declaration;
+                            if (!is_pending_proc_placeholder(init_sym)
+                                    && !(iface && is_pending_proc_placeholder(iface))
+                                    && !check_and_cast_proc_ptr_initializer(
+                                        variable_added_to_symtab->m_type, iface,
+                                        init_expr_direct,
+                                        ASRUtils::expr_type(init_expr_direct))) {
+                                if (!compiler_options.continue_compilation) {
+                                    throw SemanticAbort();
+                                }
+                                continue;
+                            }
                             variable_added_to_symtab->m_symbolic_value = init_expr_direct;
                             variable_added_to_symtab->m_value = nullptr;
                             SetChar variable_dependencies_vec;
@@ -15377,7 +15630,8 @@ public:
                         }
                         ImplicitCastRules::set_converted_value(al, x.base.base.loc, &init_expr, init_type, type, diag);
                         LCOMPILERS_ASSERT(init_expr != nullptr);
-                        if (!check_initializer_type(type, init_type, init_expr)) {
+                        if (!check_and_cast_proc_ptr_initializer(type,
+                                type_declaration, init_expr, init_type)) {
                             throw SemanticAbort();
                         }
                         value = ASRUtils::expr_value(init_expr);
@@ -18234,7 +18488,7 @@ public:
                     Location &attr_loc = sym_type->base.base.loc;
                     type = ASRUtils::make_opaque_procedure_type(al, loc, nullptr);
                     std::string iface_name = "__" + sym + "_iface_implicit";
-                    SymbolTable *parent_scope = current_scope->parent;
+                    SymbolTable *parent_scope = opaque_procedure_interface_scope();
                     ASR::symbol_t *existing = parent_scope->get_symbol(iface_name);
                     if (!existing) {
                         existing = make_opaque_procedure_interface(attr_loc,
@@ -18302,7 +18556,7 @@ public:
                 type = ASRUtils::make_opaque_procedure_type(al, loc, return_type);
                 // Create a backing Function symbol so type_declaration is set.
                 std::string iface_name = "__" + sym + "_iface_" + func_name;
-                SymbolTable *parent_scope = current_scope->parent;
+                SymbolTable *parent_scope = opaque_procedure_interface_scope();
                 ASR::symbol_t *existing = parent_scope->get_symbol(iface_name);
                 if (existing && !(ASR::is_a<ASR::Function_t>(*existing)
                         && ASRUtils::procedure_types_identical(
@@ -24531,14 +24785,10 @@ public:
                                       bound, get_constant_array_bound(v_Var, i - 1, bound, type,
                                       x.base.base.loc))));
             }
-            bool all_bounds_constant = !is_pointer_function_reference;
-            for (size_t i = 0; i < arr_args.size(); i++) {
-                all_bounds_constant = all_bounds_constant &&
-                    ASRUtils::expr_value(arr_args[i]) != nullptr;
-            }
             ASR::ttype_t* result_type = type;
-            if( all_bounds_constant && n_dims > 0 ) {
-                // A constant result is a fixed size array, like the array constant it folds to.
+            if( n_dims > 0 ) {
+                // For a non-assumed-rank array, the rank is known at compile time,
+                // so lbound/ubound without dim always has fixed shape (1:n_dims).
                 Vec<ASR::dimension_t> result_dims;
                 result_dims.reserve(al, 1);
                 ASR::dimension_t result_dim;
@@ -26882,6 +27132,7 @@ public:
         }
         return var_name == "dble" || var_name == "float" ||
             var_name == "dfloat" || var_name == "sizeof" ||
+            var_name == "loc" ||
             is_intrinsic_registry_function(var_name);
     }
 
@@ -27401,6 +27652,11 @@ public:
             tmp = create_SizeOf(x);
             return nullptr;
         }
+        if (var_name == "loc") {
+            is_function = false;
+            tmp = create_Loc(x);
+            return nullptr;
+        }
         std::string specific_var_name = var_name;
         bool is_specific_type_intrinsic = intrinsic_mapping.count(var_name);
         if( is_intrinsic_registry_function(var_name)) {
@@ -27531,7 +27787,7 @@ public:
 
                     std::vector<size_t> array_indices_in_args = find_array_indices_in_args(args);
                     std::vector<std::string> inquiry_functions = {"epsilon", "radix", "range", "precision", "rank", "tiny", "huge", "bit_size", "new_line", "digits",
-                        "maxexponent", "minexponent", "storage_size", "kind", "is_contiguous", "loc"};
+                        "maxexponent", "minexponent", "storage_size", "kind", "is_contiguous"};
                     if (are_all_args_evaluated &&
                         (std::find(inquiry_functions.begin(), inquiry_functions.end(), var_name) == inquiry_functions.end()) &&
                         !array_indices_in_args.empty())
@@ -27856,6 +28112,39 @@ public:
             size_type, value);
     }
 
+    ASR::asr_t* create_IeeeSelectedRealKind(const AST::FuncCallOrArray_t& x) {
+        Vec<ASR::expr_t*> args;
+        std::vector<std::string> kwarg_names = {"p", "r", "radix"};
+        handle_intrinsic_node_args(x, args, kwarg_names, 0, 3,
+            "ieee_selected_real_kind");
+        const Location& loc = x.base.base.loc;
+        for (size_t i = 0; i < args.size(); i++) {
+            if (args[i] != nullptr &&
+                    ASRUtils::is_array(ASRUtils::expr_type(args[i]))) {
+                diag.add(diag::Diagnostic(
+                    "arguments of `ieee_selected_real_kind` intrinsic must be scalar",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {args[i]->base.loc})}));
+                throw SemanticAbort();
+            }
+        }
+        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        if (args[0] == nullptr) {
+            args.p[0] = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, 0, int_type));
+        }
+        if (args[1] == nullptr) {
+            args.p[1] = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, 0, int_type));
+        }
+        if (args[2] == nullptr) {
+            args.p[2] = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, 2, int_type));
+        }
+        return ASRUtils::SelectedRealKind::create_SelectedRealKind(
+            al, loc, args, diag);
+    }
+
     void warn_getcwd_extension(const Location& loc) {
         diag.semantic_warning_label(
             "`getcwd` is a GNU extension",
@@ -27904,6 +28193,96 @@ public:
         }
         return ASR::make_SizeOfType_t(al, x.base.base.loc, arg_type,
             size_type, value);
+    }
+
+    static bool is_loc_addressable(ASR::expr_t* expr) {
+        if (!expr) return false;
+        switch (expr->type) {
+            case ASR::exprType::Var: {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(expr)->m_v);
+                if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                    return ASR::down_cast<ASR::Variable_t>(sym)->m_storage !=
+                        ASR::storage_typeType::Parameter;
+                }
+                return ASR::is_a<ASR::Function_t>(*sym);
+            }
+            case ASR::exprType::StructInstanceMember:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v);
+            case ASR::exprType::UnionInstanceMember:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::UnionInstanceMember_t>(expr)->m_v);
+            case ASR::exprType::ArrayItem:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v);
+            case ASR::exprType::ArraySection:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ArraySection_t>(expr)->m_v);
+            case ASR::exprType::StringSection:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::StringSection_t>(expr)->m_arg);
+            case ASR::exprType::StringItem:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::StringItem_t>(expr)->m_arg);
+            case ASR::exprType::ComplexRe:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+            case ASR::exprType::ComplexIm:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+            case ASR::exprType::CoarrayRef:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::CoarrayRef_t>(expr)->m_var);
+            case ASR::exprType::GetPointer:
+                return true;
+            case ASR::exprType::FunctionCall:
+                return ASRUtils::is_pointer(ASRUtils::expr_type(expr));
+            default:
+                return false;
+        }
+    }
+
+    ASR::asr_t* create_Loc(const AST::FuncCallOrArray_t& x) {
+        const Location& loc = x.base.base.loc;
+        Vec<ASR::expr_t*> args;
+        std::vector<std::string> kwarg_names = {"X"};
+        handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("loc"));
+        ASR::expr_t* arg = args[0];
+        if (!is_loc_addressable(arg)) {
+            diag.add(Diagnostic(
+                "the 'x' argument of 'loc' intrinsic must be a variable or procedure",
+                Level::Error, Stage::Semantic, {
+                    Label("", {arg->base.loc})
+                }));
+            throw SemanticAbort();
+        }
+        ASR::expr_t* orig_arg = arg;
+        if (!ASR::is_a<ASR::GetPointer_t>(*arg) &&
+                !ASRUtils::is_pointer(ASRUtils::expr_type(arg))) {
+            ASR::ttype_t* ptr_type = ASRUtils::make_Pointer_t_util(al, loc,
+                ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(arg)));
+            arg = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, arg, ptr_type, nullptr));
+        }
+        ASR::ttype_t* intptr_type = ASRUtils::TYPE(
+            ASR::make_Integer_t(al, loc, compiler_options.po.c_pointer_kind));
+        if (ASRUtils::is_class_type(ASRUtils::extract_type(ASRUtils::expr_type(orig_arg))) &&
+                !ASRUtils::is_assumed_type_dummy(orig_arg)) {
+            return ASR::make_Cast_t(
+                al, loc, arg, ASR::cast_kindType::PointerToInteger, intptr_type,
+                nullptr, nullptr);
+        }
+        ASR::ttype_t* cptr_type = ASRUtils::TYPE(ASR::make_CPtr_t(
+            al, loc, ASR::cptr_kindType::CPointer));
+        ASR::expr_t* cptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(
+            al, loc, arg, cptr_type, nullptr));
+        ASR::ttype_t* u64_type = ASRUtils::TYPE(ASR::make_UnsignedInteger_t(al, loc, 8));
+        ASR::expr_t* u64 = ASRUtils::EXPR(ASR::make_Cast_t(
+            al, loc, cptr, ASR::cast_kindType::CPtrToUnsignedInteger, u64_type,
+            nullptr, nullptr));
+        return ASR::make_Cast_t(
+            al, loc, u64, ASR::cast_kindType::UnsignedIntegerToInteger, intptr_type,
+            nullptr, nullptr);
     }
     
     ASR::asr_t* handle_intrinsic_float_dfloat(Allocator &al, Vec<ASR::call_arg_t> args,
@@ -28327,6 +28706,21 @@ public:
         }
         return ASRUtils::is_dummy_argument(*ASR::down_cast<ASR::Function_t>(
             ASR::down_cast<ASR::symbol_t>(host_scope->asr_owner)), proc);
+    }
+
+    // The scope that owns the backing interface symbol for a `procedure()` or
+    // `procedure(type-spec)` declaration in `current_scope`. For module-level
+    // variables, keep the backing symbol inside the module so serialized
+    // `.mod` files stay self-contained; for nested scopes (components,
+    // subprograms, programs), place it in the enclosing scope.
+    SymbolTable* opaque_procedure_interface_scope() {
+        if (current_scope->asr_owner
+                && ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner)
+                && ASR::is_a<ASR::Module_t>(
+                    *ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner))) {
+            return current_scope;
+        }
+        return current_scope->parent ? current_scope->parent : current_scope;
     }
 
     // The scope that owns the implicit-interface symbols of a call made in
@@ -31353,7 +31747,7 @@ public:
                 !ASRUtils::is_intrinsic_symbol(parent_sym);
             if (!is_v_dummy_arg && !user_function_found &&
                     (intrinsic_procedures.is_intrinsic(var_name) ||
-                    is_intrinsic_registry_function(var_name))) {
+                    is_fortran_intrinsic_function(var_name))) {
                 if (compiler_options.implicit_interface) {
                     bool is_function = true;
                     if ( !is_external_procedure ) {
@@ -31467,6 +31861,8 @@ public:
                         tmp = create_PointerToCptr(x, orig_name);
                     } else if (orig_name == "c_sizeof") {
                         tmp = create_CSizeOf(x);
+                    } else if (orig_name == "ieee_selected_real_kind") {
+                        tmp = create_IeeeSelectedRealKind(x);
                     } else {
                         LCOMPILERS_ASSERT(false)
                     }
@@ -32851,28 +33247,34 @@ public:
         return false;
     }
 
+    enum class BodyInstantiationState { Pending, Active, Complete };
+
     // An instantiation that copies a template containing another pending
     // instantiation is built after it, so it copies a complete body.
-    void instantiate_pending_bodies_from(size_t i, std::vector<bool> &started) {
-        if (started[i]) return;
-        started[i] = true;
+    void instantiate_pending_bodies_from(size_t i,
+            std::vector<BodyInstantiationState> &states) {
+        if (states[i] == BodyInstantiationState::Complete) return;
+        LCOMPILERS_ASSERT(states[i] == BodyInstantiationState::Pending);
+        states[i] = BodyInstantiationState::Active;
         for (size_t j = 0; j < pending_body_instantiations.size(); j++) {
-            if (started[j]) continue;
+            if (i == j || states[j] == BodyInstantiationState::Complete) continue;
             bool needed = false;
             for (auto &src : pending_body_instantiations[i].symbols) {
                 for (auto &dst : pending_body_instantiations[j].symbols) {
                     if (is_within(dst.first, src.second)) needed = true;
                 }
             }
-            if (needed) instantiate_pending_bodies_from(j, started);
+            if (needed) instantiate_pending_bodies_from(j, states);
         }
         instantiate_pending_body(pending_body_instantiations[i]);
+        states[i] = BodyInstantiationState::Complete;
     }
 
     void instantiate_pending_bodies() {
-        std::vector<bool> started(pending_body_instantiations.size(), false);
+        std::vector<BodyInstantiationState> states(
+            pending_body_instantiations.size(), BodyInstantiationState::Pending);
         for (size_t i = 0; i < pending_body_instantiations.size(); i++) {
-            instantiate_pending_bodies_from(i, started);
+            instantiate_pending_bodies_from(i, states);
         }
         pending_body_instantiations.clear();
     }

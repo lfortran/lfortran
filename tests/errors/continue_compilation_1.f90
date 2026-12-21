@@ -6778,3 +6778,13 @@ contains
         integer, dimension(5, ..), intent(in) :: x
     end subroutine
 end module
+
+module cc1_eoshift_boundary_rank_m
+contains
+    subroutine cc1_eoshift_boundary_rank()
+        integer :: a1(3), r1(3), b1(1)
+        integer :: a2(2, 2), r2(2, 2), b2(2, 2)
+        r1 = eoshift(a1, 1, boundary=b1)
+        r2 = eoshift(a2, 1, boundary=b2)
+    end subroutine
+end module

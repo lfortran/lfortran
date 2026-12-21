@@ -359,6 +359,16 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
                 --workdir ${PROJECT_BINARY_DIR}/continue-compilation-output
                 ${CONTINUE_COMPILATION_OUTPUT_ARGS}
         )
+        # A warning promoted by --warnings-as-errors fails every stage that
+        # reports it, without writing output.
+        add_test(
+            NAME test_warning_controls_output
+            COMMAND ${LFORTRAN_TEST_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_warning_controls_output.py
+                --lfortran $<TARGET_FILE:lfortran>
+                --workdir ${PROJECT_BINARY_DIR}/warning-controls-output
+                --source-dir ${CMAKE_SOURCE_DIR}
+        )
         add_test(
             NAME test_module_search_path
             COMMAND ${LFORTRAN_TEST_PYTHON}

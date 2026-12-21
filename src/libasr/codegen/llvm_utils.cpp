@@ -10744,7 +10744,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     
     llvm::Value* LLVMStruct::create_class_view(ASR::Struct_t* const class_symbol,
             llvm::Value* const viewed_struct, llvm::Value* vptr){
-        llvm::Value* const allocated_class_structure = builder->CreateAlloca(llvm_utils->getClassType(class_symbol));
+        // Allocate the class view in the entry block so accesses in a loop reuse it.
+        llvm::Value* const allocated_class_structure = llvm_utils->CreateAlloca(llvm_utils->getClassType(class_symbol));
         if (vptr) {
             if (vptr->getType() != llvm_utils->vptr_type) {
                 vptr = builder->CreateBitCast(vptr, llvm_utils->vptr_type);
@@ -11831,7 +11832,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             if (v->getType()->isPointerTy()) {
                 return v;
             }
-            llvm::Value* tmp = llvm_utils->CreateAlloca(*builder, struct_llvm);
+            llvm::Value* tmp = llvm_utils->CreateAlloca(struct_llvm);
             builder->CreateStore(v, tmp);
             return tmp;
         };
@@ -12313,7 +12314,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         // extractvalue yields the pointer value itself.
                         // deepcopy(Pointer) expects a pointer-to-pointer,
                         // so store into a temporary alloca.
-                        llvm::Value* tmp = builder->CreateAlloca(src_member->getType());
+                        llvm::Value* tmp = llvm_utils->CreateAlloca(src_member->getType());
                         builder->CreateStore(src_member, tmp);
                         src_member = tmp;
                     }
@@ -12388,7 +12389,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                 // valid on self-assignment (`x = x`) until the copy finishes,
                                 // then finalize and free the old destination component.
                                 if (is_allocatable_class) {
-                                    llvm::Value* new_dest_slot = llvm_utils->CreateAlloca(*builder, mem_type);
+                                    llvm::Value* new_dest_slot = llvm_utils->CreateAlloca(mem_type);
                                     llvm::FunctionType* fnTy = llvm::FunctionType::get(
                                         llvm::Type::getVoidTy(context), {llvm_utils->i8_ptr->getPointerTo()}, false);
                                     llvm::PointerType *fnPtrTy = llvm::PointerType::get(fnTy, 0);
@@ -12675,8 +12676,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 }
             }
             if (value_snapshot) {
-                builder->CreateCall(finalizer_instnace.get_UPoly_finalize_fn(
-                    snapshot_struct->m_struct_signature, snapshot_struct, false),
+                builder->CreateCall(finalizer_instnace.get_storage_release_fn(
+                    snapshot_struct->m_struct_signature, snapshot_struct),
                     {builder->CreateBitCast(value_snapshot, llvm_utils->i8_ptr)});
             }
         }

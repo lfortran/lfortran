@@ -151,6 +151,12 @@ module lfortran_intrinsic_ieee_arithmetic
         module procedure spieee_support_rounding, dpieee_support_rounding, qpieee_support_rounding, xpieee_support_rounding
     end interface
 
+    interface
+        pure integer function ieee_selected_real_kind(p, r, radix)
+            integer, intent(in), optional :: p, r, radix
+        end function
+    end interface
+
     contains
 
     elemental function ieee_class_type_eq(lhs, rhs) result(r)
