@@ -6353,6 +6353,14 @@ options = "--fast"
 gpu_cuda_kernel = true
 gpu_metal_kernel = true
 
+# A real sum inside an iteration keeps the order of the source without fast
+# math: no lanes share it out, while the integer sum next to it keeps them.
+[[test]]
+filename = "../integration_tests/gpu_lanes_reduce_04.f90"
+options = "--fast --no-fast-math"
+gpu_cuda_kernel = true
+gpu_metal_kernel = true
+
 # A loop whose body is a block with locals, shared out between the lanes.
 [[test]]
 filename = "../integration_tests/gpu_lanes_blocks_02.f90"

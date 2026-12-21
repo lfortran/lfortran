@@ -99,8 +99,11 @@ values in its private scalars, except for these statements:
 * A *reduction* loop is distributed the same way where the device's lanes
   can combine values (GpuDeviceCapabilities::lane_reductions: an NVIDIA
   GPU, whose warps run the lanes, and Metal, whose SIMD-groups do, for
-  values of at most lane_reduction_max_kind bytes): its iterations are
-  independent but for private scalars each accumulates into, by statements
+  values of at most lane_reduction_max_kind bytes; reals only with fast
+  math, lane_real_reductions, since the lanes regroup a sum that the source
+  computes in order, while an integer sum is exact in any order): its
+  iterations are independent but for private scalars each accumulates into,
+  by statements
   `s = s op e` of its body (`+`, `-`, `*`, `max`, `min`, one operation per
   scalar, with an `e` that does not name `s`), and its body -- statements,
   and the blocks and loops in them -- only assigns private scalars --
@@ -748,6 +751,9 @@ struct KernelInfo {
     // The device's lanes can combine what each of them accumulated
     // (GpuDeviceCapabilities::lane_reductions).
     bool lane_reductions = false;
+    // They may combine reals too, which regroups their sums
+    // (GpuDeviceCapabilities::lane_real_reductions).
+    bool lane_real_reductions = false;
     // The widest kind of a value they combine
     // (GpuDeviceCapabilities::lane_reduction_max_kind).
     int lane_reduction_max_kind = 8;
@@ -4521,8 +4527,11 @@ private:
             }
             ASR::ttype_t *t = ASRUtils::symbol_type(s);
             int kind = ASRUtils::extract_kind_from_ttype_t(t);
+            // The parts of a real sum are added up in another order than
+            // the source's, as in reducible().
             if (!(ASRUtils::is_integer(*t) || ASRUtils::is_real(*t))
-                    || (kind != 4 && kind != 8)) {
+                    || (kind != 4 && kind != 8)
+                    || (ASRUtils::is_real(*t) && !k.lane_real_reductions)) {
                 return false;
             }
             accumulators.push_back({s, op->second});
@@ -5688,9 +5697,12 @@ private:
                 counters.push_back(c);
                 continue;
             }
+            // The lanes add up a real in another order than the source
+            // does, which only fast math permits.
             if (!(ASRUtils::is_integer(*t) || ASRUtils::is_real(*t))
                     || (kind != 4 && kind != 8)
-                    || kind > k.lane_reduction_max_kind) {
+                    || kind > k.lane_reduction_max_kind
+                    || (ASRUtils::is_real(*t) && !k.lane_real_reductions)) {
                 return false;
             }
             // A loop unrolled by hand, or by gpu_residue_unroll, updates
@@ -7396,6 +7408,7 @@ bool give_lanes(Allocator &al, ASR::Function_t &kernel,
     KernelInfo k;
     k.fn = &kernel;
     k.lane_reductions = caps.lane_reductions;
+    k.lane_real_reductions = caps.lane_real_reductions;
     k.lane_reduction_max_kind = caps.lane_reduction_max_kind;
     k.independent_loops = caps.lane_independent_loops;
     k.inner_reductions_first = caps.lane_inner_reductions_first;

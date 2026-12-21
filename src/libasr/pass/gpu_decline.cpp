@@ -100,6 +100,7 @@ static void gpu_device_tuning(GpuDeviceCapabilities &caps,
             caps.lanes_per_iteration = 32;
             caps.lanes_iterations_max = 1024;
             caps.lane_reductions = true;
+            caps.lane_real_reductions = pass_options.fast_math();
             caps.lane_independent_loops = true;
             // As many as the 32-bit thread index of a kernel numbers.
             caps.lanes_column_iterations_max =
@@ -127,12 +128,13 @@ static void gpu_device_tuning(GpuDeviceCapabilities &caps,
                 // 12,288 columns of 12,288 `real(8)` reads 3.2 TB/s with a
                 // warp per column and 4.4 TB/s with a block).
                 // The block combines the sums of its lanes in a different
-                // order than a warp does. --fast permits that
-                // reassociation. --fast-safe does not.
-                if (pass_options.assume_no_runtime_errors()) {
+                // order than a warp does: a reassociation, which only fast
+                // math permits.
+                if (pass_options.fast_math()) {
                     caps.lanes_column_block = caps.threads_per_block;
                 }
                 caps.lane_reductions = true;
+                caps.lane_real_reductions = pass_options.fast_math();
                 caps.reduction_warp_slots = true;
                 // The lanes share the loops of an iteration whose iterations
                 // are independent too (the scaling of a vector by its norm,

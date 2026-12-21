@@ -187,12 +187,9 @@ thread of a reduction has a slot of its own, nothing is read as a vector,
 and no pass fuses, skews, splits or unrolls a loop (the passes in the table
 below). `--fast` adds the optimizations. Both modes compute the same
 results, except that a parallel reduction of reals or complex numbers
-combines its partial results in an unspecified order in both, that fast
-math changes floating-point results as it does on the host, and that with
-`--fast` the lanes of an iteration (on Metal and on an NVIDIA GPU, see
-"Lanes: an iteration on a SIMD-group" below) may regroup a sum of reals
-that a loop inside the iteration computes in order, with or without fast
-math. They offload the same loops, except for those described next.
+combines its partial results in an unspecified order in both, and that fast
+math changes floating-point results as it does on the host. They offload
+the same loops, except for those described next.
 
 With a GPU backend and without `--gpu-cpu-fallback`, the compiler
 first folds, in every mode,
@@ -1597,7 +1594,11 @@ Metal and on an NVIDIA GPU; a device's capabilities say how many, see
   run them, and Metal, for values of 4 bytes): the lanes but the first
   start every accumulator at the identity, and after the loop every lane
   gets them combined (`GpuLaneReduce`: shuffles within the warp on CUDA,
-  `simd_sum`, `simd_product`, `simd_min` and `simd_max` on Metal). A loop that reads a matrix
+  `simd_sum`, `simd_product`, `simd_min` and `simd_max` on Metal). The
+  lanes regroup a sum that the source computes in order, so a loop that
+  accumulates a real is shared out only with fast math (`--fast` without
+  `--fast-safe` or `--no-fast-math`, `lane_real_reductions`); an integer
+  sum is exact in any order. A loop that reads a matrix
   along a row (`a(i, j)` over `j`) is left to one lane per iteration, since
   the threads of the launch already read a column of it together, and so
   are a loop of fewer than 64 iterations known at compile time and a loop
