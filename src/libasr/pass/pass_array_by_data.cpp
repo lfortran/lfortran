@@ -340,7 +340,6 @@ class PassArrayByDataProcedureVisitor : public PassUtils::PassVisitor<PassArrayB
             remap_block_calls(new_body, x->m_symtab, new_symtab);
 
             Vec<ASR::expr_t*> new_args;
-            std::string suffix = "";
             new_args.reserve(al, x->n_args);
             ASR::expr_t* return_var = nullptr;
             for( size_t i = 0; i < x->n_args + 1; i++ ) {
@@ -360,16 +359,6 @@ class PassArrayByDataProcedureVisitor : public PassUtils::PassVisitor<PassArrayB
                 } else {
                     break ;
                 }
-                if( std::find(indices.begin(), indices.end(), i) != indices.end() ) {
-                    if( arg_func ) {
-                        suffix += "_" + ASRUtils::type_to_str_fortran_expr(arg_func->m_function_signature, 
-                            ASRUtils::get_expr_from_sym(al, &arg_func->base));
-                    } else {
-                        suffix += "_" + ASRUtils::type_to_str_fortran_symbol(arg->m_type, 
-                            arg->m_type_declaration);
-                    }
-                    suffix += "_" + std::to_string(i);
-                }
                 ASR::expr_t* new_arg;
                 if (arg_func) {
                     new_arg = ASRUtils::EXPR(ASR::make_Var_t(al,
@@ -387,13 +376,7 @@ class PassArrayByDataProcedureVisitor : public PassUtils::PassVisitor<PassArrayB
                 }
             }
             ASR::symbol_t* new_symbol = nullptr;
-            suffix = to_lower(suffix);
-            for( size_t suffixi = 0; suffixi < suffix.size(); suffixi++ ) {
-                if( !((suffix[suffixi] >= 'a' && suffix[suffixi] <= 'z') ||
-                    (suffix[suffixi] >= '0' && suffix[suffixi] <= '9')) ) {
-                    suffix[suffixi] = '_';
-                }
-            }
+            std::string suffix = ASRUtils::pass_array_by_data_suffix(*x, indices);
             std::string new_name = std::string(x->m_name) + suffix;
             // In interactive mode the global symbol table persists across
             // evaluations and the pass may run multiple times. If the

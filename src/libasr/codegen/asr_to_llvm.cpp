@@ -38153,24 +38153,37 @@ llvm::Value* LLVMUtils::get_descriptor_array_size(llvm::Value* array_ptr, llvm::
     return arr_api->get_array_size(array_llvm_type, array_ptr, nullptr, 8);
 }
 
-std::string llvm_module_member_name(const ASR::Module_t &m,
+std::vector<std::string> llvm_module_member_names(const ASR::Module_t &m,
         const ASR::symbol_t &member, const CompilerOptions &compiler_options)
 {
     if (ASR::is_a<ASR::Variable_t>(member)) {
         const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(&member);
-        if (v->m_storage == ASR::storage_typeType::Parameter) return "";
-        return llvm_variable_name(*v, module_member_prefix(m, nullptr));
+        if (v->m_storage == ASR::storage_typeType::Parameter) return {};
+        return {llvm_variable_name(*v, module_member_prefix(m, nullptr))};
     }
-    if (!ASR::is_a<ASR::Function_t>(member)) return "";
+    if (!ASR::is_a<ASR::Function_t>(member)) return {};
     const ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(&member);
     ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(f);
-    if (ftype->m_deftype != ASR::deftypeType::Implementation) return "";
+    if (ftype->m_deftype != ASR::deftypeType::Implementation) return {};
+    std::string prefix = module_member_prefix(m, ftype);
     std::string sym_name = f->m_name;
     if (sym_name == "main") {
         sym_name = "_xx_lcompilers_changed_main_xx";
     }
-    return compute_llvm_function_name(sym_name, ftype, compiler_options,
-        module_member_prefix(m, ftype), nullptr);
+    std::vector<std::string> names;
+    names.push_back(compute_llvm_function_name(sym_name, ftype,
+        compiler_options, prefix, nullptr));
+    std::vector<size_t> arg_indices;
+    std::vector<size_t> post_opt_indices;
+    if (ASRUtils::is_pass_array_by_data_possible(f, arg_indices,
+            /*after_optional_transform=*/true, &post_opt_indices)) {
+        std::string spec_name = std::string(f->m_name)
+            + ASRUtils::pass_array_by_data_suffix(*f, arg_indices,
+                &post_opt_indices);
+        names.push_back(compute_llvm_function_name(spec_name, ftype,
+            compiler_options, prefix, nullptr));
+    }
+    return names;
 }
 
 Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,

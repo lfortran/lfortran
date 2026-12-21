@@ -13833,7 +13833,9 @@ ASR::expr_t* compute_length_from_start_end_step(Allocator& al,
         ASR::binopType::Div, step, int_type, nullptr));
 }
 
-bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v) {
+bool is_pass_array_by_data_possible(const ASR::Function_t* x,
+        std::vector<size_t>& v, bool after_optional_transform,
+        std::vector<size_t>* post_optional_indices) {
     // bind(C) procedures keep their C interface
     if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::BindC) {
         return false;
@@ -13849,7 +13851,10 @@ bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v) 
 
     ASR::ttype_t* typei = nullptr;
     ASR::dimension_t* dims = nullptr;
+    size_t post_opt_index = 0;
     for( size_t i = 0; i < x->n_args; i++ ) {
+        size_t current_post_opt_index = post_opt_index;
+        post_opt_index += 1;
         typei = ASRUtils::expr_type(x->m_args[i]);
         if (ASR::is_a<ASR::Array_t>(*typei)) {
             ASR::Array_t* arr_type = ASR::down_cast<ASR::Array_t>(typei);
@@ -13859,6 +13864,15 @@ bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v) 
         if( !ASR::is_a<ASR::Variable_t>(*arg_Var->m_v) ) {
             continue;
         }
+        ASR::Variable_t* argi = ASRUtils::EXPR2VAR(x->m_args[i]);
+        bool is_optional = argi->m_presence == ASR::presenceType::Optional;
+        if (after_optional_transform && is_optional) {
+            // `transform_optional_argument_functions` inserts a logical
+            // presence argument immediately after each optional dummy variable
+            // and marks the dummy itself `Required` before `pass_array_by_data`
+            // runs.
+            post_opt_index += 1;
+        }
         ASR::ttype_t* typei_noarray = ASRUtils::type_get_past_array(typei);
         if( ASRUtils::is_class_type(typei_noarray) ||
             ASR::is_a<ASR::FunctionType_t>(*typei_noarray) ) {
@@ -13866,7 +13880,6 @@ bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v) 
         }
         int n_dims = checked_integer_cast<int>(
             ASRUtils::extract_dimensions_from_ttype(typei, dims));
-        ASR::Variable_t* argi = ASRUtils::EXPR2VAR(x->m_args[i]);
         if( ASR::is_a<ASR::Pointer_t>(*argi->m_type) ) {
             return false;
         }
@@ -13897,11 +13910,58 @@ bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v) 
             !ASRUtils::is_class_type(ASRUtils::type_get_past_array(argi->m_type)) &&
             !ASR::is_a<ASR::String_t>(*argi->m_type) &&
             !argi->m_target_attr &&
-            argi->m_presence != ASR::presenceType::Optional) {
+            (after_optional_transform || !is_optional)) {
             v.push_back(i);
+            if (post_optional_indices != nullptr) {
+                post_optional_indices->push_back(current_post_opt_index);
+            }
         }
     }
     return v.size() > 0;
+}
+
+std::string pass_array_by_data_suffix(const ASR::Function_t &x,
+        const std::vector<size_t> &indices,
+        const std::vector<size_t> *suffix_indices) {
+    LCOMPILERS_ASSERT(suffix_indices == nullptr
+        || suffix_indices->size() == indices.size());
+    std::string suffix;
+    for (size_t k = 0; k < indices.size(); k++) {
+        size_t i = indices[k];
+        size_t label_index = suffix_indices ? (*suffix_indices)[k] : i;
+        ASR::Variable_t *arg = nullptr;
+        ASR::Function_t *arg_func = nullptr;
+        if (i < x.n_args) {
+            if (ASR::is_a<ASR::Var_t>(*x.m_args[i])) {
+                ASR::Var_t *x_arg = ASR::down_cast<ASR::Var_t>(x.m_args[i]);
+                if (ASR::is_a<ASR::Function_t>(*x_arg->m_v)) {
+                    arg_func = ASR::down_cast<ASR::Function_t>(x_arg->m_v);
+                } else {
+                    arg = ASRUtils::EXPR2VAR(x.m_args[i]);
+                }
+            }
+        } else if (i == x.n_args && x.m_return_var) {
+            arg = ASRUtils::EXPR2VAR(x.m_return_var);
+        } else {
+            continue;
+        }
+        if (arg_func) {
+            suffix += "_" + ASRUtils::type_to_str_fortran_symbol(
+                arg_func->m_function_signature, nullptr);
+        } else if (arg) {
+            suffix += "_" + ASRUtils::type_to_str_fortran_symbol(
+                arg->m_type, arg->m_type_declaration);
+        }
+        suffix += "_" + std::to_string(label_index);
+    }
+    suffix = to_lower(suffix);
+    for (size_t suffixi = 0; suffixi < suffix.size(); suffixi++) {
+        if (!((suffix[suffixi] >= 'a' && suffix[suffixi] <= 'z') ||
+                (suffix[suffixi] >= '0' && suffix[suffixi] <= '9'))) {
+            suffix[suffixi] = '_';
+        }
+    }
+    return suffix;
 }
 
 ASR::ttype_t* get_union_type(Allocator &al, const Location &loc, ASR::symbol_t* union_sym) {

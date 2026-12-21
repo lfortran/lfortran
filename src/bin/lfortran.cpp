@@ -1296,9 +1296,12 @@ static void collect_declared_modules(
             continue;
         }
         for (auto &member : m->m_symtab->get_scope()) {
-            std::string name = llvm_module_member_name(*m, *member.second,
-                compiler_options);
-            if (!name.empty()) modules.symbols.push_back({name, m->m_name});
+            for (std::string &name : llvm_module_member_names(*m, *member.second,
+                    compiler_options)) {
+                if (!name.empty()) {
+                    modules.symbols.push_back({std::move(name), m->m_name});
+                }
+            }
         }
     }
 }
@@ -1548,8 +1551,11 @@ int compile_src_to_object_file(const std::string &infile,
     // if compiler_options.generate_code_for_global_procedures is true, then mark all modules as external
     // so that they are not compiled again; the same holds for the modules
     // that a BLOCK DATA program unit uses
+    bool prev_skip_removal =
+        compiler_options.po.skip_removal_of_unused_procedures_in_pass_array_by_data;
     if (compiled_again) {
         LCompilers::ASRUtils::mark_modules_as_external(*asr, modules->define);
+        compiler_options.po.skip_removal_of_unused_procedures_in_pass_array_by_data = true;
     } else if (!LCompilers::ASRUtils::main_program_present(*asr) && arg_c
             && (compiler_options.generate_code_for_global_procedures
                 || LCompilers::ASRUtils::block_data_present(*asr))
@@ -1562,6 +1568,8 @@ int compile_src_to_object_file(const std::string &infile,
         LCompilers::compile_asr_to_object(
             *asr, infile, outfile, assembly, compiler_options, lpm,
             fe, lm, diagnostics);
+    compiler_options.po.skip_removal_of_unused_procedures_in_pass_array_by_data =
+        prev_skip_removal;
     if (!compiled_again || diagnostics.has_error()) {
         std::cerr << diagnostics.render(lm, compiler_options);
     }
@@ -1611,7 +1619,7 @@ int compile_llvm_to_object_file(const std::string& infile,
 // the modules the main program uses, and the other object files define none.
 // So while an object file refers to the symbol of a variable or procedure of
 // a module or submodule declared in a source file without a main program
-// (named exactly as `llvm_module_member_name` gives it), and no object file
+// (named exactly as `llvm_module_member_names` gives it), and no object file
 // or archive of the command line defines it, that file is compiled again, and
 // its object file defines that module or submodule. A build whose object files
 // and archives define every such symbol they refer to is not changed;

@@ -4964,7 +4964,13 @@ ASR::expr_t* compute_length_from_start_end(Allocator& al, ASR::expr_t* start, AS
 ASR::expr_t* compute_length_from_start_end_step(Allocator& al,
         ASR::expr_t* start, ASR::expr_t* end, ASR::expr_t* step);
 
-bool is_pass_array_by_data_possible(ASR::Function_t* x, std::vector<size_t>& v);
+bool is_pass_array_by_data_possible(const ASR::Function_t* x,
+    std::vector<size_t>& v, bool after_optional_transform = false,
+    std::vector<size_t>* post_optional_indices = nullptr);
+
+std::string pass_array_by_data_suffix(const ASR::Function_t &x,
+    const std::vector<size_t> &indices,
+    const std::vector<size_t> *suffix_indices = nullptr);
 
 template <typename SemanticAbort>
 static inline ASR::expr_t* get_bound(ASR::expr_t* arr_expr, int dim,
