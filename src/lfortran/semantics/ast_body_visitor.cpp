@@ -13723,7 +13723,9 @@ public:
         transform_stmts(orelse, x.n_orelse, x.m_orelse);
         body_enclosing_where = body_enclosing_where_copy;
         if (ASRUtils::is_array(ASRUtils::expr_type(test))) {
-            if (ASR::is_a<ASR::Logical_t>(*ASRUtils::extract_type(ASRUtils::expr_type(test)))) {
+            ASR::ttype_t *test_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(test));
+            if (ASR::is_a<ASR::Logical_t>(*ASRUtils::extract_type(test_type))) {
                 // verify that `test` is *not* the ttype of an expression as we then
                 // are sure that it is a single standalone logical array
                 if  (!ASR::is_a<ASR::IntegerCompare_t>(*test)
@@ -13731,11 +13733,12 @@ public:
                     && !ASR::is_a<ASR::LogicalBinOp_t>(*test)) {
                         // Rewrite into a form "X == true" as a workaround
                         // until https://github.com/lfortran/lfortran/issues/4330 is fixed
+                        int logical_kind = ASRUtils::extract_kind_from_ttype_t(test_type);
                         ASR::expr_t* logical_true = ASRUtils::EXPR(
                                                         ASR::make_LogicalConstant_t(al, x.base.base.loc, true,
-                                                        ASRUtils::TYPE(ASR::make_Logical_t(al, x.base.base.loc, 4))));
+                                                        ASRUtils::TYPE(ASR::make_Logical_t(al, x.base.base.loc, logical_kind))));
                         test = ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, x.base.base.loc, test,
-                                    ASR::logicalbinopType::Eqv, logical_true, ASRUtils::expr_type(test), nullptr));
+                                    ASR::logicalbinopType::Eqv, logical_true, test_type, nullptr));
                 }
             } else {
                 diag.add(Diagnostic(
