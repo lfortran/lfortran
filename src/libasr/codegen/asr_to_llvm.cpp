@@ -35995,14 +35995,17 @@ public:
                     }
                 }
 
-                if (optional_check_mergeBB == nullptr && i < function->n_args &&
-                        ASRUtils::get_FunctionType(function)->m_abi == ASR::abiType::BindC &&
-                        ASRUtils::is_pointer(ASRUtils::expr_type(arr_cast->m_arg)) &&
-                        ASRUtils::expr_to_variable_or_null(function->m_args[i]) != nullptr &&
-                        ASRUtils::expr_to_variable_or_null(function->m_args[i])->m_presence ==
-                            ASR::presenceType::Optional) {
+                bool allow_null_pointer = i < function->n_args &&
+                    ASRUtils::is_pointer(ASRUtils::expr_type(arr_cast->m_arg)) &&
+                    (ASRUtils::is_implicit_interface_call(function, x.m_original_name) ||
+                     (ASRUtils::get_FunctionType(function)->m_abi == ASR::abiType::BindC &&
+                      ASRUtils::expr_to_variable_or_null(function->m_args[i]) != nullptr &&
+                      ASRUtils::expr_to_variable_or_null(function->m_args[i])->m_presence ==
+                          ASR::presenceType::Optional));
+                if (optional_check_mergeBB == nullptr && allow_null_pointer) {
                     // A disassociated pointer is an absent argument for an
-                    // optional bind(C) dummy, which receives NULL for it.
+                    // optional bind(C) dummy or an implicit-interface call,
+                    // which receives NULL for it.
                     int64_t ptr_loads_copy = ptr_loads;
                     ptr_loads = 1 - !LLVM::is_llvm_pointer(*ASRUtils::expr_type(arr_cast->m_arg));
                     this->visit_expr_wrapper(arr_cast->m_arg, true);
