@@ -1262,15 +1262,13 @@ int handle_mlir(const std::string &infile,
 // The modules of a Fortran source file compiled with the LLVM backend for an
 // executable
 struct SourceModules {
-    // The modules and submodules the file declares, each with the module it
-    // belongs to (a submodule's root ancestor, a module itself), and the
-    // names of the global symbols the object file defining them defines for
-    // their variables and procedures, each with that module; both are empty
-    // for a file with a main program, which is never compiled again
-    std::map<std::string, std::string> declared;
+    // The names of the global symbols the object file defining a module or
+    // submodule declared in this file defines for its variables and
+    // procedures, each with that module or submodule's name; empty for a file
+    // with a main program, which is never compiled again
     std::vector<std::pair<std::string, std::string>> symbols;
     // When not empty, the file is compiled again, and its object file defines
-    // these modules and no others
+    // these modules and submodules and no others
     std::set<std::string> define;
 };
 
@@ -1297,12 +1295,10 @@ static void collect_declared_modules(
                 || ASRUtils::is_header_only_runtime_module(*m)) {
             continue;
         }
-        std::string root = module_root_name(*m);
-        modules.declared[m->m_name] = root;
         for (auto &member : m->m_symtab->get_scope()) {
             std::string name = llvm_module_member_name(*m, *member.second,
                 compiler_options);
-            if (!name.empty()) modules.symbols.push_back({name, root});
+            if (!name.empty()) modules.symbols.push_back({name, m->m_name});
         }
     }
 }
@@ -1614,25 +1610,27 @@ int compile_llvm_to_object_file(const std::string& infile,
 // Without separate compilation, the object file of the main program defines
 // the modules the main program uses, and the other object files define none.
 // So while an object file refers to the symbol of a variable or procedure of
-// a module declared in a source file without a main program (named exactly
-// as `llvm_module_member_name` gives it), and no object file or archive of
-// the command line defines it, that file is compiled again, and its object
-// file defines the module and its submodules as well. A build whose object
-// files and archives define every such symbol they refer to is not changed;
+// a module or submodule declared in a source file without a main program
+// (named exactly as `llvm_module_member_name` gives it), and no object file
+// or archive of the command line defines it, that file is compiled again, and
+// its object file defines that module or submodule. A build whose object files
+// and archives define every such symbol they refer to is not changed;
 // libraries given with -l are not read.
 static int define_missing_modules(std::vector<SourceObject> &source_objects,
         const std::vector<std::string> &object_files,
         CompilerOptions &compiler_options, LCompilers::PassManager &lpm)
 {
     if (source_objects.empty()) return 0;
-    // Each symbol with its module; a symbol two modules would define is left
-    // out, as it cannot tell which one is needed
-    std::map<std::string, std::string> symbol_module;
+    // Each symbol with its defining source object and module or submodule; a
+    // symbol two modules or submodules would define is left out, as it cannot
+    // tell which one is needed
+    std::map<std::string, std::pair<size_t, std::string>> symbol_module;
     std::set<std::string> ambiguous;
-    for (const auto &so : source_objects) {
-        for (const auto &symbol : so.modules.symbols) {
-            auto it = symbol_module.insert(symbol).first;
-            if (it->second != symbol.second) ambiguous.insert(symbol.first);
+    for (size_t i = 0; i < source_objects.size(); i++) {
+        for (const auto &symbol : source_objects[i].modules.symbols) {
+            std::pair<size_t, std::string> owner = {i, symbol.second};
+            auto it = symbol_module.insert({symbol.first, owner}).first;
+            if (it->second != owner) ambiguous.insert(symbol.first);
         }
     }
     for (const auto &name : ambiguous) symbol_module.erase(name);
@@ -1647,25 +1645,26 @@ static int define_missing_modules(std::vector<SourceObject> &source_objects,
         for (const auto &symbols : defined) {
             all_defined.insert(symbols.begin(), symbols.end());
         }
-        // The modules the symbols that nothing defines belong to
-        std::set<std::string> missing;
+        // The source objects and modules or submodules the symbols that
+        // nothing defines belong to
+        std::vector<bool> recompile(source_objects.size(), false);
         for (const auto &symbols : undefined) {
             for (const auto &name : symbols) {
                 if (all_defined.find(name) != all_defined.end()) continue;
                 auto it = symbol_module.find(name);
-                if (it != symbol_module.end()) missing.insert(it->second);
+                if (it == symbol_module.end()) continue;
+                size_t idx = it->second.first;
+                if (source_objects[idx].modules.define.insert(
+                        it->second.second).second) {
+                    recompile[idx] = true;
+                }
             }
         }
         changed = false;
-        for (auto &so : source_objects) {
-            size_t n_defined = so.modules.define.size();
-            for (const auto &m : so.modules.declared) {
-                if (missing.find(m.second) != missing.end()) {
-                    so.modules.define.insert(m.first);
-                }
-            }
-            if (so.modules.define.size() == n_defined) continue;
+        for (size_t i = 0; i < source_objects.size(); i++) {
+            if (!recompile[i]) continue;
             changed = true;
+            SourceObject &so = source_objects[i];
             const std::string &object = object_files[so.object_index];
             int err = compile_src_to_object_file(so.source, object, false,
                 false, compiler_options, lpm, true, nullptr, false,
@@ -3886,7 +3885,7 @@ int main_app(int argc, char *argv[]) {
         if (err && !compiler_options.continue_compilation) return err;
         err_ = err;
         if (!err) {
-            if (!source_modules.declared.empty()) {
+            if (!source_modules.symbols.empty()) {
                 source_objects.push_back({arg_file, object_files.size(),
                     source_modules});
             }

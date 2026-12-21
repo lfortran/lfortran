@@ -194,6 +194,21 @@ static std::string compute_llvm_function_name(
     return fn_name;
 }
 
+// The name of the module that `m` belongs to: the root ancestor of a
+// submodule, `m` itself for a module
+static std::string module_root_name(const ASR::Module_t &m) {
+    std::string root = m.m_name;
+    SymbolTable *tu_symtab = m.m_symtab->parent;
+    const ASR::Module_t *mod = &m;
+    while (mod->m_parent_module) {
+        root = mod->m_parent_module;
+        ASR::symbol_t *parent = tu_symtab ? tu_symtab->get_symbol(root) : nullptr;
+        if (!parent || !ASR::is_a<ASR::Module_t>(*parent)) break;
+        mod = ASR::down_cast<ASR::Module_t>(parent);
+    }
+    return root;
+}
+
 // The prefix of the global names of the members of module `m`; a separate
 // module procedure (`ftype->m_module`) is named after the root module
 static std::string module_member_prefix(const ASR::Module_t &m,
@@ -38136,19 +38151,6 @@ void LLVMFinalize::call_array_final(llvm::Function* const final_fn, ASR::Functio
 
 llvm::Value* LLVMUtils::get_descriptor_array_size(llvm::Value* array_ptr, llvm::Type* array_llvm_type){
     return arr_api->get_array_size(array_llvm_type, array_ptr, nullptr, 8);
-}
-
-std::string module_root_name(const ASR::Module_t &m) {
-    std::string root = m.m_name;
-    SymbolTable *tu_symtab = m.m_symtab->parent;
-    const ASR::Module_t *mod = &m;
-    while (mod->m_parent_module) {
-        root = mod->m_parent_module;
-        ASR::symbol_t *parent = tu_symtab ? tu_symtab->get_symbol(root) : nullptr;
-        if (!parent || !ASR::is_a<ASR::Module_t>(*parent)) break;
-        mod = ASR::down_cast<ASR::Module_t>(parent);
-    }
-    return root;
 }
 
 std::string llvm_module_member_name(const ASR::Module_t &m,
