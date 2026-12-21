@@ -1,5 +1,6 @@
 #include <limits>
 #include <cctype>
+#include <cstring>
 
 #include <lfortran/parser/parser_exception.h>
 #include <lfortran/parser/tokenizer.h>
@@ -310,6 +311,174 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
     return directive_token;
 }
 
+static bool matches_ci_sentinel5(const unsigned char *p, const char *sentinel)
+{
+    for (size_t i = 0; i < 5; i++) {
+        if (std::tolower(p[i]) != sentinel[i]) return false;
+    }
+    return true;
+}
+
+static bool matches_ci_word(const unsigned char *p, const unsigned char *end,
+        const char *word, size_t len)
+{
+    if (static_cast<size_t>(end - p) < len) return false;
+    for (size_t i = 0; i < len; i++) {
+        if (std::tolower(p[i]) != word[i]) return false;
+    }
+    if (p + len < end && (std::isalnum(p[len]) || p[len] == '_')) return false;
+    return true;
+}
+
+static bool contains_ci_word(const std::string &s, size_t start, size_t end,
+        const char *word)
+{
+    size_t wlen = std::strlen(word);
+    for (size_t i = start; i + wlen <= end; i++) {
+        bool left_ok = (i == start) || !(std::isalnum(static_cast<unsigned char>(s[i - 1])) || s[i - 1] == '_');
+        bool right_ok = (i + wlen == end) || !(std::isalnum(static_cast<unsigned char>(s[i + wlen])) || s[i + wlen] == '_');
+        if (!left_ok || !right_ok) continue;
+        bool match = true;
+        for (size_t j = 0; j < wlen; j++) {
+            if (std::tolower(static_cast<unsigned char>(s[i + j])) != word[j]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
+    }
+    return false;
+}
+
+int Tokenizer::lex_decl_directive(Allocator &al, YYSTYPE &yylval, Location &loc)
+{
+    if (last_token != yytokentype::TK_NEWLINE) {
+        // A directive after a statement on the same line is a comment
+        line_num++; cur_line = cur;
+        const unsigned char *end = strip_trailing_cr(tok, cur);
+        yylval.string.p = (char*)tok;
+        yylval.string.n = end - tok;
+        loc.first = source_offset(tok - string_start + loc_offset);
+        loc.last = source_offset(end - string_start - 1 + loc_offset);
+        last_token = yytokentype::TK_NEWLINE;
+        return yytokentype::TK_EOLCOMMENT;
+    }
+
+    const char *sentinel = nullptr;
+    bool is_gcc = false;
+    bool is_dir = false;
+    bool is_dec = false;
+    if (cur - tok >= 5) {
+        if (matches_ci_sentinel5(tok, "!gcc$")) {
+            sentinel = "!gcc$";
+            is_gcc = true;
+        } else if (matches_ci_sentinel5(tok, "!dir$")) {
+            sentinel = "!dir$";
+            is_dir = true;
+        } else if (matches_ci_sentinel5(tok, "!dec$")) {
+            sentinel = "!dec$";
+            is_dec = true;
+        }
+    }
+    if (!sentinel) {
+        TK_TRIVIA(TK_COMMENT)
+    }
+
+    // Quickly check whether the first line begins a recognized declaration
+    // directive (`ignore_tkr` for !dir$/!dec$, `attributes` for !gcc$/!dec$).
+    const unsigned char *kw = tok + 5;
+    while (kw < cur && is_omp_blank(*kw)) kw++;
+    bool maybe_ignore_tkr = (is_dir || is_dec) &&
+        matches_ci_word(kw, cur, "ignore_tkr", 10);
+    bool maybe_attributes = (is_gcc || is_dec) &&
+        matches_ci_word(kw, cur, "attributes", 10);
+    if (!maybe_ignore_tkr && !maybe_attributes) {
+        TK_TRIVIA(TK_COMMENT)
+    }
+
+    // Speculatively join free-form `&` continuation lines starting with the
+    // same sentinel, stripping trailing `!` comments outside string literals.
+    std::string joined;
+    bool continued = false;
+    const unsigned char *line_start = tok;
+    const unsigned char *scan_start = tok + 5;
+    unsigned char in_quote = 0;
+    unsigned char *cand_cur = cur;
+    unsigned int added_lines = 0;
+    const unsigned char *final_end = cand_cur;
+    while (true) {
+        const unsigned char *line_end = find_omp_comment_start(
+            scan_start, cand_cur, in_quote);
+        const unsigned char *e = line_end;
+        while (e > line_start && is_omp_blank(e[-1])) e--;
+        final_end = (line_end < cand_cur) ? e : line_end;
+        if (*cand_cur != '\n' || e == line_start || e[-1] != '&') break;
+        const unsigned char *p = cand_cur + 1;
+        unsigned int skipped_lines = 0;
+        while (true) {
+            while (is_omp_blank(*p)) p++;
+            if (*p != '\n' && !is_line_marker(p) &&
+                    !(*p == '!' && !matches_ci_sentinel5(p, sentinel))) break;
+            while (*p != '\n' && *p != '\0') p++;
+            if (*p != '\n') break;
+            p++;
+            skipped_lines++;
+        }
+        if (!matches_ci_sentinel5(p, sentinel)) break;
+        p += 5;
+        while (is_omp_blank(*p)) p++;
+        const unsigned char *next_start = p;
+        if (*p == '&') {
+            next_start = p + 1;
+        }
+        const unsigned char *eol = p;
+        while (*eol != '\n' && *eol != '\0') eol++;
+        if (*eol != '\n') break;
+        joined.append((const char*)line_start, (const char*)(e - 1));
+        if (*p != '&') joined += ' ';
+        line_start = next_start;
+        scan_start = next_start;
+        cand_cur = (unsigned char*)eol;
+        added_lines += skipped_lines + 1;
+        continued = true;
+    }
+    const unsigned char *end = strip_trailing_cr(line_start, final_end);
+    std::string full_text;
+    if (continued) {
+        full_text = joined;
+        full_text.append((const char*)line_start, (const char*)end);
+    } else {
+        full_text.assign((const char*)tok, (const char*)end);
+    }
+
+    // For `attributes`, only treat as a declaration pragma when `no_arg_check`
+    // is present in the attribute list (before `::`, if present). Other
+    // attributes like `dllexport` or `stdcall` remain comments.
+    if (maybe_attributes) {
+        size_t body_start = 5;
+        size_t colon_pos = full_text.find("::", body_start);
+        size_t attr_end = (colon_pos == std::string::npos)
+            ? full_text.size() : colon_pos;
+        if (!contains_ci_word(full_text, body_start, attr_end, "no_arg_check")) {
+            TK_TRIVIA(TK_COMMENT)
+        }
+    }
+
+    cur = cand_cur;
+    const unsigned char *loc_end = strip_trailing_cr(tok, cur);
+    line_num += added_lines + 1;
+    cur_line = cur;
+    if (continued) {
+        yylval.string.from_str(al, full_text);
+    } else {
+        yylval.string.p = (char*)tok;
+        yylval.string.n = end - tok;
+    }
+    loc.first = source_offset(tok - string_start + loc_offset);
+    loc.last = source_offset(loc_end - string_start - 1 + loc_offset);
+    return yytokentype::TK_PRAGMA_DECL;
+}
+
 int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnostics &diagnostics, bool continue_compilation)
 {
     if (enddo_state == 1) {
@@ -415,6 +584,8 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             omp = omp_kw [^\n\x00]*;
             omp_end = omp_kw whitespace+ [eE][nN][dD] [^\n\x00]*;
             pragma_decl = "!LF$" [^\n\x00]*;
+            gcc_decl = "!" [gG][cC][cC] "$" [^\n\x00]*;
+            dir_decl = "!" ([dD][iI][rR] | [dD][eE][cC]) "$" [^\n\x00]*;
             comment = "!" [^\n\x00]*;
             ws_comment = whitespace? comment? newline;
             ignore_till_newline = [^\n\x00]* newline;
@@ -876,6 +1047,12 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
                     yytokentype::TK_OMP);
             }
             pragma_decl / newline { TK_TRIVIA(TK_PRAGMA_DECL) }
+            gcc_decl / newline {
+                return lex_decl_directive(al, yylval, loc);
+            }
+            dir_decl / newline {
+                return lex_decl_directive(al, yylval, loc);
+            }
 
             comment newline {
                 line_num++; cur_line=cur;

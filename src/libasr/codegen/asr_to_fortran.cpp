@@ -1596,6 +1596,19 @@ public:
         }
         handle_line_truncation(r, 2);
         r += "\n";
+        if (x.m_ignore_tkr != nullptr) {
+            std::string letters;
+            if (x.m_ignore_tkr->m_type) letters += 't';
+            if (x.m_ignore_tkr->m_kind) letters += 'k';
+            if (x.m_ignore_tkr->m_rank) letters += 'r';
+            if (x.m_ignore_tkr->m_device) letters += 'd';
+            if (x.m_ignore_tkr->m_contiguous) letters += 'c';
+            r += indent + "!dir$ ignore_tkr ";
+            if (!letters.empty()) {
+                r += "(" + letters + ")";
+            }
+            r += std::string(x.m_name) + "\n";
+        }
         src = r;
     }
 

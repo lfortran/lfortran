@@ -449,6 +449,7 @@ static inline ast_t* VAR_DECL_PRAGMA2(Allocator &al, Location &loc,
         const LCompilers::Str &text, trivia_t *trivia, LCompilers::diag::Diagnostics &diagnostics)
 {
     std::string t = text.str();
+    std::string lower_t = LCompilers::to_lower(t);
     if (LCompilers::startswith(t, "!LF$")) {
         if (LCompilers::startswith(t, "!LF$ ")) {
             t = t.substr(5);
@@ -461,6 +462,17 @@ static inline ast_t* VAR_DECL_PRAGMA2(Allocator &al, Location &loc,
                 LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
             return nullptr;
         }
+    } else if (LCompilers::startswith(lower_t, "!gcc$")) {
+        t = t.substr(5);
+        return make_DeclarationPragma_t(al, loc,
+            LCompilers::LFortran::AST::GCCPragma, LCompilers::s2c(al, t),
+            trivia);
+    } else if (LCompilers::startswith(lower_t, "!dir$") ||
+               LCompilers::startswith(lower_t, "!dec$")) {
+        t = t.substr(5);
+        return make_DeclarationPragma_t(al, loc,
+            LCompilers::LFortran::AST::DirPragma, LCompilers::s2c(al, t),
+            trivia);
     } else {
             diagnostics.add(LCompilers::diag::Diagnostic(
                 "Unsupported compiler directive (pragma)",

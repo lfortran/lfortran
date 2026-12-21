@@ -3470,7 +3470,8 @@ ASR::asr_t* make_Variable_t_util(Allocator &al, const Location &a_loc,
     bool a_is_protected = false,
     ASR::pass_attrType a_pass_attr = ASR::pass_attrType::NotMethod, char* a_self_argument = nullptr,
     ASR::codimension_t* a_codims = nullptr, size_t n_codims = 0,
-    ASR::symbol_t* a_common_block = nullptr
+    ASR::symbol_t* a_common_block = nullptr,
+    ASR::ignore_tkr_t* a_ignore_tkr = nullptr
 );
 
 ASR::ttype_t* make_Array_t_util(Allocator& al, const Location& loc,
@@ -4624,6 +4625,10 @@ class SymbolDuplicator {
             if (!node_duplicator.success) return nullptr;
             codims.push_back(al, codim);
         }
+        ASR::ignore_tkr_t* m_ignore_tkr = nullptr;
+        if (variable->m_ignore_tkr != nullptr) {
+            m_ignore_tkr = al.make_new<ASR::ignore_tkr_t>(*variable->m_ignore_tkr);
+        }
         return ASR::down_cast<ASR::symbol_t>(
             ASRUtils::make_Variable_t_util(al, variable->base.base.loc, destination_symtab,
                 variable->m_name, variable->m_dependencies, variable->n_dependencies,
@@ -4632,7 +4637,7 @@ class SymbolDuplicator {
                 variable->m_presence, variable->m_value_attr, variable->m_target_attr,
                 variable->m_contiguous_attr, variable->m_bindc_name, variable->m_is_volatile,
                 variable->m_is_asynchronous, variable->m_is_protected, variable->m_pass_attr, variable->m_self_argument,
-                codims.p, codims.size()
+                codims.p, codims.size(), nullptr, m_ignore_tkr
             ));
     }
 
@@ -5117,6 +5122,66 @@ static inline bool is_assumed_type_dummy(const ASR::Variable_t* v)
     ASR::symbol_t* sym = symbol_get_past_external(v->m_type_declaration);
     return ASR::is_a<ASR::Struct_t>(*sym) &&
         std::string(symbol_name(sym)) == "~assumed_type";
+}
+
+static inline bool has_ignore_tkr(const ASR::Variable_t* v)
+{
+    return v != nullptr && v->m_ignore_tkr != nullptr;
+}
+
+static inline bool has_ignore_tkr(ASR::expr_t* expr)
+{
+    return has_ignore_tkr(expr_to_variable_or_null(expr));
+}
+
+static inline bool ignore_tkr_type(const ASR::Variable_t* v)
+{
+    return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_type;
+}
+
+static inline bool ignore_tkr_kind(const ASR::Variable_t* v)
+{
+    return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_kind;
+}
+
+static inline bool ignore_tkr_rank(const ASR::Variable_t* v)
+{
+    return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_rank;
+}
+
+static inline bool check_ignore_tkr_type_match(
+        ASR::ttype_t* actual_type, ASR::ttype_t* formal_type,
+        ASR::expr_t* actual_expr, ASR::expr_t* formal_expr,
+        const ASR::ignore_tkr_t& ignore)
+{
+    if (ignore.m_type && ignore.m_kind) {
+        return true;
+    }
+    ASR::ttype_t* a = type_get_past_array(
+        type_get_past_allocatable_pointer(actual_type));
+    ASR::ttype_t* b = type_get_past_array(
+        type_get_past_allocatable_pointer(formal_type));
+    auto is_intrinsic_kinded = [](ASR::ttype_t* t) {
+        return ASR::is_a<ASR::Integer_t>(*t) ||
+               ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
+               ASR::is_a<ASR::Real_t>(*t) ||
+               ASR::is_a<ASR::Complex_t>(*t) ||
+               ASR::is_a<ASR::Logical_t>(*t) ||
+               ASR::is_a<ASR::String_t>(*t);
+    };
+    if (ignore.m_type) {
+        if (a->type == b->type && is_intrinsic_kinded(a)) {
+            return extract_kind_from_ttype_t(a) == extract_kind_from_ttype_t(b);
+        }
+        return true;
+    }
+    if (ignore.m_kind) {
+        if (a->type == b->type && is_intrinsic_kinded(a)) {
+            return true;
+        }
+        return check_equal_type(a, b, actual_expr, formal_expr);
+    }
+    return check_equal_type(a, b, actual_expr, formal_expr);
 }
 
 // Whether `expr` designates a `type(*)` dummy argument, possibly behind an

@@ -35,7 +35,7 @@ symbol
                expr? symbolic_value, expr? value, storage_type storage, ttype type, symbol? type_declaration,
                abi abi, access access, presence presence, bool value_attr, bool target_attr, bool contiguous_attr,
                string? bindc_name, bool is_volatile, bool is_asynchronous, bool is_protected, pass_attr pass_attr,
-               identifier? self_argument, codimension* codims, symbol? common_block)
+               identifier? self_argument, codimension* codims, symbol? common_block, ignore_tkr? ignore_tkr)
     -- A scoped redeclaration of a host/use-associated variable. This is a
     -- declaration reference, not a runtime access rewritten by expression
     -- lowering; the canonical entity's declaration is not modified.
@@ -463,6 +463,12 @@ gpu_kernel_layout = (gpu_kernel_argument* buffers, gpu_kernel_argument* scalars,
 -- dummy procedures and deferred bindings, has no link name and is never a
 -- call target. Absent means the body names an existing procedure.
 interface_body = (bool abstract)
+-- Argument checking exclusions for a dummy argument, from compiler directives
+-- such as `!GCC$ attributes no_arg_check` and `!DIR$ ignore_tkr`.
+-- When present, the listed properties are not checked against actual arguments
+-- at call sites, and actual arguments are passed directly by address without
+-- inserting value-converting casts.
+ignore_tkr = (bool type, bool kind, bool rank, bool device, bool contiguous)
 reduction_expr = (reduction_op op, expr arg)
 tbind = Bind(string lang, string name)
 -- A comparison, by DebugCheckArrayBounds, of the extents of two of its

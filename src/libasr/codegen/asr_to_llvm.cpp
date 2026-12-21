@@ -34647,13 +34647,35 @@ public:
                 tmp = llvm_utils->bindc_value_struct_to_arg(tmp, st, param_types[i]);
             }
 
-            // For bind(C) calls, ensure the argument type matches the
-            // function parameter type. This handles cases like passing a
-            // CFI descriptor (%array*) to a function declared with i8**
-            // parameter type.
-            if (x_abi == ASR::abiType::BindC && callee_fn_type) {
+            // For a dummy with `ignore_tkr` / `no_arg_check` whose declared
+            // type is not character, a character scalar actual passes its raw
+            // character data pointer rather than its string descriptor.
+            if (orig_arg && ASRUtils::has_ignore_tkr(orig_arg) &&
+                    !ASRUtils::is_character(*orig_arg->m_type)) {
+                ASR::ttype_t* actual_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(x.m_args[i].m_value));
+                if (ASR::is_a<ASR::String_t>(*actual_type)) {
+                    tmp = llvm_utils->get_string_data(
+                        ASRUtils::get_string_type(actual_type), tmp);
+                }
+            }
+
+            // For bind(C) calls and `ignore_tkr` / `no_arg_check` dummies,
+            // ensure the argument LLVM pointer type matches the callee
+            // parameter type (e.g., passing double* to a float* parameter).
+            if ((x_abi == ASR::abiType::BindC ||
+                 (orig_arg && ASRUtils::has_ignore_tkr(orig_arg))) && callee_fn_type) {
                 llvm::FunctionType* fn_type = get_callee_llvm_function_type(
                     callee_fn_type, func_subrout, call_through_variable);
+                if (!fn_type && ASR::is_a<ASR::Function_t>(*func_subrout)) {
+                    auto it_fn = llvm_symtab_fn.find(get_hash((ASR::asr_t*)func_subrout));
+                    if (it_fn != llvm_symtab_fn.end()) {
+                        fn_type = it_fn->second->getFunctionType();
+                    } else {
+                        fn_type = llvm_utils->get_function_type(
+                            *ASR::down_cast<ASR::Function_t>(func_subrout), module.get());
+                    }
+                }
                 size_t param_idx = i + hidden_sret_param_offset(fn_type, func_subrout);
                 if (fn_type && param_idx < fn_type->getNumParams()) {
                     llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(param_idx));
@@ -35922,6 +35944,11 @@ public:
         for (size_t i = 0; i < x.n_args; i++) {
             ASR::expr_t* arg_expr = x.m_args[i].m_value;
             if (arg_expr == nullptr) continue;
+            if (i < function->n_args &&
+                    ASRUtils::ignore_tkr_rank(
+                        ASRUtils::expr_to_variable_or_null(function->m_args[i]))) {
+                continue;
+            }
             size_t reported_argument = i + 1;
             if (remap_argument_numbers) {
                 reported_argument = fortran_dummy_position(

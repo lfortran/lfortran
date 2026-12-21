@@ -3764,6 +3764,248 @@ public:
             "instead";
     }
 
+    // A dummy argument named in `!GCC$ attributes no_arg_check` or
+    // `!DIR$ ignore_tkr`, resolved once all dummy arguments of the procedure
+    // have been declared.
+    struct PendingIgnoreTkr {
+        SymbolTable *scope;
+        std::string name;
+        bool ignore_type;
+        bool ignore_kind;
+        bool ignore_rank;
+        bool ignore_device;
+        bool ignore_contiguous;
+        Location loc;
+    };
+    std::vector<PendingIgnoreTkr> pending_ignore_tkr_vars;
+
+    static std::string trim_directive_ws(const std::string &s) {
+        size_t first = s.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) return "";
+        size_t last = s.find_last_not_of(" \t\r\n");
+        return s.substr(first, last - first + 1);
+    }
+
+    void parse_gcc_no_arg_check_directive(const std::string &text, const Location &loc) {
+        std::string trimmed = trim_directive_ws(text);
+        std::string lower = to_lower(trimmed);
+        if (!startswith(lower, "attributes")) {
+            return;
+        }
+        size_t colon_pos = lower.find("::");
+        if (colon_pos == std::string::npos) {
+            diag.add(diag::Diagnostic(
+                "malformed `attributes no_arg_check` directive: expected `::` followed by dummy argument names",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+            if (!compiler_options.continue_compilation) throw SemanticAbort();
+            return;
+        }
+        std::string attr_part = trim_directive_ws(lower.substr(10, colon_pos - 10));
+        bool has_no_arg_check = false;
+        for (const std::string &tok : string_split(attr_part, ",")) {
+            if (trim_directive_ws(tok) == "no_arg_check") {
+                has_no_arg_check = true;
+                break;
+            }
+        }
+        if (!has_no_arg_check) {
+            return;
+        }
+        std::string var_part = trim_directive_ws(lower.substr(colon_pos + 2));
+        if (var_part.empty()) {
+            diag.add(diag::Diagnostic(
+                "malformed `attributes no_arg_check` directive: expected dummy argument names after `::`",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+            if (!compiler_options.continue_compilation) throw SemanticAbort();
+            return;
+        }
+        for (const std::string &item : string_split(var_part, ",")) {
+            std::string name = trim_directive_ws(item);
+            if (name.empty()) {
+                diag.add(diag::Diagnostic(
+                    "malformed `attributes no_arg_check` directive: empty dummy argument name",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                if (!compiler_options.continue_compilation) throw SemanticAbort();
+                continue;
+            }
+            pending_ignore_tkr_vars.push_back({
+                current_scope, name, true, true, true, true, true, loc});
+        }
+    }
+
+    void parse_dir_ignore_tkr_directive(const std::string &text, const Location &loc) {
+        std::string trimmed = trim_directive_ws(text);
+        std::string lower = to_lower(trimmed);
+        if (startswith(lower, "attributes")) {
+            parse_gcc_no_arg_check_directive(text, loc);
+            return;
+        }
+        if (!startswith(lower, "ignore_tkr")) {
+            return;
+        }
+        std::string rest = trim_directive_ws(lower.substr(10));
+        if (rest.empty()) {
+            // Bare `!dir$ ignore_tkr` applies to all dummy arguments of the
+            // enclosing procedure (represented by an empty name).
+            pending_ignore_tkr_vars.push_back({
+                current_scope, "", true, true, true, true, false, loc});
+            return;
+        }
+        size_t pos = 0;
+        while (pos < rest.size()) {
+            while (pos < rest.size() && (rest[pos] == ' ' || rest[pos] == '\t')) pos++;
+            if (pos >= rest.size()) break;
+
+            bool ig_type = false, ig_kind = false, ig_rank = false,
+                 ig_device = false, ig_contig = false;
+            bool has_letters = false;
+            if (rest[pos] == '(') {
+                has_letters = true;
+                size_t close = rest.find(')', pos + 1);
+                if (close == std::string::npos) {
+                    diag.add(diag::Diagnostic(
+                        "malformed `ignore_tkr` directive: missing closing `)`",
+                        diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                    if (!compiler_options.continue_compilation) throw SemanticAbort();
+                    return;
+                }
+                std::string letters = rest.substr(pos + 1, close - pos - 1);
+                for (char ch : letters) {
+                    if (ch == ' ' || ch == '\t' || ch == ',') continue;
+                    switch (ch) {
+                        case 't': ig_type = true; break;
+                        case 'k': ig_kind = true; break;
+                        case 'r': ig_rank = true; break;
+                        case 'd': ig_rank = true; ig_device = true; break;
+                        case 'c': ig_contig = true; break;
+                        case 'm': ig_device = true; break;
+                        case 'p': break;
+                        case 'a':
+                            ig_type = true; ig_kind = true; ig_rank = true;
+                            ig_device = true; ig_contig = true;
+                            break;
+                        default:
+                            diag.add(diag::Diagnostic(
+                                "unknown letter `" + std::string(1, ch) +
+                                "` in `ignore_tkr` directive",
+                                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                            if (!compiler_options.continue_compilation) throw SemanticAbort();
+                            return;
+                    }
+                }
+                pos = close + 1;
+                while (pos < rest.size() && (rest[pos] == ' ' || rest[pos] == '\t')) pos++;
+            } else {
+                // Default when no letter list is specified: ignore T, K, R, D.
+                ig_type = true;
+                ig_kind = true;
+                ig_rank = true;
+                ig_device = true;
+            }
+            size_t comma = rest.find(',', pos);
+            std::string name = trim_directive_ws(
+                comma == std::string::npos ? rest.substr(pos) : rest.substr(pos, comma - pos));
+            if (name.empty()) {
+                diag.add(diag::Diagnostic(
+                    "malformed `ignore_tkr` directive: expected dummy argument name",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                if (!compiler_options.continue_compilation) throw SemanticAbort();
+                return;
+            }
+            if (!has_letters || ig_type || ig_kind || ig_rank || ig_device || ig_contig) {
+                pending_ignore_tkr_vars.push_back({
+                    current_scope, name, ig_type, ig_kind, ig_rank, ig_device, ig_contig, loc});
+            }
+            if (comma == std::string::npos) break;
+            pos = comma + 1;
+        }
+    }
+
+    void resolve_ignore_tkr_vars(const Vec<ASR::expr_t*> &args) {
+        if (pending_ignore_tkr_vars.empty()) return;
+        std::vector<PendingIgnoreTkr> here, others;
+        for (const auto &p : pending_ignore_tkr_vars) {
+            if (p.scope == current_scope) {
+                here.push_back(p);
+            } else {
+                others.push_back(p);
+            }
+        }
+        pending_ignore_tkr_vars = std::move(others);
+
+        auto apply_to_var = [&](ASR::Variable_t *v, const PendingIgnoreTkr &p) {
+            if (v->m_value_attr) {
+                diag.add(diag::Diagnostic(
+                    "dummy argument `" + std::string(v->m_name) +
+                    "` with `ignore_tkr`/`no_arg_check` cannot have the `value` attribute",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {p.loc})}));
+                if (!compiler_options.continue_compilation) throw SemanticAbort();
+                return;
+            }
+            if (v->m_ignore_tkr == nullptr) {
+                v->m_ignore_tkr = al.make_new<ASR::ignore_tkr_t>();
+                v->m_ignore_tkr->loc = p.loc;
+                v->m_ignore_tkr->m_type = false;
+                v->m_ignore_tkr->m_kind = false;
+                v->m_ignore_tkr->m_rank = false;
+                v->m_ignore_tkr->m_device = false;
+                v->m_ignore_tkr->m_contiguous = false;
+            }
+            v->m_ignore_tkr->m_type = v->m_ignore_tkr->m_type || p.ignore_type;
+            v->m_ignore_tkr->m_kind = v->m_ignore_tkr->m_kind || p.ignore_kind;
+            v->m_ignore_tkr->m_rank = v->m_ignore_tkr->m_rank || p.ignore_rank;
+            v->m_ignore_tkr->m_device = v->m_ignore_tkr->m_device || p.ignore_device;
+            v->m_ignore_tkr->m_contiguous = v->m_ignore_tkr->m_contiguous || p.ignore_contiguous;
+        };
+
+        for (const auto &p : here) {
+            if (p.name.empty()) {
+                for (size_t i = 0; i < args.size(); i++) {
+                    ASR::Variable_t *v = ASRUtils::expr_to_variable_or_null(args[i]);
+                    if (v != nullptr) {
+                        apply_to_var(v, p);
+                    }
+                }
+                continue;
+            }
+            ASR::Variable_t *found = nullptr;
+            for (size_t i = 0; i < args.size(); i++) {
+                ASR::Variable_t *v = ASRUtils::expr_to_variable_or_null(args[i]);
+                if (v != nullptr && to_lower(v->m_name) == p.name) {
+                    found = v;
+                    break;
+                }
+            }
+            if (found == nullptr) {
+                diag.add(diag::Diagnostic(
+                    "`" + p.name + "` in `ignore_tkr`/`no_arg_check` directive must be a dummy argument",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {p.loc})}));
+                if (!compiler_options.continue_compilation) throw SemanticAbort();
+                continue;
+            }
+            apply_to_var(found, p);
+        }
+    }
+
+    void reject_non_procedure_ignore_tkr_vars() {
+        if (pending_ignore_tkr_vars.empty()) return;
+        std::vector<PendingIgnoreTkr> here, others;
+        for (const auto &p : pending_ignore_tkr_vars) {
+            if (p.scope == current_scope) {
+                here.push_back(p);
+            } else {
+                others.push_back(p);
+            }
+        }
+        pending_ignore_tkr_vars = std::move(others);
+        for (const auto &p : here) {
+            diag.add(diag::Diagnostic(
+                "`ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {p.loc})}));
+            if (!compiler_options.continue_compilation) throw SemanticAbort();
+        }
+    }
+
     // A variable named in a threadprivate directive, resolved once the
     // specification part of its scoping unit has been processed.
     struct PendingThreadprivateVar {
@@ -12945,7 +13187,7 @@ public:
                                                     nullptr, nullptr, ASR::storage_typeType::Default, storage_array_type, nullptr,
                                                     ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required,
                                                     false, false, false, nullptr, false, false, false,
-                                                    ASR::pass_attrType::NotMethod, nullptr, nullptr, 0);
+                                                    ASR::pass_attrType::NotMethod, nullptr, nullptr, 0, nullptr, nullptr);
 
                                                 current_scope->add_symbol(storage_name, ASR::down_cast<ASR::symbol_t>(storage_var));
 
@@ -22685,6 +22927,9 @@ public:
     // as a legacy extension; all other cases are rejected as semantic errors.
     static void check_sequence_associable_element(diag::Diagnostics &diag,
             ASR::expr_t *actual, ASR::expr_t *dummy, bool has_implicit_interface) {
+        if (ASRUtils::ignore_tkr_rank(ASRUtils::expr_to_variable_or_null(dummy))) {
+            return;
+        }
         if (is_sequence_associable_element(actual, dummy)) {
             return;
         }
@@ -22986,6 +23231,7 @@ public:
                     continue;
                 }
                 ASR::expr_t* arg = args.p[i].m_value;
+                ASR::Variable_t* dummy_var = ASRUtils::expr_to_variable_or_null(func->m_args[i]);
                 ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable(
                         ASRUtils::type_get_past_pointer(ASRUtils::expr_type(arg)));
                 ASR::ttype_t* orig_arg_type = ASRUtils::type_get_past_allocatable(
@@ -22993,7 +23239,7 @@ public:
 
                 if( ASR::is_a<ASR::FunctionType_t>(*arg_type) ) continue;
 
-                bool is_compile_time = true;
+                bool is_compile_time = !ASRUtils::ignore_tkr_rank(dummy_var);
                 size_t rhs_rank = ASRUtils::extract_n_dims_from_ttype(orig_arg_type);
                 size_t lhs_rank = ASRUtils::extract_n_dims_from_ttype(arg_type);
 
@@ -23061,9 +23307,15 @@ public:
                     }
                 }
 
-                if(ASRUtils::is_unlimited_polymorphic_to_specific_type(orig_arg_type, arg_type) ||
-                    (!ASRUtils::check_equal_type(arg_type,orig_arg_type, arg, func->m_args[i]) &&
-                    !ASRUtils::check_class_assignment_compatibility(func->m_args[i], arg))){
+                bool type_matches = ASRUtils::has_ignore_tkr(dummy_var)
+                    ? ASRUtils::check_ignore_tkr_type_match(
+                        arg_type, orig_arg_type, arg, func->m_args[i],
+                        *dummy_var->m_ignore_tkr)
+                    : (ASRUtils::check_equal_type(arg_type, orig_arg_type, arg, func->m_args[i]) ||
+                       ASRUtils::check_class_assignment_compatibility(func->m_args[i], arg));
+                if((!ASRUtils::has_ignore_tkr(dummy_var) &&
+                        ASRUtils::is_unlimited_polymorphic_to_specific_type(orig_arg_type, arg_type)) ||
+                    !type_matches){
                     // Allow scalar integer kind mismatch when implicit_argument_casting is enabled
                     bool allow_mismatch = false;
                     if (compiler_options.implicit_argument_casting &&
@@ -23209,6 +23461,7 @@ public:
             for (size_t i = 0; i < f->n_args && i < args.size(); i++) {
                 if (ASRUtils::is_array(ASRUtils::expr_type(f->m_args[i])) &&
                         !ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(f->m_args[i])) &&
+                        !ASRUtils::ignore_tkr_rank(ASRUtils::expr_to_variable_or_null(f->m_args[i])) &&
                         args[i].m_value &&
                         ASR::is_a<ASR::ArrayItem_t>(*args[i].m_value) &&
                         !ASRUtils::is_array(ASRUtils::expr_type(args[i].m_value))) {
@@ -23258,7 +23511,7 @@ public:
                 continue;
             }
             ASR::Variable_t *dummy_var = ASR::down_cast<ASR::Variable_t>(dummy);
-            if (ASRUtils::is_array(dummy_var->m_type)) {
+            if (ASRUtils::is_array(dummy_var->m_type) || ASRUtils::ignore_tkr_rank(dummy_var)) {
                 continue;
             }
             std::string message = "rank mismatch in argument `" +
@@ -23330,7 +23583,8 @@ public:
                     // enough: assumed-size dummies and implicit-interface
                     // dummies also carry empty dimensions but legally accept
                     // assumed-size actuals, as do plain assumed-rank dummies.
-                    if (ASRUtils::is_array(actual_type) && ASRUtils::is_array(dummy_type) &&
+                    if (!ASRUtils::ignore_tkr_rank(dummy_var) &&
+                            ASRUtils::is_array(actual_type) && ASRUtils::is_array(dummy_type) &&
                             ASRUtils::extract_physical_type(actual_type) ==
                                 ASR::array_physical_typeType::UnboundedPointerArray &&
                             (ASRUtils::is_pointer(dummy_type) ||
@@ -29702,8 +29956,13 @@ public:
             }
         }
         // Check if types are equal
-        if (!skip_check && (ASRUtils::is_unlimited_polymorphic_to_specific_type(param_type, passed_type) ||
-                !ASRUtils::check_equal_type(passed_type, param_type, passed_arg, dummy))) {
+        bool types_match = ASRUtils::has_ignore_tkr(v)
+            ? ASRUtils::check_ignore_tkr_type_match(
+                passed_type, param_type, passed_arg, dummy, *v->m_ignore_tkr)
+            : ASRUtils::check_equal_type(passed_type, param_type, passed_arg, dummy);
+        if (!skip_check && ((!ASRUtils::has_ignore_tkr(v) &&
+                ASRUtils::is_unlimited_polymorphic_to_specific_type(param_type, passed_type)) ||
+                !types_match)) {
             std::string passed_type_str = ASRUtils::type_to_str_with_kind(passed_type, passed_arg);
             std::string param_type_str = ASRUtils::type_to_str_with_kind(param_type, dummy);
             diag.add(diag::Diagnostic(

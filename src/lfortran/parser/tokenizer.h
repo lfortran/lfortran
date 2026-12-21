@@ -151,6 +151,13 @@ public:
     // joined into a single directive string.
     int lex_omp_directive(Allocator &al, YYSTYPE &yylval, Location &loc,
         int directive_token);
+
+    // Lex a recognized specification compiler directive (`!GCC$ attributes
+    // no_arg_check`, `!DIR$ ignore_tkr`, `!DEC$ ignore_tkr`, `!DEC$ attributes
+    // no_arg_check`), joining free-form `&` continuation lines with the same
+    // sentinel. Unrecognized `!GCC$`/`!DIR$`/`!DEC$` directives remain
+    // ordinary comments so executable or unsupported hints do not fail parsing.
+    int lex_decl_directive(Allocator &al, YYSTYPE &yylval, Location &loc);
 };
 
 bool lex_int(const unsigned char *s, const unsigned char *e, uint64_t &u,

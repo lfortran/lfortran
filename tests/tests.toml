@@ -9298,3 +9298,8 @@ options = "-fdefault-real-8 --disable-realloc-lhs-arrays --warnings-as-errors=de
 filename = "errors/deprecated_option_02.f90"
 semantics_only_cc = true
 options = "-fdefault-real-8 --disable-realloc-lhs-arrays"
+
+# Selective !dir$ ignore_tkr and !GCC$ attributes no_arg_check semantic errors
+[[test]]
+filename = "errors/ignore_tkr_err_01.f90"
+semantics_only_cc = true

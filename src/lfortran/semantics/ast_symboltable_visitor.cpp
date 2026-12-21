@@ -1241,6 +1241,7 @@ public:
             }
         }
         resolve_omp_threadprivate_vars(x.m_items, x.n_items);
+        reject_non_procedure_ignore_tkr_vars();
         // Update access of use-associated ExternalSymbol entries based on the
         // final dflt_access (set by private/public statements processed above).
         // use statements are processed before private/public, so ExternalSymbols
@@ -1822,6 +1823,7 @@ public:
         }
         handle_save();
         resolve_omp_threadprivate_vars(x.m_items, x.n_items);
+        reject_non_procedure_ignore_tkr_vars();
         finalize_interfaces();
         try {
             add_assignment_procedures();
@@ -2895,6 +2897,7 @@ public:
             args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc,
                 var)));
         }
+        resolve_ignore_tkr_vars(args);
         validate_pending_contiguous();
         if (has_alternate_returns) {
             if (current_scope->get_symbol("__lfortran_alt_ret") == nullptr) {
@@ -3547,6 +3550,7 @@ public:
             args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc,
                 var)));
         }
+        resolve_ignore_tkr_vars(args);
 
         // Handle the return variable and type
         // First determine the name of the variable: either the function name
@@ -4301,6 +4305,10 @@ public:
                 diag::Level::Error, diag::Stage::Semantic, {
                     diag::Label("", {x.base.base.loc})}));
             throw SemanticAbort();
+        } else if (x.m_type == AST::GCCPragma) {
+            parse_gcc_no_arg_check_directive(x.m_text, x.base.base.loc);
+        } else if (x.m_type == AST::DirPragma) {
+            parse_dir_ignore_tkr_directive(x.m_text, x.base.base.loc);
         } else {
             diag.add(diag::Diagnostic(
                 "The pragma type not supported yet",

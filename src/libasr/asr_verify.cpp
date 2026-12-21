@@ -2550,6 +2550,16 @@ public:
         if (x.m_common_block != nullptr) {
             verify_common_block_variable(x);
         }
+        if (x.m_ignore_tkr != nullptr) {
+            require_id(ASRUtils::is_arg_dummy(x.m_intent),
+                "asr.verify.variable.ignore_tkr_dummy",
+                "Variable '" + std::string(x.m_name) +
+                "' has ignore_tkr but is not a dummy argument");
+            require_id(!x.m_value_attr,
+                "asr.verify.variable.ignore_tkr_value",
+                "Variable '" + std::string(x.m_name) +
+                "' cannot have both ignore_tkr and the VALUE attribute");
+        }
         if (ASRUtils::is_reference(x.m_type)) {
             verify_reference_member(x);
         }
@@ -4142,7 +4152,8 @@ public:
                     bool elemental = ASRUtils::get_FunctionType(func)
                         ->m_elemental;
                     if (callee_is_defined && !formal_assumed_rank &&
-                            !elemental) {
+                            !elemental &&
+                            !ASRUtils::ignore_tkr_rank(callee_param)) {
                         bool actual_is_array =
                             ASRUtils::is_array(actual_type);
                         bool formal_is_array =
@@ -4186,11 +4197,18 @@ public:
                                 ASRUtils::get_type_code(formal_type),
                             passed_arg_expr->base.loc);
                     }
-                    require_with_loc_id(
-                        ASRUtils::check_equal_type(
+                    bool arg_type_ok = ASRUtils::has_ignore_tkr(callee_param)
+                        ? ASRUtils::check_ignore_tkr_type_match(
                             actual_type, formal_type,
                             type_context(passed_arg_expr),
-                            type_context(func->m_args[i])),
+                            type_context(func->m_args[i]),
+                            *callee_param->m_ignore_tkr)
+                        : ASRUtils::check_equal_type(
+                            actual_type, formal_type,
+                            type_context(passed_arg_expr),
+                            type_context(func->m_args[i]));
+                    require_with_loc_id(
+                        arg_type_ok,
                         "asr.verify.call.actual_type_matches_formal",
                         "Actual argument type " +
                             ASRUtils::get_type_code(actual_type) +

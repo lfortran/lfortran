@@ -1595,12 +1595,17 @@ public:
 
         // The initializer can refer to the variable itself, e.g. the mold of
         // `=> null()`, so the variable is added before it is instantiated.
+        ASR::ignore_tkr_t* new_ignore_tkr = nullptr;
+        if (x->m_ignore_tkr != nullptr) {
+            new_ignore_tkr = al.make_new<ASR::ignore_tkr_t>(*x->m_ignore_tkr);
+        }
         ASR::symbol_t* s = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al,
             x->base.base.loc, target_scope, s2c(al, new_sym_name), nullptr, 0,
             x->m_intent, nullptr, nullptr, x->m_storage,
             new_type, type_decl, x->m_abi, x->m_access, x->m_presence, x->m_value_attr,
             x->m_target_attr, x->m_contiguous_attr, x->m_bindc_name, x->m_is_volatile,
-            x->m_is_asynchronous, x->m_is_protected, x->m_pass_attr, x->m_self_argument));
+            x->m_is_asynchronous, x->m_is_protected, x->m_pass_attr, x->m_self_argument,
+            nullptr, 0, nullptr, new_ignore_tkr));
         target_scope->add_symbol(new_sym_name, s);
 
         // The initializer of a named constant may refer to the template's

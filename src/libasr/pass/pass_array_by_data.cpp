@@ -1321,7 +1321,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     if (arg->m_presence != ASR::presenceType::Required ||
                             ASRUtils::is_allocatable(arg->m_type) ||
                             ASRUtils::is_pointer(arg->m_type) || arg->m_target_attr ||
-                            arg->m_is_volatile || arg->m_is_asynchronous || arg->n_codims) {
+                            arg->m_is_volatile || arg->m_is_asynchronous || arg->n_codims ||
+                            arg->m_ignore_tkr != nullptr) {
                         eligible = false;
                         break;
                     }
@@ -1495,7 +1496,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                                     ASR::array_physical_typeType::DescriptorArray ||
                                 arg->m_presence != ASR::presenceType::Required ||
                                 arg->m_is_volatile || arg->m_is_asynchronous ||
-                                arg->n_codims != 0) {
+                                arg->n_codims != 0 || arg->m_ignore_tkr != nullptr) {
                             ok = false;
                             break;
                         }

@@ -1,0 +1,29 @@
+semantic error: dummy argument `x` with `ignore_tkr`/`no_arg_check` cannot have the `value` attribute
+  --> tests/errors/ignore_tkr_err_01.f90:20:7
+   |
+20 |       !GCC$ attributes no_arg_check :: x
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `not_a_dummy` in `ignore_tkr`/`no_arg_check` directive must be a dummy argument
+  --> tests/errors/ignore_tkr_err_01.f90:26:7
+   |
+26 |       !dir$ ignore_tkr not_a_dummy
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Type mismatch in argument `x`: expected `real(4)` but got `integer(4)`
+  --> tests/errors/ignore_tkr_err_01.f90:42:18
+   |
+42 |   call only_kind(iv)
+   |                  ^^ 
+
+semantic error: rank mismatch in argument `x`: the dummy argument is a scalar but the actual argument is an array of rank 1
+  --> tests/errors/ignore_tkr_err_01.f90:44:18
+   |
+44 |   call only_kind(darr)
+   |                  ^^^^ pass one element of the array instead
+
+semantic error: Type mismatch in argument `a`: expected `real(4)[:]` but got `integer(4)[:]`
+  --> tests/errors/ignore_tkr_err_01.f90:46:16
+   |
+46 |   call only_dk(iarr)
+   |                ^^^^ 

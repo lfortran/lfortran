@@ -167,7 +167,8 @@ class InlineFunctionCalls: public ASR::BaseExprReplacer<InlineFunctionCalls> {
                 ASR::symbol_t* sym =
                     ASR::down_cast<ASR::Var_t>(function->m_args[i])->m_v;
                 if( ASR::is_a<ASR::Variable_t>(*sym) &&
-                    ASR::down_cast<ASR::Variable_t>(sym)->m_target_attr ) {
+                    (ASR::down_cast<ASR::Variable_t>(sym)->m_target_attr ||
+                     ASR::down_cast<ASR::Variable_t>(sym)->m_ignore_tkr != nullptr) ) {
                     return false;
                 }
             }
