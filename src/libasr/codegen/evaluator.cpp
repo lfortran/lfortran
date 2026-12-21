@@ -1800,7 +1800,20 @@ void LLVMEvaluator::opt(llvm::Module &m) {
         case OptLevel::O1: llvm_opt_level = llvm::OptimizationLevel::O1; break;
         case OptLevel::O2: llvm_opt_level = llvm::OptimizationLevel::O2; break;
         case OptLevel::O3: llvm_opt_level = llvm::OptimizationLevel::O3; break;
-        case OptLevel::Os: llvm_opt_level = llvm::OptimizationLevel::Os; break;
+        case OptLevel::Os:
+#if LLVM_VERSION_MAJOR >= 23
+            // LLVM 23 removed OptimizationLevel::Os; optimize for size with
+            // the O2 pipeline and the optsize attribute, like Clang does.
+            llvm_opt_level = llvm::OptimizationLevel::O2;
+            for (llvm::Function &f : m) {
+                if (!f.isDeclaration()) {
+                    f.addFnAttr(llvm::Attribute::OptimizeForSize);
+                }
+            }
+#else
+            llvm_opt_level = llvm::OptimizationLevel::Os;
+#endif
+            break;
         case OptLevel::O0: llvm_opt_level = llvm::OptimizationLevel::O3; break;
     }
     llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvm_opt_level);
