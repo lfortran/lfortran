@@ -518,8 +518,9 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *f_option = app.add_option("-f", f_flags,
             "Temporary spellings of code generation and kind options")->allow_extra_args(false)->group(group_hidden);
         app.add_option("-O", opts.O_flags,
-            "Optimization level: 1, 2 or 3; omit it for the default (accepted, does not change the generated code yet; see --fast)")
-            ->allow_extra_args(false)->check(CLI::IsMember({"1", "2", "3"}));
+            "Optimization level: 0 (default), 1, 2, 3, s (size), or fast (alias for --fast). "
+            "Levels 1-3 and s keep bounds checking on, preserve IEEE math, and target a portable CPU")
+            ->allow_extra_args(false)->check(CLI::IsMember({"0", "1", "2", "3", "s", "fast"}));
         app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
 
         // LFortran specific options
@@ -707,7 +708,7 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *print_leading_space_opt = app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
         app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
         app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
-        app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance)")->group(group_miscellaneous_options);
+        app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance; alias: -Ofast)")->group(group_miscellaneous_options);
         app.add_flag("--fast-safe", compiler_options.po.fast_safe, "Optimizations of --fast, with runtime checks on")->group(group_miscellaneous_options);
         app.add_flag("--no-fast-math", compiler_options.po.no_fast_math, "Disable fast-math optimizations (preserve NaN/Inf semantics)")->group(group_miscellaneous_options);
         CLI::Option *realloc_lhs_opt = app.add_flag("--realloc-lhs-arrays", arg_realloc_lhs, "Reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
@@ -1065,6 +1066,35 @@ namespace LCompilers::CommandLineInterface {
                 ? arg_separate_compilation : arg_generate_object_code;
         }
 
+        // Resolve -O levels in command-line order (last wins). -Ofast acts as
+        // an alias for --fast; a later -O0/-O1/-O2/-O3/-Os overrides an
+        // earlier -Ofast unless --fast was also passed explicitly.
+        bool ofast_active = false;
+        for (const std::string &level : opts.O_flags) {
+            if (level == "0") {
+                compiler_options.po.opt_level = lc::OptLevel::O0;
+                ofast_active = false;
+            } else if (level == "1") {
+                compiler_options.po.opt_level = lc::OptLevel::O1;
+                ofast_active = false;
+            } else if (level == "2") {
+                compiler_options.po.opt_level = lc::OptLevel::O2;
+                ofast_active = false;
+            } else if (level == "3") {
+                compiler_options.po.opt_level = lc::OptLevel::O3;
+                ofast_active = false;
+            } else if (level == "s") {
+                compiler_options.po.opt_level = lc::OptLevel::Os;
+                ofast_active = false;
+            } else if (level == "fast") {
+                compiler_options.po.opt_level = lc::OptLevel::O3;
+                ofast_active = true;
+            }
+        }
+        if (ofast_active) {
+            compiler_options.po.fast = true;
+        }
+
         if (compiler_options.po.fast && compiler_options.po.fast_safe) {
             throw lc::LCompilersException(
                 "error: --fast and --fast-safe cannot be used together");
@@ -1073,6 +1103,9 @@ namespace LCompilers::CommandLineInterface {
         // the facts that a runtime error cannot happen stay as in Debug.
         if (compiler_options.po.fast_safe) {
             compiler_options.po.fast = true;
+        }
+        if (compiler_options.po.fast) {
+            compiler_options.po.opt_level = lc::OptLevel::O3;
         }
         bool explicit_bounds_on = array_bounds_checking->count() > 0;
         bool explicit_bounds_off = no_array_bounds_checking->count() > 0;

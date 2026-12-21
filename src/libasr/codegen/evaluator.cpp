@@ -580,18 +580,29 @@ bool is_wasm_triple(const llvm::Triple &triple)
 }
 
 // Machine code generation follows clang and flang: the default mode is -O0,
-// which selects the -O0 instruction selector and the fast register allocator,
-// and `--fast` is -O3. The default mode runs no IR optimizations.
+// which selects the -O0 instruction selector and the fast register allocator;
+// -O1 uses Less, -O2/-Os use Default, and -O3 / --fast use Aggressive.
 CodeGenOptLevel codegen_opt_level(const LLVMTargetConfig &config)
 {
     if (config.fast) {
         return CodeGenOptLevel::Aggressive;
     }
-    // At -O0 the WebAssembly backend skips register stackification and
-    // coloring, so every virtual register becomes a separate local, and large
-    // functions exceed the 50000 locals per function that engines accept.
-    if (is_wasm_triple(llvm::Triple(config.triple))) {
-        return CodeGenOptLevel::Default;
+    switch (config.opt_level) {
+        case OptLevel::O0:
+            // At -O0 the WebAssembly backend skips register stackification and
+            // coloring, so every virtual register becomes a separate local, and large
+            // functions exceed the 50000 locals per function that engines accept.
+            if (is_wasm_triple(llvm::Triple(config.triple))) {
+                return CodeGenOptLevel::Default;
+            }
+            return CodeGenOptLevel::None;
+        case OptLevel::O1:
+            return CodeGenOptLevel::Less;
+        case OptLevel::O2:
+        case OptLevel::Os:
+            return CodeGenOptLevel::Default;
+        case OptLevel::O3:
+            return CodeGenOptLevel::Aggressive;
     }
     return CodeGenOptLevel::None;
 }
@@ -920,6 +931,8 @@ LLVMTargetConfig resolve_llvm_target_config(
 
     LLVMTargetConfig config;
     config.fast = compiler_options.po.fast;
+    config.opt_level = compiler_options.po.fast
+        ? OptLevel::O3 : compiler_options.po.opt_level;
     config.fast_math = compiler_options.po.assume_no_runtime_errors()
         && !compiler_options.po.no_fast_math;
     config.code_model = compiler_options.code_model;
@@ -1694,21 +1707,32 @@ static void add_glibc_libmvec(llvm::TargetLibraryInfoImpl &tlii,
 
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
+    // Direct callers of opt() on a default evaluator (O0) request full O3
+    // optimization; compilation pipelines skip calling opt() at O0.
+    OptLevel level = target_config.opt_level == OptLevel::O0
+        ? OptLevel::O3 : target_config.opt_level;
 #if LLVM_VERSION_MAJOR >= 13
     SLPVectorWidthLimit slp_vector_width_limit(m, *TM);
 #endif
 
 #if LLVM_VERSION_MAJOR >= 17
-    LoopUnswitchThresholdGuard unswitch_threshold_guard;
+    std::optional<LoopUnswitchThresholdGuard> unswitch_threshold_guard;
+    if (level == OptLevel::O3) {
+        unswitch_threshold_guard.emplace();
+    }
     llvm::LoopAnalysisManager LAM;
     llvm::FunctionAnalysisManager FAM;
     llvm::CGSCCAnalysisManager CGAM;
     llvm::ModuleAnalysisManager MAM;
     // The default tuning options leave the SLP vectorizer off; clang and
-    // flang enable it at -O2 and -O3, as the legacy pipeline below does.
+    // flang enable vectorization at -O2 and -O3, as the legacy pipeline below does.
     llvm::PipelineTuningOptions PTO;
-    PTO.LoopVectorization = true;
-    PTO.SLPVectorization = true;
+    if (level == OptLevel::O2 || level == OptLevel::O3) {
+        PTO.LoopVectorization = true;
+        PTO.SLPVectorization = true;
+    } else if (level == OptLevel::Os) {
+        PTO.SLPVectorization = true;
+    }
     llvm::PassBuilder PB = llvm::PassBuilder(TM.get(), PTO);
 #if defined(__linux__) && defined(__GLIBC__)
     const llvm::Triple &triple = TM->getTargetTriple();
@@ -1771,13 +1795,23 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     PB.registerFunctionAnalyses(FAM);
     PB.registerLoopAnalyses(LAM);
     PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
-    llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
-    // Late simplifications expose invariant conditions guarding descriptor loads.
-    llvm::LoopPassManager LPM;
-    LPM.addPass(llvm::SimpleLoopUnswitchPass(/*NonTrivial=*/true));
-    LPM.addPass(llvm::LICMPass(llvm::LICMOptions()));
-    MPM.addPass(llvm::createModuleToFunctionPassAdaptor(
-        llvm::createFunctionToLoopPassAdaptor(std::move(LPM), /*UseMemorySSA=*/true)));
+    llvm::OptimizationLevel llvm_opt_level = llvm::OptimizationLevel::O3;
+    switch (level) {
+        case OptLevel::O1: llvm_opt_level = llvm::OptimizationLevel::O1; break;
+        case OptLevel::O2: llvm_opt_level = llvm::OptimizationLevel::O2; break;
+        case OptLevel::O3: llvm_opt_level = llvm::OptimizationLevel::O3; break;
+        case OptLevel::Os: llvm_opt_level = llvm::OptimizationLevel::Os; break;
+        case OptLevel::O0: llvm_opt_level = llvm::OptimizationLevel::O3; break;
+    }
+    llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvm_opt_level);
+    if (level == OptLevel::O3) {
+        // Late simplifications expose invariant conditions guarding descriptor loads.
+        llvm::LoopPassManager LPM;
+        LPM.addPass(llvm::SimpleLoopUnswitchPass(/*NonTrivial=*/true));
+        LPM.addPass(llvm::LICMPass(llvm::LICMOptions()));
+        MPM.addPass(llvm::createModuleToFunctionPassAdaptor(
+            llvm::createFunctionToLoopPassAdaptor(std::move(LPM), /*UseMemorySSA=*/true)));
+    }
     MPM.run(m, MAM);
 
 #else
@@ -1791,14 +1825,40 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     fpm.add(llvm::createTargetTransformInfoWrapperPass(TM->getTargetIRAnalysis()));
     int optLevel = 3;
     int sizeLevel = 0;
+    bool disableUnroll = false;
+    bool loopVectorize = true;
+    bool slpVectorize = true;
+    switch (level) {
+        case OptLevel::O1:
+            optLevel = 1;
+            sizeLevel = 0;
+            disableUnroll = true;
+            loopVectorize = false;
+            slpVectorize = false;
+            break;
+        case OptLevel::O2:
+            optLevel = 2;
+            sizeLevel = 0;
+            break;
+        case OptLevel::Os:
+            optLevel = 2;
+            sizeLevel = 1;
+            loopVectorize = false;
+            break;
+        case OptLevel::O3:
+        case OptLevel::O0:
+            optLevel = 3;
+            sizeLevel = 0;
+            break;
+    }
     llvm::PassManagerBuilder builder;
     builder.OptLevel = optLevel;
     builder.SizeLevel = sizeLevel;
     builder.Inliner = llvm::createFunctionInliningPass(optLevel, sizeLevel,
         false);
-    builder.DisableUnrollLoops = false;
-    builder.LoopVectorize = true;
-    builder.SLPVectorize = true;
+    builder.DisableUnrollLoops = disableUnroll;
+    builder.LoopVectorize = loopVectorize;
+    builder.SLPVectorize = slpVectorize;
     builder.populateFunctionPassManager(fpm);
     builder.populateModulePassManager(mpm);
     fpm.doInitialization();

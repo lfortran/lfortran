@@ -1854,7 +1854,8 @@ Result<std::unique_ptr<LLVMModule>> FortranEvaluator::get_llvm3(
         return Error();
     }
 
-    if (compiler_options.po.fast) {
+    if (compiler_options.po.fast
+            || compiler_options.po.opt_level != OptLevel::O0) {
 #ifndef __EMSCRIPTEN__
         auto t1 = std::chrono::high_resolution_clock::now();
         get_llvm_evaluator().opt(*m->m_m);

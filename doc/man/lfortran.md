@@ -90,8 +90,10 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--openmp`: Enable OpenMP
 - `--separate-compilation`: Generate object code into .o files
 - `--rtlib`: Include the full runtime library in the LLVM output
-- `--fast`: Optimize for best performance on the host CPU (disable strict standard compliance)
-- `--fast-safe`: Optimizations of `--fast`, with runtime checks on. Cannot be combined with `--fast`
+- `-O<level>`: Optimization level: `0` (default), `1`, `2`, `3`, `s` (size), or `fast` (alias for `--fast`). Levels `1`, `2`, `3`, and `s` wire directly to LLVM optimization levels while keeping runtime bounds checking on (`--no-array-bounds-checking` to disable), preserving IEEE floating-point semantics (no fast-math), and targeting a portable CPU (no `--cpu=native`).
+- `--fast`: Optimize for best performance on the host CPU (disable strict standard compliance; alias: `-Ofast`). Runs LLVM `-O3` plus ASR fast passes, disables bounds checking (`--array-bounds-checking` to enable), enables fast-math (`--no-fast-math` to disable), and implies `--cpu=native`.
+- `--fast-safe`: Optimizations of `--fast`, with runtime checks on. Cannot be combined with `--fast` or `-Ofast`
+- `--no-fast-math`: Disable fast-math optimizations (preserve NaN/Inf semantics)
 - `--linker TEXT`: Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. An MLIR build keeps the external driver. `clang` and `gcc` select an external compiler driver
 - `--linker-path TEXT`: Directory of an external linker
 - `--target TEXT`: Generate code for the given target
