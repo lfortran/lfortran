@@ -2746,7 +2746,7 @@ public:
     IntrinsicProceduresAsASRNodes intrinsic_procedures_as_asr_nodes;
     std::set<std::string> intrinsic_module_procedures_as_asr_nodes = {
         "c_loc", "c_f_pointer", "c_f_procpointer", "c_associated", "c_funloc",
-        "c_sizeof"
+        "c_sizeof", "ieee_selected_real_kind"
     };
 
     ASR::accessType dflt_access = ASR::Public;
@@ -28104,6 +28104,39 @@ public:
             size_type, value);
     }
 
+    ASR::asr_t* create_IeeeSelectedRealKind(const AST::FuncCallOrArray_t& x) {
+        Vec<ASR::expr_t*> args;
+        std::vector<std::string> kwarg_names = {"p", "r", "radix"};
+        handle_intrinsic_node_args(x, args, kwarg_names, 0, 3,
+            "ieee_selected_real_kind");
+        const Location& loc = x.base.base.loc;
+        for (size_t i = 0; i < args.size(); i++) {
+            if (args[i] != nullptr &&
+                    ASRUtils::is_array(ASRUtils::expr_type(args[i]))) {
+                diag.add(diag::Diagnostic(
+                    "arguments of `ieee_selected_real_kind` intrinsic must be scalar",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {args[i]->base.loc})}));
+                throw SemanticAbort();
+            }
+        }
+        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        if (args[0] == nullptr) {
+            args.p[0] = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, 0, int_type));
+        }
+        if (args[1] == nullptr) {
+            args.p[1] = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, 0, int_type));
+        }
+        if (args[2] == nullptr) {
+            args.p[2] = ASRUtils::EXPR(
+                ASR::make_IntegerConstant_t(al, loc, 2, int_type));
+        }
+        return ASRUtils::SelectedRealKind::create_SelectedRealKind(
+            al, loc, args, diag);
+    }
+
     void warn_getcwd_extension(const Location& loc) {
         diag.semantic_warning_label(
             "`getcwd` is a GNU extension",
@@ -31730,6 +31763,8 @@ public:
                         tmp = create_PointerToCptr(x, orig_name);
                     } else if (orig_name == "c_sizeof") {
                         tmp = create_CSizeOf(x);
+                    } else if (orig_name == "ieee_selected_real_kind") {
+                        tmp = create_IeeeSelectedRealKind(x);
                     } else {
                         LCOMPILERS_ASSERT(false)
                     }
