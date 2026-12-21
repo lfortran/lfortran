@@ -29,6 +29,10 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
     {
         int __gpu_residue_first_gpu;
         int __gpu_residue_group_gpu;
+        int _lcompilers_optimization_mod_i321_result;
+        int _lcompilers_optimization_mod_i321_result1;
+        int _lcompilers_optimization_mod_i32_result;
+        int _lcompilers_optimization_mod_i32_result1;
         int count_gpu;
         float hi_gpu;
         int k_gpu;
@@ -56,7 +60,16 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
-                if ((((k_gpu) % (3)) == 0)) {
+                {
+                    int _lcompilers_optimization_mod_i32_gpu;
+                    int a_gpu_1;
+                    int p_gpu;
+                    a_gpu_1 = k_gpu;
+                    p_gpu = 3;
+                    _lcompilers_optimization_mod_i32_gpu = (((int)a_gpu_1) - (((int)p_gpu) * (((int)a_gpu_1) / ((int)p_gpu))));
+                    _lcompilers_optimization_mod_i32_result = _lcompilers_optimization_mod_i32_gpu;
+                }
+                if ((_lcompilers_optimization_mod_i32_result == 0)) {
                     total_gpu = (total_gpu + a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))]);
                 }
             }
@@ -75,7 +88,16 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
-                if ((((k_gpu) % (3)) == 0)) {
+                {
+                    int _lcompilers_optimization_mod_i32_gpu;
+                    int a_gpu_1;
+                    int p_gpu;
+                    a_gpu_1 = k_gpu;
+                    p_gpu = 3;
+                    _lcompilers_optimization_mod_i32_gpu = (((int)a_gpu_1) - (((int)p_gpu) * (((int)a_gpu_1) / ((int)p_gpu))));
+                    _lcompilers_optimization_mod_i32_result1 = _lcompilers_optimization_mod_i32_gpu;
+                }
+                if ((_lcompilers_optimization_mod_i32_result1 == 0)) {
                     total_gpu = (total_gpu + a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))]);
                 }
             }
@@ -172,7 +194,16 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
-                if ((((k_gpu) % (3)) == 0)) {
+                {
+                    int _lcompilers_optimization_mod_i321_gpu;
+                    int a_gpu_1;
+                    int p_gpu;
+                    a_gpu_1 = k_gpu;
+                    p_gpu = 3;
+                    _lcompilers_optimization_mod_i321_gpu = (((int)a_gpu_1) - (((int)p_gpu) * (((int)a_gpu_1) / ((int)p_gpu))));
+                    _lcompilers_optimization_mod_i321_result = _lcompilers_optimization_mod_i321_gpu;
+                }
+                if ((_lcompilers_optimization_mod_i321_result == 0)) {
                     total_gpu = (total_gpu + a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))]);
                 }
             }
@@ -191,7 +222,16 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
-                if ((((k_gpu) % (3)) == 0)) {
+                {
+                    int _lcompilers_optimization_mod_i321_gpu;
+                    int a_gpu_1;
+                    int p_gpu;
+                    a_gpu_1 = k_gpu;
+                    p_gpu = 3;
+                    _lcompilers_optimization_mod_i321_gpu = (((int)a_gpu_1) - (((int)p_gpu) * (((int)a_gpu_1) / ((int)p_gpu))));
+                    _lcompilers_optimization_mod_i321_result1 = _lcompilers_optimization_mod_i321_gpu;
+                }
+                if ((_lcompilers_optimization_mod_i321_result1 == 0)) {
                     total_gpu = (total_gpu + a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))]);
                 }
             }

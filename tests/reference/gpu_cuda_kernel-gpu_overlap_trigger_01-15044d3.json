@@ -2,11 +2,11 @@
     "basename": "gpu_cuda_kernel-gpu_overlap_trigger_01-15044d3",
     "cmd": "lfortran --no-color --gpu=cuda --show-gpu-kernel-source {infile}",
     "infile": "tests/../integration_tests/gpu_overlap_trigger_01.f90",
-    "infile_hash": "07081b9a871a09db7eb8b9a9fdd5c0b845be2c6cfd2cdfe308d71e8a",
+    "infile_hash": "98e6bcea4ee66d2f7778b47084e0ed388b9d6fa20f7e671f81a03db0",
     "outfile": null,
     "outfile_hash": null,
     "stdout": "gpu_cuda_kernel-gpu_overlap_trigger_01-15044d3.stdout",
-    "stdout_hash": "1e970602934708429f04f541a64212b031f5efb95db1d5e3a8b28fec",
+    "stdout_hash": "4f2d9c6bfba6d00aabd744d71469d67f1e7ac618c91f0b277e3f1217",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0

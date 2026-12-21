@@ -542,6 +542,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_24gpu_
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         i__dc = (__flat_idx + 1);
         {
+            float _lcompilers_real_f64_result;
             float a;
             int c;
             float r;
@@ -563,7 +564,14 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_24gpu_
                     a = (a + (w[((int)(c) - (__lb_w_0)) + (__dim_w_0 * ((int)(i__dc) - (__lb_w_1)))] * x[((int)(c) - (__lb_x_0))]));
                 }
             }
-            r = ((float)(((double)ss[((int)(k) - (__lb_ss_0))]) /   1.67772160000000000e+07));
+            {
+                float _lcompilers_real_f64_1;
+                double x_1;
+                x_1 = (((double)ss[((int)(k) - (__lb_ss_0))]) *   5.96046447753906250e-08);
+                _lcompilers_real_f64_1 = ((float)x_1);
+                _lcompilers_real_f64_result = _lcompilers_real_f64_1;
+            }
+            r = _lcompilers_real_f64_result;
             if ((__gpu_lane == 0)) {
                 y[((int)(i__dc) - (__lb_y_0))] = (a * r);
                 if ((i__dc == 1)) {
@@ -594,6 +602,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_24gpu_
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         i__dc = (__flat_idx + 1);
         {
+            float _lcompilers_real_f64_result;
             float a;
             int c;
             float r;
@@ -615,7 +624,14 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_24gpu_
                     a = (a + (w[((int)(c) - (__lb_w_0)) + (__dim_w_0 * ((int)(i__dc) - (__lb_w_1)))] * x[((int)(c) - (__lb_x_0))]));
                 }
             }
-            r = ((float)(((double)ss[((int)(k) - (__lb_ss_0))]) /   1.67772160000000000e+07));
+            {
+                float _lcompilers_real_f64_1;
+                double x_1;
+                x_1 = (((double)ss[((int)(k) - (__lb_ss_0))]) *   5.96046447753906250e-08);
+                _lcompilers_real_f64_1 = ((float)x_1);
+                _lcompilers_real_f64_result = _lcompilers_real_f64_1;
+            }
+            r = _lcompilers_real_f64_result;
             if ((__gpu_lane == 0)) {
                 y[((int)(i__dc) - (__lb_y_0))] = (a * r);
                 if ((i__dc == 1)) {
@@ -678,6 +694,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_24gpu_
         }
         i__dc = (__flat_idx + 1);
         {
+            long _lcompilers_nint_f32_result;
             float a1;
             float a2;
             float a3;
@@ -751,7 +768,14 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_24gpu_
                 x[((int)((n + 1)) - (__lb_x_0))] = a2;
                 x[((int)((n + 2)) - (__lb_x_0))] = a3;
                 x[((int)((n + 3)) - (__lb_x_0))] = a4;
-                __gpu_accumulator = (__gpu_accumulator + ((long)round(((((x[((int)(n) - (__lb_x_0))] * x[((int)(n) - (__lb_x_0))]) + (x[((int)((n + 1)) - (__lb_x_0))] * x[((int)((n + 1)) - (__lb_x_0))])) + ((x[((int)((n + 2)) - (__lb_x_0))] * x[((int)((n + 2)) - (__lb_x_0))]) + (x[((int)((n + 3)) - (__lb_x_0))] * x[((int)((n + 3)) - (__lb_x_0))]))) *   1.67772160000000000e+07f))));
+                {
+                    long _lcompilers_nint_f32_1;
+                    float x_1;
+                    x_1 = ((((x[((int)(n) - (__lb_x_0))] * x[((int)(n) - (__lb_x_0))]) + (x[((int)((n + 1)) - (__lb_x_0))] * x[((int)((n + 1)) - (__lb_x_0))])) + ((x[((int)((n + 2)) - (__lb_x_0))] * x[((int)((n + 2)) - (__lb_x_0))]) + (x[((int)((n + 3)) - (__lb_x_0))] * x[((int)((n + 3)) - (__lb_x_0))]))) *   1.67772160000000000e+07f);
+                    _lcompilers_nint_f32_1 = ((long)((float)round(x_1)));
+                    _lcompilers_nint_f32_result = _lcompilers_nint_f32_1;
+                }
+                __gpu_accumulator = (__gpu_accumulator + _lcompilers_nint_f32_result);
             }
         }
         {
@@ -794,6 +818,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_24gpu_
         }
         i__dc = (__flat_idx + 1);
         {
+            long _lcompilers_nint_f32_result;
             float a1;
             float a2;
             float a3;
@@ -867,7 +892,14 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_6_24gpu_
                 x[((int)((n + 1)) - (__lb_x_0))] = a2;
                 x[((int)((n + 2)) - (__lb_x_0))] = a3;
                 x[((int)((n + 3)) - (__lb_x_0))] = a4;
-                __gpu_accumulator = (__gpu_accumulator + ((long)round(((((x[((int)(n) - (__lb_x_0))] * x[((int)(n) - (__lb_x_0))]) + (x[((int)((n + 1)) - (__lb_x_0))] * x[((int)((n + 1)) - (__lb_x_0))])) + ((x[((int)((n + 2)) - (__lb_x_0))] * x[((int)((n + 2)) - (__lb_x_0))]) + (x[((int)((n + 3)) - (__lb_x_0))] * x[((int)((n + 3)) - (__lb_x_0))]))) *   1.67772160000000000e+07f))));
+                {
+                    long _lcompilers_nint_f32_1;
+                    float x_1;
+                    x_1 = ((((x[((int)(n) - (__lb_x_0))] * x[((int)(n) - (__lb_x_0))]) + (x[((int)((n + 1)) - (__lb_x_0))] * x[((int)((n + 1)) - (__lb_x_0))])) + ((x[((int)((n + 2)) - (__lb_x_0))] * x[((int)((n + 2)) - (__lb_x_0))]) + (x[((int)((n + 3)) - (__lb_x_0))] * x[((int)((n + 3)) - (__lb_x_0))]))) *   1.67772160000000000e+07f);
+                    _lcompilers_nint_f32_1 = ((long)((float)round(x_1)));
+                    _lcompilers_nint_f32_result = _lcompilers_nint_f32_1;
+                }
+                __gpu_accumulator = (__gpu_accumulator + _lcompilers_nint_f32_result);
             }
         }
         {

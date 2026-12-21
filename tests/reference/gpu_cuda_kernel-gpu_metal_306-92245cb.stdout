@@ -4,43 +4,19 @@ struct t {
     float x;
 };
 
-struct __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_306 {
-    int __tiled;
-};
-
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_metal_306(
-    t* __restrict__ c,
-    __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_306 __scalar_args)
+    t* __restrict__ c)
 {
-    int __tiled = __scalar_args.__tiled;
     int __flat_idx;
-    int __ordinal;
-    int __tiles;
     int i__dc;
     int j__dc;
-    if ((__tiled == 0)) {
-        if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (2 * 2))) {
-            return;
-        }
-        __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
-        i__dc = ((__flat_idx - ((__flat_idx / ((2 - 1) + 1)) * ((2 - 1) + 1))) + 1);
-        __flat_idx = (__flat_idx / ((2 - 1) + 1));
-        j__dc = (__flat_idx + 1);
-    } else {
-        __flat_idx = blockIdx.x;
-        __tiles = ((((2 - 1) + 1) + 31) >> 5);
-        __ordinal = (((__flat_idx - ((__flat_idx / __tiles) * __tiles)) << 5) + (threadIdx.x & 31));
-        if ((__ordinal >= ((2 - 1) + 1))) {
-            return;
-        }
-        i__dc = (__ordinal + 1);
-        __flat_idx = (__flat_idx / __tiles);
-        __ordinal = ((__flat_idx << 3) + (threadIdx.x >> 5));
-        if ((__ordinal >= ((2 - 1) + 1))) {
-            return;
-        }
-        j__dc = (__ordinal + 1);
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (2 * 2))) {
+        return;
     }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    i__dc = ((__flat_idx - ((__flat_idx / ((2 - 1) + 1)) * ((2 - 1) + 1))) + 1);
+    __flat_idx = (__flat_idx / ((2 - 1) + 1));
+    j__dc = (__flat_idx + 1);
     c[((int)(i__dc) - (1)) + (2 * ((int)(j__dc) - (1)))].x = ((float)((10 * i__dc) + j__dc));
 }
 

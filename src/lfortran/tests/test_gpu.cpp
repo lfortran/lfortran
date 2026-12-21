@@ -637,6 +637,9 @@ end program
         options.gpu_backend = metal ? "metal" : "cuda";
         options.po.gpu_offload_metal = metal;
         options.po.gpu_offload_cuda = !metal;
+        // Metal gives the kernels lanes, whose expansion this checks, only
+        // with --fast.
+        options.po.fast = true;
         options.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
         FortranEvaluator evaluator(options);
         LocationManager lm;
@@ -715,15 +718,18 @@ namespace {
 
 // Runs the CUDA pipeline on the program `name` in `source`, with launches
 // of more than `chunk_limit` iterations run in chunks, and hands `visit`
-// each statement of its body.
+// each statement of its body. Tiles and lanes are optimizations, which only
+// `fast` (--fast) asks for.
 template <class Visit>
 void visit_cuda_program(const std::string &source,
         const std::string &filename, const std::string &name, Visit visit,
-        int64_t chunk_limit = 2147483647, bool warps = false) {
+        int64_t chunk_limit = 2147483647, bool warps = false,
+        bool fast = false) {
     CompilerOptions options;
     options.gpu_backend = "cuda";
     options.po.gpu_offload_cuda = true;
     options.po.gpu_cuda_warps = warps;
+    options.po.fast = fast;
     options.po.gpu_chunk_limit = chunk_limit;
     options.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
     FortranEvaluator evaluator(options);
@@ -759,7 +765,8 @@ std::vector<std::pair<int64_t, int64_t>> cuda_launch_geometry(
         const std::string &name) {
     GpuLaunchGeometry geometry;
     visit_cuda_program(source, filename, name,
-        [&](ASR::stmt_t &s) { geometry.visit_stmt(s); });
+        [&](ASR::stmt_t &s) { geometry.visit_stmt(s); }, 2147483647, false,
+        true);
     return geometry.launches;
 }
 
@@ -1029,7 +1036,8 @@ end program
         }
     } launches;
     visit_cuda_program(source, "gpu_lanes_tiled.f90", "p",
-        [&](ASR::stmt_t &s) { launches.visit_stmt(s); }, 2147483647, true);
+        [&](ASR::stmt_t &s) { launches.visit_stmt(s); }, 2147483647, true,
+        true);
     CHECK(launches.tiled_with_lanes == 1);
     CHECK(launches.resets == launches.tiled_with_lanes);
 }
@@ -1122,7 +1130,7 @@ end program
             [&](ASR::stmt_t &s) {
                 launches.visit_stmt(s);
                 chunks.visit_stmt(s);
-            }, chunk_limit);
+            }, chunk_limit, false, true);
         check_launch_geometry(launches.launches, geometry);
         CHECK(chunks.dimensions == chunk_dimensions);
     };
@@ -1193,7 +1201,7 @@ end program
                 } chunks;
                 chunks.visit_stmt(s);
                 chunked += chunks.n;
-            }, chunk_limit);
+            }, chunk_limit, false, true);
         check_launch_geometry(launches.launches, geometry);
         CHECK(chunked == 0);
     };
@@ -3261,6 +3269,8 @@ TEST_CASE("A kernel's call of a small function that runs a loop is inlined") {
     CompilerOptions options;
     options.gpu_backend = "metal";
     options.po.gpu_offload_metal = true;
+    // Lanes, which combine the sums, are an optimization of --fast.
+    options.po.fast = true;
     options.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
     FortranEvaluator evaluator(options);
     LocationManager lm;

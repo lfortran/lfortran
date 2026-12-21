@@ -109,7 +109,17 @@ __device__ inline T __lfortran_lane_broadcast_block(T v, int lanes, unsigned mas
 
 __device__ inline int _lcompilers_optimization_modulo_i32_gpu_26(int a, int p) {
     int _lcompilers_optimization_modulo_i32{};
-    _lcompilers_optimization_modulo_i32 = ((a) % (((int)p)));
+    int _lcompilers_optimization_mod_i32_result;
+    {
+        int _lcompilers_optimization_mod_i32_1;
+        int a_1;
+        int p_1;
+        a_1 = a;
+        p_1 = ((int)p);
+        _lcompilers_optimization_mod_i32_1 = (((int)a_1) - (((int)p_1) * (((int)a_1) / ((int)p_1))));
+        _lcompilers_optimization_mod_i32_result = _lcompilers_optimization_mod_i32_1;
+    }
+    _lcompilers_optimization_modulo_i32 = _lcompilers_optimization_mod_i32_result;
     if (((int)((_lcompilers_optimization_modulo_i32 != 0) && ((int)(((int)((_lcompilers_optimization_modulo_i32 < 0) && (((int)p) > 0))) || ((int)((_lcompilers_optimization_modulo_i32 > 0) && (((int)p) < 0)))))))) {
         _lcompilers_optimization_modulo_i32 = (_lcompilers_optimization_modulo_i32 + ((int)p));
     }
@@ -118,7 +128,17 @@ __device__ inline int _lcompilers_optimization_modulo_i32_gpu_26(int a, int p) {
 
 __device__ inline int _lcompilers_optimization_modulo_i321_gpu_28(int a, int p) {
     int _lcompilers_optimization_modulo_i321{};
-    _lcompilers_optimization_modulo_i321 = ((a) % (((int)p)));
+    int _lcompilers_optimization_mod_i321_result;
+    {
+        int _lcompilers_optimization_mod_i321_1;
+        int a_1;
+        int p_1;
+        a_1 = a;
+        p_1 = ((int)p);
+        _lcompilers_optimization_mod_i321_1 = (((int)a_1) - (((int)p_1) * (((int)a_1) / ((int)p_1))));
+        _lcompilers_optimization_mod_i321_result = _lcompilers_optimization_mod_i321_1;
+    }
+    _lcompilers_optimization_modulo_i321 = _lcompilers_optimization_mod_i321_result;
     if (((int)((_lcompilers_optimization_modulo_i321 != 0) && ((int)(((int)((_lcompilers_optimization_modulo_i321 < 0) && (((int)p) > 0))) || ((int)((_lcompilers_optimization_modulo_i321 > 0) && (((int)p) < 0)))))))) {
         _lcompilers_optimization_modulo_i321 = (_lcompilers_optimization_modulo_i321 + ((int)p));
     }
@@ -189,21 +209,47 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_25gpu_
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         blk__dc = (__flat_idx + 1);
         {
+            int _lcompilers_optimization_modulo_i321_result;
             int col;
             int i__dc;
             int i__dc1;
             int i__dc2;
             float rrms;
             float ss;
-            col = ((((blk__dc - 1) / 2) + 1) + (_lcompilers_optimization_modulo_i321_gpu_28((blk__dc - 1), 2) * (heads / 2)));
+            {
+                int _lcompilers_optimization_modulo_i321_1;
+                int a;
+                int p;
+                a = (blk__dc - 1);
+                p = 2;
+                _lcompilers_optimization_modulo_i321_1 = ((a) % (((int)p)));
+                if (((int)((_lcompilers_optimization_modulo_i321_1 != 0) && ((int)(((int)((_lcompilers_optimization_modulo_i321_1 < 0) && (((int)p) > 0))) || ((int)((_lcompilers_optimization_modulo_i321_1 > 0) && (((int)p) < 0)))))))) {
+                    _lcompilers_optimization_modulo_i321_1 = (_lcompilers_optimization_modulo_i321_1 + ((int)p));
+                }
+                _lcompilers_optimization_modulo_i321_result = _lcompilers_optimization_modulo_i321_1;
+            }
+            col = ((((blk__dc - 1) / 2) + 1) + (_lcompilers_optimization_modulo_i321_result * (heads / 2)));
             for (i__dc = (1 + (((int)__gpu_lane) * 1)); i__dc <= kdh; i__dc += (1 * ((int)__gpu_lanes))) {
                 {
+                    int _lcompilers_optimization_modulo_i32_result;
                     float acc;
                     int c;
                     int r;
                     c = (((blk__dc - 1) * kdh) + i__dc);
                     acc = (((w[((int)(1) - (__lb_w_0)) + (__dim_w_0 * ((int)(c) - (__lb_w_1)))] * state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(1) - (__lb_state_1)))]) + (w[((int)(2) - (__lb_w_0)) + (__dim_w_0 * ((int)(c) - (__lb_w_1)))] * state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(2) - (__lb_state_1)))])) + (w[((int)(3) - (__lb_w_0)) + (__dim_w_0 * ((int)(c) - (__lb_w_1)))] * x[((int)(c) - (__lb_x_0))]));
-                    r = _lcompilers_optimization_modulo_i32_gpu_26(((i__dc * 5) - 5), kdh);
+                    {
+                        int _lcompilers_optimization_modulo_i32_1;
+                        int a;
+                        int p;
+                        a = ((i__dc * 5) - 5);
+                        p = kdh;
+                        _lcompilers_optimization_modulo_i32_1 = ((a) % (((int)p)));
+                        if (((int)((_lcompilers_optimization_modulo_i32_1 != 0) && ((int)(((int)((_lcompilers_optimization_modulo_i32_1 < 0) && (((int)p) > 0))) || ((int)((_lcompilers_optimization_modulo_i32_1 > 0) && (((int)p) < 0)))))))) {
+                            _lcompilers_optimization_modulo_i32_1 = (_lcompilers_optimization_modulo_i32_1 + ((int)p));
+                        }
+                        _lcompilers_optimization_modulo_i32_result = _lcompilers_optimization_modulo_i32_1;
+                    }
+                    r = _lcompilers_optimization_modulo_i32_result;
                     qk[((int)((r + 1)) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))] = acc;
                     state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(1) - (__lb_state_1)))] = state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(2) - (__lb_state_1)))];
                     state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(2) - (__lb_state_1)))] = x[((int)(c) - (__lb_x_0))];
@@ -228,7 +274,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_25gpu_
                     ss = (ss + (qk[((int)(i__dc1) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))] * qk[((int)(i__dc1) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))]));
                 }
             }
-            rrms = (  1.00000000000000000e+00f / sqrt(((ss / ((float)kdh)) +   9.99999997475242708e-07f)));
+            rrms = rsqrt(((ss / ((float)kdh)) +   9.99999997475242708e-07f));
             i__dc2 = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_1 = kdh >= i__dc2 ? (int)((unsigned)(kdh - i__dc2) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16
@@ -267,21 +313,47 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_25gpu_
         __flat_idx = ((blockIdx.x * __gpu_iteration_block) + __gpu_iteration_thread);
         blk__dc = (__flat_idx + 1);
         {
+            int _lcompilers_optimization_modulo_i321_result;
             int col;
             int i__dc;
             int i__dc1;
             int i__dc2;
             float rrms;
             float ss;
-            col = ((((blk__dc - 1) / 2) + 1) + (_lcompilers_optimization_modulo_i321_gpu_28((blk__dc - 1), 2) * (heads / 2)));
+            {
+                int _lcompilers_optimization_modulo_i321_1;
+                int a;
+                int p;
+                a = (blk__dc - 1);
+                p = 2;
+                _lcompilers_optimization_modulo_i321_1 = ((a) % (((int)p)));
+                if (((int)((_lcompilers_optimization_modulo_i321_1 != 0) && ((int)(((int)((_lcompilers_optimization_modulo_i321_1 < 0) && (((int)p) > 0))) || ((int)((_lcompilers_optimization_modulo_i321_1 > 0) && (((int)p) < 0)))))))) {
+                    _lcompilers_optimization_modulo_i321_1 = (_lcompilers_optimization_modulo_i321_1 + ((int)p));
+                }
+                _lcompilers_optimization_modulo_i321_result = _lcompilers_optimization_modulo_i321_1;
+            }
+            col = ((((blk__dc - 1) / 2) + 1) + (_lcompilers_optimization_modulo_i321_result * (heads / 2)));
             for (i__dc = (1 + (((int)__gpu_lane) * 1)); i__dc <= kdh; i__dc += (1 * ((int)__gpu_lanes))) {
                 {
+                    int _lcompilers_optimization_modulo_i32_result;
                     float acc;
                     int c;
                     int r;
                     c = (((blk__dc - 1) * kdh) + i__dc);
                     acc = (((w[((int)(1) - (__lb_w_0)) + (__dim_w_0 * ((int)(c) - (__lb_w_1)))] * state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(1) - (__lb_state_1)))]) + (w[((int)(2) - (__lb_w_0)) + (__dim_w_0 * ((int)(c) - (__lb_w_1)))] * state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(2) - (__lb_state_1)))])) + (w[((int)(3) - (__lb_w_0)) + (__dim_w_0 * ((int)(c) - (__lb_w_1)))] * x[((int)(c) - (__lb_x_0))]));
-                    r = _lcompilers_optimization_modulo_i32_gpu_26(((i__dc * 5) - 5), kdh);
+                    {
+                        int _lcompilers_optimization_modulo_i32_1;
+                        int a;
+                        int p;
+                        a = ((i__dc * 5) - 5);
+                        p = kdh;
+                        _lcompilers_optimization_modulo_i32_1 = ((a) % (((int)p)));
+                        if (((int)((_lcompilers_optimization_modulo_i32_1 != 0) && ((int)(((int)((_lcompilers_optimization_modulo_i32_1 < 0) && (((int)p) > 0))) || ((int)((_lcompilers_optimization_modulo_i32_1 > 0) && (((int)p) < 0)))))))) {
+                            _lcompilers_optimization_modulo_i32_1 = (_lcompilers_optimization_modulo_i32_1 + ((int)p));
+                        }
+                        _lcompilers_optimization_modulo_i32_result = _lcompilers_optimization_modulo_i32_1;
+                    }
+                    r = _lcompilers_optimization_modulo_i32_result;
                     qk[((int)((r + 1)) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))] = acc;
                     state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(1) - (__lb_state_1)))] = state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(2) - (__lb_state_1)))];
                     state[((int)(c) - (__lb_state_0)) + (__dim_state_0 * ((int)(2) - (__lb_state_1)))] = x[((int)(c) - (__lb_x_0))];
@@ -306,7 +378,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_25gpu_
                     ss = (ss + (qk[((int)(i__dc1) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))] * qk[((int)(i__dc1) - (__lb_qk_0)) + (__dim_qk_0 * ((int)(col) - (__lb_qk_1)))]));
                 }
             }
-            rrms = (  1.00000000000000000e+00f / sqrt(((ss / ((float)kdh)) +   9.99999997475242708e-07f)));
+            rrms = rsqrt(((ss / ((float)kdh)) +   9.99999997475242708e-07f));
             i__dc2 = (1 + (((int)__gpu_lane) * 1));
             const int __lfortran_trips_1 = kdh >= i__dc2 ? (int)((unsigned)(kdh - i__dc2) / (unsigned)((1 * ((int)__gpu_lanes)))) + 1 : 0;
             #pragma unroll 16

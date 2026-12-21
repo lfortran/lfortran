@@ -7833,8 +7833,8 @@ void pass_gpu_vector_lanes(Allocator &al, ASR::TranslationUnit_t &unit,
     // the 32-bit thread index of a Metal kernel.
     LCOMPILERS_ASSERT(std::max(caps.lanes_per_iteration,
             caps.lanes_column_block)
-        <= std::numeric_limits<int32_t>::max() / std::max(
-            caps.lanes_iterations_max, caps.lanes_column_iterations_max));
+        <= std::numeric_limits<int32_t>::max() / std::max({int64_t(1),
+            caps.lanes_iterations_max, caps.lanes_column_iterations_max}));
     VectorLanes v(al, caps);
     v.visit_TranslationUnit(unit);
 }

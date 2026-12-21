@@ -9495,6 +9495,7 @@ RUN(NAME gpu_metal_477 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_478 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_479 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_480 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_metal_480_fast FILE gpu_metal_480 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast)
 RUN(NAME gpu_metal_481 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_488 LABELS gfortran llvm cuda)
 RUN(NAME gpu_metal_489 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_489_mod.f90 EXTRA_ARGS --separate-compilation)
@@ -9516,8 +9517,8 @@ RUN(NAME gpu_metal_518 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_519 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_520 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_521 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_522 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=none)
-RUN(NAME gpu_metal_523 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=swap)
+RUN(NAME gpu_metal_522 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-loop-opts=none)
+RUN(NAME gpu_metal_523 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-loop-opts=swap)
 RUN(NAME gpu_metal_540 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_541 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_542 LABELS gfortran llvm metal cuda)
@@ -9685,7 +9686,7 @@ RUN(NAME gpu_metal_704_chunked FILE gpu_metal_704 LABELS gfortran llvm metal cud
 RUN(NAME gpu_metal_706 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-chunk-limit=4000)
 RUN(NAME gpu_metal_707 LABELS gfortran llvm metal cuda) # empty tiled nest: no padded thread count
 RUN(NAME gpu_metal_713 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0) # split frame rows below -huge(0) - 1 and bounds at huge(0)
-RUN(NAME gpu_metal_714 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=1000000 --gpu-split-min=0) # jammed split near -huge(0)
+RUN(NAME gpu_metal_714 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=1000000 --gpu-split-min=0) # jammed split near -huge(0)
 # The allocatable components of an array of a derived type, packed end to end
 # for the kernel, with their offsets and extents in the kernel's offset kind
 # (#15929); without 64-bit offsets a launch whose components hold more than
@@ -9749,7 +9750,7 @@ RUN(NAME gpu_metal_719 LABELS gfortran llvm metal cuda) # lower bounds beyond hu
 RUN(NAME gpu_metal_720 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64) # metal declines integer(8) loop indices
 RUN(NAME gpu_metal_721 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_511 LABELS llvm metal cuda EXTRA_ARGS --gpu-split-min=0) # `local` locality is not accepted by every supported gfortran
-RUN(NAME gpu_metal_514 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_514 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
 RUN(NAME gpu_metal_525 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min=0) # metal declines integer(8) loop indices
 # Index-set splitting runs only for --gpu=cuda and cuda_cpu: the split nests
 # keep the write-discard of the arrays the loops overwrite, and only those.
@@ -9767,19 +9768,19 @@ RUN(NAME gpu_metal_524 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cpu-fallback)
 RUN(NAME gpu_metal_526 LABELS llvm)
 # No metal or cuda label: a GPU kernel does not copy a LOCAL_INIT scalar in
 # (#14792), and the device compiler folds tests on it as undefined.
-RUN(NAME gpu_metal_513 LABELS llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=32768 --gpu-split-min=0) # `local` locality is not accepted by every supported gfortran
-RUN(NAME gpu_metal_530 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_531 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_532 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_533 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_534 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_535 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_536 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_537 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_539 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
-RUN(NAME gpu_metal_538 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
+RUN(NAME gpu_metal_513 LABELS llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=32768 --gpu-split-min=0) # `local` locality is not accepted by every supported gfortran
+RUN(NAME gpu_metal_530 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_531 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_532 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_533 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_534 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_535 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_536 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_537 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_539 LABELS gfortran llvm cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
+RUN(NAME gpu_metal_538 LABELS gfortran llvm cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
 RUN(NAME gpu_metal_555 LABELS gfortran llvm cuda) # not checked on metal: a never-run loop over an allocatable component
-RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
 # GFortran 13 cannot compile this LOCAL fixture. Both CUDA modes use GPU lowering
 # and belongs here; ordinary LLVM is excluded for its pre-existing LOCAL
 # preservation gap (#14622).
@@ -9913,14 +9914,14 @@ RUN(NAME gpu_kernel_source_16 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_15 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_30 LABELS gfortran llvm cuda)
 RUN(NAME gpu_kernel_source_20 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_kernel_source_21 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=fuse)
+RUN(NAME gpu_kernel_source_21 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-loop-opts=fuse)
 RUN(NAME gpu_kernel_source_22 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_17 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_18 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_23 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_24 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_25 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_kernel_source_19 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=32768 --gpu-split-min=0)
+RUN(NAME gpu_kernel_source_19 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=32768 --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_36 LABELS gfortran llvm cuda)
 RUN(NAME gpu_kernel_source_37 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_38 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)

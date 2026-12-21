@@ -6,7 +6,7 @@
     "outfile": null,
     "outfile_hash": null,
     "stdout": "gpu_cuda_kernel-gpu_block_shared_01-ff5cc94.stdout",
-    "stdout_hash": "6cea0c1ec72dafed3d93b3aad15c22d3bad1c32057f3fe69f5cd6e0d",
+    "stdout_hash": "938c1eb31c009177b073c6d897fc1bcb386e667b00ee32426b2ee00f",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0
