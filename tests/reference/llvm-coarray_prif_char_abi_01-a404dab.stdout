@@ -8,7 +8,7 @@ target datalayout = "..."
 @serialization_info = private unnamed_addr constant [3 x i8] c"I4\00", align 1
 @1 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 
-declare void @__module_prif_prif_init(i32*)
+declare void @__module_prif_prif_init(i32*, i32*)
 
 declare void @__module_prif_prif_stop(i8*, i32*, i32*, i8*, i32*, i64)
 
@@ -58,7 +58,8 @@ define i32 @main(i32 %0, i8** %1) {
   store i8* %15, i8** %13, align 8
   %n = alloca i32, align 4
   %stat = alloca i32, align 4
-  call void @__module_prif_prif_init(i32* %stat)
+  store i32 1, i32* %call_arg_value, align 4
+  call void @__module_prif_prif_init(i32* %stat, i32* %call_arg_value)
   store i32 0, i32* %call_arg_value, align 4
   %16 = getelementptr %string_descriptor, %string_descriptor* %__libasr_created_variable_1, i32 0, i32 0
   %17 = load i8*, i8** %16, align 8
