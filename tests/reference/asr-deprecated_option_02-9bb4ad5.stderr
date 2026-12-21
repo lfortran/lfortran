@@ -1,0 +1,2 @@
+warning: '-fdefault-real-8' is deprecated; use '--default-real-kind=8' instead [--warnings=deprecated-option]
+warning: '--disable-realloc-lhs-arrays' is deprecated; use '--no-realloc-lhs-arrays' instead [--warnings=deprecated-option]

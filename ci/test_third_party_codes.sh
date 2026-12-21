@@ -2,6 +2,9 @@
 echo "##[group] Setup"
 set -ex  # Exit immediately on any error
 
+# The directory of this script, which has the patches for applications
+CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # Default to gfortran if FC is not set
 : "${FC:=gfortran}"
 : "${LFORTRAN_LAPACK_TEST_MODE:=full}"
@@ -153,6 +156,8 @@ time_section "🧪 Testing caffeine" '
   # Release 0.8.4
   git checkout 0.8.4
   assert_git_commit 0f9ca691cbe6782838266a9bb5005ae187f253a2
+  # Pass LFortran only its own options; see the patch for when to remove it
+  git apply "$CI_DIR/caffeine_0.8.4_lfortran_options.patch"
 
   # Now build and test caffeine with LFortran
   ./install.sh --yes --prefix=$PWD/inst --verbose --enable-rpath --enable-debug
