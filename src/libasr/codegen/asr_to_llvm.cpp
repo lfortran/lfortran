@@ -27231,8 +27231,6 @@ public:
     }
 
     // Helper to build namelist descriptor and call runtime function
-    // `for_write` is false for a READ, which cannot assign to the items that
-    // are written element by element, so those are left out.
     llvm::Value* build_namelist_descriptor(ASR::symbol_t* nml_sym, bool for_write) {
         // Unwrap external symbol if needed
         nml_sym = ASRUtils::symbol_get_past_external(nml_sym);
@@ -27332,28 +27330,14 @@ public:
                                           member_var->m_type_declaration);
                         continue;
                     }
-                    if (levels.size() == 1 && !ASRUtils::is_array(member_type)) {
-                        // `name%component` is one strided array over the elements
-                        add_namelist_item(levels[0].name + member_name, member_type,
-                                          member_ptr, nullptr);
-                        llvm::Value *nml_item = nml_items.back();
-                        builder->CreateStore(llvm::ConstantInt::get(
-                            llvm::Type::getInt32Ty(context), levels[0].rank),
-                            builder->CreateStructGEP(item_type, nml_item, 2));
-                        builder->CreateStore(levels[0].stride,
-                            builder->CreateStructGEP(item_type, nml_item, 4));
-                        builder->CreateStore(levels[0].shape,
-                            builder->CreateStructGEP(item_type, nml_item, 6));
-                        continue;
+                    if (ASRUtils::is_character(*member_type) && ASRUtils::is_array(member_type)) {
+                        if (!for_write) {
+                            continue;
+                        }
+                        throw CodeGenError("namelist character array components of derived-type arrays are not supported yet");
                     }
-                    if (!for_write) {
-                        continue;
-                    }
-                    if (ASRUtils::is_character(*member_type)) {
-                        throw CodeGenError("namelist character components of nested derived-type arrays are not supported yet");
-                    }
-                    // Written by the runtime element by element as
-                    // `name(i,...)%component=...`
+                    // Described with its enclosing derived-type array levels so the
+                    // runtime can walk elements in array-element order for READ and WRITE.
                     add_namelist_item(member_name, member_type, member_ptr, nullptr);
                     // The extents and lower bounds of descriptor arrays are
                     // only known at run time, so fill the levels in there
@@ -27540,12 +27524,14 @@ public:
                 if (kind == 4) type_code = 10; // LFORTRAN_NML_COMPLEX4
                 else if (kind == 8) type_code = 11; // LFORTRAN_NML_COMPLEX8
             } else if (ASR::is_a<ASR::String_t>(*elem_type)) {
-                type_code = 12; // LFORTRAN_NML_CHAR
                 ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(elem_type);
+                bool is_char_desc = !levels.empty() && !ASRUtils::is_array(item_type_asr) &&
+                    str_type->m_physical_type == ASR::DescriptorString;
+                type_code = is_char_desc ? 14 : 12; // LFORTRAN_NML_CHAR_DESC : LFORTRAN_NML_CHAR
                 int len_val = 0;
                 if (ASRUtils::extract_value(str_type->m_len, len_val)) {
                     elem_len_val = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), len_val);
-                } else {
+                } else if (!is_char_desc) {
                     // Save the string descriptor pointer to extract length later
                     str_desc_ptr = data_ptr;
                 }
@@ -27630,8 +27616,10 @@ public:
                 }
             }
 
-            // For strings, we need to extract the data pointer from the descriptor
-            if (ASR::is_a<ASR::String_t>(*var_type)) {
+            // For strings, extract the data pointer from the descriptor unless
+            // this is a scalar character component inside a derived-type array
+            // (LFORTRAN_NML_CHAR_DESC), where each element has its own descriptor.
+            if (ASR::is_a<ASR::String_t>(*var_type) && type_code != 14) {
                 ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(var_type);
                 llvm::Type* string_desc_type = llvm_utils->get_type_from_ttype_t_util(nullptr, var_type, module.get());
                 // Extract the length from the string descriptor for deferred-length strings
@@ -27664,7 +27652,7 @@ public:
 
             data_ptr = builder->CreateBitCast(data_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
             if (!stride_val) {
-                if (ASR::is_a<ASR::String_t>(*elem_type)) {
+                if (ASR::is_a<ASR::String_t>(*elem_type) && type_code == 12) {
                     stride_val = elem_len_val;
                 } else {
                     llvm::DataLayout data_layout(module->getDataLayout());

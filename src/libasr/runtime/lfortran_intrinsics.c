@@ -23515,6 +23515,38 @@ static int64_t get_item_stride(const lfortran_nml_item_t *item) {
     return item->stride > 0 ? item->stride : get_element_size(item);
 }
 
+typedef struct {
+    char *data;
+    int64_t len;
+} lfortran_nml_str_desc_t;
+
+static void write_nml_char_data(nml_writer_t *w, const char *str, int64_t len) {
+    char delim_char = '\0';
+
+    if (w->delim == 1) {
+        delim_char = '\'';
+    } else if (w->delim == 2) {
+        delim_char = '"';
+    }
+
+    if (delim_char != '\0') {
+        write_char(w, delim_char);
+    }
+
+    for (int64_t i = 0; i < len; i++) {
+        if (delim_char != '\0' && str[i] == delim_char) {
+            write_char(w, delim_char);
+            write_char(w, delim_char);
+        } else {
+            write_char(w, str[i]);
+        }
+    }
+
+    if (delim_char != '\0') {
+        write_char(w, delim_char);
+    }
+}
+
 static void write_nml_value(nml_writer_t *w, const lfortran_nml_item_t *item, int64_t index) {
     char buf[128];
     void *ptr = (char*)item->data + index * get_item_stride(item);
@@ -23588,30 +23620,17 @@ static void write_nml_value(nml_writer_t *w, const lfortran_nml_item_t *item, in
         }
 
         case LFORTRAN_NML_CHAR: {
-            char *str = (char*)ptr;
-            char delim_char = '\0';
+            write_nml_char_data(w, (const char*)ptr, item->elem_len);
+            break;
+        }
 
-            if (w->delim == 1) {
-                delim_char = '\'';
-            } else if (w->delim == 2) {
-                delim_char = '"';
-            }
-
-            if (delim_char != '\0') {
-                write_char(w, delim_char);
-            }
-
-            for (int64_t i = 0; i < item->elem_len; i++) {
-                if (delim_char != '\0' && str[i] == delim_char) {
-                    write_char(w, delim_char);
-                    write_char(w, delim_char);
-                } else {
-                    write_char(w, str[i]);
-                }
-            }
-
-            if (delim_char != '\0') {
-                write_char(w, delim_char);
+        case LFORTRAN_NML_CHAR_DESC: {
+            const lfortran_nml_str_desc_t *desc = (const lfortran_nml_str_desc_t*)ptr;
+            int64_t len = item->elem_len > 0 ? item->elem_len : desc->len;
+            if (desc->data && len > 0) {
+                write_nml_char_data(w, desc->data, len);
+            } else {
+                write_nml_char_data(w, "", 0);
             }
             break;
         }
@@ -23653,6 +23672,8 @@ static int64_t get_element_size(const lfortran_nml_item_t *item) {
             return sizeof(struct _lfortran_complex_64);
         case LFORTRAN_NML_CHAR:
             return item->elem_len;
+        case LFORTRAN_NML_CHAR_DESC:
+            return (int64_t)sizeof(lfortran_nml_str_desc_t);
         default:
             return 0;
     }
@@ -23718,6 +23739,23 @@ static void namelist_write_impl(nml_writer_t *w,
 
     for (int32_t i = 0; i < group->n_items; i++) {
         const lfortran_nml_item_t *item = &group->items[i];
+
+        if (item->n_levels == 1 && item->rank == 0) {
+            const lfortran_nml_level_t *level = &item->levels[0];
+            lfortran_nml_item_t flat = *item;
+            flat.rank = level->rank;
+            flat.shape = level->shape;
+            flat.stride = level->stride;
+            flat.n_levels = 0;
+            flat.levels = NULL;
+            write_str(w, "  ");
+            write_str_upper(w, level->name);
+            write_str_upper(w, item->name);
+            write_char(w, '=');
+            write_nml_item_values(w, &flat);
+            write_char(w, '\n');
+            continue;
+        }
 
         if (item->n_levels > 0) {
             write_nml_nested_item(w, item);
@@ -24060,19 +24098,30 @@ static char* read_token_nml(nml_reader_t *reader, char **line_buf, char **line_p
         (*line_ptr)++;
     }
 
-    // If we hit '(' after reading alphanumeric, continue reading the parenthesized part
-    // This handles array subscripts like "arr(2,3)"
-    if (**line_ptr == '(') {
-        int paren_depth = 0;
-        do {
-            if (**line_ptr == '(') paren_depth++;
-            if (**line_ptr == ')') paren_depth--;
-            if (!nml_token_push(&token, &cap, &pos, **line_ptr)) {
-                internal_free(token);
-                return NULL;
+    // Continue reading subscripts and trailing component selectors
+    // (e.g. "arr(2,3)", "arr(1)%comp", "arr(1)%a(2)", "3*(1.0,2.0)")
+    while (**line_ptr == '(' || **line_ptr == '%') {
+        if (**line_ptr == '(') {
+            int paren_depth = 0;
+            do {
+                if (**line_ptr == '(') paren_depth++;
+                else if (**line_ptr == ')') paren_depth--;
+                if (!nml_token_push(&token, &cap, &pos, **line_ptr)) {
+                    internal_free(token);
+                    return NULL;
+                }
+                (*line_ptr)++;
+            } while (**line_ptr && paren_depth > 0);
+        } else {
+            while (**line_ptr && (isalnum((unsigned char)**line_ptr) ||
+                   **line_ptr == '_' || **line_ptr == '%')) {
+                if (!nml_token_push(&token, &cap, &pos, **line_ptr)) {
+                    internal_free(token);
+                    return NULL;
+                }
+                (*line_ptr)++;
             }
-            (*line_ptr)++;
-        } while (**line_ptr && paren_depth > 0);
+        }
     }
 
     token[pos] = '\0';
@@ -24098,19 +24147,23 @@ static bool scan_next_is_assignment(char *line_ptr, char **end_of_record) {
     if (*ptr == '/' || *ptr == '&') return false;
     
     // Must start with alpha or underscore to be an identifier
-    if (!isalpha(*ptr) && *ptr != '_') return false;
+    if (!isalpha((unsigned char)*ptr) && *ptr != '_') return false;
     
-    // Skip the identifier
-    while (*ptr && (isalnum(*ptr) || *ptr == '_' || *ptr == '%')) ptr++;
-    
-    // Skip optional array subscript
-    if (*ptr == '(') {
-        int depth = 1;
-        ptr++;
-        while (*ptr && depth > 0) {
-            if (*ptr == '(') depth++;
-            if (*ptr == ')') depth--;
+    // Skip identifier segments and optional subscripts (e.g. arr(1)%comp(2))
+    while (*ptr) {
+        if (isalnum((unsigned char)*ptr) || *ptr == '_' || *ptr == '%') {
             ptr++;
+        } else if (*ptr == '(') {
+            int depth = 1;
+            ptr++;
+            while (*ptr && depth > 0) {
+                if (*ptr == '(') depth++;
+                else if (*ptr == ')') depth--;
+                ptr++;
+            }
+            if (depth != 0) return false;
+        } else {
+            break;
         }
     }
     
@@ -24195,9 +24248,9 @@ static bool split_nml_complex(const char *value_str, char *re_buf, size_t re_cap
     return true;
 }
 
-// Helper to parse a value into a namelist item
-static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, int64_t index) {
-    void *ptr = (char*)item->data + index * get_item_stride(item);
+// Helper to parse a value into a namelist item at a byte offset from item->data
+static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, int64_t byte_offset) {
+    void *ptr = (char*)item->data + byte_offset;
     switch (item->type) {
         case LFORTRAN_NML_INT1:
             *(int8_t*)ptr = (int8_t)atoi(value_str);
@@ -24291,6 +24344,21 @@ static void parse_nml_value(const char *value_str, lfortran_nml_item_t *item, in
             }
             break;
         }
+        case LFORTRAN_NML_CHAR_DESC: {
+            lfortran_nml_str_desc_t *desc = (lfortran_nml_str_desc_t*)ptr;
+            if (desc->data) {
+                int64_t dst_len = item->elem_len > 0 ? item->elem_len : desc->len;
+                int64_t val_len = (int64_t)strlen(value_str);
+                int64_t copy_len = val_len < dst_len ? val_len : dst_len;
+                if (copy_len > 0) {
+                    memcpy(desc->data, value_str, (size_t)copy_len);
+                }
+                if (dst_len > copy_len) {
+                    memset(desc->data + copy_len, ' ', (size_t)(dst_len - copy_len));
+                }
+            }
+            break;
+        }
     }
 }
 
@@ -24314,16 +24382,55 @@ static int parse_repeat_count(const char *token, int *count, const char **value_
     return 1;
 }
 
-// Helper to split a designator in-place (e.g., "arr(2,3)" -> "arr" + "2,3)")
-// Returns a pointer just past the '(' of the subscript list, or NULL if none
-static const char* parse_array_subscript(char *name_with_idx) {
-    char *lparen = strchr(name_with_idx, '(');
-    if (!lparen) {
-        return NULL; // No subscript
-    }
+// Parsed namelist designator (e.g. "arr(1:2)%comp(3)" ->
+// clean_name="arr%comp", subs at positions 3 ("1:2)") and 8 ("3)"))
+typedef struct {
+    char *clean_name;
+    size_t clean_len;
+    int n_subs;
+    size_t sub_pos[16];
+    const char *sub_str[16];
+} nml_designator_t;
 
-    *lparen = '\0';
-    return lparen + 1;
+static bool parse_nml_designator(const char *raw, nml_designator_t *des) {
+    size_t raw_len = strlen(raw);
+    des->clean_name = (char*)internal_malloc(raw_len + 1);
+    des->clean_len = 0;
+    des->n_subs = 0;
+    if (!des->clean_name) return false;
+
+    const char *p = raw;
+    size_t out = 0;
+    while (*p) {
+        if (*p == '(') {
+            if (des->n_subs >= 16) {
+                return false;
+            }
+            des->sub_pos[des->n_subs] = out;
+            des->sub_str[des->n_subs] = p + 1;
+            des->n_subs++;
+            int depth = 1;
+            p++;
+            while (*p && depth > 0) {
+                if (*p == '(') depth++;
+                else if (*p == ')') depth--;
+                p++;
+            }
+            if (depth != 0) {
+                return false;
+            }
+            if (*p != '\0' && *p != '%') {
+                return false;
+            }
+        } else if (*p == ')') {
+            return false;
+        } else {
+            des->clean_name[out++] = *p++;
+        }
+    }
+    des->clean_name[out] = '\0';
+    des->clean_len = out;
+    return true;
 }
 
 // The elements of an array section, as 0-based starts, strides and counts
@@ -24334,6 +24441,30 @@ typedef struct {
     int64_t step[16];
     int64_t count[16];
 } nml_section_t;
+
+static void nml_full_section(int32_t rank, const int64_t *shape, nml_section_t *sec) {
+    if (rank == 0) {
+        sec->rank = 1;
+        sec->start[0] = 0;
+        sec->step[0] = 1;
+        sec->count[0] = 1;
+        return;
+    }
+    sec->rank = rank;
+    for (int32_t d = 0; d < rank; d++) {
+        sec->start[d] = 0;
+        sec->step[d] = 1;
+        sec->count[d] = shape[d];
+    }
+}
+
+static int64_t nml_section_size(const nml_section_t *sec) {
+    int64_t total = 1;
+    for (int32_t d = 0; d < sec->rank; d++) {
+        total *= sec->count[d];
+    }
+    return total;
+}
 
 static void nml_skip_blanks(const char **ptr) {
     while (**ptr == ' ' || **ptr == '\t') (*ptr)++;
@@ -24351,31 +24482,27 @@ static bool nml_parse_subscript_int(const char **ptr, int64_t *value) {
     return true;
 }
 
-// Helper to parse a subscript list such as "2,3)", "1,:)" or "2:5:2)" of an
-// item into the section it designates.
-// Returns false if the subscripts are invalid or out of bounds
-static bool parse_nml_section(const char *subscripts, const lfortran_nml_item_t *item,
+// Helper to parse a subscript list such as "2,3)", "1,:)" or "2:5:2)" into
+// the section it designates relative to `lbound` (defaults to 1 when NULL).
+// Returns false if the subscripts are invalid or out of bounds.
+static bool parse_nml_section(const char *subscripts, int32_t rank,
+                              const int64_t *shape, const int64_t *lbound,
                               nml_section_t *sec) {
     const char *ptr = subscripts;
-    sec->rank = item->rank;
-    if (item->rank == 0) {
-        sec->rank = 1;
-        sec->start[0] = 0;
-        sec->step[0] = 1;
-        sec->count[0] = 1;
-        return true;
-    }
-    if (item->rank > 16) return false;
+    if (rank <= 0 || rank > 16) return false;
+    sec->rank = rank;
     int32_t n = 0;
     while (1) {
-        if (n >= item->rank) return false;
-        int64_t extent = item->shape[n];
+        if (n >= rank) return false;
+        int64_t extent = shape[n];
+        int64_t lb = lbound ? lbound[n] : 1;
+        int64_t ub = lb + extent - 1;
         int64_t lo = 0, hi = 0, step = 1;
         bool has_lo = nml_parse_subscript_int(&ptr, &lo);
         if (*ptr == ':') {
             ptr++;
-            if (!has_lo) lo = 1;
-            if (!nml_parse_subscript_int(&ptr, &hi)) hi = extent;
+            if (!has_lo) lo = lb;
+            if (!nml_parse_subscript_int(&ptr, &hi)) hi = ub;
             if (*ptr == ':') {
                 ptr++;
                 if (!nml_parse_subscript_int(&ptr, &step) || step == 0) return false;
@@ -24385,13 +24512,15 @@ static bool parse_nml_section(const char *subscripts, const lfortran_nml_item_t 
         } else {
             return false;
         }
-        int64_t count = (hi - lo + step) / step;
-        if (count < 0) count = 0;
+        int64_t count = 0;
+        if ((step > 0 && lo <= hi) || (step < 0 && lo >= hi)) {
+            count = (hi - lo) / step + 1;
+        }
         if (count > 0) {
             int64_t last = lo + (count - 1) * step;
-            if (lo < 1 || lo > extent || last < 1 || last > extent) return false;
+            if (lo < lb || lo > ub || last < lb || last > ub) return false;
         }
-        sec->start[n] = lo - 1;
+        sec->start[n] = lo - lb;
         sec->step[n] = step;
         sec->count[n] = count;
         n++;
@@ -24403,102 +24532,267 @@ static bool parse_nml_section(const char *subscripts, const lfortran_nml_item_t 
             return false;
         }
     }
-    return n == item->rank;
+    return n == rank;
 }
 
-// Helper to collect derived type items (name starts with "base%")
-static int collect_derived_items(const lfortran_nml_group_t *group, const char *base_name,
-                                 lfortran_nml_item_t **items, int max_items) {
-    size_t base_len = strlen(base_name);
+typedef struct {
+    lfortran_nml_item_t *item;
+    nml_section_t level_sec[16];
+    nml_section_t leaf_sec;
+} nml_matched_item_t;
+
+// Match all namelist items targeted by `des` (exact item or derived-type prefix)
+// and parse any attached subscripts against the corresponding level or leaf.
+// Returns the number of matched items, or -1 if a subscript is invalid/OOB.
+static int match_nml_designator(const lfortran_nml_group_t *group,
+                                const nml_designator_t *des,
+                                nml_matched_item_t *out) {
     int count = 0;
     for (int32_t i = 0; i < group->n_items; i++) {
-        if (group->items[i].n_levels == 0 &&
-                strncmp(group->items[i].name, base_name, base_len) == 0 &&
-                group->items[i].name[base_len] == '%') {
-            if (count < max_items) {
-                items[count++] = &group->items[i];
+        lfortran_nml_item_t *it = &group->items[i];
+        if (it->n_levels < 0 || it->n_levels > 16) continue;
+
+        size_t level_end[16];
+        size_t full_len = 0;
+        for (int32_t l = 0; l < it->n_levels; l++) {
+            full_len += strlen(it->levels[l].name);
+            level_end[l] = full_len;
+        }
+        full_len += strlen(it->name);
+
+        if (full_len < des->clean_len) continue;
+
+        char stack_buf[512];
+        char *full_name = full_len < sizeof(stack_buf)
+            ? stack_buf : (char*)internal_malloc(full_len + 1);
+        if (!full_name) return -1;
+
+        size_t pos = 0;
+        for (int32_t l = 0; l < it->n_levels; l++) {
+            size_t seg_len = strlen(it->levels[l].name);
+            memcpy(full_name + pos, it->levels[l].name, seg_len);
+            pos += seg_len;
+        }
+        size_t leaf_len = strlen(it->name);
+        memcpy(full_name + pos, it->name, leaf_len);
+        full_name[full_len] = '\0';
+
+        bool matches = (strncmp(full_name, des->clean_name, des->clean_len) == 0) &&
+                       (full_len == des->clean_len || full_name[des->clean_len] == '%');
+        if (full_name != stack_buf) {
+            internal_free(full_name);
+        }
+        if (!matches) continue;
+
+        nml_matched_item_t *m = &out[count];
+        m->item = it;
+        for (int32_t l = 0; l < it->n_levels; l++) {
+            nml_full_section(it->levels[l].rank, it->levels[l].shape, &m->level_sec[l]);
+        }
+        nml_full_section(it->rank, it->shape, &m->leaf_sec);
+
+        for (int s = 0; s < des->n_subs; s++) {
+            bool applied = false;
+            for (int32_t l = 0; l < it->n_levels; l++) {
+                if (des->sub_pos[s] == level_end[l]) {
+                    if (!parse_nml_section(des->sub_str[s], it->levels[l].rank,
+                                           it->levels[l].shape, it->levels[l].lbound,
+                                           &m->level_sec[l])) {
+                        return -1;
+                    }
+                    applied = true;
+                    break;
+                }
+            }
+            if (!applied && des->sub_pos[s] == full_len) {
+                if (!parse_nml_section(des->sub_str[s], it->rank,
+                                       it->shape, NULL, &m->leaf_sec)) {
+                    return -1;
+                }
+                applied = true;
+            }
+            if (!applied) {
+                return -1;
             }
         }
+        count++;
     }
     return count;
 }
 
 typedef struct {
-    lfortran_nml_item_t **items;
-    int n_items;
-    int item_idx;
-    int64_t value_idx;   // element offset of the next value in the current item
-    int64_t elem_idx;    // position of the next value in the effective items
-    int64_t total_size;  // number of effective items of the current item
-    // If not NULL, only the elements of this section of the (single) item
-    // are effective items, in array element order
-    const nml_section_t *section;
-    int64_t pos[16];     // section subscript positions of the next value
+    int start_item;
+    int end_item;
+    int cur_item;
+    int level;           // -1 for root container, 0..n_levels-1 for derived-type array level
+    bool is_leaf;
+    nml_section_t sec;
+    int64_t pos[16];
+    int64_t elem_idx;
+    int64_t total_elems;
+    const int64_t *shape;
+    int64_t stride;
+    int64_t base_offset; // byte offset inherited from enclosing levels
+    int64_t cur_offset;  // byte offset of the current element
+} nml_iter_frame_t;
+
+typedef struct {
+    nml_matched_item_t *matched;
+    int n_matched;
+    nml_iter_frame_t frames[18]; // 1 root + up to 16 levels + 1 leaf
+    int depth;                   // active stack depth; 0 when exhausted
+    int64_t consumed;            // number of scalar effective items consumed
+    int64_t total_count;         // total number of scalar effective items
 } nml_value_iter_t;
 
-static void nml_value_iter_set_section_offset(nml_value_iter_t *it) {
-    const nml_section_t *sec = it->section;
-    const lfortran_nml_item_t *item = it->items[it->item_idx];
+static void nml_frame_update_offset(nml_iter_frame_t *f) {
     int64_t offset = 0;
     int64_t multiplier = 1;
-    for (int32_t d = 0; d < sec->rank; d++) {
-        offset += (sec->start[d] + it->pos[d] * sec->step[d]) * multiplier;
-        if (d < item->rank) multiplier *= item->shape[d];
+    for (int32_t d = 0; d < f->sec.rank; d++) {
+        offset += (f->sec.start[d] + f->pos[d] * f->sec.step[d]) * multiplier;
+        if (f->shape) multiplier *= f->shape[d];
     }
-    it->value_idx = offset;
+    f->cur_offset = f->base_offset + offset * f->stride;
 }
 
-static void nml_value_iter_init(nml_value_iter_t *it, lfortran_nml_item_t **items,
-                                int n_items, const nml_section_t *section) {
-    it->items = items;
-    it->n_items = n_items;
-    it->item_idx = 0;
-    it->value_idx = 0;
-    it->elem_idx = 0;
-    it->section = section;
-    if (section) {
-        it->total_size = 1;
-        for (int32_t d = 0; d < section->rank; d++) {
-            it->total_size *= section->count[d];
-            it->pos[d] = 0;
+static bool nml_iter_descend(nml_value_iter_t *it) {
+    while (it->depth > 0) {
+        nml_iter_frame_t *f = &it->frames[it->depth - 1];
+        if (f->is_leaf) {
+            if (f->elem_idx < f->total_elems) {
+                return true;
+            }
+            int done_end = f->end_item;
+            it->depth--;
+            if (it->depth > 0) {
+                it->frames[it->depth - 1].cur_item = done_end;
+            }
+            continue;
         }
-        nml_value_iter_set_section_offset(it);
-    } else {
-        it->total_size = compute_array_size(items[0]);
-    }
-}
 
-static bool nml_value_iter_next_item(nml_value_iter_t *it) {
-    while (1) {
-        it->item_idx++;
-        if (it->item_idx >= it->n_items) {
-            return false;
+        if (f->cur_item >= f->end_item) {
+            f->elem_idx++;
+            if (f->elem_idx < f->total_elems) {
+                for (int32_t d = 0; d < f->sec.rank; d++) {
+                    f->pos[d]++;
+                    if (f->pos[d] < f->sec.count[d]) break;
+                    f->pos[d] = 0;
+                }
+                nml_frame_update_offset(f);
+                f->cur_item = f->start_item;
+                continue;
+            }
+            int done_end = f->end_item;
+            it->depth--;
+            if (it->depth > 0) {
+                it->frames[it->depth - 1].cur_item = done_end;
+            }
+            continue;
         }
-        it->total_size = compute_array_size(it->items[it->item_idx]);
-        it->value_idx = 0;
-        it->elem_idx = 0;
-        if (it->total_size > 0) {
+
+        int next_level = f->level + 1;
+        nml_matched_item_t *m = &it->matched[f->cur_item];
+        if (next_level < m->item->n_levels) {
+            const char *lvl_name = m->item->levels[next_level].name;
+            int grp_end = f->cur_item + 1;
+            while (grp_end < f->end_item &&
+                   it->matched[grp_end].item->n_levels > next_level &&
+                   strcmp(it->matched[grp_end].item->levels[next_level].name, lvl_name) == 0) {
+                grp_end++;
+            }
+            int64_t total = nml_section_size(&m->level_sec[next_level]);
+            if (total == 0) {
+                f->cur_item = grp_end;
+                continue;
+            }
+            nml_iter_frame_t *child = &it->frames[it->depth++];
+            child->start_item = f->cur_item;
+            child->end_item = grp_end;
+            child->cur_item = f->cur_item;
+            child->level = next_level;
+            child->is_leaf = false;
+            child->sec = m->level_sec[next_level];
+            memset(child->pos, 0, sizeof(child->pos));
+            child->elem_idx = 0;
+            child->total_elems = total;
+            child->shape = m->item->levels[next_level].shape;
+            child->stride = m->item->levels[next_level].stride;
+            child->base_offset = f->cur_offset;
+            nml_frame_update_offset(child);
+        } else {
+            int64_t total = nml_section_size(&m->leaf_sec);
+            if (total == 0) {
+                f->cur_item++;
+                continue;
+            }
+            nml_iter_frame_t *child = &it->frames[it->depth++];
+            child->start_item = f->cur_item;
+            child->end_item = f->cur_item + 1;
+            child->cur_item = f->cur_item;
+            child->level = next_level;
+            child->is_leaf = true;
+            child->sec = m->leaf_sec;
+            memset(child->pos, 0, sizeof(child->pos));
+            child->elem_idx = 0;
+            child->total_elems = total;
+            child->shape = m->item->rank > 0 ? m->item->shape : NULL;
+            child->stride = get_item_stride(m->item);
+            child->base_offset = f->cur_offset;
+            nml_frame_update_offset(child);
             return true;
         }
     }
+    return false;
+}
+
+static void nml_value_iter_init(nml_value_iter_t *it, nml_matched_item_t *matched,
+                                int n_matched) {
+    it->matched = matched;
+    it->n_matched = n_matched;
+    it->consumed = 0;
+    it->total_count = 0;
+    for (int i = 0; i < n_matched; i++) {
+        int64_t cnt = nml_section_size(&matched[i].leaf_sec);
+        for (int32_t l = 0; l < matched[i].item->n_levels; l++) {
+            cnt *= nml_section_size(&matched[i].level_sec[l]);
+        }
+        it->total_count += cnt;
+    }
+    if (n_matched == 0 || it->total_count == 0) {
+        it->depth = 0;
+        return;
+    }
+    nml_iter_frame_t *root = &it->frames[0];
+    memset(root, 0, sizeof(*root));
+    root->start_item = 0;
+    root->end_item = n_matched;
+    root->cur_item = 0;
+    root->level = -1;
+    root->is_leaf = false;
+    root->sec.rank = 1;
+    root->sec.count[0] = 1;
+    root->total_elems = 1;
+    root->base_offset = 0;
+    root->cur_offset = 0;
+    it->depth = 1;
+    nml_iter_descend(it);
 }
 
 static bool nml_value_iter_advance(nml_value_iter_t *it) {
-    it->elem_idx++;
-    if (it->elem_idx < it->total_size) {
-        if (it->section) {
-            for (int32_t d = 0; d < it->section->rank; d++) {
-                it->pos[d]++;
-                if (it->pos[d] < it->section->count[d]) break;
-                it->pos[d] = 0;
-            }
-            nml_value_iter_set_section_offset(it);
-        } else {
-            it->value_idx = it->elem_idx;
+    if (it->depth == 0) return false;
+    it->consumed++;
+    nml_iter_frame_t *leaf = &it->frames[it->depth - 1];
+    leaf->elem_idx++;
+    if (leaf->elem_idx < leaf->total_elems) {
+        for (int32_t d = 0; d < leaf->sec.rank; d++) {
+            leaf->pos[d]++;
+            if (leaf->pos[d] < leaf->sec.count[d]) break;
+            leaf->pos[d] = 0;
         }
+        nml_frame_update_offset(leaf);
         return true;
     }
-    return nml_value_iter_next_item(it);
+    return nml_iter_descend(it);
 }
 
 // Reports a failed namelist READ. With IOSTAT= it sets *iostat to `code` and
@@ -24526,10 +24820,10 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
                            size_t *line_len, int64_t *read_len, nml_value_iter_t *it,
                            bool enforce_bounds, int32_t *iostat, char *iomsg,
                            int64_t iomsg_len) {
-    if (it->total_size == 0 && !nml_value_iter_next_item(it)) {
+    if (it->depth == 0) {
         return 0;
     }
-    while (it->item_idx < it->n_items) {
+    while (it->depth > 0) {
         bool done = false;
         bool is_quoted = false;
         char *token = read_token_nml(reader, line_buf, line_ptr, line_len, read_len, &is_quoted);
@@ -24569,7 +24863,7 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
                 return 1;
             }
             // Check that repeat count doesn't overflow array bounds
-            if (enforce_bounds && it->elem_idx + repeat_count > it->total_size) {
+            if (enforce_bounds && it->consumed + repeat_count > it->total_count) {
                 internal_free(owned_constant);
                 internal_free(token);
                 internal_free(*line_buf);
@@ -24578,8 +24872,9 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
                 return 1;
             }
             // Repeat count found - assign same value multiple times
-            for (int r = 0; r < repeat_count && it->item_idx < it->n_items; r++) {
-                parse_nml_value(value_str, it->items[it->item_idx], it->value_idx);
+            for (int r = 0; r < repeat_count && it->depth > 0; r++) {
+                nml_iter_frame_t *leaf = &it->frames[it->depth - 1];
+                parse_nml_value(value_str, it->matched[leaf->cur_item].item, leaf->cur_offset);
                 if (!nml_value_iter_advance(it)) {
                     done = true;
                     break;
@@ -24588,7 +24883,8 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
             internal_free(owned_constant);
         } else {
             // No repeat count - single value
-            parse_nml_value(token, it->items[it->item_idx], it->value_idx);
+            nml_iter_frame_t *leaf = &it->frames[it->depth - 1];
+            parse_nml_value(token, it->matched[leaf->cur_item].item, leaf->cur_offset);
             if (!nml_value_iter_advance(it)) {
                 done = true;
             }
@@ -24699,59 +24995,60 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
             continue;
         }
 
-        // Parse name=value (may include array subscript like "arr(2,3)")
+        // Parse designator (may include subscripts and component selectors,
+        // e.g. "arr(2,3)", "arr(1)%comp", "arr(1:2)%a(1)")
         to_lowercase(token);
         char *name = token;
 
-        // Parse array subscript if present (splits name in-place)
-        nml_section_t section;
-        bool has_section = false;
-        const char *subscripts = parse_array_subscript(name);
-        const char *base_name = name;
-
-        // Find matching item using base name
-        lfortran_nml_item_t *item = NULL;
-        lfortran_nml_item_t *derived_items[256];
-        int derived_count = 0;
-        for (int32_t i = 0; i < group->n_items; i++) {
-            if (group->items[i].n_levels == 0 &&
-                    strcmp(base_name, group->items[i].name) == 0) {
-                item = &group->items[i];
-                break;
-            }
-        }
-
-        if (!item) {
-            derived_count = collect_derived_items(group, base_name, derived_items, 256);
-        }
-
-        if (!item && derived_count == 0) {
+        nml_designator_t des;
+        bool valid_des = parse_nml_designator(name, &des);
+        if (!valid_des) {
             char err_name[256];
-            snprintf(err_name, sizeof(err_name), "%s", base_name);
+            snprintf(err_name, sizeof(err_name), "%s", name);
+            internal_free(des.clean_name);
+            internal_free(name);
+            internal_free(line_buf);
+            nml_read_error(iostat, iomsg, iomsg_len, 5015,  // LFORTRAN_IOSTAT_NML_INDEX_OUT_OF_BOUNDS
+                "Array index out of bounds in namelist '%s'", err_name);
+            return;
+        }
+
+        nml_matched_item_t *matched = NULL;
+        if (group->n_items > 0) {
+            matched = (nml_matched_item_t*)internal_malloc(
+                (size_t)group->n_items * sizeof(nml_matched_item_t));
+        }
+        int matched_count = matched ? match_nml_designator(group, &des, matched) : 0;
+
+        if (matched_count < 0) {
+            char err_name[256];
+            snprintf(err_name, sizeof(err_name), "%s", des.clean_name);
+            internal_free(matched);
+            internal_free(des.clean_name);
+            internal_free(name);
+            internal_free(line_buf);
+            nml_read_error(iostat, iomsg, iomsg_len, 5015,  // LFORTRAN_IOSTAT_NML_INDEX_OUT_OF_BOUNDS
+                "Array index out of bounds in namelist '%s'", err_name);
+            return;
+        }
+        if (matched_count == 0) {
+            char err_name[256];
+            snprintf(err_name, sizeof(err_name), "%s", des.clean_name);
+            internal_free(matched);
+            internal_free(des.clean_name);
             internal_free(name);
             internal_free(line_buf);
             nml_read_error(iostat, iomsg, iomsg_len, 5012,
                 "Unknown variable '%s' in namelist", err_name);
             return;
         }
-        if (item && subscripts) {
-            has_section = true;
-            if (!parse_nml_section(subscripts, item, &section)) {
-                // Invalid subscript or array index out of bounds
-                char err_name[256];
-                snprintf(err_name, sizeof(err_name), "%s", base_name);
-                internal_free(name);
-                internal_free(line_buf);
-                nml_read_error(iostat, iomsg, iomsg_len, 5015,  // LFORTRAN_IOSTAT_NML_INDEX_OUT_OF_BOUNDS
-                    "Array index out of bounds in namelist '%s'", err_name);
-                return;
-            }
-        }
+        internal_free(des.clean_name);
         internal_free(name);
 
         // Expect '='
         token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len, NULL);
         if (!token || strcmp(token, "=") != 0) {
+            internal_free(matched);
             internal_free(token);
             internal_free(line_buf);
             nml_read_error(iostat, iomsg, iomsg_len, 5013, "Expected '=' in namelist");
@@ -24768,30 +25065,19 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
                               peek_next_is_assignment(reader, &line_buf, &line_ptr, &line_len, &read_len));
 
         if (is_null_value) {
+            internal_free(matched);
             continue;
         }
 
-        if (item) {
-            lfortran_nml_item_t *items[1] = {item};
-            nml_value_iter_t it;
-            nml_value_iter_init(&it, items, 1, has_section ? &section : NULL);
-            int read_result = nml_read_values(reader, &line_buf, &line_ptr, &line_len, &read_len,
-                                &it, true, iostat, iomsg, iomsg_len);
-            if (read_result == 1) {
-                return;  // Error occurred
-            } else if (read_result == 2) {
-                break;  // Terminator found, exit main loop
-            }
-        } else if (derived_count > 0) {
-            nml_value_iter_t it;
-            nml_value_iter_init(&it, derived_items, derived_count, NULL);
-            int read_result = nml_read_values(reader, &line_buf, &line_ptr, &line_len, &read_len,
-                                &it, false, iostat, iomsg, iomsg_len);
-            if (read_result == 1) {
-                return;  // Error occurred
-            } else if (read_result == 2) {
-                break;  // Terminator found, exit main loop
-            }
+        nml_value_iter_t it;
+        nml_value_iter_init(&it, matched, matched_count);
+        int read_result = nml_read_values(reader, &line_buf, &line_ptr, &line_len, &read_len,
+                            &it, true, iostat, iomsg, iomsg_len);
+        internal_free(matched);
+        if (read_result == 1) {
+            return;  // Error occurred
+        } else if (read_result == 2) {
+            break;  // Terminator found, exit main loop
         }
     }
 

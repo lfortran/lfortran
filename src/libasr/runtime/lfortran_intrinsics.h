@@ -503,7 +503,8 @@ typedef enum {
     LFORTRAN_NML_COMPLEX4,
     LFORTRAN_NML_COMPLEX8,
     LFORTRAN_NML_CHAR,
-    LFORTRAN_NML_INT16
+    LFORTRAN_NML_INT16,
+    LFORTRAN_NML_CHAR_DESC
 } lfortran_nml_type_t;
 
 // An array of a derived type that encloses a namelist item
@@ -526,8 +527,8 @@ typedef struct {
     // If n_levels > 0, the item is a component of the elements of the
     // enclosing derived-type arrays `levels` (outermost first): `name` is
     // the last name segment (e.g. "%a"), `data` addresses it in their first
-    // elements, and it is written once per element as
-    // `x(i,...)%inner(j,...)%a=...`.
+    // elements, and the runtime walks `levels` in array-element order for
+    // both READ and WRITE.
     int32_t n_levels;
     const lfortran_nml_level_t *levels;
 } lfortran_nml_item_t;
