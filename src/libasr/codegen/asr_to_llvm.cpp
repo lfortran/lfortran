@@ -16488,7 +16488,8 @@ public:
         if(LLVM::is_llvm_pointer(*asr_type) &&
             (LLVM::is_llvm_pointer(*ASRUtils::type_get_past_allocatable_pointer(asr_type))
              || ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(asr_type))
-             || ASR::is_a<ASR::Pointer_t>(*asr_type))) {
+             || ASR::is_a<ASR::Pointer_t>(*asr_type)
+             || ASR::is_a<ASR::Allocatable_t>(*asr_type))) {
             ASR::ttype_t* contained_type = ASRUtils::type_get_past_allocatable_pointer(asr_type);
             llvm::Type* llvm_ty = llvm_utils->get_type_from_ttype_t_util(asr_expr, contained_type, module.get());
             // FunctionType already maps to a pointer type (fntype*) in LLVM,
@@ -26455,18 +26456,6 @@ public:
         }
     }
 
-    llvm::Value* get_pointer_to_variable(ASR::expr_t* var) {
-        if (llvm_symtab.find((uint64_t)var) != llvm_symtab.end()) {
-            return llvm_symtab[(uint64_t)var];
-        }
-        this->visit_expr_wrapper(var, true);
-        llvm::Value *val = tmp;
-        llvm::AllocaInst *alloc = builder->CreateAlloca(val->getType(), nullptr);
-        builder->CreateStore(val, alloc);
-        llvm_symtab[(uint64_t)var] = alloc;
-        return alloc;
-    }
-
     // The address of procedure `fn`, typed by its own ASR signature. The
     // LLVM function that owns the link name may have been declared with
     // another signature, e.g. a definition in this file for an external
@@ -26571,7 +26560,8 @@ public:
         // avoid dead loads and dereferencing an unassociated pointer selector.
         if (x.m_kind != ASR::cast_kindType::ClassToClass &&
                 x.m_kind != ASR::cast_kindType::ClassToStruct &&
-                x.m_kind != ASR::cast_kindType::ClassToIntrinsic) {
+                x.m_kind != ASR::cast_kindType::ClassToIntrinsic &&
+                x.m_kind != ASR::cast_kindType::PointerToInteger) {
             ASR::ttype_t* arg_type = expr_type(x.m_arg);
             if (ASRUtils::is_string_only(arg_type)) {
                 this->visit_expr_load_wrapper(x.m_arg, 0);
@@ -27091,17 +27081,16 @@ public:
                 break;
             }
             case (ASR::cast_kindType::PointerToInteger): {
-                llvm::Value *ptr = nullptr;
-                if (ASR::is_a<ASR::Var_t>(*x.m_arg)) {
-                    ptr = get_pointer_to_variable(x.m_arg);
-                } else {
-                    this->visit_expr(*x.m_arg);
-                    llvm::Value *val = tmp;
-                    llvm::AllocaInst *alloc = builder->CreateAlloca(val->getType(), nullptr);
-                    builder->CreateStore(val, alloc);
-                    ptr = alloc;
+                int64_t ptr_loads_copy = ptr_loads;
+                ptr_loads = 0;
+                this->visit_expr(*x.m_arg);
+                ptr_loads = ptr_loads_copy;
+                if (!ASR::is_a<ASR::GetPointer_t>(*x.m_arg)) {
+                    note_address_taken(tmp);
+                    tmp = GetPointerCPtrUtil(tmp, x.m_arg);
                 }
-                tmp = builder->CreatePtrToInt(ptr, llvm::Type::getInt64Ty(context));
+                int dest_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+                tmp = builder->CreatePtrToInt(tmp, llvm_utils->getIntType(dest_kind));
                 break;
             }
             case (ASR::cast_kindType::ClassToStruct): {

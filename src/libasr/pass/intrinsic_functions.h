@@ -11371,11 +11371,42 @@ namespace Huge {
 
 namespace Loc {
 
-    static ASR::expr_t* eval_Loc(Allocator &al, const Location &loc,
-            ASR::ttype_t* /*arg_type*/, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
+    static ASR::expr_t* eval_Loc(Allocator &/*al*/, const Location &/*loc*/,
+            ASR::ttype_t* /*arg_type*/, Vec<ASR::expr_t*> &/*args*/, diag::Diagnostics& /*diag*/) {
+        return nullptr;
+    }
+
+    static inline ASR::asr_t* create_Loc(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.size() != 1) {
+            append_error(diag, "Unexpected number of args, Loc takes 1 arguments, found "
+                + std::to_string(args.size()), loc);
+            return nullptr;
+        }
         ASR::expr_t* arg = args[0];
+        ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
+        if (ASR::is_a<ASR::TypeParameter_t>(*arg_type)) {
+            append_error(diag, "Unexpected args, Loc expects (any) as arguments", loc);
+            return nullptr;
+        }
+        ASR::expr_t* ptr_arg = arg;
+        if (!ASR::is_a<ASR::GetPointer_t>(*ptr_arg) &&
+            !ASRUtils::is_pointer(arg_type)) {
+            ASR::ttype_t* ptr_type = ASRUtils::make_Pointer_t_util(al, loc,
+                ASRUtils::type_get_past_allocatable(arg_type));
+            ptr_arg = ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc,
+                ptr_arg, ptr_type, nullptr));
+        }
+        ASR::ttype_t* cptr_type = ASRUtils::TYPE(ASR::make_CPtr_t(al, loc,
+            ASR::cptr_kindType::CPtrUnspecified));
+        ASR::expr_t* cptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(al, loc,
+            ptr_arg, cptr_type, nullptr));
+        ASR::ttype_t* uint64_type = ASRUtils::TYPE(ASR::make_UnsignedInteger_t(al, loc, 8));
+        ASR::expr_t* uint64_val = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, cptr,
+            ASR::cast_kindType::CPtrToUnsignedInteger, uint64_type, nullptr, nullptr));
         ASR::ttype_t* int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-        return ASRUtils::EXPR(ASR::make_Cast_t(al, loc, arg, ASR::cast_kindType::PointerToInteger, int64_type, nullptr, nullptr));
+        return ASR::make_Cast_t(al, loc, uint64_val,
+            ASR::cast_kindType::UnsignedIntegerToInteger, int64_type, nullptr, nullptr);
     }
 
 }   // namespace Loc
