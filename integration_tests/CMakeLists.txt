@@ -394,6 +394,10 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
             add_executable(${name} ${file_name}.f90 ${extra_files})
             target_compile_options(${name} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:--gpu=${LFORTRAN_BACKEND} ${extra_args}>)
             target_link_options(${name} PUBLIC --gpu=${LFORTRAN_BACKEND})
+            # The loops the device does not run can run on the host threads.
+            if ("--openmp" IN_LIST extra_args)
+                target_link_options(${name} PUBLIC --openmp --openmp-lib-dir=$ENV{CONDA_PREFIX}/lib)
+            endif()
             if (static_library_files)
                 set(library_device_args --gpu=${LFORTRAN_BACKEND})
                 if (host_static_library)
@@ -9698,6 +9702,7 @@ RUN(NAME gpu_deferred_sync_09 LABELS gfortran llvm metal cuda STATIC_LIBRARY_FIL
 RUN(NAME gpu_deferred_sync_10 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_deferred_sync_11 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_deferred_sync_12 LABELS gfortran llvm cuda)
+RUN(NAME gpu_deferred_sync_13 LABELS gfortran llvm cuda)
 RUN(NAME gpu_graph_replay_01 LABELS gfortran llvm cuda)
 # A pointer, a pointer component, and the actual's own name read what an
 # assumed-shape target dummy's launch wrote.
@@ -9758,6 +9763,8 @@ RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=40
 # and belongs here; ordinary LLVM is excluded for its pre-existing LOCAL
 # preservation gap (#14622).
 RUN(NAME gpu_local_preservation_01 LABELS metal cuda)
+RUN(NAME gpu_locality_in_openmp_03 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_locality_in_openmp_03_openmp FILE gpu_locality_in_openmp_03 LABELS cuda EXTRA_ARGS --openmp)
 RUN(NAME gpu_metal_484 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_485 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_490 LABELS gfortran llvm metal cuda)
