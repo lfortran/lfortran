@@ -3098,24 +3098,12 @@ class PRIFInterface {
             return fn_name;
         }
 
-        // Emit a prif_init(exit_code) call into body, declaring exit_code
-        // in the given scope. Reusable by both generate_tu_init_function
-        // and visit_Program.
-        void emit_prif_init_call(SymbolTable *scope, const Location &loc,
-                                 Vec<ASR::stmt_t*> &body) {
-            ASR::ttype_t *int32_type = ASRUtils::TYPE(
-                ASR::make_Integer_t(al, loc, 4));
-            ASR::symbol_t *ec_sym = declare_variable(
-                scope, loc, "stat", int32_type,
-                ASR::intentType::Local, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
-            ASR::expr_t *ec_expr = ASRUtils::EXPR(
-                ASR::make_Var_t(al, loc, ec_sym));
+        // Emit a prif_init() call into body (without optional stat).
+        // Reusable by both generate_tu_init_function and visit_Program.
+        void emit_prif_init_call(const Location &loc, Vec<ASR::stmt_t*> &body) {
             ASR::symbol_t *init_sub = get_or_create_prif_init_sub(loc);
             Vec<ASR::call_arg_t> init_args; init_args.reserve(al, 1);
-            ASR::call_arg_t ec_arg; ec_arg.loc = loc;
-            ec_arg.m_value = ec_expr;
+            ASR::call_arg_t ec_arg; ec_arg.loc = loc; ec_arg.m_value = nullptr;
             init_args.push_back(al, ec_arg);
             body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
                 al, loc, init_sub, nullptr,
@@ -3217,7 +3205,7 @@ class PRIFInterface {
                 body.reserve(al, by_owner[owner].size() * 3 + 1);
                 // prif_init is idempotent and this initializer can be the
                 // first thing in the program that needs the runtime.
-                emit_prif_init_call(fn->m_symtab, loc, body);
+                emit_prif_init_call(loc, body);
                 for (size_t i : by_owner[owner]) {
                     emit_saved_coarray_init(saved_coarrays.p[i], fn->m_symtab,
                         loc, body);
@@ -3249,7 +3237,7 @@ class PRIFInterface {
 
             // prif_init() must run first since the target starts this before
             // main(), before the program body's own prif_init call.
-            emit_prif_init_call(fn_symtab, loc, body);
+            emit_prif_init_call(loc, body);
 
             for (size_t i : indices) {
                 emit_saved_coarray_init(saved_coarrays.p[i], fn_symtab, loc, body);
@@ -6650,7 +6638,7 @@ class CoarrayInitVisitor : public ASR::BaseWalkVisitor<CoarrayInitVisitor> {
             ASRUtils::ASRBuilder b(al, loc);
 
             // Insert prif_init() call first
-            prif.emit_prif_init_call(xx.m_symtab, loc, new_body);
+            prif.emit_prif_init_call(loc, new_body);
 
             // Allocate coarrays for all used modules first
             for (auto &item : prif.get_global_scope()->get_scope()) {
