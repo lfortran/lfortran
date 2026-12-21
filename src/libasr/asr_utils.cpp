@@ -7028,8 +7028,11 @@ ASR::asr_t* make_ArraySize_t_util(
             } else {
                 ASR::expr_t *dim_size_lt = ASRUtils::EXPR(make_ArraySize_t_util(
                     al, a_loc, a_v, a_dim, a_type, nullptr, for_type));
+                ASR::expr_t *dim_plus_one = is_dimension_constant
+                    ? builder.i_t(dim + 1, ASRUtils::expr_type(a_dim))
+                    : builder.Add(a_dim, builder.i_t(1, ASRUtils::expr_type(a_dim)));
                 ASR::expr_t *dim_size_gte = ASRUtils::EXPR(make_ArraySize_t_util(
-                    al, a_loc, a_v, builder.Add(a_dim, builder.i_t(1, ASRUtils::expr_type(a_dim))),
+                    al, a_loc, a_v, dim_plus_one,
                     a_type, nullptr, for_type));
                 Vec<ASR::expr_t*> merge_args; merge_args.reserve(al, 3);
                 merge_args.push_back(al, dim_size_lt); merge_args.push_back(al, dim_size_gte);
@@ -7213,6 +7216,29 @@ ASR::asr_t* make_ArraySize_t_util(
                 return const1;
             }
             return &(triplet_extent(al, a_loc, start, end, d, a_type)->base);
+        }
+    }
+    if( ASR::is_a<ASR::StructInstanceMember_t>(*a_v) ) {
+        ASR::StructInstanceMember_t* sim = ASR::down_cast<ASR::StructInstanceMember_t>(a_v);
+        if( sim->m_v != nullptr &&
+            ASRUtils::is_array(ASRUtils::expr_type(sim->m_v)) &&
+            !ASRUtils::is_array(ASRUtils::symbol_type(sim->m_m)) ) {
+            bool can_unwrap = !for_type;
+            if( for_type ) {
+                ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(sim->m_v);
+                if( ASR::is_a<ASR::Var_t>(*inner) ||
+                    ASR::is_a<ASR::StructInstanceMember_t>(*inner) ||
+                    ASR::is_a<ASR::FunctionParam_t>(*inner) ||
+                    ((ASR::is_a<ASR::ArraySection_t>(*inner) ||
+                      ASR::is_a<ASR::ArrayItem_t>(*inner)) &&
+                     (a_dim == nullptr || is_dimension_constant)) ) {
+                    can_unwrap = true;
+                }
+            }
+            if( can_unwrap ) {
+                return make_ArraySize_t_util(al, a_loc, sim->m_v, a_dim, a_type,
+                    a_value, for_type);
+            }
         }
     }
     if( ASR::is_a<ASR::ArrayItem_t>(*a_v) ) {

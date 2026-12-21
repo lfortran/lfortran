@@ -1690,12 +1690,12 @@ bool set_allocation_size(
                     allocate_dim.m_start = PassUtils::get_bound(
                         expr_duplicator.duplicate_expr(value), i + 1, "lbound", al);
                 }
-                allocate_dim.m_length = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                allocate_dim.m_length = ASRUtils::EXPR(ASRUtils::make_ArraySize_t_util(
                     al, loc, expr_duplicator.duplicate_expr(
                         ASRUtils::get_past_array_physical_cast(value)),
-                        ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                         al, loc, i + 1, ASRUtils::expr_type(int32_one))),
-                    ASRUtils::expr_type(int32_one), nullptr));
+                    ASRUtils::expr_type(int32_one), nullptr, false));
                 allocate_dims.push_back(al, allocate_dim);
             }
             if( ASRUtils::is_character(*struct_instance_member_t->m_type) ) {
@@ -1723,12 +1723,12 @@ bool set_allocation_size(
                 ASR::dimension_t allocate_dim;
                 allocate_dim.loc = loc;
                 allocate_dim.m_start = int32_one;
-                allocate_dim.m_length = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                allocate_dim.m_length = ASRUtils::EXPR(ASRUtils::make_ArraySize_t_util(
                     al, loc, expr_duplicator.duplicate_expr(
                         ASRUtils::get_past_array_physical_cast(arg)),
                     ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                         al, loc, i + 1, ASRUtils::expr_type(int32_one))),
-                    ASRUtils::expr_type(int32_one), nullptr));
+                    ASRUtils::expr_type(int32_one), nullptr, false));
                 allocate_dims.push_back(al, allocate_dim);
             }
             len_allocte_expr = expr_duplicator.duplicate_expr(
@@ -8409,6 +8409,29 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         replace_current_expr(x, "_real_sqrt_");
     }
 
+    void replace_array_inquiry_base(ASR::expr_t*& v, const std::string& name_hint) {
+        bool saved_is_target = is_assignment_target_array_section_item;
+        bool saved_is_simd = is_simd_expression;
+        ASR::expr_t* saved_vector_base = assignment_target_vector_base;
+        is_assignment_target_array_section_item = false;
+        is_simd_expression = false;
+        assignment_target_vector_base = nullptr;
+        ASR::expr_t* stripped = ASRUtils::get_past_array_physical_cast(v);
+        if( exprs_with_target.find(v) != exprs_with_target.end() ||
+            exprs_with_target.find(stripped) != exprs_with_target.end() ) {
+            ASRUtils::ExprStmtDuplicator expr_duplicator(al);
+            v = expr_duplicator.duplicate_expr(v);
+        }
+        replace_expr(v);
+        if( is_temporary_needed(v) ) {
+            force_replace_current_expr_for_array(current_expr, name_hint, al, current_body, current_scope,
+                                                    exprs_with_target, false);
+        }
+        assignment_target_vector_base = saved_vector_base;
+        is_simd_expression = saved_is_simd;
+        is_assignment_target_array_section_item = saved_is_target;
+    }
+
     void replace_ArrayBound(ASR::ArrayBound_t* x) {
         ASR::expr_t** current_expr_copy_149 = current_expr;
         current_expr = &(x->m_v);
@@ -8423,8 +8446,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                 generate_associate_for_array_section(current_expr, al,
                     x->m_v->base.loc, current_scope, current_body);
             } else {
-                force_replace_current_expr_for_array(current_expr, "_array_bound_v", al, current_body, current_scope,
-                                                        exprs_with_target, is_assignment_target_array_section_item);
+                replace_array_inquiry_base(x->m_v, "_array_bound_v");
             }
         }
         current_expr = current_expr_copy_149;
@@ -8437,13 +8459,21 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             if( ASR::is_a<ASR::ArraySection_t>(*x->m_v) &&
                 !ASRUtils::is_array_indexed_with_array_indices(
                     ASR::down_cast<ASR::ArraySection_t>(x->m_v)) ) {
+                bool saved_is_target = is_assignment_target_array_section_item;
+                bool saved_is_simd = is_simd_expression;
+                ASR::expr_t* saved_vector_base = assignment_target_vector_base;
+                is_assignment_target_array_section_item = false;
+                is_simd_expression = false;
+                assignment_target_vector_base = nullptr;
                 ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArraySection(
                     ASR::down_cast<ASR::ArraySection_t>(x->m_v));
                 generate_associate_for_array_section(current_expr, al,
                     x->m_v->base.loc, current_scope, current_body);
+                assignment_target_vector_base = saved_vector_base;
+                is_simd_expression = saved_is_simd;
+                is_assignment_target_array_section_item = saved_is_target;
             } else {
-                force_replace_current_expr_for_array(current_expr, "_array_size_v", al, current_body, current_scope,
-                                                        exprs_with_target, is_assignment_target_array_section_item);
+                replace_array_inquiry_base(x->m_v, "_array_size_v");
             }
         }
         current_expr = current_expr_copy_149;
@@ -8892,7 +8922,8 @@ class ReplaceExprWithTemporaryVisitor:
             // The value is prepared exactly as for a pointer to the section.
             exprs_with_target[x.m_value] = std::make_pair(x.m_target, targetType::GeneratedTargetPointerForArraySection);
         } else if( ASR::is_a<ASR::ArraySection_t>(*x.m_target) ||
-            ASR::is_a<ASR::ArrayItem_t>(*x.m_target) ) {
+            ASR::is_a<ASR::ArrayItem_t>(*x.m_target) ||
+            ASRUtils::get_vector_subscripted_struct_base(x.m_target) != nullptr ) {
             ASRUtils::extract_indices(x.m_target, m_args, n_args);
             bool is_assignment_target_array_section_item = replacer.is_assignment_target_array_section_item;
             replacer.is_assignment_target_array_section_item = true;
