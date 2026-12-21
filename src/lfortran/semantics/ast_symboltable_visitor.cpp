@@ -1089,6 +1089,14 @@ public:
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
         access_spec_scope = current_scope;
+        struct SubmoduleHostScopeGuard {
+            SymbolTable *&scope;
+            std::set<std::string> &syms;
+            ~SubmoduleHostScopeGuard() {
+                scope = nullptr;
+                syms.clear();
+            }
+        } submodule_host_scope_guard{current_submodule_scope, submodule_host_symbols};
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains,
             true, x.m_items, x.n_items);
         // Isolate this module's externals from a previous program unit, and
@@ -1160,6 +1168,11 @@ public:
                 submodule_proc_names);
             if( !unsupported_sym_name.empty() ) {
                 throw LCompilersException("'" + unsupported_sym_name + "' is not supported yet for declaring with use.");
+            }
+            current_submodule_scope = current_scope;
+            submodule_host_symbols.clear();
+            for (const auto &item : current_scope->get_scope()) {
+                submodule_host_symbols.insert(item.first);
             }
             current_module_dependencies.push_back(al, s2c(al, parent_name));
             for (size_t i = 0; i < m->n_dependencies; i++) {
@@ -2318,15 +2331,19 @@ public:
                         ASR::symbol_t *local_sym = current_scope->get_symbol(type_decl_name);
                         if (local_sym == nullptr) {
                             // Create ExternalSymbol in the submodule for the type declaration
-                            ASR::symbol_t *resolved = parent_scope->resolve_symbol(type_decl_name);
-                            if (!resolved) {
-                                // Abstract interfaces are skipped by import_all when
-                                // importing into a submodule scope; fall back to
-                                // searching the parent module's symbol table directly.
-                                resolved = interface_module->m_symtab->get_symbol(type_decl_name);
+                            ASR::symbol_t *orig_sym = ASRUtils::symbol_get_past_external(
+                                var->m_type_declaration);
+                            if (!orig_sym) {
+                                ASR::symbol_t *resolved = parent_scope->resolve_symbol(type_decl_name);
+                                if (!resolved) {
+                                    // Abstract interfaces are skipped by import_all when
+                                    // importing into a submodule scope; fall back to
+                                    // searching the parent module's symbol table directly.
+                                    resolved = interface_module->m_symtab->get_symbol(type_decl_name);
+                                }
+                                orig_sym = resolved
+                                    ? ASRUtils::symbol_get_past_external(resolved) : nullptr;
                             }
-                            ASR::symbol_t *orig_sym = resolved
-                                ? ASRUtils::symbol_get_past_external(resolved) : nullptr;
                             if (orig_sym) {
                                 local_sym = ASRUtils::import_symbol(al, orig_sym,
                                     current_scope, dflt_access, "1_");
@@ -2971,7 +2988,12 @@ public:
                         throw SemanticAbort();
                     }
                     // Previous declaration will be shadowed
-                    parent_scope->erase_symbol(sym_name);
+                    if (!consume_submodule_host_symbol(parent_scope, sym_name)) {
+                        parent_scope->erase_symbol(sym_name);
+                    }
+                } else if (consume_submodule_host_symbol(parent_scope, sym_name)) {
+                    // Per F2018 19.5.1.4, a local procedure in a submodule
+                    // shadows a host-associated procedure from its parent.
                 } else {
                     diag.add(diag::Diagnostic(
                         "Subroutine already defined " + sym_name,
@@ -3008,6 +3030,9 @@ public:
             } else if (compiler_options.implicit_typing && ASR::is_a<ASR::Variable_t>(*f1)) {
                 // function previously added as variable due to implicit typing
                 parent_scope->erase_symbol(sym_name);
+            } else if (consume_submodule_host_symbol(parent_scope, sym_name)) {
+                // Per F2018 19.5.1.4, a local procedure in a submodule
+                // shadows a host-associated entity from its parent.
             } else {
                 diag.add(diag::Diagnostic(
                     "Subroutine already defined " + sym_name,
@@ -4073,8 +4098,9 @@ public:
                 && !is_forward_instantiation_procedure(parent_scope->get_symbol(sym_name))) {
             ASR::symbol_t *f1 = parent_scope->get_symbol(sym_name);
             if (ASR::is_a<ASR::ExternalSymbol_t>(*f1)) {
-                if (in_submodule) {
-                    parent_scope->erase_symbol(sym_name);
+                if (consume_submodule_host_symbol(parent_scope, sym_name)) {
+                    // Per F2018 19.5.1.4, a local function in a submodule
+                    // shadows a host-associated entity from its parent.
                 } else {
                     diag.add(diag::Diagnostic(
                         "Function already defined",
