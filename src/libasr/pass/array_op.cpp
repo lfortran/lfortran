@@ -38,6 +38,17 @@ bool is_parameter_designator(ASR::expr_t* expr) {
     return false;
 }
 
+static bool is_vector_subscript(const ASR::array_index_t& index) {
+    return index.m_left == nullptr && index.m_step == nullptr &&
+        index.m_right != nullptr &&
+        ASRUtils::is_array(ASRUtils::expr_type(index.m_right));
+}
+
+static bool is_scalar_subscript(const ASR::array_index_t& index) {
+    return index.m_left == nullptr && index.m_step == nullptr &&
+        !is_vector_subscript(index);
+}
+
 class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressReplacer> {
 
     public:
@@ -55,7 +66,7 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
     }
 
     void replace_ArraySection(ASR::ArraySection_t* x) {
-        if( collect_sections ) {
+        if( collect_sections || ASRUtils::is_array_indexed_with_array_indices(x) ) {
             vars.push_back(al, current_expr);
             return ;
         }
@@ -97,6 +108,11 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
     }
 
     void replace_ArrayItem(ASR::ArrayItem_t* x) {
+        if( ASRUtils::is_array(x->m_type) &&
+            ASRUtils::is_array_indexed_with_array_indices(x) ) {
+            vars.push_back(al, current_expr);
+            return ;
+        }
         // `w%u(2)` with `w` an array is an array although its subscripts are
         // scalar: they select one element of the component out of every
         // element of the base, so the shape comes from the base. Descend
@@ -1260,17 +1276,50 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         return builder.i2i_t(expr, get_index_type(expr->base.loc));
     }
 
-    static bool is_scalar_subscript(const ASR::array_index_t& index) {
-        return index.m_left == nullptr && index.m_step == nullptr;
-    }
-
     // The bounds and step that dimension `dim` (0-based) of the array `var`
-    // is traversed with: those of its subscript triplet for a section, which
-    // is indexed through its base array, and its own bounds otherwise.
+    // is traversed with: for a vector-subscripted selection, the bounds of the
+    // vector subscript or the subscript triplet; for a plain section, those of
+    // its subscript triplet; and its own bounds otherwise.
     // `step` is nullptr for a unit step.
     void get_loop_bounds(ASR::expr_t* var, size_t dim, ASR::expr_t*& start,
             ASR::expr_t*& end, ASR::expr_t*& step) {
         step = nullptr;
+        if( ASRUtils::is_vector_subscripted_selection(var) ) {
+            ASR::array_index_t* m_args = nullptr;
+            size_t n_args = 0;
+            ASRUtils::extract_indices(var, m_args, n_args);
+            ASR::expr_t* base = ASR::is_a<ASR::ArraySection_t>(*var)
+                ? ASR::down_cast<ASR::ArraySection_t>(var)->m_v
+                : ASR::down_cast<ASR::ArrayItem_t>(var)->m_v;
+            size_t arg = 0;
+            for( size_t rank_dim = 0; arg < n_args; arg++ ) {
+                if( !is_scalar_subscript(m_args[arg]) ) {
+                    if( rank_dim == dim ) {
+                        break;
+                    }
+                    rank_dim++;
+                }
+            }
+            LCOMPILERS_ASSERT(arg < n_args);
+            ASR::array_index_t& index = m_args[arg];
+            if( is_vector_subscript(index) ) {
+                ASR::expr_t* bound_src = vector_subscript_bound_source(index.m_right);
+                start = PassUtils::get_bound(bound_src, 1, "lbound", al, get_index_kind());
+                end = PassUtils::get_bound(bound_src, 1, "ubound", al, get_index_kind());
+                return ;
+            }
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            start = index.m_left ? to_index_kind(duplicator.duplicate_expr(index.m_left))
+                : PassUtils::get_bound(base, arg + 1, "lbound", al, get_index_kind());
+            end = index.m_right ? to_index_kind(duplicator.duplicate_expr(index.m_right))
+                : PassUtils::get_bound(base, arg + 1, "ubound", al, get_index_kind());
+            int64_t step_value = 0;
+            if( index.m_step != nullptr && !(ASRUtils::extract_value(
+                    ASRUtils::expr_value(index.m_step), step_value) && step_value == 1) ) {
+                step = to_index_kind(duplicator.duplicate_expr(index.m_step));
+            }
+            return ;
+        }
         if( !ASR::is_a<ASR::ArraySection_t>(*var) ) {
             start = PassUtils::get_bound(var, dim + 1, "lbound", al, get_index_kind());
             end = PassUtils::get_bound(var, dim + 1, "ubound", al, get_index_kind());
@@ -1581,6 +1630,44 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 section->m_v = storage;
             }
         }
+    }
+
+    // The element of the base array of `selection` (a vector-subscripted
+    // ArrayItem or ArraySection) that the loop indices `indices` select:
+    // scalar subscripts stay as written, vector subscripts index into their
+    // subscript array, and triplet dimensions use the loop index directly.
+    ASR::expr_t* index_vector_subscripted_selection(ASR::expr_t* selection,
+            Vec<ASR::expr_t*>& indices, const Location& loc) {
+        ASR::array_index_t* m_args = nullptr;
+        size_t n_args = 0;
+        ASRUtils::extract_indices(selection, m_args, n_args);
+        ASR::expr_t* base = ASR::is_a<ASR::ArraySection_t>(*selection)
+            ? ASR::down_cast<ASR::ArraySection_t>(selection)->m_v
+            : ASR::down_cast<ASR::ArrayItem_t>(selection)->m_v;
+        Vec<ASR::array_index_t> args;
+        args.reserve(al, n_args);
+        size_t k = 0;
+        for( size_t a = 0; a < n_args; a++ ) {
+            ASR::array_index_t arg;
+            arg.loc = loc;
+            arg.m_left = nullptr;
+            arg.m_step = nullptr;
+            if( is_scalar_subscript(m_args[a]) ) {
+                arg.m_right = m_args[a].m_right;
+            } else if( is_vector_subscript(m_args[a]) ) {
+                arg.m_right = vector_subscript_element(
+                    m_args[a].m_right, indices[k++], loc);
+            } else {
+                arg.m_right = indices[k++];
+            }
+            args.push_back(al, arg);
+        }
+        return contiguous_array_item(ASRUtils::EXPR(
+            ASRUtils::make_ArrayItem_t_util(al, loc,
+            base, args.p, args.size(),
+            ASRUtils::extract_type(ASRUtils::expr_type(selection)),
+            ASR::arraystorageType::ColMajor, nullptr,
+            /*in_bounds=*/false)), loc);
     }
 
     // The element of the base array of `section` that the loop indices
@@ -2145,6 +2232,18 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         std::unordered_map<ASR::expr_t*, ASR::expr_t*> index2step;
         for( size_t i = 0; i < vars.size(); i++ ) {
             if (var_ranks[i] == 0) continue;
+            if (ASRUtils::is_vector_subscripted_selection(vars_expr[i])) {
+                for( size_t j = 0; j < var_ranks[i]; j++ ) {
+                    ASR::expr_t *start = nullptr, *end = nullptr, *step = nullptr;
+                    get_loop_bounds(vars_expr[i], j, start, end, step);
+                    if (step != nullptr) {
+                        index2step[var2indices[i][j]] = step;
+                    }
+                }
+                *vars[i] = index_vector_subscripted_selection(
+                    vars_expr[i], var2indices[i], loc);
+                continue;
+            }
             if (ASR::is_a<ASR::ArraySection_t>(*vars_expr[i])) {
                 for( size_t j = 0; j < var_ranks[i]; j++ ) {
                     ASR::expr_t *start = nullptr, *end = nullptr, *step = nullptr;
