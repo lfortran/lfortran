@@ -4291,6 +4291,8 @@ RUN(NAME realloc_lhs_34 LABELS gfortran llvm
     EXTRA_ARGS --realloc-lhs-arrays) # vector-subscripted allocatable LHS is not reallocated, a(i) = a(i) + 1 (#19487)
 RUN(NAME realloc_lhs_35 LABELS gfortran llvm
     EXTRA_ARGS --realloc-lhs-arrays) # function return dimension with product/sum of explicit-shape dummy array
+RUN(NAME realloc_lhs_36 LABELS gfortran llvm
+    EXTRA_ARGS --realloc-lhs-arrays) # allocatable character array struct component reallocation
 
 RUN(NAME automatic_allocation_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --std=f23)
 RUN(NAME automatic_allocation_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --std=f23)
