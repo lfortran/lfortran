@@ -2357,7 +2357,11 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                 }
             }
         }
-        if (t == "x86_64-pc-windows-msvc") {
+        // A Windows program links with the MSVC tools. With --gpu=cuda it
+        // takes the branch of the native link below, whose CUDA part
+        // compiles the kernels and the GPU runtime, and links them with
+        // link.exe instead of nvcc.
+        if (msvc && compiler_options.gpu_backend != "cuda") {
             compile_cmd = "link /NOLOGO /OUT:" + outfile + " "
                 + LCompilers::msvc_link_args(inputs);
             compile_cmd += runtime_library_dir + "\\lfortran_runtime_static.lib";
@@ -2724,10 +2728,7 @@ int link_executable(const std::vector<LCompilers::LinkInput> &inputs,
                         return 10;
                     }
                     compile_cmd = "link /NOLOGO /OUT:" + quote_path(outfile)
-                        + " ";
-                    for (auto &s : infiles) {
-                        compile_cmd += quote_path(s) + " ";
-                    }
+                        + " " + LCompilers::msvc_link_args(inputs);
                     for (auto &cuda_kernel_obj : cuda_kernel_objs) {
                         compile_cmd += quote_path(cuda_kernel_obj) + " ";
                     }
