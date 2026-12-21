@@ -3235,6 +3235,12 @@ class ReplaceFunctionParamWithArg: public ASR::BaseExprReplacer<ReplaceFunctionP
         }
     }
 
+    // A cast of a dummy argument converts from the dummy's physical type.
+    // The actual argument that replaces it may have a different physical type
+    // (for example a FixedSizeArray or DescriptorArray passed to an
+    // explicit-shape PointerArray dummy), so rebuild the cast accordingly.
+    void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t *x);
+
     ASR::expr_t* replace_FunctionParam_with_arg(ASR::expr_t* t);
 
     // The type `t` with each FunctionParam in its lengths and bounds
@@ -4449,6 +4455,8 @@ class ReplaceArgVisitor: public ASR::BaseExprReplacer<ReplaceArgVisitor> {
                 al, x->base.base.loc, x->m_v, x->m_dim, x->m_type, x->m_value, true));
         }
     }
+
+    void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x);
 
 };
 

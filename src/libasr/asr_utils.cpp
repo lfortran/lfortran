@@ -16829,6 +16829,21 @@ bool ExprDependentOnlyOnArguments::returns_non_primitive_type(ASR::ttype_t* t) {
     return false;
 }
 
+void ReplaceFunctionParamWithArg::replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t *x) {
+    ASR::BaseExprReplacer<ReplaceFunctionParamWithArg>::replace_ArrayPhysicalCast(x);
+    if (current_expr && ASRUtils::is_array(ASRUtils::expr_type(x->m_arg))) {
+        ASR::array_physical_typeType actual_old =
+            ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+        if (actual_old != x->m_old ||
+                ASR::is_a<ASR::ArrayPhysicalCast_t>(*x->m_arg)) {
+            replacements.push_back({current_expr, *current_expr});
+            *current_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                al, x->base.base.loc, x->m_arg, actual_old, x->m_new,
+                x->m_type, x->m_value));
+        }
+    }
+}
+
 ASR::expr_t* ReplaceFunctionParamWithArg::replace_FunctionParam_with_arg(ASR::expr_t* t) {
     
 
@@ -16846,8 +16861,8 @@ ASR::expr_t* ReplaceFunctionParamWithArg::replace_FunctionParam_with_arg(ASR::ex
     ASR::expr_t* tc = duplicator.duplicate_expr(t);
     LCOMPILERS_ASSERT(duplicator.success);
 
-    for (auto& rep : replacements) {
-        *(rep.first) = rep.second; 
+    for (auto it = replacements.rbegin(); it != replacements.rend(); ++it) {
+        *(it->first) = it->second;
     }
     replacements.clear();
 
@@ -17042,6 +17057,20 @@ void ReplaceArgVisitor::replace_Var(ASR::Var_t* x) {
             }
             ASRUtils::insert_module_dependency(new_es, al, current_module_dependencies);
             x->m_v = new_es;
+        }
+    }
+}
+
+void ReplaceArgVisitor::replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x) {
+    ASR::BaseExprReplacer<ReplaceArgVisitor>::replace_ArrayPhysicalCast(x);
+    if (current_expr && ASRUtils::is_array(ASRUtils::expr_type(x->m_arg))) {
+        ASR::array_physical_typeType actual_old =
+            ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+        if (actual_old != x->m_old ||
+                ASR::is_a<ASR::ArrayPhysicalCast_t>(*x->m_arg)) {
+            *current_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                al, x->base.base.loc, x->m_arg, actual_old, x->m_new,
+                x->m_type, x->m_value));
         }
     }
 }

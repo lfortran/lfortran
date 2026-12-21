@@ -7624,6 +7624,41 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                                 ASRUtils::resolve_overridden_struct_method(call)) {
                             call->m_name = resolved;
                         }
+                        // Stripping call-only physical casts from `type_args`
+                        // leaves array arguments to helper/specification
+                        // function calls with the caller's physical type;
+                        // re-cast them to what the callee expects.
+                        ASR::Function_t* callee = ASRUtils::get_function(call->m_name);
+                        if (callee != nullptr) {
+                            ASR::FunctionType_t* ftype = ASRUtils::get_FunctionType(callee);
+                            for (size_t i = 0; i < call->n_args && i < ftype->n_arg_types; i++) {
+                                ASR::expr_t* arg = call->m_args[i].m_value;
+                                if (!arg) continue;
+                                ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
+                                ASR::ttype_t* param_type = ftype->m_arg_types[i];
+                                if (ASRUtils::is_array(arg_type) && ASRUtils::is_array(param_type)) {
+                                    ASR::array_physical_typeType arg_ptype =
+                                        ASRUtils::extract_physical_type(arg_type);
+                                    ASR::array_physical_typeType param_ptype =
+                                        ASRUtils::extract_physical_type(param_type);
+                                    if (arg_ptype != param_ptype) {
+                                        ASR::ttype_t* target_type = nullptr;
+                                        if (param_ptype == ASR::array_physical_typeType::DescriptorArray) {
+                                            target_type = ASRUtils::duplicate_type(
+                                                al, arg_type, nullptr, param_ptype, true);
+                                        } else {
+                                            ASRUtils::ReplaceFunctionParamWithArg r(
+                                                al, call->m_args, call->n_args);
+                                            target_type = r.replace_type(param_type);
+                                        }
+                                        call->m_args[i].m_value = ASRUtils::EXPR(
+                                            ASRUtils::make_ArrayPhysicalCast_t_util(
+                                                al, arg->base.loc, arg, arg_ptype, param_ptype,
+                                                target_type, nullptr));
+                                    }
+                                }
+                            }
+                        }
                     }
                 } normalize_metadata(al);
                 // A formal descriptor in a metadata inquiry may have been

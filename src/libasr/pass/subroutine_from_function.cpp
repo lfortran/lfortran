@@ -454,13 +454,53 @@ public :
     // from that.
     void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x){
         ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_ArrayPhysicalCast(x);
-        x->m_old = ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+        if (current_expr && ASRUtils::is_array(ASRUtils::expr_type(x->m_arg))) {
+            ASR::array_physical_typeType actual_old =
+                ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+            if (actual_old != x->m_old ||
+                    ASR::is_a<ASR::ArrayPhysicalCast_t>(*x->m_arg)) {
+                *current_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                    al_, x->base.base.loc, x->m_arg, actual_old, x->m_new,
+                    x->m_type, x->m_value));
+            }
+        }
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t *x){
         x->m_name = get_resolved_symbol(x->m_name);
         if(x->m_original_name) x->m_original_name = get_resolved_symbol(x->m_original_name);
         ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_FunctionCall(x);
+        ASR::Function_t* callee = ASRUtils::get_function(x->m_name);
+        if (callee != nullptr) {
+            ASR::FunctionType_t* ftype = ASRUtils::get_FunctionType(callee);
+            for (size_t i = 0; i < x->n_args && i < ftype->n_arg_types; i++) {
+                ASR::expr_t* arg = x->m_args[i].m_value;
+                if (!arg) continue;
+                ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
+                ASR::ttype_t* param_type = ftype->m_arg_types[i];
+                if (ASRUtils::is_array(arg_type) && ASRUtils::is_array(param_type)) {
+                    ASR::array_physical_typeType arg_ptype =
+                        ASRUtils::extract_physical_type(arg_type);
+                    ASR::array_physical_typeType param_ptype =
+                        ASRUtils::extract_physical_type(param_type);
+                    if (arg_ptype != param_ptype) {
+                        ASR::ttype_t* target_type = nullptr;
+                        if (param_ptype == ASR::array_physical_typeType::DescriptorArray) {
+                            target_type = ASRUtils::duplicate_type(
+                                al_, arg_type, nullptr, param_ptype, true);
+                        } else {
+                            ASRUtils::ReplaceFunctionParamWithArg r(
+                                al_, x->m_args, x->n_args);
+                            target_type = r.replace_type(param_type);
+                        }
+                        x->m_args[i].m_value = ASRUtils::EXPR(
+                            ASRUtils::make_ArrayPhysicalCast_t_util(
+                                al_, arg->base.loc, arg, arg_ptype, param_ptype,
+                                target_type, nullptr));
+                    }
+                }
+            }
+        }
     }
     void replace_Var(ASR::Var_t *x){
         if (ASR::is_a<ASR::Variable_t>(*x->m_v)) {
