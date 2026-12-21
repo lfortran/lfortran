@@ -12249,6 +12249,22 @@ public:
                     : llvm_utils->get_type_from_ttype_t_util(pnc->m_var_expr, pnc->m_type, module.get());
                 return llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(value_type));
             }
+            case ASR::exprType::FunctionPointerCast: {
+                ASR::FunctionPointerCast_t* fpc = ASR::down_cast<ASR::FunctionPointerCast_t>(expr);
+                llvm::Constant* src = create_llvm_constant_from_asr_expr(
+                    fpc->m_arg, ASRUtils::expr_type(fpc->m_arg), orig_struct_sym);
+                llvm::Type* target_type = nullptr;
+                if (fpc->m_to) {
+                    ASR::symbol_t* to_sym = ASRUtils::symbol_get_past_external(fpc->m_to);
+                    LCOMPILERS_ASSERT(ASR::is_a<ASR::Function_t>(*to_sym));
+                    target_type = llvm_utils->get_function_type(
+                        *ASR::down_cast<ASR::Function_t>(to_sym), module.get())->getPointerTo();
+                } else {
+                    target_type = llvm_utils->get_opaque_procedure_ptr_type(
+                        *ASR::down_cast<ASR::FunctionType_t>(fpc->m_type), module.get());
+                }
+                return llvm::ConstantExpr::getPointerCast(src, target_type);
+            }
             case ASR::exprType::Var: {
                 // An initial procedure target is the procedure's address.
                 ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
@@ -12361,13 +12377,36 @@ public:
             || ASR::is_a<ASR::Complex_t>(*element_type);
     }
 
+    // Whether `v` is a SAVE procedure pointer statically initialized to a
+    // procedure target (directly or via FunctionPointerCast).
+    static bool is_static_save_proc_ptr_init(ASR::Variable_t* v) {
+        if (v->m_storage != ASR::storage_typeType::Save || !v->m_symbolic_value) {
+            return false;
+        }
+        if (!ASR::is_a<ASR::FunctionType_t>(
+                *ASRUtils::type_get_past_pointer(v->m_type))) {
+            return false;
+        }
+        ASR::expr_t* init = v->m_symbolic_value;
+        if (ASR::is_a<ASR::FunctionPointerCast_t>(*init)) {
+            init = ASR::down_cast<ASR::FunctionPointerCast_t>(init)->m_arg;
+        }
+        if (!ASR::is_a<ASR::Var_t>(*init)) {
+            return false;
+        }
+        ASR::symbol_t* target_sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(init)->m_v);
+        return ASR::is_a<ASR::Function_t>(*target_sym);
+    }
+
     // Whether the global of the SAVE variable `v` is created with its initial
     // value as the static initializer.
     static bool save_value_in_global_initializer(ASR::Variable_t* v) {
         // VOLATILE governs accesses, not the lifetime of declaration
         // initialization: the SAVE global already contains this value.
         return v->m_storage == ASR::storage_typeType::Save
-            && is_static_save_initial_value(v);
+            && (is_static_save_initial_value(v)
+                || is_static_save_proc_ptr_init(v));
     }
 
     void set_VariableInital_value(ASR::Variable_t* v, llvm::Value* target_var){
@@ -12780,22 +12819,20 @@ public:
                         llvm::Type* el_type = type->getArrayElementType();
                         init_value = get_const_array(
                             v->m_value ? v->m_value : v->m_symbolic_value, el_type);
-                    } else if (v->m_symbolic_value
-                            && ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_pointer(v->m_type))
-                            && ASR::is_a<ASR::Var_t>(*v->m_symbolic_value)) {
+                    } else if (is_static_save_proc_ptr_init(v)) {
                         // Procedure pointer initialized to a function target
+                        ASR::expr_t* init = v->m_symbolic_value;
+                        if (ASR::is_a<ASR::FunctionPointerCast_t>(*init)) {
+                            init = ASR::down_cast<ASR::FunctionPointerCast_t>(init)->m_arg;
+                        }
                         ASR::symbol_t* target_sym = ASRUtils::symbol_get_past_external(
-                            ASR::down_cast<ASR::Var_t>(v->m_symbolic_value)->m_v);
-                        uint64_t th = get_hash((ASR::asr_t*)target_sym);
-                        if (llvm_symtab_fn.find(th) != llvm_symtab_fn.end()) {
-                            llvm::Function* fn = llvm_symtab_fn[th];
-                            if (fn->getType() == type) {
-                                init_value = fn;
-                            } else {
-                                init_value = llvm::ConstantExpr::getBitCast(fn, type);
-                            }
+                            ASR::down_cast<ASR::Var_t>(init)->m_v);
+                        llvm::Constant* fn = llvm::cast<llvm::Constant>(
+                            get_procedure_value(ASR::down_cast<ASR::Function_t>(target_sym)));
+                        if (fn->getType() == type) {
+                            init_value = fn;
                         } else {
-                            init_value = llvm::Constant::getNullValue(type);
+                            init_value = llvm::ConstantExpr::getBitCast(fn, type);
                         }
                     } else if (llvm::Constant* struct_arr_init =
                             get_static_struct_array_initializer(v, type)) {

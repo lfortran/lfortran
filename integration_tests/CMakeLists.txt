@@ -3347,6 +3347,7 @@ RUN(NAME implicit_interface_125 LABELS gfortran llvm EXTRA_ARGS --implicit-inter
     EXTRAFILES implicit_interface_125_mod.f90 implicit_interface_125_ext.f90) # external procedure sharing name with transitively loaded module (#20216)
 RUN(NAME implicit_interface_126 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing) # implicitly typed external as a subroutine procedure pointer target
 RUN(NAME implicit_interface_127 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # procedure(), optional dummy and procedure(), pointer
+RUN(NAME implicit_interface_128 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # implicit-interface procedure pointer initialization (#12877)
 RUN(NAME implicit_interface_sizeof_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # sizeof and other non-struct expressions in implicit-interface calls (#19478)
 RUN(NAME implicit_none_external_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 
@@ -7749,6 +7750,9 @@ RUN(NAME separate_compilation_external_symbol_03 LABELS gfortran llvm
 RUN(NAME separate_compilation_procedure_pointer_01 LABELS gfortran llvm
     EXTRAFILES separate_compilation_procedure_pointer_01a.f90
     EXTRA_ARGS --implicit-interface) # calls through procedure pointer components with implicit interfaces in a module (#16414)
+RUN(NAME separate_compilation_procedure_pointer_02 LABELS gfortran llvm
+    EXTRAFILES separate_compilation_procedure_pointer_02a.f90 separate_compilation_procedure_pointer_02b.f90
+    EXTRA_ARGS --implicit-interface) # module-initialized procedure(), pointer passed to external/procedure() dummies across modules
 RUN(NAME class_star_array_arg_01 LABELS gfortran llvm)
 RUN(NAME class_star_array_func_01 LABELS gfortran llvm)
 RUN(NAME class_star_explicit_shape_01 LABELS gfortran llvm)
