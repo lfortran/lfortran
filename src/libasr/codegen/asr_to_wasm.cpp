@@ -4471,6 +4471,10 @@ Result<Vec<uint8_t>> asr_to_wasm_bytes_stream(ASR::TranslationUnit_t &asr,
         diagnostics.diagnostics.push_back(e.d);
         return Error();
     }
+    // A warning made an error fails code generation before any output
+    if (diagnostics.apply_warning_controls(co.warning_controls) > 0) {
+        return Error();
+    }
 
     return v.m_wa.get_wasm();
 }
