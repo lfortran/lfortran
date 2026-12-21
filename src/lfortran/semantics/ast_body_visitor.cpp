@@ -11072,7 +11072,7 @@ public:
             }
         }
         if (auto* v = ASRUtils::extract_ExternalSymbol_Variable(target)) {
-            if (v->m_is_protected) {
+            if (is_protected_in_current_scope(v)) {
                 diag.add(Diagnostic(
                     "Variable " + std::string(v->m_name) + " is PROTECTED and cannot appear in LHS of assignment",
                     Level::Error, Stage::Semantic, {
