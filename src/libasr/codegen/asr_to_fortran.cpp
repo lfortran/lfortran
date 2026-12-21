@@ -502,7 +502,17 @@ public:
                     }
 
                     if (len.length() == 0) {
-                        if ( start.length() != 0 ) {
+                        bool is_assumed_size_dim = (i + 1 == arr_type->n_dims) &&
+                            (arr_type->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray ||
+                             arr_type->m_physical_type == ASR::array_physical_typeType::PointerArray ||
+                             arr_type->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer);
+                        if (is_assumed_size_dim) {
+                            if (start.length() != 0 && start != "1") {
+                                bounds += start + ":*";
+                            } else {
+                                bounds += "*";
+                            }
+                        } else if ( start.length() != 0 ) {
                             bounds += start + ":";
                         } else {
                             bounds += ":";
@@ -1604,6 +1614,19 @@ public:
         }
         handle_line_truncation(r, 2);
         r += "\n";
+        if (x.m_ignore_tkr != nullptr) {
+            std::string letters;
+            if (x.m_ignore_tkr->m_type) letters += 't';
+            if (x.m_ignore_tkr->m_kind) letters += 'k';
+            if (x.m_ignore_tkr->m_rank && x.m_ignore_tkr->m_device) {
+                letters += 'd';
+            } else {
+                if (x.m_ignore_tkr->m_rank) letters += 'r';
+                if (x.m_ignore_tkr->m_device) letters += 'm';
+            }
+            if (x.m_ignore_tkr->m_contiguous) letters += 'c';
+            r += indent + "!dir$ ignore_tkr (" + letters + ") " + std::string(x.m_name) + "\n";
+        }
         src = r;
     }
 
@@ -3885,7 +3908,8 @@ public:
         if (x.m_kind == ASR::cast_kindType::IntegerToLogical ||
             x.m_kind == ASR::cast_kindType::ClassToStruct ||
             x.m_kind == ASR::cast_kindType::ClassToClass ||
-            x.m_kind == ASR::cast_kindType::ClassToIntrinsic) {
+            x.m_kind == ASR::cast_kindType::ClassToIntrinsic ||
+            x.m_kind == ASR::cast_kindType::StringToArray) {
             return;
         }
 
@@ -3941,6 +3965,10 @@ public:
     }
 
     void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t &x) {
+        this->visit_expr(*x.m_arg);
+    }
+
+    void visit_BufferCast(const ASR::BufferCast_t &x) {
         this->visit_expr(*x.m_arg);
     }
 

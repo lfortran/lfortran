@@ -1107,6 +1107,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
+                        break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
                         if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
@@ -1173,6 +1176,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
+                        break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
                         if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
@@ -1203,6 +1209,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                         break;
                     case ASR::exprType::StructInstanceMember:
                         e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+                        break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
                         break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);

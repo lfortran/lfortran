@@ -540,7 +540,7 @@ bool str_compare_ci(const unsigned char *pos, const char *s) {
 
 enum LineType {
     Comment, Statement, LabeledStatement, Continuation, EndOfFile,
-    ContinuationTab, StatementTab, Include, Directive,
+    ContinuationTab, StatementTab, Include, Directive, CompilerDirective,
 };
 
 bool is_fixed_form_include(const unsigned char *pos)
@@ -570,6 +570,12 @@ LineType determine_line_type(const unsigned char *pos, int line_length)
         // Empty line => classified as comment
         return LineType::Comment;
     } else if (*pos == '*' || *pos == 'c' || *pos == 'C' || *pos == '!') {
+        // Check for fixed-form compiler directive sentinel in columns 1-5
+        // (`[cC*!]gcc$`, `[cC*!]dir$`, `[cC*!]dec$`) with column 6 blank or '0'.
+        if (classify_directive_sentinel(pos, true) != CompilerDirectiveKind::None &&
+                (pos[5] == ' ' || pos[5] == '0')) {
+            return LineType::CompilerDirective;
+        }
         // Comment
         return LineType::Comment;
     } else if (*pos == '\0') {
@@ -602,7 +608,10 @@ LineType determine_line_type(const unsigned char *pos, int line_length)
                 return LineType::Comment;
             } else if (*p == '!') {
                 // A tab in columns 1-6 skips to column 7, so this '!' is not
-                // in column 6. The line is a comment.
+                // in column 6. Check for indented compiler directive sentinel.
+                if (classify_directive_sentinel(p, false) != CompilerDirectiveKind::None) {
+                    return LineType::CompilerDirective;
+                }
                 return LineType::Comment;
             } else if (is_digit(*pos) && *pos != '0') {
                 // A continuation line after a tab (non-zero digit immediately
@@ -628,12 +637,17 @@ LineType determine_line_type(const unsigned char *pos, int line_length)
                 || past_line_length(col, line_length)) {
             return LineType::Comment;
         }
-        if (*pos == '!' && col != 6) return LineType::Comment;
+        if (*pos == '!' && col != 6) {
+            if (classify_directive_sentinel(pos, false) != CompilerDirectiveKind::None) {
+                return LineType::CompilerDirective;
+            }
+            return LineType::Comment;
+        }
         if (col == 6) {
             if (*pos == ' ' || *pos == '0') {
                 // Column 6 is '0' (initial line, not continuation). If
                 // the rest of the line is blank or starts with '!', treat as
-                // comment.
+                // comment (or indented compiler directive).
                 pos++;
                 col += 1;
                 while (*pos == ' ' || *pos == '\t') {
@@ -642,8 +656,13 @@ LineType determine_line_type(const unsigned char *pos, int line_length)
                 }
                 if (*pos == '\0') return LineType::EndOfFile;
                 if (*pos == '\n' || (*pos == '\r' && *(pos+1) == '\n')
-                        || past_line_length(col, line_length)
-                        || *pos == '!') {
+                        || past_line_length(col, line_length)) {
+                    return LineType::Comment;
+                }
+                if (*pos == '!') {
+                    if (classify_directive_sentinel(pos, false) != CompilerDirectiveKind::None) {
+                        return LineType::CompilerDirective;
+                    }
                     return LineType::Comment;
                 }
                 return LineType::Statement;
@@ -738,6 +757,224 @@ void skip_rest_of_line(const std::string &s, size_t &pos)
         pos++;
     }
     if (pos < s.size()) pos++; // Skip the last '\n' if present
+}
+
+// Prescans a fixed-form compiler directive (`[cC*!]gcc$`/`dir$`/`dec$` in
+// cols 1-5 with col 6 blank/'0' and optional col-6 continuations, or indented
+// `!gcc$`/`!dir$`/`!dec$` with optional `&` continuations). Emits canonical
+// `"!gcc$ " + body + "\n"` (or `!dir$`/`!dec$`) when supported; otherwise
+// skips only the initial line like a comment.
+static void prescan_fixed_form_compiler_directive(
+        std::string &out, const std::string &s, size_t &pos,
+        int line_length, LocationManager &lm)
+{
+    auto strip_line_segment = [&](size_t line_begin, size_t body_begin,
+            int start_col, char &in_quote) -> std::string {
+        std::string seg;
+        int col = start_col;
+        size_t i = body_begin;
+        while (i < s.size() && s[i] != '\n') {
+            if (s[i] == '\r') {
+                i++;
+                continue;
+            }
+            if (past_line_length(col, line_length)) {
+                break;
+            }
+            char c = s[i];
+            if (in_quote != '\0') {
+                if (c == in_quote) {
+                    if (i + 1 < s.size() && s[i + 1] == in_quote &&
+                            !past_line_length(col + 1, line_length)) {
+                        seg += c;
+                        seg += c;
+                        i += 2;
+                        col += 2;
+                        continue;
+                    }
+                    in_quote = '\0';
+                }
+                seg += c;
+            } else {
+                if (c == '\'' || c == '"') {
+                    in_quote = c;
+                    seg += c;
+                } else if (c == '!') {
+                    break;
+                } else {
+                    seg += c;
+                }
+            }
+            i++;
+            col++;
+        }
+        (void)line_begin;
+        return seg;
+    };
+
+    auto trim_right_spaces = [](std::string &str) {
+        while (!str.empty() && (str.back() == ' ' || str.back() == '\t' || str.back() == '\r')) {
+            str.pop_back();
+        }
+    };
+
+    size_t start_pos = pos;
+    bool col1_sentinel = false;
+    CompilerDirectiveKind kind = classify_directive_sentinel(
+        (const unsigned char*)&s[pos], true);
+    size_t body_begin = pos;
+    int start_col = 1;
+    if (kind != CompilerDirectiveKind::None && pos + 5 < s.size() &&
+            (s[pos + 5] == ' ' || s[pos + 5] == '0')) {
+        col1_sentinel = true;
+        body_begin = pos + 6;
+        start_col = 7;
+    } else {
+        // Indented `!gcc$` / `!dir$` / `!dec$`
+        size_t p = pos;
+        int col = 1;
+        while (p < s.size() && s[p] != '\n' && s[p] != '!') {
+            if (s[p] == '\t' && col <= 6) {
+                col = 7;
+            } else {
+                col++;
+            }
+            p++;
+        }
+        kind = classify_directive_sentinel((const unsigned char*)&s[p], false);
+        LCOMPILERS_ASSERT(kind != CompilerDirectiveKind::None);
+        body_begin = p + 5;
+        start_col = col + 5;
+    }
+
+    char in_quote = '\0';
+    std::string body = strip_line_segment(pos, body_begin, start_col, in_quote);
+    size_t scan_pos = pos;
+    skip_rest_of_line(s, scan_pos);
+
+    if (col1_sentinel) {
+        // Collect fixed-form col-6 continuations with the same sentinel.
+        while (scan_pos < s.size()) {
+            size_t look = scan_pos;
+            // Skip intervening blank, plain comment, and line-marker lines
+            while (look < s.size()) {
+                const unsigned char *lp = (const unsigned char*)&s[look];
+                if (classify_directive_sentinel(lp, true) == kind) {
+                    break;
+                }
+                if (is_line_marker(lp)) {
+                    skip_rest_of_line(s, look);
+                    continue;
+                }
+                LineType lt_next = determine_line_type(lp, line_length);
+                if (lt_next == LineType::Comment &&
+                        classify_directive_sentinel(lp, true) == CompilerDirectiveKind::None) {
+                    skip_rest_of_line(s, look);
+                    continue;
+                }
+                break;
+            }
+            if (look >= s.size()) break;
+            const unsigned char *lp = (const unsigned char*)&s[look];
+            bool is_sentinel_cont = false;
+            if (classify_directive_sentinel(lp, true) == kind && look + 5 < s.size()) {
+                char col6 = s[look + 5];
+                if (col6 != ' ' && col6 != '0' && col6 != '\n' && col6 != '\r' && col6 != '\0') {
+                    is_sentinel_cont = true;
+                }
+            }
+            bool is_plain_fixed_cont = !is_sentinel_cont &&
+                determine_line_type(lp, line_length) == LineType::Continuation;
+            if (!is_sentinel_cont && !is_plain_fixed_cont) {
+                break;
+            }
+            trim_right_spaces(body);
+            if (!body.empty() && body.back() == '&') {
+                body.pop_back();
+            } else if (!body.empty()) {
+                body += ' ';
+            }
+            std::string cont = strip_line_segment(look, look + 6, 7, in_quote);
+            body += cont;
+            scan_pos = look;
+            skip_rest_of_line(s, scan_pos);
+        }
+    } else {
+        // Indented `!gcc$` / `!dir$` / `!dec$` with `&` continuation
+        while (true) {
+            trim_right_spaces(body);
+            if (body.empty() || body.back() != '&') break;
+            size_t look = scan_pos;
+            while (look < s.size()) {
+                const unsigned char *lp = (const unsigned char*)&s[look];
+                if (is_line_marker(lp)) {
+                    skip_rest_of_line(s, look);
+                    continue;
+                }
+                size_t p = look;
+                int c = 1;
+                while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) {
+                    if (s[p] == '\t' && c <= 6) c = 7;
+                    else c++;
+                    p++;
+                }
+                if (p < s.size() && s[p] == '!' &&
+                        classify_directive_sentinel((const unsigned char*)&s[p], false) == kind) {
+                    body.pop_back(); // remove trailing '&'
+                    size_t next_body = p + 5;
+                    int next_col = c + 5;
+                    while (next_body < s.size() && (s[next_body] == ' ' || s[next_body] == '\t')) {
+                        next_body++;
+                        next_col++;
+                    }
+                    bool leading_amp = (next_body < s.size() && s[next_body] == '&');
+                    if (leading_amp) {
+                        next_body++;
+                        next_col++;
+                    } else {
+                        body += ' ';
+                    }
+                    body += strip_line_segment(look, next_body, next_col, in_quote);
+                    scan_pos = look;
+                    skip_rest_of_line(s, scan_pos);
+                    goto next_indented_cont;
+                }
+                if (determine_line_type(lp, line_length) == LineType::Comment &&
+                        classify_directive_sentinel(lp, true) == CompilerDirectiveKind::None) {
+                    skip_rest_of_line(s, look);
+                    continue;
+                }
+                break;
+            }
+            break;
+        next_indented_cont:;
+        }
+    }
+
+    trim_right_spaces(body);
+    if (!is_supported_compiler_directive(kind, body)) {
+        // Unsupported hint: skip only the initial line like a comment.
+        pos = start_pos;
+        skip_rest_of_line(s, pos);
+        lm.files.back().out_start.push_back(source_offset(out.size()));
+        lm.files.back().in_start.push_back(source_offset(pos));
+        return;
+    }
+
+    lm.files.back().out_start.push_back(source_offset(out.size()));
+    lm.files.back().in_start.push_back(source_offset(start_pos));
+    if (kind == CompilerDirectiveKind::GCC) {
+        out += "!gcc$ ";
+    } else if (kind == CompilerDirectiveKind::Dir) {
+        out += "!dir$ ";
+    } else {
+        out += "!dec$ ";
+    }
+    out += body;
+    out += '\n';
+    pos = scan_pos;
+    lm.files.back().out_start.push_back(source_offset(out.size()));
+    lm.files.back().in_start.push_back(source_offset(pos));
 }
 
 // Only used in fixed-form, at the end of a line (or past the line length
@@ -1283,6 +1520,11 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     skip_rest_of_line(s, pos);
                     lm.files.back().out_start.push_back(source_offset(out.size()));
                     lm.files.back().in_start.push_back(source_offset(pos));
+                    break;
+                }
+                case LineType::CompilerDirective : {
+                    prescan_fixed_form_compiler_directive(out, s, pos,
+                        fixed_form_line_length, lm);
                     break;
                 }
                 case LineType::Statement : {

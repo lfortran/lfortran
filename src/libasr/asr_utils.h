@@ -3531,8 +3531,69 @@ ASR::asr_t* make_Variable_t_util(Allocator &al, const Location &a_loc,
     bool a_is_protected = false,
     ASR::pass_attrType a_pass_attr = ASR::pass_attrType::NotMethod, char* a_self_argument = nullptr,
     ASR::codimension_t* a_codims = nullptr, size_t n_codims = 0,
-    ASR::symbol_t* a_common_block = nullptr
+    ASR::symbol_t* a_common_block = nullptr,
+    ASR::ignore_tkr_t* a_ignore_tkr = nullptr
 );
+
+static inline bool has_ignore_tkr(const ASR::Variable_t* v) {
+    return v != nullptr && v->m_ignore_tkr != nullptr;
+}
+
+static inline bool ignore_tkr_type(const ASR::Variable_t* v) {
+    return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_type;
+}
+
+static inline bool ignore_tkr_kind(const ASR::Variable_t* v) {
+    return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_kind;
+}
+
+static inline bool ignore_tkr_rank(const ASR::Variable_t* v) {
+    return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_rank;
+}
+
+static inline bool ignore_tkr_device(const ASR::Variable_t* v) {
+    return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_device;
+}
+
+static inline bool ignore_tkr_contiguous(const ASR::Variable_t* v) {
+    return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_contiguous;
+}
+
+static inline ASR::ignore_tkr_t* make_ignore_tkr(Allocator &al,
+        const Location &loc, bool type, bool kind, bool rank,
+        bool device, bool contiguous) {
+    ASR::ignore_tkr_t* r = al.make_new<ASR::ignore_tkr_t>();
+    r->loc = loc;
+    r->m_type = type;
+    r->m_kind = kind;
+    r->m_rank = rank;
+    r->m_device = device;
+    r->m_contiguous = contiguous;
+    return r;
+}
+
+static inline ASR::ignore_tkr_t* duplicate_ignore_tkr(Allocator &al,
+        const ASR::ignore_tkr_t* src) {
+    if (src == nullptr) return nullptr;
+    return make_ignore_tkr(al, src->loc, src->m_type, src->m_kind, src->m_rank,
+        src->m_device, src->m_contiguous);
+}
+
+static inline ASR::expr_t* get_past_buffer_cast(ASR::expr_t* expr) {
+    while (expr != nullptr && ASR::is_a<ASR::BufferCast_t>(*expr)) {
+        expr = ASR::down_cast<ASR::BufferCast_t>(expr)->m_arg;
+    }
+    return expr;
+}
+
+static inline bool is_descriptor_dummy_for_ignore_tkr(const ASR::Variable_t* v) {
+    if (v == nullptr) return false;
+    ASR::ttype_t* t = type_get_past_allocatable_pointer(v->m_type);
+    if (!ASR::is_a<ASR::Array_t>(*t)) return false;
+    ASR::array_physical_typeType pt = ASR::down_cast<ASR::Array_t>(t)->m_physical_type;
+    return pt == ASR::array_physical_typeType::DescriptorArray ||
+           pt == ASR::array_physical_typeType::AssumedRankArray;
+}
 
 ASR::ttype_t* make_Array_t_util(Allocator& al, const Location& loc,
     ASR::ttype_t* type, ASR::dimension_t* m_dims, size_t n_dims,
@@ -4289,6 +4350,66 @@ inline bool is_unlimited_polymorphic_to_specific_type(ASR::ttype_t* variable_typ
         !is_type_parameter(*type_get_past_allocatable_pointer(variable_type));
 }
 
+// Check whether `actual_type` is type- and kind-compatible with `formal_type`
+// under the dummy argument's `ignore_tkr` exclusions `tkr`. Rank matching is
+// validated separately by callers (and relaxed only when `tkr.m_rank` is true).
+static inline bool check_ignore_tkr_type_match(
+        ASR::ttype_t* actual_type, ASR::ttype_t* formal_type,
+        const ASR::ignore_tkr_t& tkr,
+        ASR::expr_t* actual_expr = nullptr,
+        ASR::expr_t* formal_expr = nullptr) {
+    ASR::ttype_t* actual_elem = extract_type(actual_type);
+    ASR::ttype_t* formal_elem = extract_type(formal_type);
+    if (actual_elem == nullptr || formal_elem == nullptr) {
+        return false;
+    }
+    if (ASR::is_a<ASR::FunctionType_t>(*actual_elem) ||
+            ASR::is_a<ASR::FunctionType_t>(*formal_elem)) {
+        return false;
+    }
+    auto is_kinded_intrinsic = [](ASR::ttype_t* t) {
+        return ASR::is_a<ASR::Integer_t>(*t) ||
+               ASR::is_a<ASR::UnsignedInteger_t>(*t) ||
+               ASR::is_a<ASR::Real_t>(*t) ||
+               ASR::is_a<ASR::Complex_t>(*t) ||
+               ASR::is_a<ASR::Logical_t>(*t) ||
+               ASR::is_a<ASR::String_t>(*t);
+    };
+    if (tkr.m_type) {
+        if (!tkr.m_kind && actual_elem->type == formal_elem->type &&
+                is_kinded_intrinsic(actual_elem)) {
+            return extract_kind_from_ttype_t(actual_elem) ==
+                   extract_kind_from_ttype_t(formal_elem);
+        }
+        return true;
+    }
+    if (is_unlimited_polymorphic_to_specific_type(formal_elem, actual_elem)) {
+        return false;
+    }
+    if (is_unlimited_polymorphic_type(formal_elem)) {
+        return true;
+    }
+    if (tkr.m_kind && actual_elem->type == formal_elem->type &&
+            is_kinded_intrinsic(actual_elem)) {
+        return true;
+    }
+    if (ASR::is_a<ASR::StructType_t>(*formal_elem) &&
+            ASR::is_a<ASR::StructType_t>(*actual_elem) &&
+            actual_expr != nullptr && formal_expr != nullptr) {
+        ASR::symbol_t* s1 = get_struct_sym_from_struct_expr(actual_expr);
+        ASR::symbol_t* s2 = get_struct_sym_from_struct_expr(formal_expr);
+        if (s1 != nullptr && s2 != nullptr) {
+            s1 = symbol_get_past_external(s1);
+            s2 = symbol_get_past_external(s2);
+            if (is_class_type(formal_elem)) {
+                return check_class_assignment_compatibility(s2, s1);
+            }
+            return s1 == s2;
+        }
+    }
+    return check_equal_type(actual_elem, formal_elem, actual_expr, formal_expr);
+}
+
 bool is_elemental(ASR::symbol_t* x);
 
 
@@ -4695,7 +4816,8 @@ class SymbolDuplicator {
                 variable->m_presence, variable->m_value_attr, variable->m_target_attr,
                 variable->m_contiguous_attr, variable->m_bindc_name, variable->m_is_volatile,
                 variable->m_is_asynchronous, variable->m_is_protected, variable->m_pass_attr, variable->m_self_argument,
-                codims.p, codims.size()
+                codims.p, codims.size(), nullptr,
+                ASRUtils::duplicate_ignore_tkr(al, variable->m_ignore_tkr)
             ));
     }
 

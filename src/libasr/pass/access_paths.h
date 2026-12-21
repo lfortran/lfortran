@@ -334,6 +334,10 @@ inline bool path_of(const PointerTargets &pointers, ASR::expr_t *e, Path &path,
             return path_of(pointers,
                 ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg, path,
                 subscripts, depth + 1);
+        case ASR::exprType::BufferCast:
+            return path_of(pointers,
+                ASR::down_cast<ASR::BufferCast_t>(e)->m_arg, path,
+                subscripts, depth + 1);
         default:
             return false;
     }
@@ -358,6 +362,9 @@ inline ASR::symbol_t *designator_base(ASR::expr_t *e) {
                 break;
             case ASR::exprType::ArrayPhysicalCast:
                 e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+                break;
+            case ASR::exprType::BufferCast:
+                e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
                 break;
             default:
                 return nullptr;
@@ -755,6 +762,9 @@ public:
             }
             case ASR::exprType::ArrayPhysicalCast:
                 inquiry(ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg);
+                return;
+            case ASR::exprType::BufferCast:
+                inquiry(ASR::down_cast<ASR::BufferCast_t>(e)->m_arg);
                 return;
             default:
                 visit_expr(*e);

@@ -1,0 +1,182 @@
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+ --> tests/errors/ignore_tkr_err_01.f90:6:5
+  |
+6 |     !dir$ ignore_tkr a
+  |     ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+  --> tests/errors/ignore_tkr_err_01.f90:11:9
+   |
+11 |         !dir$ ignore_tkr x
+   |         ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `s` cannot ignore type, kind, or rank on a bind(C) assumed-length character descriptor dummy
+  --> tests/errors/ignore_tkr_err_01.f90:26:13
+   |
+26 |             !dir$ ignore_tkr (t) s
+   |             ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `sa` cannot ignore type, kind, or rank on a bind(C) assumed-length character descriptor dummy
+  --> tests/errors/ignore_tkr_err_01.f90:32:13
+   |
+32 |             !GCC$ attributes no_arg_check :: sa
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `x` with `ignore_tkr`/`no_arg_check` cannot have the value attribute
+  --> tests/errors/ignore_tkr_err_01.f90:50:9
+   |
+50 |         !GCC$ attributes no_arg_check :: x
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `local_y` in `ignore_tkr`/`no_arg_check` directive must be a dummy argument
+  --> tests/errors/ignore_tkr_err_01.f90:55:9
+   |
+55 |         !GCC$ attributes no_arg_check :: local_y
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `a` with `ignore_tkr`/`no_arg_check` cannot ignore rank on an assumed-shape or assumed-rank array
+  --> tests/errors/ignore_tkr_err_01.f90:61:9
+   |
+61 |         !dir$ ignore_tkr (r) a
+   |         ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `a` with `ignore_tkr`/`no_arg_check` cannot ignore rank on an assumed-shape or assumed-rank array
+  --> tests/errors/ignore_tkr_err_01.f90:66:9
+   |
+66 |         !GCC$ attributes no_arg_check :: a
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `a` with `ignore_tkr`/`no_arg_check` cannot be allocatable, pointer, or a coarray
+  --> tests/errors/ignore_tkr_err_01.f90:71:9
+   |
+71 |         !dir$ ignore_tkr (t) a
+   |         ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `a` with `ignore_tkr`/`no_arg_check` cannot be allocatable, pointer, or a coarray
+  --> tests/errors/ignore_tkr_err_01.f90:76:9
+   |
+76 |         !dir$ ignore_tkr (k) a
+   |         ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: procedure dummy argument `p` cannot have `ignore_tkr`/`no_arg_check`
+  --> tests/errors/ignore_tkr_err_01.f90:81:9
+   |
+81 |         !dir$ ignore_tkr p
+   |         ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: expected `::` in `attributes no_arg_check` directive
+  --> tests/errors/ignore_tkr_err_01.f90:87:9
+   |
+87 |         !GCC$ attributes no_arg_check a
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: expected dummy argument name(s) after `::` in `attributes no_arg_check` directive
+  --> tests/errors/ignore_tkr_err_01.f90:88:9
+   |
+88 |         !GCC$ attributes no_arg_check ::
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: missing `)` in `ignore_tkr` directive
+  --> tests/errors/ignore_tkr_err_01.f90:89:9
+   |
+89 |         !dir$ ignore_tkr (t a
+   |         ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: unknown `ignore_tkr` letter `q`
+  --> tests/errors/ignore_tkr_err_01.f90:90:9
+   |
+90 |         !dir$ ignore_tkr (q) a
+   |         ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: empty `()` in `ignore_tkr` directive
+  --> tests/errors/ignore_tkr_err_01.f90:91:9
+   |
+91 |         !dir$ ignore_tkr () a
+   |         ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: expected dummy argument name in `ignore_tkr` directive
+  --> tests/errors/ignore_tkr_err_01.f90:92:9
+   |
+92 |         !dir$ ignore_tkr a,
+   |         ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+  --> tests/errors/ignore_tkr_err_01.f90:99:9
+   |
+99 |         !dir$ ignore_tkr a
+   |         ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: ambiguous interfaces in generic 'ambig_gen' for 'ambig_a' and 'ambig_b'
+  --> tests/errors/ignore_tkr_err_01.f90:18:9
+   |
+18 |         module procedure ambig_b
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^ 'ambig_b' is not distinguishable from 'ambig_a' by its arguments
+   |
+17 |         module procedure ambig_a
+   |         ~~~~~~~~~~~~~~~~~~~~~~~~~ 'ambig_a' is specified here
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+   --> tests/errors/ignore_tkr_err_01.f90:127:5
+    |
+127 |     !dir$ ignore_tkr a
+    |     ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+   --> tests/errors/ignore_tkr_err_01.f90:132:5
+    |
+132 |     !dir$ ignore_tkr a
+    |     ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+   --> tests/errors/ignore_tkr_err_01.f90:140:5
+    |
+140 |     !dir$ ignore_tkr r8
+    |     ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+   --> tests/errors/ignore_tkr_err_01.f90:148:9
+    |
+148 |         !dir$ ignore_tkr r8
+    |         ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Type mismatch in argument `x`: expected `real(4)` but got `integer(4)`
+   --> tests/errors/ignore_tkr_err_01.f90:154:23
+    |
+154 |     call sub_k_scalar(i4)       ! type mismatch
+    |                       ^^ 
+
+semantic error: rank mismatch in argument `x`: the dummy argument is a scalar but the actual argument is an array of rank 1
+   --> tests/errors/ignore_tkr_err_01.f90:155:23
+    |
+155 |     call sub_k_scalar(d3)       ! array-to-scalar
+    |                       ^^ pass one element of the array instead
+
+semantic error: rank mismatch in argument `a`: expected an array of rank 1 but got a scalar
+   --> tests/errors/ignore_tkr_err_01.f90:156:22
+    |
+156 |     call sub_k_arr10(r8)        ! scalar-to-array
+    |                      ^^ 
+
+semantic error: rank mismatch in argument `a`: expected rank 2 but got rank 1
+   --> tests/errors/ignore_tkr_err_01.f90:157:24
+    |
+157 |     call sub_k_shape2d(d1)      ! 1D-to-2D assumed-shape
+    |                        ^^ 
+
+semantic error: Array passed into procedure has `3` elements but dummy argument `a` expects `10`.
+   --> tests/errors/ignore_tkr_err_01.f90:158:22
+    |
+158 |     call sub_k_arr10(d3)        ! explicit-shape too small (3 < 10)
+    |                      ^^ 
+
+semantic error: Type mismatch in argument `x`: expected `real(4)` but got `class(*) allocatable`
+   --> tests/errors/ignore_tkr_err_01.f90:159:23
+    |
+159 |     call sub_k_scalar(poly)     ! class(*) to (k)
+    |                       ^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `real(4)[:]` but got `integer(4)`
+   --> tests/errors/ignore_tkr_err_01.f90:160:22
+    |
+160 |     call sub_dk_real(i4)        ! (dk) rejecting type mismatch
+    |                      ^^ 

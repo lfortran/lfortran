@@ -9719,3 +9719,11 @@ endforeach()
 RUN(NAME file_read_unformatted_char_01 LABELS gfortran llvm)
 RUN(NAME ilp64_string_search_back_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME ilp64_cmd_env_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
+
+RUN(NAME directive_no_arg_check_01 LABELS gfortran llvm EXTRAFILES directive_no_arg_check_01c.c)
+RUN(NAME directive_no_arg_check_02 LABELS gfortran llvm EXTRAFILES directive_no_arg_check_02_mod.f90 directive_no_arg_check_01c.c)
+RUN(NAME directive_no_arg_check_03 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
+# no gfortran: gfortran does not support !dir$ ignore_tkr / !dec$ directives
+RUN(NAME directive_ignore_tkr_01 LABELS llvm EXTRAFILES directive_ignore_tkr_01c.c)
+# no gfortran: gfortran does not support cGCC$& sentinel continuations or indented !DIR$
+RUN(NAME directive_ignore_tkr_02 LABELS llvm EXTRA_ARGS --fixed-form)

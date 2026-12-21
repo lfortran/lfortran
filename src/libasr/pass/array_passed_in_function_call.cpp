@@ -1220,7 +1220,12 @@ public:
         /* For other frontends, we might need to traverse the arguments
            in reverse order. */
         for( size_t i = 0; i < x_n_args; i++ ) {
+            ASR::BufferCast_t* buf_cast = nullptr;
             ASR::expr_t* arg_expr = x_m_args[i].m_value;
+            if (arg_expr && ASR::is_a<ASR::BufferCast_t>(*arg_expr)) {
+                buf_cast = ASR::down_cast<ASR::BufferCast_t>(arg_expr);
+                arg_expr = buf_cast->m_arg;
+            }
             if ( arg_expr &&
                  (is_descriptor_array_casted_to_pointer_to_data(arg_expr) ||
                   (i < is_arg_contiguous_dummy.size() && is_arg_contiguous_dummy[i] &&
@@ -1257,11 +1262,16 @@ public:
                         && ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(
                             ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg_expr)->m_arg))); // TODO : remove -- Look `class_95.f90`  
                 if( ASRUtils::is_pointer(ASRUtils::expr_type(array_var_temporary)) && !unhandled_case ) {
-                    array_var_temporary_arg.m_value = array_physical_cast ?
+                    ASR::expr_t* passed_temp = array_physical_cast ?
                         ASRUtils::EXPR(ASR::make_ArrayPhysicalCast_t(al, loc,
                             array_var_temporary, ASR::array_physical_typeType::DescriptorArray, array_physical_cast->m_new,
                             array_physical_cast->m_type, nullptr)) :
                         array_var_temporary;
+                    if (buf_cast != nullptr) {
+                        passed_temp = ASRUtils::EXPR(ASR::make_BufferCast_t(
+                            al, buf_cast->base.base.loc, passed_temp, buf_cast->m_type, nullptr));
+                    }
+                    array_var_temporary_arg.m_value = passed_temp;
                     x_m_args_vec.push_back(al, array_var_temporary_arg);
                     // This should be always true as we pass `true` to `create_temporary_variable_for_array`
                     ASRUtils::ASRBuilder b(al, arg_expr_past_cast->base.loc);
@@ -1451,6 +1461,7 @@ public:
                     var->m_intent == ASR::intentType::InOut ||
                     var->m_intent == ASR::intentType::Unspecified);
                 is_arg_contiguous_dummy[i] = var && var->m_contiguous_attr &&
+                    !ASRUtils::ignore_tkr_contiguous(var) &&
                     ASRUtils::is_array(var->m_type) &&
                     !ASRUtils::is_allocatable(var->m_type) &&
                     !ASRUtils::is_pointer(var->m_type) &&

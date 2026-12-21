@@ -92,7 +92,14 @@ bool can_inline_in_block(const ASR::Function_t &function,
             function.n_args != n_args || function.n_body == 0) return false;
     for (size_t i = 0; i < n_args; i++) {
         if (!args[i].m_value ||
+                ASR::is_a<ASR::BufferCast_t>(*args[i].m_value) ||
                 !ASR::is_a<ASR::Var_t>(*function.m_args[i])) return false;
+        ASR::symbol_t *arg_sym = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(function.m_args[i])->m_v);
+        if (ASR::is_a<ASR::Variable_t>(*arg_sym) &&
+                ASRUtils::has_ignore_tkr(ASR::down_cast<ASR::Variable_t>(arg_sym))) {
+            return false;
+        }
     }
     std::vector<InlineScope> scopes;
     if (!collect_scopes({function.m_symtab, function.m_body, function.n_body},

@@ -595,6 +595,11 @@ static bool extract_constant_dims_from_expr(
                 al, ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg,
                 exprs_with_target, out_dims, depth + 1);
         }
+        case ASR::exprType::BufferCast: {
+            return extract_constant_dims_from_expr(
+                al, ASR::down_cast<ASR::BufferCast_t>(expr)->m_arg,
+                exprs_with_target, out_dims, depth + 1);
+        }
         case ASR::exprType::ArraySection: {
             ASR::ArraySection_t* sec = ASR::down_cast<ASR::ArraySection_t>(expr);
             size_t expected_rank = ASRUtils::extract_n_dims_from_ttype(expr_t);
@@ -5453,7 +5458,20 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         /* For other frontends, we might need to traverse the arguments
            in reverse order. */
         for( size_t i = 0; i < x_n_args; i++ ) {
-            ASR::Variable_t* dummy = (orig_args && x_m_args[i].m_value) ?
+            ASR::BufferCast_t* buf_cast = nullptr;
+            ASR::call_arg_t arg_item = x_m_args[i];
+            if (arg_item.m_value && ASR::is_a<ASR::BufferCast_t>(*arg_item.m_value)) {
+                buf_cast = ASR::down_cast<ASR::BufferCast_t>(arg_item.m_value);
+                arg_item.m_value = buf_cast->m_arg;
+            }
+            auto push_arg = [&](ASR::call_arg_t ca) {
+                if (buf_cast != nullptr && ca.m_value != nullptr) {
+                    ca.m_value = ASRUtils::EXPR(ASR::make_BufferCast_t(
+                        al, buf_cast->base.base.loc, ca.m_value, buf_cast->m_type, nullptr));
+                }
+                x_m_args_vec.push_back(al, ca);
+            };
+            ASR::Variable_t* dummy = (orig_args && arg_item.m_value) ?
                 ASRUtils::expr_to_variable_or_null(orig_args[i]) : nullptr;
             // A component of an array of derived type cannot be handed over as
             // it is: it is strided, while a dummy argument is reached either
@@ -5465,32 +5483,48 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             // instead of after the call.
             bool copy_in_copy_out = is_call && body_after_curr_stmt != nullptr &&
                 !inside_where &&
-                is_array_struct_member_designator(x_m_args[i].m_value) &&
+                is_array_struct_member_designator(arg_item.m_value) &&
                 !(dummy && ASRUtils::is_pointer(dummy->m_type));
             if( copy_in_copy_out ) {
-                copy_in_copy_out_argument(x_m_args_vec, x_m_args[i], dummy, name_hint);
+                copy_in_copy_out_argument(x_m_args_vec, arg_item, dummy, name_hint);
+                if (buf_cast != nullptr && x_m_args_vec.size() > 0 &&
+                        x_m_args_vec.p[x_m_args_vec.size() - 1].m_value != nullptr) {
+                    x_m_args_vec.p[x_m_args_vec.size() - 1].m_value =
+                        ASRUtils::EXPR(ASR::make_BufferCast_t(
+                            al, buf_cast->base.base.loc,
+                            x_m_args_vec.p[x_m_args_vec.size() - 1].m_value,
+                            buf_cast->m_type, nullptr));
+                }
                 continue;
             }
             if (orig_args &&
-                (x_m_args[i].m_value && !ASR::is_a<ASR::ArraySection_t>(*ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)))) {
+                (arg_item.m_value && !ASR::is_a<ASR::ArraySection_t>(*ASRUtils::get_past_array_physical_cast(arg_item.m_value)))) {
                 ASR::Variable_t* orig_variable = ASRUtils::expr_to_variable_or_null(orig_args[i]);
                 if (orig_variable && ASRUtils::is_pointer(orig_variable->m_type) &&
-                    is_array_null_pointer_constant(x_m_args[i].m_value)) {
+                    is_array_null_pointer_constant(arg_item.m_value)) {
                     // An argument of rank >= 1 bound to a pointer dummy is passed as
                     // the address of an array descriptor. The null pointer constant
                     // carries no descriptor, so associate it with a temporary pointer
                     // variable and pass that variable instead.
                     ASR::expr_t* null_constant =
-                        ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value);
+                        ASRUtils::get_past_array_physical_cast(arg_item.m_value);
                     pass_associated_pointer_temporary(x_m_args_vec, null_constant,
                         ASRUtils::expr_type(null_constant),
                         orig_variable->m_type_declaration, name_hint);
+                    if (buf_cast != nullptr && x_m_args_vec.size() > 0 &&
+                            x_m_args_vec.p[x_m_args_vec.size() - 1].m_value != nullptr) {
+                        x_m_args_vec.p[x_m_args_vec.size() - 1].m_value =
+                            ASRUtils::EXPR(ASR::make_BufferCast_t(
+                                al, buf_cast->base.base.loc,
+                                x_m_args_vec.p[x_m_args_vec.size() - 1].m_value,
+                                buf_cast->m_type, nullptr));
+                    }
                     continue;
                 }
                 if (is_call && current_body != nullptr &&
-                    is_target_of_pointer_dummy(x_m_args[i].m_value, orig_variable) &&
+                    is_target_of_pointer_dummy(arg_item.m_value, orig_variable) &&
                     !is_maybe_absent_actual_of_optional_dummy(
-                        x_m_args[i].m_value, orig_variable)) {
+                        arg_item.m_value, orig_variable)) {
                     // A pointer dummy given a nonpointer, nonallocatable
                     // array target becomes associated with it. Such an
                     // array has no pointer descriptor of its own, so
@@ -5501,41 +5535,49 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     // dummy that is not INTENT(IN).
                     LCOMPILERS_ASSERT(orig_variable->m_intent == ASRUtils::intent_in);
                     ASR::expr_t* target =
-                        ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value);
+                        ASRUtils::get_past_array_physical_cast(arg_item.m_value);
                     ASR::ttype_t* pointer_type = get_pointer_type_for_target(
                         al, target, target->base.loc);
                     pass_associated_pointer_temporary(x_m_args_vec, target,
                         pointer_type, orig_variable->m_type_declaration, name_hint);
+                    if (buf_cast != nullptr && x_m_args_vec.size() > 0 &&
+                            x_m_args_vec.p[x_m_args_vec.size() - 1].m_value != nullptr) {
+                        x_m_args_vec.p[x_m_args_vec.size() - 1].m_value =
+                            ASRUtils::EXPR(ASR::make_BufferCast_t(
+                                al, buf_cast->base.base.loc,
+                                x_m_args_vec.p[x_m_args_vec.size() - 1].m_value,
+                                buf_cast->m_type, nullptr));
+                    }
                     continue;
                 }
                 if (orig_variable &&
                     (orig_variable->m_intent == ASRUtils::intent_out ||
                      orig_variable->m_intent == ASRUtils::intent_inout ||
                      ASRUtils::is_pointer(orig_variable->m_type))) {
-                    x_m_args_vec.push_back(al, x_m_args[i]);
+                    push_arg(arg_item);
                     continue;
                 }
                 if (orig_variable && orig_variable->m_target_attr &&
-                    x_m_args[i].m_value) {
+                    arg_item.m_value) {
                     ASR::expr_t* arg_no_cast =
-                        ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value);
+                        ASRUtils::get_past_array_physical_cast(arg_item.m_value);
                     if (ASR::is_a<ASR::Var_t>(*arg_no_cast) ||
                         ASR::is_a<ASR::ArrayItem_t>(*arg_no_cast) ||
                         ASR::is_a<ASR::StructInstanceMember_t>(*arg_no_cast)) {
-                        x_m_args_vec.push_back(al, x_m_args[i]);
+                        push_arg(arg_item);
                         continue;
                     }
                 }
             }
-            if (is_elemental_array_call && x_m_args[i].m_value != nullptr) {
+            if (is_elemental_array_call && arg_item.m_value != nullptr) {
                 // The loop that evaluates this call element by element
                 // indexes its array actuals through their base arrays, just
                 // as it does the operands of an elemental intrinsic.
-                ASR::expr_t* actual = x_m_args[i].m_value;
+                ASR::expr_t* actual = arg_item.m_value;
                 ASR::expr_t* operation = ASRUtils::get_past_array_physical_cast(actual);
                 if (sections_read_in_place.count(actual) > 0 ||
                         sections_read_in_place.count(operation) > 0) {
-                    x_m_args_vec.push_back(al, x_m_args[i]);
+                    push_arg(arg_item);
                     continue;
                 }
                 if (operations_read_in_place.count(operation) > 0) {
@@ -5543,7 +5585,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     ASR::call_arg_t call_arg;
                     call_arg.loc = operation->base.loc;
                     call_arg.m_value = operation;
-                    x_m_args_vec.push_back(al, call_arg);
+                    push_arg(call_arg);
                     continue;
                 }
                 if (into_section_target &&
@@ -5552,7 +5594,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     // statement assigns, one element at a time, so this actual
                     // is read element by element as well.
                     visit_expr(*actual);
-                    x_m_args_vec.push_back(al, x_m_args[i]);
+                    push_arg(arg_item);
                     continue;
                 }
                 if (inside_where && !in_non_elemental_call &&
@@ -5562,26 +5604,26 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     continue;
                 }
             }
-            if( is_temporary_needed(x_m_args[i].m_value) ) {
-                visit_call_arg(x_m_args[i]);
+            if( is_temporary_needed(arg_item.m_value) ) {
+                visit_call_arg(arg_item);
                 // E.g. the target `b(1:2)` of the elemental defined
                 // assignment `b(1:2) = b(2:3)`, which is passed to its
                 // `intent(inout)` dummy.
                 bool is_defined_by_callee = is_call && dummy &&
                     (dummy->m_intent == ASRUtils::intent_out ||
                      dummy->m_intent == ASRUtils::intent_inout);
-                ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(x_m_args[i].m_value, al, current_body, name_hint, current_scope, exprs_with_target,
+                ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(arg_item.m_value, al, current_body, name_hint, current_scope, exprs_with_target,
                     is_defined_by_callee);
                 replaced_call_arg = replaced_call_arg || is_call;
-                if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*x_m_args[i].m_value) ) {
-                    ASR::ArrayPhysicalCast_t* x_m_args_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x_m_args[i].m_value);
+                if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg_item.m_value) ) {
+                    ASR::ArrayPhysicalCast_t* x_m_args_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg_item.m_value);
                     array_var_temporary = rebuild_array_physical_cast(
                         al, x_m_args_i, array_var_temporary);
                 } else if( is_call &&
-                           ASRUtils::is_array(ASRUtils::expr_type(x_m_args[i].m_value)) &&
+                           ASRUtils::is_array(ASRUtils::expr_type(arg_item.m_value)) &&
                            ASRUtils::is_array(ASRUtils::expr_type(array_var_temporary)) ) {
                     ASR::array_physical_typeType orig_ptype = ASRUtils::extract_physical_type(
-                        ASRUtils::expr_type(x_m_args[i].m_value));
+                        ASRUtils::expr_type(arg_item.m_value));
                     ASR::array_physical_typeType temp_ptype = ASRUtils::extract_physical_type(
                         ASRUtils::expr_type(array_var_temporary));
                     if( temp_ptype == ASR::array_physical_typeType::FixedSizeArray &&
@@ -5590,17 +5632,17 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                             al, ASRUtils::expr_type(array_var_temporary),
                             nullptr, orig_ptype, true);
                         array_var_temporary = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
-                            al, x_m_args[i].m_value->base.loc, array_var_temporary,
+                            al, arg_item.m_value->base.loc, array_var_temporary,
                             temp_ptype, orig_ptype, cast_type, nullptr));
                     }
                 }
                 ASR::call_arg_t call_arg;
                 call_arg.loc = array_var_temporary->base.loc;
                 call_arg.m_value = array_var_temporary;
-                x_m_args_vec.push_back(al, call_arg);
-            } else if( x_m_args[i].m_value &&
-                       !ASRUtils::is_array(ASRUtils::expr_type(x_m_args[i].m_value)) &&
-                       ASRUtils::is_struct(*ASRUtils::expr_type(x_m_args[i].m_value)) &&
+                push_arg(call_arg);
+            } else if( arg_item.m_value &&
+                       !ASRUtils::is_array(ASRUtils::expr_type(arg_item.m_value)) &&
+                       ASRUtils::is_struct(*ASRUtils::expr_type(arg_item.m_value)) &&
                        // Left to subroutine_from_function, which returns the
                        // result into a variable that is finalized once the
                        // statement is done (see ReplaceExprWithTemporary::
@@ -5608,50 +5650,50 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                        // and invoked once per element, which would evaluate
                        // the reference again for each of them.
                        (is_elemental_array_call ||
-                        !ASRUtils::is_finalizable_function_reference(x_m_args[i].m_value)) &&
+                        !ASRUtils::is_finalizable_function_reference(arg_item.m_value)) &&
                        !ASR::is_a<ASR::Var_t>(
-                            *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
+                            *ASRUtils::get_past_array_physical_cast(arg_item.m_value)) &&
                        !ASR::is_a<ASR::ArrayItem_t>(
-                            *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
+                            *ASRUtils::get_past_array_physical_cast(arg_item.m_value)) &&
                        // A view of the dynamic value of an addressable
                        // expression, such as a TYPE IS selector, is passed as
                        // it is.
                        !(is_call && !is_caller_copied_value_dummy(dummy) &&
                          ASR::is_a<ASR::Cast_t>(
-                              *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
-                         is_directly_addressable_expr(x_m_args[i].m_value)) &&
+                              *ASRUtils::get_past_array_physical_cast(arg_item.m_value)) &&
+                         is_directly_addressable_expr(arg_item.m_value)) &&
                        // A component is passed as it is to a procedure,
                        // which may define the dummy, e.g. `h%item` with an
                        // allocatable `item` bound to a dummy without intent.
                        !(ASR::is_a<ASR::StructInstanceMember_t>(
-                            *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) &&
+                            *ASRUtils::get_past_array_physical_cast(arg_item.m_value)) &&
                          ((is_call && !is_caller_copied_value_dummy(dummy)) ||
-                          (!ASRUtils::is_allocatable(ASRUtils::expr_type(x_m_args[i].m_value)) &&
-                           !ASRUtils::is_pointer(ASRUtils::expr_type(x_m_args[i].m_value))))) &&
+                          (!ASRUtils::is_allocatable(ASRUtils::expr_type(arg_item.m_value)) &&
+                           !ASRUtils::is_pointer(ASRUtils::expr_type(arg_item.m_value))))) &&
                        !ASR::is_a<ASR::PointerNullConstant_t>(
-                            *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value)) ) {
-                visit_call_arg(x_m_args[i]);
+                            *ASRUtils::get_past_array_physical_cast(arg_item.m_value)) ) {
+                visit_call_arg(arg_item);
                 // The copy also keeps the argument's value when the
                 // constructor is built in the assignment target that the
                 // argument reads, e.g. `b = p_t(b%q, b%p)`.
                 bool is_constructor_component_source = !is_call &&
                     ASR::is_a<ASR::StructInstanceMember_t>(
-                        *ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value));
+                        *ASRUtils::get_past_array_physical_cast(arg_item.m_value));
                 ASR::expr_t* struct_var_temporary = create_and_allocate_temporary_variable_for_struct(
-                    ASRUtils::get_past_array_physical_cast(x_m_args[i].m_value), name_hint, al, current_body,
+                    ASRUtils::get_past_array_physical_cast(arg_item.m_value), name_hint, al, current_body,
                     current_scope, exprs_with_target, realloc_lhs,
                     is_constructor_component_source);
-                if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*x_m_args[i].m_value) ) {
-                    ASR::ArrayPhysicalCast_t* x_m_args_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(x_m_args[i].m_value);
+                if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg_item.m_value) ) {
+                    ASR::ArrayPhysicalCast_t* x_m_args_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg_item.m_value);
                     struct_var_temporary = rebuild_array_physical_cast(
                         al, x_m_args_i, struct_var_temporary);
                 }
                 ASR::call_arg_t struct_var_temporary_arg;
                 struct_var_temporary_arg.loc = struct_var_temporary->base.loc;
                 struct_var_temporary_arg.m_value = struct_var_temporary;
-                x_m_args_vec.push_back(al, struct_var_temporary_arg);
+                push_arg(struct_var_temporary_arg);
             } else {
-                x_m_args_vec.push_back(al, x_m_args[i]);
+                push_arg(arg_item);
             }
         }
     }
@@ -10757,6 +10799,7 @@ class VerifySimplifierASROutput:
     }
 
     void check_for_var_if_array(ASR::expr_t* expr) {
+        expr = ASRUtils::get_past_buffer_cast(expr);
         if ( is_temporary_needed(expr) && sections_read_in_place.count(expr) == 0 &&
                 assignment_sections_read_in_place.count(expr) == 0 ) {
             // A coindexed object is read into a temporary, and written back,
@@ -10811,11 +10854,12 @@ class VerifySimplifierASROutput:
     void traverse_call_args(ASR::call_arg_t* m_args, size_t n_args,
             ASR::expr_t **orig_args = nullptr, bool elemental = false) {
         for( size_t i = 0; i < n_args; i++ ) {
-            if (elemental && m_args[i].m_value != nullptr) {
+            ASR::expr_t* unwrapped_val = ASRUtils::get_past_buffer_cast(m_args[i].m_value);
+            if (elemental && unwrapped_val != nullptr) {
                 // An elemental array call that the loop evaluates element by
                 // element keeps the sections and operations that ArgSimplifier
                 // left in place (see get_sections_read_in_place).
-                ASR::expr_t* actual = m_args[i].m_value;
+                ASR::expr_t* actual = unwrapped_val;
                 ASR::expr_t* operation = ASRUtils::get_past_array_physical_cast(actual);
                 if (sections_read_in_place.count(actual) > 0 ||
                         sections_read_in_place.count(operation) > 0 ||
@@ -10827,7 +10871,7 @@ class VerifySimplifierASROutput:
                 }
             }
             if (orig_args &&
-                (m_args[i].m_value && !ASR::is_a<ASR::ArraySection_t>(*ASRUtils::get_past_array_physical_cast(m_args[i].m_value)))) {
+                (unwrapped_val && !ASR::is_a<ASR::ArraySection_t>(*ASRUtils::get_past_array_physical_cast(unwrapped_val)))) {
                 ASR::Variable_t* orig_variable = ASRUtils::expr_to_variable_or_null(orig_args[i]);
                 if (orig_variable &&
                     (orig_variable->m_intent == ASRUtils::intent_out ||
@@ -10836,7 +10880,7 @@ class VerifySimplifierASROutput:
                     continue;
                 }
             }
-            check_for_var_if_array(m_args[i].m_value);
+            check_for_var_if_array(unwrapped_val);
         }
     }
 

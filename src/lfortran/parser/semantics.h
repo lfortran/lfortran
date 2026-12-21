@@ -461,12 +461,39 @@ static inline ast_t* VAR_DECL_PRAGMA2(Allocator &al, Location &loc,
                 LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
             return nullptr;
         }
-    } else {
-            diagnostics.add(LCompilers::diag::Diagnostic(
-                "Unsupported compiler directive (pragma)",
-                LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
-            return nullptr;
+    } else if (t.size() >= 5 && t[0] == '!' && t[4] == '$') {
+        LCompilers::LFortran::CompilerDirectiveKind kind =
+            LCompilers::LFortran::classify_directive_sentinel(
+                (const unsigned char*)t.c_str(), false);
+        if (kind != LCompilers::LFortran::CompilerDirectiveKind::None) {
+            std::string body = t.substr(5);
+            size_t pos = 0;
+            while (pos < body.size() &&
+                    (body[pos] == ' ' || body[pos] == '\t' || body[pos] == '\v' || body[pos] == '\r')) {
+                pos++;
+            }
+            std::string trimmed = body.substr(pos);
+            LCompilers::LFortran::AST::pragma_typeType ptype =
+                LCompilers::LFortran::AST::DirPragma;
+            if (kind == LCompilers::LFortran::CompilerDirectiveKind::GCC) {
+                ptype = LCompilers::LFortran::AST::GCCPragma;
+            } else if (kind == LCompilers::LFortran::CompilerDirectiveKind::Dir) {
+                ptype = LCompilers::LFortran::AST::DirPragma;
+            } else if (kind == LCompilers::LFortran::CompilerDirectiveKind::Dec) {
+                if (LCompilers::LFortran::directive_starts_with_word_ci(trimmed, 0, "attributes")) {
+                    ptype = LCompilers::LFortran::AST::GCCPragma;
+                } else {
+                    ptype = LCompilers::LFortran::AST::DirPragma;
+                }
+            }
+            return make_DeclarationPragma_t(al, loc, ptype,
+                LCompilers::s2c(al, trimmed), trivia);
+        }
     }
+    diagnostics.add(LCompilers::diag::Diagnostic(
+        "Unsupported compiler directive (pragma)",
+        LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
+    return nullptr;
 }
 
 #define VAR_DECL_PRAGMA(text, trivia, l) \
