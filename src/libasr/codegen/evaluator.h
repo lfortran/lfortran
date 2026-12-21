@@ -60,6 +60,7 @@ struct LLVMTargetConfig {
     bool emit_cpu_attribute = false;
     bool host_target = false;
     bool fast = false;
+    OptLevel opt_level = OptLevel::O0;
     // `--fast` without `--no-fast-math`: the backend may fuse a multiply and
     // an add into an FMA, like `-ffp-contract=fast` in clang and flang.
     bool fast_math = false;

@@ -28,6 +28,14 @@ enum class RelocationModel {
     PIE,
 };
 
+enum class OptLevel {
+    O0,
+    O1,
+    O2,
+    O3,
+    Os,
+};
+
 enum class CodeModel {
     Default,
     Tiny,
@@ -106,6 +114,7 @@ struct PassOptions {
     bool always_run = false; // for unused_functions pass
     bool inline_external_symbol_calls = true; // for inline_function_calls pass
     bool fast = false; // optimizations of --fast and --fast-safe
+    OptLevel opt_level = OptLevel::O0; // LLVM optimization level (-O0/-O1/-O2/-O3/-Os)
     bool no_fast_math = false; // disable fast-math optimizations (NaN, Inf, etc.)
     // --fast-safe: the optimizations of --fast, with every runtime check
     // still on. LLVM is not told that a runtime error cannot happen.
