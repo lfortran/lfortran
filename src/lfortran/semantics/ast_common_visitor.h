@@ -9542,11 +9542,13 @@ public:
             bool is_subroutine = false;
             external_procedures.push_back(sym);
             // The EXTERNAL attribute makes `sym` a local name of this scope,
-            // which hides a generic interface or block data unit accessible
-            // from the host/global scope (F2023 19.5.1.4). Such an entity does
-            // not define the characteristics of the external procedure.
-            if (sym_ && !local_sym && (ASR::is_a<ASR::GenericProcedure_t>(
-                    *ASRUtils::symbol_get_past_external(sym_))
+            // which hides a dummy argument's host namesake, generic interface,
+            // block data unit, or non-enclosing module accessible from the
+            // host/global scope (F2023 19.5.1.4). Such an entity does not
+            // define the characteristics of the external procedure.
+            if (sym_ && !local_sym && (is_dummy_arg
+                    || ASR::is_a<ASR::GenericProcedure_t>(
+                        *ASRUtils::symbol_get_past_external(sym_))
                     || sym_is_block_data || is_non_enclosing_module(sym_))) {
                 sym_ = nullptr;
             }
@@ -9619,8 +9621,9 @@ public:
                     }
                 }
             } else if (sym_) {
-                if (ASR::is_a<ASR::Function_t>(*sym_)) {
-                    ASR::Function_t* func_sym = ASR::down_cast<ASR::Function_t>(sym_);
+                ASR::symbol_t *sym_past_ext = ASRUtils::symbol_get_past_external(sym_);
+                if (ASR::is_a<ASR::Function_t>(*sym_past_ext)) {
+                    ASR::Function_t* func_sym = ASR::down_cast<ASR::Function_t>(sym_past_ext);
                     if (!func_sym->m_return_var) {
                         is_subroutine = true;
                     }
