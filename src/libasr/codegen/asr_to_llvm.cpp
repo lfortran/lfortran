@@ -16450,7 +16450,7 @@ public:
         // double pointer, so we need to load one time and then
         // use it later on.
         ASR::ttype_t* asr_type = ASRUtils::expr_type(asr_expr);
-        if((ASR::is_a<ASR::Pointer_t>(*asr_type) || ASR::is_a<ASR::Allocatable_t>(*asr_type)) &&
+        if(LLVM::is_llvm_pointer(*asr_type) &&
             (LLVM::is_llvm_pointer(*ASRUtils::type_get_past_allocatable_pointer(asr_type))
              || ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(asr_type))
              || ASR::is_a<ASR::Pointer_t>(*asr_type))) {
@@ -16594,12 +16594,15 @@ public:
                 }
             }
             tmp = GetPointerCPtrUtil(tmp, x.m_arg);
-        } else if(ASRUtils::is_character(*expr_type(x.m_arg))
+        }
+        ASR::expr_t* target_expr = ASR::is_a<ASR::GetPointer_t>(*x.m_arg)
+            ? ASR::down_cast<ASR::GetPointer_t>(x.m_arg)->m_arg : x.m_arg;
+        if (ASRUtils::is_character(*expr_type(x.m_arg))
                 // An inline bind(C)/SEQUENCE member already points to its bytes
-                && !ASRUtils::is_inline_character_struct_member(
-                    ASR::down_cast<ASR::GetPointer_t>(x.m_arg)->m_arg)){ // Targetted physicalType is `char*`
+                && !ASRUtils::is_inline_character_struct_member(target_expr)) {
+            // Targetted physicalType is `char*`
             tmp = llvm_utils->get_string_data(ASRUtils::get_string_type(x.m_arg), tmp);
-        } else {
+        } else if (ASR::is_a<ASR::GetPointer_t>(*x.m_arg)) {
             tmp = assumed_type_actual_address(x.m_arg, tmp);
         }
         tmp = builder->CreateBitCast(tmp,
