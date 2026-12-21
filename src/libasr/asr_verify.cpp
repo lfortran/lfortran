@@ -44,6 +44,17 @@ bool valid_name(const char *s) {
     return true;
 }
 
+bool valid_module_dep_name(const char *s) {
+    if (s == nullptr) return false;
+    std::string name = s;
+    auto at = name.find('@');
+    if (at == std::string::npos) {
+        return valid_name(s);
+    }
+    return valid_name(name.substr(0, at).c_str())
+        && valid_name(name.substr(at + 1).c_str());
+}
+
 // Finds the rank of the `select rank` block whose body is `block` and whose
 // selector is `selector`; `rank` stays -1 if `block` is not such a block.
 class SelectRankBlockFinder : public BaseWalkVisitor<SelectRankBlockFinder>
@@ -716,7 +727,7 @@ public:
                 "A module dependency must not be a nullptr");
             require(std::string(x.m_dependencies[i]) != "",
                 "A module dependency must not be an empty string");
-            require(valid_name(x.m_dependencies[i]),
+            require(valid_module_dep_name(x.m_dependencies[i]),
                 "A module dependency must be a valid string");
         }
         verify_separate_module_procedures(x, parent_symtab);

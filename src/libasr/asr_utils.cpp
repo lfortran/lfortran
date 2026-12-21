@@ -2050,46 +2050,21 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
     }
 
     if (mod->m_has_submodules) {
-        std::vector<ASR::Module_t*> pending;
-        std::unordered_set<ASR::Module_t*> visited_submods;
-        pending.push_back(mod);
-        visited_submods.insert(mod);
-        while (!pending.empty()) {
-            ASR::Module_t* current = pending.back();
-            pending.pop_back();
-            // Include any child submodules already present in memory (e.g.
-            // compiled in the same monolithic invocation) so their own
-            // disk-only descendants are still discovered without reading
-            // stale .smod files for in-memory submodules.
-            for (const auto &kv : symtab->get_scope()) {
-                if (ASR::is_a<ASR::Module_t>(*kv.second)) {
-                    ASR::Module_t *existing = ASR::down_cast<ASR::Module_t>(kv.second);
-                    if (existing->m_parent_module != nullptr
-                            && std::string(existing->m_parent_module) == std::string(current->m_name)
-                            && visited_submods.insert(existing).second) {
-                        pending.push_back(existing);
-                    }
-                }
-            }
-            std::vector<ASR::TranslationUnit_t*> submods;
-            Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> res
-                = ASRUtils::find_and_load_submodules(al, std::string(current->m_name), *symtab, pass_options, lm);
-            if (res.ok) {
-                submods = res.result;
-            } else {
-                std::string error_message = res.error.message;
-                err(error_message, loc);
-            }
-            for (size_t i=0;i<submods.size();i++) {
-                ASR::Module_t *submod = ASRUtils::extract_module(*submods[i]);
-                if (symtab->get_symbol(std::string(submod->m_name)) == nullptr) {
-                    symtab->add_symbol(std::string(submod->m_name), (ASR::symbol_t*)submod);
-                    submod->m_symtab->parent = symtab;
-                    submod->m_loaded_from_mod = true;
-                    if (visited_submods.insert(submod).second) {
-                        pending.push_back(submod);
-                    }
-                }
+        std::vector<ASR::TranslationUnit_t*> submods;
+        Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> res
+            = ASRUtils::find_and_load_submodules(al, std::string(mod->m_name), *symtab, pass_options, lm);
+        if (res.ok) {
+            submods = res.result;
+        } else {
+            std::string error_message = res.error.message;
+            err(error_message, loc);
+        }
+        for (size_t i=0;i<submods.size();i++) {
+            ASR::Module_t *submod = ASRUtils::extract_module(*submods[i]);
+            if (symtab->get_symbol(std::string(submod->m_name)) == nullptr) {
+                symtab->add_symbol(std::string(submod->m_name), (ASR::symbol_t*)submod);
+                submod->m_symtab->parent = symtab;
+                submod->m_loaded_from_mod = true;
             }
         }
     }
@@ -2550,7 +2525,8 @@ std::vector<std::filesystem::path> get_mod_files_dirs(
 }
 
 bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options) {
-    std::filesystem::path filename {msym + ".mod"};
+    bool is_submodule = msym.find('@') != std::string::npos;
+    std::filesystem::path filename {msym + (is_submodule ? ".smod" : ".mod")};
     for (const auto &path : get_mod_files_dirs(pass_options)) {
         std::filesystem::path full_path = path / filename;
         std::error_code ec;
@@ -2569,17 +2545,16 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                                                 LCompilers::PassOptions& pass_options,
                                                 LCompilers::LocationManager &lm,
                                                 bool prefer_runtime_dir) {
-    std::filesystem::path filename {msym + ".mod"};
+    bool is_submodule = msym.find('@') != std::string::npos;
+    std::filesystem::path filename {msym + (is_submodule ? ".smod" : ".mod")};
     auto mod_files_dirs = get_mod_files_dirs_with_provenance(
         pass_options, intrinsic || prefer_runtime_dir);
 
-    bool found_empty_mod = false;
     for (const auto &[path, from_runtime_dir] : mod_files_dirs) {
         std::string modfile;
         std::filesystem::path full_path = path / filename;
         if (read_file(full_path.string(), modfile)) {
             if (modfile.empty()) {
-                found_empty_mod = true;
                 continue;
             }
             Result<ASR::TranslationUnit_t*, ErrorMessage> res = load_modfile(al, modfile, false, symtab, lm);
@@ -2609,36 +2584,6 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
         }
     }
 
-    if (found_empty_mod) {
-        std::string smod_suffix = "@" + msym + ".smod";
-        for (const auto &[path, from_runtime_dir] : mod_files_dirs) {
-            std::filesystem::path search_dir = path.empty() ? std::filesystem::path(".") : path;
-            if (!std::filesystem::is_directory(search_dir)) continue;
-            for (auto &entry : std::filesystem::directory_iterator(search_dir)) {
-                std::string fname = entry.path().filename().string();
-                if (fname.size() > smod_suffix.size() &&
-                    fname.compare(fname.size() - smod_suffix.size(),
-                                  smod_suffix.size(), smod_suffix) == 0) {
-                    std::string smodfile;
-                    if (read_file(entry.path().string(), smodfile) && !smodfile.empty()) {
-                        Result<ASR::TranslationUnit_t*, ErrorMessage> res = load_modfile(al, smodfile, false, symtab, lm);
-                        if (res.ok) {
-                            ASR::TranslationUnit_t* asr = res.result;
-                            if (intrinsic) {
-                                set_intrinsic(asr);
-                            } else if (from_runtime_dir) {
-                                extract_module(*asr)->m_intrinsic = true;
-                            }
-                            return asr;
-                        } else {
-                            return res.error;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     return ErrorMessage("Module '" + msym + "' modfile was not found");
 }
 
@@ -2657,8 +2602,7 @@ Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodu
             std::string submod_filename = file.path().filename().string();
             if (startswith(submod_filename, smod_prefix) && endswith(submod_filename, ".smod")) {
                 std::string submod_name = submod_filename.substr(
-                    smod_prefix.size(),
-                    submod_filename.size() - smod_prefix.size() - 5);
+                    0, submod_filename.size() - 5);
                 if (symtab.get_symbol(submod_name) != nullptr) {
                     continue;
                 }
