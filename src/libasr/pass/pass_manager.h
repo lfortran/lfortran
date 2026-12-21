@@ -120,6 +120,10 @@ namespace LCompilers {
         RunOpenMP = 1 << 2,
         // Only when coarrays (--coarray) are enabled.
         RunCoarray = 1 << 3,
+        // Only without --gpu-cpu-fallback, which makes the
+        // unsupported-construct check keep a loop on the host instead of
+        // rejecting it.
+        RunNoCpuFallback = 1 << 4,
     };
 
     struct PipelinePass {
@@ -155,6 +159,7 @@ namespace LCompilers {
             {"sign_from_value", &pass_replace_sign_from_value},
             {"inline_function_calls", &pass_inline_function_calls},
             {"dead_code_removal", &pass_dead_code_removal},
+            {"dead_branch_removal", &pass_dead_branch_removal},
             {"forall", &pass_replace_for_all},
             {"select_case", &pass_replace_select_case},
             {"array_dim_intrinsics_update", &pass_update_array_dim_intrinsic_calls},
@@ -335,6 +340,8 @@ namespace LCompilers {
                     !pass_options.gpu_offload_cuda) return false;
             if ((pass.when & RunOpenMP) && !pass_options.openmp) return false;
             if ((pass.when & RunCoarray) && !pass_options.coarray) return false;
+            if ((pass.when & RunNoCpuFallback) &&
+                    pass_options.gpu_allow_cpu_fallback) return false;
             return true;
         }
 
@@ -389,6 +396,28 @@ namespace LCompilers {
                 // calls to empty subroutines before lowering passes materialize
                 // temporaries, return slots, or split call-site arguments.
                 {"dead_code_removal", RunFast},
+                // With a GPU backend and without --gpu-cpu-fallback,
+                // fold the IF and SELECT CASE constructs whose condition or
+                // selector is known at compile time that dead_code_removal
+                // can fold, which drops the branch or the cases that never
+                // run: parallel_dispatch checks each parallel loop, and the
+                // procedures it calls, for constructs the device cannot run,
+                // and there it rejects a loop with one, which a statement
+                // that never runs must not cause in one mode only. It is
+                // dead_code_removal restricted to that folding, and it drops
+                // no reference to a function the program defines. With
+                // --fast, dead_code_removal has already run and removes more,
+                // so a loop whose only unsupported construct is in what only
+                // it removes is accepted only with --fast. A dead statement
+                // that neither removes keeps its loop off the device in both
+                // modes.
+                // With --gpu-cpu-fallback the check rejects no loop,
+                // and without --fast nothing is folded: a loop with a dead
+                // statement the device cannot run stays on the host, where it
+                // runs whatever else it holds. The check does not see
+                // everything the device cannot run (#20868, #20869, #21065),
+                // and a loop it wrongly passes fails to compile.
+                {"dead_branch_removal", RunGpu | RunNoCpuFallback},
                 // Each defined output procedure that a formatted output
                 // statement uses gets a callback with the fixed interface
                 // the runtime formatter calls, lowered by the passes below
