@@ -235,13 +235,13 @@ end program
 def check_deprecated_generate_object_code(lfortran, workdir):
     """`--generate-object-code` obeys `deprecated-option` warning controls"""
     cases = [
-        ([], 0, "warning: `--generate-object-code`",
+        ([], 0, "warning: '--generate-object-code'",
          "[--warnings=deprecated-option]", True),
         (["--no-warnings=deprecated-option"], 0, None, None, True),
-        (["--warnings-as-errors"], 1, "error: `--generate-object-code`",
+        (["--warnings-as-errors"], 1, "error: '--generate-object-code'",
          "[--warnings-as-errors=deprecated-option]", False),
         (["--warnings-as-errors=deprecated-option"], 1,
-         "error: `--generate-object-code`",
+         "error: '--generate-object-code'",
          "[--warnings-as-errors=deprecated-option]", False),
     ]
     for extra, expect_rc, expect_msg, expect_suffix, expect_output in cases:
