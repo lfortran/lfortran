@@ -2017,6 +2017,10 @@ RUN(NAME submodule_60 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # IMPLI
 RUN(NAME submodule_61 LABELS gfortran llvm) # private binding to a separate module procedure declared in a named generic interface (#5393)
 RUN(NAME submodule_62 LABELS gfortran llvm) # PROTECTED ancestor module variable modifiable in direct and nested submodules
 RUN(NAME submodule_63 LABELS gfortran llvm_submodule EXTRAFILES submodule_63_m.f90 submodule_63_sm.f90 submodule_63_sm2.f90) # PROTECTED ancestor module variable modifiable in separately compiled submodules
+RUN(NAME submodule_64a LABELS llvm_submodule EXTRAFILES submodule_64b.f90 submodule_64c.f90 submodule_64d.f90) # separate-compilation submodule shadowing host-associated derived types (gfortran 15.3.0 rejects valid F2018 19.5.1.4 derived-type shadowing in submodules)
+RUN(NAME submodule_65a LABELS gfortran llvm_submodule EXTRAFILES submodule_65b.f90 submodule_65c.f90 submodule_65d.f90) # separate-compilation submodule shadowing host-associated variables and parameters
+RUN(NAME submodule_66 LABELS gfortran llvm) # submodule shadowing host-associated variables, parameters, and USE-associated entities
+RUN(NAME submodule_67 LABELS llvm) # submodule shadowing host-associated derived types and procedures (gfortran 15.3.0 rejects valid F2018 19.5.1.4 derived-type and procedure shadowing in submodules)
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)

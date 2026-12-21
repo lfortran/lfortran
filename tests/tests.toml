@@ -9303,3 +9303,7 @@ options = "-fdefault-real-8 --disable-realloc-lhs-arrays --warnings-as-errors=de
 filename = "errors/deprecated_option_02.f90"
 semantics_only_cc = true
 options = "-fdefault-real-8 --disable-realloc-lhs-arrays"
+
+[[test]]
+filename = "errors/submodule_shadow_conflicts.f90"
+semantics_only_cc = true

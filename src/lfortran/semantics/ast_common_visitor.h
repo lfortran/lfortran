@@ -2327,6 +2327,56 @@ public:
     // `rank (*)` block, where they are assumed-size and have rank 1 in
     // `assumed_rank_arrays`.
     std::set<std::string> assumed_size_selectors;
+    // Host-associated symbol names imported from a submodule's parent
+    // module/submodule into the submodule's own SymbolTable. Per F2018 19.5.1.4
+    // (Host association), a submodule accesses entities from its ancestor
+    // module and parent submodule(s) by host association, so local declarations
+    // and USE-associated entities in the submodule may shadow them. Once
+    // shadowed, the name is removed from this set so that subsequent duplicate
+    // declarations in the same submodule are still diagnosed.
+    SymbolTable *current_submodule_scope = nullptr;
+    std::set<std::string> submodule_host_symbols;
+
+    bool is_submodule_host_symbol(const SymbolTable *scope, const std::string &name) const {
+        return current_submodule_scope != nullptr
+            && scope == current_submodule_scope
+            && submodule_host_symbols.count(name) > 0;
+    }
+
+    bool consume_submodule_host_symbol(SymbolTable *scope, const std::string &name) {
+        if (!is_submodule_host_symbol(scope, name)) {
+            return false;
+        }
+        submodule_host_symbols.erase(name);
+        scope->erase_symbol(name);
+        return true;
+    }
+
+    static bool is_symbol_accessible_for_use(const ASR::symbol_t *sym) {
+        if (ASR::is_a<ASR::Function_t>(*sym)) {
+            return ASR::down_cast<ASR::Function_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::GenericProcedure_t>(*sym)) {
+            return ASR::down_cast<ASR::GenericProcedure_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::CustomOperator_t>(*sym)) {
+            return ASR::down_cast<ASR::CustomOperator_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::Variable_t>(*sym)) {
+            return ASR::down_cast<ASR::Variable_t>(sym)->m_access == ASR::accessType::Public;
+        }
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
+            return ASR::down_cast<ASR::ExternalSymbol_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::Struct_t>(*sym)) {
+            return ASR::down_cast<ASR::Struct_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::Requirement_t>(*sym) || ASR::is_a<ASR::Template_t>(*sym)
+                || ASR::is_a<ASR::Union_t>(*sym) || ASR::is_a<ASR::Namelist_t>(*sym)) {
+            return true;
+        }
+        return false;
+    }
     std::map<AST::operatorType, std::string> binop2str = {
         {AST::operatorType::Mul, "~mul"},
         {AST::operatorType::Add, "~add"},
@@ -13749,6 +13799,7 @@ public:
                         ASR::asr_t* namelist = ASR::make_Namelist_t(al,
                             group.loc, current_scope, s2c(al, group_name),
                             var_list.p, var_list.n);
+                        consume_submodule_host_symbol(current_scope, group_name);
                         current_scope->add_or_overwrite_symbol(s2c(al, group_name),
                             ASR::down_cast<ASR::symbol_t>(namelist));
                     }
@@ -13921,7 +13972,11 @@ public:
                     && sym_type->m_name == nullptr && sym_type->m_attr == nullptr);
                 if (current_scope->get_symbol(sym) !=
                         nullptr) {
-                    if (current_scope->parent != nullptr && !is_external) {
+                    if (consume_submodule_host_symbol(current_scope, sym)) {
+                        // Per F2018 19.5.1.4, a local declaration in a
+                        // submodule shadows a host-associated entity from its
+                        // ancestor module or parent submodule.
+                    } else if (current_scope->parent != nullptr && !is_external) {
                         bool is_explicitly_typed = declares_type
                             && explicitly_typed_variables.find(
                                 current_scope->get_symbol(sym)) != explicitly_typed_variables.end();
@@ -16671,6 +16726,9 @@ public:
                 nullptr, 0, nullptr, parent_sym,
                 kind_params.p, kind_params.size(), nullptr);
             ASR::symbol_t* derived_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
+            if (consume_submodule_host_symbol(parent_scope_pdt, dt_name)) {
+                consume_submodule_host_symbol(parent_scope_pdt, "~" + dt_name);
+            }
             parent_scope_pdt->add_symbol(dt_name, derived_type_sym);
 
             // Second pass: process remaining (non-kind/len) declarations
@@ -16720,6 +16778,9 @@ public:
         }
         SymbolTable *parent_scope = current_scope;
         std::string sym_name = to_lower(x.m_name);
+        if (consume_submodule_host_symbol(parent_scope, sym_name)) {
+            consume_submodule_host_symbol(parent_scope, "~" + sym_name);
+        }
         ASR::symbol_t *previous = parent_scope->get_symbol(sym_name);
         current_scope = al.make_new<SymbolTable>(parent_scope);
         // Reserve the nominal identity before resolving component types, as
@@ -17053,6 +17114,7 @@ public:
         // In ASR->Fortran we do not create any Fortran code for these ExternalSymbols, since they are implicit. But in ASR we need to represent them explicitly.
         for (auto it: current_scope->get_scope()) {
             ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(it.second);
+            consume_submodule_host_symbol(parent_scope, var->m_name);
             parent_scope->add_symbol(var->m_name, ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
                         var->base.base.loc, parent_scope, s2c(al, var->m_name), it.second,
                         s2c(al, sym_name), nullptr, 0, var->m_name, var->m_access)));
@@ -37075,6 +37137,10 @@ public:
                 // underlying symbol as the existing one (re-import of the same
                 // generic via a different re-export chain).
                 if (existing_past == incoming_past) {
+                    if (!to_submodule && is_submodule_host_symbol(current_scope, item.first)) {
+                        // Also explicitly USE-associated in this submodule.
+                        submodule_host_symbols.erase(item.first);
+                    }
                     continue;
                 }
                 bool is_gp_merge = existing_past != nullptr && incoming_past != nullptr &&
@@ -37084,7 +37150,18 @@ public:
                     ASR::is_a<ASR::CustomOperator_t>(*incoming_past) &&
                     ASR::is_a<ASR::CustomOperator_t>(*existing_past);
                 if (!is_gp_merge && !is_co_merge) {
-                    continue;
+                    if (!to_submodule && is_submodule_host_symbol(current_scope, item.first)
+                            && is_symbol_accessible_for_use(item.second)) {
+                        // Per F2018 19.5.1.3/19.5.1.4, a USE-associated entity
+                        // in a submodule shadows a host-associated entity from
+                        // its ancestor module or parent submodule.
+                        consume_submodule_host_symbol(current_scope, item.first);
+                        already_in_scope = false;
+                    } else {
+                        continue;
+                    }
+                } else if (!to_submodule && is_submodule_host_symbol(current_scope, item.first)) {
+                    submodule_host_symbols.erase(item.first);
                 }
             }
             // TODO: only import "public" symbols from the module
@@ -37280,6 +37357,14 @@ public:
                 diag::Level::Error, diag::Stage::Semantic, {
                     diag::Label("", {loc})}));
             throw SemanticAbort();
+        }
+        if (is_submodule_host_symbol(current_scope, local_sym)) {
+            if (ASR::is_a<ASR::GenericProcedure_t>(*t) ||
+                    ASR::is_a<ASR::CustomOperator_t>(*t)) {
+                submodule_host_symbols.erase(local_sym);
+            } else {
+                consume_submodule_host_symbol(current_scope, local_sym);
+            }
         }
         if (ASR::is_a<ASR::Function_t>(*t) &&
             ASR::down_cast<ASR::Function_t>(t)->m_return_var == nullptr) {

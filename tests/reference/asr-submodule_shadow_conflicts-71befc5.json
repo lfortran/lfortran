@@ -1,0 +1,13 @@
+{
+    "basename": "asr-submodule_shadow_conflicts-71befc5",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/submodule_shadow_conflicts.f90",
+    "infile_hash": "2fa6ba0cfe9212e5ef98a0ded4d8c467428b063abb7ff69c92563e80",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-submodule_shadow_conflicts-71befc5.stderr",
+    "stderr_hash": "4cbe8150c3eca6a660e657002b82b0323c67798e5884f76670f26d7b",
+    "returncode": 1
+}
