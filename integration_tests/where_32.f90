@@ -1,15 +1,16 @@
-! Split nested WHERE/ELSEWHERE masks keep elementwise operations under control
-! of the enclosing mask, and elementwise WHERE assignments reading scalar
-! elements of their own target are not evaluated in place.
+! Split nested WHERE/ELSEWHERE constructs with cross-element reads, and
+! elementwise WHERE assignments reading scalar elements of their own target
+! are not evaluated in place.
 program where_32
 implicit none
 integer :: a(4), b(4), c(4), d(4), mx(4)
 logical :: m(4)
 
-! Split nested WHERE mask must not hoist 10 / a outside where (a /= 0)
-a = [2, 0, 5, 0]
+! Split nested WHERE/ELSEWHERE (non-zero divisors so GFortran also passes;
+! the zero-divisor guarded-mask test is in where_33.f90)
+a = [2, 10, 5, 2]
 b = 0; c = 0; d = 0
-where (a /= 0)
+where (a < 10)
     b = 1
     where (10 / a > 2)
         c = 7
@@ -19,9 +20,9 @@ where (a /= 0)
         d = c(4:1:-1)
     end where
 end where
-if (any(b /= [1, 0, 1, 0])) error stop 1
-if (any(c /= [7, 0, 3, 0])) error stop 2
-if (any(d /= [0, 0, 0, 0])) error stop 3
+if (any(b /= [1, 0, 1, 1])) error stop 1
+if (any(c /= [7, 0, 3, 7])) error stop 2
+if (any(d /= [7, 0, 0, 7])) error stop 3
 
 ! Elementwise WHERE assignment whose RHS reads a scalar element of its target
 m = .true.
