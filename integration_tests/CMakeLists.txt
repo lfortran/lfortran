@@ -7334,6 +7334,7 @@ RUN(NAME lbound_parameter_02 LABELS gfortran llvm) # lbound and ubound of named 
 RUN(NAME lbound_07 LABELS gfortran llvm) # lbound, ubound and whole-array use of a named constant array with lower bounds, a(2:*, 3:*) (#15102)
 RUN(NAME lbound_08 LABELS gfortran llvm) # lbound and ubound of an implied-shape named constant of derived type, tp(4:*) (#15102)
 RUN(NAME lbound_09 LABELS gfortran llvm) # lbound and ubound of a parenthesized array, (a) with a(4:8), start at 1 (#15591)
+RUN(NAME lbound_10 LABELS gfortran llvm) # lbound/ubound passed to explicit-shape PointerArray dummies and pass_array_by_data procedures (#19939)
 RUN(NAME vector_subscript_01 LABELS gfortran llvm) # lbound, ubound and size of x(idx) when idx does not start at 1 (#16926)
 RUN(NAME vector_subscript_03 LABELS gfortran llvm) # element of a nested vector subscript, A(B(V)) and A(B(V(i:j)))
 RUN(NAME vector_subscript_04 LABELS gfortran llvm) # function actual b(k(t(:,1))) with default bounds checks (#18540)

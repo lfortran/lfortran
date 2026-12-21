@@ -24523,14 +24523,10 @@ public:
                                       bound, get_constant_array_bound(v_Var, i - 1, bound, type,
                                       x.base.base.loc))));
             }
-            bool all_bounds_constant = !is_pointer_function_reference;
-            for (size_t i = 0; i < arr_args.size(); i++) {
-                all_bounds_constant = all_bounds_constant &&
-                    ASRUtils::expr_value(arr_args[i]) != nullptr;
-            }
             ASR::ttype_t* result_type = type;
-            if( all_bounds_constant && n_dims > 0 ) {
-                // A constant result is a fixed size array, like the array constant it folds to.
+            if( n_dims > 0 ) {
+                // For a non-assumed-rank array, the rank is known at compile time,
+                // so lbound/ubound without dim always has fixed shape (1:n_dims).
                 Vec<ASR::dimension_t> result_dims;
                 result_dims.reserve(al, 1);
                 ASR::dimension_t result_dim;
