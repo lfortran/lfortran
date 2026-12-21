@@ -30092,6 +30092,49 @@ public:
         }
     }
 
+    // A pointer with INTENT(IN) shall not appear in a pointer association
+    // context, and a nonpointer INTENT(IN) object or subobject (not reached
+    // through an earlier pointer) shall not appear in a pointer association
+    // or ALLOCATE/DEALLOCATE context (Fortran 2018 8.5.10, C846, C847, 19.6.8).
+    // Returns the offending INTENT(IN) dummy variable, or nullptr if valid.
+    ASR::Variable_t* intent_in_pointer_or_alloc_dummy(ASR::expr_t *target) {
+        if (!target) return nullptr;
+        ASR::expr_t *owner = ASRUtils::get_past_array_physical_cast(target);
+        if (ASR::is_a<ASR::ArraySection_t>(*owner)) {
+            owner = ASRUtils::get_past_array_physical_cast(
+                ASR::down_cast<ASR::ArraySection_t>(owner)->m_v);
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*owner)) {
+            owner = ASR::down_cast<ASR::StructInstanceMember_t>(owner)->m_v;
+            if (designator_traverses_pointer(owner, /*include_base_pointer=*/true)) {
+                return nullptr;
+            }
+        }
+        ASR::symbol_t *base = extract_assignment_base_symbol(target);
+        if (!base) return nullptr;
+        ASR::symbol_t *resolved = ASRUtils::symbol_get_past_external(base);
+        if (!resolved || !ASR::is_a<ASR::Variable_t>(*resolved)) return nullptr;
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(resolved);
+        if (v->m_intent == ASR::intentType::In
+                && v->m_storage != ASR::storage_typeType::Association) {
+            return v;
+        }
+        return nullptr;
+    }
+
+    void check_intent_in_pointer_or_alloc_target(ASR::expr_t *target,
+            const std::string &context) {
+        if (ASR::Variable_t *v = intent_in_pointer_or_alloc_dummy(target)) {
+            diag.add(diag::Diagnostic(
+                "cannot " + context + " intent(in) variable `" +
+                std::string(v->m_name) + "`",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {target->base.loc})
+                }));
+            throw SemanticAbort();
+        }
+    }
+
     // Whether an expression designates a definable variable (F2018 9.2).
     // Walks array items, components, substrings, complex parts, and sections
     // without assuming a Var base.
@@ -30335,6 +30378,17 @@ public:
                 dummy.m_intent == ASR::intentType::InOut) &&
                 !ASR::is_a<ASR::FunctionType_t>(*dummy.m_type)) {
             check_not_parenthesized_designator(actual);
+            if (ASRUtils::is_pointer(dummy.m_type) ||
+                    ASRUtils::is_allocatable(dummy.m_type)) {
+                if (ASR::Variable_t *v = intent_in_pointer_or_alloc_dummy(actual)) {
+                    diag.add(diag::Diagnostic("Argument `" +
+                        std::string(v->m_name) +
+                        "` with intent(in) passed to a dummy argument with modifying intent",
+                        diag::Level::Error, diag::Stage::Semantic,
+                        {diag::Label("", {actual->base.loc})}));
+                    throw SemanticAbort();
+                }
+            }
             if (ASRUtils::is_array(dummy.m_type) &&
                     !ASRUtils::is_pointer(dummy.m_type) &&
                     !ASRUtils::is_allocatable(dummy.m_type)) {

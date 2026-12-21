@@ -8347,6 +8347,108 @@ semantic error: an initialization expression cannot specify a value for allocata
 6809 |         data xa / cc1_dsc_alloc_t(1) /
      |                                   ^ 
 
+semantic error: cannot pointer-assign to intent(in) variable `p`
+    --> tests/errors/continue_compilation_1.f90:6854:9
+     |
+6854 |         p => y  ! {Error} cannot pointer-assign to intent(in) variable `p`
+     |         ^ 
+
+semantic error: cannot pointer-assign to intent(in) variable `p`
+    --> tests/errors/continue_compilation_1.f90:6855:9
+     |
+6855 |         p => null()  ! {Error} cannot pointer-assign to intent(in) variable `p`
+     |         ^ 
+
+semantic error: cannot pointer-assign to intent(in) variable `pa`
+    --> tests/errors/continue_compilation_1.f90:6856:9
+     |
+6856 |         pa(1:3) => arr  ! {Error} cannot pointer-assign to intent(in) variable `pa`
+     |         ^^^^^^^ 
+
+semantic error: cannot allocate intent(in) variable `p`
+    --> tests/errors/continue_compilation_1.f90:6857:18
+     |
+6857 |         allocate(p)  ! {Error} cannot allocate intent(in) variable `p`
+     |                  ^ 
+
+semantic error: cannot deallocate intent(in) variable `p`
+    --> tests/errors/continue_compilation_1.f90:6858:20
+     |
+6858 |         deallocate(p)  ! {Error} cannot deallocate intent(in) variable `p`
+     |                    ^ 
+
+semantic error: cannot nullify intent(in) variable `p`
+    --> tests/errors/continue_compilation_1.f90:6859:17
+     |
+6859 |         nullify(p)  ! {Error} cannot nullify intent(in) variable `p`
+     |                 ^ 
+
+semantic error: Argument `p` with intent(in) passed to a dummy argument with modifying intent
+    --> tests/errors/continue_compilation_1.f90:6860:32
+     |
+6860 |         call cc1_pin_ptr_inout(p)  ! {Error} Argument `p` with intent(in) passed to a dummy argument with modifying intent
+     |                                ^ 
+
+semantic error: Argument `p` with intent(in) passed to a dummy argument with modifying intent
+    --> tests/errors/continue_compilation_1.f90:6861:30
+     |
+6861 |         call cc1_pin_ptr_out(p)  ! {Error} Argument `p` with intent(in) passed to a dummy argument with modifying intent
+     |                              ^ 
+
+semantic error: cannot pointer-assign to intent(in) variable `b`
+    --> tests/errors/continue_compilation_1.f90:6862:9
+     |
+6862 |         b%q => y  ! {Error} cannot pointer-assign to intent(in) variable `b`
+     |         ^^^ 
+
+semantic error: cannot allocate intent(in) variable `b`
+    --> tests/errors/continue_compilation_1.f90:6863:18
+     |
+6863 |         allocate(b%q)  ! {Error} cannot allocate intent(in) variable `b`
+     |                  ^^^ 
+
+semantic error: cannot deallocate intent(in) variable `b`
+    --> tests/errors/continue_compilation_1.f90:6864:20
+     |
+6864 |         deallocate(b%q)  ! {Error} cannot deallocate intent(in) variable `b`
+     |                    ^^^ 
+
+semantic error: cannot nullify intent(in) variable `b`
+    --> tests/errors/continue_compilation_1.f90:6865:17
+     |
+6865 |         nullify(b%q)  ! {Error} cannot nullify intent(in) variable `b`
+     |                 ^^^ 
+
+semantic error: Argument `b` with intent(in) passed to a dummy argument with modifying intent
+    --> tests/errors/continue_compilation_1.f90:6866:32
+     |
+6866 |         call cc1_pin_ptr_inout(b%q)  ! {Error} Argument `b` with intent(in) passed to a dummy argument with modifying intent
+     |                                ^^^ 
+
+semantic error: cannot allocate intent(in) variable `b`
+    --> tests/errors/continue_compilation_1.f90:6867:18
+     |
+6867 |         allocate(b%a)  ! {Error} cannot allocate intent(in) variable `b`
+     |                  ^^^ 
+
+semantic error: cannot deallocate intent(in) variable `b`
+    --> tests/errors/continue_compilation_1.f90:6868:20
+     |
+6868 |         deallocate(b%a)  ! {Error} cannot deallocate intent(in) variable `b`
+     |                    ^^^ 
+
+semantic error: cannot allocate intent(in) variable `a_in`
+    --> tests/errors/continue_compilation_1.f90:6869:18
+     |
+6869 |         allocate(a_in)  ! {Error} cannot allocate intent(in) variable `a_in`
+     |                  ^^^^ 
+
+semantic error: cannot deallocate intent(in) variable `a_in`
+    --> tests/errors/continue_compilation_1.f90:6870:20
+     |
+6870 |         deallocate(a_in)  ! {Error} cannot deallocate intent(in) variable `a_in`
+     |                    ^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
