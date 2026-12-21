@@ -808,6 +808,7 @@ public:
             resolve_omp_threadprivate_vars(global_declarations.data(),
                 global_declarations.size());
         }
+        reject_non_procedure_ignore_tkr_vars();
         // The operator interfaces of external procedures that are not
         // followed by a module or a main program.
         add_overloaded_procedures();
@@ -5059,6 +5060,7 @@ public:
         complete_common_blocks(x.m_items, x.n_items);
         report_untyped_attribute_symbols();
         resolve_omp_threadprivate_vars(x.m_items, x.n_items);
+        reject_non_procedure_ignore_tkr_vars();
         for (size_t i=0; i<x.n_items; i++) {
             if (!is_equivalence_declaration(x.m_items[i])) continue;
             AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(x.m_items[i]);

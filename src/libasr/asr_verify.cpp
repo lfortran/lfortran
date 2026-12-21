@@ -2559,6 +2559,19 @@ public:
                 "asr.verify.variable.ignore_tkr_value",
                 "Variable '" + std::string(x.m_name) +
                 "' cannot have both ignore_tkr and the VALUE attribute");
+            require_id(!x.m_ignore_tkr->m_rank ||
+                    !ASRUtils::is_descriptor_dummy_for_ignore_tkr(x),
+                "asr.verify.variable.ignore_tkr_descriptor_rank",
+                "Variable '" + std::string(x.m_name) +
+                "' cannot ignore rank on a descriptor-carrying dummy argument");
+            require_id(!(ASRUtils::is_allocatable(x.m_type) ||
+                         ASRUtils::is_pointer(x.m_type) ||
+                         x.n_codims > 0) ||
+                    !(x.m_ignore_tkr->m_type || x.m_ignore_tkr->m_kind ||
+                      x.m_ignore_tkr->m_rank),
+                "asr.verify.variable.ignore_tkr_alloc_ptr",
+                "Variable '" + std::string(x.m_name) +
+                "' cannot ignore type, kind, or rank on an allocatable, pointer, or coarray dummy");
         }
         if (ASRUtils::is_reference(x.m_type)) {
             verify_reference_member(x);

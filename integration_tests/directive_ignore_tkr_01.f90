@@ -62,6 +62,15 @@ module directive_ignore_tkr_01_mod
     end function tkr_sum_dec_nac
   end interface
 
+contains
+
+  subroutine char_array_dummy_tkr(buf, expected)
+    !dir$ ignore_tkr (tkr) buf
+    character(len=4) :: buf(*)
+    character(len=4), intent(in) :: expected
+    if (buf(1) /= expected) error stop 31
+  end subroutine char_array_dummy_tkr
+
 end module directive_ignore_tkr_01_mod
 
 program directive_ignore_tkr_01
@@ -73,6 +82,7 @@ program directive_ignore_tkr_01
   real(c_double) :: d3_in(2, 2, 2), d3_out(2, 2, 2), d_loss
   integer(c_int32_t) :: i32_2d(2, 3)
   integer(c_int64_t) :: i64_3d(2, 2, 2)
+  character(len=4) :: carr(2), cstr
   integer(c_int) :: res
   integer(c_int64_t) :: s
 
@@ -97,6 +107,13 @@ program directive_ignore_tkr_01
 
   s = tkr_sum_dec_nac(i32_2d, 6_c_size_t, 3_c_int)
   if (s /= 21_c_int64_t) error stop 6
+
+  ! Character array and scalar passed to character array dummy with ignore_tkr(tkr)
+  carr(1) = "ABCD"
+  carr(2) = "EFGH"
+  call char_array_dummy_tkr(carr, "ABCD")
+  cstr = "WXYZ"
+  call char_array_dummy_tkr(cstr, "WXYZ")
 
   print *, "PASS"
 end program directive_ignore_tkr_01

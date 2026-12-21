@@ -5149,18 +5149,61 @@ static inline bool ignore_tkr_rank(const ASR::Variable_t* v)
     return v != nullptr && v->m_ignore_tkr != nullptr && v->m_ignore_tkr->m_rank;
 }
 
+// Descriptor-carrying dummies (assumed-shape, assumed-rank, allocatable,
+// pointer, coarray) cannot accept rank-mismatched / scalar-vs-array actuals
+// via `!GCC$ attributes no_arg_check` or `!DIR$ ignore_tkr(r/d)`.
+static inline bool is_descriptor_dummy_for_ignore_tkr(const ASR::Variable_t& v)
+{
+    if (ASR::is_a<ASR::Allocatable_t>(*v.m_type) ||
+            ASR::is_a<ASR::Pointer_t>(*v.m_type) || v.n_codims > 0) {
+        return true;
+    }
+    if (is_array(v.m_type)) {
+        ASR::array_physical_typeType phys = extract_physical_type(v.m_type);
+        if (phys == ASR::array_physical_typeType::DescriptorArray ||
+                phys == ASR::array_physical_typeType::AssumedRankArray) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static inline bool check_ignore_tkr_type_match(
         ASR::ttype_t* actual_type, ASR::ttype_t* formal_type,
         ASR::expr_t* actual_expr, ASR::expr_t* formal_expr,
         const ASR::ignore_tkr_t& ignore)
 {
+    ASR::ttype_t* actual_arr = type_get_past_allocatable_pointer(actual_type);
+    ASR::ttype_t* formal_arr = type_get_past_allocatable_pointer(formal_type);
+    if (!ignore.m_rank) {
+        bool actual_is_arr = is_array(actual_arr);
+        bool formal_is_arr = is_array(formal_arr);
+        if (!is_assumed_rank_array(formal_arr)) {
+            if (actual_is_arr != formal_is_arr) {
+                // Allow Fortran character scalar sequence association with a
+                // non-descriptor character array dummy (F2018 15.5.2.11).
+                bool char_scalar_to_seq_array = !actual_is_arr && formal_is_arr &&
+                    is_character(*actual_arr) && is_character(*formal_arr) &&
+                    extract_physical_type(formal_arr) !=
+                        ASR::array_physical_typeType::DescriptorArray;
+                if (!char_scalar_to_seq_array) {
+                    return false;
+                }
+            } else if (actual_is_arr && formal_is_arr &&
+                    extract_physical_type(formal_arr) ==
+                        ASR::array_physical_typeType::DescriptorArray) {
+                if (extract_n_dims_from_ttype(actual_arr) !=
+                        extract_n_dims_from_ttype(formal_arr)) {
+                    return false;
+                }
+            }
+        }
+    }
     if (ignore.m_type && ignore.m_kind) {
         return true;
     }
-    ASR::ttype_t* a = type_get_past_array(
-        type_get_past_allocatable_pointer(actual_type));
-    ASR::ttype_t* b = type_get_past_array(
-        type_get_past_allocatable_pointer(formal_type));
+    ASR::ttype_t* a = type_get_past_array(actual_arr);
+    ASR::ttype_t* b = type_get_past_array(formal_arr);
     auto is_intrinsic_kinded = [](ASR::ttype_t* t) {
         return ASR::is_a<ASR::Integer_t>(*t) ||
                ASR::is_a<ASR::UnsignedInteger_t>(*t) ||

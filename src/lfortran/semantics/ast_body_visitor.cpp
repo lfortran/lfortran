@@ -633,6 +633,25 @@ public:
         }
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
+            if (!compiler_options.ignore_pragma &&
+                    AST::is_a<AST::DeclarationPragma_t>(*x.m_items[i])) {
+                const AST::DeclarationPragma_t *p =
+                    AST::down_cast<AST::DeclarationPragma_t>(x.m_items[i]);
+                if (p->m_type == AST::GCCPragma || p->m_type == AST::DirPragma) {
+                    diag.add(diag::Diagnostic(
+                        "`ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part",
+                        diag::Level::Error, diag::Stage::Semantic,
+                        {diag::Label("", {p->base.base.loc})}));
+                    if (!compiler_options.continue_compilation) {
+                        current_scope = parent_scope;
+                        from_block = false;
+                        external_procedures = saved_external_procedures;
+                        all_loops_blocks_nesting--;
+                        throw SemanticAbort();
+                    }
+                    continue;
+                }
+            }
             try {
                 visit_decl_stmt(*x.m_items[i]);
             } catch (const SemanticAbort &a) {

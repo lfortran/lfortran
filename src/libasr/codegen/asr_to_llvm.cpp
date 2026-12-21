@@ -34647,16 +34647,29 @@ public:
                 tmp = llvm_utils->bindc_value_struct_to_arg(tmp, st, param_types[i]);
             }
 
+            if (pass_string_data &&
+                    !(orig_arg && ASRUtils::has_ignore_tkr(orig_arg) &&
+                      !ASRUtils::is_character(*ASRUtils::expr_type(x.m_args[i].m_value)))) {
+                // The actual is lowered to its string descriptor (a
+                // character dummy and its actual are both DescriptorString).
+                tmp = llvm_utils->CreateLoad2(llvm_utils->character_type,
+                    llvm_utils->create_gep2(string_descriptor, tmp, 0));
+            }
+
             // For a dummy with `ignore_tkr` / `no_arg_check` whose declared
-            // type is not character, a character scalar actual passes its raw
-            // character data pointer rather than its string descriptor.
+            // type is not character, a DescriptorString scalar actual passes
+            // its raw character data pointer rather than its string descriptor.
+            // A CChar value actual is already i8 or i8* and is handled by the
+            // alloca/bitcast block below.
             if (orig_arg && ASRUtils::has_ignore_tkr(orig_arg) &&
                     !ASRUtils::is_character(*orig_arg->m_type)) {
                 ASR::ttype_t* actual_type = ASRUtils::type_get_past_allocatable_pointer(
                     ASRUtils::expr_type(x.m_args[i].m_value));
                 if (ASR::is_a<ASR::String_t>(*actual_type)) {
-                    tmp = llvm_utils->get_string_data(
-                        ASRUtils::get_string_type(actual_type), tmp);
+                    ASR::String_t* str_t = ASRUtils::get_string_type(actual_type);
+                    if (str_t->m_physical_type == ASR::string_physical_typeType::DescriptorString) {
+                        tmp = llvm_utils->get_string_data(str_t, tmp);
+                    }
                 }
             }
 
@@ -34665,24 +34678,28 @@ public:
             // parameter type (e.g., passing double* to a float* parameter).
             if ((x_abi == ASR::abiType::BindC ||
                  (orig_arg && ASRUtils::has_ignore_tkr(orig_arg))) && callee_fn_type) {
-                llvm::FunctionType* fn_type = get_callee_llvm_function_type(
-                    callee_fn_type, func_subrout, call_through_variable);
-                if (!fn_type && ASR::is_a<ASR::Function_t>(*func_subrout)) {
+                llvm::FunctionType* fn_type = nullptr;
+                if (!call_through_variable && ASR::is_a<ASR::Function_t>(*func_subrout)) {
                     auto it_fn = llvm_symtab_fn.find(get_hash((ASR::asr_t*)func_subrout));
                     if (it_fn != llvm_symtab_fn.end()) {
                         fn_type = it_fn->second->getFunctionType();
-                    } else {
-                        fn_type = llvm_utils->get_function_type(
-                            *ASR::down_cast<ASR::Function_t>(func_subrout), module.get());
                     }
+                }
+                if (!fn_type) {
+                    fn_type = get_callee_llvm_function_type(
+                        callee_fn_type, func_subrout, call_through_variable);
+                }
+                if (!fn_type && ASR::is_a<ASR::Function_t>(*func_subrout)) {
+                    fn_type = llvm_utils->get_function_type(
+                        *ASR::down_cast<ASR::Function_t>(func_subrout), module.get());
                 }
                 size_t param_idx = i + hidden_sret_param_offset(fn_type, func_subrout);
                 if (fn_type && param_idx < fn_type->getNumParams()) {
                     llvm::Type* expected_type = fn_type->getParamType(checked_integer_cast<unsigned>(param_idx));
                     if (tmp->getType() != expected_type) {
                         if (!tmp->getType()->isPointerTy() && expected_type->isPointerTy()) {
-                            // Non-pointer value (e.g. loaded struct) needs to become
-                            // a pointer for the callee. Store to a temp alloca.
+                            // Non-pointer value (e.g. loaded struct or CChar i8)
+                            // needs to become a pointer for the callee. Store to a temp alloca.
                             llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
                             builder->CreateStore(tmp, target);
                             tmp = target;
@@ -34693,7 +34710,8 @@ public:
                             // instead of emitting an invalid pointer-to-scalar
                             // bitcast.
                             tmp = llvm_utils->CreateLoad2(expected_type, tmp);
-                        } else {
+                        }
+                        if (tmp->getType() != expected_type) {
                             tmp = builder->CreateBitCast(tmp, expected_type);
                         }
                     }
@@ -34706,13 +34724,6 @@ public:
                     tmp->getType()->isPointerTy()) {
                 tmp = llvm_utils->CreateLoad2(llvm_utils->get_type_from_ttype_t_util(
                     orig_arg->m_type, orig_arg->m_type_declaration, module.get()), tmp);
-            }
-
-            if (pass_string_data) {
-                // The actual is lowered to its string descriptor (a
-                // character dummy and its actual are both DescriptorString).
-                tmp = llvm_utils->CreateLoad2(llvm_utils->character_type,
-                    llvm_utils->create_gep2(string_descriptor, tmp, 0));
             }
 
             args.push_back(tmp);

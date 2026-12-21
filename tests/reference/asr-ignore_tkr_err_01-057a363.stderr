@@ -1,29 +1,125 @@
 semantic error: dummy argument `x` with `ignore_tkr`/`no_arg_check` cannot have the `value` attribute
-  --> tests/errors/ignore_tkr_err_01.f90:20:7
+  --> tests/errors/ignore_tkr_err_01.f90:35:7
    |
-20 |       !GCC$ attributes no_arg_check :: x
+35 |       !GCC$ attributes no_arg_check :: x
    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: `not_a_dummy` in `ignore_tkr`/`no_arg_check` directive must be a dummy argument
-  --> tests/errors/ignore_tkr_err_01.f90:26:7
+  --> tests/errors/ignore_tkr_err_01.f90:41:7
    |
-26 |       !dir$ ignore_tkr not_a_dummy
+41 |       !dir$ ignore_tkr not_a_dummy
    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Type mismatch in argument `x`: expected `real(4)` but got `integer(4)`
-  --> tests/errors/ignore_tkr_err_01.f90:42:18
+semantic error: dummy argument `a` cannot ignore rank on an assumed-shape or assumed-rank array
+  --> tests/errors/ignore_tkr_err_01.f90:47:7
    |
-42 |   call only_kind(iv)
+47 |       !GCC$ attributes no_arg_check :: a
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `a` with `ignore_tkr`/`no_arg_check` cannot be allocatable, pointer, or a coarray
+  --> tests/errors/ignore_tkr_err_01.f90:53:7
+   |
+53 |       !dir$ ignore_tkr a, p
+   |       ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: dummy argument `p` with `ignore_tkr`/`no_arg_check` cannot be allocatable, pointer, or a coarray
+  --> tests/errors/ignore_tkr_err_01.f90:53:7
+   |
+53 |       !dir$ ignore_tkr a, p
+   |       ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `attributes no_arg_check` directive: expected `::` followed by dummy argument names
+  --> tests/errors/ignore_tkr_err_01.f90:60:7
+   |
+60 |       !GCC$ attributes no_arg_check x
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `attributes no_arg_check` directive: expected dummy argument names after `::`
+  --> tests/errors/ignore_tkr_err_01.f90:61:7
+   |
+61 |       !GCC$ attributes no_arg_check ::
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `ignore_tkr` directive: missing closing `)`
+  --> tests/errors/ignore_tkr_err_01.f90:62:7
+   |
+62 |       !dir$ ignore_tkr (k x
+   |       ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: unknown letter `q` in `ignore_tkr` directive
+  --> tests/errors/ignore_tkr_err_01.f90:63:7
+   |
+63 |       !dir$ ignore_tkr (q) x
+   |       ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `ignore_tkr` directive: empty letter list `()`
+  --> tests/errors/ignore_tkr_err_01.f90:64:7
+   |
+64 |       !dir$ ignore_tkr () x
+   |       ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: malformed `ignore_tkr` directive: trailing comma
+  --> tests/errors/ignore_tkr_err_01.f90:65:7
+   |
+65 |       !dir$ ignore_tkr (k) x,
+   |       ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+ --> tests/errors/ignore_tkr_err_01.f90:6:3
+  |
+6 |   !dir$ ignore_tkr x_mod
+  |   ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+  --> tests/errors/ignore_tkr_err_01.f90:72:3
+   |
+72 |   !dir$ ignore_tkr bd_var
+   |   ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+  --> tests/errors/ignore_tkr_err_01.f90:83:3
+   |
+83 |   !GCC$ attributes no_arg_check :: iv
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part
+  --> tests/errors/ignore_tkr_err_01.f90:92:5
+   |
+92 |     !dir$ ignore_tkr blk_var
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Type mismatch in argument `x`: expected `real(4)` but got `integer(4)`
+  --> tests/errors/ignore_tkr_err_01.f90:98:18
+   |
+98 |   call only_kind(iv)
    |                  ^^ 
 
 semantic error: rank mismatch in argument `x`: the dummy argument is a scalar but the actual argument is an array of rank 1
-  --> tests/errors/ignore_tkr_err_01.f90:44:18
-   |
-44 |   call only_kind(darr)
-   |                  ^^^^ pass one element of the array instead
+   --> tests/errors/ignore_tkr_err_01.f90:100:18
+    |
+100 |   call only_kind(darr)
+    |                  ^^^^ pass one element of the array instead
+
+semantic error: Type mismatch in argument `a`: expected `real(4)[:]` but got `real(8)`
+   --> tests/errors/ignore_tkr_err_01.f90:102:22
+    |
+102 |   call only_kind_arr(dval)
+    |                      ^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `real(4)[:, :]` but got `real(8)[:]`
+   --> tests/errors/ignore_tkr_err_01.f90:104:21
+    |
+104 |   call only_kind_2d(darr)
+    |                     ^^^^ 
+
+semantic error: Type mismatch in argument `x`: expected `real(4)` but got `class(*) allocatable`
+   --> tests/errors/ignore_tkr_err_01.f90:106:18
+    |
+106 |   call only_kind(upoly)
+    |                  ^^^^^ 
 
 semantic error: Type mismatch in argument `a`: expected `real(4)[:]` but got `integer(4)[:]`
-  --> tests/errors/ignore_tkr_err_01.f90:46:16
-   |
-46 |   call only_dk(iarr)
-   |                ^^^^ 
+   --> tests/errors/ignore_tkr_err_01.f90:108:16
+    |
+108 |   call only_dk(iarr)
+    |                ^^^^ 

@@ -5028,6 +5028,14 @@ bool argument_types_match(const Vec<ASR::call_arg_t>& args,
                 ASR::symbol_t* s2 = nullptr;
                 ASR::ttype_t* arg2_ext = ASRUtils::extract_type(arg2);
                 bool is_elemental = ASRUtils::get_FunctionType(sub)->m_elemental;
+                if (ASRUtils::has_ignore_tkr(v)) {
+                    if (!ASRUtils::check_ignore_tkr_type_match(
+                            arg1, arg2, args[i].m_value, sub.m_args[i],
+                            *v->m_ignore_tkr)) {
+                        return false;
+                    }
+                    continue;
+                }
                 if (ASR::is_a<ASR::StructType_t>(*arg2_ext)) {
                     if ((ASRUtils::is_allocatable(arg2) && !ASRUtils::is_allocatable(arg1)) ||
                             (ASRUtils::is_array(arg2) && !ASRUtils::is_array(arg1) && !ASRUtils::is_assumed_rank_array(arg2)) ||
@@ -15535,7 +15543,8 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 (orig_arg_array_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
                  orig_arg_array_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray) &&
                 (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(orig_arg_type)) ||
-                 ASRUtils::ignore_tkr_type(orig_arg_var)) &&
+                 (ASRUtils::ignore_tkr_type(orig_arg_var) &&
+                  !ASRUtils::is_character(*ASRUtils::extract_type(orig_arg_type)))) &&
                 ASRUtils::is_character(*ASRUtils::extract_type(arg_type));
             if( char_to_assumed_type ||
                 (arg_array_t->m_physical_type != orig_arg_array_t->m_physical_type) ||
@@ -15677,6 +15686,12 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 one_dim.reserve(al, 1);
                 one_dim.push_back(al, {arg->base.loc, nullptr, nullptr});
                 ASR::ttype_t* elem_t = ASRUtils::type_get_past_array(arg_type);
+                if (char_to_nonchar && ASR::is_a<ASR::String_t>(*elem_t)) {
+                    ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(elem_t);
+                    elem_t = ASRUtils::TYPE(ASR::make_String_t(
+                        al, str_t->base.base.loc, str_t->m_kind, str_t->m_len,
+                        str_t->m_len_kind, ASR::string_physical_typeType::CChar));
+                }
                 ASR::ttype_t* cast_target_type = ASRUtils::TYPE(ASR::make_Array_t(
                     al, arg->base.loc, elem_t, one_dim.p, one_dim.size(),
                     target_phys, arg_array_t->m_memory_space));
@@ -15691,7 +15706,8 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                  ASRUtils::extract_physical_type(orig_arg_type) ==
                     ASR::array_physical_typeType::UnboundedPointerArray) &&
                 (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(orig_arg_type)) ||
-                 ASRUtils::ignore_tkr_type(orig_arg_var)) &&
+                 (ASRUtils::ignore_tkr_type(orig_arg_var) &&
+                  !ASRUtils::is_character(*ASRUtils::extract_type(orig_arg_type)))) &&
                 ASRUtils::type_get_past_allocatable_pointer(arg_type)->type == ASR::String) {
             // A character scalar passed to a bind(c) `type(*)` array dummy is
             // received as the C buffer of its characters.
@@ -18097,6 +18113,7 @@ bool is_eligible_for_available_externally_body(const ASR::Function_t &x) {
         if (v->m_storage == ASR::storage_typeType::Save ||
                 v->m_storage == ASR::storage_typeType::Threadprivate ||
                 v->m_common_block != nullptr ||
+                v->m_ignore_tkr != nullptr ||
                 v->m_presence == ASR::presenceType::Optional) {
             return false;
         }

@@ -417,8 +417,14 @@ int Tokenizer::lex_decl_directive(Allocator &al, YYSTYPE &yylval, Location &loc)
         unsigned int skipped_lines = 0;
         while (true) {
             while (is_omp_blank(*p)) p++;
+            bool is_other_directive = *p == '!' && (
+                p[1] == '$' ||
+                (p[1] == 'L' && p[2] == 'F' && p[3] == '$') ||
+                matches_ci_sentinel5(p, "!gcc$") ||
+                matches_ci_sentinel5(p, "!dir$") ||
+                matches_ci_sentinel5(p, "!dec$"));
             if (*p != '\n' && !is_line_marker(p) &&
-                    !(*p == '!' && !matches_ci_sentinel5(p, sentinel))) break;
+                    !(*p == '!' && !is_other_directive)) break;
             while (*p != '\n' && *p != '\0') p++;
             if (*p != '\n') break;
             p++;

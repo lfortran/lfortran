@@ -1601,7 +1601,7 @@ public:
             if (x.m_ignore_tkr->m_type) letters += 't';
             if (x.m_ignore_tkr->m_kind) letters += 'k';
             if (x.m_ignore_tkr->m_rank) letters += 'r';
-            if (x.m_ignore_tkr->m_device) letters += 'd';
+            if (x.m_ignore_tkr->m_device) letters += (x.m_ignore_tkr->m_rank ? 'd' : 'm');
             if (x.m_ignore_tkr->m_contiguous) letters += 'c';
             r += indent + "!dir$ ignore_tkr ";
             if (!letters.empty()) {

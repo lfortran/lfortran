@@ -9611,6 +9611,7 @@ RUN(NAME derived_types_local_self_ref_01 LABELS gfortran llvm)
 RUN(NAME class_prefix_return_01 LABELS gfortran llvm)
 RUN(NAME class_empty_struct_01 LABELS gfortran llvm)
 RUN(NAME directive_no_arg_check_01 LABELS gfortran llvm EXTRAFILES directive_no_arg_check_01c.c)
+RUN(NAME directive_no_arg_check_02 LABELS gfortran llvm EXTRAFILES directive_no_arg_check_02_mod.f90 directive_no_arg_check_01c.c)
 # no gfortran: gfortran does not support !dir$ ignore_tkr / !dec$ directives
 RUN(NAME directive_ignore_tkr_01 LABELS llvm EXTRAFILES directive_ignore_tkr_01c.c)
 
