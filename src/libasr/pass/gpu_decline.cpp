@@ -106,12 +106,23 @@ static void gpu_device_tuning(GpuDeviceCapabilities &caps,
             caps.lanes_column_iterations_max =
                 std::numeric_limits<int32_t>::max() / 32;
             caps.sequential_loop_unroll_factor = 16;
+            // The device code generator writes `__dp4a` as arithmetic on
+            // vectors of signed bytes; Metal has no byte permute.
+            caps.byte_dot_product = GpuByteDotProduct::VectorArithmetic;
             break;
         case GpuDevice::Cuda:
             // A warp: one warp loads one contiguous 128-byte line of a
             // `float` array, and a block of 256 threads covers 8 of them.
             caps.tile_width = 32;
+            // The loop transformations were measured with CUDA; its CPU
+            // emulation and HIP compile the same device code.
+            caps.loop_transforms = true;
             if (pass_options.gpu_cuda_warps) {
+                // `__dp4a` and `__byte_perm` are instructions of an NVIDIA
+                // GPU. The CPU emulation and HIP keep the integer
+                // arithmetic the program wrote.
+                caps.byte_dot_product = GpuByteDotProduct::Instruction;
+                caps.byte_permute = true;
                 // A warp of 32 threads runs the lanes of an iteration;
                 // neither the CPU emulation (which runs the threads of a
                 // block one after another) nor HIP (64-wide wavefronts) has

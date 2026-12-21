@@ -1114,7 +1114,7 @@ public:
 void gpu_index_set_split(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options, const GpuRarelyRun &rarely_run,
         const GpuWindows &windows) {
-    if (!gpu_loop_transforms_apply(pass_options)
+    if (!gpu_device_capabilities(pass_options).loop_transforms
             || !gpu_loop_transform_enabled(pass_options, GpuLoopSplit)) {
         return;
     }

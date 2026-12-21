@@ -771,9 +771,11 @@ std::vector<std::pair<int64_t, int64_t>> cuda_launch_geometry(
 }
 
 // How many arrays every CUDA launch of the program `name` in `source` says
-// the kernel overwrites (write-discard).
+// the kernel overwrites (write-discard), with the optimizations of --fast
+// when `fast`.
 std::vector<size_t> cuda_launch_overwrites(const std::string &source,
-        const std::string &filename, const std::string &name) {
+        const std::string &filename, const std::string &name,
+        bool fast = false) {
     struct Overwrites : public ASR::BaseWalkVisitor<Overwrites> {
         std::vector<size_t> launches;
         void visit_GpuKernelLaunch(const ASR::GpuKernelLaunch_t &x) {
@@ -781,7 +783,8 @@ std::vector<size_t> cuda_launch_overwrites(const std::string &source,
         }
     } overwrites;
     visit_cuda_program(source, filename, name,
-        [&](ASR::stmt_t &s) { overwrites.visit_stmt(s); });
+        [&](ASR::stmt_t &s) { overwrites.visit_stmt(s); }, 2147483647, false,
+        fast);
     return overwrites.launches;
 }
 
@@ -1566,7 +1569,8 @@ TEST_CASE("GPU tiled launch tests run tiled nests") {
 TEST_CASE("Time skewing leaves the procedures parallel loops call") {
     // `smooth` runs inside the parallel loop of the program, where its own
     // parallel loops run serially: its time loop is not skewed (the skewed
-    // host loop would call the runtime from device code).
+    // host loop would call the runtime from device code). Time skewing is a
+    // loop transformation, which only --fast turns on.
     const std::string source = R"(
 module skew_callee_m
 implicit none
@@ -1604,6 +1608,7 @@ end program
     CompilerOptions options;
     options.gpu_backend = "cuda";
     options.po.gpu_offload_cuda = true;
+    options.po.fast = true;
     options.po.gpu_cache_bytes = 4096;
     options.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
     FortranEvaluator evaluator(options);
@@ -1673,11 +1678,12 @@ TEST_CASE("GPU split nests keep the write-discard of the loops they split") {
     // gpu_metal_527 splits a 1-D stencil (the split nest, then the original
     // nest for a domain without an interior) and a 2-D one (the jammed
     // nest, the plain split nest, the original nest). Each overwrites one
-    // array, which every launch must say.
+    // array, which every launch must say. The split is a loop
+    // transformation, which only --fast turns on.
     std::vector<size_t> expected = {1, 1, 1, 1, 1};
     std::vector<size_t> launches = cuda_launch_overwrites(
         read_project_file("integration_tests/gpu_metal_527.f90"),
-        "gpu_metal_527.f90", "gpu_metal_527");
+        "gpu_metal_527.f90", "gpu_metal_527", true);
     REQUIRE(launches.size() == expected.size());
     for (size_t i = 0; i < launches.size(); i++) {
         INFO("launch " << i);

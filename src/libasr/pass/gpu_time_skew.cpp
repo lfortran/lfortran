@@ -1400,7 +1400,7 @@ public:
 void gpu_time_skew(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options, GpuRarelyRun &rarely_run,
         GpuWindows &windows) {
-    if (!gpu_loop_transforms_apply(pass_options)
+    if (!gpu_device_capabilities(pass_options).loop_transforms
             || !gpu_loop_transform_enabled(pass_options, GpuLoopSkew)) {
         return;
     }

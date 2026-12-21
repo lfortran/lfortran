@@ -276,8 +276,10 @@ warp (`reduction_warp_slots`, an NVIDIA GPU); without `--fast` the host
 folds one slot per thread, as on Metal, HIP and `cuda_cpu`. The other
 tuning fields are read by the passes above: the lanes (`gpu_vector_lanes`,
 whose lanes the code generator then lays out), the wide loads
-(`gpu_wide_loads`) and the unroll factor (`gpu_sequential_unroll`). The
-capabilities of a device, what it can lower, are the same in both modes.
+(`gpu_wide_loads`), the unroll factor (`gpu_sequential_unroll`), the byte
+dot product and permute (`gpu_dp4a`) and whether the loop transformations
+run (`gpu_loop_transforms`). The capabilities of a device, what it can
+lower, are the same in both modes.
 
 `--gpu-loop-opts`, `--gpu-cache-bytes`, `--gpu-split-min` and the warps
 that `--gpu=cuda` selects (`PassOptions::gpu_cuda_warps`) take effect only
