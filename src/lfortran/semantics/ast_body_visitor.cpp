@@ -478,7 +478,10 @@ public:
         }
         if (ASR::is_a<ASR::Variable_t>(*sym)) {
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
-            if (v->m_intent == ASR::intentType::In) {
+            // For a pointer dummy, INTENT(IN) restricts only its pointer
+            // association, not its target (Fortran 2018 8.5.10).
+            if (v->m_intent == ASR::intentType::In
+                    && !ASRUtils::is_pointer(v->m_type)) {
                 diag.add(Diagnostic(
                     "Cannot assign to an intent(in) variable `" + std::string(v->m_name) + "`",
                     Level::Error, Stage::Semantic, {
@@ -6003,6 +6006,7 @@ public:
             extract_assignment_base_symbol(target), x.base.base.loc);
         if (!is_invalid) {
             check_association_definable(target, /*pointer_association=*/true);
+            check_intent_in_pointer_or_alloc_target(target, "pointer-assign to");
             if (is_associate_name_var(target)) {
                 diag.add(Diagnostic(
                     "an associate name does not have the pointer attribute",
@@ -7336,6 +7340,7 @@ public:
             if( new_arg.m_a ) {
                 check_not_associate_name(new_arg.m_a, "allocated");
                 check_association_definable(new_arg.m_a, /*pointer_association=*/true);
+                check_intent_in_pointer_or_alloc_target(new_arg.m_a, "allocate");
             }
             if( arg_type_spec_template && new_arg.m_a ) {
                 check_allocate_derived_type_spec(new_arg.m_a,
@@ -7961,12 +7966,14 @@ public:
             ASR::expr_t* tmp_expr = ASRUtils::EXPR(tmp);
             if( ASR::is_a<ASR::Var_t>(*tmp_expr) ) {
                 check_not_associate_name(tmp_expr, "deallocated");
+                check_intent_in_pointer_or_alloc_target(tmp_expr, "deallocate");
                 const ASR::Var_t* tmp_var = ASR::down_cast<ASR::Var_t>(tmp_expr);
                 ASR::symbol_t* tmp_sym = tmp_var->m_v;
                 check_for_deallocation(tmp_sym, tmp_expr->base.loc);
                 check_module_coarray_alloc(tmp_sym, tmp_expr->base.loc, "Deallocating");
             } else if( ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr) ) {
                 check_association_definable(tmp_expr, /*pointer_association=*/true);
+                check_intent_in_pointer_or_alloc_target(tmp_expr, "deallocate");
                 const ASR::StructInstanceMember_t* tmp_struct_ref = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
                 ASR::symbol_t* tmp_member = tmp_struct_ref->m_m;
                 check_for_deallocation(tmp_member, tmp_expr->base.loc);
@@ -11072,7 +11079,7 @@ public:
             }
         }
         if (auto* v = ASRUtils::extract_ExternalSymbol_Variable(target)) {
-            if (v->m_is_protected) {
+            if (is_protected_in_current_scope(v)) {
                 diag.add(Diagnostic(
                     "Variable " + std::string(v->m_name) + " is PROTECTED and cannot appear in LHS of assignment",
                     Level::Error, Stage::Semantic, {
@@ -13723,7 +13730,9 @@ public:
         transform_stmts(orelse, x.n_orelse, x.m_orelse);
         body_enclosing_where = body_enclosing_where_copy;
         if (ASRUtils::is_array(ASRUtils::expr_type(test))) {
-            if (ASR::is_a<ASR::Logical_t>(*ASRUtils::extract_type(ASRUtils::expr_type(test)))) {
+            ASR::ttype_t *test_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(test));
+            if (ASR::is_a<ASR::Logical_t>(*ASRUtils::extract_type(test_type))) {
                 // verify that `test` is *not* the ttype of an expression as we then
                 // are sure that it is a single standalone logical array
                 if  (!ASR::is_a<ASR::IntegerCompare_t>(*test)
@@ -13731,11 +13740,12 @@ public:
                     && !ASR::is_a<ASR::LogicalBinOp_t>(*test)) {
                         // Rewrite into a form "X == true" as a workaround
                         // until https://github.com/lfortran/lfortran/issues/4330 is fixed
+                        int logical_kind = ASRUtils::extract_kind_from_ttype_t(test_type);
                         ASR::expr_t* logical_true = ASRUtils::EXPR(
                                                         ASR::make_LogicalConstant_t(al, x.base.base.loc, true,
-                                                        ASRUtils::TYPE(ASR::make_Logical_t(al, x.base.base.loc, 4))));
+                                                        ASRUtils::TYPE(ASR::make_Logical_t(al, x.base.base.loc, logical_kind))));
                         test = ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, x.base.base.loc, test,
-                                    ASR::logicalbinopType::Eqv, logical_true, ASRUtils::expr_type(test), nullptr));
+                                    ASR::logicalbinopType::Eqv, logical_true, test_type, nullptr));
                 }
             } else {
                 diag.add(Diagnostic(
@@ -15300,6 +15310,7 @@ public:
                 extract_assignment_base_symbol(tmp_expr), tmp_expr->base.loc);
             if (!is_invalid) {
                 check_association_definable(tmp_expr, /*pointer_association=*/true);
+                check_intent_in_pointer_or_alloc_target(tmp_expr, "nullify");
                 if (is_associate_name_var(tmp_expr)) {
                     diag.add(Diagnostic(
                         "an associate name does not have the pointer attribute",

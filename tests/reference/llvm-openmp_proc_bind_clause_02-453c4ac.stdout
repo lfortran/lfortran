@@ -107,8 +107,8 @@ define internal void @lcompilers_parallel_func(void** %__lcompilers_omp_data) {
   store %thread_data_module.thread_data.14* %0, %thread_data_module.thread_data.14** %__lcompilers_omp_tdata, align 8
   %1 = load %thread_data_module.thread_data.14*, %thread_data_module.thread_data.14** %__lcompilers_omp_tdata, align 8
   %2 = getelementptr %thread_data_module.thread_data.14, %thread_data_module.thread_data.14* %1, i32 0, i32 0
-  %3 = load i8*, void** %2, align 8
-  %4 = bitcast i8* %3 to i32*
+  %3 = load void*, void** %2, align 8
+  %4 = bitcast void* %3 to i32*
   store i32* %4, i32** %n, align 8
   %5 = call i32 @omp_get_thread_num()
   %6 = icmp eq i32 0, %5
@@ -146,8 +146,8 @@ define internal void @lcompilers_parallel_func1(void** %__lcompilers_omp_data) {
   store %thread_data_module1.thread_data1.88* %0, %thread_data_module1.thread_data1.88** %__lcompilers_omp_tdata, align 8
   %1 = load %thread_data_module1.thread_data1.88*, %thread_data_module1.thread_data1.88** %__lcompilers_omp_tdata, align 8
   %2 = getelementptr %thread_data_module1.thread_data1.88, %thread_data_module1.thread_data1.88* %1, i32 0, i32 0
-  %3 = load i8*, void** %2, align 8
-  %4 = bitcast i8* %3 to i32*
+  %3 = load void*, void** %2, align 8
+  %4 = bitcast void* %3 to i32*
   store i32* %4, i32** %n, align 8
   %5 = call i32 @omp_get_thread_num()
   %6 = icmp eq i32 0, %5
@@ -185,8 +185,8 @@ define internal void @lcompilers_parallel_func2(void** %__lcompilers_omp_data) {
   store %thread_data_module2.thread_data2.92* %0, %thread_data_module2.thread_data2.92** %__lcompilers_omp_tdata, align 8
   %1 = load %thread_data_module2.thread_data2.92*, %thread_data_module2.thread_data2.92** %__lcompilers_omp_tdata, align 8
   %2 = getelementptr %thread_data_module2.thread_data2.92, %thread_data_module2.thread_data2.92* %1, i32 0, i32 0
-  %3 = load i8*, void** %2, align 8
-  %4 = bitcast i8* %3 to i32*
+  %3 = load void*, void** %2, align 8
+  %4 = bitcast void* %3 to i32*
   store i32* %4, i32** %n, align 8
   %5 = call i32 @omp_get_thread_num()
   %6 = icmp eq i32 0, %5
@@ -224,8 +224,8 @@ define internal void @lcompilers_parallel_func3(void** %__lcompilers_omp_data) {
   store %thread_data_module3.thread_data3.96* %0, %thread_data_module3.thread_data3.96** %__lcompilers_omp_tdata, align 8
   %1 = load %thread_data_module3.thread_data3.96*, %thread_data_module3.thread_data3.96** %__lcompilers_omp_tdata, align 8
   %2 = getelementptr %thread_data_module3.thread_data3.96, %thread_data_module3.thread_data3.96* %1, i32 0, i32 0
-  %3 = load i8*, void** %2, align 8
-  %4 = bitcast i8* %3 to i32*
+  %3 = load void*, void** %2, align 8
+  %4 = bitcast void* %3 to i32*
   store i32* %4, i32** %n, align 8
   %5 = call i32 @omp_get_thread_num()
   %6 = icmp eq i32 0, %5
@@ -279,8 +279,8 @@ define internal void @lcompilers_parallel_func4(void** %__lcompilers_omp_data) {
   store i32 %3, i32* %i, align 4
   %4 = load %thread_data_module4.thread_data4.100*, %thread_data_module4.thread_data4.100** %__lcompilers_omp_tdata, align 8
   %5 = getelementptr %thread_data_module4.thread_data4.100, %thread_data_module4.thread_data4.100* %4, i32 0, i32 1
-  %6 = load i8*, void** %5, align 8
-  %7 = bitcast i8* %6 to i32*
+  %6 = load void*, void** %5, align 8
+  %7 = bitcast void* %6 to i32*
   store i32* %7, i32** %n, align 8
   store i64 1, i64* %omp_loop_start, align 8
   store i64 4, i64* %omp_loop_end, align 8

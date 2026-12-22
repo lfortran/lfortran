@@ -27,9 +27,10 @@ when a single letter is clear. Both `-h` and `--help` follow the rule.
 
 Specify how many arguments an option takes, then validate their values.
 Never guess from a file extension. Each `-O` requires exactly one level:
-`1`, `2` or `3`. Omit `-O` to keep the default. If `-O` is the last word,
-report a missing argument. Both `-O file.f90` and `-Ofile.f90` supply
-`file.f90` as the level and fail validation.
+`0`, `1`, `2`, `3`, `s`, or `fast`. Omit `-O` (or pass `-O0`) to keep the
+default. If `-O` is the last word, report a missing argument. Both
+`-O file.f90` and `-Ofile.f90` supply `file.f90` as the level and fail
+validation.
 
 A **required** argument can start with a dash. In `-o --help=language`, the
 second word is the output filename. Recognize options only in option position

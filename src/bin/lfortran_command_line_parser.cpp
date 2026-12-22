@@ -106,6 +106,30 @@ namespace LCompilers::CommandLineInterface {
             + "'; valid values are: tiny, small, kernel, medium, large");
     }
 
+    CompilerOptions LFortranCommandLineOpts::compiler_options_for_file(
+            const std::string &source_file) const {
+        CompilerOptions co = compiler_options;
+        if (!fixed_form_explicit) {
+            if (fixed_form_infer) {
+                co.fixed_form = endswith(source_file, ".f")
+                    || endswith(source_file, ".F");
+            } else {
+                co.fixed_form = false;
+            }
+        }
+        if (cpp) {
+            co.c_preprocessor = true;
+        } else if (no_cpp) {
+            co.c_preprocessor = false;
+        } else if (cpp_infer) {
+            co.c_preprocessor = endswith(source_file, ".F90")
+                || endswith(source_file, ".F");
+        } else {
+            co.c_preprocessor = false;
+        }
+        return co;
+    }
+
     LFortranCommandLineParser::LFortranCommandLineParser(std::vector<std::string> &args)
         : args(args)
     {
@@ -518,8 +542,9 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *f_option = app.add_option("-f", f_flags,
             "Temporary spellings of code generation and kind options")->allow_extra_args(false)->group(group_hidden);
         app.add_option("-O", opts.O_flags,
-            "Optimization level: 1, 2 or 3; omit it for the default (accepted, does not change the generated code yet; see --fast)")
-            ->allow_extra_args(false)->check(CLI::IsMember({"1", "2", "3"}));
+            "Optimization level: 0 (default), 1, 2, 3, s (size), or fast (alias for --fast). "
+            "Levels 1-3 and s keep bounds checking on, preserve IEEE math, and target a portable CPU")
+            ->allow_extra_args(false)->check(CLI::IsMember({"0", "1", "2", "3", "s", "fast"}));
         app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
 
         // LFortran specific options
@@ -589,7 +614,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--show-ast-f90", opts.show_ast_f90, "Show Fortran from AST for the given file and exit")->group(group_output_debugging_options);
         app.add_flag("--no-color", opts.arg_no_color,
             "Turn off colored diagnostics and AST/ASR (same as --color=never)")->group(group_output_debugging_options);
-        app.add_option("--color", opts.arg_color,
+        CLI::Option *color_opt = app.add_option("--color", opts.arg_color,
             "Color diagnostics and AST/ASR: auto (on a terminal, unless NO_COLOR is set), always or never")
             ->check(CLI::IsMember({"auto", "always", "never"}))
             ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
@@ -707,7 +732,7 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *print_leading_space_opt = app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
         app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
         app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
-        app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance)")->group(group_miscellaneous_options);
+        app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance; alias: -Ofast)")->group(group_miscellaneous_options);
         app.add_flag("--fast-safe", compiler_options.po.fast_safe, "Optimizations of --fast, with runtime checks on")->group(group_miscellaneous_options);
         app.add_flag("--no-fast-math", compiler_options.po.no_fast_math, "Disable fast-math optimizations (preserve NaN/Inf semantics)")->group(group_miscellaneous_options);
         CLI::Option *realloc_lhs_opt = app.add_flag("--realloc-lhs-arrays", arg_realloc_lhs, "Reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
@@ -823,7 +848,12 @@ namespace LCompilers::CommandLineInterface {
                 opts.link_inputs.push_back(
                     {LinkInput::Kind::Library, opts.arg_l[n_libs++]});
             } else if (option == linker_arg_option) {
-                add_linker_arg(linker_arg_args[n_linker_args++]);
+                const std::string &arg = linker_arg_args[n_linker_args++];
+                if (arg.empty()) {
+                    throw lc::LCompilersException(
+                        "error: empty linker argument in '--linker-arg'");
+                }
+                add_linker_arg(arg);
             } else if (option == w_option) {
                 const std::string &value = w_flags[n_w_flags++];
                 std::string spelling = "-W" + value;
@@ -1059,10 +1089,42 @@ namespace LCompilers::CommandLineInterface {
         if (auto *o = last_seen({realloc_lhs_opt, no_realloc_lhs_opt, disable_realloc_lhs_opt})) {
             compiler_options.po.realloc_lhs_arrays = (o == realloc_lhs_opt) ? arg_realloc_lhs
                 : (o == no_realloc_lhs_opt ? !arg_no_realloc_lhs : !arg_disable_realloc_lhs);
+            opts.explicit_realloc_lhs = true;
+        } else if (opts.arg_standard == "f23") {
+            opts.explicit_realloc_lhs = true;
         }
         if (auto *o = last_seen({separate_compilation_opt, generate_object_code_opt})) {
             compiler_options.separate_compilation = (o == separate_compilation_opt)
                 ? arg_separate_compilation : arg_generate_object_code;
+        }
+
+        // Resolve -O levels in command-line order (last wins). -Ofast acts as
+        // an alias for --fast; a later -O0/-O1/-O2/-O3/-Os overrides an
+        // earlier -Ofast unless --fast was also passed explicitly.
+        bool ofast_active = false;
+        for (const std::string &level : opts.O_flags) {
+            if (level == "0") {
+                compiler_options.po.opt_level = lc::OptLevel::O0;
+                ofast_active = false;
+            } else if (level == "1") {
+                compiler_options.po.opt_level = lc::OptLevel::O1;
+                ofast_active = false;
+            } else if (level == "2") {
+                compiler_options.po.opt_level = lc::OptLevel::O2;
+                ofast_active = false;
+            } else if (level == "3") {
+                compiler_options.po.opt_level = lc::OptLevel::O3;
+                ofast_active = false;
+            } else if (level == "s") {
+                compiler_options.po.opt_level = lc::OptLevel::Os;
+                ofast_active = false;
+            } else if (level == "fast") {
+                compiler_options.po.opt_level = lc::OptLevel::O3;
+                ofast_active = true;
+            }
+        }
+        if (ofast_active) {
+            compiler_options.po.fast = true;
         }
 
         if (compiler_options.po.fast && compiler_options.po.fast_safe) {
@@ -1074,8 +1136,12 @@ namespace LCompilers::CommandLineInterface {
         if (compiler_options.po.fast_safe) {
             compiler_options.po.fast = true;
         }
+        if (compiler_options.po.fast) {
+            compiler_options.po.opt_level = lc::OptLevel::O3;
+        }
         bool explicit_bounds_on = array_bounds_checking->count() > 0;
         bool explicit_bounds_off = no_array_bounds_checking->count() > 0;
+        opts.explicit_bounds_checking = explicit_bounds_on || explicit_bounds_off;
         if (explicit_bounds_on && explicit_bounds_off) {
             throw lc::LCompilersException(
                 "error: --array-bounds-checking and --no-array-bounds-checking"
@@ -1090,6 +1156,7 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.po.strict_bounds_checking = false;
         }
 
+        opts.explicit_color = opts.arg_no_color || color_opt->count() > 0;
         if (opts.arg_no_color) {
             opts.arg_color = "never";
         }
@@ -1279,24 +1346,15 @@ namespace LCompilers::CommandLineInterface {
 
         // Decide if a file is fixed format based on the extension
         // Gfortran does the same thing
-        if (fixed_form_opt->count() == 0 && opts.fixed_form_infer
-                && (endswith(source_file, ".f") || endswith(source_file, ".F"))) {
-            compiler_options.fixed_form = true;
-        }
+        opts.fixed_form_explicit = fixed_form_opt->count() > 0
+            || opts.arg_standard == "legacy";
+        opts.cpp_explicit = opts.cpp || opts.no_cpp;
 
         if (opts.cpp && opts.no_cpp) {
             throw LCompilers::LCompilersException("Cannot use --cpp and --no-cpp at the same time");
-        } else if(opts.cpp) {
-            compiler_options.c_preprocessor = true;
-        } else if(opts.no_cpp) {
-            compiler_options.c_preprocessor = false;
-        // Decide if a file gets preprocessing based on the extension
-        // Gfortran does the same thing
-        } else if (opts.cpp_infer && (endswith(source_file, ".F90") || endswith(source_file, ".F"))) {
-            compiler_options.c_preprocessor = true;
-        } else {
-            compiler_options.c_preprocessor = false;
         }
+
+        compiler_options = opts.compiler_options_for_file(source_file);
 
         // Propagate descriptor_index_64 to PassOptions
         if (compiler_options.descriptor_index_64) {

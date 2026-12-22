@@ -701,19 +701,119 @@ TEST_CASE("Temporary spellings warn by default or on request")
         "input.f90"}).option_warnings.empty());
 }
 
-TEST_CASE("-O takes exactly one level from 1 to 3")
+TEST_CASE("-O optimization levels and -Ofast")
 {
-    for (const char *level : {"1", "2", "3"}) {
-        std::string attached = std::string("-O") + level;
+    struct Case {
+        const char *level;
+        LCompilers::OptLevel expected_opt_level;
+        bool expected_fast;
+        bool expected_bounds;
+    };
+    const Case cases[] = {
+        {"0", LCompilers::OptLevel::O0, false, true},
+        {"1", LCompilers::OptLevel::O1, false, true},
+        {"2", LCompilers::OptLevel::O2, false, true},
+        {"3", LCompilers::OptLevel::O3, false, true},
+        {"s", LCompilers::OptLevel::Os, false, true},
+        {"fast", LCompilers::OptLevel::O3, true, false},
+    };
+    for (const auto &c : cases) {
+        std::string attached = std::string("-O") + c.level;
         auto a = parse_ok({attached.c_str(), "-c", "input.f90"});
-        auto b = parse_ok({"-O", level, "-c", "input.f90"});
-        CHECK(a.O_flags == std::vector<std::string>{level});
+        auto b = parse_ok({"-O", c.level, "-c", "input.f90"});
+        CHECK(a.O_flags == std::vector<std::string>{c.level});
         CHECK(b.O_flags == a.O_flags);
         CHECK(b.arg_files == std::vector<std::string>{"input.f90"});
+        for (const auto *opts : {&a, &b}) {
+            const auto &co = opts->compiler_options;
+            CHECK(co.po.opt_level == c.expected_opt_level);
+            CHECK(co.po.fast == c.expected_fast);
+            CHECK(co.po.bounds_checking == c.expected_bounds);
+            CHECK(co.mcpu.empty());
+        }
     }
+
+    // Default without -O
+    {
+        auto def = parse_ok({"-c", "input.f90"});
+        CHECK(def.compiler_options.po.opt_level == LCompilers::OptLevel::O0);
+        CHECK(!def.compiler_options.po.fast);
+        CHECK(def.compiler_options.po.bounds_checking);
+        CHECK(def.compiler_options.mcpu.empty());
+    }
+
+    // Repeated -O flags: last wins
+    {
+        auto o2_o0 = parse_ok({"-O2", "-O0", "-c", "input.f90"});
+        CHECK(o2_o0.compiler_options.po.opt_level == LCompilers::OptLevel::O0);
+        CHECK(!o2_o0.compiler_options.po.fast);
+        CHECK(o2_o0.compiler_options.po.bounds_checking);
+
+        auto o0_o3 = parse_ok({"-O0", "-O3", "-c", "input.f90"});
+        CHECK(o0_o3.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(!o0_o3.compiler_options.po.fast);
+        CHECK(o0_o3.compiler_options.po.bounds_checking);
+
+        auto o3_os = parse_ok({"-O3", "-Os", "-c", "input.f90"});
+        CHECK(o3_os.compiler_options.po.opt_level == LCompilers::OptLevel::Os);
+        CHECK(!o3_os.compiler_options.po.fast);
+        CHECK(o3_os.compiler_options.po.bounds_checking);
+
+        auto o2_ofast = parse_ok({"-O2", "-Ofast", "-c", "input.f90"});
+        CHECK(o2_ofast.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(o2_ofast.compiler_options.po.fast);
+        CHECK(!o2_ofast.compiler_options.po.bounds_checking);
+
+        auto ofast_o2 = parse_ok({"-Ofast", "-O2", "-c", "input.f90"});
+        CHECK(ofast_o2.compiler_options.po.opt_level == LCompilers::OptLevel::O2);
+        CHECK(!ofast_o2.compiler_options.po.fast);
+        CHECK(ofast_o2.compiler_options.po.bounds_checking);
+    }
+
+    // Interaction with --array-bounds-checking, --no-array-bounds-checking, --no-fast-math, --fast-safe
+    {
+        auto ofast_bounds = parse_ok({"-Ofast", "--array-bounds-checking", "-c", "input.f90"});
+        CHECK(ofast_bounds.compiler_options.po.fast);
+        CHECK(ofast_bounds.compiler_options.po.bounds_checking);
+
+        auto ofast_nofm = parse_ok({"-Ofast", "--no-fast-math", "-c", "input.f90"});
+        CHECK(ofast_nofm.compiler_options.po.fast);
+        CHECK(ofast_nofm.compiler_options.po.no_fast_math);
+
+        auto o2_nobounds = parse_ok({"-O2", "--no-array-bounds-checking", "-c", "input.f90"});
+        CHECK(o2_nobounds.compiler_options.po.opt_level == LCompilers::OptLevel::O2);
+        CHECK(!o2_nobounds.compiler_options.po.fast);
+        CHECK(!o2_nobounds.compiler_options.po.bounds_checking);
+
+        auto fast_o2 = parse_ok({"--fast", "-O2", "-c", "input.f90"});
+        CHECK(fast_o2.compiler_options.po.fast);
+        CHECK(fast_o2.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(!fast_o2.compiler_options.po.bounds_checking);
+
+        auto o2_fast = parse_ok({"-O2", "--fast", "-c", "input.f90"});
+        CHECK(o2_fast.compiler_options.po.fast);
+        CHECK(o2_fast.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(!o2_fast.compiler_options.po.bounds_checking);
+
+        auto o2_cpu = parse_ok({"-O2", "--cpu=native", "-c", "input.f90"});
+        CHECK(o2_cpu.compiler_options.po.opt_level == LCompilers::OptLevel::O2);
+        CHECK(!o2_cpu.compiler_options.po.fast);
+        CHECK(o2_cpu.compiler_options.po.bounds_checking);
+        CHECK(o2_cpu.compiler_options.mcpu == "native");
+
+        CHECK(parse_error({"--linker-arg", "", "-c", "input.f90"})
+            == "error: empty linker argument in '--linker-arg'");
+
+        CHECK(parse_error({"-Ofast", "--fast-safe", "-c", "input.f90"})
+            == "error: --fast and --fast-safe cannot be used together");
+        CHECK(parse_error({"--fast-safe", "-Ofast", "-c", "input.f90"})
+            == "error: --fast and --fast-safe cannot be used together");
+    }
+
+    // Invalid -O values are rejected
     for (auto argv : std::vector<std::vector<const char *>>{
             {"-c", "-O"}, {"-c", "-O", "input.f90"}, {"-c", "-Oinput.f90"},
-            {"-O0", "input.f90"}, {"-O4", "input.f90"},
+            {"-O4", "input.f90"}, {"-Og", "input.f90"},
             {"-Obad", "-O3", "input.f90"}}) {
         argv.insert(argv.begin(), "lfortran");
         LFortranCommandLineParser parser(argv.size(), argv.data());

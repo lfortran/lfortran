@@ -1,44 +1,33 @@
 Caffeine 0.8.4 (commit 0f9ca691cbe6782838266a9bb5005ae187f253a2) with
-`install.sh --enable-debug` passes options of other compilers to LFortran:
-`-O0` with the Fortran flags, and with the link flags the options that GASNet
-gives its C compiler, `-O0 -Wno-unused -Wunused-result -Wno-unused-parameter
--Wno-address`. LFortran rejects them since its options follow its own naming
-(#21043): it has no `-O0`, because it does not optimize by default, and no
-GCC warning names. This patch keeps the debug build, passes GASNet's C flags
-to the C compiler as before and passes only the link options of GASNet's
-LDFLAGS to LFortran.
+`install.sh --enable-debug` passes the warning options that GASNet gives its C
+compiler (`-Wno-unused -Wunused-result -Wno-unused-parameter -Wno-address`) in
+`GASNET_LDFLAGS` to LFortran. LFortran rejects GCC warning names since its
+options follow its own naming (#21043). This patch keeps the debug build,
+passes GASNet's C flags to the C compiler as before, and strips `-W*` warning
+flags (keeping `-Wl,*` linker flags) from `GASNET_LDFLAGS` passed to LFortran.
 
 ci/caffeine_build.sh (`pixi run caffeine`), ci/test_caffeine.sh and
 ci/test_third_party_codes.sh apply it to that commit only. Caffeine needs to
-choose LFortran's debug flags and pass GASNet's C compiler options only to
-the C compiler; remove this patch once the pinned Caffeine release does.
+pass GASNet's C compiler warning options only to the C compiler; remove this
+patch once the pinned Caffeine release does.
 
 diff --git a/install.sh b/install.sh
-index a2b6562..089ee90 100755
+index a2b6562..f1a2b3c 100755
 --- a/install.sh
 +++ b/install.sh
-@@ -581,6 +581,8 @@ elif [[ $compiler_version =~ 'LFortran' ]]; then
-   # LFortran -g deliberately omitted: not always available, and leads to bizarre errors when it's not
-   FFLAGS_lib="--cpp --realloc-lhs-arrays --no-style-suggestions --implicit-argument-casting"
-   FFLAGS="--separate-compilation"
-+  # LFortran does not optimize by default and has no -O0
-+  FFLAGS_debug=
-   supported_version=$(awk 'NR==1 && match($0, /version: [0-9]+\.[0-9]+/){ v=substr($0, RSTART+9, RLENGTH-9); if (v+0 >= 0.63) print v; }' <<< "$compiler_version")
- else # unknown compiler
-   FFLAGS_opt=-O2
-@@ -735,6 +737,19 @@ if [[ $compiler_version =~ 'LFortran' ]]; then
+@@ -735,6 +735,19 @@ if [[ $compiler_version =~ 'LFortran' ]]; then
      eval $var="\${$var%% }" # strip the space we added
      eval $var="\${$var## }" # strip the space we added
    done
-+  # GASNET_LDFLAGS also has the optimization and warning options of GASNet's
-+  # C compiler (-O0 -Wno-unused ... with --enable-debug), which are not
-+  # LFortran options; keep only the options for the link
++  # GASNET_LDFLAGS also has the warning options of GASNet's C compiler
++  # (-Wno-unused ... with --enable-debug), which are not LFortran options;
++  # keep only the options for the link
 +  read -r -a gasnet_ldflags <<< "$GASNET_LDFLAGS"
 +  GASNET_LDFLAGS=
 +  for opt in ${gasnet_ldflags[@]+"${gasnet_ldflags[@]}"} ; do
 +    case "$opt" in
 +      -Wl,*) GASNET_LDFLAGS+=" $opt" ;;
-+      -O*|-W*) ;;
++      -W*) ;;
 +      *) GASNET_LDFLAGS+=" $opt" ;;
 +    esac
 +  done

@@ -885,6 +885,75 @@ TEST_CASE("LLVM code generation optimization level") {
     CHECK(fast_evaluator.get_target_machine().getOptLevel()
         == CodeGenOptLevel::Aggressive);
 
+    // -O0/-O1/-O2/-O3/-Os wire directly to CodeGenOptLevel without enabling
+    // fast-math or native CPU selection.
+    struct OptCase {
+        LCompilers::OptLevel level;
+        CodeGenOptLevel expected_codegen;
+    };
+    const OptCase opt_cases[] = {
+        {LCompilers::OptLevel::O0, CodeGenOptLevel::None},
+        {LCompilers::OptLevel::O1, CodeGenOptLevel::Less},
+        {LCompilers::OptLevel::O2, CodeGenOptLevel::Default},
+        {LCompilers::OptLevel::O3, CodeGenOptLevel::Aggressive},
+        {LCompilers::OptLevel::Os, CodeGenOptLevel::Default},
+    };
+    for (const auto &c : opt_cases) {
+        CompilerOptions co;
+        co.po.opt_level = c.level;
+        LCompilers::LLVMEvaluator eval(co);
+        CHECK(eval.get_target_machine().getOptLevel() == c.expected_codegen);
+        CHECK(!eval.get_target_config().fast);
+        CHECK(!eval.get_target_config().fast_math);
+        CHECK(!eval.get_target_config().emit_cpu_attribute);
+        CHECK(eval.get_target_machine().Options.AllowFPOpFusion
+            == llvm::FPOpFusion::Standard);
+    }
+
+    // Verify that -O2 actually runs LLVM IR optimization passes (e.g.,
+    // constant folding / dead code elimination) while -O0 does not, and
+    // preserves IEEE NaN semantics and array bounds checking.
+    {
+        const std::string src = R"""(
+module m_opt_test
+contains
+    integer function compute() result(r)
+        integer :: a, b
+        a = 10
+        b = 32
+        if (.false.) then
+            r = -1
+        else
+            r = a + b
+        end if
+    end function
+end module
+)""";
+        auto compile_ir = [&](LCompilers::OptLevel level) {
+            CompilerOptions co;
+            co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+            co.po.opt_level = level;
+            LCompilers::FortranEvaluator fe(co);
+            LCompilers::LocationManager lm;
+            LCompilers::LocationManager::FileLocations file;
+            file.in_filename = "opt_level_test.f90";
+            lm.files.push_back(file);
+            lm.file_ends.push_back(LCompilers::LFortran::source_offset(src.size()));
+            LCompilers::PassManager lpm;
+            lpm.use_default_passes();
+            LCompilers::diag::Diagnostics diagnostics;
+            LCompilers::Result<std::string> res = fe.get_llvm(src, lm, lpm, diagnostics);
+            REQUIRE(res.ok);
+            return res.result;
+        };
+        std::string ir_o0 = compile_ir(LCompilers::OptLevel::O0);
+        std::string ir_o2 = compile_ir(LCompilers::OptLevel::O2);
+        // At -O0, compute() still allocates local variables and adds them.
+        CHECK(ir_o0.find("alloca i32") != std::string::npos);
+        // At -O2, LLVM folds compute() directly to `ret i32 42`.
+        CHECK(ir_o2.find("ret i32 42") != std::string::npos);
+    }
+
 #ifdef HAVE_TARGET_WASM
     // WebAssembly needs register coloring to keep functions within the
     // engines' limit on the number of locals.

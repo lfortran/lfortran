@@ -1,0 +1,53 @@
+semantic error: derived type 'tparameters' conflicts with an existing declaration
+  --> tests/errors/submodule_shadow_conflicts.f90:28:3 - 30:23
+   |
+28 |      type :: tParameters
+   |      ^^^^^^^^^^^^^^^^^^^...
+...
+   |
+30 |      end type tParameters
+   | ...^^^^^^^^^^^^^^^^^^^^^^^ derived type declared here
+   |
+23 |      type :: tParameters
+   |      ~~~~~~~~~~~~~~~~~~~...
+...
+   |
+25 |      end type tParameters
+   | ...~~~~~~~~~~~~~~~~~~~~~~~ previous declaration
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/submodule_shadow_conflicts.f90:31:14
+   |
+31 |   integer :: param
+   |              ^^^^^ redeclaration
+   |
+26 |   integer :: param
+   |              ~~~~~ original declaration
+
+semantic error: Symbol 'use_var' is use-associated from module 'submod_shadow_err_other' and cannot be redeclared
+  --> tests/errors/submodule_shadow_conflicts.f90:33:14
+   |
+33 |   integer :: use_var
+   |              ^^^^^^^ redeclaration
+   |
+ 3 |   integer :: use_var
+   |              ~~~~~~~ original declaration
+
+semantic error: Symbol 'both_var' is use-associated from module 'submod_shadow_err_other' and cannot be redeclared
+  --> tests/errors/submodule_shadow_conflicts.f90:34:14
+   |
+34 |   integer :: both_var
+   |              ^^^^^^^^ redeclaration
+   |
+ 4 |   integer :: both_var
+   |              ~~~~~~~~ original declaration
+
+semantic error: Subroutine already defined helper
+  --> tests/errors/submodule_shadow_conflicts.f90:39:3 - 40:23
+   |
+39 |      subroutine helper()
+   |      ^^^^^^^^^^^^^^^^^^^...
+...
+   |
+40 |      end subroutine helper
+   | ...^^^^^^^^^^^^^^^^^^^^^^^ 

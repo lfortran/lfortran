@@ -13,6 +13,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 # OPTIONS
 
 - `-h, --help`: Print this help message and exit
+- `--help=warnings`: Print the warnings, their groups and defaults, and the precedence of the warning options, and exit
 - `-S`: Emit assembly, do not assemble or link
 - `-c`: Compile and assemble, do not link
 - `-o TEXT`: Specify the file to place the compiler's output into
@@ -26,8 +27,12 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `-D TEXT ...`: Define `<macro>=<value>` (or 1 if `<value>` omitted)
 - `-U TEXT ...`: Undefine `<macro>`, including a predefined one; `-D` and `-U` options apply in command line order
 - `--version`: Display compiler version information
-- `-W TEXT ...`: Linker flags
-- `-f TEXT ...`: All `-f*` flags (only -fPIC, -fPIE, -fdefault-integer-8, -fdefault-real-8, -fdefault-double-8 & -ffixed-line-length-<n|none> supported for now)
+- `--linker-arg=ARG`: Pass `ARG` to the linker, in command line order with the files, `-L` and `-l`; repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`
+- `--pic`: Generate position independent code, as for a shared library
+- `--pie`: Generate position independent code for an executable. It does not select a position independent executable link; use `--linker-arg=-pie` for that
+- `--default-integer-kind=KIND`: Kind of the default integer type (`4` or `8`); kind 8 also selects `--descriptor-index-64`
+- `--default-real-kind=KIND`: Kind of the default real type (`4` or `8`); double precision stays kind 8
+- `--fixed-line-length=N`: Ignore text after column `N` (at least 7, default 72) of fixed-form lines; `none` (or `0`) uses the whole line. It does not select fixed form
 - `--cpp`: Enable C preprocessing
 - `--fixed-form`: Use fixed form Fortran source parsing
 - `--fixed-form-infer`: Use heuristics to infer if a file is in fixed form
@@ -70,29 +75,37 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--save-temps`: Keep the temporary directory of the intermediate files and print its path
 - `--clean-temp`: Remove the temporary directories of compiler runs that were killed (whose process no longer exists) on this host and exit
 - `--static`: Create a static executable
-- `--no-warnings`: Turn off all warnings
+- `--warnings[=SELECTOR]`: Report the selected warning or group of warnings (see `--help=warnings`); without `SELECTOR`, restore the default warnings
+- `--no-warnings[=SELECTOR]`: Do not report the selected warning or group; without `SELECTOR`, turn off all warnings
+- `--warnings-as-errors[=SELECTOR]`: Make the selected reported warnings errors; without `SELECTOR`, all of them
+- `--no-warnings-as-errors[=SELECTOR]`: Keep the selected reported warnings warnings; without `SELECTOR`, all of them. A warning name takes precedence over a group, and a group over the global options; among options of the same precedence, the last one wins
+- `--style-suggestions`: Enable style suggestions
 - `--no-style-suggestions`: Turn off style suggestions
 - `--no-error-banner`: Turn off error banner
 - `--continue-compilation`: Collect error messages and continue compilation after encountering semantic errors
 - `--error-format TEXT=human`: Control how errors are produced (human, short)
-- `--backend TEXT=llvm`: Select a backend (llvm, cpp, x86, wasm, fortran)
+- `--backend TEXT=llvm`: Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir, lean)
 - `--device-compiler TEXT=nvcc`: Toolchain driver used to compile and link GPU device code
 - `--openmp`: Enable OpenMP
 - `--separate-compilation`: Generate object code into .o files
 - `--rtlib`: Include the full runtime library in the LLVM output
-- `--fast`: Optimize for best performance on the host CPU (disable strict standard compliance)
-- `--fast-safe`: Optimizations of `--fast`, with runtime checks on. Cannot be combined with `--fast`
+- `-O<level>`: Optimization level: `0` (default), `1`, `2`, `3`, `s` (size), or `fast` (alias for `--fast`). Levels `1`, `2`, `3`, and `s` wire directly to LLVM optimization levels while keeping runtime bounds checking on (`--no-array-bounds-checking` to disable), preserving IEEE floating-point semantics (no fast-math), and targeting a portable CPU (no `--cpu=native`).
+- `--fast`: Optimize for best performance on the host CPU (disable strict standard compliance; alias: `-Ofast`). Runs LLVM `-O3` plus ASR fast passes, disables bounds checking (`--array-bounds-checking` to enable), enables fast-math (`--no-fast-math` to disable), and implies `--cpu=native`.
+- `--fast-safe`: Optimizations of `--fast`, with runtime checks on. Cannot be combined with `--fast` or `-Ofast`
+- `--no-fast-math`: Disable fast-math optimizations (preserve NaN/Inf semantics)
 - `--linker TEXT`: Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. An MLIR build keeps the external driver. `clang` and `gcc` select an external compiler driver
 - `--linker-path TEXT`: Directory of an external linker
 - `--target TEXT`: Generate code for the given target
-- `--march TEXT`: Generate code for the selected instruction-set architecture (`native` for the host)
-- `--mcpu TEXT`: Generate and tune code for the selected CPU (`native` for the host)
-- `--mtune TEXT`: Tune code for the selected CPU without changing the instruction set (`native` for the host)
-- `--mcmodel TEXT`: Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`)
+- `--arch TEXT`: Generate code for the selected instruction-set architecture (`native` for the host)
+- `--cpu TEXT`: Generate and tune code for the selected CPU (`native` for the host); `--arch` and `--tune` override its parts
+- `--tune TEXT`: Tune code for the selected CPU without changing the instruction set (`native` for the host)
+- `--code-model TEXT`: Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`); every value given is validated, and the last one is used
 - `--print-targets`: Print the registered targets
 - `--implicit-typing`: Allow implicit typing
+- `--no-implicit-typing`: Disable implicit typing
 - `--implicit-interface`: Allow implicit interface
 - `--implicit-argument-casting`: Allow implicit argument casting
+- `--no-implicit-argument-casting`: Disable implicit argument casting
 - `--print-leading-space`: Print leading white space if format is unspecified
 - `--interactive-parse`: Use interactive parse
 - `--verbose`: Print debugging statements
@@ -100,7 +113,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--dump-all-passes-fortran`: Apply all passes and dump the ASR after each pass into a Fortran file
 - `--cumulative`: Apply all the passes cumulatively till the given pass
 - `--realloc-lhs-arrays`: Reallocate left hand side automatically for arrays
-- `--disable-realloc-lhs-arrays`: Disables reallocating left hand side automatically for arrays
+- `--no-realloc-lhs-arrays`: Do not reallocate left hand side automatically for arrays
 - `--module-mangling`: Mangles the module name
 - `--global-mangling`: Mangles all the global symbols
 - `--intrinsic-mangling`: Mangles all the intrinsic symbols
@@ -116,6 +129,31 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
   the original statement, and their storage is reclaimed at statement exit.
   User-declared allocatables and allocatable or pointer function results retain
   their allocation semantics.
+
+# DEPRECATED OPTIONS
+
+These temporary spellings still work for now and will be removed; see the
+migration notes in the user guide (https://docs.lfortran.org/en/usage/).
+All of them belong to the `deprecated-option` warning. Use
+`--no-warnings=deprecated-option` to suppress them,
+`--warnings=deprecated-option` to report the quiet ones as well, and
+`--warnings-as-errors=deprecated-option` to make reported ones errors.
+
+Warn by default:
+
+- `--march=VALUE`, `--mcpu=VALUE`, `--mtune=VALUE`: use `--arch=VALUE`, `--cpu=VALUE`, `--tune=VALUE`
+- `--disable-implicit-argument-casting`: use `--no-implicit-argument-casting`
+- `--disable-realloc-lhs-arrays`: use `--no-realloc-lhs-arrays`
+- `-fdefault-real-8`: use `--default-real-kind=8`
+- `-fdefault-double-8`: omit it; double precision already stays kind 8
+- `--generate-object-code`: use `--separate-compilation`
+
+Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`):
+
+- `-fPIC`, `-fPIE`: use `--pic`, `--pie`
+- `-Wl,ARG1,ARG2`: use `--linker-arg=ARG1 --linker-arg=ARG2`
+- `-fdefault-integer-8`: use `--default-integer-kind=8`
+- `--disable-implicit-typing`: use `--no-implicit-typing`
 
 # ENVIRONMENT
 

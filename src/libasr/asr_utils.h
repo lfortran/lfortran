@@ -2378,6 +2378,24 @@ static inline bool is_opaque_procedure_type(ASR::ttype_t *t) {
         *ASR::down_cast<ASR::FunctionType_t>(t));
 }
 
+// True if a call whose target is `func` and whose original procedure symbol
+// is `orig_sym` invokes a procedure through an implicit interface.
+static inline bool is_implicit_interface_call(const ASR::Function_t *func,
+        ASR::symbol_t *orig_sym) {
+    if (func && is_bare_implicit_interface(*func)) {
+        return true;
+    }
+    if (!orig_sym) {
+        return false;
+    }
+    ASR::symbol_t *orig = symbol_get_past_external(orig_sym);
+    if (is_bare_implicit_interface(orig)) {
+        return true;
+    }
+    return ASR::is_a<ASR::Variable_t>(*orig) &&
+        is_opaque_procedure_type(symbol_type(orig));
+}
+
 // The opaque procedure type, returning `return_type` (null for a procedure
 // that is not explicitly typed).
 static inline ASR::ttype_t* make_opaque_procedure_type(Allocator &al,
@@ -3234,6 +3252,12 @@ class ReplaceFunctionParamWithArg: public ASR::BaseExprReplacer<ReplaceFunctionP
                 al, x->base.base.loc, 1, x->m_type);
         }
     }
+
+    // A cast of a dummy argument converts from the dummy's physical type.
+    // The actual argument that replaces it may have a different physical type
+    // (for example a FixedSizeArray or DescriptorArray passed to an
+    // explicit-shape PointerArray dummy), so rebuild the cast accordingly.
+    void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t *x);
 
     ASR::expr_t* replace_FunctionParam_with_arg(ASR::expr_t* t);
 
@@ -4449,6 +4473,8 @@ class ReplaceArgVisitor: public ASR::BaseExprReplacer<ReplaceArgVisitor> {
                 al, x->base.base.loc, x->m_v, x->m_dim, x->m_type, x->m_value, true));
         }
     }
+
+    void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x);
 
 };
 

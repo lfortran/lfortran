@@ -2327,6 +2327,56 @@ public:
     // `rank (*)` block, where they are assumed-size and have rank 1 in
     // `assumed_rank_arrays`.
     std::set<std::string> assumed_size_selectors;
+    // Host-associated symbol names imported from a submodule's parent
+    // module/submodule into the submodule's own SymbolTable. Per F2018 19.5.1.4
+    // (Host association), a submodule accesses entities from its ancestor
+    // module and parent submodule(s) by host association, so local declarations
+    // and USE-associated entities in the submodule may shadow them. Once
+    // shadowed, the name is removed from this set so that subsequent duplicate
+    // declarations in the same submodule are still diagnosed.
+    SymbolTable *current_submodule_scope = nullptr;
+    std::set<std::string> submodule_host_symbols;
+
+    bool is_submodule_host_symbol(const SymbolTable *scope, const std::string &name) const {
+        return current_submodule_scope != nullptr
+            && scope == current_submodule_scope
+            && submodule_host_symbols.count(name) > 0;
+    }
+
+    bool consume_submodule_host_symbol(SymbolTable *scope, const std::string &name) {
+        if (!is_submodule_host_symbol(scope, name)) {
+            return false;
+        }
+        submodule_host_symbols.erase(name);
+        scope->erase_symbol(name);
+        return true;
+    }
+
+    static bool is_symbol_accessible_for_use(const ASR::symbol_t *sym) {
+        if (ASR::is_a<ASR::Function_t>(*sym)) {
+            return ASR::down_cast<ASR::Function_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::GenericProcedure_t>(*sym)) {
+            return ASR::down_cast<ASR::GenericProcedure_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::CustomOperator_t>(*sym)) {
+            return ASR::down_cast<ASR::CustomOperator_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::Variable_t>(*sym)) {
+            return ASR::down_cast<ASR::Variable_t>(sym)->m_access == ASR::accessType::Public;
+        }
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
+            return ASR::down_cast<ASR::ExternalSymbol_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::Struct_t>(*sym)) {
+            return ASR::down_cast<ASR::Struct_t>(sym)->m_access != ASR::accessType::Private;
+        }
+        if (ASR::is_a<ASR::Requirement_t>(*sym) || ASR::is_a<ASR::Template_t>(*sym)
+                || ASR::is_a<ASR::Union_t>(*sym) || ASR::is_a<ASR::Namelist_t>(*sym)) {
+            return true;
+        }
+        return false;
+    }
     std::map<AST::operatorType, std::string> binop2str = {
         {AST::operatorType::Mul, "~mul"},
         {AST::operatorType::Add, "~add"},
@@ -2824,6 +2874,109 @@ public:
     std::set<std::string> assgnd_volatile;
     std::set<std::string> assgnd_asynchronous;
     std::vector<std::pair<std::string, Location>> assgnd_contiguous;
+    std::vector<std::pair<std::string, Location>> assgnd_protected;
+
+    bool has_pending_protected(const std::string &name) const {
+        for (const auto &entry : assgnd_protected) {
+            if (entry.first == name) return true;
+        }
+        return false;
+    }
+
+    bool take_pending_protected(const std::string &name) {
+        auto end = std::remove_if(assgnd_protected.begin(),
+            assgnd_protected.end(),
+            [&](const std::pair<std::string, Location> &entry) {
+                return entry.first == name;
+            });
+        bool found = end != assgnd_protected.end();
+        assgnd_protected.erase(end, assgnd_protected.end());
+        return found;
+    }
+
+    bool is_in_module_spec_part() const {
+        if (!in_module || in_Subroutine || is_derived_type) {
+            return false;
+        }
+        if (current_scope == nullptr || current_scope->asr_owner == nullptr
+                || !ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner)) {
+            return false;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner);
+        return ASR::is_a<ASR::Module_t>(*owner)
+            && ASR::down_cast<ASR::Module_t>(owner)->m_parent_module == nullptr;
+    }
+
+    bool apply_protected_to_symbol(ASR::symbol_t *sym_, const std::string &sym,
+            const Location &loc) {
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*sym_)) {
+            diag.add(Diagnostic(
+                "`protected` attribute cannot be applied to use-associated symbol '" + sym + "'",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            return false;
+        }
+        if (!ASR::is_a<ASR::Variable_t>(*sym_)) {
+            diag.add(Diagnostic(
+                "`protected` attribute can only be applied to variables",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            return false;
+        }
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym_);
+        if (v->m_storage == ASR::storage_typeType::Parameter) {
+            diag.add(Diagnostic(
+                "`parameter` attribute conflicts with `protected` attribute",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            return false;
+        }
+        if (v->m_common_block != nullptr) {
+            diag.add(Diagnostic(
+                "protected variable '" + sym + "' cannot be in a common block",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})
+                }));
+            return false;
+        }
+        v->m_is_protected = true;
+        return true;
+    }
+
+    void validate_pending_protected() {
+        std::vector<std::pair<std::string, Location>> pending;
+        pending.swap(assgnd_protected);
+        bool has_error = false;
+        for (const auto &entry : pending) {
+            ASR::symbol_t *sym_ = current_scope->get_symbol(entry.first);
+            if (!sym_) {
+                if (compiler_options.implicit_typing && !entry.first.empty()
+                        && implicit_dictionary[std::string(1, entry.first[0])] != nullptr) {
+                    sym_ = declare_implicit_variable2(entry.second, entry.first,
+                        ASR::intentType::Local,
+                        implicit_dictionary[std::string(1, entry.first[0])]);
+                    ASR::down_cast<ASR::Variable_t>(sym_)->m_is_protected = true;
+                    continue;
+                }
+                diag.add(Diagnostic(
+                    "`protected` attribute can only be applied to declared variables",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {entry.second})
+                    }));
+                has_error = true;
+                continue;
+            }
+            if (!apply_protected_to_symbol(sym_, entry.first, entry.second)) {
+                has_error = true;
+            }
+        }
+        if (has_error && !compiler_options.continue_compilation) {
+            throw SemanticAbort();
+        }
+    }
 
     bool has_pending_contiguous(const std::string &name) const {
         for (const auto &entry : assgnd_contiguous) {
@@ -2923,6 +3076,7 @@ public:
         std::set<std::string> volatile_;
         std::set<std::string> asynchronous;
         std::vector<std::pair<std::string, Location>> contiguous;
+        std::vector<std::pair<std::string, Location>> protected_;
         std::map<std::string, ASR::symbol_t*> only_attributes_without_type;
         std::set<std::string> allocatable_stmt;
         std::set<std::string> pointer_stmt;
@@ -2936,6 +3090,7 @@ public:
             volatile_.swap(v.assgnd_volatile);
             asynchronous.swap(v.assgnd_asynchronous);
             contiguous.swap(v.assgnd_contiguous);
+            protected_.swap(v.assgnd_protected);
             only_attributes_without_type.swap(
                 v.symbols_having_only_attributes_without_type);
             allocatable_stmt.swap(v.allocatable_stmt_names);
@@ -2955,6 +3110,7 @@ public:
             v.assgnd_volatile.swap(volatile_);
             v.assgnd_asynchronous.swap(asynchronous);
             v.assgnd_contiguous.swap(contiguous);
+            v.assgnd_protected.swap(protected_);
             v.symbols_having_only_attributes_without_type.swap(
                 only_attributes_without_type);
             v.allocatable_stmt_names.swap(allocatable_stmt);
@@ -3168,6 +3324,34 @@ public:
 
     void visit_restricted_expr(AST::expr_t &e, RestrictedExprContext context) {
         RestrictedExprScope restricted_scope(*this, context);
+        this->visit_expr(e);
+    }
+
+    // True while visiting a DATA statement value expression, so structure
+    // constructors with constant arguments fold directly to StructConstant.
+    bool in_data_stmt_value = false;
+
+    // Array variables whose current `m_value` is a full-size ArrayConstant
+    // allocated exclusively by DATA statements in this visitor and safe to
+    // update in place in O(1) per element.
+    std::unordered_set<ASR::Variable_t*> data_owned_array_constants;
+
+    struct DataStmtValueScope {
+        CommonVisitor &v;
+        bool previous;
+        RestrictedExprScope restricted_scope;
+        DataStmtValueScope(CommonVisitor &v_)
+                : v{v_}, previous{v_.in_data_stmt_value},
+                  restricted_scope(v_, RestrictedExprContext::InitExpr) {
+            v.in_data_stmt_value = true;
+        }
+        ~DataStmtValueScope() {
+            v.in_data_stmt_value = previous;
+        }
+    };
+
+    void visit_data_stmt_value(AST::expr_t &e) {
+        DataStmtValueScope data_val_scope(*this);
         this->visit_expr(e);
     }
     bool _declaring_variable = false;
@@ -5759,7 +5943,7 @@ public:
             return false;
         }
 
-        this->visit_expr(*values[0]);
+        this->visit_data_stmt_value(*values[0]);
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         ASR::expr_t* expression_value = ASRUtils::expr_value(value);
         if (!expression_value) {
@@ -5767,7 +5951,7 @@ public:
         }
 
         for (size_t i = 1; i < n_values; i++) {
-            this->visit_expr(*values[i]);
+            this->visit_data_stmt_value(*values[i]);
             ASR::expr_t* value_ = ASRUtils::EXPR(tmp);
             ASR::expr_t* expression_value_ = ASRUtils::expr_value(value_);
             if (!expression_value_) {
@@ -6124,6 +6308,7 @@ public:
     // When `v` is in a common block, the view of the block gives initial
     // values to its storage from then on.
     void set_data_initial_value(ASR::Variable_t* v, ASR::expr_t* value) {
+        data_owned_array_constants.erase(v);
         v->m_value = value;
         v->m_symbolic_value = value;
         // DATA gives a local variable static lifetime, just like declaration
@@ -6182,7 +6367,7 @@ public:
             if ((is_real) &&(AST::is_a<AST::BOZ_t>(*a->m_value[curr_value]))) {
                 current_variable_type_ = array_type->m_type;
             }
-            this->visit_expr(*a->m_value[curr_value++]);
+            this->visit_data_stmt_value(*a->m_value[curr_value++]);
             ASR::expr_t* value = ASRUtils::EXPR(tmp);
             current_variable_type_ = temp_current_variable_type_;
             ImplicitCastRules::set_converted_value(al, x.base.base.loc, &value,
@@ -6344,7 +6529,7 @@ public:
                 else{
                     current_variable_type_ = temp_current_variable_type_;
                 }
-                this->visit_expr(*a->m_value[j]);
+                this->visit_data_stmt_value(*a->m_value[j]);
                 ASR::expr_t* value = ASRUtils::EXPR(tmp);
                 if (ASR::is_a<ASR::String_t>(*array_type->m_type)) {
                     ASR::String_t* target_str_type = ASR::down_cast<ASR::String_t>(array_type->m_type);
@@ -6438,7 +6623,7 @@ public:
             ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
             ASR::expr_t* one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, 1, int_type));
             ASR::expr_t* x_n_args = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
-                                a->n_value, int_type));
+                                (int64_t) body.size(), int_type));
             dim.m_start = one;
             dim.m_length = x_n_args;
             dims.push_back(al, dim);
@@ -6551,30 +6736,10 @@ public:
                     for (size_t d = 0; d < ndims; d++) {
                         stride[d] = d == 0 ? 1 : stride[d-1] * sb.extent[d-1];
                     }
-                    std::vector<ASR::expr_t*> init(full_size, nullptr);
-                    if (v2->m_value && ASR::is_a<ASR::ArrayConstant_t>(*v2->m_value)) {
-                        ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(v2->m_value);
-                        if (ASRUtils::get_fixed_size_of_array(ac->m_type) == full_size) {
-                            for (int64_t k = 0; k < full_size; k++) {
-                                init[k] = ASRUtils::fetch_ArrayConstant_value(al, ac, k);
-                            }
-                        }
-                    } else if (v2->m_value && ASR::is_a<ASR::ArrayConstructor_t>(*v2->m_value)) {
-                        ASR::ArrayConstructor_t* ac = ASR::down_cast<ASR::ArrayConstructor_t>(v2->m_value);
-                        if (ac->n_args == (size_t) full_size) {
-                            for (int64_t k = 0; k < full_size; k++) {
-                                init[k] = ac->m_args[k];
-                            }
-                        }
-                    }
-                    for (int64_t k = 0; k < full_size; k++) {
-                        if (init[k] == nullptr) {
-                            init[k] = ASRUtils::get_constant_zero_with_given_type(
-                                al, full_arr->m_type);
-                        }
-                    }
                     // Walk the section in column-major element order and
-                    // drop each DATA value at its linear position.
+                    // collect each DATA value at its linear position.
+                    std::vector<std::pair<int64_t, ASR::expr_t*>> section_elements;
+                    section_elements.reserve(body.size());
                     std::vector<size_t> pos(ndims, 0);
                     for (size_t k = 0; k < body.size(); k++) {
                         int64_t linear = 0;
@@ -6582,23 +6747,13 @@ public:
                             linear += (sb.subscripts[d][pos[d]] - sb.lb[d]) * stride[d];
                         }
                         LCOMPILERS_ASSERT(linear >= 0 && linear < full_size);
-                        init[linear] = body[k];
+                        section_elements.push_back({linear, body[k]});
                         for (size_t d = 0; d < ndims; d++) {
                             if (++pos[d] < sb.subscripts[d].size()) break;
                             pos[d] = 0;
                         }
                     }
-                    Vec<ASR::expr_t*> full_body;
-                    full_body.reserve(al, full_size);
-                    for (int64_t k = 0; k < full_size; k++) {
-                        full_body.push_back(al, init[k]);
-                    }
-                    ASR::expr_t* full_const = ASRUtils::EXPR(
-                        ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc,
-                            full_body.p, full_body.size(),
-                            ASRUtils::duplicate_type(al, var_ttype),
-                            ASR::arraystorageType::ColMajor));
-                    set_data_initial_value(v2, full_const);
+                    set_data_array_elements_value(v2, section_elements, x.base.base.loc);
                 } else {
                     set_data_initial_value(v2, ASRUtils::EXPR(tmp));
                 }
@@ -6960,7 +7115,7 @@ public:
                         (AST::is_a<AST::BOZ_t>(*data_stmt_set->m_value[value_index]))) {
                         current_variable_type_ = ASRUtils::expr_type(duplicatedExpr);
                     }
-                    this->visit_expr(*data_stmt_set->m_value[value_index++]);
+                    this->visit_data_stmt_value(*data_stmt_set->m_value[value_index++]);
                     ASR::expr_t* value = ASRUtils::EXPR(tmp);
                     current_variable_type_ = temp_current_variable_type_;
                     // The value is converted to the type of the object, as
@@ -6977,6 +7132,15 @@ public:
                             || (constant_value && !ASRUtils::expr_value(value))) {
                         data_value_type_error(object_type, value_type,
                             value->base.loc);
+                    }
+                    if (!ASRUtils::expr_value(value)
+                            && !ASRUtils::is_pointer(object_type)) {
+                        diag.add(Diagnostic(
+                            "The value in data must be a constant",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {data_stmt.base.base.loc})
+                            }));
+                        throw SemanticAbort();
                     }
                     if (component_element) {
                         set_data_component_value(component_element,
@@ -7203,11 +7367,47 @@ public:
         return nullptr;
     }
 
+    // Appends any symbol dependencies referenced by `elements` to `v`'s
+    // dependency list without re-scanning the entire array constant.
+    void append_data_element_dependencies(ASR::Variable_t* v,
+            const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements) {
+        SetChar new_deps;
+        new_deps.reserve(al, 1);
+        for (const auto &element : elements) {
+            ASRUtils::collect_variable_dependencies(al, new_deps, nullptr,
+                nullptr, element.second);
+        }
+        if (new_deps.size() == 0) {
+            return;
+        }
+        SetChar merged;
+        merged.from_pointer_n_copy(al, v->m_dependencies, v->n_dependencies);
+        for (size_t i = 0; i < new_deps.size(); i++) {
+            merged.push_back(al, new_deps[i]);
+        }
+        v->m_dependencies = merged.p;
+        v->n_dependencies = merged.size();
+    }
+
+    // Default initial value for an uninitialized element of `arr_var` of
+    // element type `elem_type`, or nullptr when it cannot be constructed.
+    ASR::expr_t* data_default_element_value(ASR::Variable_t* arr_var,
+            ASR::ttype_t* elem_type, const Location &loc) {
+        if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+            if (!arr_var->m_type_declaration) {
+                return nullptr;
+            }
+            return data_default_struct_value(
+                arr_var->m_type_declaration, elem_type, loc);
+        }
+        return ASRUtils::get_constant_zero_with_given_type(al, elem_type);
+    }
+
     // When the array `arr_var` already has a full-size constant initial
     // value from an earlier DATA statement and `elements` are constants of
-    // its numeric or logical element type, gives it a copy of that value with
-    // the elements replaced and returns true. Copying the data of the
-    // constant keeps the cost of a DATA statement on a large array low.
+    // its element type, updates the elements (in place in O(1) when the
+    // ArrayConstant is exclusively owned by DATA statements on `arr_var`,
+    // or in a copy otherwise) and returns true.
     bool update_data_array_constant(ASR::Variable_t* arr_var,
             int64_t total_size, ASR::ttype_t* elem_type,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
@@ -7220,6 +7420,37 @@ public:
                 || !ASRUtils::types_equal(ASRUtils::type_get_past_array(prev->m_type),
                     elem_type, nullptr, nullptr)) {
             return false;
+        }
+        bool in_place = data_owned_array_constants.count(arr_var) > 0;
+        if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+            for (const auto &element : elements) {
+                ASR::expr_t* value = element.second;
+                if (!ASR::is_a<ASR::StructConstant_t>(*value)
+                        || !ASRUtils::types_equal(ASRUtils::expr_type(value),
+                            elem_type, nullptr, nullptr)) {
+                    return false;
+                }
+            }
+            if (in_place) {
+                ASR::expr_t** slots = static_cast<ASR::expr_t**>(prev->m_data);
+                for (const auto &element : elements) {
+                    LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
+                    slots[element.first] = element.second;
+                }
+                append_data_element_dependencies(arr_var, elements);
+                return true;
+            }
+            ASR::expr_t** data = al.allocate<ASR::expr_t*>(total_size);
+            std::memcpy(data, prev->m_data, total_size * sizeof(ASR::expr_t*));
+            for (const auto &element : elements) {
+                LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
+                data[element.first] = element.second;
+            }
+            set_data_initial_value(arr_var, ASRUtils::EXPR(
+                ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
+                    prev->m_storage_format)));
+            data_owned_array_constants.insert(arr_var);
+            return true;
         }
         // The layout of the data of an ArrayConstant (set_ArrayConstant_data)
         int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
@@ -7247,8 +7478,11 @@ public:
                 return false;
             }
         }
-        char* data = al.allocate<char>(total_size * elem_bytes);
-        std::memcpy(data, prev->m_data, total_size * elem_bytes);
+        char* data = in_place ? static_cast<char*>(prev->m_data)
+                              : al.allocate<char>(total_size * elem_bytes);
+        if (!in_place) {
+            std::memcpy(data, prev->m_data, total_size * elem_bytes);
+        }
         for (const auto &element : elements) {
             LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
             char* dst = data + element.first * elem_bytes;
@@ -7285,18 +7519,22 @@ public:
                 put((bool) ASR::down_cast<ASR::LogicalConstant_t>(value)->m_value, 0);
             }
         }
-        set_data_initial_value(arr_var, ASRUtils::EXPR(
-            ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
-                prev->m_storage_format)));
+        if (!in_place) {
+            set_data_initial_value(arr_var, ASRUtils::EXPR(
+                ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
+                    prev->m_storage_format)));
+            data_owned_array_constants.insert(arr_var);
+        }
         return true;
     }
 
     // Sets the elements `elements` (column-major position and value) of
     // the array `arr_var`, of compile-time size, in the initial value of the
     // whole array, whose other elements keep the values earlier DATA
-    // statements gave them or are zero. A later element at the same
-    // position replaces an earlier one.
-    void set_data_array_elements_value(ASR::Variable_t* arr_var,
+    // statements gave them or are zero/default. A later element at the same
+    // position replaces an earlier one. Returns false when uninitialized
+    // elements cannot be given a compile-time default value.
+    bool set_data_array_elements_value(ASR::Variable_t* arr_var,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
             const Location &loc) {
         ASR::ttype_t* arr_ttype = ASRUtils::type_get_past_allocatable(
@@ -7305,7 +7543,7 @@ public:
         ASR::ttype_t* elem_type = ASR::down_cast<ASR::Array_t>(arr_ttype)->m_type;
         if (update_data_array_constant(arr_var, total_size, elem_type,
                 elements, loc)) {
-            return;
+            return true;
         }
         std::vector<ASR::expr_t*> slots(total_size, nullptr);
         // Preserve values from a prior DATA statement
@@ -7315,24 +7553,43 @@ public:
             for (int64_t k = 0; k < prev_size && k < total_size; k++) {
                 slots[k] = ASRUtils::fetch_ArrayConstant_value(al, prev, (int)k);
             }
+        } else if (arr_var->m_value && ASR::is_a<ASR::ArrayConstructor_t>(*arr_var->m_value)) {
+            ASR::ArrayConstructor_t* prev = ASR::down_cast<ASR::ArrayConstructor_t>(arr_var->m_value);
+            if (prev->n_args == (size_t) total_size) {
+                for (int64_t k = 0; k < total_size; k++) {
+                    slots[k] = prev->m_args[k];
+                }
+            }
         }
         for (const auto &element : elements) {
             LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
             slots[element.first] = element.second;
         }
+        ASR::expr_t* default_elem = nullptr;
         Vec<ASR::expr_t*> full_values;
         full_values.reserve(al, (size_t)total_size);
         for (int64_t k = 0; k < total_size; k++) {
             if (slots[k] == nullptr) {
-                slots[k] = ASRUtils::get_constant_zero_with_given_type(al, elem_type);
+                if (default_elem == nullptr) {
+                    default_elem = data_default_element_value(arr_var, elem_type, loc);
+                    if (default_elem == nullptr) {
+                        return false;
+                    }
+                }
+                slots[k] = default_elem;
             }
             full_values.push_back(al, slots[k]);
         }
-        ASR::asr_t* arr_constructor = ASRUtils::make_ArrayConstructor_t_util(
-            al, loc, full_values.p,
-            full_values.size(), arr_var->m_type,
-            ASR::arraystorageType::ColMajor);
-        set_data_initial_value(arr_var, ASRUtils::EXPR(arr_constructor));
+        ASR::expr_t* arr_val = ASRUtils::EXPR(
+            ASRUtils::make_ArrayConstructor_t_util(
+                al, loc, full_values.p,
+                full_values.size(), ASRUtils::duplicate_type(al, arr_ttype),
+                ASR::arraystorageType::ColMajor));
+        set_data_initial_value(arr_var, arr_val);
+        if (ASR::is_a<ASR::ArrayConstant_t>(*arr_val)) {
+            data_owned_array_constants.insert(arr_var);
+        }
+        return true;
     }
 
     // Sets the element `arr_item` of an array in the initial value of the
@@ -7355,8 +7612,7 @@ public:
         if (value == nullptr) {
             return false;
         }
-        set_data_array_elements_value(arr_var, {{flat, value}}, loc);
-        return true;
+        return set_data_array_elements_value(arr_var, {{flat, value}}, loc);
     }
 
     // The element `a(i, j)` of a named array of derived type that the DATA
@@ -7934,7 +8190,7 @@ public:
         } else if (ASRUtils::is_pointer(obj_type)) {
             current_variable_type_ = obj_type;
         }
-        this->visit_expr(*a->m_value[j++]);
+        this->visit_data_stmt_value(*a->m_value[j++]);
         current_variable_type_ = temp_current_variable_type_;
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         // The parser ensures object is a TK_NAME
@@ -8463,6 +8719,9 @@ public:
         }
         if (v.m_storage == ASR::storage_typeType::Parameter) {
             reject("named constant '" + name + "' cannot be in a common block");
+        }
+        if (v.m_is_protected) {
+            reject("protected variable '" + name + "' cannot be in a common block");
         }
         if (ASRUtils::is_allocatable(v.m_type)) {
             reject("allocatable variable '" + name + "' cannot be in a "
@@ -11767,6 +12026,16 @@ public:
                                 Level::Error, Stage::Semantic, {
                                     Label("",{x.base.base.loc})
                                 }));
+                        } else if (sa->m_attr == AST::simple_attributeType
+                                ::AttrProtected) {
+                            diag.add(Diagnostic(
+                                "the protected statement requires a list of entities",
+                                Level::Error, Stage::Semantic, {
+                                    Label("",{x.base.base.loc})
+                                }));
+                            if (!compiler_options.continue_compilation) {
+                                throw SemanticAbort();
+                            }
                         } else {
                             diag.add(Diagnostic(
                                 "Attribute declaration not supported yet",
@@ -11785,6 +12054,14 @@ public:
                                 check_access_id_given_once(s, true);
                             }
                             if (s.m_name == nullptr) {
+                                if (sa->m_attr == AST::simple_attributeType::AttrProtected) {
+                                    diag.add(Diagnostic(
+                                        "`protected` attribute can only be applied to variables",
+                                        Level::Error, Stage::Semantic, {
+                                            Label("", {x.base.base.loc})
+                                        }));
+                                    throw SemanticAbort();
+                                }
                                 if (s.m_spec->type == AST::decl_attributeType::AttrIntrinsicOperator) {
                                     // Operator Overloading Encountered
                                     if( sa->m_attr != AST::simple_attributeType::AttrPublic &&
@@ -11894,6 +12171,18 @@ public:
                                     if (!sym_) {
                                         assgnd_storage[sym] = std::make_pair(ASR::storage_typeType::Parameter, s.m_initializer);
                                     } else {
+                                        ASR::symbol_t *sym_past_ext =
+                                            ASRUtils::symbol_get_past_external(sym_);
+                                        if (ASR::is_a<ASR::Variable_t>(*sym_past_ext)
+                                                && ASR::down_cast<ASR::Variable_t>(
+                                                    sym_past_ext)->m_is_protected) {
+                                            diag.add(Diagnostic(
+                                                "`parameter` attribute conflicts with `protected` attribute",
+                                                Level::Error, Stage::Semantic, {
+                                                    Label("", {x.base.base.loc})
+                                                }));
+                                            throw SemanticAbort();
+                                        }
                                         // Try to evaluate the parameter initializer
                                         // If it fails (e.g., semantic error), don't create the parameter
                                         // to avoid creating parameters without symbolic_value in continue-compilation mode
@@ -12316,6 +12605,35 @@ public:
                                 } else if (sa->m_attr == AST::simple_attributeType::AttrVolatile) {
                                     assgnd_volatile.insert(to_lower(sym));
                                     set_scoped_variable_attribute(sym, false, x.base.base.loc);
+                                } else if (sa->m_attr == AST::simple_attributeType::AttrProtected) {
+                                    if (!is_in_module_spec_part()) {
+                                        diag.add(Diagnostic(
+                                            "`protected` attribute is only allowed in specification part of a module",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {x.base.base.loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
+                                    if (s.n_dim > 0 || s.m_initializer != nullptr) {
+                                        diag.add(Diagnostic(
+                                            "`protected` statement entity '" + sym + "' must be a variable name",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {s.loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
+                                    ASR::symbol_t *sym_ = current_scope->get_symbol(sym);
+                                    if (sym_) {
+                                        if (!apply_protected_to_symbol(sym_, sym, s.loc)) {
+                                            if (!compiler_options.continue_compilation) {
+                                                throw SemanticAbort();
+                                            }
+                                        }
+                                    } else {
+                                        if (!has_pending_protected(sym)) {
+                                            assgnd_protected.emplace_back(sym, s.loc);
+                                        }
+                                    }
                                 } else {
                                     diag.add(Diagnostic(
                                         "Attribute declaration not supported",
@@ -12327,7 +12645,8 @@ public:
                                 ASR::symbol_t* sym_ = current_scope->resolve_symbol(sym);
                                 if (!sym_ && compiler_options.implicit_typing &&
                                     sa->m_attr != AST::simple_attributeType::AttrExternal &&
-                                    sa->m_attr != AST::simple_attributeType::AttrContiguous
+                                    sa->m_attr != AST::simple_attributeType::AttrContiguous &&
+                                    sa->m_attr != AST::simple_attributeType::AttrProtected
                                 ) {
                                     ASR::expr_t* value = nullptr;
                                     if (sa->m_attr == AST::simple_attributeType::AttrParameter) {
@@ -13480,6 +13799,7 @@ public:
                         ASR::asr_t* namelist = ASR::make_Namelist_t(al,
                             group.loc, current_scope, s2c(al, group_name),
                             var_list.p, var_list.n);
+                        consume_submodule_host_symbol(current_scope, group_name);
                         current_scope->add_or_overwrite_symbol(s2c(al, group_name),
                             ASR::down_cast<ASR::symbol_t>(namelist));
                     }
@@ -13632,6 +13952,9 @@ public:
                 if (!is_derived_type && has_pending_contiguous(sym)) {
                     contig_attr = true;
                 }
+                if (!is_derived_type && has_pending_protected(sym)) {
+                    is_protected = true;
+                }
                 std::vector<std::string> shadowed_attributes;
                 for (auto &item: current_scope->get_scope()) {
                     if (!ASR::is_a<ASR::ScopedVariableAttribute_t>(*item.second)) continue;
@@ -13649,7 +13972,11 @@ public:
                     && sym_type->m_name == nullptr && sym_type->m_attr == nullptr);
                 if (current_scope->get_symbol(sym) !=
                         nullptr) {
-                    if (current_scope->parent != nullptr && !is_external) {
+                    if (consume_submodule_host_symbol(current_scope, sym)) {
+                        // Per F2018 19.5.1.4, a local declaration in a
+                        // submodule shadows a host-associated entity from its
+                        // ancestor module or parent submodule.
+                    } else if (current_scope->parent != nullptr && !is_external) {
                         bool is_explicitly_typed = declares_type
                             && explicitly_typed_variables.find(
                                 current_scope->get_symbol(sym)) != explicitly_typed_variables.end();
@@ -13752,6 +14079,7 @@ public:
                         throw SemanticAbort();
                     }
                 };
+                bool is_kind_parameter = false;
                 if (x.n_attributes > 0) {
                     for (size_t i=0; i < x.n_attributes; i++) {
                         AST::decl_attribute_t *a = x.m_attributes[i];
@@ -13788,7 +14116,6 @@ public:
                         }
                     }
 
-                    bool is_kind_parameter = false;
                     for (size_t i=0; i < x.n_attributes; i++) {
                         AST::decl_attribute_t *a = x.m_attributes[i];
                         if (AST::is_a<AST::SimpleAttribute_t>(*a)) {
@@ -13962,27 +14289,33 @@ public:
                             throw SemanticAbort();
                         }
                     }
-
-                    if (is_protected && !in_module) {
-                        diag.add((Diagnostic(
-                            "`protected` attribute is only allowed in specification part of a module",
-                            Level::Error, Stage::Semantic, {
-                                Label("",{x.base.base.loc})
-                            }
-                        )));
-                        throw SemanticAbort();
+                }
+                if (is_protected && !is_in_module_spec_part()) {
+                    if (!is_derived_type) {
+                        take_pending_protected(sym);
                     }
-                    if (is_protected && storage_type == ASR::storage_typeType::Parameter) {
-                        diag.add((Diagnostic(
-                            "`parameter` attribute conflicts with `protected` attribute",
-                            Level::Error, Stage::Semantic, {
-                                Label("",{x.base.base.loc})
-                            }
-                        )));
-                        throw SemanticAbort();
+                    diag.add((Diagnostic(
+                        "`protected` attribute is only allowed in specification part of a module",
+                        Level::Error, Stage::Semantic, {
+                            Label("",{x.base.base.loc})
+                        }
+                    )));
+                    throw SemanticAbort();
+                }
+                if (is_protected && storage_type == ASR::storage_typeType::Parameter) {
+                    if (!is_derived_type) {
+                        take_pending_protected(sym);
                     }
-
-                    check_allocatable_pointer_conflicts();
+                    diag.add((Diagnostic(
+                        "`parameter` attribute conflicts with `protected` attribute",
+                        Level::Error, Stage::Semantic, {
+                            Label("",{x.base.base.loc})
+                        }
+                    )));
+                    throw SemanticAbort();
+                }
+                check_allocatable_pointer_conflicts();
+                if (x.n_attributes > 0) {
                     if (s_intent == ASRUtils::intent_out && value_attr) {
                         diag.add(Diagnostic(
                             "`value` attribute conflicts with `intent(out)` attribute",
@@ -14001,8 +14334,6 @@ public:
                             }));
                         throw SemanticAbort();
                     }
-                } else {
-                    check_allocatable_pointer_conflicts();
                 }
                 // Per Fortran 2018 Section 8.5.8.1, an array-spec in an
                 // entity-decl overrides the array-spec in a DIMENSION
@@ -14445,6 +14776,12 @@ public:
                                     take_pending_contiguous(sym);
                                 }
                             }
+                            if (is_protected) {
+                                symbol_variable->m_is_protected = true;
+                                if (!is_derived_type) {
+                                    take_pending_protected(sym);
+                                }
+                            }
                             if (corank > 0) {
                                 symbol_variable->m_codims = codims.p;
                                 symbol_variable->n_codims = codims.n;
@@ -14475,6 +14812,9 @@ public:
                             variable_added_to_symtab = ASR::down_cast<ASR::Variable_t>(ASR::down_cast<ASR::symbol_t>(v));
                             if (contig_attr && !is_derived_type) {
                                 take_pending_contiguous(sym);
+                            }
+                            if (is_protected && !is_derived_type) {
+                                take_pending_protected(sym);
                             }
                         }
                         if( is_derived_type ) {
@@ -15994,6 +16334,12 @@ public:
                             take_pending_contiguous(sym);
                         }
                     }
+                    if (is_protected) {
+                        variable_added_to_symtab->m_is_protected = true;
+                        if (!is_derived_type) {
+                            take_pending_protected(sym);
+                        }
+                    }
                     ASRUtils::anchor_cptr_null_constant_to_type_declaration(
                         al, variable_added_to_symtab->m_value, variable_added_to_symtab);
                     ASRUtils::anchor_cptr_null_constant_to_type_declaration(
@@ -16380,6 +16726,9 @@ public:
                 nullptr, 0, nullptr, parent_sym,
                 kind_params.p, kind_params.size(), nullptr);
             ASR::symbol_t* derived_type_sym = ASR::down_cast<ASR::symbol_t>(tmp);
+            if (consume_submodule_host_symbol(parent_scope_pdt, dt_name)) {
+                consume_submodule_host_symbol(parent_scope_pdt, "~" + dt_name);
+            }
             parent_scope_pdt->add_symbol(dt_name, derived_type_sym);
 
             // Second pass: process remaining (non-kind/len) declarations
@@ -16429,6 +16778,9 @@ public:
         }
         SymbolTable *parent_scope = current_scope;
         std::string sym_name = to_lower(x.m_name);
+        if (consume_submodule_host_symbol(parent_scope, sym_name)) {
+            consume_submodule_host_symbol(parent_scope, "~" + sym_name);
+        }
         ASR::symbol_t *previous = parent_scope->get_symbol(sym_name);
         current_scope = al.make_new<SymbolTable>(parent_scope);
         // Reserve the nominal identity before resolving component types, as
@@ -16762,6 +17114,7 @@ public:
         // In ASR->Fortran we do not create any Fortran code for these ExternalSymbols, since they are implicit. But in ASR we need to represent them explicitly.
         for (auto it: current_scope->get_scope()) {
             ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(it.second);
+            consume_submodule_host_symbol(parent_scope, var->m_name);
             parent_scope->add_symbol(var->m_name, ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al,
                         var->base.base.loc, parent_scope, s2c(al, var->m_name), it.second,
                         s2c(al, sym_name), nullptr, 0, var->m_name, var->m_access)));
@@ -22418,7 +22771,7 @@ public:
             }
             ASR::symbol_t* tmp_v = current_scope->resolve_symbol(to_lower(x.m_func));
             if (tmp_v && ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(tmp_v))) {
-                return create_DerivedTypeConstructor(x, tmp_v);
+                return create_DerivedTypeConstructor(x, tmp_v, in_data_stmt_value);
             }
 
             bool is_function = true;
@@ -24259,12 +24612,24 @@ public:
             if (mod_name == mod->m_parent_module) {
                 return true;
             }
-            ASR::symbol_t *parent = ASRUtils::symbol_get_past_external(
-                scope->resolve_symbol(mod->m_parent_module));
+            ASR::symbol_t *parent = mod->m_symtab->parent != nullptr
+                ? ASRUtils::symbol_get_past_external(
+                    mod->m_symtab->parent->resolve_symbol(mod->m_parent_module))
+                : nullptr;
             mod = (parent != nullptr && ASR::is_a<ASR::Module_t>(*parent))
                 ? ASR::down_cast<ASR::Module_t>(parent) : nullptr;
         }
         return false;
+    }
+
+    // Whether `v` is a PROTECTED variable defined in a module outside
+    // `current_scope` (i.e., `current_scope` is neither its defining module
+    // nor a descendant submodule of that module; F2018 8.5.15).
+    bool is_protected_in_current_scope(const ASR::Variable_t *v) {
+        if (!v->m_is_protected) return false;
+        ASR::Module_t *owner = ASRUtils::get_sym_module0(&v->base);
+        return owner == nullptr
+            || !is_scope_in_module(current_scope, owner->m_name);
     }
 
     // The binding `b` of a derived type as declared: an extension type holds
@@ -29789,6 +30154,49 @@ public:
         }
     }
 
+    // A pointer with INTENT(IN) shall not appear in a pointer association
+    // context, and a nonpointer INTENT(IN) object or subobject (not reached
+    // through an earlier pointer) shall not appear in a pointer association
+    // or ALLOCATE/DEALLOCATE context (Fortran 2018 8.5.10, C846, C847, 19.6.8).
+    // Returns the offending INTENT(IN) dummy variable, or nullptr if valid.
+    ASR::Variable_t* intent_in_pointer_or_alloc_dummy(ASR::expr_t *target) {
+        if (!target) return nullptr;
+        ASR::expr_t *owner = ASRUtils::get_past_array_physical_cast(target);
+        if (ASR::is_a<ASR::ArraySection_t>(*owner)) {
+            owner = ASRUtils::get_past_array_physical_cast(
+                ASR::down_cast<ASR::ArraySection_t>(owner)->m_v);
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*owner)) {
+            owner = ASR::down_cast<ASR::StructInstanceMember_t>(owner)->m_v;
+            if (designator_traverses_pointer(owner, /*include_base_pointer=*/true)) {
+                return nullptr;
+            }
+        }
+        ASR::symbol_t *base = extract_assignment_base_symbol(target);
+        if (!base) return nullptr;
+        ASR::symbol_t *resolved = ASRUtils::symbol_get_past_external(base);
+        if (!resolved || !ASR::is_a<ASR::Variable_t>(*resolved)) return nullptr;
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(resolved);
+        if (v->m_intent == ASR::intentType::In
+                && v->m_storage != ASR::storage_typeType::Association) {
+            return v;
+        }
+        return nullptr;
+    }
+
+    void check_intent_in_pointer_or_alloc_target(ASR::expr_t *target,
+            const std::string &context) {
+        if (ASR::Variable_t *v = intent_in_pointer_or_alloc_dummy(target)) {
+            diag.add(diag::Diagnostic(
+                "cannot " + context + " intent(in) variable `" +
+                std::string(v->m_name) + "`",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {target->base.loc})
+                }));
+            throw SemanticAbort();
+        }
+    }
+
     // Whether an expression designates a definable variable (F2018 9.2).
     // Walks array items, components, substrings, complex parts, and sections
     // without assuming a Var base.
@@ -29814,11 +30222,9 @@ public:
                 // Outside its module and that module's descendants, a
                 // nonpointer PROTECTED variable is not definable (F2018
                 // 8.5.15); a submodule is a descendant.
-                ASR::Module_t *owner = ASRUtils::get_sym_module0(resolved);
-                bool protected_here = sym != resolved && v->m_is_protected
+                bool protected_here = sym != resolved
                     && !ASRUtils::is_pointer(v->m_type)
-                    && !(owner != nullptr
-                        && is_scope_in_module(current_scope, owner->m_name));
+                    && is_protected_in_current_scope(v);
                 return v->m_storage != ASR::storage_typeType::Parameter
                     && (v->m_intent != ASR::intentType::In
                         || ASRUtils::is_pointer(v->m_type))
@@ -30034,6 +30440,17 @@ public:
                 dummy.m_intent == ASR::intentType::InOut) &&
                 !ASR::is_a<ASR::FunctionType_t>(*dummy.m_type)) {
             check_not_parenthesized_designator(actual);
+            if (ASRUtils::is_pointer(dummy.m_type) ||
+                    ASRUtils::is_allocatable(dummy.m_type)) {
+                if (ASR::Variable_t *v = intent_in_pointer_or_alloc_dummy(actual)) {
+                    diag.add(diag::Diagnostic("Argument `" +
+                        std::string(v->m_name) +
+                        "` with intent(in) passed to a dummy argument with modifying intent",
+                        diag::Level::Error, diag::Stage::Semantic,
+                        {diag::Label("", {actual->base.loc})}));
+                    throw SemanticAbort();
+                }
+            }
             if (ASRUtils::is_array(dummy.m_type) &&
                     !ASRUtils::is_pointer(dummy.m_type) &&
                     !ASRUtils::is_allocatable(dummy.m_type)) {
@@ -32064,7 +32481,7 @@ public:
                         ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(local_sym);
                         if (struct_sym &&
                                 ASR::is_a<ASR::Struct_t>(*struct_sym)) {
-                            tmp = create_DerivedTypeConstructor(x, local_sym);
+                            tmp = create_DerivedTypeConstructor(x, local_sym, in_data_stmt_value);
                             return;
                         }
                         bool is_function = true;
@@ -32159,7 +32576,7 @@ public:
             }
 
             case(ASR::symbolType::Struct): {
-                tmp = create_DerivedTypeConstructor(x, v);
+                tmp = create_DerivedTypeConstructor(x, v, in_data_stmt_value);
                 break;
             }
             case(ASR::symbolType::StructMethodDeclaration):
@@ -32403,16 +32820,6 @@ public:
                 Level::Error, Stage::Semantic, {Label("", {loc})}));
         }
     }
-
-    void check_global_procedure_and_enable_separate_compilation(SymbolTable *parent_scope) {
-        if ( parent_scope->parent != nullptr ) {
-            return;
-        }
-        compiler_options.generate_code_for_global_procedures = true;
-        compiler_options.po.intrinsic_symbols_mangling = true;
-        return;
-    }
-
 
     // `unmatched_generic`: `remote_sym` is a generic that none of its specific procedures matched
     ASR::symbol_t* resolve_intrinsic_function(const Location &loc, const std::string &remote_sym,
@@ -36774,6 +37181,10 @@ public:
                 // underlying symbol as the existing one (re-import of the same
                 // generic via a different re-export chain).
                 if (existing_past == incoming_past) {
+                    if (!to_submodule && is_submodule_host_symbol(current_scope, item.first)) {
+                        // Also explicitly USE-associated in this submodule.
+                        submodule_host_symbols.erase(item.first);
+                    }
                     continue;
                 }
                 bool is_gp_merge = existing_past != nullptr && incoming_past != nullptr &&
@@ -36783,7 +37194,18 @@ public:
                     ASR::is_a<ASR::CustomOperator_t>(*incoming_past) &&
                     ASR::is_a<ASR::CustomOperator_t>(*existing_past);
                 if (!is_gp_merge && !is_co_merge) {
-                    continue;
+                    if (!to_submodule && is_submodule_host_symbol(current_scope, item.first)
+                            && is_symbol_accessible_for_use(item.second)) {
+                        // Per F2018 19.5.1.3/19.5.1.4, a USE-associated entity
+                        // in a submodule shadows a host-associated entity from
+                        // its ancestor module or parent submodule.
+                        consume_submodule_host_symbol(current_scope, item.first);
+                        already_in_scope = false;
+                    } else {
+                        continue;
+                    }
+                } else if (!to_submodule && is_submodule_host_symbol(current_scope, item.first)) {
+                    submodule_host_symbols.erase(item.first);
                 }
             }
             // TODO: only import "public" symbols from the module
@@ -36979,6 +37401,14 @@ public:
                 diag::Level::Error, diag::Stage::Semantic, {
                     diag::Label("", {loc})}));
             throw SemanticAbort();
+        }
+        if (is_submodule_host_symbol(current_scope, local_sym)) {
+            if (ASR::is_a<ASR::GenericProcedure_t>(*t) ||
+                    ASR::is_a<ASR::CustomOperator_t>(*t)) {
+                submodule_host_symbols.erase(local_sym);
+            } else {
+                consume_submodule_host_symbol(current_scope, local_sym);
+            }
         }
         if (ASR::is_a<ASR::Function_t>(*t) &&
             ASR::down_cast<ASR::Function_t>(t)->m_return_var == nullptr) {

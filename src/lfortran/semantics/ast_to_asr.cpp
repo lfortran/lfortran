@@ -278,9 +278,9 @@ public:
                 ASR::symbol_t *dsym = ASRUtils::symbol_get_past_external(
                     ASR::down_cast<ASR::Var_t>(callee->m_args[i])->m_v);
                 if (dsym && ASR::is_a<ASR::Variable_t>(*dsym)) {
-                    dummy_is_intent_in =
-                        ASR::down_cast<ASR::Variable_t>(dsym)->m_intent ==
-                        ASR::intentType::In;
+                    ASR::Variable_t *dv = ASR::down_cast<ASR::Variable_t>(dsym);
+                    dummy_is_intent_in = dv->m_intent == ASR::intentType::In
+                        && !ASRUtils::is_pointer(dv->m_type);
                 }
             }
             if (!dummy_is_intent_in) {

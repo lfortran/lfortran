@@ -1,3 +1,4 @@
+#include <functional>
 #include <libasr/asr.h>
 #include <libasr/asr_builder.h>
 #include <libasr/asr_utils.h>
@@ -5729,9 +5730,8 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
         // the BLOCKs it leaves, innermost first (see BlockLeaveCollector).
         std::map<const ASR::stmt_t*, std::vector<ASR::Block_t*>> blocks_left;
 
-        void emit_packed_co_broadcast(const Location &loc,
-                ASR::expr_t* a, ASR::expr_t* source_image,
-                ASR::expr_t* stat, ASR::expr_t* errmsg,
+        void emit_packed_collective(const Location &loc, ASR::expr_t* a,
+                const std::function<ASR::stmt_t*(ASR::expr_t*)> &make_call,
                 Vec<ASR::stmt_t*> &body) {
             SymbolTable* scope = current_scope;
             if (!scope) scope = replacer.prif.get_global_scope();
@@ -5749,7 +5749,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             }
             ASRUtils::ASRBuilder b(replacer.al, loc);
             int n_dims = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(a));
-            LCOMPILERS_ASSERT_MSG(n_dims >= 1, "emit_packed_co_broadcast called for non-array")
+            LCOMPILERS_ASSERT_MSG(n_dims >= 1, "emit_packed_collective called for non-array")
             ASR::ttype_t* elem_type = ASRUtils::extract_type(ASRUtils::expr_type(a));
             Vec<ASR::dimension_t> empty_dims; empty_dims.reserve(replacer.al, n_dims);
             for (int i = 0; i < n_dims; i++) {
@@ -5797,13 +5797,11 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             Vec<ASR::expr_t*> dealloc_vars; dealloc_vars.reserve(replacer.al, 1);
             dealloc_vars.push_back(replacer.al, tmp_var);
 
-            ASR::stmt_t* call_orig = replacer.prif.make_prif_co_broadcast_call(
-                loc, a, source_image, stat, errmsg);
-            ASR::stmt_t* call_tmp = replacer.prif.make_prif_co_broadcast_call(
-                loc, tmp_var, source_image, stat, errmsg);
+            ASR::stmt_t* call_orig = make_call(a);
+            ASR::stmt_t* call_tmp = make_call(tmp_var);
 
             Vec<ASR::stmt_t*> then_body; then_body.reserve(replacer.al, 5);
-            // Localized workaround for lfortran issue #2979: pack a
+            // Localized workaround for lfortran issues #2979 and #21198: pack a
             // non-contiguous CoBroadcast array into a contiguous temp at
             // the call site. This handles the `contiguous a(..)` dummy
             // inside `contiguous_co_broadcast` when the generic
@@ -5827,6 +5825,24 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             ASR::stmt_t* if_stmt = ASRUtils::STMT(ASR::make_If_t(
                 replacer.al, loc, nullptr, not_cont, then_body.p, then_body.n, else_body.p, else_body.n));
             body.push_back(replacer.al, if_stmt);
+        }
+
+        // A CoSum, CoMax or CoMin of an array goes through a contiguous
+        // temporary when the array is not contiguous at run time.
+        void emit_co_minmaxsum(const Location &loc, const std::string &prif_name,
+                ASR::expr_t* a, ASR::expr_t* result_image, ASR::expr_t* stat,
+                ASR::expr_t* errmsg, Vec<ASR::stmt_t*> &body) {
+            ASR::ttype_t* a_type = ASRUtils::expr_type(a);
+            if (ASRUtils::is_array(a_type)
+                    && !ASRUtils::is_character(*ASRUtils::extract_type(a_type))) {
+                emit_packed_collective(loc, a, [&](ASR::expr_t *arg) {
+                    return replacer.prif.make_prif_co_minmaxsum_call(
+                        loc, prif_name, arg, result_image, stat, errmsg);
+                }, body);
+            } else {
+                body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
+                    loc, prif_name, a, result_image, stat, errmsg));
+            }
         }
 
     public:
@@ -6050,8 +6066,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (x->n_args >= 3) stat = x->m_args[2];
                         if (x->n_args >= 4) errmsg = x->m_args[3];
                         
-                        body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
-                            x->base.base.loc, "prif_co_sum", a, result_image, stat, errmsg));
+                        emit_co_minmaxsum(x->base.base.loc, "prif_co_sum", a, result_image, stat, errmsg, body);
                     } 
                     else if (intrinsic_name == "CoMax") {
                         ASR::expr_t *a = nullptr;
@@ -6063,8 +6078,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (x->n_args >= 3) stat = x->m_args[2];
                         if (x->n_args >= 4) errmsg = x->m_args[3];
                         
-                        body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
-                            x->base.base.loc, "prif_co_max", a, result_image, stat, errmsg));
+                        emit_co_minmaxsum(x->base.base.loc, "prif_co_max", a, result_image, stat, errmsg, body);
                     }
                     else if (intrinsic_name == "CoMin") {
                         ASR::expr_t *a = nullptr;
@@ -6076,8 +6090,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (x->n_args >= 3) stat = x->m_args[2];
                         if (x->n_args >= 4) errmsg = x->m_args[3];
                              
-                        body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
-                            x->base.base.loc, "prif_co_min", a, result_image, stat, errmsg));
+                        emit_co_minmaxsum(x->base.base.loc, "prif_co_min", a, result_image, stat, errmsg, body);
                     }
                     else if (intrinsic_name == "CoBroadcast") {
                         ASR::expr_t *a = nullptr;
@@ -6102,7 +6115,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 body
                             );
                         } else if (is_array) {
-                            emit_packed_co_broadcast(x->base.base.loc, a, source_image, stat, errmsg, body);
+                            emit_packed_collective(x->base.base.loc, a, [&](ASR::expr_t *arg) {
+                                return replacer.prif.make_prif_co_broadcast_call(
+                                    x->base.base.loc, arg, source_image, stat, errmsg);
+                            }, body);
                         } else {
                             body.push_back(replacer.al, replacer.prif.make_prif_co_broadcast_call(
                                 x->base.base.loc, a, source_image, stat, errmsg));

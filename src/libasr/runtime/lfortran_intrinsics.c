@@ -24144,7 +24144,7 @@ static bool scan_next_is_assignment(char *line_ptr, char **end_of_record) {
     if (!*ptr) return false;
     
     // Check for terminator - not an assignment
-    if (*ptr == '/' || *ptr == '&') return false;
+    if (*ptr == '/' || *ptr == '&' || *ptr == '$') return false;
     
     // Must start with alpha or underscore to be an identifier
     if (!isalpha((unsigned char)*ptr) && *ptr != '_') return false;
@@ -24829,7 +24829,7 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
         char *token = read_token_nml(reader, line_buf, line_ptr, line_len, read_len, &is_quoted);
 
         // Check for terminator or end of data
-        if (!token || (!is_quoted && (strcmp(token, "/") == 0 || strcmp(token, "&") == 0))) {
+        if (!token || (!is_quoted && (strcmp(token, "/") == 0 || strcmp(token, "&") == 0 || strcmp(token, "$") == 0))) {
             if (token) internal_free(token);
             return 2;  // Signal that terminator was found (or end of data)
         }
@@ -24904,7 +24904,7 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
             if (peek_next_is_assignment(reader, line_buf, line_ptr, line_len, read_len)) {
                 break;
             }
-        } else if (*line_ptr && (**line_ptr == '/' || **line_ptr == '&')) {
+        } else if (*line_ptr && (**line_ptr == '/' || **line_ptr == '&' || **line_ptr == '$')) {
             return 2;  // Found terminator
         } else {
             // No comma - check if the next thing looks like a new variable assignment
@@ -24920,37 +24920,133 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
     return 0;
 }
 
+static bool nml_is_group_name_sep(char c) {
+    unsigned char uc = (unsigned char)c;
+    return uc == '\0' || isspace(uc) || uc == '/' || uc == '!' || uc == ',' ||
+           uc == '&' || uc == '$';
+}
+
+static bool nml_ieq_n(const char *a, const char *b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Scan records from `reader` until the requested namelist group header
+// (&group_name or legacy $group_name) is found outside comments, quoted
+// strings, and earlier namelist groups. On success, leaves `*line_ptr`
+// positioned immediately after the group name and returns true.
+static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_ptr,
+                           size_t *line_len, int64_t *read_len,
+                           const char *group_name) {
+    size_t target_len = strlen(group_name);
+    bool in_group = false;
+    char group_delim = '\0';
+    char in_quote = '\0';
+
+    while ((*read_len = nml_getline(reader, line_buf, line_len)) != -1) {
+        char *p = *line_buf;
+        while (*p) {
+            if (in_quote) {
+                if (*p == in_quote) {
+                    p++;
+                    if (*p == in_quote) {
+                        // Doubled quote inside character literal constant
+                        p++;
+                        continue;
+                    }
+                    in_quote = '\0';
+                } else {
+                    p++;
+                }
+                continue;
+            }
+
+            if (*p == '!') {
+                // Comment extends to the end of the current record
+                break;
+            }
+
+            if (in_group) {
+                if (*p == '\'' || *p == '"') {
+                    in_quote = *p++;
+                    continue;
+                }
+                if (*p == '/') {
+                    in_group = false;
+                    group_delim = '\0';
+                    p++;
+                    continue;
+                }
+                if (*p == '&') {
+                    p++;
+                    if (nml_ieq_n(p, "end", 3) &&
+                            !isalnum((unsigned char)p[3]) && p[3] != '_') {
+                        p += 3;
+                        in_group = false;
+                        group_delim = '\0';
+                    }
+                    continue;
+                }
+                if (*p == '$' && group_delim == '$') {
+                    p++;
+                    if (nml_ieq_n(p, "end", 3) &&
+                            !isalnum((unsigned char)p[3]) && p[3] != '_') {
+                        p += 3;
+                    }
+                    in_group = false;
+                    group_delim = '\0';
+                    continue;
+                }
+                p++;
+                continue;
+            }
+
+            // Outside any namelist group
+            if (*p == '&' || *p == '$') {
+                char delim = *p++;
+                if (isalpha((unsigned char)*p) || *p == '_') {
+                    char *name_start = p;
+                    p++;
+                    while (isalnum((unsigned char)*p) || *p == '_' ||
+                           (delim != '$' && *p == '$')) {
+                        p++;
+                    }
+                    size_t name_len = (size_t)(p - name_start);
+                    if (name_len == target_len &&
+                            nml_ieq_n(name_start, group_name, target_len) &&
+                            nml_is_group_name_sep(*p)) {
+                        *line_ptr = p;
+                        return true;
+                    }
+                    in_group = true;
+                    group_delim = delim;
+                }
+                continue;
+            }
+
+            p++;
+        }
+    }
+
+    *line_ptr = NULL;
+    return false;
+}
+
 static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *iomsg,
                                int64_t iomsg_len, lfortran_nml_group_t *group) {
     char *line_buf = NULL;
     char *line_ptr = NULL;
     size_t line_len = 0;
-    int64_t read_len;
+    int64_t read_len = 0;
 
     // Read and find group start
     char *token;
-    bool found_group = false;
-    while ((read_len = nml_getline(reader, &line_buf, &line_len)) != -1) {
-        line_ptr = line_buf;
-        token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len, NULL);
-        if (!token) continue;
-
-        if (strcmp(token, "&") == 0 || strcmp(token, "$") == 0) {
-            internal_free(token);
-            token = read_token_nml(reader, &line_buf, &line_ptr, &line_len, &read_len, NULL);
-            if (token) {
-                to_lowercase(token);
-                if (strcmp(token, group->group_name) == 0) {
-                    found_group = true;
-                    internal_free(token);
-                    break;
-                }
-                internal_free(token);
-            }
-        } else {
-            internal_free(token);
-        }
-    }
+    bool found_group = nml_find_group(reader, &line_buf, &line_ptr, &line_len,
+                                      &read_len, group->group_name);
 
     if (!found_group) {
         internal_free(line_buf);
@@ -24987,6 +25083,10 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
             internal_free(line_buf);
             nml_read_error(iostat, iomsg, iomsg_len, 5011, "Unexpected end of namelist");
             return;
+        }
+        if (strcmp(token, "$") == 0) {
+            internal_free(token);
+            break;
         }
 
         // Skip comma separators (they're optional between assignments)
@@ -25061,7 +25161,7 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
         // separator, the end of the group or the next name-value subsequence.
         skip_whitespace_nml(reader, &line_buf, &line_ptr, &line_len, &read_len);
         bool is_null_value = (!line_ptr || *line_ptr == '/' || *line_ptr == '&' ||
-                              *line_ptr == ',' ||
+                              *line_ptr == '$' || *line_ptr == ',' ||
                               peek_next_is_assignment(reader, &line_buf, &line_ptr, &line_len, &read_len));
 
         if (is_null_value) {

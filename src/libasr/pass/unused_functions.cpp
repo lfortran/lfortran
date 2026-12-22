@@ -525,12 +525,16 @@ public:
 void pass_unused_functions(Allocator &al, ASR::TranslationUnit_t &unit,
                            const LCompilers::PassOptions& pass_options) {
     bool always_run = pass_options.always_run;
-    bool whole_program = is_program_present(unit) || always_run;
+    bool whole_program = (is_program_present(unit) || always_run)
+        && !pass_options.export_public_symbols;
     // Under separate compilation, a translation unit without a program can
     // define procedures that other translation units call, so only the
     // unused procedures that no other unit can call are removed. Every unit
     // that calls a procedure of an intrinsic module defines its own copy.
-    if (whole_program || pass_options.separate_compilation) {
+    // The same local-only pruning applies when exporting public symbols for a
+    // shared library or when linking alongside foreign native inputs.
+    if (whole_program || pass_options.separate_compilation
+            || pass_options.export_public_symbols) {
         // Each round removes what nothing refers to any more, so a chain of
         // unused calls takes a round per call. Without a program, the rounds
         // continue until nothing is removed: every unused procedure of an

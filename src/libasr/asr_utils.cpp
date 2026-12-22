@@ -1819,9 +1819,31 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     // previous one, so a module declared in an earlier cell lives in a parent
     // scope. Resolve through the chain: without this the module is not found
     // here and a modfile is looked for on disk, which there is none of.
+    std::string target_name = module_name;
     if (ASR::symbol_t *m = symtab->resolve_symbol(module_name)) {
-        if (ASR::is_a<ASR::Module_t>(*m)) {
+        bool is_matching_module = ASR::is_a<ASR::Module_t>(*m)
+            && (!(intrinsic || prefer_runtime_dir)
+                || ASR::down_cast<ASR::Module_t>(m)->m_intrinsic);
+        if (is_matching_module) {
             return ASR::down_cast<ASR::Module_t>(m);
+        }
+        if (intrinsic || prefer_runtime_dir) {
+            // A non-intrinsic user symbol already occupies `module_name`, but
+            // the caller requested the compiler-provided runtime/intrinsic
+            // module. Reuse or store the runtime module under a non-colliding
+            // internal key so both can coexist in the same TU.
+            target_name = intrinsic
+                ? (startswith(module_name, "lfortran_intrinsic_")
+                    ? module_name
+                    : "lfortran_intrinsic_" + module_name)
+                : "__lcompilers_runtime_" + module_name;
+            if (ASR::symbol_t *rm = symtab->resolve_symbol(target_name)) {
+                if (ASR::is_a<ASR::Module_t>(*rm)
+                        && ASR::down_cast<ASR::Module_t>(rm)->m_intrinsic) {
+                    return ASR::down_cast<ASR::Module_t>(rm);
+                }
+                target_name = symtab->get_unique_name(target_name, false);
+            }
         } else {
             err("The symbol '" + module_name + "' is not a module", loc);
         }
@@ -1852,6 +1874,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     }
     if (mod1 == nullptr) {
         err(error_message, loc);
+        return nullptr;
     }
     std::unordered_set<ASR::symbol_t*> pre_existing;
     pre_existing.reserve(symtab->get_scope().size());
@@ -1863,14 +1886,24 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         && !pass_options.gpu_offload_cuda
         && !pass_options.gpu_offload_hip;
     ASR::Module_t *mod2 = extract_module(*mod1);
-    symtab->add_symbol(module_name, (ASR::symbol_t*)mod2);
+    if (target_name != module_name) {
+        std::string orig_mod_name = mod2->m_name;
+        char *new_mod_name = s2c(al, target_name);
+        mod2->m_name = new_mod_name;
+        for (size_t i = 0; i < mod2->n_dependencies; i++) {
+            if (std::string(mod2->m_dependencies[i]) == orig_mod_name) {
+                mod2->m_dependencies[i] = new_mod_name;
+            }
+        }
+    }
+    symtab->add_symbol(target_name, (ASR::symbol_t*)mod2);
     mod2->m_symtab->parent = symtab;
     mod2->m_loaded_from_mod = true;
     if ( is_module_defined_separately(*mod2, generate_object_code)
             && !is_header_only_runtime_module(*mod2) ) {
         mod2->m_symtab->mark_all_variables_external(al, strip_bodies);
     }
-    LCOMPILERS_ASSERT(symtab->resolve_symbol(module_name));
+    LCOMPILERS_ASSERT(symtab->resolve_symbol(target_name));
 
     // Save and restore symtab->asr_owner around loading dependent modules
     ASR::asr_t *orig_asr_owner = symtab->asr_owner;
@@ -1881,7 +1914,22 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         ASR::Module_t *cur = worklist[idx];
         for (size_t i = 0; i < cur->n_dependencies; i++) {
             std::string item = cur->m_dependencies[i];
-            if (symtab->get_symbol(item) == nullptr) {
+            if (item == std::string(cur->m_name)) {
+                continue;
+            }
+            ASR::symbol_t *existing_dep = symtab->get_symbol(item);
+            bool need_load = (existing_dep == nullptr);
+            if (!need_load && cur->m_intrinsic
+                    && ASR::is_a<ASR::Module_t>(*existing_dep)
+                    && !ASR::down_cast<ASR::Module_t>(existing_dep)->m_intrinsic) {
+                std::string pref = startswith(item, "lfortran_intrinsic_")
+                    ? item : "lfortran_intrinsic_" + item;
+                if (symtab->get_symbol(pref) == nullptr) {
+                    item = pref;
+                    need_load = true;
+                }
+            }
+            if (need_load) {
                 // A module that was loaded requires to load another
                 // module
 
@@ -1915,6 +1963,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
 
                 if (dep_mod1 == nullptr) {
                     err(error_message, loc);
+                    continue;
                 }
                 ASR::Module_t *dep_mod2 = extract_module(*dep_mod1);
                 symtab->add_symbol(item, (ASR::symbol_t*)dep_mod2);
@@ -2002,10 +2051,26 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
 
     if (mod->m_has_submodules) {
         std::vector<ASR::Module_t*> pending;
+        std::unordered_set<ASR::Module_t*> visited_submods;
         pending.push_back(mod);
+        visited_submods.insert(mod);
         while (!pending.empty()) {
             ASR::Module_t* current = pending.back();
             pending.pop_back();
+            // Include any child submodules already present in memory (e.g.
+            // compiled in the same monolithic invocation) so their own
+            // disk-only descendants are still discovered without reading
+            // stale .smod files for in-memory submodules.
+            for (const auto &kv : symtab->get_scope()) {
+                if (ASR::is_a<ASR::Module_t>(*kv.second)) {
+                    ASR::Module_t *existing = ASR::down_cast<ASR::Module_t>(kv.second);
+                    if (existing->m_parent_module != nullptr
+                            && std::string(existing->m_parent_module) == std::string(current->m_name)
+                            && visited_submods.insert(existing).second) {
+                        pending.push_back(existing);
+                    }
+                }
+            }
             std::vector<ASR::TranslationUnit_t*> submods;
             Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> res
                 = ASRUtils::find_and_load_submodules(al, std::string(current->m_name), *symtab, pass_options, lm);
@@ -2021,7 +2086,9 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
                     symtab->add_symbol(std::string(submod->m_name), (ASR::symbol_t*)submod);
                     submod->m_symtab->parent = symtab;
                     submod->m_loaded_from_mod = true;
-                    pending.push_back(submod);
+                    if (visited_submods.insert(submod).second) {
+                        pending.push_back(submod);
+                    }
                 }
             }
         }
@@ -2589,6 +2656,12 @@ Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodu
         for (auto &file : std::filesystem::directory_iterator(path)) {
             std::string submod_filename = file.path().filename().string();
             if (startswith(submod_filename, smod_prefix) && endswith(submod_filename, ".smod")) {
+                std::string submod_name = submod_filename.substr(
+                    smod_prefix.size(),
+                    submod_filename.size() - smod_prefix.size() - 5);
+                if (symtab.get_symbol(submod_name) != nullptr) {
+                    continue;
+                }
                 std::string submodfile;
                 if (read_file(file.path().string(), submodfile) && !submodfile.empty()) {
                     Result<ASR::TranslationUnit_t*, ErrorMessage> sub_res = load_modfile(al, submodfile, false, symtab, lm);
@@ -16829,6 +16902,21 @@ bool ExprDependentOnlyOnArguments::returns_non_primitive_type(ASR::ttype_t* t) {
     return false;
 }
 
+void ReplaceFunctionParamWithArg::replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t *x) {
+    ASR::BaseExprReplacer<ReplaceFunctionParamWithArg>::replace_ArrayPhysicalCast(x);
+    if (current_expr && ASRUtils::is_array(ASRUtils::expr_type(x->m_arg))) {
+        ASR::array_physical_typeType actual_old =
+            ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+        if (actual_old != x->m_old ||
+                ASR::is_a<ASR::ArrayPhysicalCast_t>(*x->m_arg)) {
+            replacements.push_back({current_expr, *current_expr});
+            *current_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                al, x->base.base.loc, x->m_arg, actual_old, x->m_new,
+                x->m_type, x->m_value));
+        }
+    }
+}
+
 ASR::expr_t* ReplaceFunctionParamWithArg::replace_FunctionParam_with_arg(ASR::expr_t* t) {
     
 
@@ -16846,8 +16934,8 @@ ASR::expr_t* ReplaceFunctionParamWithArg::replace_FunctionParam_with_arg(ASR::ex
     ASR::expr_t* tc = duplicator.duplicate_expr(t);
     LCOMPILERS_ASSERT(duplicator.success);
 
-    for (auto& rep : replacements) {
-        *(rep.first) = rep.second; 
+    for (auto it = replacements.rbegin(); it != replacements.rend(); ++it) {
+        *(it->first) = it->second;
     }
     replacements.clear();
 
@@ -17042,6 +17130,20 @@ void ReplaceArgVisitor::replace_Var(ASR::Var_t* x) {
             }
             ASRUtils::insert_module_dependency(new_es, al, current_module_dependencies);
             x->m_v = new_es;
+        }
+    }
+}
+
+void ReplaceArgVisitor::replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x) {
+    ASR::BaseExprReplacer<ReplaceArgVisitor>::replace_ArrayPhysicalCast(x);
+    if (current_expr && ASRUtils::is_array(ASRUtils::expr_type(x->m_arg))) {
+        ASR::array_physical_typeType actual_old =
+            ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+        if (actual_old != x->m_old ||
+                ASR::is_a<ASR::ArrayPhysicalCast_t>(*x->m_arg)) {
+            *current_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                al, x->base.base.loc, x->m_arg, actual_old, x->m_new,
+                x->m_type, x->m_value));
         }
     }
 }

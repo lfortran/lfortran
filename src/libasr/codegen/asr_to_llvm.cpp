@@ -342,7 +342,8 @@ public:
         if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
             ASR::ExternalSymbol_t *ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
             if (ext->m_module_name != nullptr &&
-                    std::string(ext->m_module_name) == "omp_lib") {
+                    (std::string(ext->m_module_name) == "omp_lib" ||
+                     startswith(ext->m_module_name, "__lcompilers_runtime_omp_lib"))) {
                 return true;
             }
         }
@@ -358,7 +359,9 @@ public:
                     fn->m_symtab->parent->asr_owner))) {
             ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
                 ASR::down_cast<ASR::symbol_t>(fn->m_symtab->parent->asr_owner));
-            if (mod->m_name != nullptr && std::string(mod->m_name) == "omp_lib") {
+            if (mod->m_name != nullptr &&
+                    (std::string(mod->m_name) == "omp_lib" ||
+                     startswith(mod->m_name, "__lcompilers_runtime_omp_lib"))) {
                 return true;
             }
         }
@@ -9988,7 +9991,8 @@ public:
                     ptr = llvm::cast<llvm::Constant>(llvm_utils->handle_global_nonallocatable_stringArray(al,
                         ASR::down_cast<ASR::Array_t>(x.m_type), value, llvm_var_name));
                     if (compiler_options.separate_compilation
-                            || compiler_options.interactive) {
+                            || compiler_options.interactive
+                            || compiler_options.po.export_public_symbols) {
                         // Other translation units (or later interactive
                         // cells) reference the descriptor by name.
                         llvm::cast<llvm::GlobalVariable>(ptr)->setLinkage(llvm::GlobalValue::ExternalLinkage);
@@ -10091,7 +10095,9 @@ public:
                         initial_string_value = "";
                     }
                     llvm::GlobalValue::LinkageTypes string_linkage;
-                    if (x.m_abi == ASR::abiType::BindC || compiler_options.separate_compilation) {
+                    if (x.m_abi == ASR::abiType::BindC
+                            || compiler_options.separate_compilation
+                            || compiler_options.po.export_public_symbols) {
                         string_linkage = llvm::GlobalValue::ExternalLinkage;
                     } else {
                         string_linkage = llvm::GlobalValue::PrivateLinkage;
@@ -13061,6 +13067,10 @@ public:
                             set_VariableInital_value(v, ptr);
                             save_struct_initialized = true;
                         }
+                    } else if (struct_skip_bb != nullptr
+                            && has_static_struct_array_initializer(v)) {
+                        // Already laid out as the global's static initializer.
+                        save_struct_initialized = true;
                     }
                 } else {
                     bool is_intent_out_var = (v->m_intent == ASR::intentType::Out);
@@ -13330,14 +13340,10 @@ public:
         bool uses_omp = false;
         if (x.m_symtab != nullptr) {
             for (const auto &entry : x.m_symtab->get_scope()) {
-                if (ASR::is_a<ASR::ExternalSymbol_t>(*entry.second)) {
-                    ASR::ExternalSymbol_t *ext =
-                        ASR::down_cast<ASR::ExternalSymbol_t>(entry.second);
-                    if (ext->m_module_name != nullptr &&
-                            std::string(ext->m_module_name) == "omp_lib") {
-                        uses_omp = true;
-                        break;
-                    }
+                if (ASR::is_a<ASR::ExternalSymbol_t>(*entry.second) &&
+                        FunctionUsesOpenMP::is_openmp_callee(entry.second)) {
+                    uses_omp = true;
+                    break;
                 }
             }
         }
@@ -14745,6 +14751,7 @@ public:
                             && ftype->m_abi == ASR::abiType::Source)
                         || (compiler_options.po.fast
                             && !compiler_options.interactive
+                            && !compiler_options.po.export_public_symbols
                             && !prototype_only
                             && fn_name.rfind("_lcompiler_", 0) != 0
                             && ftype->m_abi == ASR::abiType::Source
@@ -16654,24 +16661,29 @@ public:
 
     void visit_CPtrToPointer(const ASR::CPtrToPointer_t& x) {
         ASR::expr_t *cptr = x.m_cptr, *fptr = x.m_ptr, *shape = x.m_shape;
-        int reduce_loads = 0;
+        int64_t ptr_loads_copy = ptr_loads;
+        ASR::ttype_t* cptr_asr_type = ASRUtils::expr_type(cptr);
+        ptr_loads = 2 - !LLVM::is_llvm_pointer(*cptr_asr_type);
         if( ASR::is_a<ASR::Var_t>(*cptr) ) {
             ASR::Variable_t* cptr_var = ASRUtils::EXPR2VAR(cptr);
-            reduce_loads = LLVM::is_cptr_dummy_held_by_value(*cptr_var);
+            if( LLVM::is_cptr_dummy_held_by_value(*cptr_var) ) {
+                ptr_loads = 0;
+            }
         }
+        this->visit_expr_wrapper(cptr, true);
+        llvm::Value* llvm_cptr = tmp;
+        if( LLVM::is_llvm_pointer(*cptr_asr_type) &&
+            (ASR::is_a<ASR::StructInstanceMember_t>(*cptr) ||
+             ASR::is_a<ASR::ArrayItem_t>(*cptr)) ) {
+            llvm::Type* llvm_cptr_type = llvm_utils->get_type_from_ttype_t_util(
+                cptr, ASRUtils::type_get_past_allocatable_pointer(cptr_asr_type),
+                module.get());
+            llvm_cptr = llvm_utils->CreateLoad2(llvm_cptr_type, llvm_cptr);
+        }
+        ptr_loads = ptr_loads_copy;
         if( ASRUtils::is_array(ASRUtils::expr_type(fptr)) &&
             ASRUtils::extract_physical_type(ASRUtils::expr_type(fptr)) !=
                 ASR::array_physical_typeType::UnboundedPointerArray ) {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 1 - reduce_loads;
-            this->visit_expr(*cptr);
-            llvm::Value* llvm_cptr = tmp;
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*cptr)) {
-                // `type(c_ptr)` requires an extra load here
-                // TODO: be more explicit about ptr_loads: https://github.com/lfortran/lfortran/issues/4245
-                llvm::Type* llvm_cptr_type = llvm_utils->get_type_from_ttype_t_util(cptr, ASRUtils::expr_type(cptr), module.get());
-                llvm_cptr = llvm_utils->CreateLoad2(llvm_cptr_type, llvm_cptr);
-            }
             ptr_loads = 0;
             this->visit_expr(*fptr);
             llvm::Value* llvm_fptr = tmp;
@@ -16793,18 +16805,6 @@ public:
             }
             builder->CreateStore(folded, arr_descr->get_folded_offset(llvm_fptr_type, llvm_fptr, false));
         } else {
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 1 - reduce_loads;
-            this->visit_expr(*cptr);
-            llvm::Value* llvm_cptr = tmp;
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*cptr)) {
-                // Load the actual pointer value for type(c_ptr) members
-                llvm::Type* cptr_llvm_type = llvm::Type::getInt8Ty(context)->getPointerTo(); // void*
-                llvm_cptr = llvm_utils->CreateLoad2(cptr_llvm_type, llvm_cptr);
-            } else if (ASR::is_a<ASR::ArrayItem_t>(*cptr)) {
-                llvm::Type* cptr_llvm_type = llvm_utils->get_type_from_ttype_t_util(cptr, ASRUtils::expr_type(cptr), module.get());
-                llvm_cptr = llvm_utils->CreateLoad2(cptr_llvm_type, llvm_cptr);
-            }
             bool is_unbounded_array = ASRUtils::is_array(ASRUtils::expr_type(fptr)) &&
                 ASRUtils::extract_physical_type(ASRUtils::expr_type(fptr)) ==
                     ASR::array_physical_typeType::UnboundedPointerArray;
@@ -16836,7 +16836,6 @@ public:
                     builder->CreateStore(llvm_cptr, llvm_fptr);
                 }
             }
-            ptr_loads = ptr_loads_copy;
             tmp = nullptr;
         }
     }
@@ -35995,14 +35994,17 @@ public:
                     }
                 }
 
-                if (optional_check_mergeBB == nullptr && i < function->n_args &&
-                        ASRUtils::get_FunctionType(function)->m_abi == ASR::abiType::BindC &&
-                        ASRUtils::is_pointer(ASRUtils::expr_type(arr_cast->m_arg)) &&
-                        ASRUtils::expr_to_variable_or_null(function->m_args[i]) != nullptr &&
-                        ASRUtils::expr_to_variable_or_null(function->m_args[i])->m_presence ==
-                            ASR::presenceType::Optional) {
+                bool allow_null_pointer = i < function->n_args &&
+                    ASRUtils::is_pointer(ASRUtils::expr_type(arr_cast->m_arg)) &&
+                    (ASRUtils::is_implicit_interface_call(function, x.m_original_name) ||
+                     (ASRUtils::get_FunctionType(function)->m_abi == ASR::abiType::BindC &&
+                      ASRUtils::expr_to_variable_or_null(function->m_args[i]) != nullptr &&
+                      ASRUtils::expr_to_variable_or_null(function->m_args[i])->m_presence ==
+                          ASR::presenceType::Optional));
+                if (optional_check_mergeBB == nullptr && allow_null_pointer) {
                     // A disassociated pointer is an absent argument for an
-                    // optional bind(C) dummy, which receives NULL for it.
+                    // optional bind(C) dummy or an implicit-interface call,
+                    // which receives NULL for it.
                     int64_t ptr_loads_copy = ptr_loads;
                     ptr_loads = 1 - !LLVM::is_llvm_pointer(*ASRUtils::expr_type(arr_cast->m_arg));
                     this->visit_expr_wrapper(arr_cast->m_arg, true);

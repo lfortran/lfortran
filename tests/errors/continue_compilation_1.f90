@@ -6788,3 +6788,85 @@ contains
         r2 = eoshift(a2, 1, boundary=b2)
     end subroutine
 end module
+
+module cc1_data_struct_ctor_nonconst_m
+    implicit none
+    type :: cc1_dsc_t
+        integer :: a
+    end type
+    type :: cc1_dsc_alloc_t
+        integer, allocatable :: a
+    end type
+contains
+    subroutine cc1_data_struct_ctor_nonconst()
+        integer :: n, i
+        type(cc1_dsc_t) :: x, arr1(2), arr2(2), arr3(2)
+        type(cc1_dsc_alloc_t) :: xa
+        data x / cc1_dsc_t(n) /
+        data arr1(1) / cc1_dsc_t(n) /
+        data arr2 / cc1_dsc_t(1), cc1_dsc_t(n) /
+        data (arr3(i), i=1,2) / cc1_dsc_t(1), cc1_dsc_t(n) /
+        data xa / cc1_dsc_alloc_t(1) /
+    end subroutine
+end module
+
+! A pointer, intent(in) dummy cannot appear in a pointer association context
+! (=>, allocate, deallocate, nullify, or as actual to a pointer intent(out/inout)
+! dummy), and neither can a pointer or allocatable component of a non-pointer
+! intent(in) dummy. Assigning to the pointer's target or modifying a component
+! reached through an earlier pointer is valid.
+module cc1_pointer_intent_in_assoc_ctx
+    implicit none
+    type :: cc1_pin_box
+        integer, pointer :: q => null()
+        integer, allocatable :: a
+    end type
+contains
+    subroutine cc1_pin_ptr_inout(x)
+        integer, pointer, intent(inout) :: x
+        nullify(x)
+    end subroutine
+
+    subroutine cc1_pin_ptr_out(x)
+        integer, pointer, intent(out) :: x
+        nullify(x)
+    end subroutine
+
+    subroutine cc1_pin_checks(p, pa, b, bp, a_in)
+        integer, pointer, intent(in) :: p
+        integer, pointer, intent(in) :: pa(:)
+        type(cc1_pin_box), intent(in) :: b
+        type(cc1_pin_box), pointer, intent(in) :: bp
+        integer, allocatable, intent(in) :: a_in
+        integer, target :: y, arr(3)
+
+        ! Valid: defining the target or modifying through an earlier pointer.
+        p = 1
+        pa = 2
+        b%q = 3
+        bp%q => y
+        allocate(bp%a)
+        deallocate(bp%a)
+        nullify(bp%q)
+        call cc1_pin_ptr_inout(bp%q)
+
+        ! Invalid: pointer association / allocation contexts on intent(in).
+        p => y  ! {Error} cannot pointer-assign to intent(in) variable `p`
+        p => null()  ! {Error} cannot pointer-assign to intent(in) variable `p`
+        pa(1:3) => arr  ! {Error} cannot pointer-assign to intent(in) variable `pa`
+        allocate(p)  ! {Error} cannot allocate intent(in) variable `p`
+        deallocate(p)  ! {Error} cannot deallocate intent(in) variable `p`
+        nullify(p)  ! {Error} cannot nullify intent(in) variable `p`
+        call cc1_pin_ptr_inout(p)  ! {Error} Argument `p` with intent(in) passed to a dummy argument with modifying intent
+        call cc1_pin_ptr_out(p)  ! {Error} Argument `p` with intent(in) passed to a dummy argument with modifying intent
+        b%q => y  ! {Error} cannot pointer-assign to intent(in) variable `b`
+        allocate(b%q)  ! {Error} cannot allocate intent(in) variable `b`
+        deallocate(b%q)  ! {Error} cannot deallocate intent(in) variable `b`
+        nullify(b%q)  ! {Error} cannot nullify intent(in) variable `b`
+        call cc1_pin_ptr_inout(b%q)  ! {Error} Argument `b` with intent(in) passed to a dummy argument with modifying intent
+        allocate(b%a)  ! {Error} cannot allocate intent(in) variable `b`
+        deallocate(b%a)  ! {Error} cannot deallocate intent(in) variable `b`
+        allocate(a_in)  ! {Error} cannot allocate intent(in) variable `a_in`
+        deallocate(a_in)  ! {Error} cannot deallocate intent(in) variable `a_in`
+    end subroutine
+end module

@@ -1,0 +1,13 @@
+{
+    "basename": "run-implicit_typing1-6c8f6cd",
+    "cmd": "lfortran --implicit-typing --no-implicit-typing --no-color {infile}",
+    "infile": "tests/implicit_typing1.f90",
+    "infile_hash": "e6d1a0c4cb70b6dec80c447e80d4567c3a25f29c7164e956ddfba662",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-implicit_typing1-6c8f6cd.stderr",
+    "stderr_hash": "0598af9277cd69c8920f55db8625fde29af4ff2a99a865f5b8cb316b",
+    "returncode": 1
+}
