@@ -14,6 +14,13 @@ module directive_ignore_tkr_01_mod
         real(c_double) :: y
     end type t2_doubles
 
+    ! Non-bind(C) extensible derived type with 3 members for class(T) testing
+    type :: t3_poly
+        integer(c_int64_t) :: p = 100
+        integer(c_int64_t) :: q = 200
+        integer(c_int64_t) :: r = 300
+    end type t3_poly
+
     interface
         ! Selective !dir$ ignore_tkr (tk) on bind(C) assumed-shape a(:,:)
         subroutine check_cfi_tk(a, out_elem_len, out_rank, out_sum) &
@@ -260,6 +267,7 @@ program directive_ignore_tkr_01
     real(c_double) :: r8_scalar
     type(t2_doubles) :: t2_s, t2_arr(2)
     class(*), allocatable :: poly_s
+    class(t3_poly), allocatable :: poly_t3
 
     ! 1. BindC assumed-shape with !dir$ ignore_tkr (tk) -> CFI elem_len == 8, rank == 2
     d2 = reshape([1.0d0, 2.0d0, 3.0d0, 4.0d0, 5.0d0, 6.0d0], [2, 3])
@@ -401,6 +409,14 @@ program directive_ignore_tkr_01
     i8_scalar = 888_c_int64_t
     call fwd_typestar_scalar_to_cfi_ar(i8_scalar, rnk, ar_val)
     if (rnk /= 0 .or. ar_val /= 888) error stop 49
+
+    ! 17. Polymorphic class(T) (3-member non-bind(C) struct) scalar passed to
+    !     assumed-rank dimension(..) dummies with !dir$ ignore_tkr (tk)
+    allocate(poly_t3, source=t3_poly(111_c_int64_t, 222_c_int64_t, 333_c_int64_t))
+    if (source_assumed_rank_tk(poly_t3) /= 0) error stop 50
+    call check_cfi_ar_scalar(poly_t3, 5_c_int32_t, rnk, elem_len, ar_val)
+    if (rnk /= 0 .or. elem_len /= 24 .or. ar_val /= 666) error stop 51
+    deallocate(poly_t3)
 
     print *, "ok"
 end program directive_ignore_tkr_01

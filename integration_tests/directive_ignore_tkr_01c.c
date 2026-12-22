@@ -89,6 +89,9 @@ void check_cfi_ar_scalar_c(CFI_cdesc_t *desc, int32_t mode,
         *out_val = s;
     } else if (mode == 4) {
         *out_val = (int32_t)(*(const int64_t *)desc->base_addr);
+    } else if (mode == 5 && desc->elem_len == 24) {
+        const int64_t *vals = (const int64_t *)desc->base_addr;
+        *out_val = (int32_t)(vals[0] + vals[1] + vals[2]);
     }
 }
 

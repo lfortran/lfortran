@@ -21153,6 +21153,10 @@ public:
             std::vector<FlatCopyback::Member>& layout,
             uint64_t& flat_size) {
         if (!ASR::is_a<ASR::StructType_t>(*elem_asr_type)) return false;
+        if (ASRUtils::is_class_type(elem_asr_type) ||
+                ASRUtils::is_unlimited_polymorphic_type(elem_asr_type)) {
+            return false;
+        }
         if (!actual_expr) return false;
         ASR::symbol_t* dt_sym = ASRUtils::get_struct_sym_from_struct_expr(actual_expr);
         if (!dt_sym) return false;
@@ -33317,7 +33321,8 @@ public:
         }
 
         bool is_type_star = ASRUtils::is_unlimited_polymorphic_type(elem_asr_type);
-        if (is_type_star) {
+        if (is_type_star ||
+                (box_already_unwrapped && ASRUtils::is_class_type(elem_asr_type))) {
             elem_size_val = llvm_utils->CreateLoad2(
                 llvm::Type::getInt64Ty(context),
                 llvm_utils->create_gep2(desc_type, desc_ptr, 1));
