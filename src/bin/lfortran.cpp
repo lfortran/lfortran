@@ -1375,6 +1375,19 @@ int emit_asm(const std::string &infile, LCompilers::PassManager& pass_manager,
     }
 }
 
+LCompilers::ASRObjectEmbedConfig lfortran_asr_embed_config() {
+    return LCompilers::ASRObjectEmbedConfig{
+        /*module_name=*/"lfortran_asr",
+        /*elf_section_name=*/".lfortran_asr",
+        /*macho_section_name=*/"__DATA,__lfortran_asr",
+        /*coff_section_name=*/".lfrtasr",
+        /*payload_symbol_name=*/"__lfortran_asr_payload",
+        /*guard_symbol_name=*/
+            "__lfortran_monolithic_object_must_be_linked_with_lfortran_or_compiled_with_separate_compilation",
+        /*guard_ref_name=*/"__lfortran_asr_guard_ref",
+    };
+}
+
 int compile_src_to_object_file(const std::string &infile,
         const std::string &outfile,
         bool time_report,
@@ -1483,7 +1496,7 @@ int compile_src_to_object_file(const std::string &infile,
             }
         }
         LCompilers::LLVMEvaluator e(compiler_options);
-        e.create_asr_object_file(outfile, payload);
+        e.create_asr_object_file(outfile, payload, lfortran_asr_embed_config());
         t2 = std::chrono::high_resolution_clock::now();
         time_llvm_to_bin = std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
         if (time_report) {
@@ -2003,6 +2016,61 @@ std::string resolve_coarray_lib_dir(const std::string &explicit_dir,
     return "";
 }
 
+int compile_generated_source_to_object_file(const std::string &src,
+        const std::string &extension, const std::string &compiler,
+        const std::string &options, const std::string &outfile,
+        bool verbose) {
+    std::string srcfile = temp_dir.file(
+        std::filesystem::path(outfile).filename().string() + extension);
+    {
+        std::ofstream out;
+        out.open(srcfile);
+        out << src;
+    }
+
+    std::string cmd = compiler + " " + options + " -o " + quote_path(outfile)
+        + " -c " + quote_path(srcfile);
+    if (verbose) {
+        std::cout << cmd << std::endl;
+    }
+    int err = system(cmd.c_str());
+    if (err) {
+        std::cout << "The command '" + cmd + "' failed." << std::endl;
+        return 11;
+    }
+    return 0;
+}
+
+int compile_c_source_to_object_file(const std::string &src,
+        const std::string &outfile, bool verbose,
+        const std::string &rtlib_header_dir,
+        const CompilerOptions &compiler_options) {
+    std::string CC = get_c_compiler("gcc");
+    std::string options = " -I" + rtlib_header_dir
+        + relocation_model_flag(compiler_options.relocation_model);
+    return compile_generated_source_to_object_file(
+        src, ".c", CC, options, outfile, verbose);
+}
+
+int compile_cpp_source_to_object_file(const std::string &src,
+        const std::string &outfile, bool verbose, bool kokkos,
+        const std::string &rtlib_header_dir,
+        const CompilerOptions &compiler_options) {
+    std::string CXX = "g++";
+    std::string options;
+    if (compiler_options.openmp) {
+        options += "-fopenmp ";
+    }
+    if (kokkos) {
+        std::string kokkos_includedir = LCompilers::LFortran::get_kokkos_includedir();
+        options += "-std=c++17 -I" + kokkos_includedir;
+    }
+    options += " -I" + rtlib_header_dir;
+    options += relocation_model_flag(compiler_options.relocation_model);
+    return compile_generated_source_to_object_file(
+        src, ".cpp", CXX, options, outfile, verbose);
+}
+
 int compile_to_object_file_cpp(const std::string &infile,
         const std::string &outfile, bool verbose,
         bool assembly, bool kokkos, const std::string &rtlib_header_dir,
@@ -2100,35 +2168,9 @@ int compile_to_object_file_cpp(const std::string &infile,
     if (assembly) {
         throw LCompilers::LCompilersException("Not implemented");
     } else {
-        std::string cppfile = temp_dir.file(
-            std::filesystem::path(outfile).filename().string() + ".cpp");
-        {
-            std::ofstream out;
-            out.open(cppfile);
-            out << src;
-        }
-
-        std::string CXX = "g++";
-        std::string options;
-        if (compiler_options.openmp) {
-            options += "-fopenmp ";
-        }
-        if (kokkos) {
-            std::string kokkos_includedir = LCompilers::LFortran::get_kokkos_includedir();
-            options += "-std=c++17 -I" + kokkos_includedir;
-        }
-        options += " -I" + rtlib_header_dir;
-        options += relocation_model_flag(compiler_options.relocation_model);
-        std::string cmd = CXX + " " + options + " -o " + quote_path(outfile)
-            + " -c " + quote_path(cppfile);
-        if (verbose) {
-            std::cout << cmd << std::endl;
-        }
-        int err = system(cmd.c_str());
-        if (err) {
-            std::cout << "The command '" + cmd + "' failed." << std::endl;
-            return 11;
-        }
+        int err = compile_cpp_source_to_object_file(
+            src, outfile, verbose, kokkos, rtlib_header_dir, compiler_options);
+        if (err) return err;
     }
 
     return 0;
@@ -2230,27 +2272,9 @@ int compile_to_object_file_c(const std::string &infile,
     if (assembly) {
         throw LCompilers::LCompilersException("Not implemented");
     } else {
-        std::string cfile = temp_dir.file(
-            std::filesystem::path(outfile).filename().string() + ".c");
-        {
-            std::ofstream out;
-            out.open(cfile);
-            out << src;
-        }
-
-        std::string CC = get_c_compiler("gcc");
-        std::string options = " -I" + rtlib_header_dir
-            + relocation_model_flag(compiler_options.relocation_model);
-        std::string cmd = CC + " " + options + " -o " + quote_path(outfile)
-            + " -c " + quote_path(cfile);
-        if (verbose) {
-            std::cout << cmd << std::endl;
-        }
-        int err = system(cmd.c_str());
-        if (err) {
-            std::cout << "The command '" + cmd + "' failed." << std::endl;
-            return 11;
-        }
+        int err = compile_c_source_to_object_file(
+            src, outfile, verbose, rtlib_header_dir, compiler_options);
+        if (err) return err;
     }
 
     return 0;
@@ -2686,70 +2710,6 @@ LCompilers::Result<LCompilers::ASR::TranslationUnit_t *> assemble_monolithic_asr
     return asr_res.result;
 }
 
-int compile_c_source_to_object_file(const std::string &src,
-        const std::string &outfile, bool verbose,
-        const std::string &rtlib_header_dir,
-        const CompilerOptions &compiler_options) {
-    std::string cfile = temp_dir.file(
-        std::filesystem::path(outfile).filename().string() + ".c");
-    {
-        std::ofstream out;
-        out.open(cfile);
-        out << src;
-    }
-
-    std::string CC = get_c_compiler("gcc");
-    std::string options = " -I" + rtlib_header_dir
-        + relocation_model_flag(compiler_options.relocation_model);
-    std::string cmd = CC + " " + options + " -o " + quote_path(outfile)
-        + " -c " + quote_path(cfile);
-    if (verbose) {
-        std::cout << cmd << std::endl;
-    }
-    int err = system(cmd.c_str());
-    if (err) {
-        std::cout << "The command '" + cmd + "' failed." << std::endl;
-        return 11;
-    }
-    return 0;
-}
-
-int compile_cpp_source_to_object_file(const std::string &src,
-        const std::string &outfile, bool verbose, bool kokkos,
-        const std::string &rtlib_header_dir,
-        const CompilerOptions &compiler_options) {
-    std::string cppfile = temp_dir.file(
-        std::filesystem::path(outfile).filename().string() + ".cpp");
-    {
-        std::ofstream out;
-        out.open(cppfile);
-        out << src;
-    }
-
-    std::string CXX = "g++";
-    std::string options;
-    if (compiler_options.openmp) {
-        options += "-fopenmp ";
-    }
-    if (kokkos) {
-        std::string kokkos_includedir = LCompilers::LFortran::get_kokkos_includedir();
-        options += "-std=c++17 -I" + kokkos_includedir;
-    }
-    options += " -I" + rtlib_header_dir;
-    options += relocation_model_flag(compiler_options.relocation_model);
-    std::string cmd = CXX + " " + options + " -o " + quote_path(outfile)
-        + " -c " + quote_path(cppfile);
-    if (verbose) {
-        std::cout << cmd << std::endl;
-    }
-    int err = system(cmd.c_str());
-    if (err) {
-        std::cout << "The command '" + cmd + "' failed." << std::endl;
-        return 11;
-    }
-    return 0;
-}
-
 bool module_defined_in_foreign_symbols(
         const LCompilers::ASR::Module_t &m,
         const std::unordered_set<std::string> &foreign_defined_symbols) {
@@ -2929,9 +2889,15 @@ int compile_monolithic_fortran_to_object_file(
 #ifdef HAVE_LFORTRAN_LLVM
 
 bool is_lfortran_asr_section_name(llvm::StringRef name) {
-    return name == ".lfortran_asr"
-        || name == "__lfortran_asr"
-        || name == ".lfrtasr";
+    static const LCompilers::ASRObjectEmbedConfig cfg = lfortran_asr_embed_config();
+    llvm::StringRef macho_section(cfg.macho_section_name);
+    auto comma = macho_section.find(',');
+    if (comma != llvm::StringRef::npos) {
+        macho_section = macho_section.substr(comma + 1);
+    }
+    return name == cfg.elf_section_name
+        || name == macho_section
+        || name == cfg.coff_section_name;
 }
 
 llvm::Expected<llvm::StringRef> object_section_name(

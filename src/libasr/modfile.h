@@ -119,12 +119,12 @@ namespace LCompilers {
         const LCompilers::LocationManager &lm, size_t max_lm_files = 1,
         const ASRObjectCompileOptions &compile_options = ASRObjectCompileOptions());
 
-    // Read only the lightweight manifest header from an embedded `.lfortran_asr`
-    // payload without deserializing its ASR.
+    // Read only the lightweight manifest header from an embedded monolithic ASR
+    // object payload without deserializing its ASR.
     Result<ASRObjectManifest, ErrorMessage> read_asr_object_manifest(
         const std::string &payload);
 
-    // Deserialize the TranslationUnit_t from an embedded `.lfortran_asr`
+    // Deserialize the TranslationUnit_t from an embedded monolithic ASR object
     // payload, appending its LocationManager entries into `lm` with shifted
     // offsets and assigning fresh SymbolTable counters.
     Result<ASR::TranslationUnit_t*, ErrorMessage> load_asr_object_payload(

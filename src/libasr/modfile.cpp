@@ -17,8 +17,8 @@
 namespace LCompilers {
 
 const std::string lfortran_modfile_type_string = "LCompilers Modfile";
-const std::string lfortran_asr_object_type_string = "LFortran Monolithic ASR Object";
-constexpr uint32_t lfortran_asr_object_format_version = 2;
+const std::string lcompilers_asr_object_type_string = "LCompilers Monolithic ASR Object";
+constexpr uint32_t lcompilers_asr_object_format_version = 2;
 
 // The INCLUDE files of `file`, recursively. An INCLUDE file is not
 // preprocessed, so only the locations of the prescanner are saved.
@@ -737,19 +737,19 @@ template <typename Reader>
 bool read_asr_object_header_and_manifest(Reader &b,
         ASRObjectManifest &manifest, std::string &error_message) {
     std::string magic = b.read_string();
-    if (magic != lfortran_asr_object_type_string) {
+    if (magic != lcompilers_asr_object_type_string) {
         error_message = "Monolithic ASR object format not recognized";
         return false;
     }
     uint32_t fmt_version = b.read_int32();
-    if (fmt_version != lfortran_asr_object_format_version) {
+    if (fmt_version != lcompilers_asr_object_format_version) {
         error_message = "Incompatible monolithic ASR object format version";
         return false;
     }
     std::string version = b.read_string();
     if (version != LFORTRAN_VERSION) {
         error_message = "Incompatible format: monolithic ASR object was generated using version '"
-            + version + "', but current LFortran version is '" + LFORTRAN_VERSION + "'";
+            + version + "', but current compiler version is '" + LFORTRAN_VERSION + "'";
         return false;
     }
 
@@ -935,8 +935,8 @@ std::string save_asr_object_payload(const ASR::TranslationUnit_t &tu,
     }
 
     BinaryWriter b;
-    b.write_string(lfortran_asr_object_type_string);
-    b.write_int32(lfortran_asr_object_format_version);
+    b.write_string(lcompilers_asr_object_type_string);
+    b.write_int32(lcompilers_asr_object_format_version);
     b.write_string(LFORTRAN_VERSION);
     write_string_vec(b, manifest.defined_modules);
     b.write_int32(checked_integer_cast<uint32_t>(manifest.defined_submodules.size()));

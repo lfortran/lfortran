@@ -2104,3 +2104,79 @@ TEST_CASE("ArrayConstant element expressions retain referenced symbols in collec
         CHECK(loaded_m->m_symtab->get_symbol("secret_ptr") != nullptr);
     }
 }
+
+TEST_CASE("Monolithic ASR object header neutrality and verify unresolved external arg") {
+    using namespace LCompilers;
+
+    SUBCASE("save_asr_object_payload uses neutral LCompilers header") {
+        Allocator al(64 * 1024);
+        Location loc{};
+        SymbolTable::reset_global_counter();
+        auto *tu_symtab = al.make_new<SymbolTable>(nullptr);
+        auto *prog_symtab = al.make_new<SymbolTable>(tu_symtab);
+        auto *prog_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Program_t(
+            al, loc, prog_symtab, s2c(al, "p_neutral"), nullptr, 0, nullptr, 0, nullptr));
+        tu_symtab->add_symbol("p_neutral", prog_sym);
+        auto *tu = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(
+            al, loc, tu_symtab, nullptr, 0, nullptr));
+
+        LocationManager lm;
+        LocationManager::FileLocations fl;
+        fl.in_filename = "neutral.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(16);
+
+        std::string payload = LCompilers::save_asr_object_payload(*tu, lm, 1);
+        CHECK(payload.find("LCompilers Monolithic ASR Object") != std::string::npos);
+        CHECK(payload.find("LFortran Monolithic ASR Object") == std::string::npos);
+
+        auto manifest_res = LCompilers::read_asr_object_manifest(payload);
+        REQUIRE(manifest_res.ok);
+        REQUIRE(manifest_res.result.defined_programs.size() == 1);
+        CHECK(manifest_res.result.defined_programs[0] == "p_neutral");
+    }
+
+    SUBCASE("asr_verify handles unresolved ExternalSymbol dummy arg per check_external") {
+        Allocator al(64 * 1024);
+        Location loc{};
+        SymbolTable::reset_global_counter();
+        auto *tu_symtab = al.make_new<SymbolTable>(nullptr);
+        auto *fn_symtab = al.make_new<SymbolTable>(tu_symtab);
+
+        ASR::ttype_t *int4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        auto *ext_arg = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+            al, loc, fn_symtab, s2c(al, "x"), /*a_external=*/nullptr,
+            s2c(al, "some_mod"), nullptr, 0, s2c(al, "x"), ASR::accessType::Public));
+        fn_symtab->add_symbol("x", ext_arg);
+
+        Vec<ASR::expr_t*> args;
+        args.reserve(al, 1);
+        args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, ext_arg)));
+
+        Vec<ASR::ttype_t*> arg_types;
+        arg_types.reserve(al, 1);
+        arg_types.push_back(al, int4);
+
+        ASR::ttype_t *fn_type = ASRUtils::TYPE(ASR::make_FunctionType_t(
+            al, loc, arg_types.p, arg_types.size(), nullptr,
+            ASR::abiType::BindC, ASR::deftypeType::Implementation,
+            s2c(al, "c_ext_arg"), false, false, false, false, false,
+            nullptr, 0, false, ASR::exec_spaceType::Host));
+
+        auto *fn_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Function_t(
+            al, loc, fn_symtab, s2c(al, "f_ext_arg"), fn_type,
+            nullptr, 0, args.p, args.size(), nullptr, 0, nullptr,
+            ASR::accessType::Public, false, false, nullptr,
+            nullptr, nullptr, nullptr));
+        tu_symtab->add_symbol("f_ext_arg", fn_sym);
+
+        auto *tu = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(
+            al, loc, tu_symtab, nullptr, 0, nullptr));
+
+        diag::Diagnostics diag_false;
+        CHECK(LCompilers::asr_verify(*tu, /*check_external=*/false, diag_false));
+
+        diag::Diagnostics diag_true;
+        CHECK_FALSE(LCompilers::asr_verify(*tu, /*check_external=*/true, diag_true));
+    }
+}
