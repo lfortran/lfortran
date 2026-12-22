@@ -890,32 +890,6 @@ module lfortran_intrinsic_ieee_arithmetic
         ! TODO: Implement using C binding to set FTZ/DAZ mode
     end subroutine
 
-    ! IEEE_SUPPORT_FLAG
-    pure function ieee_support_flag_sp(flag, x) result(r)
-        use iso_fortran_env, only: real32
-        type(ieee_flag_type), intent(in) :: flag
-        real(real32), intent(in), optional :: x
-        logical :: r
-        ! All IEEE exception flags are supported
-        r = .true.
-    end function
-
-    pure function ieee_support_flag_dp(flag, x) result(r)
-        use iso_fortran_env, only: real64
-        type(ieee_flag_type), intent(in) :: flag
-        real(real64), intent(in), optional :: x
-        logical :: r
-        r = .true.
-    end function
-
-    ! IEEE_SUPPORT_HALTING
-    pure function ieee_support_halting(flag) result(r)
-        type(ieee_flag_type), intent(in) :: flag
-        logical :: r
-        ! Halting on exceptions is typically supported but platform-dependent
-        r = .true.
-    end function
-
     ! real(10) is stored as x87 80-bit extended precision, IEEE binary128 or
     ! binary64 depending on the target, so the real(10) specifics do not
     ! rely on tiny(), huge() or the bits of a particular format, except that
