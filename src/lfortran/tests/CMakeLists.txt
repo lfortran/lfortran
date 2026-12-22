@@ -72,6 +72,7 @@ set(SRC
     ../../bin/cuda_link_helpers.cpp
     ../../tests/test_cuda_link_helpers.cpp
     ../../bin/lfortran_command_line_parser.cpp
+    ../../bin/lfortran_option_docs.cpp
     ../../tests/test_emscripten_options.cpp
 )
 

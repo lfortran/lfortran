@@ -1,9 +1,12 @@
 #include <tests/doctest.h>
 #include <bin/lfortran_command_line_parser.h>
+#include <bin/lfortran_option_docs.h>
 #include <bin/emscripten_link_options.h>
 #include <libasr/diagnostics.h>
 
 #include <cstdio>
+#include <set>
+#include <sstream>
 
 using LCompilers::CommandLineInterface::LFortranCommandLineParser;
 using LCompilers::CommandLineInterface::emscripten_link_options;
@@ -1350,4 +1353,64 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
         });
         CHECK(silenced.option_warnings.empty());
     }
+}
+
+TEST_CASE("Every visible CLI option has a long description and --help=<option> formats cleanly")
+{
+    using namespace LCompilers::CommandLineInterface;
+    const char *argv[] = {"lfortran", "input.f90"};
+    LFortranCommandLineParser parser(2, argv);
+    REQUIRE_NOTHROW(parser.parse());
+
+    std::set<std::string> visible_keys;
+    for (const CLI::Option *opt : parser.app.get_options()) {
+        if (opt->get_group().empty() || opt->get_positional()) {
+            continue;
+        }
+        std::string key = canonical_option_key(opt);
+        visible_keys.insert(key);
+        const char *doc = get_option_long_doc(key);
+        CAPTURE(key);
+        REQUIRE(doc != nullptr);
+        CHECK(std::string(doc).size() >= 60);
+    }
+
+    // No orphaned long descriptions for removed/renamed options
+    for (const std::string &doc_key : get_all_documented_option_keys()) {
+        CAPTURE(doc_key);
+        CHECK(visible_keys.count(doc_key) == 1);
+    }
+
+    // Lookup by bare name, dashed name, or negated name
+    CHECK(find_option_for_help(parser.app, "fast") != nullptr);
+    CHECK(find_option_for_help(parser.app, "--fast") != nullptr);
+    CHECK(find_option_for_help(parser.app, "-O") != nullptr);
+    CHECK(find_option_for_help(parser.app, "O") != nullptr);
+    CHECK(find_option_for_help(parser.app, "bounds-check") != nullptr);
+    CHECK(find_option_for_help(parser.app, "no-bounds-check") != nullptr);
+    CHECK(find_option_for_help(parser.app, "no-warnings") != nullptr);
+    CHECK(find_option_for_help(parser.app, "does-not-exist") == nullptr);
+
+    // Terminal rendering includes short + long description and wraps prose <= 80 cols
+    const CLI::Option *fast_opt = find_option_for_help(parser.app, "fast");
+    REQUIRE(fast_opt != nullptr);
+    std::string rendered = format_option_help_terminal(parser.app, fast_opt, 80);
+    CHECK(rendered.find("--fast") != std::string::npos);
+    CHECK(rendered.find("Negation: --no-fast") != std::string::npos);
+    CHECK(rendered.find("Recommended release mode") != std::string::npos);
+    std::istringstream lines(rendered);
+    std::string line;
+    while (std::getline(lines, line)) {
+        CAPTURE(line);
+        CHECK(line.size() <= 80);
+    }
+
+    // JSON dump produces structured output
+    std::ostringstream json_out;
+    dump_cli_docs_json(parser.app, json_out);
+    std::string json_str = json_out.str();
+    CHECK(json_str.find("\"groups\"") != std::string::npos);
+    CHECK(json_str.find("\"deprecated\"") != std::string::npos);
+    CHECK(json_str.find("\"warnings\"") != std::string::npos);
+    CHECK(json_str.find("\"--fast\"") != std::string::npos);
 }
