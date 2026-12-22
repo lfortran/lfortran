@@ -1381,14 +1381,21 @@ TEST_CASE("Every visible CLI option has a long description and --help=<option> f
         CHECK(visible_keys.count(doc_key) == 1);
     }
 
-    // Lookup by bare name, dashed name, or negated name
+    // Lookup by bare name, dashed name, single-letter name, or negated name
     CHECK(find_option_for_help(parser.app, "fast") != nullptr);
     CHECK(find_option_for_help(parser.app, "--fast") != nullptr);
     CHECK(find_option_for_help(parser.app, "-O") != nullptr);
     CHECK(find_option_for_help(parser.app, "O") != nullptr);
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "o")) == "-o");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "O")) == "-O");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "l")) == "-l");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "L")) == "-L");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "s")) == "-s");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "S")) == "-S");
     CHECK(find_option_for_help(parser.app, "bounds-check") != nullptr);
     CHECK(find_option_for_help(parser.app, "no-bounds-check") != nullptr);
     CHECK(find_option_for_help(parser.app, "no-warnings") != nullptr);
+    CHECK(find_option_for_help(parser.app, "--pass") != nullptr);
     CHECK(find_option_for_help(parser.app, "does-not-exist") == nullptr);
 
     // Terminal rendering includes short + long description and wraps prose <= 80 cols

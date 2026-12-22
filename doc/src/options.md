@@ -1038,7 +1038,7 @@ lfortran --max-proc-thunks=384 man_or_boy.f90 -o man_or_boy
 
 ### `--mangle LIST`
 
-**Mangle: mod,global,intrinsic,bindc,fortran,all,....**
+**Mangle: mod,global,intrinsic,bindc,fortran,all,...**
 
 Enable symbol mangling options using a comma-separated list (repeatable; empty
 values and trailing commas are rejected). Valid values:
@@ -1069,7 +1069,7 @@ lfortran --mangle=mod,global,underscore -c a.f90
 
 ### `--backend NAME`
 
-**Target backend: llvm,c,cpp,x86,wasm,fortran,....**
+**Target backend: llvm,c,cpp,x86,wasm,fortran,...**
 
 Select the code generation backend: `llvm` (default), `c`, `cpp`, `x86`,
 `wasm`, `fortran`, `mlir`, or `lean`.
@@ -1380,7 +1380,7 @@ errors still fail compilation.
 
 ### `--gpu-loop-opts LIST`
 
-**GPU loop transforms: all, none, or fuse,swap,....**
+**GPU loop transforms: all, none, or fuse,swap,...**
 
 Select device loop transformations applied before GPU offloading on CUDA-family
 backends (`cuda`, `cuda_cpu`, `hip`): `all` (default), `none`, or a

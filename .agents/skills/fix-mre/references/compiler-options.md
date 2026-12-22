@@ -265,8 +265,9 @@ When renaming an existing shipped option:
   CI scripts) so builds do not break abruptly; use `default_enabled = true`
   (warns by default) for internal, debugging, or rarely scripted options.
 - Document every deprecated alias—its canonical replacement and whether it
-  warns by default or is quiet—in [doc/src/usage.md](../../../../doc/src/usage.md)
-  and [doc/man/lfortran.md](../../../../doc/man/lfortran.md).
+  warns by default or is quiet—in `src/bin/lfortran_option_docs.cpp` (which
+  generates [doc/src/options.md](../../../../doc/src/options.md) and
+  [doc/man/lfortran.md](../../../../doc/man/lfortran.md)).
 
 ## Document and test the choice
 

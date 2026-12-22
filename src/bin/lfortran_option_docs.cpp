@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -115,6 +116,7 @@ namespace LCompilers::CommandLineInterface {
         std::string para;
         bool in_code_block = false;
         bool need_blank = false;
+        bool prev_was_list = false;
 
         auto flush_para = [&]() {
             if (para.empty()) return;
@@ -122,6 +124,7 @@ namespace LCompilers::CommandLineInterface {
             wrap_paragraph(strip_markdown_inline(para), width, "", "", out);
             para.clear();
             need_blank = true;
+            prev_was_list = false;
         };
 
         while (std::getline(in, raw_line)) {
@@ -133,6 +136,7 @@ namespace LCompilers::CommandLineInterface {
                     flush_para();
                     if (need_blank) out << "\n";
                     in_code_block = true;
+                    prev_was_list = false;
                 } else {
                     in_code_block = false;
                     need_blank = true;
@@ -149,12 +153,13 @@ namespace LCompilers::CommandLineInterface {
             }
             if (raw_line.rfind("- ", 0) == 0 || raw_line.rfind("* ", 0) == 0) {
                 flush_para();
-                if (need_blank) {
-                    // Keep consecutive list items tight, blank line only before list
+                if (need_blank && !prev_was_list) {
+                    out << "\n";
                 }
                 wrap_paragraph(strip_markdown_inline(raw_line.substr(2)),
                     width, "  * ", "    ", out);
                 need_blank = true;
+                prev_was_list = true;
                 continue;
             }
             if (!para.empty()) para += " ";

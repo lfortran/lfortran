@@ -9,6 +9,8 @@ Usage:
     python3 ci/generate_cli_docs.py [--lfortran PATH] [--check]
 """
 
+from __future__ import annotations
+
 import argparse
 import difflib
 import json
@@ -34,9 +36,11 @@ def find_lfortran(explicit: str | None) -> str:
         return explicit
     build_dir = os.environ.get("LFORTRAN_BUILD_DIR")
     if build_dir:
-        candidate = Path(build_dir) / "src" / "bin" / "lfortran"
-        if candidate.is_file():
-            return str(candidate)
+        names = ("lfortran.exe", "lfortran") if os.name == "nt" else ("lfortran",)
+        for name in names:
+            candidate = Path(build_dir) / "src" / "bin" / name
+            if candidate.is_file():
+                return str(candidate)
     found = shutil.which("lfortran")
     if found:
         return found
@@ -50,6 +54,7 @@ def load_cli_docs(lfortran_bin: str) -> dict:
         [lfortran_bin, "--dump-cli-docs-json"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     if proc.returncode != 0:
@@ -163,7 +168,8 @@ def render_options_md(data: dict) -> str:
             short_desc = opt["short_desc"]
             long_desc = opt["long_desc"].strip()
             out.append(f"### `{label}`\n\n")
-            out.append(f"**{short_desc}.**")
+            suffix = "" if short_desc.endswith(".") else "."
+            out.append(f"**{short_desc}{suffix}**")
             if opt["supports_no_negation"] and opt["key"].startswith("--"):
                 neg = "--no-" + opt["key"][2:]
                 if opt["key"] in ("--warnings", "--warnings-as-errors"):
@@ -235,7 +241,7 @@ def check_or_write(path: Path, content: str, check: bool) -> bool:
             )
             return False
         return True
-    path.write_text(content, encoding="utf-8")
+    path.write_text(content, encoding="utf-8", newline="\n")
     print(f"Wrote {path}")
     return True
 

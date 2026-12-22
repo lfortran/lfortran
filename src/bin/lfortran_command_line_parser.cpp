@@ -331,20 +331,30 @@ namespace LCompilers::CommandLineInterface {
     static void handle_help_category(const CLI::App &app, const std::string &help_arg) {
         std::string query = to_lower(help_arg);
         std::vector<std::string> groups = get_groups(app);
+        // 1. Exact category match (e.g., --help=warnings, --help=pass, --help=optimization)
         for (const auto &group_name : groups) {
             std::string key = group_key(group_name);
             if (query == "warnings" && key == "warning") {
                 print_warnings_help(app, group_name);
                 std::exit(0);
             }
-            if (key == query || (!query.empty() && key.rfind(query, 0) == 0)) {
+            if (key == query) {
                 print_group(app, group_name);
                 std::exit(0);
             }
         }
+        // 2. Option match (e.g., --help=fast, --help=-O, --help=O, --help=--pass)
         if (const CLI::Option *opt = find_option_for_help(app, help_arg)) {
             std::cout << format_option_help_terminal(app, opt);
             std::exit(0);
+        }
+        // 3. Category prefix match (e.g., --help=opt, --help=lang)
+        for (const auto &group_name : groups) {
+            std::string key = group_key(group_name);
+            if (!query.empty() && key.rfind(query, 0) == 0) {
+                print_group(app, group_name);
+                std::exit(0);
+            }
         }
         std::cerr << "Unknown help topic: " << help_arg << "\n";
         std::cerr << "Use --help=<option> (e.g., --help=fast) or --help=<category>.\n";
@@ -859,7 +869,7 @@ namespace LCompilers::CommandLineInterface {
         add_bool_flag("--show-errors", opts.show_errors, "Show errors for background LSP checks", group_lsp_options);
         add_bool_flag("--show-document-symbols", opts.show_document_symbols, "Show document symbols for LSP", group_lsp_options);
 
-        // Hidden backwards-compatibility aliases (not shown in --help; documented in doc/src/usage.md)
+        // Hidden backwards-compatibility aliases (not shown in --help; documented in doc/src/options.md)
         CLI::Option *generate_object_code_opt = app.add_flag("--generate-object-code", alias_generate_object_code, "Deprecated alias for --separate-compilation")->group(group_hidden);
         CLI::Option *march_opt = app.add_option("--march", march_val, "Deprecated alias for --arch")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
         CLI::Option *mcpu_opt = app.add_option("--mcpu", mcpu_val, "Deprecated alias for --cpu")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
