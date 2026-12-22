@@ -342,7 +342,8 @@ public:
         if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
             ASR::ExternalSymbol_t *ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
             if (ext->m_module_name != nullptr &&
-                    std::string(ext->m_module_name) == "omp_lib") {
+                    (std::string(ext->m_module_name) == "omp_lib" ||
+                     startswith(ext->m_module_name, "__lcompilers_runtime_omp_lib"))) {
                 return true;
             }
         }
@@ -358,7 +359,9 @@ public:
                     fn->m_symtab->parent->asr_owner))) {
             ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
                 ASR::down_cast<ASR::symbol_t>(fn->m_symtab->parent->asr_owner));
-            if (mod->m_name != nullptr && std::string(mod->m_name) == "omp_lib") {
+            if (mod->m_name != nullptr &&
+                    (std::string(mod->m_name) == "omp_lib" ||
+                     startswith(mod->m_name, "__lcompilers_runtime_omp_lib"))) {
                 return true;
             }
         }
@@ -13337,14 +13340,10 @@ public:
         bool uses_omp = false;
         if (x.m_symtab != nullptr) {
             for (const auto &entry : x.m_symtab->get_scope()) {
-                if (ASR::is_a<ASR::ExternalSymbol_t>(*entry.second)) {
-                    ASR::ExternalSymbol_t *ext =
-                        ASR::down_cast<ASR::ExternalSymbol_t>(entry.second);
-                    if (ext->m_module_name != nullptr &&
-                            std::string(ext->m_module_name) == "omp_lib") {
-                        uses_omp = true;
-                        break;
-                    }
+                if (ASR::is_a<ASR::ExternalSymbol_t>(*entry.second) &&
+                        FunctionUsesOpenMP::is_openmp_callee(entry.second)) {
+                    uses_omp = true;
+                    break;
                 }
             }
         }

@@ -1819,9 +1819,31 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     // previous one, so a module declared in an earlier cell lives in a parent
     // scope. Resolve through the chain: without this the module is not found
     // here and a modfile is looked for on disk, which there is none of.
+    std::string target_name = module_name;
     if (ASR::symbol_t *m = symtab->resolve_symbol(module_name)) {
-        if (ASR::is_a<ASR::Module_t>(*m)) {
+        bool is_matching_module = ASR::is_a<ASR::Module_t>(*m)
+            && (!(intrinsic || prefer_runtime_dir)
+                || ASR::down_cast<ASR::Module_t>(m)->m_intrinsic);
+        if (is_matching_module) {
             return ASR::down_cast<ASR::Module_t>(m);
+        }
+        if (intrinsic || prefer_runtime_dir) {
+            // A non-intrinsic user symbol already occupies `module_name`, but
+            // the caller requested the compiler-provided runtime/intrinsic
+            // module. Reuse or store the runtime module under a non-colliding
+            // internal key so both can coexist in the same TU.
+            target_name = intrinsic
+                ? (startswith(module_name, "lfortran_intrinsic_")
+                    ? module_name
+                    : "lfortran_intrinsic_" + module_name)
+                : "__lcompilers_runtime_" + module_name;
+            if (ASR::symbol_t *rm = symtab->resolve_symbol(target_name)) {
+                if (ASR::is_a<ASR::Module_t>(*rm)
+                        && ASR::down_cast<ASR::Module_t>(rm)->m_intrinsic) {
+                    return ASR::down_cast<ASR::Module_t>(rm);
+                }
+                target_name = symtab->get_unique_name(target_name, false);
+            }
         } else {
             err("The symbol '" + module_name + "' is not a module", loc);
         }
@@ -1864,14 +1886,24 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         && !pass_options.gpu_offload_cuda
         && !pass_options.gpu_offload_hip;
     ASR::Module_t *mod2 = extract_module(*mod1);
-    symtab->add_symbol(module_name, (ASR::symbol_t*)mod2);
+    if (target_name != module_name) {
+        std::string orig_mod_name = mod2->m_name;
+        char *new_mod_name = s2c(al, target_name);
+        mod2->m_name = new_mod_name;
+        for (size_t i = 0; i < mod2->n_dependencies; i++) {
+            if (std::string(mod2->m_dependencies[i]) == orig_mod_name) {
+                mod2->m_dependencies[i] = new_mod_name;
+            }
+        }
+    }
+    symtab->add_symbol(target_name, (ASR::symbol_t*)mod2);
     mod2->m_symtab->parent = symtab;
     mod2->m_loaded_from_mod = true;
     if ( is_module_defined_separately(*mod2, generate_object_code)
             && !is_header_only_runtime_module(*mod2) ) {
         mod2->m_symtab->mark_all_variables_external(al, strip_bodies);
     }
-    LCOMPILERS_ASSERT(symtab->resolve_symbol(module_name));
+    LCOMPILERS_ASSERT(symtab->resolve_symbol(target_name));
 
     // Save and restore symtab->asr_owner around loading dependent modules
     ASR::asr_t *orig_asr_owner = symtab->asr_owner;
@@ -1882,6 +1914,9 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         ASR::Module_t *cur = worklist[idx];
         for (size_t i = 0; i < cur->n_dependencies; i++) {
             std::string item = cur->m_dependencies[i];
+            if (item == std::string(cur->m_name)) {
+                continue;
+            }
             ASR::symbol_t *existing_dep = symtab->get_symbol(item);
             bool need_load = (existing_dep == nullptr);
             if (!need_load && cur->m_intrinsic
@@ -1928,6 +1963,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
 
                 if (dep_mod1 == nullptr) {
                     err(error_message, loc);
+                    continue;
                 }
                 ASR::Module_t *dep_mod2 = extract_module(*dep_mod1);
                 symtab->add_symbol(item, (ASR::symbol_t*)dep_mod2);
