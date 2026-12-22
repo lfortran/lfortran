@@ -1610,6 +1610,7 @@ RUN(NAME array_constructor_23 LABELS gfortran llvm) # [integer(ip) :: ...] with 
 RUN(NAME array_constructor_24 LABELS gfortran llvm c cpp) # array constants assigned and passed as arguments (#16286)
 RUN(NAME array_constructor_25 LABELS gfortran llvm c cpp) # array constructors of variables, arrays and implied-do loops (#16286)
 RUN(NAME array_constructor_26 LABELS gfortran cpp) # array constructors and expressions in DO WHILE conditions (#16286)
+RUN(NAME array_constructor_27 LABELS gfortran llvm) # rank >= 2 array expressions in array constructors (#17625)
 RUN(NAME allocatble_c_ptr LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME hashmap_struct_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME hashmap_nested_dealloc_derived_pointer LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
