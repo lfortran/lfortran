@@ -3726,6 +3726,47 @@ void record_nested_symtab_remap(
     }
 }
 
+class RuntimeModuleRefRemapper
+        : public LCompilers::ASR::BaseWalkVisitor<RuntimeModuleRefRemapper> {
+public:
+    Allocator &al;
+    const std::unordered_map<std::string, std::string> &remap;
+
+    RuntimeModuleRefRemapper(Allocator &al,
+            const std::unordered_map<std::string, std::string> &remap)
+        : al(al), remap(remap) {}
+
+    void rewrite_deps(char **deps, size_t n_deps) {
+        for (size_t i = 0; i < n_deps; i++) {
+            if (!deps[i]) continue;
+            auto it = remap.find(LCompilers::to_lower(deps[i]));
+            if (it != remap.end()) {
+                deps[i] = LCompilers::s2c(al, it->second);
+            }
+        }
+    }
+
+    void visit_ExternalSymbol(const LCompilers::ASR::ExternalSymbol_t &x) {
+        if (x.m_module_name != nullptr) {
+            auto it = remap.find(LCompilers::to_lower(x.m_module_name));
+            if (it != remap.end()) {
+                const_cast<LCompilers::ASR::ExternalSymbol_t &>(x).m_module_name =
+                    LCompilers::s2c(al, it->second);
+            }
+        }
+    }
+
+    void visit_Program(const LCompilers::ASR::Program_t &x) {
+        rewrite_deps(x.m_dependencies, x.n_dependencies);
+        LCompilers::ASR::BaseWalkVisitor<RuntimeModuleRefRemapper>::visit_Program(x);
+    }
+
+    void visit_Module(const LCompilers::ASR::Module_t &x) {
+        rewrite_deps(x.m_dependencies, x.n_dependencies);
+        LCompilers::ASR::BaseWalkVisitor<RuntimeModuleRefRemapper>::visit_Module(x);
+    }
+};
+
 void absorb_loaded_module(
         LCompilers::ASR::Module_t *src_mod,
         LCompilers::ASR::Module_t *dst_mod,
@@ -3792,6 +3833,43 @@ int compile_merged_asr_units_to_object_file(
             u->manifest.needed_modules.end());
     }
 
+    // Modules like `omp_lib` and `lfortran_display` live in runtime_library_dir
+    // without the `lfortran_intrinsic_` prefix; distinguish prefixed intrinsics
+    // from unprefixed runtime modules.
+    auto is_prefixed_intrinsic_name = [](const std::string &mod_name) {
+        return LCompilers::startswith(mod_name, "lfortran_intrinsic")
+            || mod_name == "iso_c_binding"
+            || mod_name == "iso_fortran_env"
+            || mod_name == "ieee_arithmetic"
+            || mod_name == "ieee_exceptions";
+    };
+    auto compute_runtime_alias = [&](const std::string &mod_name) {
+        if (is_prefixed_intrinsic_name(mod_name)) {
+            return LCompilers::startswith(mod_name, "lfortran_intrinsic_")
+                ? mod_name
+                : "lfortran_intrinsic_" + mod_name;
+        }
+        return std::string(LCompilers::ASRUtils::runtime_module_alias_prefix) + mod_name;
+    };
+    auto rename_module_symbol = [&](LCompilers::ASR::Module_t *m, const std::string &new_name) {
+        std::string orig_name = m->m_name ? std::string(m->m_name) : "";
+        char *new_cstr = LCompilers::s2c(al, new_name);
+        m->m_name = new_cstr;
+        for (size_t i = 0; i < m->n_dependencies; i++) {
+            if (m->m_dependencies[i] && std::string(m->m_dependencies[i]) == orig_name) {
+                m->m_dependencies[i] = new_cstr;
+            }
+        }
+    };
+
+    struct MergedUnitRecord {
+        const MonolithicASRUnit *unit;
+        std::vector<LCompilers::ASR::symbol_t *> syms;
+    };
+    std::vector<MergedUnitRecord> merged_unit_records;
+    merged_unit_records.reserve(selected_units.size());
+    std::unordered_map<std::string, std::string> aliased_runtime_modules;
+
     std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> global_remap;
     for (const MonolithicASRUnit *u : selected_units) {
         LCompilers::Result<LCompilers::ASR::TranslationUnit_t *, LCompilers::ErrorMessage>
@@ -3804,6 +3882,7 @@ int compile_merged_asr_units_to_object_file(
         LCompilers::ASR::TranslationUnit_t *unit_tu = res.result;
         std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> unit_remap;
         std::vector<LCompilers::ASR::symbol_t *> moved_syms;
+        MergedUnitRecord unit_record{u, {}};
         for (const auto &kv : unit_tu->m_symtab->get_scope()) {
             const std::string &name = kv.first;
             LCompilers::ASR::symbol_t *sym = kv.second;
@@ -3821,6 +3900,59 @@ int compile_merged_asr_units_to_object_file(
                         && LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)) {
                     auto *em = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(existing);
                     auto *nm = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym);
+                    if (nm->m_intrinsic != em->m_intrinsic) {
+                        // Never absorb an intrinsic/runtime module into a
+                        // non-intrinsic user module (or vice versa). Store the
+                        // intrinsic module under a non-colliding runtime alias
+                        // so both coexist cleanly in `merged_symtab`.
+                        std::string alias = compute_runtime_alias(name);
+                        auto place_intrinsic_at_alias = [&](LCompilers::ASR::Module_t *im,
+                                std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> &remap_out) -> bool {
+                            LCompilers::ASR::symbol_t *at_alias = merged_symtab->get_symbol(alias);
+                            if (at_alias && LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*at_alias)
+                                    && LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(at_alias)->m_intrinsic) {
+                                auto *am = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(at_alias);
+                                if (im->m_loaded_from_mod) {
+                                    absorb_loaded_module(im, am, remap_out, moved_syms);
+                                } else if (am->m_loaded_from_mod) {
+                                    rename_module_symbol(im, alias);
+                                    absorb_loaded_module(am, im, global_remap, moved_syms);
+                                    merged_symtab->overwrite_symbol(alias, &im->base);
+                                    LCompilers::ASR::set_symbol_parent_symtab(&im->base, merged_symtab);
+                                } else {
+                                    return false;
+                                }
+                                return true;
+                            }
+                            if (at_alias != nullptr) {
+                                alias = merged_symtab->get_unique_name(alias, false);
+                            }
+                            rename_module_symbol(im, alias);
+                            merged_symtab->add_symbol(alias, &im->base);
+                            LCompilers::ASR::set_symbol_parent_symtab(&im->base, merged_symtab);
+                            return true;
+                        };
+                        if (nm->m_intrinsic) {
+                            if (!place_intrinsic_at_alias(nm, unit_remap)) {
+                                std::cerr << "error: duplicate module '" << name
+                                    << "' in linked object files" << std::endl;
+                                return 1;
+                            }
+                            aliased_runtime_modules[LCompilers::to_lower(name)] = alias;
+                            continue;
+                        } else {
+                            if (!place_intrinsic_at_alias(em, global_remap)) {
+                                std::cerr << "error: duplicate module '" << name
+                                    << "' in linked object files" << std::endl;
+                                return 1;
+                            }
+                            merged_symtab->overwrite_symbol(name, sym);
+                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                            unit_record.syms.push_back(sym);
+                            aliased_runtime_modules[LCompilers::to_lower(name)] = alias;
+                            continue;
+                        }
+                    }
                     if (nm->m_loaded_from_mod) {
                         absorb_loaded_module(nm, em, unit_remap, moved_syms);
                         continue;
@@ -3828,6 +3960,9 @@ int compile_merged_asr_units_to_object_file(
                     if (em->m_loaded_from_mod) {
                         absorb_loaded_module(em, nm, global_remap, moved_syms);
                         merged_symtab->overwrite_symbol(name, sym);
+                        if (!nm->m_intrinsic) {
+                            unit_record.syms.push_back(sym);
+                        }
                         continue;
                     }
                     std::cerr << "error: duplicate module '" << name
@@ -3864,6 +3999,7 @@ int compile_merged_asr_units_to_object_file(
                             nf->m_name = LCompilers::s2c(al, unique_name);
                             merged_symtab->add_symbol(unique_name, sym);
                             LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                            unit_record.syms.push_back(sym);
                         } else {
                             // `ef` has the custom BIND(C, NAME=...) label; relocate `ef`
                             // under `unique_name` so `nf` (Source ABI or unnamed BIND(C))
@@ -3872,6 +4008,7 @@ int compile_merged_asr_units_to_object_file(
                             merged_symtab->add_symbol(unique_name, existing);
                             merged_symtab->overwrite_symbol(name, sym);
                             LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                            unit_record.syms.push_back(sym);
                         }
                         continue;
                     }
@@ -3882,6 +4019,7 @@ int compile_merged_asr_units_to_object_file(
                             nf->m_name = LCompilers::s2c(al, unique_name);
                             merged_symtab->add_symbol(unique_name, sym);
                             LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                            unit_record.syms.push_back(sym);
                             continue;
                         }
                         std::cerr << "error: duplicate global procedure '" << name
@@ -3891,6 +4029,7 @@ int compile_merged_asr_units_to_object_file(
                     if (n_impl && !e_impl) {
                         merged_symtab->overwrite_symbol(name, sym);
                         LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                        unit_record.syms.push_back(sym);
                     }
                     continue;
                 }
@@ -3898,6 +4037,7 @@ int compile_merged_asr_units_to_object_file(
                         && LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
                     std::string unique_key = merged_symtab->get_unique_name(name);
                     merged_symtab->add_symbol(unique_key, sym);
+                    unit_record.syms.push_back(sym);
                     continue;
                 }
                 if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*existing)
@@ -3905,6 +4045,9 @@ int compile_merged_asr_units_to_object_file(
                     std::string unique_key = merged_symtab->get_unique_name(name);
                     merged_symtab->add_symbol(unique_key, existing);
                     merged_symtab->overwrite_symbol(name, sym);
+                    if (!LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym)->m_intrinsic) {
+                        unit_record.syms.push_back(sym);
+                    }
                     continue;
                 }
                 if (LCompilers::ASR::is_a<LCompilers::ASR::BlockData_t>(*existing)
@@ -3920,6 +4063,7 @@ int compile_merged_asr_units_to_object_file(
                         LCompilers::s2c(al, unique_key);
                     merged_symtab->add_symbol(unique_key, sym);
                     LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                    unit_record.syms.push_back(sym);
                     continue;
                 }
                 std::cerr << "error: duplicate global symbol '" << name
@@ -3928,6 +4072,10 @@ int compile_merged_asr_units_to_object_file(
             }
             merged_symtab->add_symbol(name, sym);
             LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+            if (!LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)
+                    || !LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym)->m_intrinsic) {
+                unit_record.syms.push_back(sym);
+            }
         }
         if (!unit_remap.empty()) {
             LCompilers::remap_symbol_pointers(*unit_tu, unit_remap);
@@ -3935,6 +4083,10 @@ int compile_merged_asr_units_to_object_file(
                 LCompilers::remap_symbol_pointers(*ms, unit_remap);
             }
         }
+        for (LCompilers::ASR::symbol_t *ms : moved_syms) {
+            unit_record.syms.push_back(ms);
+        }
+        merged_unit_records.push_back(std::move(unit_record));
         for (size_t i = 0; i < unit_tu->n_items; i++) {
             merged_items.push_back(al, unit_tu->m_items[i]);
         }
@@ -3950,26 +4102,41 @@ int compile_merged_asr_units_to_object_file(
     }
     LCompilers::ASR::fix_symbol_table_parents(*merged_tu);
 
-    auto has_module_in_symtab = [&](const std::string &mod_name, bool require_intrinsic) -> bool {
-        auto matches = [&](const std::string &key, bool alias) {
+    auto find_module_in_symtab = [&](const std::string &mod_name,
+            bool require_intrinsic) -> LCompilers::ASR::Module_t * {
+        auto get_matching = [&](const std::string &key, bool alias) -> LCompilers::ASR::Module_t * {
             LCompilers::ASR::symbol_t *s = merged_symtab->get_symbol(key);
-            if (!s || !LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*s)) return false;
+            if (!s || !LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*s)) return nullptr;
             auto *m = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(s);
             if (require_intrinsic || alias) {
-                return m->m_intrinsic;
+                return m->m_intrinsic ? m : nullptr;
             }
-            return true;
+            return m;
         };
-        if (matches(mod_name, false)) return true;
-        if (LCompilers::startswith(mod_name, "lfortran_intrinsic_iso")
-                && matches(mod_name.substr(19), true)) {
-            return true;
+        if (auto *m = get_matching(mod_name, false)) return m;
+        if (require_intrinsic) {
+            auto ait = aliased_runtime_modules.find(LCompilers::to_lower(mod_name));
+            if (ait != aliased_runtime_modules.end()) {
+                if (auto *m = get_matching(ait->second, true)) return m;
+            }
         }
-        if (!LCompilers::startswith(mod_name, "lfortran_intrinsic_")
-                && matches("lfortran_intrinsic_" + mod_name, true)) {
-            return true;
+        if (LCompilers::startswith(mod_name, "lfortran_intrinsic_iso")) {
+            if (auto *m = get_matching(mod_name.substr(19), true)) return m;
         }
-        return false;
+        if (!LCompilers::startswith(mod_name, "lfortran_intrinsic_")) {
+            if (auto *m = get_matching("lfortran_intrinsic_" + mod_name, true)) return m;
+        }
+        if (!LCompilers::startswith(mod_name, LCompilers::ASRUtils::runtime_module_alias_prefix)) {
+            if (auto *m = get_matching(
+                    std::string(LCompilers::ASRUtils::runtime_module_alias_prefix) + mod_name,
+                    true)) {
+                return m;
+            }
+        }
+        return nullptr;
+    };
+    auto has_module_in_symtab = [&](const std::string &mod_name, bool require_intrinsic) -> bool {
+        return find_module_in_symtab(mod_name, require_intrinsic) != nullptr;
     };
 
     std::set<std::string> loaded_submodules;
@@ -3980,17 +4147,6 @@ int compile_merged_asr_units_to_object_file(
         load_error_msg = msg;
     };
 
-    // Load any required intrinsic/runtime modules first. Modules like
-    // `omp_lib` and `lfortran_display` live in runtime_library_dir without
-    // the `lfortran_intrinsic_` prefix, so distinguish prefixed intrinsics
-    // from unprefixed runtime modules.
-    auto is_prefixed_intrinsic_name = [](const std::string &mod_name) {
-        return LCompilers::startswith(mod_name, "lfortran_intrinsic")
-            || mod_name == "iso_c_binding"
-            || mod_name == "iso_fortran_env"
-            || mod_name == "ieee_arithmetic"
-            || mod_name == "ieee_exceptions";
-    };
     // Load `iso_*` intrinsic modules before `ieee_*` so that when a program
     // also defines a non-intrinsic user module named `iso_fortran_env`, the
     // intrinsic `lfortran_intrinsic_iso_fortran_env` is already present when
@@ -4002,14 +4158,22 @@ int compile_merged_asr_units_to_object_file(
             return m.find("iso_") != std::string::npos;
         });
     for (const std::string &mod_name : ordered_intrinsics) {
-        if (has_module_in_symtab(mod_name, true)) continue;
-        bool use_intrinsic_prefix = is_prefixed_intrinsic_name(mod_name);
-        LCompilers::ASRUtils::load_module(al, merged_symtab, mod_name, loc,
-            use_intrinsic_prefix, loaded_submodules, compiler_options.po,
-            false, err_fn, lm, false, false, true);
-        if (load_failed) {
-            std::cerr << "error: " << load_error_msg << std::endl;
-            return 1;
+        LCompilers::ASR::Module_t *loaded_mod = find_module_in_symtab(mod_name, true);
+        if (!loaded_mod) {
+            bool use_intrinsic_prefix = is_prefixed_intrinsic_name(mod_name);
+            loaded_mod = LCompilers::ASRUtils::load_module(al, merged_symtab, mod_name, loc,
+                use_intrinsic_prefix, loaded_submodules, compiler_options.po,
+                false, err_fn, lm, false, false, true);
+            if (load_failed) {
+                std::cerr << "error: " << load_error_msg << std::endl;
+                return 1;
+            }
+        }
+        if (loaded_mod && loaded_mod->m_name != nullptr) {
+            std::string actual_name(loaded_mod->m_name);
+            if (LCompilers::to_lower(actual_name) != LCompilers::to_lower(mod_name)) {
+                aliased_runtime_modules[LCompilers::to_lower(mod_name)] = actual_name;
+            }
         }
     }
 
@@ -4069,8 +4233,36 @@ int compile_merged_asr_units_to_object_file(
 
     mark_foreign_defined_modules_external(
         al, *merged_tu, foreign_defined_symbols, compiler_options);
+    if (!aliased_runtime_modules.empty()) {
+        for (const MergedUnitRecord &rec : merged_unit_records) {
+            std::unordered_map<std::string, std::string> unit_alias_map;
+            for (const std::string &needed : rec.unit->manifest.needed_intrinsic_modules) {
+                std::string key = LCompilers::to_lower(needed);
+                auto it = aliased_runtime_modules.find(key);
+                if (it != aliased_runtime_modules.end()) {
+                    unit_alias_map.emplace(key, it->second);
+                }
+            }
+            if (unit_alias_map.empty()) continue;
+            RuntimeModuleRefRemapper remapper(al, unit_alias_map);
+            for (LCompilers::ASR::symbol_t *s : rec.syms) {
+                remapper.visit_symbol(*s);
+            }
+        }
+    }
     LCompilers::ASR::fix_symbol_table_parents(*merged_tu);
-    LCompilers::fix_external_symbols(*merged_tu, *merged_symtab);
+    try {
+        LCompilers::fix_external_symbols(*merged_tu, *merged_symtab);
+    } catch (const LCompilers::LCompilersException &e) {
+        std::string reason = e.msg();
+        const std::string ext_prefix = "ExternalSymbol cannot be resolved, ";
+        if (LCompilers::startswith(reason, ext_prefix)) {
+            reason = reason.substr(ext_prefix.size());
+        }
+        std::cerr << "error: failed to resolve external symbols while linking monolithic objects: "
+            << reason << std::endl;
+        return 1;
+    }
     {
         LCompilers::PassUtils::UpdateDependenciesVisitor dep_visitor(al);
         dep_visitor.visit_TranslationUnit(*merged_tu);

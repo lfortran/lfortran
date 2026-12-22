@@ -101,6 +101,21 @@ inline bool is_header_only_runtime_module(const ASR::Module_t &m) {
     return m.m_intrinsic || startswith(m.m_name, "lfortran_intrinsic");
 }
 
+inline constexpr const char *runtime_module_alias_prefix = "__lcompilers_runtime_";
+
+// True for compiler-provided runtime `omp_lib` modules (including prefixed or
+// aliased instances created when a user defines a non-intrinsic `module omp_lib`).
+// Returns false for non-intrinsic user modules named `omp_lib`.
+inline bool is_runtime_omp_lib_module(const ASR::Module_t &m) {
+    if (!m.m_intrinsic || m.m_name == nullptr) {
+        return false;
+    }
+    std::string name = to_lower(m.m_name);
+    return name == "omp_lib"
+        || endswith(name, "_intrinsic_omp_lib")
+        || startswith(name, std::string(runtime_module_alias_prefix) + "omp_lib");
+}
+
 // True when a module loaded from its `.mod` file already has its procedures
 // and globals defined in its own object file (either because this translation
 // unit is compiled with `--separate-compilation`, or because the module itself

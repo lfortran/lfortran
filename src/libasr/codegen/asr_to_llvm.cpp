@@ -339,32 +339,28 @@ public:
         if (sym == nullptr) {
             return false;
         }
-        if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) {
-            ASR::ExternalSymbol_t *ext = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
-            if (ext->m_module_name != nullptr &&
-                    (std::string(ext->m_module_name) == "omp_lib" ||
-                     startswith(ext->m_module_name, "__lcompilers_runtime_omp_lib"))) {
-                return true;
+        ASR::symbol_t *orig = ASRUtils::symbol_get_past_external(sym);
+        if (orig == nullptr) {
+            return false;
+        }
+        for (SymbolTable *st = ASRUtils::symbol_parent_symtab(orig);
+                st != nullptr; st = st->parent) {
+            if (st->asr_owner != nullptr
+                    && ASR::is_a<ASR::symbol_t>(*st->asr_owner)
+                    && ASR::is_a<ASR::Module_t>(
+                        *ASR::down_cast<ASR::symbol_t>(st->asr_owner))) {
+                ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
+                    ASR::down_cast<ASR::symbol_t>(st->asr_owner));
+                if (ASRUtils::is_runtime_omp_lib_module(*mod)) {
+                    return true;
+                }
+                break;
             }
         }
-        ASR::symbol_t *orig = ASRUtils::symbol_get_past_external(sym);
-        if (orig == nullptr || !ASR::is_a<ASR::Function_t>(*orig)) {
+        if (!ASR::is_a<ASR::Function_t>(*orig)) {
             return false;
         }
         ASR::Function_t *fn = ASR::down_cast<ASR::Function_t>(orig);
-        if (fn->m_symtab != nullptr && fn->m_symtab->parent != nullptr &&
-                fn->m_symtab->parent->asr_owner != nullptr &&
-                ASR::is_a<ASR::symbol_t>(*fn->m_symtab->parent->asr_owner) &&
-                ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(
-                    fn->m_symtab->parent->asr_owner))) {
-            ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(
-                ASR::down_cast<ASR::symbol_t>(fn->m_symtab->parent->asr_owner));
-            if (mod->m_name != nullptr &&
-                    (std::string(mod->m_name) == "omp_lib" ||
-                     startswith(mod->m_name, "__lcompilers_runtime_omp_lib"))) {
-                return true;
-            }
-        }
         ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(*fn);
         if (ft->m_bindc_name != nullptr) {
             std::string bindc_name(ft->m_bindc_name);

@@ -674,6 +674,315 @@ def test_temp_object_basename_collision_disambiguation(lfortran, workdir):
     return failures
 
 
+def test_monolithic_cross_dir_user_omp_lib_and_runtime_omp_lib(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        d1 = os.path.join(cwd, "d1")
+        d2 = os.path.join(cwd, "d2")
+        os.makedirs(d1, exist_ok=True)
+        os.makedirs(d2, exist_ok=True)
+
+        with open(os.path.join(d1, "user_omp.f90"), "w") as f:
+            f.write(
+                "module omp_lib\n"
+                "    implicit none\n"
+                "    integer :: user_val = 42\n"
+                "contains\n"
+                "    integer function user_get()\n"
+                "        user_get = user_val\n"
+                "    end function\n"
+                "end module omp_lib\n"
+            )
+        with open(os.path.join(d1, "user_caller.f90"), "w") as f:
+            f.write(
+                "subroutine get_user_omp_val(res)\n"
+                "    use omp_lib, only: user_val, user_get\n"
+                "    implicit none\n"
+                "    integer, intent(out) :: res\n"
+                "    res = user_get() + (user_val - 42)\n"
+                "end subroutine get_user_omp_val\n"
+            )
+        with open(os.path.join(d2, "rt_const_caller.f90"), "w") as f:
+            f.write(
+                "subroutine get_rt_const_val(res)\n"
+                "    use omp_lib, only: omp_sched_static, omp_sched_dynamic\n"
+                "    implicit none\n"
+                "    integer, intent(out) :: res\n"
+                "    res = omp_sched_static + omp_sched_dynamic\n"
+                "end subroutine get_rt_const_val\n"
+            )
+        with open(os.path.join(cwd, "main_const.f90"), "w") as f:
+            f.write(
+                "program main_const\n"
+                "    implicit none\n"
+                "    interface\n"
+                "        subroutine get_user_omp_val(res)\n"
+                "            integer, intent(out) :: res\n"
+                "        end subroutine\n"
+                "        subroutine get_rt_const_val(res)\n"
+                "            integer, intent(out) :: res\n"
+                "        end subroutine\n"
+                "    end interface\n"
+                "    integer :: u, r\n"
+                "    call get_user_omp_val(u)\n"
+                "    call get_rt_const_val(r)\n"
+                "    if (u /= 42) error stop 1\n"
+                "    if (r /= 3) error stop 2\n"
+                "    print *, u, r\n"
+                "end program main_const\n"
+            )
+
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "user_omp.f90", "-o", "user_omp.o"],
+            d1,
+            "compile user module omp_lib in d1",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "user_caller.f90", "-o", "user_caller.o"],
+            d1,
+            "compile user omp_lib caller in d1",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "rt_const_caller.f90", "-o", "rt_const_caller.o"],
+            d2,
+            "compile runtime omp_lib parameter consumer in d2",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "main_const.f90", "-o", "main_const.o"],
+            cwd,
+            "compile main_const.f90",
+        )
+
+        suffix = ".exe" if os.name == "nt" else ""
+        u_omp = os.path.join(d1, "user_omp.o")
+        u_call = os.path.join(d1, "user_caller.o")
+        rt_call = os.path.join(d2, "rt_const_caller.o")
+        m_const = os.path.join(cwd, "main_const.o")
+
+        for extra_flags, tag in [
+            (["--verify-all-passes"], "verify"),
+            (["--fast"], "fast"),
+        ]:
+            for order_tag, objs in [
+                ("user_first", [u_omp, u_call, rt_call, m_const]),
+                ("rt_first", [rt_call, u_omp, u_call, m_const]),
+            ]:
+                exe = os.path.join(cwd, f"app_const_{tag}_{order_tag}{suffix}")
+                link_failures = expect_ok(
+                    [lfortran, "--no-color"] + extra_flags + objs + ["-o", exe],
+                    cwd,
+                    f"link cross-dir user+runtime omp_lib const ({tag}, {order_tag})",
+                )
+                failures += link_failures
+                if not link_failures:
+                    p = run_cmd([exe], cwd)
+                    if p.returncode != 0 or p.stdout.split() != ["42", "3"]:
+                        failures.append(
+                            f"cross-dir omp_lib const app ({tag}, {order_tag}) failed: "
+                            f"rc={p.returncode} out={p.stdout!r}"
+                        )
+
+        if os.name != "nt":
+            with open(os.path.join(d2, "omp_caller.f90"), "w") as f:
+                f.write(
+                    "subroutine get_rt_omp_val(res)\n"
+                    "    use omp_lib, only: omp_get_max_threads\n"
+                    "    implicit none\n"
+                    "    integer, intent(out) :: res\n"
+                    "    integer :: i, s, nt\n"
+                    "    nt = omp_get_max_threads()\n"
+                    "    if (nt < 1) error stop 10\n"
+                    "    s = 0\n"
+                    "!$omp parallel do reduction(+:s)\n"
+                    "    do i = 1, 10\n"
+                    "        s = s + i\n"
+                    "    end do\n"
+                    "!$omp end parallel do\n"
+                    "    res = s\n"
+                    "end subroutine get_rt_omp_val\n"
+                )
+            with open(os.path.join(cwd, "main_omp.f90"), "w") as f:
+                f.write(
+                    "program main_omp\n"
+                    "    implicit none\n"
+                    "    interface\n"
+                    "        subroutine get_user_omp_val(res)\n"
+                    "            integer, intent(out) :: res\n"
+                    "        end subroutine\n"
+                    "        subroutine get_rt_omp_val(res)\n"
+                    "            integer, intent(out) :: res\n"
+                    "        end subroutine\n"
+                    "    end interface\n"
+                    "    integer :: u, r\n"
+                    "    call get_user_omp_val(u)\n"
+                    "    call get_rt_omp_val(r)\n"
+                    "    if (u /= 42) error stop 1\n"
+                    "    if (r /= 55) error stop 2\n"
+                    "    print *, u, r\n"
+                    "end program main_omp\n"
+                )
+            failures += expect_ok(
+                [lfortran, "--no-color", "--openmp", "-c", "omp_caller.f90", "-o", "omp_caller.o"],
+                d2,
+                "compile --openmp runtime omp_lib caller in d2",
+            )
+            failures += expect_ok(
+                [lfortran, "--no-color", "--openmp", "-c", "main_omp.f90", "-o", "main_omp.o"],
+                cwd,
+                "compile main_omp.f90",
+            )
+            omp_call = os.path.join(d2, "omp_caller.o")
+            m_omp = os.path.join(cwd, "main_omp.o")
+            for extra_flags, tag in [
+                (["--openmp", "--verify-all-passes"], "verify"),
+                (["--openmp", "--fast"], "fast"),
+            ]:
+                for order_tag, objs in [
+                    ("user_first", [u_omp, u_call, omp_call, m_omp]),
+                    ("rt_first", [omp_call, u_omp, u_call, m_omp]),
+                ]:
+                    exe = os.path.join(cwd, f"app_omp_{tag}_{order_tag}")
+                    link_failures = expect_ok(
+                        [lfortran, "--no-color"] + extra_flags + objs + ["-o", exe],
+                        cwd,
+                        f"link cross-dir user+runtime --openmp omp_lib ({tag}, {order_tag})",
+                    )
+                    failures += link_failures
+                    if not link_failures:
+                        p = run_cmd([exe], cwd)
+                        if p.returncode != 0 or p.stdout.split() != ["42", "55"]:
+                            failures.append(
+                                f"cross-dir --openmp omp_lib app ({tag}, {order_tag}) failed: "
+                                f"rc={p.returncode} out={p.stdout!r}"
+                            )
+    return failures
+
+
+def test_monolithic_incompatible_user_modules_clean_diagnostic(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        d1 = os.path.join(cwd, "d1")
+        d2 = os.path.join(cwd, "d2")
+        os.makedirs(d1, exist_ok=True)
+        os.makedirs(d2, exist_ok=True)
+
+        with open(os.path.join(d1, "m.f90"), "w") as f:
+            f.write(
+                "module m\n"
+                "    implicit none\n"
+                "    integer, parameter :: a = 1\n"
+                "end module m\n"
+            )
+        with open(os.path.join(d2, "m.f90"), "w") as f:
+            f.write(
+                "module m\n"
+                "    implicit none\n"
+                "    integer, parameter :: b = 2\n"
+                "end module m\n"
+            )
+        with open(os.path.join(d2, "p.f90"), "w") as f:
+            f.write(
+                "program p\n"
+                "    use m, only: b\n"
+                "    implicit none\n"
+                "    print *, b\n"
+                "end program p\n"
+            )
+
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "m.f90", "-o", "m.o"],
+            d1,
+            "compile d1/m.f90",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "m.f90", "-o", "m.o"],
+            d2,
+            "compile d2/m.f90",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "p.f90", "-o", "p.o"],
+            d2,
+            "compile d2/p.f90 against d2/m.mod",
+        )
+
+        exe = os.path.join(cwd, "app.exe" if os.name == "nt" else "app")
+        p = run_cmd(
+            [lfortran, "--no-color", os.path.join(d1, "m.o"), os.path.join(d2, "p.o"), "-o", exe],
+            cwd,
+        )
+        if p.returncode == 0:
+            failures.append("expected incompatible user module link to fail")
+        else:
+            if "error:" not in p.stdout or "not found in the module 'm'" not in p.stdout:
+                failures.append(
+                    "expected clean error diagnostic for unresolved symbol in module 'm', got:\n"
+                    + p.stdout
+                )
+            for forbidden in ("Internal Compiler Error", "Traceback", "LCompilersException", "ExternalSymbol"):
+                if forbidden in p.stdout:
+                    failures.append(
+                        f"unexpected internal diagnostic token {forbidden!r} in output:\n"
+                        + p.stdout
+                    )
+    return failures
+
+
+def test_user_omp_lib_c_backend(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        src = os.path.join(cwd, "user_omp_c.f90")
+        with open(src, "w") as f:
+            f.write(
+                "module omp_lib\n"
+                "    implicit none\n"
+                "    integer :: user_val = 42\n"
+                "contains\n"
+                "    integer function my_extra()\n"
+                "        my_extra = user_val\n"
+                "    end function my_extra\n"
+                "end module omp_lib\n"
+                "\n"
+                "program user_omp_c\n"
+                "    use omp_lib, only: my_extra\n"
+                "    implicit none\n"
+                "    if (my_extra() /= 42) error stop\n"
+                "    print *, my_extra()\n"
+                "end program user_omp_c\n"
+            )
+
+        p_show = run_cmd([lfortran, "--no-color", "--show-c", src], cwd)
+        if p_show.returncode != 0:
+            failures.append(f"--show-c on user module omp_lib failed:\n{p_show.stdout}")
+        else:
+            if "#include <omp.h>" in p_show.stdout:
+                failures.append(
+                    "non-intrinsic user module omp_lib must not emit #include <omp.h>:\n"
+                    + p_show.stdout
+                )
+            if "my_extra" not in p_show.stdout:
+                failures.append(
+                    "non-intrinsic user module omp_lib procedure missing from --show-c:\n"
+                    + p_show.stdout
+                )
+
+        if os.name != "nt":
+            exe = os.path.join(cwd, "app_c")
+            c_failures = expect_ok(
+                [lfortran, "--no-color", "--backend=c", src, "-o", exe],
+                cwd,
+                "compile user module omp_lib with --backend=c",
+            )
+            failures += c_failures
+            if not c_failures:
+                p_run = run_cmd([exe], cwd)
+                if p_run.returncode != 0 or p_run.stdout.strip() != "42":
+                    failures.append(
+                        f"user module omp_lib --backend=c executable failed: "
+                        f"rc={p_run.returncode} out={p_run.stdout!r}"
+                    )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -710,6 +1019,13 @@ def main():
     failures += test_temp_object_basename_collision_disambiguation(
         args.lfortran, args.workdir
     )
+    failures += test_monolithic_cross_dir_user_omp_lib_and_runtime_omp_lib(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_incompatible_user_modules_clean_diagnostic(
+        args.lfortran, args.workdir
+    )
+    failures += test_user_omp_lib_c_backend(args.lfortran, args.workdir)
 
     if failures:
         for failure in failures:
