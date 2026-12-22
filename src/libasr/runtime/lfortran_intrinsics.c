@@ -22011,6 +22011,35 @@ static int64_t string_read_array_start(int64_t len, int64_t *offset) {
     return off;
 }
 
+// Starts the next element of an array as string_read_item does, and moves
+// `*offset` to its value, if there is one before the end of the record.
+static string_read_item_kind string_read_array_item(char *str, int64_t len,
+        int64_t *offset) {
+    string_read_item_kind item = string_read_item(str, len, offset);
+    if (item == STRING_READ_VALUE && string_read_null_value(str, len, offset)) {
+        return STRING_READ_NULL;
+    }
+    return item;
+}
+
+// Reports the result of a read into an array that stopped after `count` of
+// `array_size` elements, at a malformed value when `parse_error` is set and
+// at the end of the file otherwise. Without `iostat`, it is a runtime error.
+static void string_read_array_status(int64_t count, int64_t array_size,
+        bool parse_error, const char *type_name, int32_t *iostat) {
+    if (iostat) {
+        *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
+        return;
+    }
+    if (parse_error) {
+        fprintf(stderr, "Error: Bad %s for item in list input\n", type_name);
+        error_exit();
+    } else if (count < array_size) {
+        fprintf(stderr, "Error: End of file for item in list input\n");
+        error_exit();
+    }
+}
+
 LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *format,
         int32_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset) {
     (void)format;
@@ -22019,17 +22048,17 @@ LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *
     const char *pos = buf;
     const char *end = buf + (len - off);
     int64_t count = 0;
-    int parse_error = 0;
+    bool parse_error = false;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
-        string_read_item_kind item = string_read_item(str, len, &cur);
+        string_read_item_kind item = string_read_array_item(str, len, &cur);
         pos = buf + (cur - off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_i32(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, &arr[count * stride], &value_iostat, NULL);
             if (value_iostat != 0) {
-                parse_error = (value_iostat > 0);
+                parse_error = true;
                 break;
             }
         }
@@ -22037,14 +22066,11 @@ LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *
             count++;
             continue;
         }
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
-        }
         if (pos >= end) break;
         int consumed = 0;
         int64_t value = 0;
         if (!parse_string_read_int(pos, INT32_MIN, INT32_MAX, &value, &consumed)) {
-            parse_error = 1;
+            parse_error = true;
             break;
         }
         arr[count * stride] = (int32_t)value;
@@ -22053,7 +22079,7 @@ LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
+    string_read_array_status(count, array_size, parse_error, "integer", iostat);
 }
 
 LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *format,
@@ -22064,17 +22090,17 @@ LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *
     const char *pos = buf;
     const char *end = buf + (len - off);
     int64_t count = 0;
-    int parse_error = 0;
+    bool parse_error = false;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
-        string_read_item_kind item = string_read_item(str, len, &cur);
+        string_read_item_kind item = string_read_array_item(str, len, &cur);
         pos = buf + (cur - off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_i64(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, &arr[count * stride], &value_iostat, NULL);
             if (value_iostat != 0) {
-                parse_error = (value_iostat > 0);
+                parse_error = true;
                 break;
             }
         }
@@ -22082,14 +22108,11 @@ LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *
             count++;
             continue;
         }
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
-        }
         if (pos >= end) break;
         int consumed = 0;
         int64_t value = 0;
         if (!parse_string_read_int(pos, INT64_MIN, INT64_MAX, &value, &consumed)) {
-            parse_error = 1;
+            parse_error = true;
             break;
         }
         arr[count * stride] = value;
@@ -22098,7 +22121,7 @@ LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
+    string_read_array_status(count, array_size, parse_error, "integer", iostat);
 }
 
 LFORTRAN_API void _lfortran_string_read_i128_array(char *str, int64_t len, char *format,
@@ -22110,37 +22133,42 @@ LFORTRAN_API void _lfortran_string_read_i128_array(char *str, int64_t len, char 
     const char *pos = buf;
     const char *end = buf + (len - off);
     int64_t count = 0;
+    bool parse_error = false;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
-        string_read_item_kind item = string_read_item(str, len, &cur);
+        string_read_item_kind item = string_read_array_item(str, len, &cur);
         pos = buf + (cur - off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_i128(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, arr128[count * stride].bytes, &value_iostat, NULL);
-            if (value_iostat != 0) break;
+            if (value_iostat != 0) {
+                parse_error = true;
+                break;
+            }
         }
         if (item != STRING_READ_VALUE) {
             count++;
             continue;
-        }
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
         }
         if (pos >= end) break;
         const char *tok_start = pos;
         if (pos < end && (*pos == '+' || *pos == '-')) pos++;
         const char *dig_start = pos;
         while (pos < end && *pos >= '0' && *pos <= '9') pos++;
-        if (pos == dig_start) break;
         lf_int128 val;
-        if (lf_i128_from_decimal(tok_start, (size_t)(pos - tok_start), &val) != 0) break;
+        if (pos == dig_start || !string_read_is_int_separator(*pos) ||
+                lf_i128_from_decimal(tok_start, (size_t)(pos - tok_start), &val) != 0) {
+            pos = tok_start;
+            parse_error = true;
+            break;
+        }
         arr128[count * stride] = val;
         count++;
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = (count < array_size) ? -1 : 0;
+    string_read_array_status(count, array_size, parse_error, "integer", iostat);
 }
 
 LFORTRAN_API void _lfortran_string_read_f32_array(char *str, int64_t len, char *format,
@@ -22154,17 +22182,17 @@ LFORTRAN_API void _lfortran_string_read_f32_array(char *str, int64_t len, char *
     const char *pos = buf;
     const char *end = buf + (len - off);
     int64_t count = 0;
-    int parse_error = 0;
+    bool parse_error = false;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
-        string_read_item_kind item = string_read_item(str, len, &cur);
+        string_read_item_kind item = string_read_array_item(str, len, &cur);
         pos = buf + (cur - off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_f32(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, &arr[count * stride], &value_iostat, NULL);
             if (value_iostat != 0) {
-                parse_error = (value_iostat > 0);
+                parse_error = true;
                 break;
             }
         }
@@ -22172,14 +22200,11 @@ LFORTRAN_API void _lfortran_string_read_f32_array(char *str, int64_t len, char *
             count++;
             continue;
         }
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
-        }
         if (pos >= end) break;
+        float value = 0;
         int consumed = 0;
-        float value = 0.0f;
-        if (!parse_fortran_float_token(pos, &value, &consumed) || consumed <= 0) {
-            parse_error = 1;
+        if (!parse_fortran_float_token(pos, &value, &consumed)) {
+            parse_error = true;
             break;
         }
         arr[count * stride] = value;
@@ -22188,7 +22213,7 @@ LFORTRAN_API void _lfortran_string_read_f32_array(char *str, int64_t len, char *
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
+    string_read_array_status(count, array_size, parse_error, "real", iostat);
 }
 
 LFORTRAN_API void _lfortran_string_read_f64_array(char *str, int64_t len, char *format,
@@ -22202,17 +22227,17 @@ LFORTRAN_API void _lfortran_string_read_f64_array(char *str, int64_t len, char *
     const char *pos = buf;
     const char *end = buf + (len - off);
     int64_t count = 0;
-    int parse_error = 0;
+    bool parse_error = false;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
-        string_read_item_kind item = string_read_item(str, len, &cur);
+        string_read_item_kind item = string_read_array_item(str, len, &cur);
         pos = buf + (cur - off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_f64(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, &arr[count * stride], &value_iostat, NULL);
             if (value_iostat != 0) {
-                parse_error = (value_iostat > 0);
+                parse_error = true;
                 break;
             }
         }
@@ -22220,14 +22245,11 @@ LFORTRAN_API void _lfortran_string_read_f64_array(char *str, int64_t len, char *
             count++;
             continue;
         }
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
-        }
         if (pos >= end) break;
+        double value = 0;
         int consumed = 0;
-        double value = 0.0;
-        if (!parse_fortran_double_token(pos, &value, &consumed) || consumed <= 0) {
-            parse_error = 1;
+        if (!parse_fortran_double_token(pos, &value, &consumed)) {
+            parse_error = true;
             break;
         }
         arr[count * stride] = value;
@@ -22236,7 +22258,7 @@ LFORTRAN_API void _lfortran_string_read_f64_array(char *str, int64_t len, char *
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
+    string_read_array_status(count, array_size, parse_error, "real", iostat);
 }
 
 LFORTRAN_API void _lfortran_string_read_bool_array(char *str, int64_t len, char *format,
@@ -22245,28 +22267,26 @@ LFORTRAN_API void _lfortran_string_read_bool_array(char *str, int64_t len, char 
     const char *pos = str + string_read_array_start(len, offset);
     const char *end = str + len;
     int64_t count = 0;
+    bool parse_error = false;
     while (count < array_size) {
         int64_t cur = pos - str;
-        string_read_item_kind item = string_read_item(str, len, &cur);
+        string_read_item_kind item = string_read_array_item(str, len, &cur);
         pos = str + cur;
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_bool(lf_string_repeat.text,
                 lf_string_repeat.text_len, format, &arr[count * stride],
                 &value_iostat, NULL);
-            if (value_iostat != 0) break;
+            if (value_iostat != 0) {
+                parse_error = true;
+                break;
+            }
         }
         if (item != STRING_READ_VALUE) {
             count++;
             continue;
         }
-        const char *item_start = pos;
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
-        }
-        if ((pos >= end) || (*pos == '/')) {
-            break;
-        }
+        if (pos >= end) break;
         const char *tok_start = pos;
         while (pos < end && *pos != ' ' && *pos != '\t' && *pos != '\n' &&
                 *pos != ',' && *pos != '/') {
@@ -22294,16 +22314,15 @@ LFORTRAN_API void _lfortran_string_read_bool_array(char *str, int64_t len, char 
             }
         }
         if (!ok) {
-            pos = item_start;
+            pos = tok_start;
+            parse_error = true;
             break;
         }
         arr[count * stride] = value;
         count++;
     }
     if (offset) *offset = pos - str;
-    if (iostat) {
-        *iostat = (count < array_size) ? -1 : 0;
-    }
+    string_read_array_status(count, array_size, parse_error, "logical", iostat);
 }
 
 LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *format,
@@ -22312,17 +22331,16 @@ LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *
     (void)format;
     int64_t off = string_read_array_start(len, offset);
     int64_t count = 0;
-    int parse_error = 0;
-    const char *end = str + len;
+    bool parse_error = false;
     while (count < array_size) {
-        string_read_item_kind item = string_read_item(str, len, &off);
+        string_read_item_kind item = string_read_array_item(str, len, &off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_c32(lf_string_repeat.text,
                 lf_string_repeat.text_len, format, &arr[count * stride],
                 &value_iostat, NULL);
             if (value_iostat != 0) {
-                parse_error = (value_iostat > 0);
+                parse_error = true;
                 break;
             }
         }
@@ -22330,13 +22348,7 @@ LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *
             count++;
             continue;
         }
-        const char *peek = str + off;
-        while (peek < end && (isspace((unsigned char)*peek) || *peek == ',')) {
-            peek++;
-        }
-        if ((peek >= end) || (*peek == '/')) {
-            break;
-        }
+        if (off >= len) break;
         char *buf = to_c_string((const fchar*)(str + off), len - off);
         normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
         int skip = 0;
@@ -22348,7 +22360,7 @@ LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *
         int n = parse_fortran_complex_float_token(buf + skip, &tmp);
         internal_free(buf);
         if (n == 0) {
-            parse_error = 1;
+            parse_error = true;
             break;
         }
         arr[count * stride] = tmp;
@@ -22356,9 +22368,7 @@ LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *
         count++;
     }
     if (offset) *offset = off;
-    if (iostat) {
-        *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
-    }
+    string_read_array_status(count, array_size, parse_error, "complex", iostat);
 }
 
 LFORTRAN_API void _lfortran_string_read_c64_array(char *str, int64_t len, char *format,
@@ -22367,17 +22377,16 @@ LFORTRAN_API void _lfortran_string_read_c64_array(char *str, int64_t len, char *
     (void)format;
     int64_t off = string_read_array_start(len, offset);
     int64_t count = 0;
-    int parse_error = 0;
-    const char *end = str + len;
+    bool parse_error = false;
     while (count < array_size) {
-        string_read_item_kind item = string_read_item(str, len, &off);
+        string_read_item_kind item = string_read_array_item(str, len, &off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_c64(lf_string_repeat.text,
                 lf_string_repeat.text_len, format, &arr[count * stride],
                 &value_iostat, NULL);
             if (value_iostat != 0) {
-                parse_error = (value_iostat > 0);
+                parse_error = true;
                 break;
             }
         }
@@ -22385,13 +22394,7 @@ LFORTRAN_API void _lfortran_string_read_c64_array(char *str, int64_t len, char *
             count++;
             continue;
         }
-        const char *peek = str + off;
-        while (peek < end && (isspace((unsigned char)*peek) || *peek == ',')) {
-            peek++;
-        }
-        if ((peek >= end) || (*peek == '/')) {
-            break;
-        }
+        if (off >= len) break;
         char *buf = to_c_string((const fchar*)(str + off), len - off);
         normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
         int skip = 0;
@@ -22403,7 +22406,7 @@ LFORTRAN_API void _lfortran_string_read_c64_array(char *str, int64_t len, char *
         int n = parse_fortran_complex_double_token(buf + skip, &tmp);
         internal_free(buf);
         if (n == 0) {
-            parse_error = 1;
+            parse_error = true;
             break;
         }
         arr[count * stride] = tmp;
@@ -22411,9 +22414,7 @@ LFORTRAN_API void _lfortran_string_read_c64_array(char *str, int64_t len, char *
         count++;
     }
     if (offset) *offset = off;
-    if (iostat) {
-        *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
-    }
+    string_read_array_status(count, array_size, parse_error, "complex", iostat);
 }
 
 // Internal reads of binary128 values.
@@ -22483,34 +22484,39 @@ LFORTRAN_API void _lfortran_string_read_f128_array(char *str, int64_t len, char 
     const char *pos = buf;
     const char *end = buf + (len - off);
     int64_t count = 0;
+    bool parse_error = false;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
-        string_read_item_kind item = string_read_item(str, len, &cur);
+        string_read_item_kind item = string_read_array_item(str, len, &cur);
         pos = buf + (cur - off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_f128(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, &arr[count * stride], &value_iostat, NULL);
-            if (value_iostat != 0) break;
+            if (value_iostat != 0) {
+                parse_error = true;
+                break;
+            }
         }
         if (item != STRING_READ_VALUE) {
             count++;
             continue;
         }
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
-        }
         if (pos >= end) break;
         int consumed = 0;
         lf_float128 value;
-        if (!string_read_f128_token(pos, &value, &consumed)) break;
+        if (!string_read_f128_token(pos, &value, &consumed) ||
+                !string_read_f128_separator(pos[consumed])) {
+            parse_error = true;
+            break;
+        }
         arr[count * stride] = value;
         count++;
         pos += consumed;
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = (count < array_size) ? -1 : 0;
+    string_read_array_status(count, array_size, parse_error, "real", iostat);
 }
 
 // Internal reads of real(10). Parsing uses a C long double; the stored
@@ -22597,17 +22603,17 @@ LFORTRAN_API void _lfortran_string_read_f80_array(char *str, int64_t len, char *
     const char *pos = buf;
     const char *end = buf + (len - off);
     int64_t count = 0;
-    int parse_error = 0;
+    bool parse_error = false;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
-        string_read_item_kind item = string_read_item(str, len, &cur);
+        string_read_item_kind item = string_read_array_item(str, len, &cur);
         pos = buf + (cur - off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_f80(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, (char *)arr + (count * stride) * (int64_t)REAL10_ELEM_SIZE, &value_iostat, NULL);
             if (value_iostat != 0) {
-                parse_error = (value_iostat > 0);
+                parse_error = true;
                 break;
             }
         }
@@ -22615,19 +22621,13 @@ LFORTRAN_API void _lfortran_string_read_f80_array(char *str, int64_t len, char *
             count++;
             continue;
         }
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
-        }
         if (pos >= end) break;
         int consumed = 0;
         long double value;
-        if (!string_read_f80_token(pos, &value, &consumed)) {
-            parse_error = 1;
-            break;
-        }
-        if (!store_real10((char *)arr + (count * stride) * (int64_t)REAL10_ELEM_SIZE,
-                value)) {
-            parse_error = 1;
+        if (!string_read_f80_token(pos, &value, &consumed) ||
+                !store_real10((char *)arr + (count * stride) * (int64_t)REAL10_ELEM_SIZE,
+                    value)) {
+            parse_error = true;
             break;
         }
         count++;
@@ -22635,7 +22635,7 @@ LFORTRAN_API void _lfortran_string_read_f80_array(char *str, int64_t len, char *
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
+    string_read_array_status(count, array_size, parse_error, "real", iostat);
 }
 
 // Parses " (re,im)" at the start of `s`; returns the number of characters
@@ -22695,27 +22695,24 @@ LFORTRAN_API void _lfortran_string_read_c128_array(char *str, int64_t len, char 
     (void)format;
     int64_t off = string_read_array_start(len, offset);
     int64_t count = 0;
-    const char *end = str + len;
+    bool parse_error = false;
     while (count < array_size) {
-        string_read_item_kind item = string_read_item(str, len, &off);
+        string_read_item_kind item = string_read_array_item(str, len, &off);
         if (item == STRING_READ_REPEAT) {
             int32_t value_iostat = 0;
             _lfortran_string_read_c128(lf_string_repeat.text,
                 lf_string_repeat.text_len, format, &arr[count * stride],
                 &value_iostat, NULL);
-            if (value_iostat != 0) break;
+            if (value_iostat != 0) {
+                parse_error = true;
+                break;
+            }
         }
         if (item != STRING_READ_VALUE) {
             count++;
             continue;
         }
-        const char *peek = str + off;
-        while (peek < end && (isspace((unsigned char)*peek) || *peek == ',')) {
-            peek++;
-        }
-        if ((peek >= end) || (*peek == '/')) {
-            break;
-        }
+        if (off >= len) break;
         char *buf = to_c_string((const fchar*)(str + off), len - off);
         normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
         int skip = 0;
@@ -22726,15 +22723,14 @@ LFORTRAN_API void _lfortran_string_read_c128_array(char *str, int64_t len, char 
         int n = string_read_c128_value(buf + skip, &arr[count * stride]);
         internal_free(buf);
         if (n == 0) {
+            parse_error = true;
             break;
         }
         off += skip + n;
         count++;
     }
     if (offset) *offset = off;
-    if (iostat) {
-        *iostat = (count < array_size) ? -1 : 0;
-    }
+    string_read_array_status(count, array_size, parse_error, "complex", iostat);
 }
 
 // Reading complex(10) ---------------------------------------------------------
