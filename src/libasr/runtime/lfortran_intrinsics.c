@@ -10798,6 +10798,29 @@ LFORTRAN_API int32_t _lfortran_values(int32_t n)
     return result;
 }
 
+// itime (GNU extension subroutine): local time as hour (0..23), minute (0..59), second (0..59).
+LFORTRAN_API void _lfortran_itime(int32_t *hour, int32_t *minute, int32_t *second) {
+#if defined(_WIN32)
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    *hour = (int32_t)st.wHour;
+    *minute = (int32_t)st.wMinute;
+    *second = (int32_t)st.wSecond;
+#else
+    time_t t = time(NULL);
+    struct tm* ptm = localtime(&t);
+    if (ptm) {
+        *hour = (int32_t)ptm->tm_hour;
+        *minute = (int32_t)ptm->tm_min;
+        *second = (int32_t)ptm->tm_sec;
+    } else {
+        *hour = 0;
+        *minute = 0;
+        *second = 0;
+    }
+#endif
+}
+
 // Results must be in [0, 1). Dividing by RAND_MAX + 1 (exact in double)
 // keeps the largest rand() value below 1.0; the float conversion can still
 // round up to 1.0f, so map that case to the largest float below 1.0.

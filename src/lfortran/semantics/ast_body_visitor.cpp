@@ -11856,6 +11856,8 @@ public:
                         warn_rename_extension(x.base.base.loc);
                     } else if (var_name == "etime") {
                         warn_etime_extension(x.base.base.loc);
+                    } else if (var_name == "itime") {
+                        warn_itime_extension(x.base.base.loc);
                     } else if (var_name == "getenv") {
                         warn_getenv_extension(x.base.base.loc);
                     }
