@@ -43,6 +43,7 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(Exit)
         INTRINSIC_SUBROUTINE_NAME_CASE(Pause)
         INTRINSIC_SUBROUTINE_NAME_CASE(Chdir)
+        INTRINSIC_SUBROUTINE_NAME_CASE(Rename)
         INTRINSIC_SUBROUTINE_NAME_CASE(Etime)
         INTRINSIC_SUBROUTINE_NAME_CASE(Tokenize)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicDefine)
@@ -111,6 +112,8 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&Pause::instantiate_Pause, &Pause::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Chdir),
             {&Chdir::instantiate_Chdir, &Chdir::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::Rename),
+            {&Rename::instantiate_Rename, &Rename::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Etime),
             {&Etime::instantiate_EtimeSubroutine, &Etime::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Tokenize),
@@ -137,6 +140,7 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"getarg", &GetCommandArgument::create_GetCommandArgument},
                 {"getcwd", &GetCwd::create_GetCwdSubroutine},
                 {"chdir", &Chdir::create_Chdir},
+                {"rename", &Rename::create_Rename},
                 {"etime", &Etime::create_EtimeSubroutine},
                 {"system_clock", &SystemClock::create_SystemClock},
                 {"get_environment_variable", &GetEnvironmentVariable::create_GetEnvironmentVariable},
@@ -209,6 +213,9 @@ namespace IntrinsicImpureSubroutineRegistry {
             case IntrinsicImpureSubroutines::Chdir:
                 // name, [status]
                 return i == 0;
+            case IntrinsicImpureSubroutines::Rename:
+                // path1, path2, [status]
+                return i <= 1;
             case IntrinsicImpureSubroutines::RandomSeed:
                 // size, put, get
                 return i == 1;

@@ -5272,6 +5272,8 @@ RUN(NAME cmd_03 LABELS gfortran llvm) # get_command_argument loop until empty
 RUN(NAME getcwd_01 LABELS gfortran llvm) # GNU GETCWD subroutine
 RUN(NAME chdir_01 LABELS gfortran llvm) # GNU CHDIR subroutine
 RUN(NAME chdir_02 LABELS gfortran llvm)
+RUN(NAME rename_01 LABELS gfortran llvm) # GNU RENAME subroutine
+RUN(NAME rename_02 LABELS gfortran llvm) # GNU RENAME function
 RUN(NAME system_01 LABELS gfortran llvm) # GNU SYSTEM function broadcast to an array is evaluated once
 RUN(NAME getpid_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME read_internal_end_01 LABELS gfortran llvm)

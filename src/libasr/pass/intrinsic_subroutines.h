@@ -44,6 +44,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     GetCwd,
     Pause,
     Chdir,
+    Rename,
     Etime,
     Tokenize,
     AtomicDefine,
@@ -277,6 +278,113 @@ namespace Chdir {
     }
 
 } // namespace Chdir
+
+namespace Rename {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 2 || x.n_args == 3,
+            "rename requires two or three arguments", x.base.base.loc, diagnostics);
+        if (x.n_args > 0) {
+            require_impl(Chdir::scalar_default_character(x.m_args[0]),
+                "rename path1 must be a scalar default-kind character",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args > 1) {
+            require_impl(Chdir::scalar_default_character(x.m_args[1]),
+                "rename path2 must be a scalar default-kind character",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args == 3) {
+            require_impl(Chdir::scalar_integer_status(x.m_args[2]),
+                "rename status must be a scalar integer variable",
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_Rename(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (!Chdir::scalar_default_character(args[0])) {
+            append_error(diag,
+                "rename path1 must be a scalar default-kind character", loc);
+            return nullptr;
+        }
+        if (!Chdir::scalar_default_character(args[1])) {
+            append_error(diag,
+                "rename path2 must be a scalar default-kind character", loc);
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 3);
+        actuals.push_back(al, args[0]);
+        actuals.push_back(al, args[1]);
+        if (args[2]) {
+            if (!Chdir::scalar_integer_status(args[2])) {
+                append_error(diag,
+                    "rename status must be a scalar integer variable", loc);
+                return nullptr;
+            }
+            actuals.push_back(al, args[2]);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::Rename),
+            actuals.p, actuals.n, 0);
+    }
+
+    // The runtime trims trailing blanks, as gfortran does, then calls rename.
+    static inline ASR::expr_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* path1, ASR::expr_t* path2,
+            SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string c_name = "_lfortran_rename";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 4);
+        ASR::ttype_t* c_char_arr = b.UnboundedArray(b.String(b.i32(1),
+            ASR::ExpressionLength, ASR::CChar), 1);
+        types.push_back(al, c_char_arr);
+        types.push_back(al, int64);
+        types.push_back(al, c_char_arr);
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_func(c_name, scope, int32, 4, types);
+        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(interface);
+        ASR::Variable_t* p1 = EXPR2VAR(fn->m_args[0]);
+        p1->m_intent = ASR::intentType::In;
+        p1->m_value_attr = false;
+        ASR::Variable_t* p2 = EXPR2VAR(fn->m_args[2]);
+        p2->m_intent = ASR::intentType::In;
+        p2->m_value_attr = false;
+        scope->add_symbol(c_name, interface);
+        dep.push_back(al, s2c(al, c_name));
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 4);
+        actuals.push_back(al, create_string_physical_cast(al, path1, ASR::CChar));
+        actuals.push_back(al, EXPR(ASR::make_StringLen_t(al, loc, path1, int64,
+            nullptr)));
+        actuals.push_back(al, create_string_physical_cast(al, path2, ASR::CChar));
+        actuals.push_back(al, EXPR(ASR::make_StringLen_t(al, loc, path2, int64,
+            nullptr)));
+        return b.Call(interface, actuals, int32);
+    }
+
+    static inline ASR::stmt_t* instantiate_Rename(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_rename_subroutine");
+        fill_func_arg_sub("path1", b.String(nullptr, ASR::AssumedLength), In);
+        fill_func_arg_sub("path2", b.String(nullptr, ASR::AssumedLength), In);
+        ASR::expr_t* status = runtime_call(al, loc, fn_symtab, args[0], args[1], dep);
+        if (arg_types.n == 3) {
+            fill_func_arg_sub("status", arg_types[2], Out);
+            status = CastingUtil::perform_casting(status, arg_types[2], al, loc);
+            body.push_back(al, b.Assignment(args[2], status));
+        } else {
+            ASR::expr_t* ignored = declare("status", int32, Local);
+            body.push_back(al, b.Assignment(ignored, status));
+        }
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace Rename
 
 namespace RandomInit {
 
