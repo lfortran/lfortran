@@ -495,12 +495,14 @@ namespace LCompilers {
         ASR::stmt_t* make_DebugCheckArrayBounds(Allocator &al, const Location &loc,
             ASR::expr_t* target, Vec<ASR::expr_t*>& components, bool move_allocation);
 
-        // Whether the allocated object of `alloc_arg` has a shape other than
+        // Whether the allocated object of `alloc_arg` has a shape (or, for a
+        // character object with `m_len_expr`, a character length) other than
         // the one `alloc_arg` gives it (F2018 10.2.1.3), also when both have
         // the same number of elements, e.g. `a = transpose(a)`, as the
         // `shape_differs` of a ReAlloc. The extents are compared as integers
         // of `idx_type`. It reads the descriptor, so it is evaluated only
-        // while the object is allocated. An object of rank 0 never differs.
+        // while the object is allocated. An object of rank 0 without a
+        // character length expression never differs.
         ASR::expr_t* make_shape_differs(Allocator &al, const Location &loc,
             const ASR::alloc_arg_t& alloc_arg, ASR::ttype_t* idx_type);
 
