@@ -23117,6 +23117,11 @@ public:
             // the arm runs, so free them inside it, after its value is stored.
             size_t strings_n_before_arm = strings_to_be_deallocated.n;
             this->visit_expr_wrapper(arm, true);
+            if (ASRUtils::is_logical(*x.m_type) &&
+                    tmp->getType()->isIntegerTy(1) &&
+                    _type->isIntegerTy() && !_type->isIntegerTy(1)) {
+                tmp = builder->CreateZExt(tmp, _type);
+            }
             builder->CreateStore(tmp, ifexp_res);
             free_strings_to_be_deallocated(strings_n_before_arm);
         };

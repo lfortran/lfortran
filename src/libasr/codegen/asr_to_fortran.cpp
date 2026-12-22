@@ -3299,7 +3299,45 @@ public:
             visit_expr(*x.m_args[0]);
             out += src;
         }
-        for (size_t i = 1; i < x.n_args; i++) {
+        size_t n_print_args = x.n_args;
+        switch (static_cast<ASRUtils::IntrinsicArrayFunctions>(x.m_arr_intrinsic_id)) {
+            case ASRUtils::IntrinsicArrayFunctions::Sum:
+            case ASRUtils::IntrinsicArrayFunctions::Product:
+            case ASRUtils::IntrinsicArrayFunctions::MaxVal:
+            case ASRUtils::IntrinsicArrayFunctions::MinVal:
+            case ASRUtils::IntrinsicArrayFunctions::Iany:
+            case ASRUtils::IntrinsicArrayFunctions::Iall:
+            case ASRUtils::IntrinsicArrayFunctions::Iparity: {
+                if ((x.m_overload_id == 2 && x.n_args == 3) ||
+                    (x.m_overload_id == 3 && x.n_args == 4)) {
+                    n_print_args = x.n_args - 1;
+                }
+                break;
+            }
+            case ASRUtils::IntrinsicArrayFunctions::Reduce: {
+                if ((x.m_overload_id == 2 && x.n_args == 4) ||
+                    (x.m_overload_id == 3 && x.n_args == 5)) {
+                    n_print_args = x.n_args - 1;
+                }
+                break;
+            }
+            case ASRUtils::IntrinsicArrayFunctions::MaxLoc:
+            case ASRUtils::IntrinsicArrayFunctions::MinLoc: {
+                if (x.n_args == 6) {
+                    n_print_args = 5;
+                }
+                break;
+            }
+            case ASRUtils::IntrinsicArrayFunctions::FindLoc: {
+                if (x.n_args == 7) {
+                    n_print_args = 6;
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        for (size_t i = 1; i < n_print_args; i++) {
             out += ", ";
             visit_expr(*x.m_args[i]);
             out += src;
