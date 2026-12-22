@@ -9629,6 +9629,7 @@ RUN(NAME derived_types_char_array_print_01 LABELS gfortran llvm)
 RUN(NAME derived_types_char_ptr_assign_01 LABELS gfortran llvm)
 
 RUN(NAME char_call_in_dummy_decl_01 LABELS gfortran llvm)
+RUN(NAME spec_expr_forward_func_01 LABELS gfortran llvm)
 
 RUN(NAME newunit_external_01 LABELS gfortran llvm EXTRAFILES newunit_external_01b.f90 newunit_external_01c.f90)
 RUN(NAME array_broadcast_01 LABELS gfortran llvm c cpp)

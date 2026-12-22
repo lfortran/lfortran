@@ -5282,10 +5282,24 @@ public:
             PendingGenericCallFinder(CommonVisitor &v) : v{v} {}
 
             void visit_FuncCallOrArray(const AST::FuncCallOrArray_t &x) {
-                if (v.is_pending_generic_procedure(x.m_func,
+                std::string func_name = to_lower(x.m_func);
+                if (v.is_pending_generic_procedure(func_name,
                         v.current_scope, true)) {
                     found = true;
                     return;
+                }
+                if (x.n_member == 0 && v.in_Subroutine
+                        && !static_cast<Derived&>(v).is_in_interface_body()
+                        && !v.is_derived_type) {
+                    ASR::symbol_t *existing =
+                        v.current_scope->resolve_symbol(func_name);
+                    if ((!existing || v.is_pending_proc_placeholder(existing))
+                            && !v.check_is_explicit_intrinsic(func_name)
+                            && static_cast<Derived&>(v).procedure_declared_later(
+                                func_name) == ProcedureDeclaredLater::InModule) {
+                        found = true;
+                        return;
+                    }
                 }
                 AST::BaseWalkVisitor<PendingGenericCallFinder>
                     ::visit_FuncCallOrArray(x);
@@ -10045,6 +10059,9 @@ public:
     // order, overrides this; afterwards every procedure is defined.
     ProcedureDeclaredLater procedure_declared_later(const std::string &/*name*/) {
         return ProcedureDeclaredLater::No;
+    }
+    bool is_in_interface_body() const {
+        return false;
     }
 
     // Whether `scope` is the scope of a main program, procedure, module or
