@@ -3321,6 +3321,7 @@ static char* remove_spaces_except_quotes(const fchar* format, const int64_t len,
     // string editor descriptor
     bool in_quotes = false;
     char current_quote = '\0';
+    bool skipped_space = false;
 
     for (int i = 0; i < len; i++) {
         char c = format[i];
@@ -3334,6 +3335,11 @@ static char* remove_spaces_except_quotes(const fchar* format, const int64_t len,
             if (i == 0 || format[i - 1] != '\\') {
                 // toggle in_quotes and set current_quote on entering or exiting quotes
                 if (!in_quotes) {
+                    if (skipped_space && j > 0 && cleaned_format[j - 1] == c) {
+                        // Preserve a separator between two adjacent string edit
+                        // descriptors so `'a' 'b'` does not collapse into `'a''b'`.
+                        cleaned_format[j++] = ' ';
+                    }
                     in_quotes = true;
                     current_quote = c;
                 } else if (current_quote == c) {
@@ -3364,12 +3370,16 @@ static char* remove_spaces_except_quotes(const fchar* format, const int64_t len,
                     cleaned_format[j++] = format[k];
                 }
                 i = k - 1; // -1 because the for loop will i++
+                skipped_space = false;
                 continue;
             }
         }
 
         if (!isspace(c) || in_quotes) {
             cleaned_format[j++] = c; // copy non-space characters or any character within quotes
+            skipped_space = false;
+        } else {
+            skipped_space = true;
         }
     }
 
