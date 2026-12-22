@@ -15477,6 +15477,18 @@ public:
             !ASRUtils::is_array(v->m_type);
     }
 
+    // Whether `v` is an assumed-size `type(*)` dummy (`type(*) :: buf(*)`).
+    // Like a scalar `type(*)` dummy, it carries no dynamic type and its ABI
+    // is the plain data address of the first element (a C `void *`).
+    static bool is_assumed_size_assumed_type_dummy(const ASR::Variable_t* v) {
+        return v != nullptr &&
+            ASRUtils::is_assumed_type_dummy(v) &&
+            ASRUtils::is_array(v->m_type) &&
+            !ASRUtils::is_assumed_rank_array(v->m_type) &&
+            ASRUtils::extract_physical_type(v->m_type) !=
+                ASR::array_physical_typeType::DescriptorArray;
+    }
+
     // The optional dummy of a bind(c) procedure that `e` names (past
     // physical casts), or null. present() of it is lowered by
     // optional_dummy_present().
@@ -16124,9 +16136,16 @@ public:
                 llvm::Value* arg_data = llvm_utils->CreateLoad2(
                     data_type->getPointerTo(),
                     arr_descr->get_pointer_to_data(desc_array_type, arg_array_desc));
-                builder->CreateStore(
-                    llvm_utils->create_ptr_gep2(data_type, arg_data, arg_offset),
-                    local_data_ptr);
+                if (ASRUtils::is_assumed_type_dummy(v)) {
+                    builder->CreateStore(
+                        shift_assumed_type_box(desc_array_type, arg_array_desc,
+                            data_type, arg_data, arg_offset),
+                        local_data_ptr);
+                } else {
+                    builder->CreateStore(
+                        llvm_utils->create_ptr_gep2(data_type, arg_data, arg_offset),
+                        local_data_ptr);
+                }
                 ASR::dimension_t* m_dims = nullptr;
                 int n_dims = checked_integer_cast<int>(ASRUtils::extract_dimensions_from_ttype(symbol_type, m_dims));
                 Vec<llvm::Value*> lbs, lengths;
@@ -16150,6 +16169,11 @@ public:
                 }
                 arr_descr->reset_array_details(
                     desc_array_type, array_desc, arg_array_desc, lbs.p, lengths.p, n_dims);
+                if (ASRUtils::is_assumed_type_dummy(v)) {
+                    arr_descr->copy_scalar_metadata(
+                        desc_array_type, arg_array_desc,
+                        desc_array_type, array_desc);
+                }
                 ptr_loads = ptr_loads_copy;
                 // Note: For bind(C) functions, the CFI→internal conversion
                 // (including byte→element stride conversion) is already
@@ -16895,11 +16919,7 @@ public:
                 ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
                 is_assumed_type = ASRUtils::is_assumed_type_dummy(v) &&
                     ASRUtils::is_unlimited_polymorphic_type(elem_type);
-                if (is_assumed_type &&
-                        ASRUtils::is_array(v->m_type) &&
-                        !ASRUtils::is_assumed_rank_array(v->m_type) &&
-                        ASRUtils::extract_physical_type(v->m_type) !=
-                            ASR::array_physical_typeType::DescriptorArray) {
+                if (is_assumed_size_assumed_type_dummy(v)) {
                     // A `type(*) a(*)` dummy is already the plain data address.
                     return value;
                 }
@@ -21427,7 +21447,63 @@ public:
 
     llvm::Value* unwrap_polymorphic_box_data(llvm::Type* box_type, llvm::Value* box_ptr) {
         llvm::Value* data_field = llvm_utils->create_gep2(box_type, box_ptr, POLYMORPHIC_BOX_DATA_FIELD);
-        return llvm_utils->CreateLoad2(llvm_utils->i8_ptr, data_field);
+        llvm::Type* data_ptr_type = box_type->getStructElementType(POLYMORPHIC_BOX_DATA_FIELD);
+        llvm::Value* data = llvm_utils->CreateLoad2(data_ptr_type, data_field);
+        return builder->CreateBitCast(data, llvm_utils->i8_ptr);
+    }
+
+    llvm::Value* unwrap_nullable_polymorphic_box_data(llvm::Type* box_type, llvm::Value* box_ptr) {
+        llvm::Value* box = builder->CreateBitCast(box_ptr, box_type->getPointerTo());
+        llvm::Value* data = llvm_utils->CreateAlloca(llvm_utils->i8_ptr);
+        builder->CreateStore(
+            llvm::ConstantPointerNull::get(llvm_utils->i8_ptr), data);
+        llvm_utils->create_if_else(builder->CreateIsNotNull(box),
+            [&]() {
+                builder->CreateStore(
+                    unwrap_polymorphic_box_data(box_type, box), data);
+            }, []() {});
+        return llvm_utils->CreateLoad2(llvm_utils->i8_ptr, data);
+    }
+
+    // Return a local box `{vptr, raw_data + elem_offset * elem_len}` for an
+    // assumed-type array descriptor whose `data` field holds a single
+    // polymorphic box and whose `offset` is counted in elements of runtime
+    // `elem_len`. Preserves null when `box_ptr` is null.
+    llvm::Value* shift_assumed_type_box(llvm::Type* desc_type,
+            llvm::Value* desc_ptr, llvm::Type* box_type,
+            llvm::Value* box_ptr, llvm::Value* elem_offset) {
+        llvm::Value* local_box = llvm_utils->CreateAlloca(
+            box_type, nullptr, "assumed_type_box");
+        llvm::Value* result_slot = llvm_utils->CreateAlloca(
+            box_type->getPointerTo());
+        builder->CreateStore(
+            llvm::ConstantPointerNull::get(box_type->getPointerTo()),
+            result_slot);
+        llvm_utils->create_if_else(builder->CreateIsNotNull(box_ptr),
+            [&]() {
+                llvm::Type* vptr_ty = box_type->getStructElementType(0);
+                llvm::Value* vptr = llvm_utils->CreateLoad2(
+                    vptr_ty, llvm_utils->create_gep2(box_type, box_ptr, 0));
+                llvm::Value* raw_data = unwrap_polymorphic_box_data(box_type, box_ptr);
+                llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+                llvm::Value* elem_len = llvm_utils->CreateLoad2(i64,
+                    llvm_utils->create_gep2(desc_type, desc_ptr,
+                        LLVMArrUtils::SimpleCMODescriptor::FIELD_ELEM_LEN));
+                llvm::Value* offset_i64 = builder->CreateSExtOrTrunc(elem_offset, i64);
+                llvm::Value* offset_bytes = builder->CreateMul(offset_i64, elem_len);
+                llvm::Value* shifted_raw = builder->CreateSelect(
+                    builder->CreateIsNull(raw_data),
+                    raw_data,
+                    builder->CreateGEP(llvm::Type::getInt8Ty(context),
+                        raw_data, offset_bytes));
+                builder->CreateStore(vptr,
+                    llvm_utils->create_gep2(box_type, local_box, 0));
+                builder->CreateStore(shifted_raw,
+                    llvm_utils->create_gep2(box_type, local_box,
+                        POLYMORPHIC_BOX_DATA_FIELD));
+                builder->CreateStore(local_box, result_slot);
+            }, []() {});
+        return llvm_utils->CreateLoad2(box_type->getPointerTo(), result_slot);
     }
 
     llvm::Value* get_typed_array_data_ptr(
@@ -21775,8 +21851,10 @@ public:
                 builder->SetInsertPoint(nonnull_bb);
                 llvm::Value* src_data_ptr = llvm_utils->CreateLoad2(data_type->getPointerTo(),
                     arr_descr->get_pointer_to_data(m_arg, src_asr_type, arg, module.get()));
-                llvm::Value* src_first_el_ptr = llvm_utils->create_ptr_gep2(data_type, src_data_ptr,
-                    arr_descr->get_offset(arr_type, arg));
+                llvm::Value* src_offset = arr_descr->get_offset(arr_type, arg);
+                llvm::Value* src_first_el_ptr = ASRUtils::is_assumed_type_dummy(m_arg)
+                    ? shift_assumed_type_box(arr_type, arg, data_type, src_data_ptr, src_offset)
+                    : llvm_utils->create_ptr_gep2(data_type, src_data_ptr, src_offset);
                 llvm::Value* typed_ptr = get_typed_array_data_ptr(
                     src_asr_type, dst_asr_type, data_type, dst_el_type, src_first_el_ptr);
                 llvm::BasicBlock* nonnull_end_bb = builder->GetInsertBlock();
@@ -21790,8 +21868,10 @@ public:
             } else {
                 llvm::Value* src_data_ptr = llvm_utils->CreateLoad2(data_type->getPointerTo(),
                     arr_descr->get_pointer_to_data(m_arg, src_asr_type, arg, module.get()));
-                llvm::Value* src_first_el_ptr = llvm_utils->create_ptr_gep2(data_type, src_data_ptr,
-                    arr_descr->get_offset(arr_type, arg));
+                llvm::Value* src_offset = arr_descr->get_offset(arr_type, arg);
+                llvm::Value* src_first_el_ptr = ASRUtils::is_assumed_type_dummy(m_arg)
+                    ? shift_assumed_type_box(arr_type, arg, data_type, src_data_ptr, src_offset)
+                    : llvm_utils->create_ptr_gep2(data_type, src_data_ptr, src_offset);
                 tmp = get_typed_array_data_ptr(src_asr_type, dst_asr_type, data_type, dst_el_type, src_first_el_ptr);
             }
         } else if(
@@ -22104,7 +22184,10 @@ public:
                     ASRUtils::type_get_past_allocatable_pointer(m_type)),
                 module.get());
             tmp = llvm_utils->CreateLoad2(data_type->getPointerTo(), arr_descr->get_pointer_to_data(arr_type, arg));
-            tmp = llvm_utils->create_ptr_gep2(data_type, tmp, arr_descr->get_offset(arr_type, arg));
+            llvm::Value* src_offset = arr_descr->get_offset(arr_type, arg);
+            tmp = ASRUtils::is_assumed_type_dummy(m_arg)
+                ? shift_assumed_type_box(arr_type, arg, data_type, tmp, src_offset)
+                : llvm_utils->create_ptr_gep2(data_type, tmp, src_offset);
             tmp = get_typed_array_data_ptr(src_asr_type, m_type, data_type, dst_el_type, tmp);
         } else if (
             m_new == ASR::array_physical_typeType::FixedSizeArray &&
@@ -35376,14 +35459,39 @@ public:
                 skip_polymorphic_conversion = true;
             }
             // A `type(*) buf(*)` dummy is a plain data address: it carries no
-            // type information, so the actual is not wrapped.
-            if (orig_arg &&
-                    ASRUtils::is_assumed_type_dummy(orig_arg) &&
-                    ASRUtils::is_array(orig_arg->m_type) &&
-                    !ASRUtils::is_assumed_rank_array(orig_arg->m_type) &&
-                    ASRUtils::extract_physical_type(orig_arg->m_type) !=
-                        ASR::array_physical_typeType::DescriptorArray) {
+            // type information, so a concrete actual is not wrapped, while a
+            // boxed polymorphic or assumed-type actual (such as `type(*) x(:)`
+            // or scalar `type(*) x`, but not `type(*) a(*)` which is already a
+            // plain data address) must be unwrapped to its data address.
+            if (is_assumed_size_assumed_type_dummy(orig_arg)) {
                 skip_polymorphic_conversion = true;
+                ASR::expr_t* actual_expr = x.m_args[i].m_value;
+                ASR::expr_t* actual_inner = ASRUtils::get_past_array_physical_cast(actual_expr);
+                ASR::ttype_t* actual_type = ASRUtils::expr_type(actual_expr);
+                ASR::ttype_t* actual_elem_type = ASRUtils::extract_type(actual_type);
+                bool actual_already_plain_assumed_size = false;
+                if (ASR::is_a<ASR::Var_t>(*actual_inner)) {
+                    ASR::symbol_t* asym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(actual_inner)->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*asym)) {
+                        actual_already_plain_assumed_size =
+                            is_assumed_size_assumed_type_dummy(
+                                ASR::down_cast<ASR::Variable_t>(asym));
+                    }
+                }
+                if (ASRUtils::is_class_type(actual_elem_type) &&
+                        !actual_already_plain_assumed_size) {
+                    llvm::Type* box_type = llvm_utils->get_el_type(
+                        actual_inner, actual_elem_type, module.get());
+                    llvm::Value* box_ptr = tmp;
+                    if (LLVM::is_llvm_pointer(*actual_type)) {
+                        box_ptr = llvm_utils->CreateLoad2(
+                            box_type->getPointerTo(),
+                            builder->CreateBitCast(tmp,
+                                box_type->getPointerTo()->getPointerTo()));
+                    }
+                    tmp = unwrap_nullable_polymorphic_box_data(box_type, box_ptr);
+                }
                 llvm::Type* expected_type = llvm_utils->get_type_from_ttype_t_util(
                     orig_arg->m_type, orig_arg->m_type_declaration, module.get());
                 if (expected_type->isPointerTy()) {
@@ -35408,18 +35516,7 @@ public:
                     // address is null too.
                     llvm::Type* box_type = llvm_utils->get_type_from_ttype_t_util(
                         orig_arg->m_type, orig_arg->m_type_declaration, module.get());
-                    llvm::Value* box = builder->CreateBitCast(tmp,
-                        box_type->getPointerTo());
-                    llvm::Value* data = llvm_utils->CreateAlloca(
-                        *builder, llvm_utils->i8_ptr);
-                    builder->CreateStore(
-                        llvm::ConstantPointerNull::get(llvm_utils->i8_ptr), data);
-                    llvm_utils->create_if_else(builder->CreateIsNotNull(box),
-                        [&]() {
-                            builder->CreateStore(
-                                unwrap_polymorphic_box_data(box_type, box), data);
-                        }, []() {});
-                    tmp = llvm_utils->CreateLoad2(llvm_utils->i8_ptr, data);
+                    tmp = unwrap_nullable_polymorphic_box_data(box_type, tmp);
                     tmp = builder->CreateBitCast(tmp, box_type->getPointerTo());
                 }
             }
