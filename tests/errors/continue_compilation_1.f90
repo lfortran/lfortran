@@ -1749,10 +1749,10 @@ end subroutine
 
 ! `w%u(2)` with `w` an array takes one element of the component out of every
 ! element of the base, so what it denotes is strided by the size of an element
-! of `w`. Passing it would hand the callee the elements that follow the first
-! one in memory instead, and an `intent(inout)` or `intent(out)` dummy would
-! write them back. It is rejected until the argument is built by gathering the
-! elements it names.
+! of `w`. Passing it to a procedure is now supported via copy-in/copy-out in
+! `array_struct_temporary`, so these calls must not produce semantic errors.
+! Keep this fixture intact so line numbers below do not shift.
+!
 subroutine element_of_array_component_as_argument_in_continue_compilation_1()
     implicit none
     type :: eac_t
@@ -1763,8 +1763,8 @@ subroutine element_of_array_component_as_argument_in_continue_compilation_1()
     w(2)%u = [4, 5, 6]
     print *, w%u(2)
     print *, size(w%u(2))
-    call eac_inout(w%u(2))  ! {Error} Passing an element of an array component of an array as an argument is not supported yet
-    call eac_in(w%u(2))  ! {Error} Passing an element of an array component of an array as an argument is not supported yet
+    call eac_inout(w%u(2))
+    call eac_in(w%u(2))
 contains
     subroutine eac_inout(a)
         integer, intent(inout) :: a(:)
