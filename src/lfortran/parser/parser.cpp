@@ -1270,6 +1270,16 @@ bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
             return true;
         }
         if (s[pos] == '"' || s[pos] == '\'') {
+            if (!out.empty() && out.back() == s[pos]
+                    && in_format_statement(out)) {
+                // Keep two adjacent string edit descriptors separate:
+                // stripping whitespace or joining a continuation line between
+                // `'a'` and `'b'` would otherwise turn them into `'a''b'`,
+                // which looks like an escaped quote inside one string.
+                out += ' ';
+                lm.files.back().out_start.push_back(source_offset(out.size()));
+                lm.files.back().in_start.push_back(source_offset(pos));
+            }
             Location loc;
             loc.first = source_offset(out.size());
             loc.last = source_offset(out.size());
