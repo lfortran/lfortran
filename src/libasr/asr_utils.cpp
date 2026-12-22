@@ -11799,8 +11799,57 @@ ASR::symbol_t* import_type_declaration(Allocator &al,
     // name the user can spell could be taken by a later declaration (an
     // ASSOCIATE name, an implicitly typed variable) or by the copy of a
     // sibling symbol that a pass duplicates after this one.
-    return import_symbol(al, type_declaration, scope, ASR::accessType::Public,
-        "1_");
+    ASR::symbol_t* imported = import_symbol(al, type_declaration, scope,
+        ASR::accessType::Public, "1_");
+    if (is_named_from(imported, scope) || is_visible_from(imported, scope)) {
+        return imported;
+    }
+    // A procedure interface declared in a local `interface` block inside
+    // another procedure has a non-module owner (e.g. Function_t), so
+    // import_symbol cannot create an ExternalSymbol to it. Duplicate the
+    // interface declaration into `scope` under a `1_`-prefixed name so the
+    // variable's m_type_declaration stays in scope.
+    ASR::symbol_t* owner = get_asr_owner(definition);
+    if (ASR::is_a<ASR::Function_t>(*definition) && owner != nullptr &&
+            (ASR::is_a<ASR::Function_t>(*owner) ||
+             ASR::is_a<ASR::Program_t>(*owner) ||
+             ASR::is_a<ASR::Block_t>(*owner) ||
+             ASR::is_a<ASR::AssociateBlock_t>(*owner))) {
+        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(definition);
+        ASR::deftypeType deftype = ASRUtils::get_FunctionType(fn)->m_deftype;
+        if (deftype == ASR::deftypeType::Interface ||
+                deftype == ASR::deftypeType::ImplicitInterface) {
+            thread_local std::vector<const ASR::Function_t*> active_imports;
+            if (std::find(active_imports.begin(), active_imports.end(), fn)
+                    == active_imports.end()) {
+                struct ActiveImportGuard {
+                    std::vector<const ASR::Function_t*>& list;
+                    ActiveImportGuard(std::vector<const ASR::Function_t*>& l,
+                            const ASR::Function_t* f) : list(l) {
+                        list.push_back(f);
+                    }
+                    ~ActiveImportGuard() { list.pop_back(); }
+                } guard(active_imports, fn);
+
+                std::string local_name = "1_" + std::string(fn->m_name);
+                for (int i = 1; scope->resolve_symbol(local_name) != nullptr; i++) {
+                    local_name = "1_" + std::string(fn->m_name) + std::to_string(i);
+                }
+                SymbolDuplicator duplicator(al);
+                ASR::symbol_t* copy_sym = duplicator.duplicate_Function(fn, scope);
+                if (copy_sym != nullptr) {
+                    ASR::Function_t* copy_fn = ASR::down_cast<ASR::Function_t>(copy_sym);
+                    copy_fn->m_name = s2c(al, local_name);
+                    copy_fn->m_dependencies = nullptr;
+                    copy_fn->n_dependencies = 0;
+                    scope->add_symbol(local_name, copy_sym);
+                    PassUtils::UpdateDependenciesVisitor(al).visit_Function(*copy_fn);
+                    return copy_sym;
+                }
+            }
+        }
+    }
+    return imported;
 }
 
 ASR::ttype_t* set_cptr_type_declaration(Allocator& al, ASR::ttype_t* type,
