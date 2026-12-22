@@ -15706,17 +15706,6 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     }
                 }
 
-                //TO DO : Add appropriate errors in 'asr_uttils.h'.
-                LCOMPILERS_ASSERT_MSG(
-                    (ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_array(orig_arg_type)) &&
-                    ASR::down_cast<ASR::String_t>(ASRUtils::type_get_past_array(orig_arg_type))->m_len_kind ==
-                        ASR::string_length_kindType::AssumedLength &&
-                    ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) ||
-                    dimensions_compatible(arg_array_t->m_dims, arg_array_t->n_dims,
-                        orig_arg_array_t->m_dims, orig_arg_array_t->n_dims, false),
-                    "Incompatible dimensions passed to " + (std::string)(ASR::down_cast<ASR::Function_t>(a_name_)->m_name)
-                    + "(" + std::to_string(get_fixed_size_of_array(arg_array_t->m_dims,arg_array_t->n_dims)) + "/" + std::to_string(get_fixed_size_of_array(orig_arg_array_t->m_dims,orig_arg_array_t->n_dims))+")");
-
                 ASR::ttype_t* cast_target_type = build_cast_target_type(
                     arg, arg_array_t, orig_arg_type, physical_cast_type,
                     dimensions, cast_physical_type, is_orig_assumed_rank,

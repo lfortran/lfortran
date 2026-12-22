@@ -23307,6 +23307,80 @@ public:
         }
     }
 
+    void check_explicit_shape_array_arg_size(ASR::ttype_t* arg_type,
+            ASR::ttype_t* orig_arg_type, const Location& loc,
+            bool is_function) {
+        if (compiler_options.legacy_array_sections) {
+            return;
+        }
+        arg_type = ASRUtils::type_get_past_allocatable(
+            ASRUtils::type_get_past_pointer(arg_type));
+        orig_arg_type = ASRUtils::type_get_past_allocatable(
+            ASRUtils::type_get_past_pointer(orig_arg_type));
+        if (!ASR::is_a<ASR::Array_t>(*arg_type) ||
+                !ASR::is_a<ASR::Array_t>(*orig_arg_type)) {
+            return;
+        }
+        ASR::Array_t* arr_lhs = ASR::down_cast<ASR::Array_t>(arg_type);
+        ASR::Array_t* arr_rhs = ASR::down_cast<ASR::Array_t>(orig_arg_type);
+        if (arr_rhs->n_dims == 0 || arr_lhs->n_dims == 0) {
+            return;
+        }
+        int64_t rhs_ele = 1;
+        for (size_t d = 0; d < arr_rhs->n_dims; d++) {
+            if (!arr_rhs->m_dims[d].m_length ||
+                    !ASRUtils::expr_value(arr_rhs->m_dims[d].m_length)) {
+                return;
+            }
+            std::int64_t rhs_dim = ASRUtils::extract_dim_value_int(
+                arr_rhs->m_dims[d].m_length);
+            if (rhs_dim == -1) {
+                return;
+            }
+            rhs_ele *= rhs_dim;
+        }
+        int64_t lhs_ele = 1;
+        for (size_t d = 0; d < arr_lhs->n_dims; d++) {
+            if (!arr_lhs->m_dims[d].m_length ||
+                    !ASRUtils::expr_value(arr_lhs->m_dims[d].m_length)) {
+                return;
+            }
+            std::int64_t lhs_dim = ASRUtils::extract_dim_value_int(
+                arr_lhs->m_dims[d].m_length);
+            if (lhs_dim == -1) {
+                return;
+            }
+            lhs_ele *= lhs_dim;
+        }
+        ASR::ttype_t* lhs_element_type = ASRUtils::type_get_past_array(arg_type);
+        ASR::ttype_t* rhs_element_type = ASRUtils::type_get_past_array(orig_arg_type);
+        if (ASR::is_a<ASR::String_t>(*lhs_element_type) &&
+                ASR::is_a<ASR::String_t>(*rhs_element_type)) {
+            // Character sequence association compares total character storage
+            // units (element_count * char_len), not element counts.
+            ASR::String_t* lhs_str = ASR::down_cast<ASR::String_t>(lhs_element_type);
+            ASR::String_t* rhs_str = ASR::down_cast<ASR::String_t>(rhs_element_type);
+            if (!lhs_str->m_len || !rhs_str->m_len ||
+                    lhs_str->m_len_kind == ASR::string_length_kindType::AssumedLength ||
+                    rhs_str->m_len_kind == ASR::string_length_kindType::AssumedLength) {
+                return;
+            }
+            std::int64_t lhs_len = ASRUtils::extract_dim_value_int(lhs_str->m_len);
+            std::int64_t rhs_len = ASRUtils::extract_dim_value_int(rhs_str->m_len);
+            if (lhs_len < 0 || rhs_len < 0 || lhs_ele * lhs_len >= rhs_ele * rhs_len) {
+                return;
+            }
+        }
+        if (lhs_ele < rhs_ele) {
+            std::string callee_kind = is_function ? "function" : "procedure";
+            diag.add(Diagnostic("Array passed into " + callee_kind + " has `" +
+                std::to_string(lhs_ele) + "` elements but " + callee_kind +
+                " expects `" + std::to_string(rhs_ele) + "`.",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+    }
+
     // `v` is a Function, or a procedure variable (dummy procedure or
     // procedure pointer) whose explicit interface declares the dummy arguments.
     void validate_create_function_arguments(Vec<ASR::call_arg_t>& args, ASR::symbol_t *v){
@@ -23335,73 +23409,8 @@ public:
 
                 if( ASR::is_a<ASR::FunctionType_t>(*arg_type) ) continue;
 
-                bool is_compile_time = true;
-                size_t rhs_rank = ASRUtils::extract_n_dims_from_ttype(orig_arg_type);
-                size_t lhs_rank = ASRUtils::extract_n_dims_from_ttype(arg_type);
-
-                if( ASRUtils::is_array(arg_type) ){
-                    ASR::Array_t* arr_lhs = ASR::down_cast<ASR::Array_t>(arg_type);
-                    for(size_t i = 0; i < lhs_rank; i++){
-                        if( !arr_lhs->m_dims[i].m_length || !(ASRUtils::expr_value(arr_lhs->m_dims[i].m_length)) ){
-                            is_compile_time = false;
-                            break;
-                        }
-                    }
-                }
-
-                if( ASRUtils::is_array(orig_arg_type) ){
-                    ASR::Array_t* arr_rhs = ASR::down_cast<ASR::Array_t>(orig_arg_type);
-                    for(size_t i = 0; i < rhs_rank; i++){
-                        if( !arr_rhs->m_dims[i].m_length || !(ASRUtils::expr_value(arr_rhs->m_dims[i].m_length)) ){
-                            is_compile_time = false;
-                            break;
-                        }
-                    }
-                }
-
-                if( is_compile_time ){
-                    if ( ASR::is_a<ASR::Array_t>(*arg_type) && ASR::is_a<ASR::Array_t>(*orig_arg_type) ){
-                        ASR::Array_t* arr_rhs = ASR::down_cast<ASR::Array_t>(orig_arg_type);
-                        ASR::Array_t* arr_lhs = ASR::down_cast<ASR::Array_t>(arg_type);
-                        int64_t lhs_ele = 1;
-                        int64_t rhs_ele = 1;
-                        bool rhs_size_known = true;
-                        for (size_t i = 0; i < arr_rhs->n_dims; i++) {
-                            std::int64_t rhs_dim = ASRUtils::extract_dim_value_int(arr_rhs->m_dims[i].m_length);
-                            if( rhs_dim != -1 ){
-                                rhs_ele *= rhs_dim;
-                            } else {
-                                rhs_size_known = false;
-                                break;
-                            }
-                        }
-                        if ( arr_rhs->n_dims == 0 ) {
-                            rhs_size_known = false;
-                        }
-                        for (size_t i = 0; i < arr_lhs->n_dims; i++) {
-                            std::int64_t lhs_dim = ASRUtils::extract_dim_value_int(arr_lhs->m_dims[i].m_length);
-                            if( lhs_dim != -1 ){
-                                lhs_ele *= lhs_dim;
-                            } else {
-                                lhs_ele = rhs_ele;
-                                break;
-                            }
-                        }
-                        ASR::ttype_t* rhs_element_type = ASRUtils::type_get_past_array(orig_arg_type);
-                        bool dummy_is_assumed_len_character_explicit_shape =
-                            ASR::is_a<ASR::String_t>(*rhs_element_type) &&
-                            ASR::down_cast<ASR::String_t>(rhs_element_type)->m_len_kind ==
-                                ASR::string_length_kindType::AssumedLength &&
-                            ASRUtils::is_fixed_size_array(arr_rhs->m_dims, arr_rhs->n_dims);
-                        if( rhs_size_known && lhs_ele < rhs_ele &&
-                            !dummy_is_assumed_len_character_explicit_shape ){
-                            diag.add(Diagnostic("Array passed into function has `" + std::to_string(lhs_ele) +
-                                "` elements but function expects `" + std::to_string(rhs_ele) + "`.",
-                                Level::Error, Stage::Semantic, {Label("", {args.p[i].loc})}));
-                            throw SemanticAbort();
-                        }
-                    }
-                }
+                check_explicit_shape_array_arg_size(arg_type, orig_arg_type,
+                    args.p[i].loc, true);
 
                 if(ASRUtils::is_unlimited_polymorphic_to_specific_type(orig_arg_type, arg_type) ||
                     (!ASRUtils::check_equal_type(arg_type,orig_arg_type, arg, func->m_args[i]) &&
@@ -23521,14 +23530,24 @@ public:
                         args_with_array_section.push_back(al, arg);
                     } else if (arg_expr && ASR::is_a<ASR::ArraySection_t>(*arg_expr)) {
                         ASR::call_arg_t arg = args[i];
+                        ASR::ttype_t* actual_type = ASRUtils::expr_type(arg_expr);
                         ASR::ttype_t* original_dummy_type = ASRUtils::type_get_past_allocatable(
                             ASRUtils::type_get_past_pointer(array_arg_idx[i]));
                         int expected_n_dims_cast = ASRUtils::extract_n_dims_from_ttype(original_dummy_type);
-                        int actual_n_dims = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(arg_expr));
+                        int actual_n_dims = ASRUtils::extract_n_dims_from_ttype(actual_type);
+                        int64_t expected_size = ASRUtils::get_fixed_size_of_array(original_dummy_type);
+                        ASR::ttype_t* actual_elem = ASRUtils::extract_type(actual_type);
+                        ASR::ttype_t* expected_elem = ASRUtils::extract_type(array_arg_idx[i]);
+                        bool legacy_explicit_shape_slice = expected_size >= 0 &&
+                            (expected_phys == ASR::array_physical_typeType::PointerArray ||
+                             expected_phys == ASR::array_physical_typeType::UnboundedPointerArray) &&
+                            ASRUtils::types_equal(actual_elem, expected_elem,
+                                arg_expr, f->m_args[i], true);
 
-                        if (expected_n_dims_cast != actual_n_dims) {
-                            ASR::array_physical_typeType actual_phys_type =
-                                ASRUtils::extract_physical_type(ASRUtils::expr_type(arg_expr));
+                        ASR::array_physical_typeType actual_phys_type =
+                            ASRUtils::extract_physical_type(actual_type);
+                        if (expected_n_dims_cast != actual_n_dims ||
+                                (legacy_explicit_shape_slice && actual_phys_type != expected_phys)) {
                             ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type_with_empty_dims(
                                 al, expected_arg_type, expected_phys, true);
                             ASR::asr_t* array_cast = ASRUtils::make_ArrayPhysicalCast_t_util(
@@ -23537,6 +23556,37 @@ public:
                             arg.m_value = ASRUtils::EXPR(array_cast);
                         }
 
+                        args_with_array_section.push_back(al, arg);
+                    } else if (arg_expr && ASRUtils::is_array(ASRUtils::expr_type(arg_expr))) {
+                        ASR::call_arg_t arg = args[i];
+                        ASR::ttype_t* actual_type = ASRUtils::expr_type(arg_expr);
+                        ASR::ttype_t* original_dummy_type = ASRUtils::type_get_past_allocatable(
+                            ASRUtils::type_get_past_pointer(array_arg_idx[i]));
+                        int64_t actual_size = ASRUtils::get_fixed_size_of_array(actual_type);
+                        int64_t expected_size = ASRUtils::get_fixed_size_of_array(original_dummy_type);
+                        ASR::ttype_t* actual_elem = ASRUtils::extract_type(actual_type);
+                        ASR::ttype_t* expected_elem = ASRUtils::extract_type(array_arg_idx[i]);
+                        ASR::array_physical_typeType actual_phys_type =
+                            ASRUtils::extract_physical_type(actual_type);
+                        if (actual_size >= 0 && expected_size >= 0 &&
+                                actual_size < expected_size &&
+                                actual_phys_type != expected_phys &&
+                                (expected_phys == ASR::array_physical_typeType::PointerArray ||
+                                 expected_phys == ASR::array_physical_typeType::UnboundedPointerArray) &&
+                                ASRUtils::types_equal(actual_elem, expected_elem,
+                                    arg_expr, f->m_args[i], true)) {
+                            // Legacy F77 code may pass a smaller fixed-size array
+                            // (e.g. a(1) or a 2D scratch buffer) to a larger
+                            // explicit-shape dummy and only touch in-bounds elements.
+                            // Use empty dims on the cast target to skip the
+                            // call-site element-count runtime check.
+                            ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type_with_empty_dims(
+                                al, expected_arg_type, expected_phys, true);
+                            ASR::asr_t* array_cast = ASRUtils::make_ArrayPhysicalCast_t_util(
+                                al, arg_expr->base.loc, arg_expr, actual_phys_type,
+                                expected_phys, cast_target_type, nullptr);
+                            arg.m_value = ASRUtils::EXPR(array_cast);
+                        }
                         args_with_array_section.push_back(al, arg);
                     } else {
                         args_with_array_section.push_back(al, args[i]);
@@ -30076,6 +30126,8 @@ public:
                 }));
             throw SemanticAbort();
         }
+        check_explicit_shape_array_arg_size(passed_type, param_type,
+            passed_arg->base.loc, false);
     }
 
     // Active associate names in enclosing ASSOCIATE constructs. An associate
