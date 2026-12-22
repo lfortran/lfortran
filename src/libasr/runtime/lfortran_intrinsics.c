@@ -3543,7 +3543,8 @@ static char** parse_fortran_format(const fchar* format, const int64_t format_len
                     index++;
                 }
                 format_values_2[format_values_count++] = substring(cformat, start, index+1);
-
+                last_was_descriptor = false;
+                comma_seen = false;
                 break;
             case '\'' :
                 start = index++;
@@ -3558,6 +3559,8 @@ static char** parse_fortran_format(const fchar* format, const int64_t format_len
                     index++;
                 }
                 format_values_2[format_values_count++] = substring(cformat, start, index+1);
+                last_was_descriptor = false;
+                comma_seen = false;
                 break;
             case 'a' :
                 if (last_was_descriptor && !comma_seen) {
