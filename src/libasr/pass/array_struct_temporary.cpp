@@ -10446,17 +10446,14 @@ class ReplaceModuleVarWithValue:
             value = y->m_symbolic_value;
         }
 
-        // we replace ttype of ArrayConstant value with, it's declared
-        // ttype, currently this looks like a special case, and this
-        // might actually be needed for other constant value as well
-        // eventually
-        if (ASR::is_a<ASR::ArrayConstant_t>(*value)) {
-            ASR::ArrayConstant_t* arr_const_value =
-                ASR::down_cast<ASR::ArrayConstant_t>(value);
-            arr_const_value->m_type = y->m_type;
-        }
-
         *current_expr = expr_duplicator.duplicate_expr(value);
+        // Preserve the declared bounds of a named constant array on the
+        // duplicated ArrayConstant without mutating y->m_value in place.
+        if (ASR::is_a<ASR::ArrayConstant_t>(**current_expr)) {
+            ASR::ArrayConstant_t* arr_const_value =
+                ASR::down_cast<ASR::ArrayConstant_t>(*current_expr);
+            arr_const_value->m_type = expr_duplicator.duplicate_ttype(y->m_type);
+        }
         if (current_scope != nullptr) {
             *current_expr = ASRUtils::externalize_struct_refs_in_init(
                 al, *current_expr, current_scope);

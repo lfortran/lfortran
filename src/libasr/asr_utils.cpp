@@ -17125,6 +17125,48 @@ void ReplaceArgVisitor::replace_FunctionCall(ASR::FunctionCall_t* x) {
     }
 }
 
+static ASR::expr_t* expr_value_with_declared_bounds(
+        Allocator &al, ASR::Var_t* x, ASR::expr_t* val) {
+    if (!ASR::is_a<ASR::ArrayConstant_t>(*val)) {
+        return val;
+    }
+    ASR::ttype_t* var_type = ASRUtils::symbol_type(x->m_v);
+    if (!ASRUtils::is_array(var_type)) {
+        return val;
+    }
+    ASR::ArrayConstant_t* arr_const = ASR::down_cast<ASR::ArrayConstant_t>(val);
+    ASR::dimension_t *var_dims = nullptr, *val_dims = nullptr;
+    size_t var_rank = ASRUtils::extract_dimensions_from_ttype(var_type, var_dims);
+    size_t val_rank = ASRUtils::extract_dimensions_from_ttype(arr_const->m_type, val_dims);
+    if (var_rank != val_rank) {
+        return val;
+    }
+    ASRUtils::ExprStmtDuplicator duplicator(al);
+    Vec<ASR::dimension_t> new_dims;
+    new_dims.reserve(al, val_rank);
+    bool has_non_default_lbound = false;
+    for (size_t i = 0; i < val_rank; i++) {
+        ASR::dimension_t d = val_dims[i];
+        if (var_dims[i].m_start != nullptr) {
+            int64_t lb_val = 0;
+            bool is_one = ASRUtils::extract_int64_from_constant(
+                ASRUtils::expr_value(var_dims[i].m_start), lb_val) && lb_val == 1;
+            if (!is_one) {
+                d.m_start = duplicator.duplicate_expr(var_dims[i].m_start);
+                has_non_default_lbound = true;
+            }
+        }
+        new_dims.push_back(al, d);
+    }
+    if (!has_non_default_lbound) {
+        return val;
+    }
+    ASR::ttype_t* new_type = ASRUtils::duplicate_type(al, arr_const->m_type, &new_dims);
+    return ASRUtils::EXPR(ASR::make_ArrayConstant_t(
+        al, arr_const->base.base.loc, arr_const->m_n_data, arr_const->m_data,
+        new_type, arr_const->m_storage_format));
+}
+
 void ReplaceArgVisitor::replace_Var(ASR::Var_t* x) {
     size_t arg_idx = 0;
     bool idx_found = false;
@@ -17143,8 +17185,11 @@ void ReplaceArgVisitor::replace_Var(ASR::Var_t* x) {
     if( idx_found ) {
         LCOMPILERS_ASSERT(current_expr);
         *current_expr = orig_args[arg_idx].m_value;
-    }  else if (ASRUtils::expr_value((ASR::expr_t*)x)){ //  Replace Constant args 
-        *current_expr = ASRUtils::expr_value((ASR::expr_t*)x); 
+    } else if (ASR::expr_t* val = ASRUtils::expr_value((ASR::expr_t*)x)) { // Replace Constant args
+        *current_expr = expr_value_with_declared_bounds(al, x, val);
+        if (*current_expr != val) {
+            replace_expr(*current_expr);
+        }
     } else if (x->m_v != nullptr && current_scope != nullptr &&
             !ASRUtils::is_named_from(x->m_v, current_scope)) {
         ASR::symbol_t* new_es = import_symbol(al, x->m_v, current_scope);
@@ -17289,8 +17334,11 @@ void ReplaceWithFunctionParamVisitor::replace_Var(ASR::Var_t* x) {
         *current_expr = duplicator.duplicate_expr(
             ASR::down_cast<ASR::Variable_t>(x->m_v)->m_symbolic_value);
         replace_expr(*current_expr);
-    } else if (ASRUtils::expr_value((ASR::expr_t*)x)){//  Replace Constant args
-        *current_expr = ASRUtils::expr_value((ASR::expr_t*)x); 
+    } else if (ASR::expr_t* val = ASRUtils::expr_value((ASR::expr_t*)x)) { // Replace Constant args
+        *current_expr = expr_value_with_declared_bounds(al, x, val);
+        if (*current_expr != val) {
+            replace_expr(*current_expr);
+        }
     }
 }
 
