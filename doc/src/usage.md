@@ -282,7 +282,8 @@ compilation options, output options, link options and so on.
 
 ### Compiler information
 
-* `--print-targets`, Print the registered CPU targets
+* `--show-targets`, Show the registered CPU targets
+* `--show-c-include-dir`, Show the directory containing `ISO_Fortran_binding.h`
 * `--version`, Show the current version
 
 ### Source code format
@@ -330,20 +331,30 @@ builtin macro values, not parser diagnostic remapping.
 
 ### Compiler feature selections
 
-* `-O<level>`, Optimization level: `0` (default), `1`, `2`, `3`, `s` (optimize for size), or `fast` (alias for `--fast`). Without `-O` or with `-O0`, the LLVM backend runs no IR optimizations (WebAssembly targets keep LLVM's default code generation level so the number of locals per function stays within engine limits). Levels `-O1`, `-O2`, `-O3`, and `-Os` wire directly to LLVM optimization levels while keeping runtime array bounds checking on (`--no-array-bounds-checking` to disable), preserving IEEE floating-point semantics (no fast-math), and targeting a portable CPU (no `--cpu=native`). When repeated, the last `-O` flag wins.
-* `--fast`, Optimize for best performance on the host CPU (disable strict standard compliance; alias: `-Ofast`). Runs LLVM `-O3` plus ASR fast passes and implies native CPU selection (`--cpu=native`) unless `--arch`, `--cpu`, `--tune`, or `--target` is specified. Runtime checks are off (`--array-bounds-checking` to enable), and LLVM is told that the corresponding errors cannot happen (`nsw`, `noalias`, TBAA, and fast-math `nnan`/`ninf`; pass `--no-fast-math` to preserve IEEE `NaN`/`Inf` semantics).
-* `--fast-safe`, The optimizations of `--fast`, with every runtime check still on. LLVM is not told that a runtime error cannot happen, so a failing check is reported instead of becoming undefined behavior. It selects the native CPU the same way `--fast` does. It cannot be combined with `--fast` or `-Ofast`. `--array-bounds-checking` and `--no-array-bounds-checking` override the check either mode would select.
-* `--no-fast-math`, Disable fast-math optimizations (preserve IEEE `NaN`/`Inf` semantics) when using `--fast` or `-Ofast`.
-* `--implicit-argument-casting`, Allow implicit argument casting; `--no-implicit-argument-casting` disables it
+LFortran is meant to be used with no options at all: the default build is a
+debug configuration with runtime checks (including array bounds checking) on.
+For a release build, pass `--fast`; add `--no-fast-math` if the code does not
+work with fast math (it then keeps IEEE `NaN`/`Inf` semantics); use
+`--fast-safe` for `--fast`-style optimizations with every runtime check kept
+on. The `-O<level>` option exists mainly because many build tools (CMake and
+others) pass it; it is accepted and wired to the corresponding LLVM settings,
+but the options above are the recommended ones.
+
+* `--fast`, Optimize for best performance on the host CPU (disable strict standard compliance; alias: `-Ofast`). Runs LLVM `-O3` plus ASR fast passes and implies native CPU selection (`--cpu=native`) unless `--arch`, `--cpu`, `--tune`, or `--target` is specified. Runtime checks are off (`--bounds-check` to enable), and LLVM is told that the corresponding errors cannot happen (`nsw`, `noalias`, TBAA, and fast-math `nnan`/`ninf`; pass `--no-fast-math` to preserve IEEE `NaN`/`Inf` semantics).
+* `--fast-safe`, The optimizations of `--fast`, with every runtime check still on. LLVM is not told that a runtime error cannot happen, so a failing check is reported instead of becoming undefined behavior. It selects the native CPU the same way `--fast` does. It cannot be combined with `--fast` or `-Ofast`. `--bounds-check` and `--no-bounds-check` override the check either mode would select.
+* `--fast-math`, `--no-fast-math`, Allow or disable fast-math optimizations (preserve IEEE `NaN`/`Inf` semantics with `--no-fast-math`) when using `--fast` or `-Ofast`.
+* `--bounds-check`, `--no-bounds-check`, Enable (default) or disable runtime array bounds checking. `--strict-bounds-check` additionally requires exact array sizes in procedure calls.
+* `-O<level>`, Optimization level: `0` (default), `1`, `2`, `3`, `s` (optimize for size), or `fast` (alias for `--fast`). Accepted mainly for compatibility with build tools that pass it (CMake, for example, often passes `-O2`); prefer `--fast` for release builds. Without `-O` or with `-O0`, the LLVM backend runs no IR optimizations (WebAssembly targets keep LLVM's default code generation level so the number of locals per function stays within engine limits). Levels `-O1`, `-O2`, `-O3`, and `-Os` wire directly to LLVM optimization levels while keeping runtime array bounds checking on (`--no-bounds-check` to disable), preserving IEEE floating-point semantics (no fast-math), and targeting a portable CPU (no `--cpu=native`). When repeated, the last `-O` flag wins.
+* `--implicit-arg-cast`, Allow implicit argument casting; `--no-implicit-arg-cast` disables it
 * `--default-integer-kind=<kind>`, Kind of the default integer type (`4` or `8`). Kind 8 also selects `--descriptor-index-64`
 * `--default-real-kind=<kind>`, Kind of the default real type (`4` or `8`). Double precision stays kind 8
-* `--internal-procedure-thunks <K>`, The number of instances of a procedure that can be active at the same time while holding procedure values of its internal procedures (default 8); see [Procedure values of internal procedures](#procedure-values-of-internal-procedures)
+* `--max-proc-thunks <K>`, The number of instances of a procedure that can be active at the same time while holding procedure values of its internal procedures (default 8); see [Procedure values of internal procedures](#procedure-values-of-internal-procedures)
 * `--implicit-interface`, Allow implicit interface
 * `--implicit-typing`, Allow implicit typing; `--no-implicit-typing` disables it
 * `--openmp`, Enable OpenMP
-* `--print-leading-space`, Print leading white space if format is unspecified
-* `--realloc-lhs-arrays`, Reallocate left hand side automatically for arrays
-* `--no-realloc-lhs-arrays`, Do not reallocate left hand side automatically for arrays
+* `--leading-space`, Print leading white space if format is unspecified
+* `--realloc-lhs-arrays`, `--no-realloc-lhs-arrays`, Reallocate (or do not reallocate) left hand side arrays automatically on assignment
+* `--mangle=<list>`, Comma-separated symbol mangling options (`mod`, `intrinsic-mod`, `global`, `intrinsic`, `bindc`, `fortran`, `underscore`, `underscore-ext`, `all`)
 * `--target <value>`, Generate code for the given target
 * `-sSETTING[=VALUE]` or `-s SETTING[=VALUE]`, Forward a setting to the Emscripten driver when linking with an LLVM-based backend and `--target=wasm32-unknown-emscripten`. Repeat for multiple settings, for example `-sMODULARIZE -sEXPORT_ES6`. User settings follow the default stack and memory settings, so they can override them. Quote list or string values as single shell arguments, for example `"-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"`. These settings are not host linker arguments; `--linker-arg` forwarding is unchanged.
 * `--arch <value>`, Select the instruction-set architecture. Use `native` for the host ISA.
@@ -365,10 +376,10 @@ builtin macro values, not parser diagnostic remapping.
 ### Compiler text outputs
 
 * `--error-format <value>`, Control how errors are produced (human, short)
-* `--no-error-banner`, Turn off error banner
+* `--error-banner`, `--no-error-banner`, Show (default) or turn off error banner
 * `--warnings[=<selector>]`, `--no-warnings[=<selector>]`, Report or hide the selected warning or group of warnings; see [Warnings](#warnings)
 * `--warnings-as-errors[=<selector>]`, `--no-warnings-as-errors[=<selector>]`, Make the selected reported warnings errors, or keep them warnings
-* `--style-suggestions`, `--no-style-suggestions`, Enable or turn off style suggestions
+* `--style-suggestions`, `--no-style-suggestions`, Enable (default) or turn off style suggestions
 * `-S`, Emit assembly, do not assemble or link
 * `--time-report`, Show compilation time report
 * `-v`, Be more verbose
@@ -381,7 +392,7 @@ builtin macro values, not parser diagnostic remapping.
 * `-o <value>`, Specify the file to place the compiler's output into
 * `--static`, Create a static executable
 * `--save-temps`, Keep the temporary directory of the intermediate files and print its path; see [Temporary files](#temporary-files)
-* `--clean-temp`, Remove the temporary directories of compiler runs that were killed and exit; see [Temporary files](#temporary-files)
+* `--clean-temps`, Remove the temporary directories of compiler runs that were killed and exit; see [Temporary files](#temporary-files)
 
 ### Compiler debugging
 
@@ -420,34 +431,64 @@ Style suggestions are controlled separately by `--style-suggestions` and
 
 ### Migrating from older options
 
-The following spellings are deprecated and will be removed. They select the
-same setting as their canonical replacements, with identical validation. Each
-one is diagnosed at most once per invocation under the `deprecated-option`
-warning:
+The following spellings are deprecated and hidden from `--help`. They remain
+functional as compatibility aliases so existing build scripts continue to work,
+selecting the same setting as their canonical replacements with identical
+validation. Each one is diagnosed at most once per invocation under the
+`deprecated-option` warning:
 
 | Deprecated option | Canonical replacement | Warning behavior |
 |---|---|---|
 | `--march=VALUE` | `--arch=VALUE` | Warns by default |
 | `--mcpu=VALUE` | `--cpu=VALUE` | Warns by default |
 | `--mtune=VALUE` | `--tune=VALUE` | Warns by default |
-| `--disable-implicit-argument-casting` | `--no-implicit-argument-casting` | Warns by default |
+| `--disable-implicit-argument-casting` | `--no-implicit-arg-cast` | Warns by default |
 | `--disable-realloc-lhs-arrays` | `--no-realloc-lhs-arrays` | Warns by default |
 | `-fdefault-real-8` | `--default-real-kind=8` | Warns by default |
 | `-fdefault-double-8` | omit it; double precision already stays kind 8, even with `--default-real-kind=8` | Warns by default |
 | `--generate-object-code` | `--separate-compilation` (not `-c`) | Warns by default |
-| `-fPIC` | `--pic` | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
-| `-fPIE` | `--pie` | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
-| `-Wl,ARG1,ARG2` | `--linker-arg=ARG1 --linker-arg=ARG2`, one per argument, in order | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
-| `-fdefault-integer-8` | `--default-integer-kind=8` | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
-| `--disable-implicit-typing` | `--no-implicit-typing` | Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extra`, or `--warnings=all`) |
+| `--dump-all-passes` | `--dump-passes` | Warns by default |
+| `--dump-all-passes-fortran` | `--dump-passes-f90` | Warns by default |
+| `--clean-temp` | `--clean-temps` | Warns by default |
+| `--module-mangling` | `--mangle=mod` | Warns by default |
+| `--intrinsic-module-mangling` | `--mangle=intrinsic-mod` | Warns by default |
+| `--global-mangling` | `--mangle=global` | Warns by default |
+| `--intrinsic-mangling` | `--mangle=intrinsic` | Warns by default |
+| `--all-mangling` | `--mangle=all` | Warns by default |
+| `--bindc-mangling` | `--mangle=bindc` | Warns by default |
+| `--apply-fortran-mangling` | `--mangle=fortran` | Warns by default |
+| `-fPIC` | `--pic` | Quiet by default |
+| `-fPIE` | `--pie` | Quiet by default |
+| `-Wl,ARG1,ARG2` | `--linker-arg=ARG1 --linker-arg=ARG2`, one per argument, in order | Quiet by default |
+| `-fdefault-integer-8` | `--default-integer-kind=8` | Quiet by default |
+| `--disable-implicit-typing` | `--no-implicit-typing` | Quiet by default |
+| `--no-color` | `--color=never` | Quiet by default |
+| `--array-bounds-checking`, `--no-array-bounds-checking` | `--bounds-check`, `--no-bounds-check` | Quiet by default |
+| `--strict-array-bounds-checking` | `--strict-bounds-check` | Quiet by default |
+| `--implicit-argument-casting`, `--no-implicit-argument-casting` | `--implicit-arg-cast`, `--no-implicit-arg-cast` | Quiet by default |
+| `--logical-casting` | `--logical-cast` | Quiet by default |
+| `--print-targets` | `--show-targets` | Quiet by default |
+| `--print-c-include-dir` | `--show-c-include-dir` | Quiet by default |
+| `--show-gpu-kernel-source` | `--show-gpu-kernel` | Quiet by default |
+| `--verify-all-passes` | `--verify-passes` | Quiet by default |
+| `--with-intrinsic-mods` | `--intrinsic-mods` | Quiet by default |
+| `--print-leading-space` | `--leading-space` | Quiet by default |
+| `--internal-procedure-thunks=N` | `--max-proc-thunks=N` | Quiet by default |
+| `--device-compiler=CMD` | `--gpu-compiler=CMD` | Quiet by default |
+| `--gpu-allow-cpu-fallback` | `--gpu-cpu-fallback` | Quiet by default |
+| `--gpu-loop-transforms=LIST` | `--gpu-loop-opts=LIST` | Quiet by default |
+| `--gpu-split-min-iterations=N` | `--gpu-split-min=N` | Quiet by default |
+| `--mangle-underscore` | `--mangle=underscore` | Quiet by default |
+| `--mangle-underscore-external` | `--mangle=underscore-ext` | Quiet by default |
 
-The five quiet spellings are still generated by build tools and wrappers
-(CMake, fpm, Spack, LAPACK ILP64 builds and the Fortran Playground), so they
-do not emit a warning unless explicitly requested. Each one will begin warning
-by default once the tools that generate it have released the replacement,
-independently of the others. An old spelling is removed once its producers use
-the replacement; the schedule is tracked in
-[#21043](https://github.com/lfortran/lfortran/issues/21043).
+The quiet spellings are still widely used by build tools, wrappers, and user
+scripts (CMake, fpm, Spack, LAPACK ILP64 builds, the Fortran Playground, and
+existing CI scripts), so they do not emit a warning unless explicitly
+requested with `--warnings=deprecated-option`, `--warnings=extra`, or
+`--warnings=all`. Each one will begin warning by default once the tools that
+generate it have migrated; the schedule is tracked in
+[#21043](https://github.com/lfortran/lfortran/issues/21043) and
+[#21213](https://github.com/lfortran/lfortran/issues/21213).
 
 Control deprecation diagnostics with the `deprecated-option` selector:
 
@@ -665,7 +706,7 @@ lfortran: temporary files kept in /tmp/lfortran-node1-12345-a1B2c3
 
 A compiler that is killed with `SIGKILL` (for example by a job scheduler or
 the out-of-memory killer), or a machine that loses power, cannot remove the
-directory. `lfortran --clean-temp` removes the directories in `TMPDIR` that
+directory. `lfortran --clean-temps` removes the directories in `TMPDIR` that
 belong to you, were created on the same host, and whose compiler process no
 longer exists, and prints each removed directory. Directories of compilers that are still running, of other
 users and of other hosts are left alone.
@@ -677,7 +718,7 @@ first character of each output line controls a conceptual "line printer".  A
 space " " means
 single-space, a zero "0" means double-space and one "1" means form-feed
 before printing.  This is obsolete and LFortran omits this unless
-`--print-leading-space` is selected at compile-time.
+`--leading-space` is selected at compile-time.
 
 LFortran does not currently expose arbitrary Clang options such as `-flto`.
 Use `-O1`/`-O2`/`-O3`/`-Os` for portable, bounds-checked LLVM optimization, or `--fast` (`-Ofast`) and the target-selection options above for native optimization.
@@ -696,7 +737,7 @@ non-executable.
 Each instance of the host that makes such a value holds one of its K thunks
 until it returns. If more than K recursive instances of one host hold a
 thunk at the same time, the program stops with an error that names the
-option. Recompile with a larger `--internal-procedure-thunks=<K>` in that
+option. Recompile with a larger `--max-proc-thunks=<K>` in that
 case; Knuth's "man or boy" test with k = 10, for example, needs 384.
 
 GNU extension declarations `real*8 xvalue` are accepted but deprecated. This
