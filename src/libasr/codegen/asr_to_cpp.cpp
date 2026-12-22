@@ -1927,21 +1927,22 @@ static inline std::string::size_type _lfortran_cpp_str_len(int64_t n)
     void visit_ArraySize(const ASR::ArraySize_t& x) {
         visit_expr(*x.m_v);
         std::string var_name = src;
-        std::string args = "";
-        if (x.m_dim == nullptr) {
-            // TODO: return the product of all dimensions:
-            args = "0";
-        } else {
-            if( x.m_dim ) {
-                visit_expr(*x.m_dim);
-                args += src + "-1";
-                args += ", ";
-            }
-            args += std::to_string(ASRUtils::extract_kind_from_ttype_t(x.m_type)) + "-1";
-        }
-        src = var_name + "->data->extent(" + args + ")";
-    }
 
+        if (x.m_dim == nullptr) {
+            src = var_name + "->data->size()";
+        } else {
+            visit_expr(*x.m_dim);
+            src = var_name + "->dims[(" + src + ")-1].length";
+        }
+
+        std::string type_name, encoded_type_name;
+        if (!cpp_numeric_element_type(x.m_type, type_name, encoded_type_name)) {
+            throw CodeGenError("ArraySize result type is not supported "
+                               "by the C++ backend yet", x.base.base.loc);
+        }
+
+        src = "static_cast<" + type_name + ">(" + src + ")";
+    }
     void visit_ArrayBound(const ASR::ArrayBound_t& x) {
         if (x.m_value) {
             visit_expr(*x.m_value);
