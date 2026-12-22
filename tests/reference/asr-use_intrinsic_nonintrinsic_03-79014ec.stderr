@@ -1,0 +1,5 @@
+semantic error: Module 'omp_lib' modfile was not found
+ --> tests/errors/use_intrinsic_nonintrinsic_03.f90:6:9
+  |
+6 |         use, non_intrinsic :: omp_lib
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

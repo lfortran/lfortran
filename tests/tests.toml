@@ -9212,6 +9212,15 @@ semantics_only_cc = true
 filename = "errors/use_intrinsic_nonintrinsic_01.f90"
 semantics_only_cc = true
 
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_02.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_03.f90"
+options = "--implicit-interface"
+show_asr_with_cc = true
+
 # PASS and NOPASS are allowed only on derived-type procedure pointer components.
 [[test]]
 filename = "errors/misplaced_pass_nopass_01.f90"
