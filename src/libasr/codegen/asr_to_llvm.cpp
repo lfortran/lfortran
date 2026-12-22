@@ -28887,7 +28887,15 @@ public:
                             ASR::is_a<ASR::Var_t>(*arr_item->m_args[0].m_right)) {
                             ASR::Var_t* idx_var = ASR::down_cast<ASR::Var_t>(arr_item->m_args[0].m_right);
                             ASR::Var_t* loop_var = ASR::down_cast<ASR::Var_t>(idl->m_var);
-                            if (idx_var->m_v == loop_var->m_v) {
+                            // The elements of a character array behind a pointer or
+                            // of an assumed-shape array may not be contiguous: the
+                            // general case below reads them one by one.
+                            ASR::ttype_t* item_arr_type = ASRUtils::expr_type(arr_item->m_v);
+                            bool may_have_gaps = ASRUtils::is_array_of_strings(item_arr_type) &&
+                                ASRUtils::extract_physical_type(item_arr_type) ==
+                                    ASR::array_physical_typeType::DescriptorArray &&
+                                !ASRUtils::is_allocatable(item_arr_type);
+                            if (idx_var->m_v == loop_var->m_v && !may_have_gaps) {
                                 // Get array data pointer
                                 int64_t ptr_loads_copy = ptr_loads;
                                 ptr_loads = 0;
@@ -28965,6 +28973,7 @@ public:
                                     continue;
                                 }
 
+                                bool is_string_elem = ASR::is_a<ASR::String_t>(*elem_type);
                                 bool is_pointer_array = (arr_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
                                     arr_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray);
                                 llvm::Value* descriptor_lbound = nullptr;
@@ -28976,8 +28985,9 @@ public:
                                         ASR::Variable_t* arr_var = ASRUtils::EXPR2VAR(arr_item->m_v);
                                         is_dummy_arg = is_arg_dummy(arr_var->m_intent);
                                     }
-                                    if (is_dummy_arg) {
-                                        // For dummy arguments, arr_ptr is already Type* (data pointer)
+                                    if (is_dummy_arg || is_string_elem) {
+                                        // For dummy arguments, arr_ptr is already Type* (data pointer).
+                                        // For strings, it is the descriptor of all the elements.
                                         data_ptr = arr_ptr;
                                     } else {
                                         // For local pointer arrays, arr_ptr is Type**, load to get Type*
@@ -28987,8 +28997,12 @@ public:
                                     if (ASRUtils::is_allocatable(arr_type) || ASRUtils::is_pointer(arr_type)) {
                                         arr_ptr = llvm_utils->CreateLoad2(llvm_arr_type->getPointerTo(), arr_ptr);
                                     }
-                                    data_ptr = llvm_utils->CreateLoad2(llvm_elem_type->getPointerTo(),
-                                        arr_descr->get_pointer_to_data(llvm_arr_type, arr_ptr));
+                                    if (is_string_elem) {
+                                        data_ptr = arr_ptr;
+                                    } else {
+                                        data_ptr = llvm_utils->CreateLoad2(llvm_elem_type->getPointerTo(),
+                                            arr_descr->get_pointer_to_data(llvm_arr_type, arr_ptr));
+                                    }
                                     if (arr_t->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
                                         llvm::Value* dim_des = arr_descr->get_pointer_to_dimension_descriptor(
                                             arr_descr->get_pointer_to_dimension_descriptor_array(llvm_arr_type, arr_ptr),
@@ -29001,7 +29015,23 @@ public:
                                 this->visit_expr_wrapper(idl->m_start, true);
                                 llvm::Value* start_idx = tmp;
                                 llvm::Value* offset = start_offset(start_idx, descriptor_lbound);
-                                llvm::Value* section_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type, data_ptr, offset);
+                                llvm::Value* section_ptr;
+                                llvm::Value* elem_len = nullptr;
+                                if (is_string_elem) {
+                                    // One descriptor holds the characters of all
+                                    // the elements, one after another, and the
+                                    // length of an element.
+                                    elem_len = builder->CreateSExtOrTrunc(
+                                        llvm_utils->get_stringArray_length(arr_type, data_ptr),
+                                        llvm_utils->i64);
+                                    section_ptr = llvm_utils->create_ptr_gep2(
+                                        llvm::Type::getInt8Ty(context),
+                                        llvm_utils->get_stringArray_data(arr_type, data_ptr),
+                                        builder->CreateMul(elem_len,
+                                            builder->CreateSExtOrTrunc(offset, llvm_utils->i64)));
+                                } else {
+                                    section_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type, data_ptr, offset);
+                                }
 
                                 // Compute size: end - start + 1
                                 this->visit_expr_wrapper(idl->m_end, true);
@@ -29015,19 +29045,17 @@ public:
                                 // Pointer-array string reads call the special API 
                                 // _lfortran_string_read_str_array so that passed input 
                                 // strings are copied into the target character array.
-                                if (is_string && ASR::is_a<ASR::String_t>(*elem_type)) {
+                                if (is_string && is_string_elem) {
                                     llvm::Type* char_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
                                     llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
                                     llvm::FunctionType* str_arr_ft = llvm::FunctionType::get(
                                         llvm::Type::getVoidTy(context),
                                         { char_ptr_type, i64_type, char_ptr_type, char_ptr_type,
                                           i64_type, i64_type, i64_type, i64_type->getPointerTo() }, false);
-                                    auto [arr_data, elem_len_llvm] = llvm_utils->get_string_length_data(
-                                        ASR::down_cast<ASR::String_t>(elem_type), section_ptr);
                                     llvm::Value* fmt_val = LCompilers::create_global_string_ptr(
                                         context, *module, *builder, "%s");
                                     std::vector<llvm::Value*> args = {str_src_data, str_src_len, fmt_val,
-                                        arr_data, elem_len_llvm, builder->CreateSExt(size, i64_type),
+                                        section_ptr, elem_len, builder->CreateSExt(size, i64_type),
                                         llvm::ConstantInt::get(i64_type, 1), str_offset};
                                     builder->CreateCall(module->getOrInsertFunction(
                                             "_lfortran_string_read_str_array", str_arr_ft), args);
@@ -29043,10 +29071,8 @@ public:
                                         int a_kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
                                         llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32, a_kind));
                                         builder->CreateCall(fn, {section_ptr, size, kind_val, stride_val, unit_val, iostat});
-                                    } else if (ASR::is_a<ASR::String_t>(*elem_type)) {
-                                        auto [arr_data, elem_len_llvm] = llvm_utils->get_string_length_data(
-                                            ASR::down_cast<ASR::String_t>(elem_type), section_ptr);
-                                        builder->CreateCall(fn, {arr_data, elem_len_llvm, size, unit_val, iostat});
+                                    } else if (is_string_elem) {
+                                        builder->CreateCall(fn, {section_ptr, elem_len, size, unit_val, iostat});
                                     } else {
                                         builder->CreateCall(fn, {section_ptr, size, stride_val, unit_val, iostat});
                                     }
