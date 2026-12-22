@@ -21236,6 +21236,40 @@ static bool string_read_scalar_item(char **str, int64_t *len,
     }
 }
 
+// Moves `*pos` in the internal list-directed record `str` past the blanks and
+// the separator before the next value. Returns true if there is a null value
+// instead: no characters between two separators, or before the first one. A
+// separator after a value that only blanks follow does not specify a null
+// value (F2023 13.10.3.2), so `*pos` is then `len`, the end of the file.
+static bool string_read_null_value(const char *str, int64_t len, int64_t *pos) {
+    char lsep = list_directed_separator(-1);
+    int64_t i = *pos;
+    while (i < len && isspace((unsigned char)str[i])) {
+        i++;
+    }
+    if (i < len && str[i] == lsep) {
+        int64_t next = i + 1;
+        while (next < len && isspace((unsigned char)str[next])) {
+            next++;
+        }
+        bool is_null = next < len && str[next] == lsep;
+        if (next >= len) {
+            int64_t j = 0;
+            while (j < i && (isspace((unsigned char)str[j]) || str[j] == lsep)) {
+                j++;
+            }
+            is_null = (j == i);
+        }
+        if (is_null) {
+            *pos = i + 1;
+            return true;
+        }
+        i = next;
+    }
+    *pos = i;
+    return false;
+}
+
 // Each element of a character-array internal file is one record. End of
 // record is a blank. The list-directed separator is a comma, or a
 // semicolon when this transfer's decimal mode is comma. Consume one
@@ -21736,28 +21770,28 @@ static char* remove_whitespace(char* str, int64_t* len) {
 }
 #endif
 
-LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, char *dest_data, int64_t dest_len, int64_t *offset) {
+// Reads a character item. The only error is the end of the file: `*iostat` is
+// 0 at the start of the statement, and is left as is otherwise, to keep the
+// error of an earlier item.
+LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, char *dest_data, int64_t dest_len, int32_t *iostat, int64_t *offset) {
     int64_t value_offset;
     if (string_read_scalar_item(&src_data, &src_len, &offset, &value_offset)) {
         return;
     }
     int64_t pos = offset ? *offset : 0;
 
-    while (pos < src_len && (src_data[pos] == ' ' || src_data[pos] == '\t')) {
-        pos++;
+    if (string_read_null_value(src_data, src_len, &pos)) {
+        if (offset) *offset = pos;
+        return;
     }
-    if (offset && pos < src_len && src_data[pos] == ',') {
-        int64_t look = pos + 1;
-        // skip spaces after comma
-        while (look < src_len && (src_data[look] == ' ' || src_data[look] == '\t')) {
-            look++;
-        }
-        if (look >= src_len || src_data[look] == ',') {
-            pos++;
-            *offset = pos;
+    if (pos >= src_len) {
+        if (offset) *offset = pos;
+        if (iostat) {
+            if (*iostat == 0) *iostat = -1;
             return;
         }
-        pos++;  // consume comma and continue
+        fprintf(stderr, "Error: End of file for item in list input\n");
+        error_exit();
     }
     if (pos < src_len && (src_data[pos] == '\'' || src_data[pos] == '"')) {
         char delim = src_data[pos];
@@ -21784,9 +21818,10 @@ LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, cha
         pad_with_spaces(dest_data, dest_pos, dest_len);
     } else if (offset) {
         // Multi-value read: read one token (until separator)
+        char lsep = list_directed_separator(-1);
         int64_t start = pos;
-        while (pos < src_len && src_data[pos] != ' ' && src_data[pos] != '\t' &&
-               src_data[pos] != ',' && src_data[pos] != '\n') {
+        while (pos < src_len && !isspace((unsigned char)src_data[pos]) &&
+               src_data[pos] != lsep) {
             pos++;
         }
         int64_t token_len = pos - start;
@@ -22799,70 +22834,14 @@ LFORTRAN_API void _lfortran_string_read_c80_array(char *str, int64_t len, char *
 #endif
 
 LFORTRAN_API void _lfortran_string_read_str_array(char *str, int64_t len, char *format,
-        char *arr, int64_t elem_len, int64_t array_size, int64_t stride, int64_t *offset) {
+        char *arr, int64_t elem_len, int64_t array_size, int64_t stride,
+        int32_t *iostat, int64_t *offset) {
     (void)format;
-    const char *pos = str + string_read_array_start(len, offset);
-    const char *end = str + len;
-    int64_t count = 0;
-    while (count < array_size) {
-        int64_t cur = pos - str;
-        string_read_item_kind item = string_read_item(str, len, &cur);
-        pos = str + cur;
-        if (item == STRING_READ_REPEAT) {
-            _lfortran_string_read_str(lf_string_repeat.text,
-                lf_string_repeat.text_len, arr + count * stride * elem_len,
-                elem_len, NULL);
-        }
-        if (item != STRING_READ_VALUE) {
-            count++;
-            continue;
-        }
-        // Skip whitespace and common separators
-        while (pos < end && (isspace((unsigned char)*pos) || *pos == ',')) {
-            pos++;
-        }
-        if (pos >= end) break;
-
-        char *dest = arr + count * stride * elem_len;
-        int64_t dest_pos = 0;
-
-        if (*pos == '\'' || *pos == '"') {
-            // Quoted string
-            char delim = *pos;
-            pos++;
-            while (pos < end) {
-                if (*pos == delim) {
-                    pos++;
-                    if (pos < end && *pos == delim) {
-                        // Escaped delimiter
-                        if (dest_pos < elem_len) {
-                            dest[dest_pos++] = delim;
-                        }
-                        pos++;
-                    } else {
-                        break;
-                    }
-                } else {
-                    if (dest_pos < elem_len) {
-                        dest[dest_pos++] = *pos;
-                    }
-                    pos++;
-                }
-            }
-        } else {
-            // Unquoted word - delimited by whitespace or comma
-            while (pos < end && !isspace((unsigned char)*pos) && *pos != ',') {
-                if (dest_pos < elem_len) {
-                    dest[dest_pos++] = *pos;
-                }
-                pos++;
-            }
-        }
-        // Pad remaining with spaces (Fortran convention)
-        pad_with_spaces(dest, dest_pos, elem_len);
-        count++;
+    for (int64_t i = 0; i < array_size; i++) {
+        _lfortran_string_read_str(str, len, arr + i * stride * elem_len,
+            elem_len, iostat, offset);
+        if (iostat && *iostat != 0) return;
     }
-    if (offset) *offset = pos - str;
 }
 
 LFORTRAN_API void _lpython_close(int64_t fd)

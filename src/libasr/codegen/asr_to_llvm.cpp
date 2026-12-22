@@ -28752,7 +28752,9 @@ public:
                 { character_type /*src_data*/, i64_type /*src_length*/,
                   character_type /*format*/, character_type /*first element*/,
                   i64_type /*elem_len*/, i64_type /*array_size*/,
-                  i64_type /*stride*/, i64_type->getPointerTo() /*offset*/ },
+                  i64_type /*stride*/,
+                  llvm::Type::getInt32Ty(context)->getPointerTo() /*iostat*/,
+                  i64_type->getPointerTo() /*offset*/ },
                 false);
         }
         llvm::Type* el_type = llvm_utils->get_el_type(item,
@@ -28914,7 +28916,7 @@ public:
                     llvm::Type::getInt8Ty(context), data,
                     builder->CreateMul(offset, elem_len));
                 builder->CreateCall(fn, { str_src_data, str_src_len, fmt, first,
-                    elem_len, n_elems, stride, str_offset });
+                    elem_len, n_elems, stride, iostat, str_offset });
             } else {
                 llvm::Value* first = builder->CreateBitCast(
                     llvm_utils->create_ptr_gep2(el_type, data, offset),
@@ -29112,13 +29114,14 @@ public:
                           llvm_utils->i64,
                           character_type,
                           llvm_utils->i64,
+                          llvm_utils->i32->getPointerTo(),
                           llvm_utils->i64->getPointerTo()
                         });
                     llvm::Value* dest_data, *dest_len;
                     std::tie(dest_data, dest_len) = llvm_utils->get_string_length_data(
                         ASRUtils::get_string_type(elem_type), elem_ptr);
                     builder->CreateCall(str_fn, {str_src_data, str_src_len,
-                        dest_data, dest_len, str_offset});
+                        dest_data, dest_len, iostat, str_offset});
                 } else if (is_string) {
                     llvm::Type* llvm_elem_type = llvm_utils->get_type_from_ttype_t_util(
                         idl->m_values[vi], elem_type, module.get());
@@ -29835,6 +29838,7 @@ public:
                                 llvm_utils->i64 /*src_length*/,
                                 character_type /*dest_data*/,
                                 llvm_utils->i64 /*dest_length*/,
+                                llvm_utils->i32->getPointerTo() /*iostat*/,
                                 llvm_utils->i64->getPointerTo() /*offset*/
                             },
                             false);
@@ -29892,23 +29896,8 @@ public:
                         llvm::Value* dest_data, *dest_len;
                         std::tie(dest_data, dest_len) = llvm_utils->get_string_length_data(
                             ASRUtils::get_string_type(x.m_values[i]), dest);
-                        builder->CreateCall(fn, { str_src_data, str_src_len, dest_data, dest_len, str_offset });
+                        builder->CreateCall(fn, { str_src_data, str_src_len, dest_data, dest_len, iostat, str_offset });
                     } else if (ASRUtils::is_array(type)) {
-                        if (x.m_iostat && ASRUtils::is_array_of_strings(type)) {
-                            // String array runtime does not return iostat; assume success.
-                            int64_t ptr_copy = ptr_loads;
-                            ptr_loads = 0;
-
-                            this->visit_expr_wrapper(x.m_iostat);
-                            llvm::Value* ios_ptr = tmp;
-
-                            ptr_loads = ptr_copy;
-
-                            builder->CreateStore(
-                                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
-                                ios_ptr
-                            );
-                        }
                         emit_string_read_array(x.m_values[i], var_to_read_into, fn, fmt,
                             str_src_data, str_src_len, iostat, str_offset);
                     } else {
