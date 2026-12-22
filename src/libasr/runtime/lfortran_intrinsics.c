@@ -4139,7 +4139,8 @@ static bool is_format_match(char format_value, Primitive_Types current_arg_type)
     // Special conditions that are allowed by gfortran.
     bool special_conditions = (lowered_format_value == 'l' && current_arg_correct_format == 'a') ||
                                (lowered_format_value == 'a' && (current_arg_correct_format == 'l' ||
-                                                                current_arg_correct_format == 'i')) ||
+                                                                current_arg_correct_format == 'i' ||
+                                                                current_arg_correct_format == 'f')) ||
                                (lowered_format_value == 'b' && (current_arg_correct_format == 'i' || current_arg_correct_format == 'f'));
 
     if(lowered_format_value != current_arg_correct_format && !special_conditions){
@@ -6833,21 +6834,29 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                 }
                 dtio_fill_before_field(result, result_extent, &fill_from, &field_written, result_len);
                 if (tolower(value[0]) == 'a') {
-                    // For integer values with A editing, transfer the bytes of the
-                    // internal representation as a character string of length equal
-                    // to the kind width (leftmost bytes if the field is narrower,
-                    // right-justified with blanks if wider).
+                    // For numeric values (integer or real) with A editing, transfer
+                    // the bytes of the internal representation as a character string
+                    // of length equal to the storage size (leftmost bytes if the
+                    // field is narrower, right-justified with blanks if wider).
                     if (s_info.current_element_type == INTEGER_8_TYPE ||
                         s_info.current_element_type == INTEGER_16_TYPE ||
                         s_info.current_element_type == INTEGER_32_TYPE ||
                         s_info.current_element_type == INTEGER_64_TYPE ||
-                        s_info.current_element_type == INTEGER_128_TYPE ) {
+                        s_info.current_element_type == INTEGER_128_TYPE ||
+                        s_info.current_element_type == FLOAT_32_TYPE ||
+                        s_info.current_element_type == FLOAT_64_TYPE ||
+                        s_info.current_element_type == FLOAT_80_TYPE ||
+                        s_info.current_element_type == FLOAT_128_TYPE) {
                         int64_t len = 1;
                         switch (s_info.current_element_type) {
                             case INTEGER_16_TYPE: len = 2; break;
-                            case INTEGER_32_TYPE: len = 4; break;
-                            case INTEGER_64_TYPE: len = 8; break;
-                            case INTEGER_128_TYPE: len = 16; break;
+                            case INTEGER_32_TYPE:
+                            case FLOAT_32_TYPE: len = 4; break;
+                            case INTEGER_64_TYPE:
+                            case FLOAT_64_TYPE: len = 8; break;
+                            case FLOAT_80_TYPE: len = REAL10_SIZE; break;
+                            case INTEGER_128_TYPE:
+                            case FLOAT_128_TYPE: len = 16; break;
                             default: break;
                         }
                         const char* bytes = (const char*)s_info.current_arg_info.current_arg;
@@ -18731,23 +18740,33 @@ static bool handle_read_A(InputSource *inputSource, va_list *args, int width, bo
         ArrayReadCont *arr_cont)
 {
     if (arr_cont->active) {
-        if (!arr_cont->is_char) {
+        if (arr_cont->is_char) {
+            int32_t i = arr_cont->current_idx;
+            size_t elem_bytes = (size_t)arr_cont->char_len * (size_t)arr_cont->char_kind;
+            int64_t offset = get_array_read_offset(arr_cont, i);
+            char* str_data = (char*)arr_cont->data_ptr + offset * (int64_t)elem_bytes;
+            if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
+                    consumed_newline, pad_no, str_data, arr_cont->char_len,
+                    arr_cont->char_kind)) {
+                arr_cont->active = false;
+                return false;
+            }
+            arr_cont->current_idx++;
+            if (arr_cont->current_idx >= arr_cont->n_elems) arr_cont->active = false;
+            return true;
+        }
+        if (!is_formatted_read_numeric(arr_cont->elem_tc)) {
             if (iostat) *iostat = 5010;
             arr_cont->active = false;
             return false;
         }
-        int32_t i = arr_cont->current_idx;
-        size_t elem_bytes = (size_t)arr_cont->char_len * (size_t)arr_cont->char_kind;
-        int64_t offset = get_array_read_offset(arr_cont, i);
-        char* str_data = (char*)arr_cont->data_ptr + offset * (int64_t)elem_bytes;
         if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
-                consumed_newline, pad_no, str_data, arr_cont->char_len,
-                arr_cont->char_kind)) {
+                consumed_newline, pad_no, (char*)array_read_target(arr_cont),
+                (int64_t)arr_cont->component_sz, 1)) {
             arr_cont->active = false;
             return false;
         }
-        arr_cont->current_idx++;
-        if (arr_cont->current_idx >= arr_cont->n_elems) arr_cont->active = false;
+        advance_array_read(arr_cont);
         return true;
     }
 
@@ -18760,43 +18779,78 @@ static bool handle_read_A(InputSource *inputSource, va_list *args, int width, bo
         int32_t rank = va_arg(*args, int32_t);
         int32_t* extents = va_arg(*args, int32_t*);
         int32_t* strides = va_arg(*args, int32_t*);
-        int64_t str_len = va_arg(*args, int64_t);
-        if (type_code == 8) {
-            char_kind = va_arg(*args, int32_t);
+        if (type_code == 0 || type_code == 8) {
+            int64_t str_len = va_arg(*args, int64_t);
+            if (type_code == 8) {
+                char_kind = va_arg(*args, int32_t);
+            }
+            (*arg_idx)++;
+
+            if (data_ptr == NULL) {
+                printf("Runtime Error: Unallocated string in formatted read\n");
+                error_exit();
+            }
+            if (n_elems <= 0) {
+                return true;
+            }
+            if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
+                    consumed_newline, pad_no, data_ptr, str_len, char_kind)) {
+                return false;
+            }
+            arr_cont->data_ptr = data_ptr;
+            arr_cont->elem_tc = type_code;
+            arr_cont->n_elems = n_elems;
+            arr_cont->rank = rank;
+            arr_cont->extents = extents;
+            arr_cont->strides = strides;
+            arr_cont->current_idx = 1;
+            arr_cont->is_complex = false;
+            arr_cont->reading_imag = false;
+            arr_cont->component_sz = 0;
+            arr_cont->elem_sz = (size_t)str_len * (size_t)char_kind;
+            arr_cont->is_char = true;
+            arr_cont->char_kind = char_kind;
+            arr_cont->char_len = str_len;
+            arr_cont->active = (n_elems > 1);
+            return true;
         }
         (*arg_idx)++;
-
-        if (data_ptr == NULL) {
-            printf("Runtime Error: Unallocated string in formatted read\n");
-            error_exit();
-        }
         if (n_elems <= 0) {
             return true;
         }
-        if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
-                consumed_newline, pad_no, data_ptr, str_len, char_kind)) {
+        if (!start_array_read(arr_cont, is_formatted_read_numeric, type_code,
+                data_ptr, n_elems, rank, extents, strides)) {
+            if (iostat) *iostat = 5010;
             return false;
         }
-        arr_cont->data_ptr = data_ptr;
-        arr_cont->elem_tc = type_code;
-        arr_cont->n_elems = n_elems;
-        arr_cont->rank = rank;
-        arr_cont->extents = extents;
-        arr_cont->strides = strides;
-        arr_cont->current_idx = 1;
-        arr_cont->is_complex = false;
-        arr_cont->reading_imag = false;
-        arr_cont->component_sz = 0;
-        arr_cont->elem_sz = (size_t)str_len * (size_t)char_kind;
-        arr_cont->is_char = true;
-        arr_cont->char_kind = char_kind;
-        arr_cont->char_len = str_len;
-        arr_cont->active = (n_elems > 1);
+        if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
+                consumed_newline, pad_no, (char*)array_read_target(arr_cont),
+                (int64_t)arr_cont->component_sz, 1)) {
+            arr_cont->active = false;
+            return false;
+        }
+        advance_array_read(arr_cont);
         return true;
     }
 
     if (!is_character_read_target(&t)) {
-        return read_target_type_mismatch(iostat, &t);
+        if (!is_formatted_read_numeric(t.type_code)) {
+            return read_target_type_mismatch(iostat, &t);
+        }
+        size_t item_bytes = formatted_read_component_size(t.type_code);
+        if (item_bytes == 0) {
+            return read_target_type_mismatch(iostat, &t);
+        }
+        if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
+                consumed_newline, pad_no, (char*)t.ptr, (int64_t)item_bytes, 1)) {
+            return false;
+        }
+        if (is_formatted_read_complex(t.type_code)) {
+            return read_character_target(inputSource, width, advance_no, iostat, chunk,
+                consumed_newline, pad_no, (char*)t.ptr + item_bytes,
+                (int64_t)item_bytes, 1);
+        }
+        return true;
     }
     return read_character_target(inputSource, width, advance_no, iostat, chunk,
         consumed_newline, pad_no, (char*)t.ptr, t.len, t.kind);
