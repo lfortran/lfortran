@@ -29537,41 +29537,38 @@ public:
             emit_formatted_read(x, unit_val, iostat, read_size, advance, advance_length, is_string);
         } else {
             llvm::Value* var_to_read_into = nullptr; // Var expression that we'll read into.
-            // For multi-value list-directed internal reads, track position
+            // The state of a list-directed internal read, which its items
+            // share: the position in the internal file, the length of a
+            // record, and whether a separator is due (see string_read_item
+            // in the runtime).
             llvm::Value *str_offset = nullptr;
             llvm::Value *str_src_data = nullptr, *str_src_len = nullptr;
-            bool is_string_array_unit = false;
-            llvm::Value *str_src_elem_len = nullptr;
-            llvm::Function *array_next_record = nullptr;
             if (is_string) {
-                str_offset = llvm_utils->CreateAlloca(
-                    llvm::Type::getInt64Ty(context), nullptr, "str_read_offset");
-                builder->CreateStore(
-                    llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), 0),
-                    str_offset);
+                llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+                llvm::Value* record_len;
                 ASR::ttype_t* unit_type = ASRUtils::expr_type(x.m_unit);
                 if (ASRUtils::is_array(unit_type)) {
                     // The string_format_array_args pass makes an internal
                     // file that is an array a PointerArray, which is its
                     // contiguous records.
-                    is_string_array_unit = true;
                     str_src_data = llvm_utils->get_stringArray_data(unit_type, unit_val);
                     llvm::Value* elem_len = llvm_utils->get_stringArray_length(unit_type, unit_val);
                     llvm::Value* n_elems = contiguous_array_size(x.m_unit);
-                    str_src_elem_len = elem_len;
+                    record_len = elem_len;
                     str_src_len = builder->CreateMul(elem_len, n_elems);
-                    array_next_record = LLVM::get_or_declare_function(*module,
-                        "_lfortran_string_array_next_record",
-                        llvm_utils->void_type, {
-                            character_type,
-                            llvm_utils->i64,
-                            llvm_utils->i64,
-                            llvm_utils->i64->getPointerTo()
-                        });
                 } else {
                     std::tie(str_src_data, str_src_len) = llvm_utils->get_string_length_data(
                         ASRUtils::get_string_type(x.m_unit), unit_val);
+                    record_len = str_src_len;
                 }
+                str_offset = llvm_utils->CreateAlloca(i64_type,
+                    llvm::ConstantInt::get(i64_type, 3), "str_read_offset");
+                llvm::Value* zero = llvm::ConstantInt::get(i64_type, 0);
+                builder->CreateStore(zero, str_offset);
+                builder->CreateStore(builder->CreateSExtOrTrunc(record_len, i64_type),
+                    llvm_utils->create_ptr_gep2(i64_type, str_offset, 1));
+                builder->CreateStore(zero,
+                    llvm_utils->create_ptr_gep2(i64_type, str_offset, 2));
             }
             for (size_t i=0; i<x.n_values; i++) {
                 // Handle ImpliedDoLoop: read(10,*) (vals(j), j=1,n)
@@ -29909,38 +29906,7 @@ public:
                                 module.get())->getPointerTo();
                             var_to_read_into = llvm_utils->CreateLoad2(t, var_to_read_into);
                         }
-                        if (is_string_array_unit) {
-                            // One array element is one record. Read from the
-                            // current position through the end of that record
-                            // only, after skipping a record with no value left.
-                            builder->CreateCall(array_next_record, {str_src_data,
-                                str_src_len, str_src_elem_len, str_offset});
-                            llvm::Value* saved_offset = llvm_utils->CreateLoad2(
-                                llvm::Type::getInt64Ty(context), str_offset);
-                            llvm::Value* elem_offset = builder->CreateURem(
-                                saved_offset, str_src_elem_len);
-                            llvm::Value* remain_in_record = builder->CreateSub(
-                                str_src_elem_len, elem_offset);
-                            llvm::Value* remain_total = builder->CreateSub(
-                                str_src_len, saved_offset);
-                            llvm::Value* record_len = builder->CreateSelect(
-                                builder->CreateICmpULT(remain_total, remain_in_record),
-                                remain_total, remain_in_record);
-                            llvm::Value* record_data = llvm_utils->create_ptr_gep2(
-                                llvm::Type::getInt8Ty(context), str_src_data, saved_offset);
-                            llvm::Value* record_offset = llvm_utils->CreateAlloca(
-                                llvm::Type::getInt64Ty(context), nullptr, "str_record_offset");
-                            builder->CreateStore(llvm::ConstantInt::get(
-                                llvm::Type::getInt64Ty(context), 0), record_offset);
-                            builder->CreateCall(fn, {record_data, record_len, fmt,
-                                var_to_read_into, iostat, record_offset});
-                            llvm::Value* consumed = llvm_utils->CreateLoad2(
-                                llvm::Type::getInt64Ty(context), record_offset);
-                            builder->CreateStore(builder->CreateAdd(saved_offset, consumed),
-                                str_offset);
-                        } else {
-                            builder->CreateCall(fn, { str_src_data, str_src_len, fmt, var_to_read_into, iostat, str_offset });
-                        }
+                        builder->CreateCall(fn, { str_src_data, str_src_len, fmt, var_to_read_into, iostat, str_offset });
                     }
                     // Copy temporary i32 iostat back to user's variable
                     if (iostat_user && iostat_kind != 4) {
