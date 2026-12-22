@@ -6857,3 +6857,76 @@ contains
         deallocate(a_in)  ! {Error} cannot deallocate intent(in) variable `a_in`
     end subroutine
 end module
+
+! F2018 16.9.16, 11.1.3.3, 11.1.11.2: the TARGET= argument of `associated`
+! must have the POINTER or TARGET attribute. An associate name in ASSOCIATE
+! or SELECT TYPE has TARGET only when its selector is a variable (or data
+! pointer function reference) with TARGET or POINTER; parenthesized selectors,
+! non-target variables, and non-pointer function results do not confer TARGET.
+module cc1_associated_target_attr
+    implicit none
+    type :: cc1_ata_box
+        integer :: x = 1
+    end type
+contains
+    function cc1_ata_make_box() result(res)
+        class(*), allocatable :: res
+        allocate(res, source=cc1_ata_box(2))
+    end function
+
+    subroutine cc1_ata_check()
+        integer, target :: t
+        integer :: nt
+        integer, pointer :: ip
+        type(cc1_ata_box), target :: b
+        type(cc1_ata_box), pointer :: bp
+        class(*), allocatable :: ua
+        class(*), pointer :: up
+        logical :: ok
+
+        t = 1
+        nt = 2
+        ip => t
+        bp => b
+        up => b
+        allocate(ua, source=b)
+
+        ok = associated(ip, nt)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        ok = associated(ip, (t))  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+
+        associate (a => nt)
+            ok = associated(ip, a)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+            associate (a2 => a)
+                ok = associated(ip, a2)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+            end associate
+        end associate
+
+        associate (a => (t))
+            ok = associated(ip, a)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end associate
+
+        select type (pval => ua)
+        type is (cc1_ata_box)
+            ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        type is (integer)
+            ok = associated(ip, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end select
+
+        select type (pval => cc1_ata_make_box())
+        type is (cc1_ata_box)
+            ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end select
+
+        select type (pval => (up))
+        type is (cc1_ata_box)
+            ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end select
+
+        select type (ua)
+        type is (cc1_ata_box)
+            ok = associated(bp, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        type is (integer)
+            ok = associated(ip, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end select
+    end subroutine
+end module

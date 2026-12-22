@@ -27263,6 +27263,102 @@ public:
         return res;
     }
 
+    bool is_select_type_cast(const ASR::Cast_t &c) {
+        return c.m_kind == ASR::cast_kindType::ClassToIntrinsic ||
+               c.m_kind == ASR::cast_kindType::ClassToStruct ||
+               c.m_kind == ASR::cast_kindType::ClassToClass;
+    }
+
+    // Whether `expr` is a valid pointer target in semantics (F2018 10.2.2,
+    // 11.1.3.3, 11.1.11.2, 16.9.16). Unlike
+    // `ASRUtils::is_valid_pointer_assignment_target`, this respects
+    // `associate_variables`, whose ASR types use `Pointer_t` internally even
+    // though associate names never have the POINTER attribute and have TARGET
+    // only when `m_target_attr` is set.
+    bool is_valid_pointer_target(ASR::expr_t *expr) {
+        if (expr == nullptr || ASR::is_a<ASR::IfExp_t>(*expr)) {
+            return false;
+        }
+        if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*expr)) {
+            return is_valid_pointer_target(
+                ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+        }
+        if (ASR::is_a<ASR::Cast_t>(*expr)) {
+            ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(expr);
+            return is_select_type_cast(*c) && is_valid_pointer_target(c->m_arg);
+        }
+        if (ASR::is_a<ASR::Var_t>(*expr)) {
+            if (ASRUtils::get_procedure_type_from_expr(expr) != nullptr) {
+                return true;
+            }
+            ASR::Variable_t *var = ASRUtils::get_variable_from_symbol(
+                ASR::down_cast<ASR::Var_t>(expr)->m_v);
+            if (var == nullptr) {
+                return false;
+            }
+            if (is_associate_name_var(expr) ||
+                    var->m_storage == ASR::storage_typeType::Association) {
+                return var->m_target_attr;
+            }
+            return ASRUtils::is_pointer(var->m_type) || var->m_target_attr;
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*expr)) {
+            ASR::StructInstanceMember_t *member =
+                ASR::down_cast<ASR::StructInstanceMember_t>(expr);
+            ASR::Variable_t *member_var =
+                ASRUtils::get_variable_from_symbol(member->m_m);
+            if (member_var != nullptr &&
+                    (ASRUtils::is_pointer(member_var->m_type) ||
+                     member_var->m_target_attr ||
+                     ASRUtils::get_procedure_pointer_component_type(member_var) != nullptr)) {
+                return true;
+            }
+            return is_valid_pointer_target(member->m_v);
+        }
+        if (ASR::is_a<ASR::ArrayItem_t>(*expr)) {
+            ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(expr);
+            if (ASRUtils::is_array_indexed_with_array_indices(item)) {
+                return false;
+            }
+            return is_valid_pointer_target(item->m_v);
+        }
+        if (ASR::is_a<ASR::ArraySection_t>(*expr)) {
+            ASR::ArraySection_t *section =
+                ASR::down_cast<ASR::ArraySection_t>(expr);
+            if (ASRUtils::is_array_indexed_with_array_indices(section)) {
+                return false;
+            }
+            return is_valid_pointer_target(section->m_v);
+        }
+        if (ASR::is_a<ASR::StringSection_t>(*expr)) {
+            return is_valid_pointer_target(
+                ASR::down_cast<ASR::StringSection_t>(expr)->m_arg);
+        }
+        if (ASR::is_a<ASR::StringItem_t>(*expr)) {
+            return is_valid_pointer_target(
+                ASR::down_cast<ASR::StringItem_t>(expr)->m_arg);
+        }
+        if (ASR::is_a<ASR::ComplexRe_t>(*expr)) {
+            return is_valid_pointer_target(
+                ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+        }
+        if (ASR::is_a<ASR::ComplexIm_t>(*expr)) {
+            return is_valid_pointer_target(
+                ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+        }
+        if (ASR::is_a<ASR::FunctionCall_t>(*expr)) {
+            ASR::ttype_t *ret_type = ASRUtils::expr_type(expr);
+            return ASRUtils::is_pointer(ret_type) ||
+                ASR::is_a<ASR::FunctionType_t>(
+                    *ASRUtils::type_get_past_pointer(ret_type));
+        }
+        if (ASR::is_a<ASR::PointerToCPtr_t>(*expr) ||
+                ASR::is_a<ASR::GetPointer_t>(*expr)) {
+            return true;
+        }
+        return false;
+    }
+
     ASR::asr_t* create_Associated(const AST::FuncCallOrArray_t& x) {
         // F2018 16.9.16: NULL() without MOLD has no pointer context here, so
         // reject it as TARGET= before visiting arguments.
@@ -27300,18 +27396,9 @@ public:
                     throw SemanticAbort();
                 }
             }
-            ASR::expr_t* tgt_inner = tgt_;
-            if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*tgt_inner)) {
-                tgt_inner = ASR::down_cast<ASR::ArrayPhysicalCast_t>(tgt_inner)->m_arg;
-            }
-            if (!ASR::is_a<ASR::Var_t>(*tgt_inner) &&
-                !ASR::is_a<ASR::ArrayItem_t>(*tgt_inner) &&
-                !ASR::is_a<ASR::ArraySection_t>(*tgt_inner) &&
-                !ASR::is_a<ASR::StringSection_t>(*tgt_inner) &&
-                !ASR::is_a<ASR::StructInstanceMember_t>(*tgt_inner) &&
-                !ASR::is_a<ASR::FunctionCall_t>(*tgt_inner) &&
-                !ASR::is_a<ASR::PointerToCPtr_t>(*tgt_inner) &&
-                !ASR::is_a<ASR::GetPointer_t>(*tgt_inner)) {
+            bool target_is_parenthesized = target_ast != nullptr &&
+                AST::is_a<AST::Parenthesis_t>(*target_ast);
+            if (target_is_parenthesized || !is_valid_pointer_target(tgt_)) {
                 diag.add(diag::Diagnostic(
                     "'target' argument of 'associated' intrinsic must be a pointer or "
                     "target variable or function",

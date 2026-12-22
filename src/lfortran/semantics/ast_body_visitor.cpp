@@ -6567,7 +6567,7 @@ public:
             bool selector_has_target = !selector_is_parenthesized &&
                 (create_associate_stmt || copy_back) &&
                 !selector_is_function_result &&
-                ASRUtils::is_valid_pointer_assignment_target(tmp_expr);
+                is_valid_pointer_target(tmp_expr);
             bool contiguous = create_associate_stmt && ASRUtils::is_array(tmp_type) &&
                 ASRUtils::is_simply_contiguous(tmp_expr);
             ASR::asr_t *v = ASRUtils::make_Variable_t_util(al, x.base.base.loc, new_scope,
@@ -8446,6 +8446,14 @@ public:
         }
         visit_expr(*x.m_selector);
         ASR::expr_t* m_selector = ASRUtils::EXPR(tmp);
+        // F2018 11.1.11.2 / 11.1.3.3: the associating entity has the TARGET
+        // attribute if and only if the selector is a variable (including a
+        // data-pointer function reference, R902) with the TARGET or POINTER
+        // attribute. A parenthesized selector is an expression, not a variable.
+        bool selector_is_parenthesized =
+            AST::is_a<AST::Parenthesis_t>(*x.m_selector);
+        bool selector_has_target = !selector_is_parenthesized &&
+            is_valid_pointer_target(m_selector);
         // The selector of `select type` must be polymorphic (i.e. of type
         // `class(derived)` or `class(*)`). A non-polymorphic selector (e.g. a
         // plain integer) used to segfault later when matching a `type is`
@@ -8641,12 +8649,26 @@ public:
                     al, x.base.base.loc, current_scope, assoc_name,
                     nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
                     ASR::storage_typeType::Default, nullptr, nullptr, ASR::abiType::Source,
-                    ASR::accessType::Public, ASR::presenceType::Required, false));
+                    ASR::accessType::Public, ASR::presenceType::Required, false,
+                    selector_has_target));
                 current_scope->add_symbol(std::string(assoc_name), assoc_sym);
                 assoc_variable = ASR::down_cast<ASR::Variable_t>(assoc_sym);
             } else if (selector_variable) {
                 assoc_variable = selector_variable;
             }
+            struct AssocVarGuard {
+                std::set<ASR::symbol_t*> &vars;
+                ASR::symbol_t *sym;
+                AssocVarGuard(std::set<ASR::symbol_t*> &v, ASR::symbol_t *s)
+                    : vars(v), sym(s) {
+                    if (sym) vars.insert(sym);
+                }
+                ~AssocVarGuard() {
+                    if (sym) vars.erase(sym);
+                }
+                AssocVarGuard(const AssocVarGuard &) = delete;
+                AssocVarGuard &operator=(const AssocVarGuard &) = delete;
+            } assoc_var_guard{associate_variables, assoc_sym};
             // `class is (t(4))` is a TypeStmtType with a CLASS derived-type-spec
             AST::AttrType_t* class_guard_spec = nullptr;
             if( AST::is_a<AST::TypeStmtType_t>(*x.m_body[i]) ) {
