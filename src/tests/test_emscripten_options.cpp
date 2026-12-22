@@ -1160,7 +1160,6 @@ TEST_CASE("CLI options comply with naming, length, and 80-column --help policy")
     // Hidden deprecated aliases must not appear in --help
     std::string help_text = parser.app.help();
     CHECK(help_text.find("--array-bounds-checking") == std::string::npos);
-    CHECK(help_text.find("--realloc-lhs-arrays") == std::string::npos);
     CHECK(help_text.find("--implicit-argument-casting") == std::string::npos);
     CHECK(help_text.find("--print-targets") == std::string::npos);
     CHECK(help_text.find("--module-mangling") == std::string::npos);
@@ -1168,7 +1167,10 @@ TEST_CASE("CLI options comply with naming, length, and 80-column --help policy")
     CHECK(help_text.find("--internal-procedure-thunks") == std::string::npos);
     // Positive canonical forms must appear in --help
     CHECK(help_text.find("--bounds-check") != std::string::npos);
-    CHECK(help_text.find("--realloc-lhs") != std::string::npos);
+    CHECK(help_text.find("--realloc-lhs-arrays") != std::string::npos);
+    CHECK(help_text.find("--style-suggestions") != std::string::npos);
+    CHECK(help_text.find("--continue-compilation") != std::string::npos);
+    CHECK(help_text.find("--no-color") != std::string::npos);
     CHECK(help_text.find("--implicit-arg-cast") != std::string::npos);
     CHECK(help_text.find("--show-targets") != std::string::npos);
     CHECK(help_text.find("--mangle LIST") != std::string::npos);
@@ -1183,11 +1185,11 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
             "--show-targets", "--show-c-include-dir", "--show-gpu-kernel",
             "--dump-passes", "--dump-passes-f90", "--verify-passes",
             "--clean-temps", "--intrinsic-mods", "--leading-space",
-            "--realloc-lhs", "--implicit-arg-cast", "--logical-cast",
+            "--realloc-lhs-arrays", "--implicit-arg-cast", "--logical-cast",
             "--no-bounds-check", "--strict-bounds-check",
             "--max-proc-thunks=16", "--gpu-compiler=clang++",
             "--gpu-cpu-fallback", "--gpu-loop-opts=fuse,swap",
-            "--gpu-split-min=64", "--keep-going", "--no-style-warnings",
+            "--gpu-split-min=64", "--continue-compilation", "--no-style-suggestions",
             "--no-error-banner", "--no-prescan", "--no-indent",
             "--no-loc", "--no-member-names", "--no-fast-math",
             "--mangle=mod,global,underscore-ext",
@@ -1283,9 +1285,8 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
 
     // Left-to-right precedence between hidden aliases and --no-<canonical>
     {
-        CHECK(!parse_ok({"--continue-compilation", "--no-keep-going", "input.f90"}).compiler_options.continue_compilation);
-        CHECK(parse_ok({"--no-keep-going", "--continue-compilation", "input.f90"}).compiler_options.continue_compilation);
         CHECK(!parse_ok({"--dump-all-passes", "--no-dump-passes", "input.f90"}).compiler_options.po.dump_all_passes);
+        CHECK(parse_ok({"--no-dump-passes", "--dump-all-passes", "input.f90"}).compiler_options.po.dump_all_passes);
         CHECK(!parse_ok({"--verify-all-passes", "--no-verify-passes", "input.f90"}).compiler_options.po.verify_all_passes);
         CHECK(!parse_ok({"--with-intrinsic-mods", "--no-intrinsic-mods", "input.f90"}).compiler_options.po.with_intrinsic_mods);
         CHECK(!parse_ok({"--gpu-allow-cpu-fallback", "--no-gpu-cpu-fallback", "input.f90"}).compiler_options.po.gpu_allow_cpu_fallback);
@@ -1294,20 +1295,17 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
     // Quiet aliases emit no warnings by default, but warn with --warnings=deprecated-option
     {
         auto quiet = parse_ok({
-            "--array-bounds-checking", "--realloc-lhs-arrays",
-            "--implicit-argument-casting", "--no-style-suggestions",
-            "--print-targets", "--with-intrinsic-mods", "--continue-compilation",
-            "--device-compiler=clang++", "input.f90"
+            "--array-bounds-checking", "--implicit-argument-casting",
+            "--print-targets", "--with-intrinsic-mods",
+            "--device-compiler=clang++", "--no-color", "input.f90"
         });
         CHECK(quiet.option_warnings.empty());
         CHECK(quiet.compiler_options.po.bounds_checking);
-        CHECK(quiet.compiler_options.po.realloc_lhs_arrays);
         CHECK(quiet.compiler_options.implicit_argument_casting);
-        CHECK(!quiet.compiler_options.show_style_suggestions);
         CHECK(quiet.print_targets);
         CHECK(quiet.compiler_options.po.with_intrinsic_mods);
-        CHECK(quiet.compiler_options.continue_compilation);
         CHECK(quiet.compiler_options.device_compiler == "clang++");
+        CHECK(quiet.arg_color == "never");
 
         auto has_warning = [](const std::vector<std::string> &ws, const std::string &needle) {
             for (const std::string &w : ws) {
@@ -1318,11 +1316,12 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
 
         auto audited = parse_ok({
             "--warnings=deprecated-option", "--array-bounds-checking",
-            "--realloc-lhs-arrays", "input.f90"
+            "--implicit-argument-casting", "--no-color", "input.f90"
         });
+        // --no-color is not deprecated, so only 2 deprecation warnings
         REQUIRE(audited.option_warnings.size() == 2);
         CHECK(has_warning(audited.option_warnings, "--bounds-check"));
-        CHECK(has_warning(audited.option_warnings, "--realloc-lhs"));
+        CHECK(has_warning(audited.option_warnings, "--implicit-arg-cast"));
     }
 
     // Warn-by-default aliases warn immediately and respect --no-warnings=deprecated-option

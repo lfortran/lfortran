@@ -353,7 +353,7 @@ but the options above are the recommended ones.
 * `--implicit-typing`, Allow implicit typing; `--no-implicit-typing` disables it
 * `--openmp`, Enable OpenMP
 * `--leading-space`, Print leading white space if format is unspecified
-* `--realloc-lhs`, `--no-realloc-lhs`, Reallocate (or do not reallocate) left hand side automatically on assignment
+* `--realloc-lhs-arrays`, `--no-realloc-lhs-arrays`, Reallocate (or do not reallocate) left hand side arrays automatically on assignment
 * `--mangle=<list>`, Comma-separated symbol mangling options (`mod`, `intrinsic-mod`, `global`, `intrinsic`, `bindc`, `fortran`, `underscore`, `underscore-ext`, `all`)
 * `--target <value>`, Generate code for the given target
 * `-sSETTING[=VALUE]` or `-s SETTING[=VALUE]`, Forward a setting to the Emscripten driver when linking with an LLVM-based backend and `--target=wasm32-unknown-emscripten`. Repeat for multiple settings, for example `-sMODULARIZE -sEXPORT_ES6`. User settings follow the default stack and memory settings, so they can override them. Quote list or string values as single shell arguments, for example `"-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"`. These settings are not host linker arguments; `--linker-arg` forwarding is unchanged.
@@ -379,7 +379,7 @@ but the options above are the recommended ones.
 * `--error-banner`, `--no-error-banner`, Show (default) or turn off error banner
 * `--warnings[=<selector>]`, `--no-warnings[=<selector>]`, Report or hide the selected warning or group of warnings; see [Warnings](#warnings)
 * `--warnings-as-errors[=<selector>]`, `--no-warnings-as-errors[=<selector>]`, Make the selected reported warnings errors, or keep them warnings
-* `--style-warnings`, `--no-style-warnings`, Enable (default) or turn off style warnings
+* `--style-suggestions`, `--no-style-suggestions`, Enable (default) or turn off style suggestions
 * `-S`, Emit assembly, do not assemble or link
 * `--time-report`, Show compilation time report
 * `-v`, Be more verbose
@@ -426,8 +426,8 @@ diagnostic names the option that selects it:
 warning: '--mcpu=native' is deprecated; use '--cpu=native' instead [--warnings=deprecated-option]
 ```
 
-Style warnings are controlled separately by `--style-warnings` and
-`--no-style-warnings`, and are never made errors.
+Style suggestions are controlled separately by `--style-suggestions` and
+`--no-style-suggestions`, and are never made errors.
 
 ### Migrating from older options
 
@@ -443,7 +443,7 @@ validation. Each one is diagnosed at most once per invocation under the
 | `--mcpu=VALUE` | `--cpu=VALUE` | Warns by default |
 | `--mtune=VALUE` | `--tune=VALUE` | Warns by default |
 | `--disable-implicit-argument-casting` | `--no-implicit-arg-cast` | Warns by default |
-| `--disable-realloc-lhs-arrays` | `--no-realloc-lhs` | Warns by default |
+| `--disable-realloc-lhs-arrays` | `--no-realloc-lhs-arrays` | Warns by default |
 | `-fdefault-real-8` | `--default-real-kind=8` | Warns by default |
 | `-fdefault-double-8` | omit it; double precision already stays kind 8, even with `--default-real-kind=8` | Warns by default |
 | `--generate-object-code` | `--separate-compilation` (not `-c`) | Warns by default |
@@ -462,20 +462,16 @@ validation. Each one is diagnosed at most once per invocation under the
 | `-Wl,ARG1,ARG2` | `--linker-arg=ARG1 --linker-arg=ARG2`, one per argument, in order | Quiet by default |
 | `-fdefault-integer-8` | `--default-integer-kind=8` | Quiet by default |
 | `--disable-implicit-typing` | `--no-implicit-typing` | Quiet by default |
-| `--no-color` | `--color=never` | Quiet by default |
 | `--array-bounds-checking`, `--no-array-bounds-checking` | `--bounds-check`, `--no-bounds-check` | Quiet by default |
 | `--strict-array-bounds-checking` | `--strict-bounds-check` | Quiet by default |
-| `--realloc-lhs-arrays`, `--no-realloc-lhs-arrays` | `--realloc-lhs`, `--no-realloc-lhs` | Quiet by default |
 | `--implicit-argument-casting`, `--no-implicit-argument-casting` | `--implicit-arg-cast`, `--no-implicit-arg-cast` | Quiet by default |
 | `--logical-casting` | `--logical-cast` | Quiet by default |
-| `--style-suggestions`, `--no-style-suggestions` | `--style-warnings`, `--no-style-warnings` | Quiet by default |
 | `--print-targets` | `--show-targets` | Quiet by default |
 | `--print-c-include-dir` | `--show-c-include-dir` | Quiet by default |
 | `--show-gpu-kernel-source` | `--show-gpu-kernel` | Quiet by default |
 | `--verify-all-passes` | `--verify-passes` | Quiet by default |
 | `--with-intrinsic-mods` | `--intrinsic-mods` | Quiet by default |
 | `--print-leading-space` | `--leading-space` | Quiet by default |
-| `--continue-compilation` | `--keep-going` | Quiet by default |
 | `--internal-procedure-thunks=N` | `--max-proc-thunks=N` | Quiet by default |
 | `--device-compiler=CMD` | `--gpu-compiler=CMD` | Quiet by default |
 | `--gpu-allow-cpu-fallback` | `--gpu-cpu-fallback` | Quiet by default |

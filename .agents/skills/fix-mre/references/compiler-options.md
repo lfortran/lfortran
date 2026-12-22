@@ -22,7 +22,7 @@ for crisp single-line descriptions on an 80-column terminal:
 
 1. **Base boolean flags:** **`<= 24` characters** (including `--`, excluding
    any `no-` negation prefix). Sweet spot for common flags: `6–20` characters,
-   at most 3 words (e.g., `--fast`, `--infer`, `--show-asr`, `--realloc-lhs`).
+   at most 3 words (e.g., `--fast`, `--infer`, `--show-asr`, `--realloc-lhs-arrays`).
    Negation (`--no-<flag>`) adds 3 characters on the CLI (`<= 27`) while only
    the positive base form (`<= 24`) is printed in `--help`.
 2. **Value-taking options (`add_option`):** **`<= 18` characters** (including
@@ -88,13 +88,12 @@ verb-free noun phrase**:
 1. **Prefer zero-derived root nouns over `-ing` and `-ation`:**
    - `check` instead of `checking` (`--bounds-check`, `--strict-bounds-check`).
    - `cast` instead of `casting` (`--implicit-arg-cast`, `--logical-cast`).
-   - `realloc` instead of `reallocation` (`--realloc-lhs`).
+   - `realloc` instead of `reallocation` (`--realloc-lhs-arrays`).
 2. **Keep `-ing` ONLY when the root word is purely a data noun that would
    change meaning without `-ing`:** `--implicit-typing` (`--implicit-type`
    sounds like setting one data type).
 3. **Keep `-ation` ONLY for established textbook compounds that fit `<= 24`
-   chars:** `--separate-compilation` (22 chars). For error recovery, use
-   `--keep-going` (12 chars).
+   chars:** `--separate-compilation` (22 chars), `--continue-compilation` (22 chars).
 
 ### Word order, namespaces, limits, and paths
 
@@ -108,7 +107,7 @@ Follow the 3-slot template: `--<subsystem-or-verb>-<core-subject>[-<qualifier-or
    for the main target (`--arch`, `--cpu`, `--tune`) and add a prefix when
    distinguishing another target (`--gpu-arch`).
    *(Exceptions: `--show-gpu-kernel` starts with `--show-` as a stop-early
-   query; `--realloc-lhs` preserves standard Fortran `-frealloc-lhs` phrasing.)*
+   query; `--realloc-lhs-arrays` preserves standard Fortran `-frealloc-lhs` phrasing.)*
 2. **Numeric caps (`INT`) start with `--max-`:** Never name an integer limit
    like a boolean toggle (e.g., `--max-proc-thunks INT`, not
    `--internal-procedure-thunks INT`).
@@ -122,7 +121,7 @@ Follow the 3-slot template: `--<subsystem-or-verb>-<core-subject>[-<qualifier-or
 ### Singular vs. plural
 
 - **Boolean toggles over countable items/events -> Plural:** `--warnings`,
-  `--style-warnings`, `--save-temps`, `--clean-temps`, `--stack-arrays`,
+  `--style-suggestions`, `--save-temps`, `--clean-temps`, `--stack-arrays`,
   `--intrinsic-mods`, `--legacy-array-sections`, `--dump-passes`,
   `--verify-passes`, `--show-targets`, `--show-tokens`, `--member-names`.
 - **Value-taking options or mass concepts -> Singular:** `--pass`,
@@ -145,7 +144,7 @@ Always abbreviate the tokens below, and **spell out all other words in full**:
 | `loc` | `location` | `--loc` / `--no-loc` |
 | `temp` / `temps` | `temporary` / `temporaries` | `--save-temps`, `--clean-temps` |
 | `f90` *(format suffix)* | `fortran` *(as IR/dump suffix)* | `--show-ast-f90`, `--dump-passes-f90` |
-| `lhs` / `rhs` | `left-hand-side` / `right-hand-side` | `--realloc-lhs` |
+| `lhs` / `rhs` | `left-hand-side` / `right-hand-side` | `--realloc-lhs-arrays` |
 | `ast`, `asr`, `ir`, `cfg`, `gpu`, `cpu`, `cpp`, `c`, `wat`, `wasm`, `llvm`, `mlir` | Spelled-out equivalents | `--show-asr`, `--gpu-cpu-fallback` |
 
 *(Spell out in full: `implicit`, `bounds`, `check`, `cast`, `infer`, `indent`,
@@ -188,7 +187,7 @@ and respect `--` as the end of options.
    flag with both positive and negative forms (`--flag,!--no-flag` in CLI11),
    regardless of whether the default is `true` or `false`. This allows users
    and build scripts (`fpm`, `CMake`) to override flags left-to-right (e.g.,
-   `--fast --no-fast`, `--std=f23 --no-realloc-lhs`, `--bounds-check
+   `--fast --no-fast`, `--std=f23 --no-realloc-lhs-arrays`, `--bounds-check
    --no-bounds-check`).
 3. **Single-line `--help` rendering:** Display only the positive base flag
    (`--<flag>`, `<= 24` chars) in the `--help` left column, noting
@@ -226,8 +225,8 @@ even in a negative option.
 | Treat one warning as an error | `--warnings-as-errors=implicit-save` | `--no-warnings-as-errors=implicit-save` |
 
 `--warnings` restores the default set. `--warnings=all` requests every
-warning, including those off by default. Neither includes style warnings
-(`--style-warnings` / `--no-style-warnings`). Use the same selectors for
+warning, including those off by default. Neither includes style suggestions
+(`--style-suggestions` / `--no-style-suggestions`). Use the same selectors for
 reporting and severity. For example:
 
 ```console
@@ -236,7 +235,7 @@ lfortran --warnings-as-errors --no-warnings-as-errors=implicit-save x.f90
 
 An enabled `implicit-save` still appears as a warning. Other enabled warnings
 are errors. To silence that warning instead, use `--no-warnings=implicit-save`.
-Never suppress a language error or promote a style warning through these
+Never suppress a language error or promote a style suggestion through these
 options.
 
 ## Make combinations predictable

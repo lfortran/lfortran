@@ -46,6 +46,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--color=WHEN`: Color diagnostics and AST/ASR: `auto` (the default) colors
   only output to a terminal and not when the `NO_COLOR` environment variable
   is set to a non-empty value, `always` or `never`
+- `--no-color`: Turn off colored diagnostics and AST/ASR (same as `--color=never`)
 - `--indent`: Indent printed AST/ASR (default: on; `--no-indent` disables it)
 - `--tree`: Tree structure print ASR/AST
 - `--json`: Print ASR/AST Json format
@@ -78,9 +79,9 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--no-warnings[=SELECTOR]`: Do not report the selected warning or group; without `SELECTOR`, turn off all warnings
 - `--warnings-as-errors[=SELECTOR]`: Make the selected reported warnings errors; without `SELECTOR`, all of them
 - `--no-warnings-as-errors[=SELECTOR]`: Keep the selected reported warnings warnings; without `SELECTOR`, all of them. A warning name takes precedence over a group, and a group over the global options; among options of the same precedence, the last one wins
-- `--style-warnings`: Report style warnings (default: on; `--no-style-warnings` disables them)
+- `--style-suggestions`: Report style suggestions (default: on; `--no-style-suggestions` disables them)
 - `--error-banner`: Show error banner (default: on; `--no-error-banner` disables it)
-- `--keep-going`: Collect error messages and continue compilation after encountering semantic errors
+- `--continue-compilation`: Collect error messages and continue compilation after encountering semantic errors
 - `--error-format TEXT=human`: Control how errors are produced (human, short)
 - `--backend TEXT=llvm`: Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir, lean)
 - `--gpu-compiler TEXT=nvcc`: Toolchain driver used to compile and link GPU device code
@@ -112,7 +113,7 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--dump-passes-f90`: Apply all passes and dump the ASR after each pass into Fortran files
 - `--cumulative`: Apply all the passes cumulatively till the given pass
 - `--max-proc-thunks INT`: Maximum active internal procedure thunks (default: 8)
-- `--realloc-lhs`: Reallocate left hand side automatically on assignment (`--no-realloc-lhs` disables it)
+- `--realloc-lhs-arrays`: Reallocate left hand side arrays automatically on assignment (`--no-realloc-lhs-arrays` disables it)
 - `--mangle=LIST`: Comma-separated symbol mangling options (`mod`, `intrinsic-mod`, `global`, `intrinsic`, `bindc`, `fortran`, `underscore`, `underscore-ext`, `all`)
 - `--legacy-array-sections`: Enables passing array items as sections if required, and lets the elements of a dummy array whose last dimension is `1`, as in `a(lda, 1)`, be referenced past that dimension, as for an assumed-size `a(lda, *)`
 - `--ignore-pragma`: Ignores all the pragmas
@@ -136,7 +137,7 @@ Warn by default:
 
 - `--march=VALUE`, `--mcpu=VALUE`, `--mtune=VALUE`: use `--arch=VALUE`, `--cpu=VALUE`, `--tune=VALUE`
 - `--disable-implicit-argument-casting`: use `--no-implicit-arg-cast`
-- `--disable-realloc-lhs-arrays`: use `--no-realloc-lhs`
+- `--disable-realloc-lhs-arrays`: use `--no-realloc-lhs-arrays`
 - `-fdefault-real-8`: use `--default-real-kind=8`
 - `-fdefault-double-8`: omit it; double precision already stays kind 8
 - `--generate-object-code`: use `--separate-compilation`
@@ -150,19 +151,15 @@ Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extr
 - `-Wl,ARG1,ARG2`: use `--linker-arg=ARG1 --linker-arg=ARG2`
 - `-fdefault-integer-8`: use `--default-integer-kind=8`
 - `--disable-implicit-typing`: use `--no-implicit-typing`
-- `--no-color`: use `--color=never`
 - `--array-bounds-checking`, `--no-array-bounds-checking`: use `--bounds-check`, `--no-bounds-check`
 - `--strict-array-bounds-checking`: use `--strict-bounds-check`
-- `--realloc-lhs-arrays`, `--no-realloc-lhs-arrays`: use `--realloc-lhs`, `--no-realloc-lhs`
 - `--implicit-argument-casting`, `--no-implicit-argument-casting`: use `--implicit-arg-cast`, `--no-implicit-arg-cast`
 - `--logical-casting`: use `--logical-cast`
-- `--style-suggestions`, `--no-style-suggestions`: use `--style-warnings`, `--no-style-warnings`
 - `--print-targets`, `--print-c-include-dir`: use `--show-targets`, `--show-c-include-dir`
 - `--show-gpu-kernel-source`: use `--show-gpu-kernel`
 - `--verify-all-passes`: use `--verify-passes`
 - `--with-intrinsic-mods`: use `--intrinsic-mods`
 - `--print-leading-space`: use `--leading-space`
-- `--continue-compilation`: use `--keep-going`
 - `--internal-procedure-thunks=N`: use `--max-proc-thunks=N`
 - `--device-compiler=CMD`: use `--gpu-compiler=CMD`
 - `--gpu-allow-cpu-fallback`: use `--gpu-cpu-fallback`

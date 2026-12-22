@@ -580,7 +580,7 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> no_warnings_as_errors_args;
         bool arg_bounds_check = true;
         bool arg_fast_math = true;
-        bool arg_style_warnings = true;
+        bool arg_style_suggestions = true;
         bool arg_error_banner = true;
         bool arg_prescan = true;
         bool arg_indent = true;
@@ -608,11 +608,7 @@ namespace LCompilers::CommandLineInterface {
         bool alias_implicit_arg_cast = false;
         bool alias_no_implicit_arg_cast = false;
         bool alias_disable_implicit_arg_cast = false;
-        bool alias_realloc_lhs = false;
-        bool alias_no_realloc_lhs = false;
         bool alias_disable_realloc_lhs = false;
-        bool alias_style_suggestions = false;
-        bool alias_no_style_suggestions = false;
         bool alias_bounds_check = false;
         bool alias_no_bounds_check = false;
         bool alias_strict_bounds_check = false;
@@ -625,7 +621,6 @@ namespace LCompilers::CommandLineInterface {
         bool alias_clean_temp = false;
         bool alias_with_intrinsic_mods = false;
         bool alias_print_leading_space = false;
-        bool alias_continue_compilation = false;
         bool alias_logical_casting = false;
         bool alias_gpu_allow_cpu_fallback = false;
         int64_t alias_internal_proc_thunks = 8;
@@ -700,7 +695,7 @@ namespace LCompilers::CommandLineInterface {
             "Treat reported warning(s) as errors")->group(group_warning_options);
         CLI::Option *no_warnings_as_errors_option = app.add_flag("--no-warnings-as-errors" + global_flag, no_warnings_as_errors_args,
             "Keep reported warning(s) as warnings")->group(group_hidden);
-        CLI::Option *style_warnings_opt = add_bool_flag("--style-warnings", arg_style_warnings, "Report style warnings (default: on)", group_warning_options);
+        CLI::Option *style_suggestions_opt = add_bool_flag("--style-suggestions", arg_style_suggestions, "Report style suggestions (default: on)", group_warning_options);
         add_bool_flag("--error-banner", arg_error_banner, "Show error banner (default: on)", group_warning_options);
         app.add_option("--error-format", compiler_options.error_format, "Error output format: human, short (default: human)")->type_name("FMT")->group(group_warning_options);
 
@@ -717,7 +712,7 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *implicit_arg_cast_opt = add_bool_flag("--implicit-arg-cast", compiler_options.implicit_argument_casting, "Allow implicit argument type casting", group_language_options);
         CLI::Option *logical_cast_opt = add_bool_flag("--logical-cast", compiler_options.logical_casting, "Allow implicit logical type casting", group_language_options);
         add_bool_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit logical .and./.or. evaluation", group_language_options);
-        CLI::Option *realloc_lhs_opt = add_bool_flag("--realloc-lhs", compiler_options.po.realloc_lhs_arrays, "Reallocate LHS on assignment", group_language_options);
+        CLI::Option *realloc_lhs_opt = add_bool_flag("--realloc-lhs-arrays", compiler_options.po.realloc_lhs_arrays, "Reallocate LHS arrays on assignment", group_language_options);
         CLI::Option *legacy_array_sections_opt = add_bool_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Allow passing array elements as sections", group_language_options);
         CLI::Option *default_integer_kind_opt = app.add_option("--default-integer-kind", default_integer_kind,
             "Default integer kind: 4 or 8 (8 sets 64-bit idx)")
@@ -766,6 +761,8 @@ namespace LCompilers::CommandLineInterface {
             ->check(CLI::IsMember({"auto", "always", "never"}))
             ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
             ->type_name("MODE")->group(group_output_debugging_options);
+        CLI::Option *no_color_opt = app.add_flag("--no-color", opts.arg_no_color,
+            "Disable color output (same as --color=never)")->group(group_output_debugging_options);
         add_bool_flag("--runtime-color", opts.arg_runtime_color, "Color runtime error messages", group_output_debugging_options);
         add_bool_flag("--indent", arg_indent, "Indent printed AST/ASR (default: on)", group_output_debugging_options);
         add_bool_flag("--loc", arg_loc, "Include source locations in JSON (default: on)", group_output_debugging_options);
@@ -842,7 +839,7 @@ namespace LCompilers::CommandLineInterface {
         add_bool_flag("--symtab-only", compiler_options.symtab_only, "Build ASR symbol tables only (skip body)", group_symbol_lookup_options);
 
         // Miscellaneous Options
-        CLI::Option *keep_going_opt = add_bool_flag("--keep-going", compiler_options.continue_compilation, "Continue compilation after semantic errors", group_miscellaneous_options);
+        add_bool_flag("--continue-compilation", compiler_options.continue_compilation, "Continue compilation after semantic errors", group_miscellaneous_options);
         add_bool_flag("--semantics-only", compiler_options.semantics_only, "Run parsing and semantics only", group_miscellaneous_options);
         CLI::Option *leading_space_opt = add_bool_flag("--leading-space", compiler_options.print_leading_space, "Print leading space in list-directed output", group_miscellaneous_options);
         add_bool_flag("--interactive-parse", compiler_options.interactive, "Use interactive parser mode", group_miscellaneous_options);
@@ -864,15 +861,10 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *alias_implicit_arg_cast_opt = app.add_flag("--implicit-argument-casting", alias_implicit_arg_cast, "Deprecated alias for --implicit-arg-cast")->group(group_hidden);
         CLI::Option *alias_no_implicit_arg_cast_opt = app.add_flag("--no-implicit-argument-casting", alias_no_implicit_arg_cast, "Deprecated alias for --no-implicit-arg-cast")->group(group_hidden);
         CLI::Option *disable_implicit_arg_cast_opt = app.add_flag("--disable-implicit-argument-casting", alias_disable_implicit_arg_cast, "Deprecated alias for --no-implicit-arg-cast")->group(group_hidden);
-        CLI::Option *alias_realloc_lhs_opt = app.add_flag("--realloc-lhs-arrays", alias_realloc_lhs, "Deprecated alias for --realloc-lhs")->group(group_hidden);
-        CLI::Option *alias_no_realloc_lhs_opt = app.add_flag("--no-realloc-lhs-arrays", alias_no_realloc_lhs, "Deprecated alias for --no-realloc-lhs")->group(group_hidden);
-        CLI::Option *disable_realloc_lhs_opt = app.add_flag("--disable-realloc-lhs-arrays", alias_disable_realloc_lhs, "Deprecated alias for --no-realloc-lhs")->group(group_hidden);
-        CLI::Option *alias_style_suggestions_opt = app.add_flag("--style-suggestions", alias_style_suggestions, "Deprecated alias for --style-warnings")->group(group_hidden);
-        CLI::Option *alias_no_style_suggestions_opt = app.add_flag("--no-style-suggestions", alias_no_style_suggestions, "Deprecated alias for --no-style-warnings")->group(group_hidden);
+        CLI::Option *disable_realloc_lhs_opt = app.add_flag("--disable-realloc-lhs-arrays", alias_disable_realloc_lhs, "Deprecated alias for --no-realloc-lhs-arrays")->group(group_hidden);
         CLI::Option *alias_bounds_check_opt = app.add_flag("--array-bounds-checking", alias_bounds_check, "Deprecated alias for --bounds-check")->group(group_hidden);
         CLI::Option *alias_no_bounds_check_opt = app.add_flag("--no-array-bounds-checking", alias_no_bounds_check, "Deprecated alias for --no-bounds-check")->group(group_hidden);
         CLI::Option *alias_strict_bounds_check_opt = app.add_flag("--strict-array-bounds-checking", alias_strict_bounds_check, "Deprecated alias for --strict-bounds-check")->group(group_hidden);
-        CLI::Option *alias_no_color_opt = app.add_flag("--no-color", opts.arg_no_color, "Deprecated alias for --color=never")->group(group_hidden);
         CLI::Option *alias_print_targets_opt = app.add_flag("--print-targets", alias_print_targets, "Deprecated alias for --show-targets")->group(group_hidden);
         CLI::Option *alias_print_c_include_dir_opt = app.add_flag("--print-c-include-dir", alias_print_c_include_dir, "Deprecated alias for --show-c-include-dir")->group(group_hidden);
         CLI::Option *alias_show_gpu_kernel_source_opt = app.add_flag("--show-gpu-kernel-source", alias_show_gpu_kernel_source, "Deprecated alias for --show-gpu-kernel")->group(group_hidden);
@@ -882,7 +874,6 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *alias_clean_temp_opt = app.add_flag("--clean-temp", alias_clean_temp, "Deprecated alias for --clean-temps")->group(group_hidden);
         CLI::Option *alias_with_intrinsic_mods_opt = app.add_flag("--with-intrinsic-mods", alias_with_intrinsic_mods, "Deprecated alias for --intrinsic-mods")->group(group_hidden);
         CLI::Option *alias_print_leading_space_opt = app.add_flag("--print-leading-space", alias_print_leading_space, "Deprecated alias for --leading-space")->group(group_hidden);
-        CLI::Option *alias_continue_compilation_opt = app.add_flag("--continue-compilation", alias_continue_compilation, "Deprecated alias for --keep-going")->group(group_hidden);
         CLI::Option *alias_logical_casting_opt = app.add_flag("--logical-casting", alias_logical_casting, "Deprecated alias for --logical-cast")->group(group_hidden);
         CLI::Option *alias_gpu_allow_cpu_fallback_opt = app.add_flag("--gpu-allow-cpu-fallback", alias_gpu_allow_cpu_fallback, "Deprecated alias for --gpu-cpu-fallback")->group(group_hidden);
         CLI::Option *alias_internal_proc_thunks_opt = app.add_option("--internal-procedure-thunks", alias_internal_proc_thunks, "Deprecated alias for --max-proc-thunks")->check(CLI::Range(int64_t(1), int64_t(1000000)))->group(group_hidden);
@@ -1156,25 +1147,9 @@ namespace LCompilers::CommandLineInterface {
             add_deprecated_use(deprecated_uses, "--disable-implicit-argument-casting",
                 replacement_message("--disable-implicit-argument-casting", "--no-implicit-arg-cast"), true);
         }
-        if (alias_realloc_lhs_opt->count() > 0) {
-            add_deprecated_use(deprecated_uses, "--realloc-lhs-arrays",
-                replacement_message("--realloc-lhs-arrays", "--realloc-lhs"), false);
-        }
-        if (alias_no_realloc_lhs_opt->count() > 0) {
-            add_deprecated_use(deprecated_uses, "--no-realloc-lhs-arrays",
-                replacement_message("--no-realloc-lhs-arrays", "--no-realloc-lhs"), false);
-        }
         if (disable_realloc_lhs_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--disable-realloc-lhs-arrays",
-                replacement_message("--disable-realloc-lhs-arrays", "--no-realloc-lhs"), true);
-        }
-        if (alias_style_suggestions_opt->count() > 0) {
-            add_deprecated_use(deprecated_uses, "--style-suggestions",
-                replacement_message("--style-suggestions", "--style-warnings"), false);
-        }
-        if (alias_no_style_suggestions_opt->count() > 0) {
-            add_deprecated_use(deprecated_uses, "--no-style-suggestions",
-                replacement_message("--no-style-suggestions", "--no-style-warnings"), false);
+                replacement_message("--disable-realloc-lhs-arrays", "--no-realloc-lhs-arrays"), true);
         }
         if (alias_bounds_check_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--array-bounds-checking",
@@ -1190,10 +1165,6 @@ namespace LCompilers::CommandLineInterface {
             if (last_seen({strict_bounds_check_opt, alias_strict_bounds_check_opt}) == alias_strict_bounds_check_opt) {
                 compiler_options.po.strict_bounds_checking = alias_strict_bounds_check;
             }
-        }
-        if (alias_no_color_opt->count() > 0) {
-            add_deprecated_use(deprecated_uses, "--no-color",
-                replacement_message("--no-color", "--color=never"), false);
         }
         if (generate_object_code_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--generate-object-code",
@@ -1250,13 +1221,6 @@ namespace LCompilers::CommandLineInterface {
         if (alias_print_leading_space_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--print-leading-space",
                 replacement_message("--print-leading-space", "--leading-space"), false);
-        }
-        if (alias_continue_compilation_opt->count() > 0) {
-            add_deprecated_use(deprecated_uses, "--continue-compilation",
-                replacement_message("--continue-compilation", "--keep-going"), false);
-            if (last_seen({keep_going_opt, alias_continue_compilation_opt}) == alias_continue_compilation_opt) {
-                compiler_options.continue_compilation = alias_continue_compilation;
-            }
         }
         if (alias_logical_casting_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--logical-casting",
@@ -1451,9 +1415,8 @@ namespace LCompilers::CommandLineInterface {
 
         // An explicit setting takes precedence over the preset of `--std`,
         // in either order; among opposite booleans and aliases, the last one wins.
-        if (auto *o = last_seen({style_warnings_opt, alias_style_suggestions_opt, alias_no_style_suggestions_opt})) {
-            compiler_options.show_style_suggestions = (o == style_warnings_opt) ? arg_style_warnings
-                : (o == alias_style_suggestions_opt ? alias_style_suggestions : !alias_no_style_suggestions);
+        if (style_suggestions_opt->count() > 0) {
+            compiler_options.show_style_suggestions = arg_style_suggestions;
         }
         if (auto *o = last_seen({implicit_typing_opt, disable_implicit_typing_opt})) {
             if (o == disable_implicit_typing_opt) {
@@ -1469,12 +1432,8 @@ namespace LCompilers::CommandLineInterface {
                 compiler_options.implicit_argument_casting = !alias_disable_implicit_arg_cast;
             }
         }
-        if (auto *o = last_seen({realloc_lhs_opt, alias_realloc_lhs_opt, alias_no_realloc_lhs_opt, disable_realloc_lhs_opt})) {
-            if (o == alias_realloc_lhs_opt) {
-                compiler_options.po.realloc_lhs_arrays = alias_realloc_lhs;
-            } else if (o == alias_no_realloc_lhs_opt) {
-                compiler_options.po.realloc_lhs_arrays = !alias_no_realloc_lhs;
-            } else if (o == disable_realloc_lhs_opt) {
+        if (auto *o = last_seen({realloc_lhs_opt, disable_realloc_lhs_opt})) {
+            if (o == disable_realloc_lhs_opt) {
                 compiler_options.po.realloc_lhs_arrays = !alias_disable_realloc_lhs;
             }
             opts.explicit_realloc_lhs = true;
@@ -1562,7 +1521,7 @@ namespace LCompilers::CommandLineInterface {
         }
 
         opts.explicit_color = opts.arg_no_color || color_opt->count() > 0;
-        if (last_seen({color_opt, alias_no_color_opt}) == alias_no_color_opt && opts.arg_no_color) {
+        if (last_seen({color_opt, no_color_opt}) == no_color_opt && opts.arg_no_color) {
             opts.arg_color = "never";
         }
         // Decided when the program runs, so that the object code does not
