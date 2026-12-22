@@ -14213,7 +14213,7 @@ end module sepcomp_reset_b
         REQUIRE(res.ok);
 
         llvm::Function *reset_fn = find_defined_fn_substr(
-            *res.result->m_m, "__module_sepcomp_reset_a___libasr_intent_out_reset_t_a");
+            *res.result->m_m, "__module_15_sepcomp_reset_a___libasr_intent_out_reset_t_a");
         REQUIRE(reset_fn != nullptr);
         CHECK(reset_fn->hasExternalLinkage());
     }
@@ -14599,10 +14599,10 @@ end module
     REQUIRE(llvm_res.ok);
     const std::string &ir = llvm_res.result;
     // The contiguous pointer call dispatches to the raw-pointer clone.
-    CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a_integer____0(")
+    CHECK(ir.find("call i32 @__module_20_m_contig_ptr_by_data_sum_a_integer____0(")
         != std::string::npos);
     // The non-contiguous pointer call keeps the descriptor entry point.
-    CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a(")
+    CHECK(ir.find("call i32 @__module_20_m_contig_ptr_by_data_sum_a(")
         != std::string::npos);
 }
 
@@ -14788,7 +14788,7 @@ end module m_stack_fixed_temp
     auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
     REQUIRE(llvm_res.ok);
     const std::string &ir = llvm_res.result;
-    size_t fn_pos = ir.find("@__module_m_stack_fixed_temp_quad_point(");
+    size_t fn_pos = ir.find("@__module_18_m_stack_fixed_temp_quad_point(");
     REQUIRE(fn_pos != std::string::npos);
     size_t fn_end = ir.find("\n}\n", fn_pos);
     REQUIRE(fn_end != std::string::npos);
@@ -14797,4 +14797,79 @@ end module m_stack_fixed_temp
     CHECK(fn_ir.find("_lfortran_free_alloc") == std::string::npos);
     CHECK(fn_ir.find("_lfortran_get_default_allocator") == std::string::npos);
     CHECK(fn_ir.find("_lfortran_arena_alloc") == std::string::npos);
+}
+
+TEST_CASE("injective module and submodule symbol mangling") {
+    const std::string source = R"(
+module a
+    implicit none
+    integer :: b_c_var = 1
+contains
+    integer function b_c()
+        b_c = b_c_var
+    end function
+end module
+
+module a_b
+    implicit none
+    integer :: c_var = 2
+contains
+    integer function c()
+        c = c_var
+    end function
+end module
+
+module ma
+    implicit none
+    interface
+        module integer function get_sub()
+        end function
+    end interface
+end module
+
+submodule (ma) impl
+    implicit none
+    integer :: k = 7
+    type :: t
+        integer :: v = 3
+    end type
+contains
+    module integer function get_sub()
+        class(t), allocatable :: obj
+        allocate(t :: obj)
+        get_sub = k + obj%v
+    end function
+end submodule
+
+program main
+    use a
+    use a_b
+    use ma
+    implicit none
+    print *, b_c(), c(), get_sub()
+end program
+)";
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    LCompilers::FortranEvaluator e(co);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "injective_mangling.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+    CHECK(ir.find("@__module_1_a_b_c_var =") != std::string::npos);
+    CHECK(ir.find("@__module_3_a_b_c_var =") != std::string::npos);
+    CHECK(ir.find("define i32 @__module_1_a_b_c()") != std::string::npos);
+    CHECK(ir.find("define i32 @__module_3_a_b_c()") != std::string::npos);
+    CHECK(ir.find("@__submodule_2_ma_4_impl_k =") != std::string::npos);
+    CHECK(ir.find("@_Type_Info___submodule_2_ma_4_impl.t =") != std::string::npos);
+    CHECK(ir.find("@_VTable___submodule_2_ma_4_impl.t =") != std::string::npos);
+    CHECK(ir.find("ma@impl") == std::string::npos);
 }

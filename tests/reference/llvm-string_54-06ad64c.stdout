@@ -10,7 +10,7 @@ target datalayout = "..."
 @2 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @3 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 
-define i32 @__module_string_54_mod_double_(i32* %x) {
+define i32 @__module_13_string_54_mod_double_(i32* %x) {
 .entry:
   %ret = alloca i32, align 4
   %0 = load i32, i32* %x, align 4
@@ -26,14 +26,14 @@ FINALIZE_SYMTABLE_double_:                        ; preds = %return
   ret i32 %2
 }
 
-define void @__module_string_54_mod_foo_sub(i32* %x, i8* %char, i64 %__libasr_len_char) {
+define void @__module_13_string_54_mod_foo_sub(i32* %x, i8* %char, i64 %__libasr_len_char) {
 .entry:
   %char_desc = alloca %string_descriptor, align 8
   %__libasr_len_char_value = alloca i64, align 8
   store i64 %__libasr_len_char, i64* %__libasr_len_char_value, align 8
   %0 = getelementptr %string_descriptor, %string_descriptor* %char_desc, i32 0, i32 0
   store i8* %char, i8** %0, align 8
-  %1 = call i32 @__module_string_54_mod_double_(i32* %x)
+  %1 = call i32 @__module_13_string_54_mod_double_(i32* %x)
   %2 = icmp sgt i32 0, %1
   %3 = select i1 %2, i32 0, i32 %1
   %4 = sext i32 %3 to i64
@@ -89,7 +89,7 @@ define i32 @main(i32 %0, i8** %1) {
   %8 = load i8*, i8** %7, align 8
   store i64 10, i64* %call_arg_value, align 8
   %9 = load i64, i64* %call_arg_value, align 8
-  call void @__module_string_54_mod_foo_sub(i32* %x, i8* %8, i64 %9)
+  call void @__module_13_string_54_mod_foo_sub(i32* %x, i8* %8, i64 %9)
   br i1 false, label %then, label %else
 
 then:                                             ; preds = %.entry

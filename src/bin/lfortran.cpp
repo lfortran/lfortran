@@ -2719,7 +2719,8 @@ bool module_defined_in_foreign_symbols(
         const LCompilers::ASR::Module_t &m,
         const std::unordered_set<std::string> &foreign_defined_symbols) {
     if (foreign_defined_symbols.empty()) return false;
-    std::string prefix = "__module_" + LCompilers::to_lower(m.m_name) + "_";
+    std::string prefix = LCompilers::ASRUtils::mangle_module_prefix(
+        LCompilers::to_lower(m.m_name));
     for (const std::string &sym : foreign_defined_symbols) {
         if (LCompilers::startswith(sym, prefix)) {
             return true;
@@ -3362,9 +3363,10 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
                     && needed_globals.count(lower.substr(0, lower.size() - 1))) {
                 return true;
             }
-            if (!needed_modules.empty() && LCompilers::startswith(lower, "__module_")) {
+            if (!needed_modules.empty() && LCompilers::ASRUtils::is_mangled_module_symbol(lower)) {
                 for (const std::string &m : needed_modules) {
-                    if (LCompilers::startswith(lower, "__module_" + LCompilers::to_lower(m) + "_")) {
+                    if (LCompilers::startswith(lower,
+                            LCompilers::ASRUtils::mangle_module_prefix(LCompilers::to_lower(m)))) {
                         return true;
                     }
                 }
@@ -4335,7 +4337,8 @@ int compile_merged_asr_units_to_object_file(
             if (!attempted_module_loads.insert(mod_name).second) continue;
             bool foreign_by_prefix = false;
             if (!is_intrinsic && !foreign_defined_symbols.empty()) {
-                std::string prefix = "__module_" + LCompilers::to_lower(mod_name) + "_";
+                std::string prefix = LCompilers::ASRUtils::mangle_module_prefix(
+                    LCompilers::to_lower(mod_name));
                 for (const std::string &sym : foreign_defined_symbols) {
                     if (LCompilers::startswith(sym, prefix)) {
                         foreign_by_prefix = true;

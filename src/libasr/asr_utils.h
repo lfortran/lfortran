@@ -2549,11 +2549,41 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
 bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options);
 
 // Convert an ASR module or submodule name (e.g. "m1@sub") into a linker-safe
-// identifier fragment for symbol mangling.
+// identifier fragment using only [A-Za-z0-9_]. Regular module names stay
+// unchanged; ancestor-qualified submodule names encode each component with
+// its decimal byte length so submodules cannot collide with regular modules
+// or with each other.
 inline std::string mangle_module_name(const std::string &name) {
     size_t pos = name.find('@');
     if (pos == std::string::npos) return name;
-    return name.substr(0, pos) + "__submod_" + name.substr(pos + 1);
+    std::string anc = name.substr(0, pos);
+    std::string sub = name.substr(pos + 1);
+    return "__submodule_" + std::to_string(anc.size()) + "_" + anc
+        + "_" + std::to_string(sub.size()) + "_" + sub;
+}
+
+// Encode an ASR module or submodule name into an injective, linker-safe prefix
+// for module-scoped entities:
+//   regular module M  -> "__module_<len(M)>_<M>_"
+//   submodule A@B     -> "__submodule_<len(A)>_<A>_<len(B)>_<B>_"
+// Length-prefixing each component ensures that (module, entity) pairs such as
+// ("a", "b_c") and ("a_b", "c") never collide, even with underscores,
+// compiler-generated leading underscores, or case-sensitive names.
+inline std::string mangle_module_prefix(const std::string &name) {
+    size_t pos = name.find('@');
+    if (pos == std::string::npos) {
+        return "__module_" + std::to_string(name.size()) + "_" + name + "_";
+    }
+    return mangle_module_name(name) + "_";
+}
+
+inline std::string mangle_module_symbol(const std::string &module_name,
+        const std::string &symbol_name) {
+    return mangle_module_prefix(module_name) + symbol_name;
+}
+
+inline bool is_mangled_module_symbol(const std::string &name) {
+    return startswith(name, "__module_") || startswith(name, "__submodule_");
 }
 
 Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodules(Allocator &al, const std::string &msym,

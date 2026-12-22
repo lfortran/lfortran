@@ -9407,9 +9407,8 @@ public:
                     if (owner != nullptr && ASR::is_a<ASR::Module_t>(*owner)) {
                         mangle_prefix = ASRUtils::cell_prefix(
                                 ASRUtils::symbol_symtab(owner))
-                            + "__module_"
-                            + ASRUtils::mangle_module_name(ASRUtils::symbol_name(owner))
-                            + "_";
+                            + ASRUtils::mangle_module_prefix(
+                                ASRUtils::symbol_name(owner));
                     }
                     visit_Variable(*target);
                     mangle_prefix = mangle_prefix_copy;
@@ -10756,8 +10755,8 @@ public:
     void visit_Module(const ASR::Module_t &x) {
         SymbolTable* current_scope_copy = current_scope;
         current_scope = x.m_symtab;
-        mangle_prefix = ASRUtils::cell_prefix(x.m_symtab) + "__module_"
-            + ASRUtils::mangle_module_name(std::string(x.m_name)) + "_";
+        mangle_prefix = ASRUtils::cell_prefix(x.m_symtab)
+            + ASRUtils::mangle_module_prefix(std::string(x.m_name));
 
         // Declaring a module's variables emits no instructions. Leave the
         // builder pointing at nothing, so that an instruction emitted here by
@@ -10797,14 +10796,14 @@ public:
                     ASR::Module_t *declaring_mod =
                         ASRUtils::get_sym_module(&declared->base);
                     if (declaring_mod != nullptr) {
-                        mangle_prefix = ASRUtils::cell_prefix(x.m_symtab) + "__module_"
-                            + ASRUtils::mangle_module_name(std::string(declaring_mod->m_name)) + "_";
+                        mangle_prefix = ASRUtils::cell_prefix(x.m_symtab)
+                            + ASRUtils::mangle_module_prefix(std::string(declaring_mod->m_name));
                     }
                 }
             }
             instantiate_function(*v);
-            mangle_prefix = ASRUtils::cell_prefix(x.m_symtab) + "__module_"
-                + ASRUtils::mangle_module_name(std::string(x.m_name)) + "_";
+            mangle_prefix = ASRUtils::cell_prefix(x.m_symtab)
+                + ASRUtils::mangle_module_prefix(std::string(x.m_name));
         }
         for (auto &sym: variables) {
             ASR::Variable_t *v = down_cast<ASR::Variable_t>(
