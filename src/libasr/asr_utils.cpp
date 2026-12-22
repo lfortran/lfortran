@@ -11199,15 +11199,26 @@ bool procedure_types_identical(ASR::FunctionType_t *a,
 }
 
 std::vector<std::string> string_value_characters(
-        const char* s, int64_t kind) {
-    std::string str(s);
+        const ASR::StringConstant_t* s) {
+    ASR::String_t* str_type = get_string_type(s->m_type);
+    int64_t kind = str_type->m_kind;
     if (kind == 1) {
+        int64_t len = -1;
+        if (str_type->m_len && extract_value(str_type->m_len, len) && len >= 0) {
+            std::vector<std::string> characters;
+            characters.reserve(len);
+            for (int64_t i = 0; i < len; i++) {
+                characters.push_back(std::string(1, s->m_s[i]));
+            }
+            return characters;
+        }
+        std::string str(s->m_s);
         std::vector<std::string> characters;
         characters.reserve(str.size());
         for (char c : str) characters.push_back(std::string(1, c));
         return characters;
     }
-    return utf8_split(str);
+    return utf8_split(std::string(s->m_s));
 }
 
 bool is_type_parameter(ASR::ttype_t &x) {

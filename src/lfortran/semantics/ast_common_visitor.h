@@ -402,7 +402,7 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
         ASR::StringConstant_t* str_const =
             evaluate_constant_of<ASR::StringConstant_t>(*x.m_arg);
         std::vector<std::string> characters = ASRUtils::string_value_characters(
-            str_const->m_s, ASRUtils::extract_kind_from_ttype_t(str_const->m_type));
+            str_const);
         int64_t start = 1, end = static_cast<int64_t>(characters.size());
         if (x.m_start) {
             if (!ASRUtils::extract_int64_from_constant(
@@ -432,7 +432,7 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
         ASR::StringConstant_t* str_const =
             evaluate_constant_of<ASR::StringConstant_t>(*x.m_arg);
         std::vector<std::string> characters = ASRUtils::string_value_characters(
-            str_const->m_s, ASRUtils::extract_kind_from_ttype_t(str_const->m_type));
+            str_const);
         int64_t idx = 0;
         if (!ASRUtils::extract_int64_from_constant(
                 &evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_idx)->base, idx)) {
@@ -20889,7 +20889,7 @@ public:
             substring_len = end_value - start_value + 1;
         }
         std::vector<std::string> characters = ASRUtils::string_value_characters(
-            string_constant->m_s, string_type->m_kind);
+            string_constant);
         // A value shorter than the length of its type is blank padded
         characters.resize(string_len, " ");
         std::string substring;
@@ -21169,7 +21169,7 @@ public:
                         // Substring bounds are character positions. For kind > 1
                         // the value holds UTF-8, so slice whole characters.
                         std::vector<std::string> characters =
-                            ASRUtils::string_value_characters(m_str->m_s, s_type->m_kind);
+                            ASRUtils::string_value_characters(m_str);
                         // An initializer shorter than the declared length is
                         // blank padded, so the value has `str_length` characters.
                         characters.resize(str_length, " ");
@@ -21583,7 +21583,7 @@ public:
                         if (elem && ASR::is_a<ASR::StringConstant_t>(*elem)) {
                             ASR::StringConstant_t* s_const = ASR::down_cast<ASR::StringConstant_t>(elem);
                             std::vector<std::string> chars = ASRUtils::string_value_characters(
-                                s_const->m_s, ASRUtils::extract_kind_from_ttype_t(s_const->m_type));
+                                s_const);
                             int64_t orig_len = 0;
                             if (ASRUtils::extract_value(ASRUtils::get_string_type(s_const->m_type)->m_len, orig_len)) {
                                 chars.resize(orig_len, " ");
@@ -26924,8 +26924,16 @@ public:
                                     reinterpret_cast<uint8_t*>(&val) + sizeof(val));
                 }
             } else if (ASR::is_a<ASR::StringConstant_t>(*source_value)) {
-                std::string val = ASR::down_cast<ASR::StringConstant_t>(source_value)->m_s;
-                source_bits.assign(val.begin(), val.end());
+                ASR::StringConstant_t* sc = ASR::down_cast<ASR::StringConstant_t>(source_value);
+                ASR::String_t* st = ASRUtils::get_string_type(sc->m_type);
+                int64_t len = -1;
+                if (st->m_kind == 1 && st->m_len && ASRUtils::extract_value(st->m_len, len) && len >= 0) {
+                    source_bits.assign(reinterpret_cast<const uint8_t*>(sc->m_s),
+                                       reinterpret_cast<const uint8_t*>(sc->m_s) + len);
+                } else {
+                    std::string val = sc->m_s;
+                    source_bits.assign(val.begin(), val.end());
+                }
             } else if (ASRUtils::is_array(ASRUtils::expr_type(source)) && ASRUtils::is_value_constant(source_value)) {
                 ASR::ArrayConstant_t* const_source = ASR::down_cast<ASR::ArrayConstant_t>(ASRUtils::expr_value(source_value));
                 ASR::ttype_t* source_type = ASRUtils::expr_type(source_value);
