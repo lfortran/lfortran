@@ -5001,6 +5001,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     // The array assignments of WHERE constructs that are evaluated in place
     // (see WhereArrayCallOrderer::is_evaluated_in_place)
     const std::set<ASR::stmt_t*>* where_assignments_in_place = nullptr;
+    // Allocatable assignments created by WhereArrayCallOrderer::save()
+    const std::set<ASR::stmt_t*>* where_saved_allocatable_assignments = nullptr;
 
     ArgSimplifier(Allocator& al_, ExprsWithTargetType& exprs_with_target_, bool realloc_lhs_,
             FunctionCallPreparation& call_preparation_,
@@ -7383,6 +7385,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
     ASR::expr_t* parent_expr;
     ASR::expr_t* lhs_var;
     bool reading_target_in_place = false;
+    // Per-assignment reallocation flag (`Assignment_t::m_realloc_lhs`).
+    bool assignment_realloc_lhs = false;
     // The array with a vector subscript below the components of the
     // assignment target being replaced, as `w(idx)` in `w(idx)%u(2) = ...`.
     ASR::expr_t* assignment_target_vector_base = nullptr;
@@ -7522,12 +7526,12 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             if( underlying_target != target &&
                 ASRUtils::is_allocatable(ASRUtils::expr_type(underlying_target)) &&
                 target_Type == targetType::OriginalTarget &&
-                realloc_lhs ) {
+                (realloc_lhs || assignment_realloc_lhs) ) {
                 insert_allocate_stmt_for_array(al, underlying_target, *current_expr,
                                                current_body, target, true);
             } else if( ASRUtils::is_allocatable(ASRUtils::expr_type(target)) &&
                 target_Type == targetType::OriginalTarget &&
-                realloc_lhs ) {
+                (realloc_lhs || assignment_realloc_lhs) ) {
                 insert_allocate_stmt_for_array(al, target, *current_expr,
                                                current_body, nullptr, true);
             }
@@ -8201,7 +8205,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         // (a). there is no target, e.g. size([1, 2, 3])
         // (b). there is an OriginalTarget and realloc_lhs is true e.g. `x = [1, 2, 3, 4]`
         if (exprs_with_target.find(*current_expr) == exprs_with_target.end() ||
-            (exprs_with_target[*current_expr].second == targetType::OriginalTarget && realloc_lhs)) {
+            (exprs_with_target[*current_expr].second == targetType::OriginalTarget &&
+             (realloc_lhs || assignment_realloc_lhs))) {
             force_replace_current_expr_for_array(current_expr, "_array_constant_", al, current_body, current_scope,
                                                 exprs_with_target, is_assignment_target_array_section_item);
         }
@@ -8920,6 +8925,8 @@ class ReplaceExprWithTemporaryVisitor:
     // The array assignments of WHERE constructs that are evaluated in place
     // (see WhereArrayCallOrderer::is_evaluated_in_place)
     const std::set<ASR::stmt_t*>* where_assignments_in_place = nullptr;
+    // Allocatable assignments created by WhereArrayCallOrderer::save()
+    const std::set<ASR::stmt_t*>* where_saved_allocatable_assignments = nullptr;
 
     ReplaceExprWithTemporaryVisitor(Allocator& al_, ExprsWithTargetType& exprs_with_target_, bool realloc_lhs_,
             FunctionCallPreparation& call_preparation,
@@ -9395,6 +9402,11 @@ class ReplaceExprWithTemporaryVisitor:
         // A scalar value is assigned to each element of an array target.
         replacer.in_array_context = ASRUtils::is_array(
             ASRUtils::expr_type(x.m_target));
+        bool assignment_realloc_lhs_copy = replacer.assignment_realloc_lhs;
+        replacer.assignment_realloc_lhs =
+            where_saved_allocatable_assignments != nullptr &&
+            where_saved_allocatable_assignments->count(
+                const_cast<ASR::stmt_t*>(&x.base)) > 0;
         bool evaluate_once_copy = replacer.evaluate_function_references_once;
         replacer.evaluate_function_references_once =
             evaluate_once_copy && x.m_overloaded == nullptr;
@@ -9442,6 +9454,7 @@ class ReplaceExprWithTemporaryVisitor:
         if( x.m_value != value_before_replacement ) {
             pass_evaluated_value_to_defined_assignment(x, value_before_replacement);
         }
+        replacer.assignment_realloc_lhs = assignment_realloc_lhs_copy;
         current_expr = current_expr_copy_9;
         replacer.is_simd_expression = is_simd_expr_copy;
         replacer.simd_type = simd_type_copy;
@@ -9702,6 +9715,10 @@ public:
     // The array assignments of WHERE constructs that are evaluated in place
     // (see is_evaluated_in_place)
     std::set<ASR::stmt_t*> assignments_in_place;
+
+    // Allocatable assignments created by save() whose allocation is deferred
+    // until ReplaceExprWithTemporaryVisitor has simplified their subexpressions.
+    std::set<ASR::stmt_t*> saved_allocatable_assignments;
 
     void visit_Where(const ASR::Where_t& x) {
         find_assignments_in_place(x.m_body, x.n_body);
@@ -10182,20 +10199,25 @@ private:
     }
 
     // Assigns `value` to a new temporary when this statement is reached.
-    // An allocatable or pointer result is taken as it is. Otherwise, unless
-    // its shape is constant, the temporary is allocatable and is allocated
-    // here: the shape of a result can depend on variables, read through
-    // procedures for an internal function, which a declaration cannot use
-    // before they are defined.
+    // An allocatable or pointer function result is taken as it is. Otherwise,
+    // unless its shape (and character length, if any) is constant, the
+    // temporary is allocatable and its assignment sets `m_realloc_lhs = true`
+    // so ReplaceExprWithTemporaryVisitor and array_op allocate it from the
+    // simplified expression rather than sizing it prematurely here before
+    // nested array intrinsics, reshapes, constructors, or call actuals have
+    // been materialized.
     ASR::expr_t* save(ASR::expr_t* value, const std::string& name_hint) {
         const Location& loc = value->base.loc;
         ASR::ttype_t* type = ASRUtils::expr_type(value);
-        if( ASRUtils::is_allocatable_or_pointer(type) ) {
+        if( ASR::is_a<ASR::FunctionCall_t>(*value) &&
+                ASRUtils::is_allocatable_or_pointer(type) ) {
             Vec<ASR::stmt_t*>* body = &pass_result;
             return create_and_allocate_temporary_variable_for_array(value,
                 name_hint, al, body, current_scope, exprs_with_target);
         }
-        if( !ASRUtils::is_fixed_size_array(type) ) {
+        bool is_nonconst_char = ASRUtils::is_character(*type) &&
+            ASRUtils::get_fixed_string_len(type) < 0;
+        if( !ASRUtils::is_fixed_size_array(type) || is_nonconst_char ) {
             type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc,
                 ASRUtils::create_array_type_with_empty_dims(al,
                     ASRUtils::extract_n_dims_from_ttype(type), type)));
@@ -10203,9 +10225,13 @@ private:
         type = normalize_string_temporary_type(al, loc, type, true);
         ASR::expr_t* temporary = create_temporary_variable_for_array(al, loc,
             current_scope, name_hint, type, value);
-        insert_allocate_stmt_for_array(al, temporary, value, &pass_result);
-        pass_result.push_back(al, ASRUtils::STMT(make_Assignment_t_util(
-            al, loc, temporary, value, nullptr, exprs_with_target)));
+        bool realloc_lhs = ASRUtils::is_allocatable(temporary);
+        ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+            al, loc, duplicate(temporary), value, nullptr, realloc_lhs, false));
+        if( realloc_lhs ) {
+            saved_allocatable_assignments.insert(assign);
+        }
+        pass_result.push_back(al, assign);
         return temporary;
     }
 
@@ -11911,6 +11937,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
         dummies_sharing_actual, pass_options.stack_arrays);
     c.assignments_reading_target_in_place = &b.assignments_reading_target_in_place;
     c.where_assignments_in_place = &where_array_call_orderer.assignments_in_place;
+    c.where_saved_allocatable_assignments =
+        &where_array_call_orderer.saved_allocatable_assignments;
     c.visit_TranslationUnit(unit);
     PassUtils::UpdateDependenciesVisitor d(al);
     d.visit_TranslationUnit(unit);
