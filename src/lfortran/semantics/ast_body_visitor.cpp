@@ -9266,14 +9266,14 @@ public:
     void visit_Use(const AST::Use_t &x) {
         UsedModule used = used_module(x);
         std::string msym = used.name;
-        ASR::symbol_t *t = current_scope->resolve_symbol(msym);
+        SymbolTable *tu_symtab = current_scope->get_tu_scope();
+        ASR::symbol_t *t = tu_symtab->resolve_symbol(msym);
         check_used_module(x, used, t);
         Str msym_c; msym_c.from_str_view(msym);
         char *msym_cc = msym_c.c_str(al);
         current_module_dependencies.push_back(al, msym_cc);
 
         if (!t) {
-            SymbolTable *tu_symtab = current_scope->get_tu_scope();
             std::set<std::string> loaded_submodules;
             t = (ASR::symbol_t*)(ASRUtils::load_module(al, tu_symtab,
                 msym, x.base.base.loc, used.intrinsic, loaded_submodules, compiler_options.po, !diag.has_error(),
