@@ -21523,13 +21523,10 @@ static char* remove_whitespace(char* str, int64_t* len) {
 // 0 at the start of the statement, and is left as is otherwise, to keep the
 // error of an earlier item.
 LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, char *dest_data, int64_t dest_len, int32_t *iostat, int64_t *offset) {
-    // An undelimited value does not end at the end of its record.
-    int64_t file_len = src_len;
     int64_t value_offset;
     if (string_read_scalar_item(&src_data, &src_len, &offset, &value_offset, iostat)) {
         return;
     }
-    if (offset != &value_offset) src_len = file_len;
     int64_t pos = *offset;
     if (pos < src_len && (src_data[pos] == '\'' || src_data[pos] == '"')) {
         char delim = src_data[pos];
