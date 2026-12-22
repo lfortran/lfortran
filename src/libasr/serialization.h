@@ -1,6 +1,8 @@
 #ifndef LIBASR_SERIALIZATION_H
 #define LIBASR_SERIALIZATION_H
 
+#include <unordered_map>
+
 #include <libasr/asr.h>
 
 namespace LCompilers {
@@ -18,6 +20,11 @@ namespace LCompilers {
             SymbolTable &external_symtab);
     void fix_external_symbols(const std::vector<ASR::Module_t*> &modules,
             SymbolTable &external_symtab);
+
+    void remap_symbol_pointers(ASR::TranslationUnit_t &unit,
+            const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &remap);
+    void remap_symbol_pointers(ASR::symbol_t &sym,
+            const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &remap);
 } // namespace LCompilers
 
 #endif // LIBASR_SERIALIZATION_H

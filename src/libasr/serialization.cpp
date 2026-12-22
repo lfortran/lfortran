@@ -501,7 +501,7 @@ public:
     // Serialize symbols in a scope in structural order so type/module symbol
     // tables are always materialized before blocks, functions, templates, and
     // programs that reference symbols inside them.
-    void write_scope_ordered(const SymbolTable &st, bool is_tu) {
+    void write_scope(const SymbolTable &st, bool is_tu) {
         const auto &scope = st.get_scope();
         write_int64(scope.size());
         if (is_tu) {
@@ -581,74 +581,6 @@ public:
         for (const auto &a : funcs) { write_string(a.first); this->visit_symbol(*a.second); }
     }
 
-    void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
-        write_int8(x.base.type);
-        write_location(x.base.base.loc);
-        write_int64(x.m_symtab->counter);
-        write_scope_ordered(*x.m_symtab, true);
-        write_int64(x.n_items);
-        for (size_t i = 0; i < x.n_items; i++) {
-            write_int8(x.m_items[i]->type);
-            this->visit_asr(*x.m_items[i]);
-        }
-        if (x.m_global_init) {
-            write_bool(true);
-            write_string(x.m_global_init);
-        } else {
-            write_bool(false);
-        }
-    }
-
-    void visit_Program(const ASR::Program_t &x) {
-        write_int8(x.base.type);
-        write_location(x.base.base.loc);
-        write_int64(x.m_symtab->counter);
-        write_scope_ordered(*x.m_symtab, false);
-        write_string(x.m_name);
-        write_int64(x.n_dependencies);
-        for (size_t i = 0; i < x.n_dependencies; i++) {
-            write_string(x.m_dependencies[i]);
-        }
-        write_int64(x.n_body);
-        for (size_t i = 0; i < x.n_body; i++) {
-            this->visit_stmt(*x.m_body[i]);
-        }
-        if (x.m_global_init) {
-            write_bool(true);
-            write_string(x.m_global_init);
-        } else {
-            write_bool(false);
-        }
-        write_int64(0);
-        write_int64(0);
-        write_int64(0);
-        write_int64(0);
-    }
-
-    void visit_Block(const ASR::Block_t &x) {
-        write_int8(x.base.type);
-        write_location(x.base.base.loc);
-        write_int64(x.m_symtab->counter);
-        write_scope_ordered(*x.m_symtab, false);
-        write_string(x.m_name);
-        write_int64(x.n_body);
-        for (size_t i = 0; i < x.n_body; i++) {
-            this->visit_stmt(*x.m_body[i]);
-        }
-    }
-
-    void visit_AssociateBlock(const ASR::AssociateBlock_t &x) {
-        write_int8(x.base.type);
-        write_location(x.base.base.loc);
-        write_int64(x.m_symtab->counter);
-        write_scope_ordered(*x.m_symtab, false);
-        write_string(x.m_name);
-        write_int64(x.n_body);
-        for (size_t i = 0; i < x.n_body; i++) {
-            this->visit_stmt(*x.m_body[i]);
-        }
-    }
-
     void visit_Module(const ASR::Module_t &x) {
         bool has_template = false;
         if (omit_function_bodies) {
@@ -663,35 +595,7 @@ public:
                 || x.m_parent_module != nullptr || has_template) {
             bool prev_omit = omit_function_bodies;
             omit_function_bodies = false;
-            write_int8(x.base.type);
-            write_location(x.base.base.loc);
-            write_int64(x.m_symtab->counter);
-            write_scope_ordered(*x.m_symtab, false);
-            write_string(x.m_name);
-            if (x.m_parent_module) {
-                write_bool(true);
-                write_string(x.m_parent_module);
-            } else {
-                write_bool(false);
-            }
-            write_int64(x.n_dependencies);
-            for (size_t i = 0; i < x.n_dependencies; i++) {
-                write_string(x.m_dependencies[i]);
-            }
-            write_bool(x.m_loaded_from_mod);
-            write_bool(x.m_intrinsic);
-            write_bool(x.m_has_submodules);
-            write_bool(x.m_host_only_object);
-            if (x.m_global_init) {
-                write_bool(true);
-                write_string(x.m_global_init);
-            } else {
-                write_bool(false);
-            }
-            write_int64(0);
-            write_int64(0);
-            write_int64(0);
-            write_int64(0);
+            ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_Module(x);
             omit_function_bodies = prev_omit;
             return;
         }
@@ -779,55 +683,7 @@ public:
     void visit_Function(const ASR::Function_t &x) {
         if (!omit_function_bodies
                 || ASRUtils::is_eligible_for_available_externally_body(x)) {
-            write_int8(x.base.type);
-            write_location(x.base.base.loc);
-            write_int64(x.m_symtab->counter);
-            write_scope_ordered(*x.m_symtab, false);
-            write_string(x.m_name);
-            visit_ttype(*x.m_function_signature);
-            write_int64(x.n_dependencies);
-            for (size_t i = 0; i < x.n_dependencies; i++) {
-                write_string(x.m_dependencies[i]);
-            }
-            write_int64(x.n_args);
-            for (size_t i = 0; i < x.n_args; i++) {
-                this->visit_expr(*x.m_args[i]);
-            }
-            write_int64(x.n_body);
-            for (size_t i = 0; i < x.n_body; i++) {
-                this->visit_stmt(*x.m_body[i]);
-            }
-            if (x.m_return_var) {
-                write_bool(true);
-                this->visit_expr(*x.m_return_var);
-            } else {
-                write_bool(false);
-            }
-            visit_accessType(x.m_access);
-            write_bool(x.m_deterministic);
-            write_bool(x.m_side_effect_free);
-            if (x.m_module_file) {
-                write_bool(true);
-                write_string(x.m_module_file);
-            } else {
-                write_bool(false);
-            }
-            if (x.m_gpu) {
-                write_bool(true);
-                this->visit_gpu_kernel_layout(*x.m_gpu);
-            } else {
-                write_bool(false);
-            }
-            if (x.m_interface_body) {
-                write_bool(true);
-                this->visit_interface_body(*x.m_interface_body);
-            } else {
-                write_bool(false);
-            }
-            write_int64(0);
-            write_int64(0);
-            write_int64(0);
-            write_int64(0);
+            ASR::SerializationBaseVisitor<ASRSerializationVisitor>::visit_Function(x);
             return;
         }
         InterfaceRefCollector fic(x.m_symtab, false, x.m_symtab->parent);
@@ -1562,6 +1418,70 @@ ASR::asr_t* deserialize_asr(Allocator &al, const std::string &s,
  #endif
 
     return node;
+}
+
+namespace {
+
+class SymbolPointerRemapper :
+        public ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper> {
+public:
+    const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &remap;
+    std::unordered_set<const ASR::ttype_t *> visited_ttypes;
+    std::unordered_set<const ASR::expr_t *> visited_exprs;
+
+    explicit SymbolPointerRemapper(
+            const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &r)
+        : remap(r) {}
+
+    void visit_symbol_ref(ASR::symbol_t *&s) {
+        auto it = remap.find(s);
+        if (it != remap.end()) {
+            s = it->second;
+        }
+    }
+
+    void visit_ttype(const ASR::ttype_t &x) {
+        if (!visited_ttypes.insert(&x).second) return;
+        ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper>::visit_ttype(x);
+    }
+
+    void visit_expr(const ASR::expr_t &x) {
+        if (!visited_exprs.insert(&x).second) return;
+        ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper>::visit_expr(x);
+    }
+
+    void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
+        ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper>::visit_ArrayConstant(x);
+        if (x.m_data && x.m_type) {
+            ASR::ttype_t *element_type = ASRUtils::extract_type(x.m_type);
+            if (ASR::is_a<ASR::StructType_t>(*element_type) ||
+                    ASR::is_a<ASR::CPtr_t>(*element_type)) {
+                int64_t n_exprs = x.m_n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
+                ASR::expr_t **exprs = static_cast<ASR::expr_t**>(x.m_data);
+                for (int64_t i = 0; i < n_exprs; i++) {
+                    if (exprs[i] != nullptr) {
+                        this->visit_expr(*exprs[i]);
+                    }
+                }
+            }
+        }
+    }
+};
+
+} // namespace
+
+void remap_symbol_pointers(ASR::TranslationUnit_t &unit,
+        const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &remap) {
+    if (remap.empty()) return;
+    SymbolPointerRemapper remapper(remap);
+    remapper.visit_TranslationUnit(unit);
+}
+
+void remap_symbol_pointers(ASR::symbol_t &sym,
+        const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &remap) {
+    if (remap.empty()) return;
+    SymbolPointerRemapper remapper(remap);
+    remapper.visit_symbol(sym);
 }
 
 } // namespace LCompilers

@@ -3641,102 +3641,6 @@ void merge_monolithic_compile_options(
     }
 }
 
-class MonolithicSymbolPointerRemapper :
-        public LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper> {
-public:
-    const std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> &remap;
-    std::unordered_set<const LCompilers::ASR::ttype_t *> visited_ttypes;
-
-    explicit MonolithicSymbolPointerRemapper(
-            const std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> &r)
-        : remap(r) {}
-
-    void remap_sym(LCompilers::ASR::symbol_t *&s) const {
-        if (!s) return;
-        auto it = remap.find(s);
-        if (it != remap.end()) {
-            s = it->second;
-        }
-    }
-
-    void visit_ttype(const LCompilers::ASR::ttype_t &x) {
-        if (!visited_ttypes.insert(&x).second) return;
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_ttype(x);
-    }
-
-    void visit_Var(const LCompilers::ASR::Var_t &x) {
-        remap_sym(const_cast<LCompilers::ASR::Var_t &>(x).m_v);
-    }
-
-    void visit_StructInstanceMember(const LCompilers::ASR::StructInstanceMember_t &x) {
-        remap_sym(const_cast<LCompilers::ASR::StructInstanceMember_t &>(x).m_m);
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_StructInstanceMember(x);
-    }
-
-    void visit_UnionInstanceMember(const LCompilers::ASR::UnionInstanceMember_t &x) {
-        remap_sym(const_cast<LCompilers::ASR::UnionInstanceMember_t &>(x).m_m);
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_UnionInstanceMember(x);
-    }
-
-    void visit_EnumType(const LCompilers::ASR::EnumType_t &x) {
-        remap_sym(const_cast<LCompilers::ASR::EnumType_t &>(x).m_enum_type);
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_EnumType(x);
-    }
-
-    void visit_Variable(const LCompilers::ASR::Variable_t &x) {
-        remap_sym(const_cast<LCompilers::ASR::Variable_t &>(x).m_type_declaration);
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_Variable(x);
-    }
-
-    void visit_Struct(const LCompilers::ASR::Struct_t &x) {
-        auto &xx = const_cast<LCompilers::ASR::Struct_t &>(x);
-        remap_sym(xx.m_parent);
-        remap_sym(xx.m_kind_template);
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_Struct(x);
-    }
-
-    void visit_FunctionCall(const LCompilers::ASR::FunctionCall_t &x) {
-        auto &xx = const_cast<LCompilers::ASR::FunctionCall_t &>(x);
-        remap_sym(xx.m_name);
-        remap_sym(xx.m_original_name);
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_FunctionCall(x);
-    }
-
-    void visit_SubroutineCall(const LCompilers::ASR::SubroutineCall_t &x) {
-        auto &xx = const_cast<LCompilers::ASR::SubroutineCall_t &>(x);
-        remap_sym(xx.m_name);
-        remap_sym(xx.m_original_name);
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_SubroutineCall(x);
-    }
-
-    void visit_StructConstructor(const LCompilers::ASR::StructConstructor_t &x) {
-        remap_sym(const_cast<LCompilers::ASR::StructConstructor_t &>(x).m_dt_sym);
-        LCompilers::ASR::BaseWalkVisitor<MonolithicSymbolPointerRemapper>::visit_StructConstructor(x);
-    }
-
-    void visit_GenericProcedure(const LCompilers::ASR::GenericProcedure_t &x) {
-        auto &xx = const_cast<LCompilers::ASR::GenericProcedure_t &>(x);
-        for (size_t i = 0; i < xx.n_procs; i++) {
-            remap_sym(xx.m_procs[i]);
-        }
-    }
-
-    void visit_CustomOperator(const LCompilers::ASR::CustomOperator_t &x) {
-        auto &xx = const_cast<LCompilers::ASR::CustomOperator_t &>(x);
-        for (size_t i = 0; i < xx.n_procs; i++) {
-            remap_sym(xx.m_procs[i]);
-        }
-    }
-
-    void visit_StructMethodDeclaration(const LCompilers::ASR::StructMethodDeclaration_t &x) {
-        remap_sym(const_cast<LCompilers::ASR::StructMethodDeclaration_t &>(x).m_proc);
-    }
-
-    void visit_ExternalSymbol(const LCompilers::ASR::ExternalSymbol_t &x) {
-        remap_sym(const_cast<LCompilers::ASR::ExternalSymbol_t &>(x).m_external);
-    }
-};
-
 void record_nested_symtab_remap(
         LCompilers::SymbolTable *src_st,
         LCompilers::SymbolTable *dst_st,
@@ -3751,32 +3655,6 @@ void record_nested_symtab_remap(
                 record_nested_symtab_remap(s_child, d_child, remap);
             }
         }
-    }
-}
-
-void set_symbol_parent_symtab(LCompilers::ASR::symbol_t *sym, LCompilers::SymbolTable *parent) {
-    if (!sym) return;
-    switch (sym->type) {
-        case LCompilers::ASR::symbolType::Variable:
-            LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(sym)->m_parent_symtab = parent;
-            break;
-        case LCompilers::ASR::symbolType::ExternalSymbol:
-            LCompilers::ASR::down_cast<LCompilers::ASR::ExternalSymbol_t>(sym)->m_parent_symtab = parent;
-            break;
-        case LCompilers::ASR::symbolType::GenericProcedure:
-            LCompilers::ASR::down_cast<LCompilers::ASR::GenericProcedure_t>(sym)->m_parent_symtab = parent;
-            break;
-        case LCompilers::ASR::symbolType::CustomOperator:
-            LCompilers::ASR::down_cast<LCompilers::ASR::CustomOperator_t>(sym)->m_parent_symtab = parent;
-            break;
-        case LCompilers::ASR::symbolType::StructMethodDeclaration:
-            LCompilers::ASR::down_cast<LCompilers::ASR::StructMethodDeclaration_t>(sym)->m_parent_symtab = parent;
-            break;
-        default:
-            if (LCompilers::SymbolTable *child = LCompilers::ASRUtils::symbol_symtab(sym)) {
-                child->parent = parent;
-            }
-            break;
     }
 }
 
@@ -3797,7 +3675,7 @@ void absorb_loaded_module(
             }
         } else {
             dst_mod->m_symtab->add_symbol(kv.first, kv.second);
-            set_symbol_parent_symtab(kv.second, dst_mod->m_symtab);
+            LCompilers::ASR::set_symbol_parent_symtab(kv.second, dst_mod->m_symtab);
             moved_syms.push_back(kv.second);
         }
     }
@@ -3951,7 +3829,7 @@ int compile_merged_asr_units_to_object_file(
                     LCompilers::ASR::down_cast<LCompilers::ASR::ExternalSymbol_t>(sym)->m_name =
                         LCompilers::s2c(al, unique_key);
                     merged_symtab->add_symbol(unique_key, sym);
-                    set_symbol_parent_symtab(sym, merged_symtab);
+                    LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
                     continue;
                 }
                 std::cerr << "error: duplicate global symbol '" << name
@@ -3959,13 +3837,12 @@ int compile_merged_asr_units_to_object_file(
                 return 1;
             }
             merged_symtab->add_symbol(name, sym);
-            set_symbol_parent_symtab(sym, merged_symtab);
+            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
         }
         if (!unit_remap.empty()) {
-            MonolithicSymbolPointerRemapper remapper(unit_remap);
-            remapper.visit_TranslationUnit(*unit_tu);
+            LCompilers::remap_symbol_pointers(*unit_tu, unit_remap);
             for (LCompilers::ASR::symbol_t *ms : moved_syms) {
-                remapper.visit_symbol(*ms);
+                LCompilers::remap_symbol_pointers(*ms, unit_remap);
             }
         }
         for (size_t i = 0; i < unit_tu->n_items; i++) {
@@ -3979,8 +3856,7 @@ int compile_merged_asr_units_to_object_file(
             LCompilers::ASR::make_TranslationUnit_t(al, loc, merged_symtab,
                 merged_items.p, merged_items.size(), nullptr));
     if (!global_remap.empty()) {
-        MonolithicSymbolPointerRemapper remapper(global_remap);
-        remapper.visit_TranslationUnit(*merged_tu);
+        LCompilers::remap_symbol_pointers(*merged_tu, global_remap);
     }
     LCompilers::ASR::fix_symbol_table_parents(*merged_tu);
 
