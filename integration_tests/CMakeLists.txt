@@ -2907,8 +2907,7 @@ RUN(NAME modules_97 LABELS gfortran llvm EXTRAFILES modules_97_m1.f90 EXTRA_ARGS
 RUN(NAME modules_99 LABELS gfortran llvm EXTRAFILES modules_99_m1.f90 modules_99_m2.f90 modules_99_m3.f90 EXTRA_ARGS --separate-compilation) # a module's object has no intrinsics of the declarations of a used module's procedures it does not call (#19708)
 RUN(NAME modules_100 LABELS gfortran llvm EXTRAFILES modules_100_m1.f90 modules_100_m2.f90 EXTRA_ARGS --separate-compilation) # a module's object has no intrinsics of the bind(c) procedures it uses (#19707)
 RUN(NAME modules_101 LABELS gfortran llvm EXTRAFILES modules_101_m1.f90 modules_101_m2.f90 EXTRA_ARGS --separate-compilation) # a call to a used procedure whose local is declared with a call to another module's procedure (#19708)
-RUN(NAME modules_102 LABELS gfortran llvm EXTRAFILES modules_102_mod.f90 ISOLATE_MODULES) # user module named omp_lib shadows built-in omp_lib (#18037)
-RUN(NAME modules_107 LABELS gfortran llvm c ISOLATE_MODULES) # non-intrinsic user module omp_lib on C and LLVM backends
+RUN(NAME modules_102 LABELS gfortran llvm c EXTRAFILES modules_102_mod.f90 ISOLATE_MODULES) # user module named omp_lib shadows built-in omp_lib (#18037)
 RUN(NAME modules_sepcomp_param_dt_01 LABELS gfortran llvm EXTRAFILES modules_sepcomp_param_dt_01_m1.f90 modules_sepcomp_param_dt_01_m2.f90 EXTRA_ARGS --separate-compilation) # unreferenced module subroutine locally uses derived type and parameter from another module (#17814)
 RUN(NAME modules_sepcomp_maxval_param_01 LABELS gfortran llvm EXTRAFILES modules_sepcomp_maxval_param_01_m1.f90 modules_sepcomp_maxval_param_01_m2.f90 EXTRA_ARGS --separate-compilation --verify-all-passes) # separate compilation of module using named constant defined with maxval on derived-type array slice (#21066)
 RUN(NAME modules_103 LABELS gfortran llvm) # multiple USE statements renaming different entities from the same module (#20126)
