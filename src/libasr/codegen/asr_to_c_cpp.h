@@ -2003,6 +2003,11 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         }
      }
 
+    void visit_BufferCast(const ASR::BufferCast_t& x) {
+        throw CodeGenError("BufferCast is not supported by the C/C++ backend yet",
+            x.base.base.loc);
+    }
+
     static ASR::Function_t* get_dummy_procedure_interface(ASR::Variable_t* var) {
         if (!var || !var->m_type_declaration) return nullptr;
         ASR::symbol_t* td = ASRUtils::symbol_get_past_external(var->m_type_declaration);

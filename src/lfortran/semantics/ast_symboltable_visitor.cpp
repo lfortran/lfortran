@@ -364,6 +364,356 @@ public:
     std::map<std::string, std::map<std::string, std::map<std::string, Location>>> class_deferred_procedures;
     std::vector<std::pair<std::string, Location>> assgn_proc_names_locations;
     std::vector<std::pair<std::string,Location>> simd_variables;
+
+    struct PendingIgnoreTkr {
+        std::string name; // empty means bare `!dir$ ignore_tkr` (all dummies)
+        bool type = false;
+        bool kind = false;
+        bool rank = false;
+        bool device = false;
+        bool contiguous = false;
+        bool unsupported_p = false;
+        Location loc;
+    };
+    bool allow_ignore_tkr_directives = false;
+    bool seen_executable_stmt_for_ignore_tkr = false;
+    std::vector<PendingIgnoreTkr> pending_ignore_tkr;
+
+    struct IgnoreTkrScope {
+        SymbolTableVisitor &v;
+        bool prev_allow;
+        bool prev_seen_exec;
+        std::vector<PendingIgnoreTkr> prev_pending;
+        IgnoreTkrScope(SymbolTableVisitor &v_, bool allow)
+            : v(v_), prev_allow(v_.allow_ignore_tkr_directives),
+              prev_seen_exec(v_.seen_executable_stmt_for_ignore_tkr),
+              prev_pending(std::move(v_.pending_ignore_tkr)) {
+            v.allow_ignore_tkr_directives = allow;
+            v.seen_executable_stmt_for_ignore_tkr = false;
+            v.pending_ignore_tkr.clear();
+        }
+        ~IgnoreTkrScope() {
+            v.allow_ignore_tkr_directives = prev_allow;
+            v.seen_executable_stmt_for_ignore_tkr = prev_seen_exec;
+            v.pending_ignore_tkr = std::move(prev_pending);
+        }
+    };
+
+    static bool is_valid_fortran_ident(const std::string &s) {
+        if (s.empty()) return false;
+        if (!std::isalpha(static_cast<unsigned char>(s[0]))) return false;
+        for (size_t i = 1; i < s.size(); i++) {
+            unsigned char c = static_cast<unsigned char>(s[i]);
+            if (!std::isalnum(c) && c != '_') return false;
+        }
+        return true;
+    }
+
+    static std::string trim_ws(const std::string &s) {
+        size_t a = 0;
+        while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\v' || s[a] == '\r')) a++;
+        size_t b = s.size();
+        while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\v' || s[b - 1] == '\r')) b--;
+        return s.substr(a, b - a);
+    }
+
+    void parse_gcc_no_arg_check_directive(const std::string &text, const Location &loc) {
+        std::string t = trim_ws(text);
+        size_t pos = 10;
+        while (pos < t.size() && (t[pos] == ' ' || t[pos] == '\t')) pos++;
+        size_t dcolon = t.find("::", pos);
+        if (dcolon == std::string::npos) {
+            diag.add(diag::Diagnostic(
+                "expected `::` in `attributes no_arg_check` directive",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        std::string names_part = trim_ws(t.substr(dcolon + 2));
+        if (names_part.empty()) {
+            diag.add(diag::Diagnostic(
+                "expected dummy argument name(s) after `::` in `attributes no_arg_check` directive",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        size_t i = 0;
+        while (true) {
+            size_t comma = names_part.find(',', i);
+            std::string tok = trim_ws(comma == std::string::npos
+                ? names_part.substr(i)
+                : names_part.substr(i, comma - i));
+            if (!is_valid_fortran_ident(tok)) {
+                diag.add(diag::Diagnostic(
+                    "expected dummy argument name in `attributes no_arg_check` directive",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
+            PendingIgnoreTkr item;
+            item.name = to_lower(tok);
+            item.type = true;
+            item.kind = true;
+            item.rank = true;
+            item.device = false;
+            item.contiguous = false;
+            item.loc = loc;
+            pending_ignore_tkr.push_back(item);
+            if (comma == std::string::npos) break;
+            i = comma + 1;
+        }
+    }
+
+    void parse_dir_ignore_tkr_directive(const std::string &text, const Location &loc) {
+        std::string t = trim_ws(text);
+        size_t pos = 10;
+        while (pos < t.size() && (t[pos] == ' ' || t[pos] == '\t')) pos++;
+        if (pos >= t.size()) {
+            PendingIgnoreTkr item;
+            item.name = "";
+            item.type = true;
+            item.kind = true;
+            item.rank = true;
+            item.device = true;
+            item.contiguous = false;
+            item.loc = loc;
+            pending_ignore_tkr.push_back(item);
+            return;
+        }
+        if (pos + 1 < t.size() && t[pos] == ':' && t[pos + 1] == ':') {
+            diag.add(diag::Diagnostic(
+                "unexpected `::` in `ignore_tkr` directive",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        while (true) {
+            while (pos < t.size() && (t[pos] == ' ' || t[pos] == '\t')) pos++;
+            if (pos >= t.size()) {
+                diag.add(diag::Diagnostic(
+                    "expected dummy argument name in `ignore_tkr` directive",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
+            bool t_f = true, k_f = true, r_f = true, d_f = true, c_f = false, p_f = false;
+            if (t[pos] == '(') {
+                pos++;
+                t_f = k_f = r_f = d_f = c_f = p_f = false;
+                size_t close = t.find(')', pos);
+                if (close == std::string::npos) {
+                    diag.add(diag::Diagnostic(
+                        "missing `)` in `ignore_tkr` directive",
+                        diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                int letter_count = 0;
+                for (size_t j = pos; j < close; j++) {
+                    char ch = t[j];
+                    if (ch == ' ' || ch == '\t') continue;
+                    letter_count++;
+                    char low = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    if (low == 't') {
+                        t_f = true;
+                    } else if (low == 'k') {
+                        k_f = true;
+                    } else if (low == 'r') {
+                        r_f = true;
+                    } else if (low == 'd') {
+                        d_f = true;
+                    } else if (low == 'm') {
+                        d_f = true;
+                    } else if (low == 'c') {
+                        c_f = true;
+                    } else if (low == 'p') {
+                        p_f = true;
+                    } else if (low == 'a') {
+                        t_f = k_f = r_f = d_f = true;
+                    } else {
+                        diag.add(diag::Diagnostic(
+                            "unknown `ignore_tkr` letter `" + std::string(1, ch) + "`",
+                            diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
+                }
+                if (letter_count == 0) {
+                    diag.add(diag::Diagnostic(
+                        "empty `()` in `ignore_tkr` directive",
+                        diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                pos = close + 1;
+                while (pos < t.size() && (t[pos] == ' ' || t[pos] == '\t')) pos++;
+            }
+            size_t name_start = pos;
+            while (pos < t.size() && (std::isalnum(static_cast<unsigned char>(t[pos])) || t[pos] == '_')) {
+                pos++;
+            }
+            std::string name = t.substr(name_start, pos - name_start);
+            if (!is_valid_fortran_ident(name)) {
+                diag.add(diag::Diagnostic(
+                    "expected dummy argument name in `ignore_tkr` directive",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
+            PendingIgnoreTkr item;
+            item.name = to_lower(name);
+            item.type = t_f;
+            item.kind = k_f;
+            item.rank = r_f;
+            item.device = d_f;
+            item.contiguous = c_f;
+            item.unsupported_p = p_f;
+            item.loc = loc;
+            pending_ignore_tkr.push_back(item);
+            while (pos < t.size() && (t[pos] == ' ' || t[pos] == '\t')) pos++;
+            if (pos >= t.size()) break;
+            if (t[pos] == ',') {
+                pos++;
+                continue;
+            }
+            diag.add(diag::Diagnostic(
+                "unexpected token in `ignore_tkr` directive",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+            throw SemanticAbort();
+        }
+    }
+
+    void apply_ignore_tkr_to_dummy(const std::string &name,
+            const PendingIgnoreTkr &item, bool from_bare_directive,
+            ASR::abiType proc_abi) {
+        ASR::symbol_t *sym = current_scope->get_symbol(name);
+        if (sym == nullptr) {
+            declare_undeclared_dummy_arg(name, item.loc, current_scope->counter, false);
+            sym = current_scope->get_symbol(name);
+        }
+        if (sym == nullptr) {
+            diag.add(diag::Diagnostic(
+                "`" + name + "` in `ignore_tkr`/`no_arg_check` directive must be a dummy argument",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+            throw SemanticAbort();
+        }
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            if (from_bare_directive) return;
+            diag.add(diag::Diagnostic(
+                "procedure dummy argument `" + name + "` cannot have `ignore_tkr`/`no_arg_check`",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+            throw SemanticAbort();
+        }
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+        if (ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_allocatable_pointer(v->m_type))) {
+            if (from_bare_directive) return;
+            diag.add(diag::Diagnostic(
+                "procedure dummy argument `" + name + "` cannot have `ignore_tkr`/`no_arg_check`",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+            throw SemanticAbort();
+        }
+        if (item.unsupported_p) {
+            diag.add(diag::Diagnostic(
+                "unsupported `ignore_tkr` letter `p` (allocatable/pointer relaxation is not supported)",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+            throw SemanticAbort();
+        }
+        bool u_type = item.type || (v->m_ignore_tkr && v->m_ignore_tkr->m_type);
+        bool u_kind = item.kind || (v->m_ignore_tkr && v->m_ignore_tkr->m_kind);
+        bool u_rank = item.rank || (v->m_ignore_tkr && v->m_ignore_tkr->m_rank);
+        bool u_device = item.device || (v->m_ignore_tkr && v->m_ignore_tkr->m_device);
+        bool u_contiguous = item.contiguous || (v->m_ignore_tkr && v->m_ignore_tkr->m_contiguous);
+        if (v->m_value_attr) {
+            diag.add(diag::Diagnostic(
+                "dummy argument `" + name + "` with `ignore_tkr`/`no_arg_check` cannot have the value attribute",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+            throw SemanticAbort();
+        }
+        if ((u_type || u_kind || u_rank) &&
+                (ASRUtils::is_allocatable(v->m_type) || ASRUtils::is_pointer(v->m_type) || v->n_codims > 0)) {
+            diag.add(diag::Diagnostic(
+                "dummy argument `" + name + "` with `ignore_tkr`/`no_arg_check` cannot be allocatable, pointer, or a coarray",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+            throw SemanticAbort();
+        }
+        if (u_rank && ASRUtils::is_descriptor_dummy_for_ignore_tkr(v)) {
+            diag.add(diag::Diagnostic(
+                "dummy argument `" + name + "` with `ignore_tkr`/`no_arg_check` cannot ignore rank on an assumed-shape or assumed-rank array",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+            throw SemanticAbort();
+        }
+        if ((u_type || u_kind || u_rank) && proc_abi == ASR::abiType::BindC) {
+            ASR::ttype_t *vt = ASRUtils::type_get_past_allocatable_pointer(v->m_type);
+            bool is_bindc_str_desc = false;
+            if (ASR::is_a<ASR::Array_t>(*vt)) {
+                ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(vt);
+                is_bindc_str_desc =
+                    (arr->m_physical_type == ASR::array_physical_typeType::PointerArray ||
+                     arr->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray) &&
+                    ASR::is_a<ASR::String_t>(*arr->m_type) &&
+                    ASR::down_cast<ASR::String_t>(arr->m_type)->m_len_kind ==
+                        ASR::string_length_kindType::AssumedLength;
+            } else if (ASR::is_a<ASR::String_t>(*vt)) {
+                is_bindc_str_desc = ASR::down_cast<ASR::String_t>(vt)->m_len_kind ==
+                    ASR::string_length_kindType::AssumedLength;
+            }
+            if (is_bindc_str_desc) {
+                diag.add(diag::Diagnostic(
+                    "dummy argument `" + name + "` cannot ignore type, kind, or rank on a bind(C) assumed-length character descriptor dummy",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+                throw SemanticAbort();
+            }
+        }
+        v->m_ignore_tkr = ASRUtils::make_ignore_tkr(
+            al, item.loc, u_type, u_kind, u_rank, u_device, u_contiguous);
+    }
+
+    void process_ignore_tkr_directives(ASR::abiType proc_abi,
+            const Vec<ASR::expr_t*> *explicit_proc_args = nullptr) {
+        if (pending_ignore_tkr.empty()) return;
+        std::vector<std::string> all_dummies;
+        auto add_dummy = [&](const std::string &n) {
+            if (n.empty() || n == "__lfortran_alt_ret") return;
+            if (std::find(all_dummies.begin(), all_dummies.end(), n) == all_dummies.end()) {
+                all_dummies.push_back(n);
+            }
+        };
+        if (explicit_proc_args != nullptr) {
+            for (size_t i = 0; i < explicit_proc_args->size(); i++) {
+                ASR::expr_t *a = explicit_proc_args->p[i];
+                if (a && ASR::is_a<ASR::Var_t>(*a)) {
+                    add_dummy(to_lower(ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(a)->m_v)));
+                }
+            }
+        }
+        for (const auto &n : current_procedure_args) add_dummy(n);
+        for (const auto &n : current_entry_args) add_dummy(n);
+
+        for (const auto &item : pending_ignore_tkr) {
+            try {
+                if (item.name.empty()) {
+                    for (const auto &d : all_dummies) {
+                        apply_ignore_tkr_to_dummy(d, item, true, proc_abi);
+                    }
+                } else {
+                    if (std::find(all_dummies.begin(), all_dummies.end(), item.name) == all_dummies.end()) {
+                        diag.add(diag::Diagnostic(
+                            "`" + item.name + "` in `ignore_tkr`/`no_arg_check` directive must be a dummy argument",
+                            diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+                        throw SemanticAbort();
+                    }
+                    apply_ignore_tkr_to_dummy(item.name, item, false, proc_abi);
+                }
+            } catch (SemanticAbort &e) {
+                if (!compiler_options.continue_compilation) throw e;
+            }
+        }
+        pending_ignore_tkr.clear();
+    }
+
+    void clear_non_dummy_ignore_tkr(SymbolTable *scope) {
+        if (!scope) return;
+        for (auto &item : scope->get_scope()) {
+            if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (v->m_ignore_tkr != nullptr && !ASRUtils::is_arg_dummy(v->m_intent)) {
+                    v->m_ignore_tkr = nullptr;
+                }
+            }
+        }
+    }
     std::map<std::string, std::vector<AST::arg_t>> entry_function_args;
     std::set<std::string> loaded_submodules;
     std::string dt_name;
@@ -1518,6 +1868,7 @@ public:
     }
 
     void visit_Module(const AST::Module_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         in_module = true;
         visit_ModuleSubmoduleCommon<AST::Module_t, ASR::Module_t>(x);
         // Every undefined procedure pointer component target is reported
@@ -1552,6 +1903,7 @@ public:
     }
 
     void visit_Submodule(const AST::Submodule_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         in_submodule = true;
         std::string ancestor_name = to_lower(x.m_id);
         std::string parent_name = x.m_parent_name
@@ -1675,6 +2027,7 @@ public:
     }
 
     void visit_Program(const AST::Program_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         // Check for multiple program units in the same file 
         program_count++;
         if (program_count == 1) {
@@ -1747,6 +2100,14 @@ public:
         // specification part may still name one of those objects.
         CommonBlockObjectsScope common_block_objects(*this, x.m_items, x.n_items);
         for (size_t i=0; i<x.n_items; i++) {
+            if (AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Statement)) {
+                if (!AST::is_a<AST::Format_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::Entry_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::DataStmt_t>(*x.m_items[i])) {
+                    seen_executable_stmt_for_ignore_tkr = true;
+                }
+                continue;
+            }
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (is_equivalence_declaration(x.m_items[i])) continue;
             if (is_common_declaration(x.m_items[i])) continue;
@@ -2101,6 +2462,8 @@ public:
                 }
                 if (std::find(current_procedure_args.begin(), current_procedure_args.end(), item.first) != current_procedure_args.end()) {
                     var->m_intent = ASR::intentType::Unspecified;
+                } else {
+                    var->m_ignore_tkr = nullptr;
                 }
             }
         }
@@ -2278,6 +2641,7 @@ public:
     }
 
     void visit_Procedure(const AST::Procedure_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, true);
         ASR::Module_t* interface_module = ASR::down_cast<ASR::Module_t>(current_module_sym);
         SymbolTable* tu_symtab = current_scope->get_tu_scope();
         std::string proc_name = to_lower(std::string(x.m_name));
@@ -2399,6 +2763,14 @@ public:
         bool old_in_Subroutine = in_Subroutine;
         in_Subroutine = true;
         for (size_t i=0; i<x.n_items; i++) {
+            if (AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Statement)) {
+                if (!AST::is_a<AST::Format_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::Entry_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::DataStmt_t>(*x.m_items[i])) {
+                    seen_executable_stmt_for_ignore_tkr = true;
+                }
+                continue;
+            }
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (!AST::is_a<AST::Require_t>(*x.m_items[i])) {
                 try {
@@ -2411,6 +2783,8 @@ public:
         in_Subroutine = old_in_Subroutine;
         is_Function = false;
         validate_pending_contiguous();
+        process_ignore_tkr_directives(
+            ASRUtils::get_FunctionType(proc_interface)->m_abi, &new_func_args);
         report_untyped_attribute_symbols();
         // The internal procedures start from this procedure's implicit
         // typing rules (F2018 8.7 p4).
@@ -2617,6 +2991,7 @@ public:
     }
 
     void visit_Subroutine(const AST::Subroutine_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, true);
         // Restored on exit: a subroutine nested in a template (e.g. a deferred
         // interface body) must not end the enclosing template's context.
         bool is_template_copy = is_template;
@@ -2777,6 +3152,14 @@ public:
         // specification part may still name one of those objects.
         CommonBlockObjectsScope common_block_objects(*this, x.m_items, x.n_items);
         for (size_t i=0; i<x.n_items; i++) {
+            if (AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Statement)) {
+                if (!AST::is_a<AST::Format_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::Entry_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::DataStmt_t>(*x.m_items[i])) {
+                    seen_executable_stmt_for_ignore_tkr = true;
+                }
+                continue;
+            }
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (is_equivalence_declaration(x.m_items[i])) continue;
             if (is_common_declaration(x.m_items[i])) continue;
@@ -2918,6 +3301,7 @@ public:
                 var)));
         }
         validate_pending_contiguous();
+        process_ignore_tkr_directives(current_procedure_abi_type);
         if (has_alternate_returns) {
             if (current_scope->get_symbol("__lfortran_alt_ret") == nullptr) {
                 ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
@@ -3159,6 +3543,7 @@ public:
 
             create_template_entry_function(x.base.base.loc, sym_name+"_main__lcompilers", master_args, true);
             remove_unused_assumed_length_locals(current_scope);
+            clear_non_dummy_ignore_tkr(current_scope);
         }
         entry_function_args.clear();
         try {
@@ -3290,6 +3675,7 @@ public:
     }
 
     void visit_Function(const AST::Function_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, true);
         // Restored on exit, as in visit_Subroutine, so that a templated
         // function does not leave the template context set for the program
         // units that follow it.
@@ -3455,6 +3841,14 @@ public:
         // specification part may still name one of those objects.
         CommonBlockObjectsScope common_block_objects(*this, x.m_items, x.n_items);
         for (size_t i=0; i<x.n_items; i++) {
+            if (AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Statement)) {
+                if (!AST::is_a<AST::Format_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::Entry_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::DataStmt_t>(*x.m_items[i])) {
+                    seen_executable_stmt_for_ignore_tkr = true;
+                }
+                continue;
+            }
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (is_equivalence_declaration(x.m_items[i])) continue;
             if (is_common_declaration(x.m_items[i])) continue;
@@ -3576,6 +3970,7 @@ public:
             args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc,
                 var)));
         }
+        process_ignore_tkr_directives(current_procedure_abi_type);
 
         // Handle the return variable and type
         // First determine the name of the variable: either the function name
@@ -4230,6 +4625,7 @@ public:
 
             create_template_entry_function(x.base.base.loc, sym_name+"_main__lcompilers", master_args, true, result_names);
             remove_unused_assumed_length_locals(current_scope);
+            clear_non_dummy_ignore_tkr(current_scope);
         }
         try {
             add_class_procedures();
@@ -4331,6 +4727,19 @@ public:
                 diag::Level::Error, diag::Stage::Semantic, {
                     diag::Label("", {x.base.base.loc})}));
             throw SemanticAbort();
+        } else if (x.m_type == AST::GCCPragma || x.m_type == AST::DirPragma) {
+            if (!allow_ignore_tkr_directives || seen_executable_stmt_for_ignore_tkr) {
+                diag.add(diag::Diagnostic(
+                    "`ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {x.base.base.loc})}));
+                throw SemanticAbort();
+            }
+            if (x.m_type == AST::GCCPragma) {
+                parse_gcc_no_arg_check_directive(x.m_text, x.base.base.loc);
+            } else {
+                parse_dir_ignore_tkr_directive(x.m_text, x.base.base.loc);
+            }
         } else {
             diag.add(diag::Diagnostic(
                 "The pragma type not supported yet",
@@ -4438,6 +4847,7 @@ public:
     }
 
     void visit_DerivedType(const AST::DerivedType_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         const std::string name = to_lower(x.m_name);
         dt_name = name;
         binding_dflt_access = ASR::accessType::Public;
@@ -4483,6 +4893,7 @@ public:
     }
 
     void visit_Union(const AST::Union_t&x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         dt_name = to_lower(x.m_name);
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
@@ -4983,6 +5394,7 @@ public:
     // its own scope; its views of the common blocks carry them to the
     // storage that every view of a block shares.
     void visit_BlockData(const AST::BlockData_t& x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         ScopingUnitScope scoping_unit_scope(*this, ScopingUnitKind::Other);
         PendingAttributeScope pending_attribute_scope(*this, x.m_items, x.n_items);
         ImplicitNoneScope implicit_none_scope(*this, x.m_items, x.n_items);
@@ -5064,6 +5476,14 @@ public:
         // specification part may still name one of those objects.
         CommonBlockObjectsScope common_block_objects(*this, x.m_items, x.n_items);
         for (size_t i=0; i<x.n_items; i++) {
+            if (AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Statement)) {
+                if (!AST::is_a<AST::Format_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::Entry_t>(*x.m_items[i]) &&
+                        !AST::is_a<AST::DataStmt_t>(*x.m_items[i])) {
+                    seen_executable_stmt_for_ignore_tkr = true;
+                }
+                continue;
+            }
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
             if (is_equivalence_declaration(x.m_items[i])) continue;
             if (is_common_declaration(x.m_items[i])) continue;
@@ -5482,14 +5902,27 @@ public:
     // Whether the dummy data object `a` is TKR compatible with `b` (F2018
     // 15.5.2.4), both accepted by generic_dummies().
     static bool generic_tkr_compatible(ASR::Variable_t *a, ASR::Variable_t *b) {
+        bool ign_type = ASRUtils::ignore_tkr_type(a) || ASRUtils::ignore_tkr_type(b);
+        bool ign_kind = ASRUtils::ignore_tkr_kind(a) || ASRUtils::ignore_tkr_kind(b);
+        bool ign_rank = ASRUtils::ignore_tkr_rank(a) || ASRUtils::ignore_tkr_rank(b);
         ASR::ttype_t *ta = ASRUtils::extract_type(a->m_type);
         ASR::ttype_t *tb = ASRUtils::extract_type(b->m_type);
-        if (ta->type != tb->type || ASRUtils::extract_n_dims_from_ttype(
+        if (!ign_rank && ASRUtils::extract_n_dims_from_ttype(
                 a->m_type) != ASRUtils::extract_n_dims_from_ttype(b->m_type)) {
             return false;
         }
+        if (ign_type) {
+            if (!ign_kind && ta->type == tb->type && !ASR::is_a<ASR::StructType_t>(*ta)) {
+                return ASRUtils::extract_kind_from_ttype_t(ta)
+                    == ASRUtils::extract_kind_from_ttype_t(tb);
+            }
+            return true;
+        }
+        if (ta->type != tb->type) {
+            return false;
+        }
         if (!ASR::is_a<ASR::StructType_t>(*ta)) {
-            return ASRUtils::extract_kind_from_ttype_t(ta)
+            return ign_kind || ASRUtils::extract_kind_from_ttype_t(ta)
                 == ASRUtils::extract_kind_from_ttype_t(tb);
         }
         ASR::Struct_t *da = ASR::down_cast<ASR::Struct_t>(
@@ -7442,6 +7875,7 @@ public:
     }
 
     void visit_Requirement(const AST::Requirement_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         // The Fortran 2028 working draft (J3/26-007r1) contradicts itself
         // here, so this is a deliberate choice, not a settled rule. R1605
         // lists `requirement-construct` as one of the things a template
@@ -7821,6 +8255,7 @@ public:
     }
 
     void visit_Template(const AST::Template_t &x){
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         // C1601 (J3/26-007r1, 16.1.1): a template construct shall only appear
         // in the specification part of a main program, a module or a template
         // construct. A submodule is deliberately not in that list.
@@ -8778,6 +9213,7 @@ public:
     }
 
     void visit_Enum(const AST::Enum_t &x) {
+        IgnoreTkrScope ignore_tkr_scope(*this, false);
         visit_EnumUtil(x);
     }
 

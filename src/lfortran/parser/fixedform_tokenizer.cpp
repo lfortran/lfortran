@@ -1167,6 +1167,29 @@ struct FixedFormRecursiveDescent {
         return true;
     }
 
+    bool try_lex_pragma_decl(unsigned char *&cur) {
+        if (*cur != '!') return false;
+        unsigned char *start = cur;
+        while (*cur != '\n' && *cur != '\0') cur++;
+        unsigned char *end = cur;
+        while (end > start && end[-1] == '\r') end--;
+        YYSTYPE y;
+        y.string.p = (char*)start;
+        y.string.n = end - start;
+        Location l;
+        l.first = source_offset(start - string_start);
+        l.last = source_offset((end > start ? end - 1 : start) - string_start);
+        tokens.push_back(yytokentype::TK_PRAGMA_DECL);
+        stypes.push_back(y);
+        locations.push_back(l);
+        if (*cur == '\n') {
+            push_token_advance(cur, "\n");
+        } else {
+            push_token_no_advance(cur, "\n");
+        }
+        return true;
+    }
+
     void lex_derived_type(unsigned char *&cur) {
         push_token_advance(cur, "type");
         tokenize_line(cur);
@@ -1177,6 +1200,8 @@ struct FixedFormRecursiveDescent {
                 break;
             } else if (*cur == '\0') {
                 error(cur, "Expecting terminating symbol for derived type");
+            } else if (try_lex_pragma_decl(cur)) {
+                continue;
             } else if (!lex_declaration(cur)) {
                 // Other type-body statements, e.g. `sequence`, `contains`
                 // and type-bound `procedure`, `generic` or `final`
@@ -1189,6 +1214,9 @@ struct FixedFormRecursiveDescent {
         if (*cur == ';') {
             // Empty statement, e.g. the stray `;` in `;end do`
             tokenize_line(cur);
+            return true;
+        }
+        if (try_lex_pragma_decl(cur)) {
             return true;
         }
         int64_t l = eat_label(cur);
@@ -2420,6 +2448,9 @@ struct FixedFormRecursiveDescent {
         // we can define a global assignment
         unsigned char *nline = cur; next_line(nline);
         // eat_label(cur);
+        if (try_lex_pragma_decl(cur)) {
+            return;
+        }
         if (next_is(cur, "include'") || next_is(cur, "include\"")) {
             push_token_advance(cur, "include");
             tokenize_line(cur);

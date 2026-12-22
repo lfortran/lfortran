@@ -260,13 +260,14 @@ class ASTNodeVisitor(ASDLVisitor):
         self.emit(    "%s_t base;" % base, 2);
         args = ["Allocator &al", "const Location &a_loc"]
         lines = []
-        # An optional symbol reference that only defaulted fields follow
-        # defaults to absent, so that appending one to a constructor does not
-        # change its existing callers.
+        # An optional symbol reference or product that only defaulted fields
+        # follow defaults to absent, so that appending one to a constructor
+        # does not change its existing callers.
         defaulted = set()
         for f in reversed(cons.fields):
-            if f.type == "location" or (f.type == "symbol" and f.opt
-                    and not f.seq):
+            if f.type == "location" or (
+                    (f.type == "symbol" or f.type in products)
+                    and f.opt and not f.seq):
                 defaulted.add(f.name)
             else:
                 break

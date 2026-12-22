@@ -187,13 +187,18 @@ static bool is_omp_sentinel(const unsigned char *p)
 
 // Returns true if the line starting at `p` (after its leading blanks) is a
 // comment line that may appear between continued directive lines: a line
-// starting with `!` that is not a sentinel or conditional compilation line
-// (`!$...`) and not an LFortran pragma (`!LF$`).
-static bool is_omp_comment_line(const unsigned char *p)
+// starting with `!` that is not an OpenMP sentinel/conditional (`!$...`),
+// not an LFortran pragma (`!LF$`), and not a compiler directive sentinel
+// (`!gcc$`, `!dir$`, `!dec$`).
+static bool is_directive_comment_line(const unsigned char *p)
 {
     if (p[0] != '!') return false;
     if (p[1] == '$') return false;
-    return !(p[1] == 'L' && p[2] == 'F' && p[3] == '$');
+    if (p[1] == 'L' && p[2] == 'F' && p[3] == '$') return false;
+    if (classify_directive_sentinel(p, false) != CompilerDirectiveKind::None) {
+        return false;
+    }
+    return true;
 }
 
 // Scans a physical line slice `[scan_start, eol)` of a free-form OpenMP
@@ -270,7 +275,7 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
         unsigned int skipped_lines = 0;
         while (true) {
             while (is_omp_blank(*p)) p++;
-            if (*p != '\n' && !is_omp_comment_line(p)
+            if (*p != '\n' && !is_directive_comment_line(p)
                     && !is_line_marker(p)) break;
             while (*p != '\n' && *p != '\0') p++;
             if (*p != '\n') break;
@@ -308,6 +313,108 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
     loc.first = source_offset(tok - string_start + loc_offset);
     loc.last = source_offset(loc_end - string_start - 1 + loc_offset);
     return directive_token;
+}
+
+int Tokenizer::lex_compiler_directive(Allocator &al, YYSTYPE &yylval,
+        Location &loc)
+{
+    if (last_token != yytokentype::TK_NEWLINE) {
+        // After a statement on the same line, treat as an end-of-line comment
+        // (consuming `\n` to match `comment newline`).
+        const unsigned char *end = strip_trailing_cr(tok, cur);
+        if (*cur == '\n') cur++;
+        line_num++; cur_line = cur;
+        yylval.string.p = (char*)tok;
+        yylval.string.n = end - tok;
+        loc.first = source_offset(tok - string_start + loc_offset);
+        loc.last = source_offset(end - string_start - 1 + loc_offset);
+        finish_enddo_statement();
+        last_token = yytokentype::TK_NEWLINE;
+        return yytokentype::TK_EOLCOMMENT;
+    }
+
+    CompilerDirectiveKind kind = classify_directive_sentinel(tok, false);
+    LCOMPILERS_ASSERT(kind != CompilerDirectiveKind::None);
+
+    // Speculatively join free-form `&` continuations with the same sentinel so
+    // directives split across lines (e.g. `!GCC$ attributes &\n!GCC$ no_arg_check :: x`)
+    // are recognized, while unsupported hints only consume the first line.
+    unsigned char *scan_cur = cur;
+    unsigned int extra_lines = 0;
+    std::string joined_body;
+    const unsigned char *body_start = (cur - tok >= 5) ? tok + 5 : cur;
+    unsigned char in_quote = 0;
+    const unsigned char *final_end = scan_cur;
+
+    while (true) {
+        const unsigned char *line_end = find_omp_comment_start(
+            body_start, scan_cur, in_quote);
+        const unsigned char *e = line_end;
+        while (e > body_start && is_omp_blank(e[-1])) e--;
+        final_end = (line_end < scan_cur) ? e : strip_trailing_cr(body_start, line_end);
+        if (*scan_cur != '\n' || e == body_start || e[-1] != '&') {
+            joined_body.append((const char*)body_start, (const char*)final_end);
+            break;
+        }
+        const unsigned char *p = scan_cur + 1;
+        unsigned int skipped_lines = 0;
+        while (true) {
+            while (is_omp_blank(*p)) p++;
+            if (*p != '\n' && !is_directive_comment_line(p)
+                    && !is_line_marker(p)) break;
+            while (*p != '\n' && *p != '\0') p++;
+            if (*p != '\n') break;
+            p++;
+            skipped_lines++;
+        }
+        if (classify_directive_sentinel(p, false) != kind) {
+            joined_body.append((const char*)body_start, (const char*)final_end);
+            break;
+        }
+        p += 5;
+        while (is_omp_blank(*p)) p++;
+        const unsigned char *next_start = p;
+        if (*p == '&') {
+            next_start = p + 1;
+        }
+        const unsigned char *eol = p;
+        while (*eol != '\n' && *eol != '\0') eol++;
+        if (*eol != '\n') {
+            joined_body.append((const char*)body_start, (const char*)final_end);
+            break;
+        }
+        joined_body.append((const char*)body_start, (const char*)(e - 1));
+        if (*p != '&') joined_body += ' ';
+        body_start = next_start;
+        scan_cur = (unsigned char*)eol;
+        extra_lines += skipped_lines + 1;
+    }
+
+    if (!is_supported_compiler_directive(kind, joined_body)) {
+        // Not a supported compiler directive: consume only the initial line
+        // (including `\n`, matching `comment newline`).
+        const unsigned char *end = strip_trailing_cr(tok, cur);
+        if (*cur == '\n') cur++;
+        line_num++; cur_line = cur;
+        yylval.string.p = (char*)tok;
+        yylval.string.n = end - tok;
+        loc.first = source_offset(tok - string_start + loc_offset);
+        loc.last = source_offset(end - string_start - 1 + loc_offset);
+        return yytokentype::TK_COMMENT;
+    }
+
+    // Supported directive: commit continuation state, leave `cur` pointing at `\n`
+    // (like `pragma_decl / newline`) so `var_decl : TK_PRAGMA_DECL sep` consumes `\n`.
+    cur = scan_cur;
+    line_num += extra_lines + 1;
+    cur_line = cur;
+    std::string full_dir((const char*)tok, 5);
+    full_dir += joined_body;
+    yylval.string.from_str(al, full_dir);
+    const unsigned char *loc_end = strip_trailing_cr(tok, cur);
+    loc.first = source_offset(tok - string_start + loc_offset);
+    loc.last = source_offset(loc_end - string_start - 1 + loc_offset);
+    return yytokentype::TK_PRAGMA_DECL;
 }
 
 int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnostics &diagnostics, bool continue_compilation)
@@ -415,6 +522,7 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             omp = omp_kw [^\n\x00]*;
             omp_end = omp_kw whitespace+ [eE][nN][dD] [^\n\x00]*;
             pragma_decl = "!LF$" [^\n\x00]*;
+            compiler_dir = "!" ([gG][cC][cC] | [dD][iI][rR] | [dD][eE][cC]) "$" [^\n\x00]*;
             comment = "!" [^\n\x00]*;
             ws_comment = whitespace? comment? newline;
             ignore_till_newline = [^\n\x00]* newline;
@@ -876,6 +984,9 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
                     yytokentype::TK_OMP);
             }
             pragma_decl / newline { TK_TRIVIA(TK_PRAGMA_DECL) }
+            compiler_dir / newline {
+                return lex_compiler_directive(al, yylval, loc);
+            }
 
             comment newline {
                 line_num++; cur_line=cur;

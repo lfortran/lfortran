@@ -606,9 +606,30 @@ public:
             return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0,
                 int8, ASR::integerbozType::Decimal));
         }
-        ASR::expr_t *str_expr = actual;
-        while (is_a<ASR::ArrayPhysicalCast_t>(*str_expr)) {
-            str_expr = down_cast<ASR::ArrayPhysicalCast_t>(str_expr)->m_arg;
+        auto unwrap_casts = [](ASR::expr_t *e, bool &had_buffer_cast) {
+            had_buffer_cast = false;
+            while (e != nullptr) {
+                if (is_a<ASR::BufferCast_t>(*e)) {
+                    had_buffer_cast = true;
+                    e = down_cast<ASR::BufferCast_t>(e)->m_arg;
+                } else if (is_a<ASR::ArrayPhysicalCast_t>(*e)) {
+                    e = down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+                } else {
+                    break;
+                }
+            }
+            if (had_buffer_cast && e != nullptr &&
+                    is_a<ASR::StringPhysicalCast_t>(*e)) {
+                e = down_cast<ASR::StringPhysicalCast_t>(e)->m_arg;
+            }
+            return e;
+        };
+        bool had_buffer_cast = false;
+        ASR::expr_t *str_expr = unwrap_casts(actual, had_buffer_cast);
+        if (had_buffer_cast &&
+                !ASRUtils::is_character(*ASRUtils::expr_type(str_expr))) {
+            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0,
+                int8, ASR::integerbozType::Decimal));
         }
         ASR::String_t *str = down_cast<ASR::String_t>(
             ASRUtils::extract_type(ASRUtils::expr_type(str_expr)));
@@ -623,10 +644,7 @@ public:
         // evaluated twice: a call with a side effect in it is evaluated
         // once, before the statement.
         hoist_impure_calls(actual);
-        str_expr = actual;
-        while (is_a<ASR::ArrayPhysicalCast_t>(*str_expr)) {
-            str_expr = down_cast<ASR::ArrayPhysicalCast_t>(str_expr)->m_arg;
-        }
+        str_expr = unwrap_casts(actual, had_buffer_cast);
         ASRUtils::ExprStmtDuplicator duplicator(al);
         duplicator.allow_procedure_calls = true;
         ASR::expr_t *copy = duplicator.duplicate_expr(str_expr);

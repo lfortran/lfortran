@@ -9307,3 +9307,13 @@ options = "-fdefault-real-8 --disable-realloc-lhs-arrays"
 [[test]]
 filename = "errors/submodule_shadow_conflicts.f90"
 semantics_only_cc = true
+
+[[test]]
+filename = "errors/ignore_tkr_err_01.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "ignore_tkr_01.f90"
+asr = true
+fortran = true
+options = "--openmp"

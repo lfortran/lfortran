@@ -1,11 +1,117 @@
 #ifndef LFORTRAN_SRC_PARSER_TOKENIZER_H
 #define LFORTRAN_SRC_PARSER_TOKENIZER_H
 
+#include <cctype>
+#include <cstring>
 #include <libasr/exception.h>
 #include <lfortran/parser/parser_stype.h>
 #include <lfortran/parser/source_offset.h>
 
 namespace LCompilers::LFortran {
+
+enum class CompilerDirectiveKind {
+    None,
+    GCC,
+    Dir,
+    Dec,
+};
+
+// Classify a 5-character compiler directive sentinel (`!gcc$`, `!dir$`, `!dec$`,
+// or fixed-form `[cC*!]gcc$`, `[cC*!]dir$`, `[cC*!]dec$`).
+static inline CompilerDirectiveKind classify_directive_sentinel(
+        const unsigned char *p, bool allow_fixed_prefix = false) {
+    unsigned char c0 = p[0];
+    if (allow_fixed_prefix) {
+        if (c0 != '!' && c0 != 'c' && c0 != 'C' && c0 != '*') {
+            return CompilerDirectiveKind::None;
+        }
+    } else {
+        if (c0 != '!') return CompilerDirectiveKind::None;
+    }
+    if (p[1] == '\0' || p[2] == '\0' || p[3] == '\0' || p[4] != '$') {
+        return CompilerDirectiveKind::None;
+    }
+    unsigned char c1 = static_cast<unsigned char>(std::tolower(p[1]));
+    unsigned char c2 = static_cast<unsigned char>(std::tolower(p[2]));
+    unsigned char c3 = static_cast<unsigned char>(std::tolower(p[3]));
+    if (c1 == 'g' && c2 == 'c' && c3 == 'c') return CompilerDirectiveKind::GCC;
+    if (c1 == 'd' && c2 == 'i' && c3 == 'r') return CompilerDirectiveKind::Dir;
+    if (c1 == 'd' && c2 == 'e' && c3 == 'c') return CompilerDirectiveKind::Dec;
+    return CompilerDirectiveKind::None;
+}
+
+static inline bool directive_starts_with_word_ci(const std::string &body,
+        size_t pos, const char *word) {
+    size_t len = std::strlen(word);
+    if (pos + len > body.size()) return false;
+    for (size_t i = 0; i < len; i++) {
+        if (std::tolower(static_cast<unsigned char>(body[pos + i])) != word[i]) {
+            return false;
+        }
+    }
+    if (pos + len < body.size()) {
+        unsigned char next = static_cast<unsigned char>(body[pos + len]);
+        if (std::isalnum(next) || next == '_') return false;
+    }
+    return true;
+}
+
+static inline bool directive_contains_word_ci(const std::string &text,
+        size_t start, size_t end, const char *word) {
+    size_t len = std::strlen(word);
+    if (end > text.size()) end = text.size();
+    for (size_t i = start; i + len <= end; i++) {
+        if (i > start) {
+            unsigned char prev = static_cast<unsigned char>(text[i - 1]);
+            if (std::isalnum(prev) || prev == '_') continue;
+        }
+        bool match = true;
+        for (size_t j = 0; j < len; j++) {
+            if (std::tolower(static_cast<unsigned char>(text[i + j])) != word[j]) {
+                match = false;
+                break;
+            }
+        }
+        if (!match) continue;
+        if (i + len < end) {
+            unsigned char next = static_cast<unsigned char>(text[i + len]);
+            if (std::isalnum(next) || next == '_') continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+// Returns true when `body` (text after the 5-char sentinel) represents a
+// supported compiler directive (`!dir$/!dec$ ignore_tkr` or
+// `!gcc$/!dec$ attributes ... no_arg_check ...`), including malformed forms
+// that should reach semantics for diagnostics. Unrelated hints (`!dir$ ivdep`,
+// `!gcc$ unroll`, `!gcc$ attributes dllexport :: foo`) return false so they
+// remain ordinary comments.
+static inline bool is_supported_compiler_directive(
+        CompilerDirectiveKind kind, const std::string &body) {
+    size_t pos = 0;
+    while (pos < body.size() &&
+            (body[pos] == ' ' || body[pos] == '\t' || body[pos] == '\v' || body[pos] == '\r')) {
+        pos++;
+    }
+    if (kind == CompilerDirectiveKind::Dir || kind == CompilerDirectiveKind::Dec) {
+        if (directive_starts_with_word_ci(body, pos, "ignore_tkr")) {
+            return true;
+        }
+    }
+    if (kind == CompilerDirectiveKind::GCC || kind == CompilerDirectiveKind::Dec) {
+        if (directive_starts_with_word_ci(body, pos, "attributes")) {
+            size_t attr_start = pos + 10;
+            size_t dcolon = body.find("::", attr_start);
+            size_t search_end = (dcolon == std::string::npos) ? body.size() : dcolon;
+            if (directive_contains_word_ci(body, attr_start, search_end, "no_arg_check")) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 class Tokenizer
 {
@@ -151,6 +257,14 @@ public:
     // joined into a single directive string.
     int lex_omp_directive(Allocator &al, YYSTYPE &yylval, Location &loc,
         int directive_token);
+
+    // Lex a free-form `!gcc$`, `!dir$`, or `!dec$` line whose first line spans
+    // `tok` to `cur` (pointing at `\n`). Joins `&` continuations with the same
+    // sentinel; if `is_supported_compiler_directive` matches, emits
+    // `TK_PRAGMA_DECL` leaving `cur` at `\n`. Otherwise consumes only the
+    // initial line including its `\n` and emits `TK_COMMENT` (or `TK_EOLCOMMENT`
+    // if preceded by a statement on the same line).
+    int lex_compiler_directive(Allocator &al, YYSTYPE &yylval, Location &loc);
 };
 
 bool lex_int(const unsigned char *s, const unsigned char *e, uint64_t &u,

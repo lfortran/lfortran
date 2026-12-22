@@ -13230,7 +13230,7 @@ public:
                                                     nullptr, nullptr, ASR::storage_typeType::Default, storage_array_type, nullptr,
                                                     ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required,
                                                     false, false, false, nullptr, false, false, false,
-                                                    ASR::pass_attrType::NotMethod, nullptr, nullptr, 0);
+                                                    ASR::pass_attrType::NotMethod, nullptr, nullptr, 0, nullptr, nullptr);
 
                                                 current_scope->add_symbol(storage_name, ASR::down_cast<ASR::symbol_t>(storage_var));
 
@@ -16409,8 +16409,17 @@ public:
 
     }
 
-    void visit_DeclarationPragma(const AST::DeclarationPragma_t &/*x*/) {
-
+    void visit_DeclarationPragma(const AST::DeclarationPragma_t &x) {
+        if (compiler_options.ignore_pragma) {
+            return;
+        }
+        if (x.m_type == AST::GCCPragma || x.m_type == AST::DirPragma) {
+            diag.add(diag::Diagnostic(
+                "`ignore_tkr`/`no_arg_check` directive may only appear in a procedure specification part",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {x.base.base.loc})}));
+            throw SemanticAbort();
+        }
     }
 
     void visit_DerivedTypeUtil(const AST::DerivedType_t &x) {
@@ -22516,6 +22525,19 @@ public:
         Vec<ASR::call_arg_t> full_args;
         full_args.from_pointer_n_copy(al, call_args, n_call_args);
 
+        for (size_t i = 0; i < full_args.size() && i < func->n_args; i++) {
+            if (full_args[i].m_value == nullptr) continue;
+            if (!ASR::is_a<ASR::Var_t>(*func->m_args[i])) continue;
+            ASR::symbol_t *dsym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v);
+            if (!ASR::is_a<ASR::Variable_t>(*dsym)) continue;
+            ASR::Variable_t *dvar = ASR::down_cast<ASR::Variable_t>(dsym);
+            if (dvar->m_ignore_tkr != nullptr) {
+                check_call_actual_type(full_args[i].m_value, func->m_args[i],
+                    false, ASRUtils::get_FunctionType(func)->m_elemental);
+            }
+        }
+
         ASR::expr_t* first_array_arg = ASRUtils::find_first_array_arg_if_elemental(func, full_args);
         if (first_array_arg) {
             ASR::dimension_t* array_dims;
@@ -23390,6 +23412,30 @@ public:
 
                 if( ASR::is_a<ASR::FunctionType_t>(*arg_type) ) continue;
 
+                ASR::Variable_t* dummy_var = nullptr;
+                if (i < func->n_args && ASR::is_a<ASR::Var_t>(*func->m_args[i])) {
+                    ASR::symbol_t* dsym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*dsym)) {
+                        dummy_var = ASR::down_cast<ASR::Variable_t>(dsym);
+                    }
+                }
+                if (dummy_var != nullptr && dummy_var->m_ignore_tkr != nullptr) {
+                    check_call_actual_rank_and_size(arg, dummy_var,
+                        func_type->m_elemental, args.p[i].loc);
+                    if (!ASRUtils::check_ignore_tkr_type_match(
+                            arg_type, orig_arg_type, *dummy_var->m_ignore_tkr,
+                            arg, func->m_args[i])) {
+                        std::string arg_str = ASRUtils::type_to_str_with_kind(arg_type, arg);
+                        std::string orig_arg_str = ASRUtils::type_to_str_with_kind(orig_arg_type, func->m_args[i]);
+                        diag.add(Diagnostic("Type mismatch in argument `" + std::string(dummy_var->m_name) +
+                                            "`: expected `" + orig_arg_str + "` but got `" + arg_str + "`.",
+                                            Level::Error, Stage::Semantic, {Label("", {args.p[i].loc})}));
+                        throw SemanticAbort();
+                    }
+                    continue;
+                }
+
                 check_explicit_shape_array_arg_size(arg_type, orig_arg_type,
                     args.p[i].loc, true);
 
@@ -23427,6 +23473,15 @@ public:
             // call b(w(icon)) -> call b(w(icon:)) if b is expecting an array
             std::map<size_t, ASR::ttype_t*> array_arg_idx;
             for (size_t i = 0; i < f->n_args; i++) {
+                ASR::Variable_t* dvar = nullptr;
+                if (ASR::is_a<ASR::Var_t>(*f->m_args[i])) {
+                    ASR::symbol_t* dsym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(f->m_args[i])->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*dsym)) {
+                        dvar = ASR::down_cast<ASR::Variable_t>(dsym);
+                    }
+                }
+                if (ASRUtils::ignore_tkr_rank(dvar)) continue;
                 if (ASRUtils::is_array(ASRUtils::expr_type(f->m_args[i])) &&
                     !ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(f->m_args[i]))) {
                     array_arg_idx[i] = ASRUtils::expr_type(f->m_args[i]);
@@ -23580,7 +23635,16 @@ public:
         } else {
             // Check if a scalar (ArrayItem) is passed to an array argument
             for (size_t i = 0; i < f->n_args && i < args.size(); i++) {
-                if (ASRUtils::is_array(ASRUtils::expr_type(f->m_args[i])) &&
+                ASR::Variable_t* dvar = nullptr;
+                if (ASR::is_a<ASR::Var_t>(*f->m_args[i])) {
+                    ASR::symbol_t* dsym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(f->m_args[i])->m_v);
+                    if (ASR::is_a<ASR::Variable_t>(*dsym)) {
+                        dvar = ASR::down_cast<ASR::Variable_t>(dsym);
+                    }
+                }
+                if (!ASRUtils::ignore_tkr_rank(dvar) &&
+                        ASRUtils::is_array(ASRUtils::expr_type(f->m_args[i])) &&
                         !ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(f->m_args[i])) &&
                         args[i].m_value &&
                         ASR::is_a<ASR::ArrayItem_t>(*args[i].m_value) &&
@@ -23631,7 +23695,7 @@ public:
                 continue;
             }
             ASR::Variable_t *dummy_var = ASR::down_cast<ASR::Variable_t>(dummy);
-            if (ASRUtils::is_array(dummy_var->m_type)) {
+            if (ASRUtils::is_array(dummy_var->m_type) || ASRUtils::ignore_tkr_rank(dummy_var)) {
                 continue;
             }
             std::string message = "rank mismatch in argument `" +
@@ -30050,11 +30114,130 @@ public:
     // not agree with the type of the data dummy argument `dummy`.
     // `self_passing_call` is a call of a `pass` type-bound procedure, whose
     // offset of the passed object is not properly handled for now.
+    void check_call_actual_rank_and_size(ASR::expr_t* passed_arg,
+            ASR::Variable_t* v, bool is_elemental_call, const Location& loc) {
+        ASR::ttype_t* actual_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(passed_arg));
+        ASR::ttype_t* formal_type = ASRUtils::type_get_past_allocatable_pointer(v->m_type);
+        if (ASR::is_a<ASR::FunctionType_t>(*actual_type) ||
+                ASR::is_a<ASR::FunctionType_t>(*formal_type)) {
+            return;
+        }
+        if (is_elemental_call || ASRUtils::is_assumed_rank_array(formal_type) ||
+                ASRUtils::ignore_tkr_rank(v)) {
+            return;
+        }
+        bool actual_is_arr = ASRUtils::is_array(actual_type);
+        bool formal_is_arr = ASRUtils::is_array(formal_type);
+        if (actual_is_arr && !formal_is_arr) {
+            diag.add(diag::Diagnostic(
+                "rank mismatch in argument `" + std::string(v->m_name) +
+                "`: the dummy argument is a scalar but the actual argument is an array of rank " +
+                std::to_string(ASRUtils::extract_n_dims_from_ttype(actual_type)),
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        if (!actual_is_arr && formal_is_arr) {
+            bool char_seq = ASRUtils::is_character(*actual_type) &&
+                ASRUtils::is_character(*formal_type) &&
+                !ASRUtils::is_descriptor_dummy_for_ignore_tkr(v);
+            bool elem_seq = compiler_options.legacy_array_sections &&
+                ASR::is_a<ASR::ArrayItem_t>(*passed_arg) &&
+                !ASRUtils::is_descriptor_dummy_for_ignore_tkr(v);
+            bool char_to_bindc_assumed_type = ASRUtils::is_character(*actual_type) &&
+                ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(formal_type)) &&
+                ASRUtils::is_unlimited_polymorphic_type(formal_type) &&
+                !ASRUtils::is_descriptor_dummy_for_ignore_tkr(v);
+            if (!char_seq && !elem_seq && !char_to_bindc_assumed_type) {
+                diag.add(diag::Diagnostic(
+                    "rank mismatch in argument `" + std::string(v->m_name) +
+                    "`: expected an array of rank " +
+                    std::to_string(ASRUtils::extract_n_dims_from_ttype(formal_type)) +
+                    " but got a scalar",
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
+            return;
+        }
+        if (actual_is_arr && formal_is_arr) {
+            ASR::Array_t* arr_lhs = ASR::down_cast<ASR::Array_t>(actual_type);
+            ASR::Array_t* arr_rhs = ASR::down_cast<ASR::Array_t>(formal_type);
+            if (ASRUtils::is_descriptor_dummy_for_ignore_tkr(v) &&
+                    arr_lhs->n_dims != arr_rhs->n_dims) {
+                diag.add(diag::Diagnostic(
+                    "rank mismatch in argument `" + std::string(v->m_name) +
+                    "`: expected rank " + std::to_string(arr_rhs->n_dims) +
+                    " but got rank " + std::to_string(arr_lhs->n_dims),
+                    diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
+            if (!ASRUtils::is_descriptor_dummy_for_ignore_tkr(v)) {
+                bool is_compile_time = true;
+                for (size_t d = 0; d < arr_lhs->n_dims; d++) {
+                    if (!arr_lhs->m_dims[d].m_length || !ASRUtils::expr_value(arr_lhs->m_dims[d].m_length)) {
+                        is_compile_time = false;
+                        break;
+                    }
+                }
+                for (size_t d = 0; is_compile_time && d < arr_rhs->n_dims; d++) {
+                    if (!arr_rhs->m_dims[d].m_length || !ASRUtils::expr_value(arr_rhs->m_dims[d].m_length)) {
+                        is_compile_time = false;
+                        break;
+                    }
+                }
+                if (is_compile_time && arr_rhs->n_dims > 0) {
+                    int64_t lhs_ele = 1, rhs_ele = 1;
+                    bool rhs_size_known = true;
+                    for (size_t d = 0; d < arr_rhs->n_dims; d++) {
+                        int64_t rdim = ASRUtils::extract_dim_value_int(arr_rhs->m_dims[d].m_length);
+                        if (rdim != -1) rhs_ele *= rdim;
+                        else { rhs_size_known = false; break; }
+                    }
+                    for (size_t d = 0; d < arr_lhs->n_dims; d++) {
+                        int64_t ldim = ASRUtils::extract_dim_value_int(arr_lhs->m_dims[d].m_length);
+                        if (ldim != -1) lhs_ele *= ldim;
+                        else { lhs_ele = rhs_ele; break; }
+                    }
+                    ASR::ttype_t* rhs_elem = ASRUtils::type_get_past_array(formal_type);
+                    bool dummy_is_assumed_len_char =
+                        ASR::is_a<ASR::String_t>(*rhs_elem) &&
+                        ASR::down_cast<ASR::String_t>(rhs_elem)->m_len_kind ==
+                            ASR::string_length_kindType::AssumedLength &&
+                        ASRUtils::is_fixed_size_array(arr_rhs->m_dims, arr_rhs->n_dims);
+                    if (rhs_size_known && lhs_ele < rhs_ele && !dummy_is_assumed_len_char) {
+                        diag.add(diag::Diagnostic(
+                            "Array passed into procedure has `" + std::to_string(lhs_ele) +
+                            "` elements but dummy argument `" + std::string(v->m_name) +
+                            "` expects `" + std::to_string(rhs_ele) + "`.",
+                            diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
+                        throw SemanticAbort();
+                    }
+                }
+            }
+        }
+    }
+
     void check_call_actual_type(ASR::expr_t* passed_arg, ASR::expr_t* dummy,
-            bool self_passing_call) {
+            bool self_passing_call, bool is_elemental_call = false) {
         ASR::Variable_t* v = ASRUtils::EXPR2VAR(dummy);
         ASR::ttype_t* passed_type = ASRUtils::expr_type(passed_arg);
         ASR::ttype_t* param_type = v->m_type;
+        if (v->m_ignore_tkr != nullptr) {
+            check_call_actual_rank_and_size(passed_arg, v, is_elemental_call, passed_arg->base.loc);
+            if (!ASRUtils::check_ignore_tkr_type_match(
+                    passed_type, param_type, *v->m_ignore_tkr, passed_arg, dummy)) {
+                std::string passed_type_str = ASRUtils::type_to_str_with_kind(passed_type, passed_arg);
+                std::string param_type_str = ASRUtils::type_to_str_with_kind(param_type, dummy);
+                diag.add(diag::Diagnostic(
+                    "Type mismatch in argument `" + std::string(v->m_name) +
+                    "`: expected `" + param_type_str + "` but got `" + passed_type_str + "`",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {passed_arg->base.loc})
+                    }));
+                throw SemanticAbort();
+            }
+            return;
+        }
         // Skip type checking for function types (procedure dummy
         // arguments are validated separately).
         bool is_function_type_arg = ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_array(passed_type)) ||

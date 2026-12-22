@@ -120,6 +120,9 @@ private:
     bool _return_var_or_intent_out = false;
     bool _processing_dims = false;
     bool _inside_call = false;
+    const ASR::asr_t* _buffer_cast_expr = nullptr;
+    const ASR::Variable_t* _buffer_cast_dummy = nullptr;
+    ASR::expr_t* _buffer_cast_formal_expr = nullptr;
     bool _inside_array_physical_cast_type = false;
     bool _processing_assumed_rank_array = false;
     bool _processing_unbounded_pointer_array = false;
@@ -1512,6 +1515,9 @@ public:
                 case ASR::exprType::ArrayPhysicalCast:
                     e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                     break;
+                case ASR::exprType::BufferCast:
+                    e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
+                    break;
                 case ASR::exprType::StructInstanceMember:
                     e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
                     break;
@@ -2170,6 +2176,34 @@ public:
     }
 
     void visit_Variable(const Variable_t &x) {
+        if (x.m_ignore_tkr != nullptr) {
+            require(ASRUtils::is_arg_dummy(x.m_intent),
+                "ignore_tkr may only appear on a dummy argument");
+            require(!x.m_value_attr,
+                "ignore_tkr dummy argument cannot have the value attribute");
+            require(x.m_ignore_tkr->m_type || x.m_ignore_tkr->m_kind ||
+                    x.m_ignore_tkr->m_rank || x.m_ignore_tkr->m_device ||
+                    x.m_ignore_tkr->m_contiguous,
+                "ignore_tkr must have at least one flag enabled");
+            if (x.m_ignore_tkr->m_type || x.m_ignore_tkr->m_kind || x.m_ignore_tkr->m_rank) {
+                require(!ASRUtils::is_allocatable(x.m_type) &&
+                        !ASRUtils::is_pointer(x.m_type) &&
+                        x.n_codims == 0,
+                    "ignore_tkr(t/k/r) dummy argument cannot be allocatable, pointer, or coarray");
+                asr_t *owner = x.m_parent_symtab->asr_owner;
+                if (owner != nullptr && is_a<symbol_t>(*owner) &&
+                        is_a<Function_t>(*down_cast<symbol_t>(owner))) {
+                    const ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(
+                        down_cast<Function_t>(down_cast<symbol_t>(owner)));
+                    require(!ASRUtils::is_bindc_string_dummy_with_descriptor(*ft, x),
+                        "ignore_tkr(t/k/r) dummy argument cannot be a bind(C) assumed-length character descriptor dummy");
+                }
+            }
+            if (x.m_ignore_tkr->m_rank) {
+                require(!ASRUtils::is_descriptor_dummy_for_ignore_tkr(&x),
+                    "ignore_tkr(r) cannot appear on an assumed-shape or assumed-rank descriptor dummy");
+            }
+        }
         if (x.m_storage == storage_typeType::ResultArgument) {
             asr_t *owner = x.m_parent_symtab->asr_owner;
             require(is_a<symbol_t>(*owner) &&
@@ -4230,8 +4264,10 @@ public:
                         "(actual argument to INTENT = OUT/INOUT)",
                         passed_arg_expr->base.loc);
 
-                    if (ASR::is_a<ASR::Var_t>(*passed_arg_expr)) {
-                        ASR::symbol_t* passed_sym = ASR::down_cast<ASR::Var_t>(passed_arg_expr)->m_v;
+                    ASR::expr_t* unwrapped_arg = ASRUtils::get_past_physical_casts(
+                        ASRUtils::get_past_buffer_cast(passed_arg_expr));
+                    if (unwrapped_arg && ASR::is_a<ASR::Var_t>(*unwrapped_arg)) {
+                        ASR::symbol_t* passed_sym = ASR::down_cast<ASR::Var_t>(unwrapped_arg)->m_v;
                         if (ASR::is_a<ASR::Variable_t>(*passed_sym)) {
                             ASR::Variable_t* passed_var = ASR::down_cast<ASR::Variable_t>(passed_sym);
                             require_with_loc(
@@ -4269,10 +4305,102 @@ public:
         _inside_call = true;
         for (size_t i=0; i<x.n_args; i++) {
             if( x.m_args[i].m_value ) {
+                const ASR::asr_t* prev_bc_expr = _buffer_cast_expr;
+                const ASR::Variable_t* prev_bc_dummy = _buffer_cast_dummy;
+                ASR::expr_t* prev_bc_formal_expr = _buffer_cast_formal_expr;
+                _buffer_cast_expr = nullptr;
+                _buffer_cast_dummy = nullptr;
+                _buffer_cast_formal_expr = nullptr;
+                if (func && i < func->n_args && ASR::is_a<ASR::Var_t>(*func->m_args[i])) {
+                    ASR::symbol_t* arg_sym = ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v;
+                    if (ASR::is_a<ASR::Variable_t>(*arg_sym)) {
+                        _buffer_cast_expr = &x.m_args[i].m_value->base;
+                        _buffer_cast_dummy = ASR::down_cast<ASR::Variable_t>(arg_sym);
+                        _buffer_cast_formal_expr = func->m_args[i];
+                    }
+                }
                 visit_expr(*(x.m_args[i].m_value));
+                _buffer_cast_expr = prev_bc_expr;
+                _buffer_cast_dummy = prev_bc_dummy;
+                _buffer_cast_formal_expr = prev_bc_formal_expr;
             }
         }
         _inside_call = _inside_call_copy;
+    }
+
+    void visit_BufferCast(const ASR::BufferCast_t& x) {
+        require(x.m_arg != nullptr, "BufferCast arg cannot be nullptr");
+        require(x.m_type != nullptr, "BufferCast type cannot be nullptr");
+        require(x.m_value == nullptr, "BufferCast value must be nullptr");
+        require(_inside_call, "BufferCast may only appear as a call argument");
+        require(!ASR::is_a<ASR::BufferCast_t>(*x.m_arg),
+            "BufferCast cannot wrap another BufferCast");
+        require(!ASRUtils::is_allocatable(x.m_type) && !ASRUtils::is_pointer(x.m_type),
+            "BufferCast target type cannot be allocatable or pointer");
+        struct HasFunctionParamInType : public BaseWalkVisitor<HasFunctionParamInType> {
+            bool found = false;
+            void visit_FunctionParam(const ASR::FunctionParam_t&) { found = true; }
+        };
+        HasFunctionParamInType fp_checker;
+        fp_checker.visit_ttype(*x.m_type);
+        require(!fp_checker.found,
+            "BufferCast target type must not contain unresolved FunctionParam");
+        if (check_external) {
+            require(&x.base.base == _buffer_cast_expr &&
+                    _buffer_cast_dummy != nullptr &&
+                    _buffer_cast_dummy->m_ignore_tkr != nullptr,
+                "BufferCast may only appear as a direct top-level call argument for an ignore_tkr dummy");
+            const ASR::ignore_tkr_t& tkr = *_buffer_cast_dummy->m_ignore_tkr;
+            require(tkr.m_type || tkr.m_kind || tkr.m_rank,
+                "BufferCast requires ignore_tkr type, kind, or rank relaxation on dummy");
+            ASR::ttype_t* arg_full_type = ASRUtils::expr_type(x.m_arg);
+            require(ASRUtils::check_ignore_tkr_type_match(
+                    arg_full_type, x.m_type, tkr,
+                    type_context(x.m_arg), type_context(_buffer_cast_formal_expr)),
+                "BufferCast argument type is incompatible with formal type under ignore_tkr");
+            ASR::ttype_t* arg_t = ASRUtils::type_get_past_allocatable_pointer(arg_full_type);
+            bool formal_is_desc = ASRUtils::is_descriptor_dummy_for_ignore_tkr(_buffer_cast_dummy);
+            if (formal_is_desc) {
+                if (ASRUtils::is_array(arg_t)) {
+                    ASR::array_physical_typeType pt = ASR::down_cast<ASR::Array_t>(arg_t)->m_physical_type;
+                    require(pt == ASR::DescriptorArray || pt == ASR::AssumedRankArray,
+                        "BufferCast array argument for descriptor dummy must be a descriptor array");
+                    if (!tkr.m_rank && !ASRUtils::is_assumed_rank_array(x.m_type)) {
+                        require(ASRUtils::extract_n_dims_from_ttype(arg_t) ==
+                                ASRUtils::extract_n_dims_from_ttype(x.m_type),
+                            "BufferCast descriptor argument rank must match formal rank when rank is not ignored");
+                    }
+                } else {
+                    require(ASRUtils::is_assumed_rank_array(x.m_type),
+                        "BufferCast scalar argument cannot target a non-assumed-rank descriptor dummy");
+                    if (ASRUtils::is_character(*arg_t)) {
+                        require(ASRUtils::get_string_type(arg_t)->m_physical_type == ASR::DescriptorString,
+                            "BufferCast scalar character argument for descriptor dummy must be DescriptorString");
+                    }
+                }
+            } else {
+                if (ASRUtils::is_array(arg_t)) {
+                    ASR::array_physical_typeType pt = ASR::down_cast<ASR::Array_t>(arg_t)->m_physical_type;
+                    require(pt != ASR::DescriptorArray && pt != ASR::FixedSizeArray &&
+                            pt != ASR::AssumedRankArray && pt != ASR::SIMDArray,
+                        "BufferCast array argument for non-descriptor dummy must be physically normalized");
+                }
+                if (!ASRUtils::is_array(arg_t) && ASRUtils::is_character(*arg_t)) {
+                    require(ASRUtils::get_string_type(arg_t)->m_physical_type != ASR::DescriptorString,
+                        "BufferCast scalar character argument must be physically normalized to CChar");
+                }
+            }
+        }
+        const ASR::asr_t* prev_bc_expr = _buffer_cast_expr;
+        const ASR::Variable_t* prev_bc_dummy = _buffer_cast_dummy;
+        ASR::expr_t* prev_bc_formal_expr = _buffer_cast_formal_expr;
+        _buffer_cast_expr = nullptr;
+        _buffer_cast_dummy = nullptr;
+        _buffer_cast_formal_expr = nullptr;
+        BaseWalkVisitor<VerifyVisitor>::visit_BufferCast(x);
+        _buffer_cast_expr = prev_bc_expr;
+        _buffer_cast_dummy = prev_bc_dummy;
+        _buffer_cast_formal_expr = prev_bc_formal_expr;
     }
 
     void visit_BitCast(const ASR::BitCast_t& x) {

@@ -139,6 +139,10 @@ namespace LCompilers {
                 return same_expression(
                     ASR::down_cast<ASR::ArrayPhysicalCast_t>(a)->m_arg,
                     ASR::down_cast<ASR::ArrayPhysicalCast_t>(b)->m_arg);
+            case ASR::exprType::BufferCast:
+                return same_expression(
+                    ASR::down_cast<ASR::BufferCast_t>(a)->m_arg,
+                    ASR::down_cast<ASR::BufferCast_t>(b)->m_arg);
             case ASR::exprType::ArraySize: {
                 ASR::ArraySize_t* x = ASR::down_cast<ASR::ArraySize_t>(a);
                 ASR::ArraySize_t* y = ASR::down_cast<ASR::ArraySize_t>(b);

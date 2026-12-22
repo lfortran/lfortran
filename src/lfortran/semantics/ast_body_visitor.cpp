@@ -3766,7 +3766,7 @@ public:
                 nullptr, ASR::abiType::Source, ASR::accessType::Public,
                 ASR::presenceType::Required, false, 
                 false, false, nullptr, false, false, false,
-                ASR::pass_attrType::NotMethod, nullptr, nullptr, 0));
+                ASR::pass_attrType::NotMethod, nullptr, nullptr, 0, nullptr, nullptr));
                 current_scope->add_symbol(fmt_string_name, fmt_string_sym);
                 ASR::expr_t* fmt_string_var = ASRUtils::EXPR(ASR::make_Var_t(
                     al, a_fmt->base.loc, fmt_string_sym));
@@ -3788,7 +3788,7 @@ public:
                     current_scope, s2c(al, loop_var), nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
                     ASR::storage_typeType::Default, int_type, nullptr, ASR::abiType::Source,
                     ASR::accessType::Public, ASR::presenceType::Required, false, false, false, nullptr,
-                    false, false, false, ASR::pass_attrType::NotMethod, nullptr, nullptr, 0));
+                    false, false, false, ASR::pass_attrType::NotMethod, nullptr, nullptr, 0, nullptr, nullptr));
                 current_scope->add_symbol(loop_var, loop_var_sym);
                 ASR::expr_t* loop_var_expr = ASRUtils::EXPR(ASR::make_Var_t(al, a_fmt->base.loc, loop_var_sym));
 
@@ -9317,6 +9317,7 @@ public:
 
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
+            if (AST::is_a<AST::DeclarationPragma_t>(*x.m_items[i])) continue;
             visit_decl_stmt(*x.m_items[i]);
         }
 
@@ -13148,7 +13149,7 @@ public:
                                 "an actual argument");
                         }
                         check_call_actual_type(passed_arg, explicit_interface.m_args[i],
-                            has_passed_object);
+                            has_passed_object, ASRUtils::is_elemental(final_sym));
                         check_definable_actual_if_needed(passed_arg, *v);
                     }
                 } else if (ASR::is_a<ASR::Function_t>(*var->m_v)) {
@@ -16838,6 +16839,7 @@ public:
         current_scope = v->m_symtab;
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Declaration)) continue;
+            if (AST::is_a<AST::DeclarationPragma_t>(*x.m_items[i])) continue;
             this->visit_decl_stmt(*x.m_items[i]);
         }
         for (size_t i=0; i<x.n_contains; i++) {
