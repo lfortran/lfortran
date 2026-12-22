@@ -8056,6 +8056,7 @@ RUN(NAME write_implied_do_4 LABELS gfortran llvm) # nested implied-do inside mix
 RUN(NAME write_implied_do_5 LABELS gfortran llvm) # unformatted WRITE with a mixed-type implied-DO writes one record (#17299)
 RUN(NAME write_implied_do_6 LABELS gfortran llvm) # split unformatted WRITE: IOSTAT=, REC=/POS= and the unit evaluated once (#17299)
 RUN(NAME write_implied_do_7 LABELS gfortran llvm) # every character item of an output implied-do keeps its own length
+RUN(NAME write_implied_do_8 LABELS gfortran llvm) # output implied-do with run-time bounds, items of different types and character items of varying length
 RUN(NAME read_implied_do_1 LABELS gfortran llvm) # READ implied-do list with a scalar element and an array section (#18938)
 RUN(NAME read_implied_do_2 LABELS gfortran llvm) # READ implied-do list with an array section: constant outer bounds (#15529), pointer, allocatable and loop-dependent section bounds (#18938)
 RUN(NAME read_implied_do_3 LABELS gfortran llvm) # READ implied-do list with a whole-array item (#20214)

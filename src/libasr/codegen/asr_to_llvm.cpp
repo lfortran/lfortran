@@ -31839,8 +31839,13 @@ public:
             // a pointer but is serialized as the type it holds, and a bind(C)
             // or SEQUENCE character component is stored inline as a byte blob
             // but is serialized as a string descriptor. Neither advance
-            // describes the layout, so such a type is left unpadded.
-            if( ASRUtils::is_allocatable(member_type) ||
+            // describes the layout, so such a type is left unpadded. The
+            // exception is an allocatable character scalar, which is stored
+            // as the string descriptor that it is serialized as.
+            bool allocatable_string_scalar = ASRUtils::is_allocatable(member_type) &&
+                ASR::is_a<ASR::String_t>(
+                    *ASRUtils::type_get_past_allocatable(member_type));
+            if( (ASRUtils::is_allocatable(member_type) && !allocatable_string_scalar) ||
                 ASR::is_a<ASR::Pointer_t>(*member_type) ||
                 ASRUtils::is_inline_character_struct_member(StructSymbol, member_type) ) {
                 member_size_known = false;

@@ -1597,6 +1597,12 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 ASRUtils::ImpliedDoExpansionBlocker::None;
         }
 
+        ASR::ttype_t* deferred_length_string(const Location& loc, int kind) {
+            return ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
+                ASRUtils::TYPE(ASR::make_String_t(al, loc, kind, nullptr,
+                    ASR::DeferredLength, ASR::DescriptorString))));
+        }
+
         // I/O items may have different character lengths. Store each in a
         // descriptor member, rather than padding them into a character array,
         // so one StringFormat consumes the entire implied-do and its siblings.
@@ -1622,10 +1628,8 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             if (!sym) {
                 SymbolTable* members_scope = al.make_new<SymbolTable>(global_scope);
                 ASRUtils::ASRBuilder b(al, loc);
-                b.Variable(members_scope, "text", ASRUtils::TYPE(
-                    ASR::make_Allocatable_t(al, loc, ASRUtils::TYPE(
-                        ASR::make_String_t(al, loc, kind, nullptr,
-                            ASR::DeferredLength, ASR::DescriptorString)))), ASR::Local);
+                b.Variable(members_scope, "text",
+                    deferred_length_string(loc, kind), ASR::Local);
                 Vec<char*> members;
                 members.reserve(al, 1);
                 members.push_back(al, s2c(al, "text"));
@@ -1694,11 +1698,16 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 if (ASR::is_a<ASR::String_t>(*type)) {
                     ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
                     int64_t len = 0;
-                    ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len);
-                    type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
-                        ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
-                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
-                        ASR::ExpressionLength, ASR::DescriptorString));
+                    if (str->m_len && ASRUtils::extract_value(
+                            ASRUtils::expr_value(str->m_len), len)) {
+                        type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
+                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
+                                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+                            ASR::ExpressionLength, ASR::DescriptorString));
+                    } else {
+                        // Every iteration stores the value at its own length
+                        type = deferred_length_string(loc, str->m_kind);
+                    }
                 } else if (ASR::is_a<ASR::StructType_t>(*type)) {
                     type_decl = ASRUtils::get_struct_sym_from_struct_expr(value);
                     if (!ASRUtils::is_visible_from(type_decl, current_scope)) {
