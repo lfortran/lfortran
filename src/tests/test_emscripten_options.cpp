@@ -47,13 +47,24 @@ TEST_CASE("--fast-safe keeps optimizations and runtime checks")
     CHECK(safe_off_parser.opts.compiler_options.po.fast_safe);
     CHECK(!safe_off_parser.opts.compiler_options.po.bounds_checking);
 
-    const char *conflict[] = {"lfortran", "--array-bounds-checking",
+    // Left-to-right last-wins for opposite boolean flags
+    const char *override_off[] = {"lfortran", "--bounds-check",
+        "--no-bounds-check", "input.f90"};
+    LFortranCommandLineParser override_off_parser(4, override_off);
+    REQUIRE_NOTHROW(override_off_parser.parse());
+    CHECK(!override_off_parser.opts.compiler_options.po.bounds_checking);
+
+    const char *override_on[] = {"lfortran", "--no-bounds-check",
+        "--bounds-check", "input.f90"};
+    LFortranCommandLineParser override_on_parser(4, override_on);
+    REQUIRE_NOTHROW(override_on_parser.parse());
+    CHECK(override_on_parser.opts.compiler_options.po.bounds_checking);
+
+    const char *alias_override[] = {"lfortran", "--array-bounds-checking",
         "--no-array-bounds-checking", "input.f90"};
-    LFortranCommandLineParser conflict_parser(4, conflict);
-    CHECK_THROWS_WITH_AS(conflict_parser.parse(),
-        "error: --array-bounds-checking and --no-array-bounds-checking"
-        " cannot be used together",
-        LCompilers::LCompilersException);
+    LFortranCommandLineParser alias_override_parser(4, alias_override);
+    REQUIRE_NOTHROW(alias_override_parser.parse());
+    CHECK(!alias_override_parser.opts.compiler_options.po.bounds_checking);
 }
 
 TEST_CASE("-D and -U options are kept in command line order")
@@ -1045,8 +1056,8 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
     const Setting settings[] = {
         {"--fixed-form", &Options::fixed_form, false, true},
         {"--implicit-interface", &Options::implicit_interface, true, true},
-        {"--print-leading-space", &Options::print_leading_space, true, true},
-        {"--logical-casting", &Options::logical_casting, false, false},
+        {"--leading-space", &Options::print_leading_space, true, true},
+        {"--logical-cast", &Options::logical_casting, false, false},
         {"--legacy-array-sections", &Options::legacy_array_sections,
             false, true},
     };
@@ -1082,11 +1093,202 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
         "input.f90"}) == "error: invalid value 'abc' in '--fixed-line-length'; "
         "use an integer of at least 7, or 'none' (or 0) for unlimited");
 
-    // Mutual-exclusion checks for --no-* flags
-    CHECK(parse_error({"--no-implicit-typing", "--implicit-typing", "input.f90"})
-        == "Cannot use --no-implicit-typing and --implicit-typing at the same time");
-    CHECK(parse_error({"--no-implicit-argument-casting",
-        "--implicit-argument-casting", "input.f90"})
-        == "Cannot use --no-implicit-argument-casting and "
-           "--implicit-argument-casting at the same time");
+    // Left-to-right last-wins for opposite boolean --no-* flags
+    CHECK(parse_ok({"--no-implicit-typing", "--implicit-typing", "input.f90"})
+        .compiler_options.implicit_typing);
+    CHECK(!parse_ok({"--implicit-typing", "--no-implicit-typing", "input.f90"})
+        .compiler_options.implicit_typing);
+    CHECK(parse_ok({"--no-implicit-arg-cast", "--implicit-arg-cast", "input.f90"})
+        .compiler_options.implicit_argument_casting);
+    CHECK(!parse_ok({"--implicit-arg-cast", "--no-implicit-arg-cast", "input.f90"})
+        .compiler_options.implicit_argument_casting);
+}
+
+TEST_CASE("CLI options comply with naming, length, and 80-column --help policy")
+{
+    const char *argv[] = {"lfortran", "input.f90"};
+    LFortranCommandLineParser parser(2, argv);
+    REQUIRE_NOTHROW(parser.parse());
+
+    auto fmt = std::static_pointer_cast<CLI::Formatter>(parser.app.get_formatter());
+    const std::vector<std::string> banned_prefixes = {
+        "disable-", "enable-", "use-", "allow-", "apply-",
+        "with-", "print-", "list-", "generate-"
+    };
+    const std::vector<std::string> banned_words = {
+        "argument", "variable", "procedure", "library", "directory", "temporary"
+    };
+
+    for (const CLI::Option *opt : parser.app.get_options()) {
+        if (opt->get_group().empty() || opt->get_positional()) {
+            continue;
+        }
+        std::string label = fmt->make_option_name(opt, false)
+            + fmt->make_option_opts(opt);
+        std::string desc = opt->get_description();
+        std::string rendered = fmt->make_option(opt, false);
+        CAPTURE(label);
+        CAPTURE(desc);
+        CAPTURE(rendered);
+
+        // Left-column label <= 24 chars (2-space indent + 24 + 2-space gutter = 28)
+        CHECK(label.size() <= 24);
+        // Single-line description <= 52 chars (28 + 52 = 80 columns)
+        CHECK(desc.size() <= 52);
+        // Rendered row fits on a single line of <= 80 columns
+        size_t first_nl = rendered.find('\n');
+        REQUIRE(first_nl != std::string::npos);
+        CHECK(first_nl <= 80);
+        CHECK(first_nl + 1 == rendered.size());
+
+        for (const std::string &lname : opt->get_lnames()) {
+            if (opt->check_fname(lname) && opt->get_flag_value(lname, "") == "false") {
+                continue;
+            }
+            std::string full = "--" + lname;
+            CAPTURE(full);
+            CHECK(full.size() <= 24);
+            for (const std::string &prefix : banned_prefixes) {
+                CHECK(lname.rfind(prefix, 0) != 0);
+            }
+            for (const std::string &word : banned_words) {
+                CHECK(lname.find(word) == std::string::npos);
+            }
+        }
+    }
+
+    // Hidden deprecated aliases must not appear in --help
+    std::string help_text = parser.app.help();
+    CHECK(help_text.find("--array-bounds-checking") == std::string::npos);
+    CHECK(help_text.find("--realloc-lhs-arrays") == std::string::npos);
+    CHECK(help_text.find("--implicit-argument-casting") == std::string::npos);
+    CHECK(help_text.find("--print-targets") == std::string::npos);
+    CHECK(help_text.find("--module-mangling") == std::string::npos);
+    CHECK(help_text.find("--dump-all-passes") == std::string::npos);
+    CHECK(help_text.find("--internal-procedure-thunks") == std::string::npos);
+    // Positive canonical forms must appear in --help
+    CHECK(help_text.find("--bounds-check") != std::string::npos);
+    CHECK(help_text.find("--realloc-lhs") != std::string::npos);
+    CHECK(help_text.find("--implicit-arg-cast") != std::string::npos);
+    CHECK(help_text.find("--show-targets") != std::string::npos);
+    CHECK(help_text.find("--mangle LIST") != std::string::npos);
+    CHECK(help_text.find("--max-proc-thunks INT") != std::string::npos);
+}
+
+TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation aliases")
+{
+    // Canonical renamed options
+    {
+        auto o = parse_ok({
+            "--show-targets", "--show-c-include-dir", "--show-gpu-kernel",
+            "--dump-passes", "--dump-passes-f90", "--verify-passes",
+            "--clean-temps", "--intrinsic-mods", "--leading-space",
+            "--realloc-lhs", "--implicit-arg-cast", "--logical-cast",
+            "--no-bounds-check", "--strict-bounds-check",
+            "--max-proc-thunks=16", "--gpu-compiler=clang++",
+            "--gpu-cpu-fallback", "--gpu-loop-opts=fuse,swap",
+            "--gpu-split-min=64", "--keep-going", "--no-style-warnings",
+            "--no-error-banner", "--no-prescan", "--no-indent",
+            "--no-loc", "--no-member-names", "--no-fast-math",
+            "--mangle=mod,global,underscore-ext",
+            "input.f90"
+        });
+        CHECK(o.option_warnings.empty());
+        CHECK(o.print_targets);
+        CHECK(o.print_c_include_dir);
+        CHECK(o.show_gpu_kernel_source);
+        CHECK(o.compiler_options.po.dump_all_passes);
+        CHECK(o.compiler_options.po.dump_fortran);
+        CHECK(o.compiler_options.po.verify_all_passes);
+        CHECK(o.clean_temp);
+        CHECK(o.compiler_options.po.with_intrinsic_mods);
+        CHECK(o.compiler_options.print_leading_space);
+        CHECK(o.compiler_options.po.realloc_lhs_arrays);
+        CHECK(o.compiler_options.implicit_argument_casting);
+        CHECK(o.compiler_options.logical_casting);
+        CHECK(!o.compiler_options.po.bounds_checking);
+        CHECK(!o.compiler_options.po.strict_bounds_checking); // cleared by --no-bounds-check
+        CHECK(o.compiler_options.po.internal_procedure_thunks == 16);
+        CHECK(o.compiler_options.device_compiler == "clang++");
+        CHECK(o.compiler_options.po.gpu_allow_cpu_fallback);
+        CHECK(o.compiler_options.po.gpu_loop_transforms == "fuse,swap");
+        CHECK(o.compiler_options.po.gpu_split_min_iterations == 64);
+        CHECK(o.compiler_options.continue_compilation);
+        CHECK(!o.compiler_options.show_style_suggestions);
+        CHECK(!o.compiler_options.show_error_banner);
+        CHECK(!o.compiler_options.prescan);
+        CHECK(!o.compiler_options.indent);
+        CHECK(o.compiler_options.po.no_loc);
+        CHECK(o.compiler_options.po.no_member_names);
+        CHECK(o.compiler_options.po.no_fast_math);
+        CHECK(o.compiler_options.po.module_name_mangling);
+        CHECK(o.compiler_options.po.global_symbols_mangling);
+        CHECK(o.compiler_options.po.mangle_underscore_external);
+        CHECK(!o.compiler_options.po.all_symbols_mangling);
+    }
+
+    // Invalid --mangle token
+    CHECK(parse_error({"--mangle=bogus", "input.f90"}).find("invalid --mangle value 'bogus'")
+        != std::string::npos);
+
+    // Quiet aliases emit no warnings by default, but warn with --warnings=deprecated-option
+    {
+        auto quiet = parse_ok({
+            "--array-bounds-checking", "--realloc-lhs-arrays",
+            "--implicit-argument-casting", "--no-style-suggestions",
+            "--print-targets", "--with-intrinsic-mods", "--continue-compilation",
+            "--device-compiler=clang++", "input.f90"
+        });
+        CHECK(quiet.option_warnings.empty());
+        CHECK(quiet.compiler_options.po.bounds_checking);
+        CHECK(quiet.compiler_options.po.realloc_lhs_arrays);
+        CHECK(quiet.compiler_options.implicit_argument_casting);
+        CHECK(!quiet.compiler_options.show_style_suggestions);
+        CHECK(quiet.print_targets);
+        CHECK(quiet.compiler_options.po.with_intrinsic_mods);
+        CHECK(quiet.compiler_options.continue_compilation);
+        CHECK(quiet.compiler_options.device_compiler == "clang++");
+
+        auto has_warning = [](const std::vector<std::string> &ws, const std::string &needle) {
+            for (const std::string &w : ws) {
+                if (w.find(needle) != std::string::npos) return true;
+            }
+            return false;
+        };
+
+        auto audited = parse_ok({
+            "--warnings=deprecated-option", "--array-bounds-checking",
+            "--realloc-lhs-arrays", "input.f90"
+        });
+        REQUIRE(audited.option_warnings.size() == 2);
+        CHECK(has_warning(audited.option_warnings, "--bounds-check"));
+        CHECK(has_warning(audited.option_warnings, "--realloc-lhs"));
+    }
+
+    // Warn-by-default aliases warn immediately and respect --no-warnings=deprecated-option
+    {
+        auto has_warning = [](const std::vector<std::string> &ws, const std::string &needle) {
+            for (const std::string &w : ws) {
+                if (w.find(needle) != std::string::npos) return true;
+            }
+            return false;
+        };
+        auto warned = parse_ok({
+            "--dump-all-passes", "--module-mangling", "--clean-temp",
+            "input.f90"
+        });
+        REQUIRE(warned.option_warnings.size() == 3);
+        CHECK(has_warning(warned.option_warnings, "--dump-passes"));
+        CHECK(has_warning(warned.option_warnings, "--mangle=mod"));
+        CHECK(has_warning(warned.option_warnings, "--clean-temps"));
+        CHECK(warned.compiler_options.po.dump_all_passes);
+        CHECK(warned.compiler_options.po.module_name_mangling);
+        CHECK(warned.clean_temp);
+
+        auto silenced = parse_ok({
+            "--no-warnings=deprecated-option", "--dump-all-passes",
+            "--module-mangling", "input.f90"
+        });
+        CHECK(silenced.option_warnings.empty());
+    }
 }

@@ -175,19 +175,46 @@ namespace LCompilers::CommandLineInterface {
     // option then applies to every warning
     static const std::string warning_option_global = std::string(1, '\x1f');
 
-    // The name of an option in the help. A warning option takes its
-    // optional selector only after `=`.
+    // The name of an option in the help. Positive names only (`!--no-*`
+    // negations are omitted because the footer documents `--no-<flag>`).
+    // Warning options take their optional selector only after `=`.
     static std::string help_option_name(const CLI::Option *opt) {
-        std::string name = opt->get_name(false, true);
-        size_t brace = name.find('{');
-        if (brace != std::string::npos) {
-            name = name.substr(0, brace) + "[=SELECTOR]";
+        std::vector<std::string> names;
+        for (const std::string &s : opt->get_snames()) {
+            names.push_back("-" + s);
         }
-        return name;
+        for (const std::string &l : opt->get_lnames()) {
+            if (opt->check_fname(l)) {
+                std::string fval = opt->get_flag_value(l, "");
+                if (fval == "false") {
+                    continue;
+                }
+                if (fval == warning_option_global) {
+                    names.push_back("--" + l + "[=W]");
+                    continue;
+                }
+            }
+            names.push_back("--" + l);
+        }
+        if (names.empty()) {
+            std::string name = opt->get_name(false, true);
+            size_t brace = name.find('{');
+            if (brace != std::string::npos) {
+                name = name.substr(0, brace) + "[=W]";
+            }
+            return name;
+        }
+        return CLI::detail::join(names, ",");
     }
 
     class LFortranHelpFormatter : public CLI::Formatter {
     public:
+        LFortranHelpFormatter() {
+            // 2-space indent + up to 24-char option label + 2-space gutter = 28.
+            // Leaves 52 columns for single-line descriptions on an 80-col terminal.
+            column_width(28);
+        }
+
         std::string make_option_name(const CLI::Option *opt,
                 bool is_positional) const override {
             if (is_positional) {
@@ -195,16 +222,79 @@ namespace LCompilers::CommandLineInterface {
             }
             return help_option_name(opt);
         }
+
+        std::string make_option_opts(const CLI::Option *opt) const override {
+            if (opt->get_expected_max() == 0) {
+                return "";
+            }
+            std::string tname = opt->get_type_name();
+            size_t colon = tname.find(':');
+            if (colon != std::string::npos) {
+                tname.resize(colon);
+            }
+            if (tname.empty()) {
+                return "";
+            }
+            return " " + tname;
+        }
+
+        // Layout for an 80-column terminal: the name column is
+        // column_width() wide and the description is word-wrapped into the
+        // remaining columns if it ever exceeds 52 characters.
+        std::string make_option(const CLI::Option *opt,
+                bool is_positional) const override {
+            static const std::size_t total_width = 80;
+            const std::size_t wid = get_column_width();
+            const std::string name = "  " + make_option_name(opt, is_positional)
+                + make_option_opts(opt);
+            const std::string desc = make_option_desc(opt);
+            std::ostringstream out;
+            if (desc.empty()) {
+                out << name << "\n";
+                return out.str();
+            }
+            const std::size_t desc_width = total_width - wid;
+            std::vector<std::string> lines;
+            std::string line;
+            std::istringstream words(desc);
+            std::string word;
+            while (words >> word) {
+                if (line.empty()) {
+                    line = word;
+                } else if (line.size() + 1 + word.size() <= desc_width) {
+                    line += " " + word;
+                } else {
+                    lines.push_back(line);
+                    line = word;
+                }
+            }
+            if (!line.empty()) {
+                lines.push_back(line);
+            }
+            if (name.size() + 2 <= wid) {
+                out << name;
+                out << std::string(wid - name.size(), ' ');
+                out << lines[0] << "\n";
+                for (std::size_t i = 1; i < lines.size(); i++) {
+                    out << std::string(wid, ' ') << lines[i] << "\n";
+                }
+            } else {
+                out << name << "\n";
+                for (const std::string &l : lines) {
+                    out << std::string(wid, ' ') << l << "\n";
+                }
+            }
+            return out.str();
+        }
     };
 
     static void print_group(const CLI::App &app, const std::string &group_name) {
         std::cout << group_name << ":\n";
+        auto fmt = std::static_pointer_cast<CLI::Formatter>(app.get_formatter());
         for (const auto *opt : app.get_options([&group_name](const CLI::Option *o) {
             return o->get_group() == group_name;
         })) {
-            std::cout << "  " << std::left << std::setw(30)
-                      << help_option_name(opt) << " "
-                      << opt->get_description() << "\n";
+            std::cout << fmt->make_option(opt, false);
         }
     }
 
@@ -213,18 +303,22 @@ namespace LCompilers::CommandLineInterface {
     static void print_warnings_help(const CLI::App &app,
                                     const std::string &group_name) {
         print_group(app, group_name);
-        std::cout << "\nWarnings (the SELECTOR of the options above):\n";
+        std::cout << "\nNegated forms:\n"
+                  << "  --no-warnings[=W]         Do not report warning(s) (all without W)\n"
+                  << "  --no-warnings-as-errors[=W]\n"
+                  << "                            Keep warning(s) as warnings (all without W)\n";
+        std::cout << "\nWarnings (the W selector of the options above):\n";
         for (const lc::WarningInfo &info : lc::warning_infos()) {
             std::string state = info.name == lc::WarningName::DeprecatedOption
-                ? "default: on, except for the spellings that are only reported on request"
+                ? "default: on, except quiet aliases"
                 : "default: on";
-            std::cout << "  " << std::left << std::setw(30) << info.selector
-                      << " " << info.description << " (" << state << ")\n";
+            std::cout << "  " << std::left << std::setw(26) << info.selector
+                      << info.description << " (" << state << ")\n";
         }
         std::cout << "\nGroups:\n";
         for (const lc::WarningGroupInfo &group : lc::warning_groups()) {
-            std::cout << "  " << std::left << std::setw(30) << group.selector
-                      << " " << group.description << "\n";
+            std::cout << "  " << std::left << std::setw(26) << group.selector
+                      << group.description << "\n";
         }
         std::cout << "\nWithout a selector, --warnings restores the default "
             "of every warning, and the other options apply to every warning. "
@@ -466,6 +560,7 @@ namespace LCompilers::CommandLineInterface {
             return;
         }
 
+        std::string group_optimization_options = "Optimization Options";
         std::string group_warning_options = "Warning Options";
         std::string group_language_options = "Language Options";
         std::string group_preprocessing_options = "Preprocessing Options";
@@ -473,34 +568,32 @@ namespace LCompilers::CommandLineInterface {
         std::string group_pass_transformation_options = "Pass and Transformation Options";
         std::string group_backend_codegen_options = "Backend and Codegen Options";
         std::string group_symbol_lookup_options = "Symbol and Lookup Options";
-        std::string group_mangling_options = "Mangling Options";
         std::string group_miscellaneous_options = "Miscellaneous Options";
         std::string group_lsp_options = "LSP Options";
-        bool disable_bounds_checking = false;
+        // Temporary spellings and hidden options are in this group, which
+        // the help does not list
+        const std::string group_hidden = "";
+
         std::vector<std::string> warnings_args;
         std::vector<std::string> no_warnings_args;
         std::vector<std::string> warnings_as_errors_args;
         std::vector<std::string> no_warnings_as_errors_args;
-        bool disable_error_banner = false;
-        bool arg_implicit_typing = false;
-        bool arg_no_implicit_typing = false;
-        bool arg_disable_implicit_typing = false;
-        bool arg_implicit_argument_casting = false;
-        bool arg_no_implicit_argument_casting = false;
-        bool arg_disable_implicit_argument_casting = false;
-        bool arg_realloc_lhs = false;
-        bool arg_no_realloc_lhs = false;
-        bool arg_disable_realloc_lhs = false;
-        bool arg_style_suggestions = false;
-        bool arg_no_style_suggestions = false;
-        bool arg_separate_compilation = false;
-        bool arg_generate_object_code = false;
+        bool arg_bounds_check = true;
+        bool arg_fast_math = true;
+        bool arg_style_warnings = true;
+        bool arg_error_banner = true;
+        bool arg_prescan = true;
+        bool arg_indent = true;
+        bool arg_loc = true;
+        bool arg_member_names = true;
+        bool arg_cpp = false;
         bool arg_pic = false;
         bool arg_pie = false;
         int default_integer_kind = 0;
         int default_real_kind = 0;
         std::vector<std::string> fixed_line_length_args;
         std::string fpe_traps_str;
+        std::vector<std::string> mangle_args;
         std::string march_val, mcpu_val, mtune_val, mcmodel_val;
         std::vector<std::string> defines;
         std::vector<std::string> undefines;
@@ -508,254 +601,309 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> f_flags;
         std::vector<std::string> code_model_args;
         std::vector<std::string> linker_arg_args;
-        // Temporary spellings and hidden options are in this group, which
-        // the help does not list
-        const std::string group_hidden = "";
+
+        // Alias backing variables (hidden from --help)
+        bool alias_generate_object_code = false;
+        bool alias_disable_implicit_typing = false;
+        bool alias_implicit_arg_cast = false;
+        bool alias_no_implicit_arg_cast = false;
+        bool alias_disable_implicit_arg_cast = false;
+        bool alias_realloc_lhs = false;
+        bool alias_no_realloc_lhs = false;
+        bool alias_disable_realloc_lhs = false;
+        bool alias_style_suggestions = false;
+        bool alias_no_style_suggestions = false;
+        bool alias_bounds_check = false;
+        bool alias_no_bounds_check = false;
+        bool alias_strict_bounds_check = false;
+        bool alias_print_targets = false;
+        bool alias_print_c_include_dir = false;
+        bool alias_show_gpu_kernel_source = false;
+        bool alias_dump_all_passes = false;
+        bool alias_dump_all_passes_fortran = false;
+        bool alias_verify_all_passes = false;
+        bool alias_clean_temp = false;
+        bool alias_with_intrinsic_mods = false;
+        bool alias_print_leading_space = false;
+        bool alias_continue_compilation = false;
+        bool alias_logical_casting = false;
+        bool alias_gpu_allow_cpu_fallback = false;
+        int64_t alias_internal_proc_thunks = 8;
+        std::string alias_device_compiler;
+        std::string alias_gpu_loop_transforms;
+        int64_t alias_gpu_split_min_iterations = 0;
+        bool alias_module_mangling = false;
+        bool alias_intrinsic_module_mangling = false;
+        bool alias_global_mangling = false;
+        bool alias_intrinsic_mangling = false;
+        bool alias_all_mangling = false;
+        bool alias_bindc_mangling = false;
+        bool alias_apply_fortran_mangling = false;
+        bool alias_mangle_underscore = false;
+        bool alias_mangle_underscore_external = false;
 
         app.formatter(std::make_shared<LFortranHelpFormatter>());
+        app.footer("Note: Boolean and warning flags accept --no-<flag> to negate\n"
+                   "(e.g., --no-bounds-check). Use --help=<category> for category help.");
 
-        // Standard options compatible with gfortran, gcc or clang
-        // We follow the established conventions
+        auto add_bool_flag = [&](const std::string &name, bool &target,
+                const std::string &desc, const std::string &group) -> CLI::Option * {
+            std::string bare = name.substr(2);
+            return app.add_flag("--" + bare + ",!--no-" + bare, target, desc)
+                ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
+                ->group(group);
+        };
+
+        // Standard driver options
         CLI::Option *files_option = app.add_option("files", opts.arg_files, "Source files");
-        app.add_flag("-S", opts.arg_S, "Emit assembly, do not assemble or link");
-        app.add_flag("-c", opts.arg_c, "Compile and assemble, do not link");
-        // TODO(2025-09-14; CMake <= 4.1.1; https://gitlab.kitware.com/cmake/cmake/-/issues/27225): remove legacy alias when fix is widely available.
-        CLI::Option *generate_object_code_opt = app.add_flag(
-            "--generate-object-code", arg_generate_object_code,
-            "Deprecated spelling of --separate-compilation")->group(group_hidden);
-        app.add_option("-o", compiler_options.arg_o, "Specify the file to place the compiler's output into");
-        app.add_flag("-v", opts.arg_v, "Be more verbose");
-        app.add_option("--connect", opts.connect,
-            "Run the prompt in the Jupyter kernel of the connection FILE");
-        app.add_flag("-E", opts.arg_E, "Preprocess only; do not compile, assemble or link");
-        CLI::Option *library_option = app.add_option("-l", opts.arg_l, "Link library option")->allow_extra_args(false);
-        CLI::Option *library_dir_option = app.add_option("-L", opts.arg_L, "Library path option")->allow_extra_args(false);
-        app.add_option("-I", compiler_options.po.include_dirs, "Include path")->allow_extra_args(false);
-        app.add_option("-J", compiler_options.po.mod_files_dir, "Where to save mod files");
-        app.add_flag("-g", compiler_options.emit_debug_info, "Compile with debugging information");
-        CLI::Option *define_option = app.add_option("-D", defines, "Define <macro>=<value> (or 1 if <value> omitted)")->allow_extra_args(false);
-        CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine <macro>; -D and -U options apply in command line order")->allow_extra_args(false);
-        app.add_flag("--version", opts.arg_version, "Display compiler version information");
-        // Only for the temporary spellings that start with -W and -f
+        app.add_flag("-S", opts.arg_S, "Emit assembly; do not assemble or link");
+        app.add_flag("-c", opts.arg_c, "Compile and assemble; do not link");
+        app.add_option("-o", compiler_options.arg_o, "Write output to FILE")->type_name("FILE");
+        app.add_flag("-v", opts.arg_v, "Enable verbose output");
+        app.add_flag("-E", opts.arg_E, "Preprocess only; do not compile or link");
+        CLI::Option *library_option = app.add_option("-l", opts.arg_l, "Link with library LIB")->allow_extra_args(false)->type_name("LIB");
+        CLI::Option *library_dir_option = app.add_option("-L", opts.arg_L, "Add DIR to library search path")->allow_extra_args(false)->type_name("DIR");
+        app.add_option("-I", compiler_options.po.include_dirs, "Add DIR to include search path")->allow_extra_args(false)->type_name("DIR");
+        app.add_option("-J", compiler_options.po.mod_files_dir, "Save .mod files in DIR")->type_name("DIR");
+        app.add_flag("-g", compiler_options.emit_debug_info, "Emit debugging information");
+        CLI::Option *define_option = app.add_option("-D", defines, "Define MACRO[=VALUE] (default: 1)")->allow_extra_args(false)->type_name("MACRO");
+        CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine MACRO (ordered with -D)")->allow_extra_args(false)->type_name("MACRO");
+        app.add_flag("--version", opts.arg_version, "Display compiler version and exit");
+        app.add_option("--connect", opts.connect, "Connect prompt to Jupyter kernel FILE")->type_name("FILE");
+        app.add_option("--fpe-trap", fpe_traps_str, "Trap FPEs (invalid,zero,overflow,underflow,...)")->type_name("LIST");
+
+        // Temporary -W and -f compatibility handlers (hidden from --help)
         CLI::Option *w_option = app.add_option("-W", w_flags,
             "Temporary spellings of linker options")->allow_extra_args(false)->group(group_hidden);
         CLI::Option *f_option = app.add_option("-f", f_flags,
-            "Temporary spellings of code generation and kind options")->allow_extra_args(false)->group(group_hidden);
-        app.add_option("-O", opts.O_flags,
-            "Optimization level: 0 (default), 1, 2, 3, s (size), or fast (alias for --fast). "
-            "Levels 1-3 and s keep bounds checking on, preserve IEEE math, and target a portable CPU")
-            ->allow_extra_args(false)->check(CLI::IsMember({"0", "1", "2", "3", "s", "fast"}));
-        app.add_option("--fpe-trap", fpe_traps_str, "Enable floating point exception trapping. Comma-separated list of: invalid, zero, overflow, underflow, inexact, denormal");
+            "Temporary spellings of codegen and kind options")->allow_extra_args(false)->group(group_hidden);
 
-        // LFortran specific options
-        // Warning-related flags
+        // Optimization Options (prefer --fast / --fast-safe / --no-fast-math over -O)
+        add_bool_flag("--fast", compiler_options.po.fast, "Recommended release mode (best host performance)", group_optimization_options);
+        add_bool_flag("--fast-safe", compiler_options.po.fast_safe, "Optimize like --fast with runtime checks on", group_optimization_options);
+        add_bool_flag("--fast-math", arg_fast_math, "Allow fast-math under --fast (default: on)", group_optimization_options);
+        CLI::Option *bounds_check_opt = add_bool_flag("--bounds-check", arg_bounds_check, "Check array bounds at runtime (default: on)", group_optimization_options);
+        CLI::Option *strict_bounds_check_opt = add_bool_flag("--strict-bounds-check", compiler_options.po.strict_bounds_checking, "Require exact array sizes in calls", group_optimization_options);
+        add_bool_flag("--stack-arrays", compiler_options.po.stack_arrays, "Allocate arrays on the stack", group_optimization_options);
+        app.add_option("-O", opts.O_flags, "LLVM opt level 0-3,s,fast (prefer --fast)")
+            ->allow_extra_args(false)->type_name("LEVEL")
+            ->check(CLI::IsMember({"0", "1", "2", "3", "s", "fast"}))
+            ->group(group_optimization_options);
+
+        // Warning Options
         const std::string global_flag = "{" + warning_option_global + "}";
         CLI::Option *warnings_option = app.add_flag("--warnings" + global_flag, warnings_args,
-            "Report the selected warning or group of warnings; without SELECTOR, restore the default warnings (see --help=warnings)")->group(group_warning_options);
+            "Enable warning(s); see --help=warnings")->group(group_warning_options);
         CLI::Option *no_warnings_option = app.add_flag("--no-warnings" + global_flag, no_warnings_args,
-            "Do not report the selected warning or group of warnings; without SELECTOR, turn off all warnings")->group(group_warning_options);
+            "Disable warning(s)")->group(group_hidden);
         CLI::Option *warnings_as_errors_option = app.add_flag("--warnings-as-errors" + global_flag, warnings_as_errors_args,
-            "Make the selected reported warnings errors; without SELECTOR, all of them")->group(group_warning_options);
+            "Treat reported warning(s) as errors")->group(group_warning_options);
         CLI::Option *no_warnings_as_errors_option = app.add_flag("--no-warnings-as-errors" + global_flag, no_warnings_as_errors_args,
-            "Keep the selected reported warnings warnings; without SELECTOR, all of them")->group(group_warning_options);
-        CLI::Option *no_style_suggestions_opt = app.add_flag("--no-style-suggestions", arg_no_style_suggestions, "Turn off style suggestions")->group(group_warning_options);
-        CLI::Option *style_suggestions_opt = app.add_flag("--style-suggestions", arg_style_suggestions, "Enable style suggestions")->group(group_warning_options);
-        app.add_flag("--no-error-banner", disable_error_banner, "Turn off error banner")->group(group_warning_options);
-        app.add_option("--error-format", compiler_options.error_format, "Control how errors are produced (human, short)")->capture_default_str()->group(group_warning_options);
+            "Keep reported warning(s) as warnings")->group(group_hidden);
+        CLI::Option *style_warnings_opt = add_bool_flag("--style-warnings", arg_style_warnings, "Report style warnings (default: on)", group_warning_options);
+        add_bool_flag("--error-banner", arg_error_banner, "Show error banner (default: on)", group_warning_options);
+        app.add_option("--error-format", compiler_options.error_format, "Error output format: human, short (default: human)")->type_name("FMT")->group(group_warning_options);
 
-        // Language-related flags (affecting Fortran language behavior, typing, and interfaces)
-        CLI::Option *fixed_form_opt = app.add_flag("--fixed-form", compiler_options.fixed_form, "Use fixed form Fortran source parsing")->group(group_language_options);
-        app.add_flag("--fixed-form-infer", opts.fixed_form_infer, "Use heuristics to infer if a file is in fixed form")->group(group_language_options);
-        app.add_option("--std", opts.arg_standard, "Select standard conformance (lf, f23, legacy)")->group(group_language_options);
-        CLI::Option *implicit_typing_opt = app.add_flag("--implicit-typing", arg_implicit_typing, "Allow implicit typing")->group(group_language_options);
-        CLI::Option *no_implicit_typing_opt = app.add_flag("--no-implicit-typing", arg_no_implicit_typing, "Disable implicit typing")->group(group_language_options);
-        CLI::Option *disable_implicit_typing_opt = app.add_flag("--disable-implicit-typing", arg_disable_implicit_typing, "Deprecated spelling of --no-implicit-typing")->group(group_hidden);
-        CLI::Option *implicit_interface_opt = app.add_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit interface")->group(group_language_options);
-        CLI::Option *implicit_argument_casting_opt = app.add_flag("--implicit-argument-casting", arg_implicit_argument_casting, "Allow implicit argument casting")->group(group_language_options);
-        app.add_flag("--infer", opts.arg_infer, "Enable infer mode")->group(group_language_options);
-        CLI::Option *no_implicit_argument_casting_opt = app.add_flag("--no-implicit-argument-casting", arg_no_implicit_argument_casting, "Disable implicit argument casting")->group(group_language_options);
-        CLI::Option *disable_implicit_argument_casting_opt = app.add_flag("--disable-implicit-argument-casting", arg_disable_implicit_argument_casting, "Deprecated spelling of --no-implicit-argument-casting")->group(group_hidden);
-        CLI::Option *default_integer_kind_opt = app.add_option("--default-integer-kind", default_integer_kind,
-            "Kind of the default integer type (4, 8); kind 8 also selects --descriptor-index-64")
-            ->check(CLI::IsMember({4, 8}))
-            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
-            ->group(group_language_options);
-        CLI::Option *default_real_kind_opt = app.add_option("--default-real-kind", default_real_kind,
-            "Kind of the default real type (4, 8); double precision stays kind 8")
-            ->check(CLI::IsMember({4, 8}))
-            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
-            ->group(group_language_options);
+        // Language Options
+        app.add_option("--std", opts.arg_standard, "Standard mode: lf, f23, legacy")->type_name("STD")->group(group_language_options);
+        add_bool_flag("--infer", opts.arg_infer, "Enable type inference mode", group_language_options);
+        CLI::Option *fixed_form_opt = add_bool_flag("--fixed-form", compiler_options.fixed_form, "Parse source as fixed-form Fortran", group_language_options);
+        add_bool_flag("--fixed-form-infer", opts.fixed_form_infer, "Infer fixed form from file extension", group_language_options);
         CLI::Option *fixed_line_length_opt = app.add_option("--fixed-line-length", fixed_line_length_args,
-            "Length of a fixed-form source line: at least 7, or none (or 0) for unlimited; the default is 72. It does not select fixed form")
-            ->allow_extra_args(false)
-            ->group(group_language_options);
-        CLI::Option *logical_casting_opt = app.add_flag("--logical-casting", compiler_options.logical_casting, "Allow logical casting")->group(group_language_options);
-        app.add_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit evaluation of logical .and./.or. (permitted, not required, by the standard)")->group(group_language_options);
-        CLI::Option *legacy_array_sections_opt = app.add_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Enables passing array items as sections if required")->group(group_language_options);
-        app.add_flag("--coarray", compiler_options.po.coarray, "Enable coarray")->group(group_language_options);
-        app.add_option("--coarray-lib-dir", compiler_options.coarray_lib_dir, "Path to coarray runtime library directory (overrides LFORTRAN_COARRAY_LIB_DIR; pass 'none' to disable auto-linking)")->capture_default_str()->group(group_language_options);
+            "Fixed-form line length (>=7 or none; default: 72)")
+            ->allow_extra_args(false)->type_name("N")->group(group_language_options);
+        CLI::Option *implicit_typing_opt = add_bool_flag("--implicit-typing", compiler_options.implicit_typing, "Allow implicit typing", group_language_options);
+        CLI::Option *implicit_interface_opt = add_bool_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit procedure interfaces", group_language_options);
+        CLI::Option *implicit_arg_cast_opt = add_bool_flag("--implicit-arg-cast", compiler_options.implicit_argument_casting, "Allow implicit argument type casting", group_language_options);
+        CLI::Option *logical_cast_opt = add_bool_flag("--logical-cast", compiler_options.logical_casting, "Allow implicit logical type casting", group_language_options);
+        add_bool_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit logical .and./.or. evaluation", group_language_options);
+        CLI::Option *realloc_lhs_opt = add_bool_flag("--realloc-lhs", compiler_options.po.realloc_lhs_arrays, "Reallocate LHS on assignment", group_language_options);
+        CLI::Option *legacy_array_sections_opt = add_bool_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Allow passing array elements as sections", group_language_options);
+        CLI::Option *default_integer_kind_opt = app.add_option("--default-integer-kind", default_integer_kind,
+            "Default integer kind: 4 or 8 (8 sets 64-bit idx)")
+            ->check(CLI::IsMember({4, 8}))
+            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
+            ->type_name("N")->group(group_language_options);
+        CLI::Option *default_real_kind_opt = app.add_option("--default-real-kind", default_real_kind,
+            "Default real kind: 4 or 8 (double stays 8)")
+            ->check(CLI::IsMember({4, 8}))
+            ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
+            ->type_name("N")->group(group_language_options);
+        add_bool_flag("--descriptor-index-64", compiler_options.descriptor_index_64, "Use 64-bit indices in array descriptors", group_language_options);
+        add_bool_flag("--coarray", compiler_options.po.coarray, "Enable Fortran coarrays", group_language_options);
+        app.add_option("--coarray-lib-dir", compiler_options.coarray_lib_dir, "Coarray runtime library directory (or 'none')")->type_name("DIR")->group(group_language_options);
 
-        // Preprocessing-related flags
-        app.add_flag("--cpp", opts.cpp, "Enable C preprocessing")->group(group_preprocessing_options);
-        app.add_flag("--cpp-infer", opts.cpp_infer, "Use heuristics to infer if a file needs preprocessing")->group(group_preprocessing_options);
-        app.add_flag("--no-cpp", opts.no_cpp, "Disable C preprocessing")->group(group_preprocessing_options);
-        app.add_flag("--no-prescan", opts.arg_no_prescan, "Turn off prescanning")->group(group_preprocessing_options);
-        app.add_flag("--show-prescan", opts.show_prescan, "Show the source code after prescanning and exit")->group(group_preprocessing_options);
+        // Preprocessing Options
+        CLI::Option *cpp_opt = add_bool_flag("--cpp", arg_cpp, "Enable C preprocessor", group_preprocessing_options);
+        add_bool_flag("--cpp-infer", opts.cpp_infer, "Infer C preprocessing from file extension", group_preprocessing_options);
+        add_bool_flag("--prescan", arg_prescan, "Prescan source before parsing (default: on)", group_preprocessing_options);
+        app.add_flag("--show-prescan", opts.show_prescan, "Show prescanned source and exit")->group(group_preprocessing_options);
 
-        // Output and debugging-related flags
-        app.add_flag("--show-tokens", opts.show_tokens, "Show tokens for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-ast", opts.show_ast, "Show AST for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-asr", opts.show_asr, "Show ASR for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--from-asr", opts.from_asr,
-            "Parse the input file as ASR text")->group(group_output_debugging_options);
-        app.add_flag("--verify-asr", opts.verify_asr,
-            "Parse and verify standalone ASR text without running passes")->group(group_output_debugging_options);
-        app.add_flag("--with-intrinsic-mods", compiler_options.po.with_intrinsic_mods, "Show intrinsic modules in ASR")->group(group_output_debugging_options);
-        app.add_flag("--show-ast-f90", opts.show_ast_f90, "Show Fortran from AST for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--no-color", opts.arg_no_color,
-            "Turn off colored diagnostics and AST/ASR (same as --color=never)")->group(group_output_debugging_options);
+        // Output and Debugging Options
+        app.add_flag("--show-tokens", opts.show_tokens, "Show tokens and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-ast", opts.show_ast, "Show AST and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-ast-f90", opts.show_ast_f90, "Show Fortran reconstructed from AST and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-asr", opts.show_asr, "Show ASR and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-llvm", opts.show_llvm, "Show LLVM IR and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-mlir", opts.show_mlir, "Show MLIR and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-llvm-from-mlir", opts.show_llvm_from_mlir, "Show LLVM IR lowered from MLIR and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-c", opts.show_c, "Show translated C source and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-cpp", opts.show_cpp, "Show translated C++ source and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-asm", opts.show_asm, "Show assembly and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-wat", opts.show_wat, "Show WebAssembly Text (WAT) and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-julia", opts.show_julia, "Show translated Julia source and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-lean", opts.show_lean, "Show translated Lean 4 source and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-fortran", opts.show_fortran, "Show translated Fortran source and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-gpu-kernel", opts.show_gpu_kernel_source, "Show GPU kernel source for --gpu and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-targets", opts.print_targets, "Show registered LLVM targets and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-c-include-dir", opts.print_c_include_dir, "Show ISO_Fortran_binding.h directory and exit")->group(group_output_debugging_options);
+        add_bool_flag("--show-stacktrace", compiler_options.show_stacktrace, "Show internal stacktrace on compiler errors", group_output_debugging_options);
+        app.add_flag("--from-asr", opts.from_asr, "Parse input file as ASR text")->group(group_output_debugging_options);
+        app.add_flag("--verify-asr", opts.verify_asr, "Parse and verify ASR text without passes")->group(group_output_debugging_options);
+        add_bool_flag("--intrinsic-mods", compiler_options.po.with_intrinsic_mods, "Include intrinsic modules in ASR output", group_output_debugging_options);
         CLI::Option *color_opt = app.add_option("--color", opts.arg_color,
-            "Color diagnostics and AST/ASR: auto (on a terminal, unless NO_COLOR is set), always or never")
+            "Color output: auto, always, never (default: auto)")
             ->check(CLI::IsMember({"auto", "always", "never"}))
             ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
-            ->capture_default_str()->group(group_output_debugging_options);
-        app.add_flag("--runtime-color", opts.arg_runtime_color, "Enable colored runtime errors")->group(group_output_debugging_options);
-        app.add_flag("--no-indent", opts.arg_no_indent, "Turn off Indented print ASR/AST")->group(group_output_debugging_options);
-        app.add_flag("--tree", compiler_options.po.tree, "Tree structure print ASR/AST")->group(group_output_debugging_options);
-        app.add_flag("--json", compiler_options.po.json, "Print ASR/AST Json format")->group(group_output_debugging_options);
-        app.add_flag("--clojure", compiler_options.po.clojure,
-            "Print lossless ASR in canonical Clojure/EDN format")->group(group_output_debugging_options);
-        app.add_flag("--no-member-names", compiler_options.po.no_member_names,
-            "Omit ASR member names in Clojure/EDN output")->group(group_output_debugging_options);
-        app.add_flag("--no-loc", compiler_options.po.no_loc, "Skip location information in ASR/AST Json format")->group(group_output_debugging_options);
-        app.add_flag("--visualize", compiler_options.po.visualize, "Print ASR/AST Visualization")->group(group_output_debugging_options);
-        app.add_flag("--show-llvm", opts.show_llvm, "Show LLVM IR for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-mlir", opts.show_mlir, "Show MLIR for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-llvm-from-mlir", opts.show_llvm_from_mlir, "Show LLVM IR translated from MLIR for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-cpp", opts.show_cpp, "Show C++ translation source for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-c", opts.show_c, "Show C translation source for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-asm", opts.show_asm, "Show assembly for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-wat", opts.show_wat, "Show WAT (WebAssembly Text Format) and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-julia", opts.show_julia, "Show Julia translation source for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-lean", opts.show_lean, "Show Lean 4 translation source for the given file and exit (prototype)")->group(group_output_debugging_options);
-        app.add_flag("--show-gpu-kernel-source", opts.show_gpu_kernel_source, "Show the GPU kernel source for the backend selected by --gpu and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-fortran", opts.show_fortran, "Show Fortran translation source for the given file and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-stacktrace", compiler_options.show_stacktrace, "Show internal stacktrace on compiler errors")->group(group_output_debugging_options);
-        app.add_flag("--time-report", compiler_options.time_report, "Show compilation time report")->group(group_output_debugging_options);
-        app.add_flag("--save-temps", opts.save_temps, "Keep the temporary directory of the intermediate files and print its path")->group(group_output_debugging_options);
+            ->type_name("MODE")->group(group_output_debugging_options);
+        add_bool_flag("--runtime-color", opts.arg_runtime_color, "Color runtime error messages", group_output_debugging_options);
+        add_bool_flag("--indent", arg_indent, "Indent printed AST/ASR (default: on)", group_output_debugging_options);
+        add_bool_flag("--loc", arg_loc, "Include source locations in JSON (default: on)", group_output_debugging_options);
+        add_bool_flag("--member-names", arg_member_names, "Include member names in EDN (default: on)", group_output_debugging_options);
+        add_bool_flag("--tree", compiler_options.po.tree, "Print AST/ASR as a tree", group_output_debugging_options);
+        add_bool_flag("--json", compiler_options.po.json, "Print AST/ASR as JSON", group_output_debugging_options);
+        add_bool_flag("--clojure", compiler_options.po.clojure, "Print lossless ASR in Clojure/EDN format", group_output_debugging_options);
+        add_bool_flag("--visualize", compiler_options.po.visualize, "Print AST/ASR visualization", group_output_debugging_options);
+        add_bool_flag("--time-report", compiler_options.time_report, "Show compilation timing report", group_output_debugging_options);
+        add_bool_flag("--save-temps", opts.save_temps, "Keep temporary build directory and print path", group_output_debugging_options);
+        app.add_flag("--clean-temps", opts.clean_temp, "Remove stale temp directories and exit")->group(group_output_debugging_options);
 
-
-        // Pass and transformation-related flags
-        app.add_option("--pass", opts.arg_pass, "Apply the ASR pass and show ASR (implies --show-asr)")->group(group_pass_transformation_options);
-        app.add_option("--skip-pass", opts.skip_pass, "Skip an ASR pass in default pipeline")->group(group_pass_transformation_options);
-        app.add_flag("--verify-all-passes", compiler_options.po.verify_all_passes,
-            "Verify ASR after every pass")->group(group_pass_transformation_options);
-        app.add_flag("--dump-all-passes", compiler_options.po.dump_all_passes, "Apply all the passes and dump the ASR into a file")->group(group_pass_transformation_options);
-        app.add_flag("--dump-all-passes-fortran", compiler_options.po.dump_fortran, "Apply all passes and dump the ASR after each pass into fortran file")->group(group_pass_transformation_options);
-        app.add_flag("--cumulative", compiler_options.po.pass_cumulative, "Apply all the passes cumulatively till the given pass")->group(group_pass_transformation_options);
-        app.add_option("--internal-procedure-thunks",
+        // Pass and Transformation Options
+        app.add_option("--pass", opts.arg_pass, "Run ASR pass and show ASR")->type_name("PASS")->group(group_pass_transformation_options);
+        app.add_option("--skip-pass", opts.skip_pass, "Skip an ASR pass in the default pipeline")->type_name("PASS")->group(group_pass_transformation_options);
+        add_bool_flag("--verify-passes", compiler_options.po.verify_all_passes, "Verify ASR invariants after every pass", group_pass_transformation_options);
+        add_bool_flag("--dump-passes", compiler_options.po.dump_all_passes, "Dump ASR after each pass to files", group_pass_transformation_options);
+        add_bool_flag("--dump-passes-f90", compiler_options.po.dump_fortran, "Dump Fortran after each pass to files", group_pass_transformation_options);
+        add_bool_flag("--cumulative", compiler_options.po.pass_cumulative, "Run passes cumulatively up to --pass", group_pass_transformation_options);
+        CLI::Option *max_proc_thunks_opt = app.add_option("--max-proc-thunks",
             compiler_options.po.internal_procedure_thunks,
-            "Number of activations of a host that can hold a procedure value of "
-            "one of its internal procedures at the same time")
+            "Max active internal procedure thunks (default: 8)")
             ->check(CLI::Range(int64_t(1), int64_t(1000000)))
-            ->capture_default_str()->group(group_pass_transformation_options);
+            ->type_name("INT")->group(group_pass_transformation_options);
+        app.add_option("--mangle", mangle_args,
+            "Mangle: mod,global,intrinsic,bindc,fortran,all,...")
+            ->allow_extra_args(false)->type_name("LIST")->group(group_pass_transformation_options);
 
-        // Backend and code generation-related flags
-        app.add_option("--backend", opts.arg_backend, "Select a backend (llvm, c, cpp, x86, wasm, fortran, mlir, lean)")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_flag("--openmp", compiler_options.openmp, "Enable openmp")->group(group_backend_codegen_options);
-        app.add_flag("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Pass path to openmp library (overrides LFORTRAN_OPENMP_LIB_DIR)")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_flag("--rtlib", compiler_options.rtlib, "Include the full runtime library in the LLVM output")->group(group_backend_codegen_options);
-        CLI::Option *separate_compilation_opt = app.add_flag("--separate-compilation", arg_separate_compilation, "Generate object code into .o files")->group(group_backend_codegen_options);
+        // Backend and Codegen Options
+        app.add_option("--backend", opts.arg_backend, "Target backend: llvm,c,cpp,x86,wasm,fortran,...")->type_name("NAME")->group(group_backend_codegen_options);
+        add_bool_flag("--openmp", compiler_options.openmp, "Enable OpenMP support", group_backend_codegen_options);
+        app.add_option("--openmp-lib-dir", compiler_options.openmp_lib_dir, "Path to OpenMP runtime library directory")->type_name("DIR")->group(group_backend_codegen_options);
+        add_bool_flag("--rtlib", compiler_options.rtlib, "Include full runtime library in LLVM IR", group_backend_codegen_options);
+        CLI::Option *separate_compilation_opt = add_bool_flag("--separate-compilation", compiler_options.separate_compilation, "Compile modules separately into .o files", group_backend_codegen_options);
         CLI::Option *linker_arg_option = app.add_option("--linker-arg", linker_arg_args,
-            "Pass ARG to the linker, in command line order with the files and libraries; repeat it for each argument")
+            "Pass ARG to linker in order (repeatable)")
             ->allow_extra_args(false)->type_name("ARG")->group(group_backend_codegen_options);
-        app.add_flag("--static", opts.static_link, "Create a static executable")->group(group_backend_codegen_options);
-        app.add_flag("--shared", opts.shared_link, "Create a shared executable")->group(group_backend_codegen_options);
-        app.add_flag("--linker", opts.linker, "Linker for the LLVM backend. The default on Linux and macOS is the built-in LLD. clang and gcc select an external compiler driver")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_flag("--linker-path", opts.linker_path, "Use the linker from this path")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_option("--linker-crt", opts.linker_crt, "C runtime startup and builtins for the built-in Linux LLD linker: lfortran (default, bundled or installed compiler-rt with GCC fallback), gcc, or compiler-rt")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_option("--sysroot", opts.sysroot, "Use a third-party sysroot directory for C runtime startup files and libraries when linking with the built-in LLD linker")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_option("--target", compiler_options.target, "Generate code for the given target")->capture_default_str()->group(group_backend_codegen_options);
-        CLI::Option *arch_opt = app.add_option("--arch", compiler_options.march, "Generate code for the selected instruction-set architecture (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
-        CLI::Option *cpu_opt = app.add_option("--cpu", compiler_options.mcpu, "Generate and tune code for the selected CPU (`native` for the host); --arch and --tune override its parts")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
-        CLI::Option *tune_opt = app.add_option("--tune", compiler_options.mtune, "Tune code for the selected CPU without changing the instruction set (`native` for the host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_backend_codegen_options);
-        CLI::Option *march_opt = app.add_option("--march", march_val, "Deprecated spelling of --arch")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
-        CLI::Option *mcpu_opt = app.add_option("--mcpu", mcpu_val, "Deprecated spelling of --cpu")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
-        CLI::Option *mtune_opt = app.add_option("--mtune", mtune_val, "Deprecated spelling of --tune")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
+        add_bool_flag("--static", opts.static_link, "Create a static executable", group_backend_codegen_options);
+        add_bool_flag("--shared", opts.shared_link, "Create a shared library", group_backend_codegen_options);
+        app.add_option("--linker", opts.linker, "LLVM linker: lld (default), clang, or gcc")->type_name("NAME")->group(group_backend_codegen_options);
+        app.add_option("--linker-path", opts.linker_path, "Directory containing external linker")->type_name("DIR")->group(group_backend_codegen_options);
+        app.add_option("--linker-crt", opts.linker_crt, "Linux LLD CRT: lfortran (default),gcc,compiler-rt")->type_name("MODE")->group(group_backend_codegen_options);
+        app.add_option("--sysroot", opts.sysroot, "Sysroot directory for built-in LLD linker")->type_name("DIR")->group(group_backend_codegen_options);
+        app.add_option("--target", compiler_options.target, "Generate code for target triple")->type_name("TRIPLE")->group(group_backend_codegen_options);
+        CLI::Option *arch_opt = app.add_option("--arch", compiler_options.march, "Target instruction set ('native' for host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->type_name("ARCH")->group(group_backend_codegen_options);
+        CLI::Option *cpu_opt = app.add_option("--cpu", compiler_options.mcpu, "Target CPU ISA and tuning ('native' for host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->type_name("CPU")->group(group_backend_codegen_options);
+        CLI::Option *tune_opt = app.add_option("--tune", compiler_options.mtune, "Tune scheduling for CPU ('native' for host)")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->type_name("CPU")->group(group_backend_codegen_options);
         CLI::Option *code_model_opt = app.add_option("--code-model", code_model_args,
-            "Select the LLVM code model (tiny, small, kernel, medium, large)")
-            ->allow_extra_args(false)->group(group_backend_codegen_options);
-        CLI::Option *mcmodel_opt = app.add_option("--mcmodel", mcmodel_val,
-            "Unsupported spelling of --code-model")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
-        CLI::Option *pic_opt = app.add_flag("--pic", arg_pic, "Generate position independent code, as for a shared library")->group(group_backend_codegen_options);
-        CLI::Option *pie_opt = app.add_flag("--pie", arg_pie, "Generate position independent code for an executable; it does not select a position independent executable link (use --linker-arg=-pie)")->group(group_backend_codegen_options);
-        app.add_flag("--print-targets", opts.print_targets, "Print the registered targets")->group(group_backend_codegen_options);
-        app.add_flag("--print-c-include-dir", opts.print_c_include_dir, "Print the directory containing ISO_Fortran_binding.h")->group(group_backend_codegen_options);
-        app.add_flag("--wasm-html", compiler_options.wasm_html, "Generate HTML file using emscripten for LLVM->WASM")->group(group_backend_codegen_options);
-        app.add_option("--emcc-embed", compiler_options.emcc_embed, "Embed a given file/directory using emscripten for LLVM->WASM")->group(group_backend_codegen_options);
-        app.add_option("-s", opts.emscripten_settings, "Emscripten setting (SETTING or SETTING=VALUE); repeatable, requires an Emscripten LLVM target")->allow_extra_args(false)->group(group_backend_codegen_options);
-        app.add_option("--gpu", compiler_options.gpu_backend, "Enable GPU offloading for do concurrent (metal, cuda, cuda_cpu, hip)")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_option("--device-compiler", compiler_options.device_compiler, "Toolchain driver used to compile and link GPU device code")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_option("--gpu-arch", compiler_options.gpu_arch, "GPU architecture to compile device code for with --gpu=cuda (e.g. sm_120) or --gpu=hip (e.g. gfx942); defaults to the GPUs of the compiling machine")->group(group_backend_codegen_options);
-        app.add_flag("--gpu-overlap", compiler_options.gpu_overlap, "With --gpu=cuda on an sm_90 or newer GPU, let a kernel start its launch while the previous kernel of the stream still runs (programmatic dependent launch); each kernel waits for the previous one before it reads or writes memory")->group(group_backend_codegen_options);
-    app.add_flag("--gpu-lazy-init", compiler_options.gpu_lazy_init, "With --gpu=cuda, the linked program creates the CUDA context at its first CUDA call instead of when it starts")->group(group_backend_codegen_options);
-        app.add_flag("--gpu-offload-omp-loops", compiler_options.po.gpu_offload_omp_loops, "Offload an `!$omp parallel do` loop onto the GPU as well")->group(group_backend_codegen_options);
-        app.add_flag("--gpu-allow-cpu-fallback", compiler_options.po.gpu_allow_cpu_fallback, "Run a parallel loop that uses a construct the selected GPU does not support (real(8) on Metal, real(10) or real(16), or input/output) on the CPU with a warning instead of failing compilation")->group(group_backend_codegen_options);
-        app.add_option("--gpu-loop-transforms", compiler_options.po.gpu_loop_transforms, "Loop transformations applied to device loops before offloading: all, none, or a comma separated list of fuse, swap, split, jam, skew")->capture_default_str()->group(group_backend_codegen_options);
-        app.add_option("--gpu-cache-bytes", compiler_options.po.gpu_cache_bytes, "The size in bytes of the device's last-level cache that the device loop transformations assume (default: the size the device reports at run time)")->group(group_backend_codegen_options);
-        app.add_option("--gpu-split-min-iterations", compiler_options.po.gpu_split_min_iterations, "The fewest iterations of a device loop that index-set splitting splits when the loop runs; smaller loops run as written (0: split every loop that has an interior)")->capture_default_str()->group(group_backend_codegen_options);
+            "LLVM code model: tiny,small,kernel,medium,large")
+            ->allow_extra_args(false)->type_name("MODE")->group(group_backend_codegen_options);
+        CLI::Option *pic_opt = add_bool_flag("--pic", arg_pic, "Generate position-independent code (shared lib)", group_backend_codegen_options);
+        CLI::Option *pie_opt = add_bool_flag("--pie", arg_pie, "Generate PIE code (add --linker-arg=-pie to link)", group_backend_codegen_options);
+        add_bool_flag("--wasm-html", compiler_options.wasm_html, "Generate HTML wrapper via Emscripten", group_backend_codegen_options);
+        app.add_option("--emcc-embed", compiler_options.emcc_embed, "Embed file or directory in Emscripten output")->type_name("PATH")->group(group_backend_codegen_options);
+        app.add_option("-s", opts.emscripten_settings, "Forward Emscripten -s SETTING[=VALUE]")->allow_extra_args(false)->type_name("SETTING")->group(group_backend_codegen_options);
+        app.add_option("--gpu", compiler_options.gpu_backend, "GPU offload backend: metal, cuda, cuda_cpu, hip")->type_name("BACKEND")->group(group_backend_codegen_options);
+        CLI::Option *gpu_compiler_opt = app.add_option("--gpu-compiler", compiler_options.device_compiler, "GPU device compiler driver (default: nvcc)")->type_name("CMD")->group(group_backend_codegen_options);
+        app.add_option("--gpu-arch", compiler_options.gpu_arch, "Target GPU architecture (e.g. sm_120, gfx942)")->type_name("ARCH")->group(group_backend_codegen_options);
+        add_bool_flag("--gpu-overlap", compiler_options.gpu_overlap, "Enable CUDA programmatic dependent launch", group_backend_codegen_options);
+        add_bool_flag("--gpu-lazy-init", compiler_options.gpu_lazy_init, "Defer CUDA context creation until first call", group_backend_codegen_options);
+        add_bool_flag("--gpu-offload-omp-loops", compiler_options.po.gpu_offload_omp_loops, "Offload !$omp parallel do loops to GPU", group_backend_codegen_options);
+        add_bool_flag("--gpu-cpu-fallback", compiler_options.po.gpu_allow_cpu_fallback, "Fall back to CPU on unsupported GPU loops", group_backend_codegen_options);
+        CLI::Option *gpu_loop_opts_opt = app.add_option("--gpu-loop-opts", compiler_options.po.gpu_loop_transforms, "GPU loop transforms: all, none, or fuse,swap,...")->type_name("LIST")->group(group_backend_codegen_options);
+        app.add_option("--gpu-cache-bytes", compiler_options.po.gpu_cache_bytes, "Assumed GPU last-level cache size in bytes")->type_name("INT")->group(group_backend_codegen_options);
+        CLI::Option *gpu_split_min_opt = app.add_option("--gpu-split-min", compiler_options.po.gpu_split_min_iterations, "Min iterations for GPU loop splitting (default: 0)")->type_name("INT")->group(group_backend_codegen_options);
         // For tests only, so it is not listed in --help.
-        app.add_option("--gpu-chunk-limit", compiler_options.po.gpu_chunk_limit, "The most iterations one launch of a device kernel runs; a larger launch runs in chunks of at most this many")->check(CLI::Range(int64_t(1), int64_t(2147483647)))->group("");
+        app.add_option("--gpu-chunk-limit", compiler_options.po.gpu_chunk_limit, "Max iterations per GPU kernel launch")->check(CLI::Range(int64_t(1), int64_t(2147483647)))->group(group_hidden);
 
-        // Symbol and lookup-related flags
-        app.add_flag("--lookup-name", compiler_options.lookup_name, "Lookup a name specified by --line & --column in the ASR")->group(group_symbol_lookup_options);
-        app.add_flag("--rename-symbol", compiler_options.rename_symbol, "Returns list of locations where symbol specified by --line & --column appears in the ASR")->group(group_symbol_lookup_options);
-        app.add_option("--line", compiler_options.line, "Line number for --lookup-name")->capture_default_str()->group(group_symbol_lookup_options);
-        app.add_option("--column", compiler_options.column, "Column number for --lookup-name")->capture_default_str()->group(group_symbol_lookup_options);
-        app.add_flag("--symtab-only", compiler_options.symtab_only, "Only create symbol tables in ASR (skip executable stmt)")->group(group_symbol_lookup_options);
+        // Symbol and Lookup Options
+        app.add_flag("--lookup-name", compiler_options.lookup_name, "Look up symbol at --line and --column in ASR")->group(group_symbol_lookup_options);
+        app.add_flag("--rename-symbol", compiler_options.rename_symbol, "List locations of symbol at --line and --column")->group(group_symbol_lookup_options);
+        app.add_option("--line", compiler_options.line, "Line number for --lookup-name (default: 1)")->type_name("INT")->group(group_symbol_lookup_options);
+        app.add_option("--column", compiler_options.column, "Column number for --lookup-name (default: 1)")->type_name("INT")->group(group_symbol_lookup_options);
+        add_bool_flag("--symtab-only", compiler_options.symtab_only, "Build ASR symbol tables only (skip body)", group_symbol_lookup_options);
 
-        // Mangling-related flags
-        app.add_flag("--module-mangling", compiler_options.po.module_name_mangling, "Mangles the module name")->group(group_mangling_options);
-        app.add_flag("--intrinsic-module-mangling", compiler_options.po.intrinsic_module_name_mangling, "Mangles only intrinsic module name")->group(group_mangling_options);
-        app.add_flag("--global-mangling", compiler_options.po.global_symbols_mangling, "Mangles all the global symbols")->group(group_mangling_options);
-        app.add_flag("--intrinsic-mangling", compiler_options.po.intrinsic_symbols_mangling, "Mangles all the intrinsic symbols")->group(group_mangling_options);
-        app.add_flag("--all-mangling", compiler_options.po.all_symbols_mangling, "Mangles all possible symbols")->group(group_mangling_options);
-        app.add_flag("--bindc-mangling", compiler_options.po.bindc_mangling, "Mangles functions with abi bind(c)")->group(group_mangling_options);
-        app.add_flag("--apply-fortran-mangling", compiler_options.po.fortran_mangling, "Mangle symbols with Fortran supported syntax")->group(group_mangling_options);
-        app.add_flag("--mangle-underscore", compiler_options.po.mangle_underscore, "Mangles with underscore")->group(group_mangling_options);
-        app.add_flag("--mangle-underscore-external", compiler_options.po.mangle_underscore_external, "Mangles external symbols with underscore")->group(group_mangling_options);
+        // Miscellaneous Options
+        add_bool_flag("--keep-going", compiler_options.continue_compilation, "Continue compilation after semantic errors", group_miscellaneous_options);
+        add_bool_flag("--semantics-only", compiler_options.semantics_only, "Run parsing and semantics only", group_miscellaneous_options);
+        CLI::Option *leading_space_opt = add_bool_flag("--leading-space", compiler_options.print_leading_space, "Print leading space in list-directed output", group_miscellaneous_options);
+        add_bool_flag("--interactive-parse", compiler_options.interactive, "Use interactive parser mode", group_miscellaneous_options);
+        add_bool_flag("--verbose", compiler_options.po.verbose, "Print compiler debugging statements", group_miscellaneous_options);
+        add_bool_flag("--ignore-pragma", compiler_options.ignore_pragma, "Ignore all compiler pragmas", group_miscellaneous_options);
+        add_bool_flag("--detect-leaks", compiler_options.detect_leaks, "Print a runtime memory leak report", group_miscellaneous_options);
 
-        // Miscellaneous flags
-        app.add_flag("--clean-temp", opts.clean_temp, "Remove the temporary directories of killed compiler runs and exit")->group(group_miscellaneous_options);
-        app.add_flag("--continue-compilation", compiler_options.continue_compilation, "collect error message and continue compilation")->group(group_miscellaneous_options);
-        app.add_flag("--semantics-only", compiler_options.semantics_only, "do parsing and semantics, and report all the errors")->group(group_miscellaneous_options);
-        CLI::Option *print_leading_space_opt = app.add_flag("--print-leading-space", compiler_options.print_leading_space, "Print leading white space if format is unspecified")->group(group_miscellaneous_options);
-        app.add_flag("--interactive-parse", compiler_options.interactive, "Use interactive parse")->group(group_miscellaneous_options);
-        app.add_flag("--verbose", compiler_options.po.verbose, "Print debugging statements")->group(group_miscellaneous_options);
-        app.add_flag("--fast", compiler_options.po.fast, "Best performance (disable strict standard compliance; alias: -Ofast)")->group(group_miscellaneous_options);
-        app.add_flag("--fast-safe", compiler_options.po.fast_safe, "Optimizations of --fast, with runtime checks on")->group(group_miscellaneous_options);
-        app.add_flag("--no-fast-math", compiler_options.po.no_fast_math, "Disable fast-math optimizations (preserve NaN/Inf semantics)")->group(group_miscellaneous_options);
-        CLI::Option *realloc_lhs_opt = app.add_flag("--realloc-lhs-arrays", arg_realloc_lhs, "Reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
-        CLI::Option *no_realloc_lhs_opt = app.add_flag("--no-realloc-lhs-arrays", arg_no_realloc_lhs, "Do not reallocate left hand side automatically for arrays")->group(group_miscellaneous_options);
-        CLI::Option *disable_realloc_lhs_opt = app.add_flag("--disable-realloc-lhs-arrays", arg_disable_realloc_lhs, "Deprecated spelling of --no-realloc-lhs-arrays")->group(group_hidden);
-        app.add_flag("--ignore-pragma", compiler_options.ignore_pragma, "Ignores all the pragmas")->group(group_miscellaneous_options);
-        app.add_flag("--stack-arrays", compiler_options.po.stack_arrays, "Allocate memory for arrays on stack")->group(group_miscellaneous_options);
-        app.add_flag("--descriptor-index-64", compiler_options.descriptor_index_64, "Use 64-bit indices in array descriptors (implied by --default-integer-kind=8)")->group(group_miscellaneous_options);
-        app.add_flag("--detect-leaks", compiler_options.detect_leaks, "Print a memory leak report")->group(group_miscellaneous_options);
-        CLI::Option *array_bounds_checking = app.add_flag("--array-bounds-checking", compiler_options.po.bounds_checking, "Enables runtime array bounds checking")->group(group_miscellaneous_options);
-        CLI::Option *no_array_bounds_checking = app.add_flag("--no-array-bounds-checking", disable_bounds_checking, "Disables runtime array bounds checking")->group(group_miscellaneous_options);
-        app.add_flag("--strict-array-bounds-checking", compiler_options.po.strict_bounds_checking, "Enables strict runtime array bounds checking: Array passed into subroutine must exactly match the expected size")->group(group_miscellaneous_options);
+        // LSP Options
+        add_bool_flag("--show-errors", opts.show_errors, "Show errors for background LSP checks", group_lsp_options);
+        add_bool_flag("--show-document-symbols", opts.show_document_symbols, "Show document symbols for LSP", group_lsp_options);
 
-        // LSP specific options
-        app.add_flag("--show-errors", opts.show_errors, "Show errors when LSP is running in the background")->group(group_lsp_options);
-        app.add_flag("--show-document-symbols", opts.show_document_symbols, "Show symbols in lfortran file")->group(group_lsp_options);
+        // Hidden backwards-compatibility aliases (not shown in --help; documented in doc/src/usage.md)
+        CLI::Option *generate_object_code_opt = app.add_flag("--generate-object-code", alias_generate_object_code, "Deprecated alias for --separate-compilation")->group(group_hidden);
+        CLI::Option *march_opt = app.add_option("--march", march_val, "Deprecated alias for --arch")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
+        CLI::Option *mcpu_opt = app.add_option("--mcpu", mcpu_val, "Deprecated alias for --cpu")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
+        CLI::Option *mtune_opt = app.add_option("--mtune", mtune_val, "Deprecated alias for --tune")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
+        CLI::Option *mcmodel_opt = app.add_option("--mcmodel", mcmodel_val, "Unsupported spelling of --code-model")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
+        CLI::Option *disable_implicit_typing_opt = app.add_flag("--disable-implicit-typing", alias_disable_implicit_typing, "Deprecated alias for --no-implicit-typing")->group(group_hidden);
+        CLI::Option *alias_implicit_arg_cast_opt = app.add_flag("--implicit-argument-casting", alias_implicit_arg_cast, "Deprecated alias for --implicit-arg-cast")->group(group_hidden);
+        CLI::Option *alias_no_implicit_arg_cast_opt = app.add_flag("--no-implicit-argument-casting", alias_no_implicit_arg_cast, "Deprecated alias for --no-implicit-arg-cast")->group(group_hidden);
+        CLI::Option *disable_implicit_arg_cast_opt = app.add_flag("--disable-implicit-argument-casting", alias_disable_implicit_arg_cast, "Deprecated alias for --no-implicit-arg-cast")->group(group_hidden);
+        CLI::Option *alias_realloc_lhs_opt = app.add_flag("--realloc-lhs-arrays", alias_realloc_lhs, "Deprecated alias for --realloc-lhs")->group(group_hidden);
+        CLI::Option *alias_no_realloc_lhs_opt = app.add_flag("--no-realloc-lhs-arrays", alias_no_realloc_lhs, "Deprecated alias for --no-realloc-lhs")->group(group_hidden);
+        CLI::Option *disable_realloc_lhs_opt = app.add_flag("--disable-realloc-lhs-arrays", alias_disable_realloc_lhs, "Deprecated alias for --no-realloc-lhs")->group(group_hidden);
+        CLI::Option *alias_style_suggestions_opt = app.add_flag("--style-suggestions", alias_style_suggestions, "Deprecated alias for --style-warnings")->group(group_hidden);
+        CLI::Option *alias_no_style_suggestions_opt = app.add_flag("--no-style-suggestions", alias_no_style_suggestions, "Deprecated alias for --no-style-warnings")->group(group_hidden);
+        CLI::Option *alias_bounds_check_opt = app.add_flag("--array-bounds-checking", alias_bounds_check, "Deprecated alias for --bounds-check")->group(group_hidden);
+        CLI::Option *alias_no_bounds_check_opt = app.add_flag("--no-array-bounds-checking", alias_no_bounds_check, "Deprecated alias for --no-bounds-check")->group(group_hidden);
+        CLI::Option *alias_strict_bounds_check_opt = app.add_flag("--strict-array-bounds-checking", alias_strict_bounds_check, "Deprecated alias for --strict-bounds-check")->group(group_hidden);
+        CLI::Option *alias_no_color_opt = app.add_flag("--no-color", opts.arg_no_color, "Deprecated alias for --color=never")->group(group_hidden);
+        CLI::Option *alias_print_targets_opt = app.add_flag("--print-targets", alias_print_targets, "Deprecated alias for --show-targets")->group(group_hidden);
+        CLI::Option *alias_print_c_include_dir_opt = app.add_flag("--print-c-include-dir", alias_print_c_include_dir, "Deprecated alias for --show-c-include-dir")->group(group_hidden);
+        CLI::Option *alias_show_gpu_kernel_source_opt = app.add_flag("--show-gpu-kernel-source", alias_show_gpu_kernel_source, "Deprecated alias for --show-gpu-kernel")->group(group_hidden);
+        CLI::Option *alias_dump_all_passes_opt = app.add_flag("--dump-all-passes", alias_dump_all_passes, "Deprecated alias for --dump-passes")->group(group_hidden);
+        CLI::Option *alias_dump_all_passes_fortran_opt = app.add_flag("--dump-all-passes-fortran", alias_dump_all_passes_fortran, "Deprecated alias for --dump-passes-f90")->group(group_hidden);
+        CLI::Option *alias_verify_all_passes_opt = app.add_flag("--verify-all-passes", alias_verify_all_passes, "Deprecated alias for --verify-passes")->group(group_hidden);
+        CLI::Option *alias_clean_temp_opt = app.add_flag("--clean-temp", alias_clean_temp, "Deprecated alias for --clean-temps")->group(group_hidden);
+        CLI::Option *alias_with_intrinsic_mods_opt = app.add_flag("--with-intrinsic-mods", alias_with_intrinsic_mods, "Deprecated alias for --intrinsic-mods")->group(group_hidden);
+        CLI::Option *alias_print_leading_space_opt = app.add_flag("--print-leading-space", alias_print_leading_space, "Deprecated alias for --leading-space")->group(group_hidden);
+        CLI::Option *alias_continue_compilation_opt = app.add_flag("--continue-compilation", alias_continue_compilation, "Deprecated alias for --keep-going")->group(group_hidden);
+        CLI::Option *alias_logical_casting_opt = app.add_flag("--logical-casting", alias_logical_casting, "Deprecated alias for --logical-cast")->group(group_hidden);
+        CLI::Option *alias_gpu_allow_cpu_fallback_opt = app.add_flag("--gpu-allow-cpu-fallback", alias_gpu_allow_cpu_fallback, "Deprecated alias for --gpu-cpu-fallback")->group(group_hidden);
+        CLI::Option *alias_internal_proc_thunks_opt = app.add_option("--internal-procedure-thunks", alias_internal_proc_thunks, "Deprecated alias for --max-proc-thunks")->check(CLI::Range(int64_t(1), int64_t(1000000)))->group(group_hidden);
+        CLI::Option *alias_device_compiler_opt = app.add_option("--device-compiler", alias_device_compiler, "Deprecated alias for --gpu-compiler")->group(group_hidden);
+        CLI::Option *alias_gpu_loop_transforms_opt = app.add_option("--gpu-loop-transforms", alias_gpu_loop_transforms, "Deprecated alias for --gpu-loop-opts")->group(group_hidden);
+        CLI::Option *alias_gpu_split_min_iterations_opt = app.add_option("--gpu-split-min-iterations", alias_gpu_split_min_iterations, "Deprecated alias for --gpu-split-min")->group(group_hidden);
+        CLI::Option *alias_module_mangling_opt = app.add_flag("--module-mangling", alias_module_mangling, "Deprecated alias for --mangle=mod")->group(group_hidden);
+        CLI::Option *alias_intrinsic_module_mangling_opt = app.add_flag("--intrinsic-module-mangling", alias_intrinsic_module_mangling, "Deprecated alias for --mangle=intrinsic-mod")->group(group_hidden);
+        CLI::Option *alias_global_mangling_opt = app.add_flag("--global-mangling", alias_global_mangling, "Deprecated alias for --mangle=global")->group(group_hidden);
+        CLI::Option *alias_intrinsic_mangling_opt = app.add_flag("--intrinsic-mangling", alias_intrinsic_mangling, "Deprecated alias for --mangle=intrinsic")->group(group_hidden);
+        CLI::Option *alias_all_mangling_opt = app.add_flag("--all-mangling", alias_all_mangling, "Deprecated alias for --mangle=all")->group(group_hidden);
+        CLI::Option *alias_bindc_mangling_opt = app.add_flag("--bindc-mangling", alias_bindc_mangling, "Deprecated alias for --mangle=bindc")->group(group_hidden);
+        CLI::Option *alias_apply_fortran_mangling_opt = app.add_flag("--apply-fortran-mangling", alias_apply_fortran_mangling, "Deprecated alias for --mangle=fortran")->group(group_hidden);
+        CLI::Option *alias_mangle_underscore_opt = app.add_flag("--mangle-underscore", alias_mangle_underscore, "Deprecated alias for --mangle=underscore")->group(group_hidden);
+        CLI::Option *alias_mangle_underscore_external_opt = app.add_flag("--mangle-underscore-external", alias_mangle_underscore_external, "Deprecated alias for --mangle=underscore-ext")->group(group_hidden);
 
         /*
         * Subcommands:
         */
 
         initialize_subcommands(*this);
-        app.get_formatter()->column_width(25);
 
         try {
             if (argv != nullptr) {
@@ -886,10 +1034,14 @@ namespace LCompilers::CommandLineInterface {
             } else if (option == pic_opt) {
                 if (arg_pic) {
                     compiler_options.relocation_model = lc::RelocationModel::PIC;
+                } else if (compiler_options.relocation_model == lc::RelocationModel::PIC) {
+                    compiler_options.relocation_model = lc::RelocationModel::Default;
                 }
             } else if (option == pie_opt) {
                 if (arg_pie) {
                     compiler_options.relocation_model = lc::RelocationModel::PIE;
+                } else if (compiler_options.relocation_model == lc::RelocationModel::PIE) {
+                    compiler_options.relocation_model = lc::RelocationModel::Default;
                 }
             } else if (option == default_integer_kind_opt) {
                 last_int_kind_from_f = false;
@@ -925,7 +1077,36 @@ namespace LCompilers::CommandLineInterface {
             }
         }
 
-        // Deprecated long aliases
+        // Parse --mangle LIST values
+        for (const std::string &entry : mangle_args) {
+            std::string token;
+            std::istringstream stream(entry);
+            while (std::getline(stream, token, ',')) {
+                size_t first = token.find_first_not_of(" \t");
+                if (first == std::string::npos) {
+                    throw lc::LCompilersException("error: empty value in '--mangle'");
+                }
+                size_t last = token.find_last_not_of(" \t");
+                token = token.substr(first, last - first + 1);
+                if (token == "mod")                 compiler_options.po.module_name_mangling = true;
+                else if (token == "intrinsic-mod")  compiler_options.po.intrinsic_module_name_mangling = true;
+                else if (token == "global")         compiler_options.po.global_symbols_mangling = true;
+                else if (token == "intrinsic")      compiler_options.po.intrinsic_symbols_mangling = true;
+                else if (token == "bindc")          compiler_options.po.bindc_mangling = true;
+                else if (token == "fortran")        compiler_options.po.fortran_mangling = true;
+                else if (token == "underscore")     compiler_options.po.mangle_underscore = true;
+                else if (token == "underscore-ext") compiler_options.po.mangle_underscore_external = true;
+                else if (token == "all")            compiler_options.po.all_symbols_mangling = true;
+                else {
+                    throw lc::LCompilersException(
+                        "error: invalid --mangle value '" + token
+                        + "'; valid values are: mod, intrinsic-mod, global, "
+                          "intrinsic, bindc, fortran, underscore, underscore-ext, all");
+                }
+            }
+        }
+
+        // Deprecated long aliases (warn-by-default vs quiet-by-default)
         if (march_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--march",
                 replacement_message("--march=" + march_opt->results().front(),
@@ -954,17 +1135,197 @@ namespace LCompilers::CommandLineInterface {
             add_deprecated_use(deprecated_uses, "--disable-implicit-typing",
                 replacement_message("--disable-implicit-typing", "--no-implicit-typing"), false);
         }
-        if (disable_implicit_argument_casting_opt->count() > 0) {
+        if (alias_implicit_arg_cast_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--implicit-argument-casting",
+                replacement_message("--implicit-argument-casting", "--implicit-arg-cast"), false);
+        }
+        if (alias_no_implicit_arg_cast_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--no-implicit-argument-casting",
+                replacement_message("--no-implicit-argument-casting", "--no-implicit-arg-cast"), false);
+        }
+        if (disable_implicit_arg_cast_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--disable-implicit-argument-casting",
-                replacement_message("--disable-implicit-argument-casting", "--no-implicit-argument-casting"), true);
+                replacement_message("--disable-implicit-argument-casting", "--no-implicit-arg-cast"), true);
+        }
+        if (alias_realloc_lhs_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--realloc-lhs-arrays",
+                replacement_message("--realloc-lhs-arrays", "--realloc-lhs"), false);
+        }
+        if (alias_no_realloc_lhs_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--no-realloc-lhs-arrays",
+                replacement_message("--no-realloc-lhs-arrays", "--no-realloc-lhs"), false);
         }
         if (disable_realloc_lhs_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--disable-realloc-lhs-arrays",
-                replacement_message("--disable-realloc-lhs-arrays", "--no-realloc-lhs-arrays"), true);
+                replacement_message("--disable-realloc-lhs-arrays", "--no-realloc-lhs"), true);
+        }
+        if (alias_style_suggestions_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--style-suggestions",
+                replacement_message("--style-suggestions", "--style-warnings"), false);
+        }
+        if (alias_no_style_suggestions_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--no-style-suggestions",
+                replacement_message("--no-style-suggestions", "--no-style-warnings"), false);
+        }
+        if (alias_bounds_check_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--array-bounds-checking",
+                replacement_message("--array-bounds-checking", "--bounds-check"), false);
+        }
+        if (alias_no_bounds_check_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--no-array-bounds-checking",
+                replacement_message("--no-array-bounds-checking", "--no-bounds-check"), false);
+        }
+        if (alias_strict_bounds_check_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--strict-array-bounds-checking",
+                replacement_message("--strict-array-bounds-checking", "--strict-bounds-check"), false);
+            if (last_seen({strict_bounds_check_opt, alias_strict_bounds_check_opt}) == alias_strict_bounds_check_opt) {
+                compiler_options.po.strict_bounds_checking = alias_strict_bounds_check;
+            }
+        }
+        if (alias_no_color_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--no-color",
+                replacement_message("--no-color", "--color=never"), false);
         }
         if (generate_object_code_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--generate-object-code",
                 replacement_message("--generate-object-code", "--separate-compilation"), true);
+        }
+        if (alias_print_targets_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--print-targets",
+                replacement_message("--print-targets", "--show-targets"), false);
+            opts.print_targets = true;
+        }
+        if (alias_print_c_include_dir_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--print-c-include-dir",
+                replacement_message("--print-c-include-dir", "--show-c-include-dir"), false);
+            opts.print_c_include_dir = true;
+        }
+        if (alias_show_gpu_kernel_source_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--show-gpu-kernel-source",
+                replacement_message("--show-gpu-kernel-source", "--show-gpu-kernel"), false);
+            opts.show_gpu_kernel_source = true;
+        }
+        if (alias_dump_all_passes_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--dump-all-passes",
+                replacement_message("--dump-all-passes", "--dump-passes"), true);
+            compiler_options.po.dump_all_passes = true;
+        }
+        if (alias_dump_all_passes_fortran_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--dump-all-passes-fortran",
+                replacement_message("--dump-all-passes-fortran", "--dump-passes-f90"), true);
+            compiler_options.po.dump_fortran = true;
+        }
+        if (alias_verify_all_passes_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--verify-all-passes",
+                replacement_message("--verify-all-passes", "--verify-passes"), false);
+            compiler_options.po.verify_all_passes = true;
+        }
+        if (alias_clean_temp_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--clean-temp",
+                replacement_message("--clean-temp", "--clean-temps"), true);
+            opts.clean_temp = true;
+        }
+        if (alias_with_intrinsic_mods_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--with-intrinsic-mods",
+                replacement_message("--with-intrinsic-mods", "--intrinsic-mods"), false);
+            compiler_options.po.with_intrinsic_mods = true;
+        }
+        if (alias_print_leading_space_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--print-leading-space",
+                replacement_message("--print-leading-space", "--leading-space"), false);
+            if (last_seen({leading_space_opt, alias_print_leading_space_opt}) == alias_print_leading_space_opt) {
+                compiler_options.print_leading_space = true;
+            }
+        }
+        if (alias_continue_compilation_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--continue-compilation",
+                replacement_message("--continue-compilation", "--keep-going"), false);
+            compiler_options.continue_compilation = true;
+        }
+        if (alias_logical_casting_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--logical-casting",
+                replacement_message("--logical-casting", "--logical-cast"), false);
+            if (last_seen({logical_cast_opt, alias_logical_casting_opt}) == alias_logical_casting_opt) {
+                compiler_options.logical_casting = true;
+            }
+        }
+        if (alias_gpu_allow_cpu_fallback_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--gpu-allow-cpu-fallback",
+                replacement_message("--gpu-allow-cpu-fallback", "--gpu-cpu-fallback"), false);
+            compiler_options.po.gpu_allow_cpu_fallback = true;
+        }
+        if (alias_internal_proc_thunks_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--internal-procedure-thunks",
+                replacement_message("--internal-procedure-thunks", "--max-proc-thunks"), false);
+            if (last_seen({max_proc_thunks_opt, alias_internal_proc_thunks_opt}) == alias_internal_proc_thunks_opt) {
+                compiler_options.po.internal_procedure_thunks = alias_internal_proc_thunks;
+            }
+        }
+        if (alias_device_compiler_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--device-compiler",
+                replacement_message("--device-compiler", "--gpu-compiler"), false);
+            if (last_seen({gpu_compiler_opt, alias_device_compiler_opt}) == alias_device_compiler_opt) {
+                compiler_options.device_compiler = alias_device_compiler;
+            }
+        }
+        if (alias_gpu_loop_transforms_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--gpu-loop-transforms",
+                replacement_message("--gpu-loop-transforms", "--gpu-loop-opts"), false);
+            if (last_seen({gpu_loop_opts_opt, alias_gpu_loop_transforms_opt}) == alias_gpu_loop_transforms_opt) {
+                compiler_options.po.gpu_loop_transforms = alias_gpu_loop_transforms;
+            }
+        }
+        if (alias_gpu_split_min_iterations_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--gpu-split-min-iterations",
+                replacement_message("--gpu-split-min-iterations", "--gpu-split-min"), false);
+            if (last_seen({gpu_split_min_opt, alias_gpu_split_min_iterations_opt}) == alias_gpu_split_min_iterations_opt) {
+                compiler_options.po.gpu_split_min_iterations = alias_gpu_split_min_iterations;
+            }
+        }
+        if (alias_module_mangling_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--module-mangling",
+                replacement_message("--module-mangling", "--mangle=mod"), true);
+            compiler_options.po.module_name_mangling = true;
+        }
+        if (alias_intrinsic_module_mangling_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--intrinsic-module-mangling",
+                replacement_message("--intrinsic-module-mangling", "--mangle=intrinsic-mod"), true);
+            compiler_options.po.intrinsic_module_name_mangling = true;
+        }
+        if (alias_global_mangling_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--global-mangling",
+                replacement_message("--global-mangling", "--mangle=global"), true);
+            compiler_options.po.global_symbols_mangling = true;
+        }
+        if (alias_intrinsic_mangling_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--intrinsic-mangling",
+                replacement_message("--intrinsic-mangling", "--mangle=intrinsic"), true);
+            compiler_options.po.intrinsic_symbols_mangling = true;
+        }
+        if (alias_all_mangling_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--all-mangling",
+                replacement_message("--all-mangling", "--mangle=all"), true);
+            compiler_options.po.all_symbols_mangling = true;
+        }
+        if (alias_bindc_mangling_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--bindc-mangling",
+                replacement_message("--bindc-mangling", "--mangle=bindc"), true);
+            compiler_options.po.bindc_mangling = true;
+        }
+        if (alias_apply_fortran_mangling_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--apply-fortran-mangling",
+                replacement_message("--apply-fortran-mangling", "--mangle=fortran"), true);
+            compiler_options.po.fortran_mangling = true;
+        }
+        if (alias_mangle_underscore_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--mangle-underscore",
+                replacement_message("--mangle-underscore", "--mangle=underscore"), false);
+            compiler_options.po.mangle_underscore = true;
+        }
+        if (alias_mangle_underscore_external_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--mangle-underscore-external",
+                replacement_message("--mangle-underscore-external", "--mangle=underscore-ext"), false);
+            compiler_options.po.mangle_underscore_external = true;
         }
 
         report_deprecated_uses(deprecated_uses, compiler_options.warning_controls,
@@ -1031,9 +1392,10 @@ namespace LCompilers::CommandLineInterface {
             throw CLI::ExtrasError(opts.arg_files);
         }
 
-        if (disable_error_banner) {
-            compiler_options.show_error_banner = false;
-        }
+        compiler_options.show_error_banner = arg_error_banner;
+        compiler_options.po.no_fast_math = !arg_fast_math;
+        compiler_options.po.no_loc = !arg_loc;
+        compiler_options.po.no_member_names = !arg_member_names;
 
         if (opts.arg_infer && !opts.arg_standard.empty()) {
             throw lc::LCompilersException("Cannot use --infer and --std at the same time");
@@ -1046,26 +1408,26 @@ namespace LCompilers::CommandLineInterface {
             // The default LFortran behavior, do nothing
         } else if (opts.arg_standard == "f23") {
             compiler_options.show_style_suggestions = false;
-            compiler_options.implicit_typing = true;
-            compiler_options.implicit_argument_casting = true;
+            set_default(implicit_typing_opt, compiler_options.implicit_typing, true);
+            set_default(implicit_arg_cast_opt, compiler_options.implicit_argument_casting, true);
             set_default(implicit_interface_opt, compiler_options.implicit_interface, true);
-            set_default(print_leading_space_opt, compiler_options.print_leading_space, true);
-            set_default(logical_casting_opt, compiler_options.logical_casting, false);
-            compiler_options.po.realloc_lhs_arrays = true;
+            set_default(leading_space_opt, compiler_options.print_leading_space, true);
+            set_default(logical_cast_opt, compiler_options.logical_casting, false);
+            set_default(realloc_lhs_opt, compiler_options.po.realloc_lhs_arrays, true);
             compiler_options.std_f23_conformance = true;
         } else if (opts.arg_standard == "legacy") {
             // f23
             compiler_options.show_style_suggestions = false;
-            compiler_options.implicit_typing = true;
-            compiler_options.implicit_argument_casting = true;
+            set_default(implicit_typing_opt, compiler_options.implicit_typing, true);
+            set_default(implicit_arg_cast_opt, compiler_options.implicit_argument_casting, true);
             set_default(implicit_interface_opt, compiler_options.implicit_interface, true);
-            set_default(print_leading_space_opt, compiler_options.print_leading_space, true);
-            set_default(logical_casting_opt, compiler_options.logical_casting, false);
+            set_default(leading_space_opt, compiler_options.print_leading_space, true);
+            set_default(logical_cast_opt, compiler_options.logical_casting, false);
 
             // legacy options
             set_default(fixed_form_opt, compiler_options.fixed_form, true);
             set_default(legacy_array_sections_opt, compiler_options.legacy_array_sections, true);
-            compiler_options.separate_compilation = true;
+            set_default(separate_compilation_opt, compiler_options.separate_compilation, true);
         } else {
             throw lc::LCompilersException(
                 "The option `--std=" + opts.arg_standard + "` is not supported"
@@ -1073,29 +1435,49 @@ namespace LCompilers::CommandLineInterface {
         }
 
         // An explicit setting takes precedence over the preset of `--std`,
-        // in either order
-        if (auto *o = last_seen({style_suggestions_opt, no_style_suggestions_opt})) {
-            compiler_options.show_style_suggestions = (o == style_suggestions_opt)
-                ? arg_style_suggestions : !arg_no_style_suggestions;
+        // in either order; among opposite booleans and aliases, the last one wins.
+        if (auto *o = last_seen({style_warnings_opt, alias_style_suggestions_opt, alias_no_style_suggestions_opt})) {
+            compiler_options.show_style_suggestions = (o == style_warnings_opt) ? arg_style_warnings
+                : (o == alias_style_suggestions_opt ? alias_style_suggestions : !alias_no_style_suggestions);
         }
-        if (auto *o = last_seen({implicit_typing_opt, no_implicit_typing_opt, disable_implicit_typing_opt})) {
-            compiler_options.implicit_typing = (o == implicit_typing_opt) ? arg_implicit_typing
-                : (o == no_implicit_typing_opt ? !arg_no_implicit_typing : !arg_disable_implicit_typing);
+        if (auto *o = last_seen({implicit_typing_opt, disable_implicit_typing_opt})) {
+            if (o == disable_implicit_typing_opt) {
+                compiler_options.implicit_typing = !alias_disable_implicit_typing;
+            }
         }
-        if (auto *o = last_seen({implicit_argument_casting_opt, no_implicit_argument_casting_opt, disable_implicit_argument_casting_opt})) {
-            compiler_options.implicit_argument_casting = (o == implicit_argument_casting_opt) ? arg_implicit_argument_casting
-                : (o == no_implicit_argument_casting_opt ? !arg_no_implicit_argument_casting : !arg_disable_implicit_argument_casting);
+        if (auto *o = last_seen({implicit_arg_cast_opt, alias_implicit_arg_cast_opt, alias_no_implicit_arg_cast_opt, disable_implicit_arg_cast_opt})) {
+            if (o == alias_implicit_arg_cast_opt) {
+                compiler_options.implicit_argument_casting = alias_implicit_arg_cast;
+            } else if (o == alias_no_implicit_arg_cast_opt) {
+                compiler_options.implicit_argument_casting = !alias_no_implicit_arg_cast;
+            } else if (o == disable_implicit_arg_cast_opt) {
+                compiler_options.implicit_argument_casting = !alias_disable_implicit_arg_cast;
+            }
         }
-        if (auto *o = last_seen({realloc_lhs_opt, no_realloc_lhs_opt, disable_realloc_lhs_opt})) {
-            compiler_options.po.realloc_lhs_arrays = (o == realloc_lhs_opt) ? arg_realloc_lhs
-                : (o == no_realloc_lhs_opt ? !arg_no_realloc_lhs : !arg_disable_realloc_lhs);
+        if (auto *o = last_seen({realloc_lhs_opt, alias_realloc_lhs_opt, alias_no_realloc_lhs_opt, disable_realloc_lhs_opt})) {
+            if (o == alias_realloc_lhs_opt) {
+                compiler_options.po.realloc_lhs_arrays = alias_realloc_lhs;
+            } else if (o == alias_no_realloc_lhs_opt) {
+                compiler_options.po.realloc_lhs_arrays = !alias_no_realloc_lhs;
+            } else if (o == disable_realloc_lhs_opt) {
+                compiler_options.po.realloc_lhs_arrays = !alias_disable_realloc_lhs;
+            }
             opts.explicit_realloc_lhs = true;
         } else if (opts.arg_standard == "f23") {
             opts.explicit_realloc_lhs = true;
         }
         if (auto *o = last_seen({separate_compilation_opt, generate_object_code_opt})) {
-            compiler_options.separate_compilation = (o == separate_compilation_opt)
-                ? arg_separate_compilation : arg_generate_object_code;
+            if (o == generate_object_code_opt) {
+                compiler_options.separate_compilation = alias_generate_object_code;
+            }
+        }
+        if (alias_print_leading_space_opt->count() > 0
+                && last_seen({leading_space_opt, alias_print_leading_space_opt}) == alias_print_leading_space_opt) {
+            compiler_options.print_leading_space = alias_print_leading_space;
+        }
+        if (alias_logical_casting_opt->count() > 0
+                && last_seen({logical_cast_opt, alias_logical_casting_opt}) == alias_logical_casting_opt) {
+            compiler_options.logical_casting = alias_logical_casting;
         }
 
         // Resolve -O levels in command-line order (last wins). -Ofast acts as
@@ -1139,25 +1521,23 @@ namespace LCompilers::CommandLineInterface {
         if (compiler_options.po.fast) {
             compiler_options.po.opt_level = lc::OptLevel::O3;
         }
-        bool explicit_bounds_on = array_bounds_checking->count() > 0;
-        bool explicit_bounds_off = no_array_bounds_checking->count() > 0;
-        opts.explicit_bounds_checking = explicit_bounds_on || explicit_bounds_off;
-        if (explicit_bounds_on && explicit_bounds_off) {
-            throw lc::LCompilersException(
-                "error: --array-bounds-checking and --no-array-bounds-checking"
-                " cannot be used together");
-        }
-        // An explicit bounds flag wins over the mode. Otherwise --fast turns
-        // every check off and --fast-safe leaves them on.
-        if (explicit_bounds_off ||
-                (!explicit_bounds_on && compiler_options.po.fast
-                    && !compiler_options.po.fast_safe)) {
+        const CLI::Option *last_bounds = last_seen({bounds_check_opt, alias_bounds_check_opt, alias_no_bounds_check_opt});
+        opts.explicit_bounds_checking = (last_bounds != nullptr);
+        if (last_bounds != nullptr) {
+            bool bounds_on = (last_bounds == bounds_check_opt) ? arg_bounds_check
+                : (last_bounds == alias_bounds_check_opt ? alias_bounds_check : !alias_no_bounds_check);
+            compiler_options.po.bounds_checking = bounds_on;
+            if (!bounds_on) {
+                compiler_options.po.strict_bounds_checking = false;
+            }
+        } else if (compiler_options.po.fast && !compiler_options.po.fast_safe) {
+            // Otherwise --fast turns every check off and --fast-safe leaves them on.
             compiler_options.po.bounds_checking = false;
             compiler_options.po.strict_bounds_checking = false;
         }
 
         opts.explicit_color = opts.arg_no_color || color_opt->count() > 0;
-        if (opts.arg_no_color) {
+        if (last_seen({color_opt, alias_no_color_opt}) == alias_no_color_opt && opts.arg_no_color) {
             opts.arg_color = "never";
         }
         // Decided when the program runs, so that the object code does not
@@ -1184,8 +1564,10 @@ namespace LCompilers::CommandLineInterface {
             opts.arg_mod_no_color = !resolve_colors(opts.arg_color, {stdout});
         }
         compiler_options.use_runtime_colors = opts.arg_runtime_color;
-        compiler_options.indent = !opts.arg_no_indent;
-        compiler_options.prescan = !opts.arg_no_prescan;
+        opts.arg_no_indent = !arg_indent;
+        compiler_options.indent = arg_indent;
+        opts.arg_no_prescan = !arg_prescan;
+        compiler_options.prescan = arg_prescan;
         // set openmp in pass options
         compiler_options.po.openmp = compiler_options.openmp;
         compiler_options.po.c_long_double_kind
@@ -1211,7 +1593,7 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.po.gpu_offload_cuda = true;
             compiler_options.gpu_cpu_emulation = true;
             if (compiler_options.device_compiler == "nvcc") {
-                // Not overridden by --device-compiler, so use a host
+                // Not overridden by --gpu-compiler, so use a host
                 // compiler. The generated device code is C++, so the driver
                 // has to be the C++ one: `cc` is a C compiler on some
                 // toolchains and then has no C++ front end to call at all.
@@ -1318,23 +1700,6 @@ namespace LCompilers::CommandLineInterface {
 
         compiler_options.infer_mode = opts.arg_infer;
 
-        if (arg_no_style_suggestions && arg_style_suggestions) {
-            throw lc::LCompilersException("Cannot use --no-style-suggestions and --style-suggestions at the same time");
-        }
-
-        if ((arg_disable_implicit_typing || arg_no_implicit_typing) && arg_implicit_typing) {
-            std::string neg = arg_disable_implicit_typing
-                ? "--disable-implicit-typing" : "--no-implicit-typing";
-            throw lc::LCompilersException("Cannot use " + neg + " and --implicit-typing at the same time");
-        }
-
-        if ((arg_disable_implicit_argument_casting || arg_no_implicit_argument_casting)
-                && arg_implicit_argument_casting) {
-            std::string neg = arg_disable_implicit_argument_casting
-                ? "--disable-implicit-argument-casting" : "--no-implicit-argument-casting";
-            throw lc::LCompilersException("Cannot use " + neg + " and --implicit-argument-casting at the same time");
-        }
-
         // The source file whose extension selects the fixed form and
         // preprocessing below: fmt and pywrap take their own file
         std::string source_file = opts.arg_file;
@@ -1348,10 +1713,10 @@ namespace LCompilers::CommandLineInterface {
         // Gfortran does the same thing
         opts.fixed_form_explicit = fixed_form_opt->count() > 0
             || opts.arg_standard == "legacy";
-        opts.cpp_explicit = opts.cpp || opts.no_cpp;
-
-        if (opts.cpp && opts.no_cpp) {
-            throw LCompilers::LCompilersException("Cannot use --cpp and --no-cpp at the same time");
+        opts.cpp_explicit = cpp_opt->count() > 0;
+        if (opts.cpp_explicit) {
+            opts.cpp = arg_cpp;
+            opts.no_cpp = !arg_cpp;
         }
 
         compiler_options = opts.compiler_options_for_file(source_file);
