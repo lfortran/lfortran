@@ -243,3 +243,36 @@ TEST_CASE("modfile_exists rejects empty modfiles") {
 
     std::filesystem::remove_all(tmp_dir);
 }
+
+TEST_CASE("modfile_exists distinguishes runtime_library_dir from user dirs") {
+    std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "lfortran_test_modfile_runtime_dir";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::path rt_dir = tmp_dir / "runtime";
+    std::filesystem::path user_dir = tmp_dir / "user";
+    std::filesystem::create_directories(rt_dir);
+    std::filesystem::create_directories(user_dir);
+
+    {
+        std::ofstream rt_mod(rt_dir / "omp_lib.mod", std::ios::binary);
+        rt_mod << "rt";
+        REQUIRE(rt_mod.good());
+    }
+    {
+        std::ofstream user_mod(user_dir / "user_only.mod", std::ios::binary);
+        user_mod << "u";
+        REQUIRE(user_mod.good());
+    }
+
+    LCompilers::PassOptions pass_options;
+    pass_options.runtime_library_dir = rt_dir;
+    pass_options.include_dirs.push_back(user_dir);
+
+    CHECK(ASRUtils::modfile_exists("omp_lib", pass_options, true));
+    CHECK_FALSE(ASRUtils::modfile_exists("omp_lib", pass_options, false));
+    CHECK(ASRUtils::runtime_modfile_exists("omp_lib", pass_options));
+    CHECK(ASRUtils::modfile_exists("user_only", pass_options, false));
+    CHECK_FALSE(ASRUtils::runtime_modfile_exists("user_only", pass_options));
+
+    std::filesystem::remove_all(tmp_dir);
+}

@@ -937,7 +937,7 @@ public:
             ASR::symbol_t *sym = tu->get_symbol(msym);
             if (!sym) {
                 if (used.intrinsic &&
-                        !visitor->is_standard_intrinsic_module(to_lower(x.m_module))) {
+                        !visitor->is_intrinsic_module(to_lower(x.m_module))) {
                     return;
                 }
                 // A use inside BLOCK is not loaded by the symbol-table pass.
