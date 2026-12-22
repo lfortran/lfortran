@@ -5938,13 +5938,15 @@ int main_app(int argc, char *argv[]) {
             stem = "object";
         }
         std::string candidate = stem + ".o";
-        if (used_temp_object_names.count(candidate)) {
+        std::string key = LCompilers::to_lower(candidate);
+        if (used_temp_object_names.count(key)) {
             size_t suffix = 1;
             do {
                 candidate = stem + "_" + std::to_string(suffix++) + ".o";
-            } while (used_temp_object_names.count(candidate));
+                key = LCompilers::to_lower(candidate);
+            } while (used_temp_object_names.count(key));
         }
-        used_temp_object_names.insert(candidate);
+        used_temp_object_names.insert(key);
         return temp_dir.file(candidate);
     };
 
