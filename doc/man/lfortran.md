@@ -27,7 +27,6 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `-D TEXT ...`: Define `<macro>=<value>` (or 1 if `<value>` omitted)
 - `-U TEXT ...`: Undefine `<macro>`, including a predefined one; `-D` and `-U` options apply in command line order
 - `--version`: Display compiler version information
-- `-O LEVEL`: Optimization level `1`, `2` or `3`; omit it for the default. It is accepted and does not change the generated code yet (see `--fast`). `-O0`, `-Os`, `-Ofast` and other values are rejected
 - `--linker-arg=ARG`: Pass `ARG` to the linker, in command line order with the files, `-L` and `-l`; repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`
 - `--pic`: Generate position independent code, as for a shared library
 - `--pie`: Generate position independent code for an executable. It does not select a position independent executable link; use `--linker-arg=-pie` for that

@@ -824,7 +824,12 @@ namespace LCompilers::CommandLineInterface {
                 opts.link_inputs.push_back(
                     {LinkInput::Kind::Library, opts.arg_l[n_libs++]});
             } else if (option == linker_arg_option) {
-                add_linker_arg(linker_arg_args[n_linker_args++]);
+                const std::string &arg = linker_arg_args[n_linker_args++];
+                if (arg.empty()) {
+                    throw lc::LCompilersException(
+                        "error: empty linker argument in '--linker-arg'");
+                }
+                add_linker_arg(arg);
             } else if (option == w_option) {
                 const std::string &value = w_flags[n_w_flags++];
                 std::string spelling = "-W" + value;
