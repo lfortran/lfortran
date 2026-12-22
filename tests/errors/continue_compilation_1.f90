@@ -7029,3 +7029,33 @@ subroutine cc1_struct_ctor_poly_ptr_mismatch(cb, cc, tb, tc, to, up)
     cch = box_class_child(p=tb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
     bi = box_int(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
 end subroutine
+
+! GNU GETLOG needs a definable scalar default character output, warns as a GNU
+! extension, and is impure. A user procedure named getlog shadows it.
+subroutine cc1_getlog_errors(cc1_gl_in)
+    character(*), intent(in) :: cc1_gl_in
+    character(100) :: cc1_gl_c, cc1_gl_arr(2)
+    integer :: cc1_gl_i
+    call getlog(cc1_gl_i)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog(cc1_gl_arr)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog('xxx')  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog(cc1_gl_in)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog()  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+    call getlog(cc1_gl_c, cc1_gl_i)  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+    call getlog(cc1_gl_c)
+end subroutine cc1_getlog_errors
+
+pure subroutine cc1_getlog_pure(cc1_gl_c)
+    character(*), intent(out) :: cc1_gl_c
+    call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+end subroutine cc1_getlog_pure
+
+subroutine cc1_getlog_shadow()
+    integer :: cc1_gl_n
+    call getlog(cc1_gl_n)
+contains
+    subroutine getlog(cc1_gl_n)
+        integer, intent(out) :: cc1_gl_n
+        cc1_gl_n = 1
+    end subroutine getlog
+end subroutine cc1_getlog_shadow

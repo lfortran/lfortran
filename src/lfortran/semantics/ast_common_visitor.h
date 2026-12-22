@@ -2538,6 +2538,7 @@ public:
         {"chdir", IntrinsicSignature({"name", "status"}, 1, 2)},
         {"rename", IntrinsicSignature({"path1", "path2", "status"}, 2, 3)},
         {"etime", IntrinsicSignature({"values", "time"}, 2, 2)},
+        {"getlog", IntrinsicSignature({"c"}, 1, 1)},
         {"itime", IntrinsicSignature({"values"}, 1, 1)},
         {"fdate", IntrinsicSignature({"date"}, 1, 1)},
         {"hostnm", IntrinsicSignature({"c", "status"}, 1, 2)},
@@ -28896,6 +28897,13 @@ public:
             "`hostnm` is a GNU extension",
             {loc},
             "standard Fortran has no hostnm intrinsic; call the platform function through a bind(c) interface");
+    }
+
+    void warn_getlog_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`getlog` is a GNU extension",
+            {loc},
+            "standard Fortran has no getlog intrinsic; call the platform function through a bind(c) interface");
     }
 
     void warn_getenv_extension(const Location& loc) {

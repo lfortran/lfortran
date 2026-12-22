@@ -265,6 +265,7 @@ LFORTRAN_API void _lfortran_strcpy_c_alloc(lfortran_allocator_t* al, char** lhs,
 LFORTRAN_API void _lfortran_str_slice_assign_c_alloc(lfortran_allocator_t* al, char** lhs, int64_t lhs_len, int64_t left, int64_t right, const char* rhs);
 LFORTRAN_API char* _lfortran_str_convert_kind(lfortran_allocator_t* al, const char* src, int64_t src_len, int32_t src_kind, int32_t dest_kind);
 LFORTRAN_API int32_t _lfortran_getcwd(char* buffer, int64_t length);
+LFORTRAN_API void _lfortran_getlog(char* buffer, int64_t length);
 LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length);
 LFORTRAN_API int32_t _lfortran_rename(char* path1, int64_t length1, char* path2, int64_t length2);
 LFORTRAN_API int32_t _lfortran_getpid(void);

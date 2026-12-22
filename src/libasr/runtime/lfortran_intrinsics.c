@@ -55,6 +55,7 @@ typedef enum {
 #  include <spawn.h>
 #  include <signal.h>
 #if !defined(__EMSCRIPTEN__)
+#  include <pwd.h>
 #  include <sys/resource.h>
 #endif
 #endif
@@ -23105,6 +23106,77 @@ LFORTRAN_API int32_t _lfortran_getcwd(char* buffer, int64_t length) {
     }
     internal_free(path);
     return status;
+}
+
+#if defined(__GLIBC__) && !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+// A static glibc cannot look up users without its shared libraries, and the
+// linker warns about it. A weak reference keeps the lookup out of static
+// executables, where getlog uses the environment instead.
+#pragma weak getpwuid_r
+#endif
+
+// Writes the name of the effective user to `buffer`, blank padded or
+// truncated. Returns false if the system does not provide it.
+static bool copy_system_user_name(char* buffer, int64_t length) {
+#if defined(_WIN32)
+    // Loaded at run time, so that programs need not link with advapi32
+    typedef BOOL (WINAPI *get_user_name_t)(LPSTR, LPDWORD);
+    HMODULE library = LoadLibraryA("advapi32.dll");
+    if (!library) return false;
+    get_user_name_t get_user_name = (get_user_name_t)(void*)
+        GetProcAddress(library, "GetUserNameA");
+    char name[257]; // UNLEN + 1
+    DWORD size = sizeof(name);
+    bool found = get_user_name && get_user_name(name, &size);
+    if (found) {
+        _lfortran_copy_str_and_pad(buffer, length, name, (int64_t)strlen(name), 1);
+    }
+    FreeLibrary(library);
+    return found;
+#elif defined(COMPILE_TO_WASM) || defined(__EMSCRIPTEN__)
+    (void)buffer;
+    (void)length;
+    return false;
+#else
+#if defined(__GLIBC__)
+    if (!getpwuid_r) return false;
+#endif
+    bool found = false;
+    int status = ERANGE;
+    for (size_t size = 1024; status == ERANGE && size <= 1024 * 1024; size *= 4) {
+        char* storage = (char*)internal_malloc(size);
+        if (!storage) return false;
+        struct passwd entry;
+        struct passwd* result = NULL;
+        status = getpwuid_r(geteuid(), &entry, storage, size, &result);
+        if (status == 0 && result && result->pw_name) {
+            _lfortran_copy_str_and_pad(buffer, length, result->pw_name,
+                (int64_t)strlen(result->pw_name), 1);
+            found = true;
+        }
+        internal_free(storage);
+    }
+    return found;
+#endif
+}
+
+// getlog (GNU extension subroutine). The name is blank if it is not known.
+LFORTRAN_API void _lfortran_getlog(char* buffer, int64_t length) {
+    if (!buffer || length <= 0) return;
+    memset(buffer, ' ', (size_t)length);
+    if (copy_system_user_name(buffer, length)) return;
+#if defined(_WIN32)
+    const char* variables[] = {"USERNAME"};
+#else
+    const char* variables[] = {"LOGNAME", "USER"};
+#endif
+    for (size_t i = 0; i < sizeof(variables) / sizeof(variables[0]); i++) {
+        char* name = getenv(variables[i]);
+        if (name && name[0] != '\0') {
+            _lfortran_copy_str_and_pad(buffer, length, name, (int64_t)strlen(name), 1);
+            return;
+        }
+    }
 }
 
 // chdir (GNU extension subroutine). Trailing blanks are not part of the path.

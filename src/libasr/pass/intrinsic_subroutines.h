@@ -46,6 +46,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Chdir,
     Rename,
     Etime,
+    GetLog,
     Itime,
     FDate,
     HostNm,
@@ -226,6 +227,61 @@ namespace HostNm {
     }
 
 } // namespace HostNm
+
+namespace GetLog {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1,
+            "getlog requires one argument", x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(GetCwd::valid_output(x.m_args[0]),
+                "getlog requires a scalar default-kind character output variable", x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_GetLog(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !GetCwd::valid_output(args[0])) {
+            append_error(diag, "getlog requires a scalar default-kind character output variable", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::GetLog), args.p, args.n, 0);
+    }
+
+    static inline ASR::stmt_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* buffer, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_getlog";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1));
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_subroutine_interface(
+            name, scope, types, {"buffer", "length"}, {false, true});
+        ASR::Variable_t* output = EXPR2VAR(ASR::down_cast<ASR::Function_t>(interface)->m_args[0]);
+        output->m_intent = ASR::intentType::Out;
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::call_arg_t> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, {loc, create_string_physical_cast(al, buffer, ASR::CChar)});
+        actuals.push_back(al, {loc, EXPR(ASR::make_StringLen_t(al, loc, buffer, int64, nullptr))});
+        return b.SubroutineCall(interface, actuals);
+    }
+
+    static inline ASR::stmt_t* instantiate_GetLog(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& /*arg_types*/,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_getlog_subroutine");
+        fill_func_arg_sub("buffer", b.String(nullptr, ASR::AssumedLength), Out);
+        body.push_back(al, runtime_call(al, loc, fn_symtab, args[0], dep));
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace GetLog
 
 namespace Etime {
 
