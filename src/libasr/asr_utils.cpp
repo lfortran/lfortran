@@ -1852,6 +1852,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     }
     if (mod1 == nullptr) {
         err(error_message, loc);
+        return nullptr;
     }
     std::unordered_set<ASR::symbol_t*> pre_existing;
     pre_existing.reserve(symtab->get_scope().size());
@@ -1881,7 +1882,19 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         ASR::Module_t *cur = worklist[idx];
         for (size_t i = 0; i < cur->n_dependencies; i++) {
             std::string item = cur->m_dependencies[i];
-            if (symtab->get_symbol(item) == nullptr) {
+            ASR::symbol_t *existing_dep = symtab->get_symbol(item);
+            bool need_load = (existing_dep == nullptr);
+            if (!need_load && cur->m_intrinsic
+                    && ASR::is_a<ASR::Module_t>(*existing_dep)
+                    && !ASR::down_cast<ASR::Module_t>(existing_dep)->m_intrinsic) {
+                std::string pref = startswith(item, "lfortran_intrinsic_")
+                    ? item : "lfortran_intrinsic_" + item;
+                if (symtab->get_symbol(pref) == nullptr) {
+                    item = pref;
+                    need_load = true;
+                }
+            }
+            if (need_load) {
                 // A module that was loaded requires to load another
                 // module
 

@@ -244,6 +244,91 @@ def test_separate_compilation_rejects_monolithic_object(lfortran, workdir):
     return failures
 
 
+def test_monolithic_c_preserves_compile_options(lfortran, workdir):
+    if os.name == "nt":
+        return []
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    if not cc:
+        return []
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "c_helper.c"), "w") as f:
+            f.write("int ext_add_(int *a, int *b) { return *a + *b; }\n")
+        with open(os.path.join(cwd, "main.f90"), "w") as f:
+            f.write(
+                "program p_opts\n"
+                "    implicit none\n"
+                "    interface\n"
+                "        integer function ext_add(a, b)\n"
+                "            integer, intent(in) :: a, b\n"
+                "        end function\n"
+                "    end interface\n"
+                "    if (ext_add(19, 23) /= 42) error stop 1\n"
+                "end program\n"
+            )
+        failures += expect_ok(
+            [cc, "-c", "c_helper.c", "-o", "c_helper.o"],
+            cwd,
+            "compile C helper",
+        )
+        failures += expect_ok(
+            [
+                lfortran,
+                "--no-color",
+                "--mangle-underscore-external",
+                "-c",
+                "main.f90",
+                "-o",
+                "main.o",
+            ],
+            cwd,
+            "compile main.f90 with --mangle-underscore-external -c",
+        )
+        exe = os.path.join(cwd, "app")
+        # Link WITHOUT passing --mangle-underscore-external on the link line
+        failures += expect_ok(
+            [lfortran, "--no-color", "main.o", "c_helper.o", "-o", exe],
+            cwd,
+            "link monolithic main.o without repeating -c options",
+        )
+        if not failures:
+            failures += expect_ok([exe], cwd, "run app with preserved -c options")
+    return failures
+
+
+def test_monolithic_c_gpu_offload_diagnostics(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "bad_gpu.f90"), "w") as f:
+            f.write(
+                "program bad_gpu\n"
+                "    implicit none\n"
+                "    character(len=2) :: s(4)\n"
+                "    integer :: i\n"
+                "    do concurrent (i = 1:4)\n"
+                "        s(i) = 'ok'\n"
+                "    end do\n"
+                "end program\n"
+            )
+        out_o = os.path.join(cwd, "bad_gpu.o")
+        p = run_cmd(
+            [lfortran, "--no-color", "--gpu=cuda", "-c", "bad_gpu.f90", "-o", out_o],
+            cwd,
+        )
+        if p.returncode != 5:
+            failures.append(
+                f"expected --gpu=cuda -c on unsupported loop to exit 5, got {p.returncode}\n"
+                + p.stdout
+            )
+        if "ASR pass error" not in p.stdout:
+            failures.append(
+                "expected ASR pass error diagnostic for --gpu=cuda -c:\n" + p.stdout
+            )
+        if os.path.exists(out_o):
+            failures.append("expected no .o file to be written when --gpu=cuda -c fails")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -260,6 +345,12 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_separate_compilation_rejects_monolithic_object(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_c_preserves_compile_options(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_c_gpu_offload_diagnostics(
         args.lfortran, args.workdir
     )
 

@@ -1536,7 +1536,7 @@ void LLVMEvaluator::create_asr_object_file(const std::string &filename,
     auto *guard_ref = new llvm::GlobalVariable(
         *module, i8_ptr_ty, true, llvm::GlobalValue::InternalLinkage,
         guard_decl, "__lfortran_asr_guard_ref");
-    llvm::appendToUsed(*module, {guard_ref});
+    llvm::appendToUsed(*module, {payload_gv, guard_ref});
 
     save_object_file(*module, filename);
 }

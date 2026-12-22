@@ -8,6 +8,7 @@
 #include <libasr/config.h>
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
+#include <libasr/asr_serialization_visitor.h>
 #include <libasr/modfile.h>
 #include <libasr/serialization.h>
 #include <libasr/string_utils.h>
@@ -17,7 +18,7 @@ namespace LCompilers {
 
 const std::string lfortran_modfile_type_string = "LCompilers Modfile";
 const std::string lfortran_asr_object_type_string = "LFortran Monolithic ASR Object";
-constexpr uint32_t lfortran_asr_object_format_version = 1;
+constexpr uint32_t lfortran_asr_object_format_version = 2;
 
 // The INCLUDE files of `file`, recursively. An INCLUDE file is not
 // preprocessed, so only the locations of the prescanner are saved.
@@ -579,6 +580,159 @@ void read_string_vec(Reader &b, std::vector<std::string> &vec) {
     }
 }
 
+template <typename Writer>
+void write_asr_compile_options(Writer &b, const ASRObjectCompileOptions &co) {
+    auto wb = [&](bool v) { b.write_int8(v ? 1 : 0); };
+    wb(co.fast);
+    wb(co.fast_safe);
+    wb(co.no_fast_math);
+    wb(co.realloc_lhs_arrays);
+    wb(co.explicit_realloc_lhs);
+    wb(co.stack_arrays);
+    wb(co.bounds_checking);
+    wb(co.explicit_bounds_checking);
+    wb(co.strict_bounds_checking);
+    wb(co.logical_short_circuit);
+    wb(co.descriptor_index_64);
+    wb(co.openmp);
+    wb(co.coarray);
+    wb(co.verify_all_passes);
+    wb(co.dump_all_passes);
+    wb(co.dump_fortran);
+    wb(co.pass_cumulative);
+    wb(co.verbose);
+    wb(co.module_name_mangling);
+    wb(co.intrinsic_module_name_mangling);
+    wb(co.global_symbols_mangling);
+    wb(co.intrinsic_symbols_mangling);
+    wb(co.all_symbols_mangling);
+    wb(co.bindc_mangling);
+    wb(co.fortran_mangling);
+    wb(co.mangle_underscore);
+    wb(co.mangle_underscore_external);
+    wb(co.gpu_offload_metal);
+    wb(co.gpu_offload_cuda);
+    wb(co.gpu_offload_hip);
+    wb(co.gpu_cuda_warps);
+    wb(co.gpu_offload_omp_loops);
+    wb(co.gpu_allow_cpu_fallback);
+    b.write_string(co.gpu_loop_transforms);
+    b.write_int64(static_cast<uint64_t>(co.gpu_cache_bytes));
+    b.write_int64(static_cast<uint64_t>(co.gpu_split_min_iterations));
+    b.write_int64(static_cast<uint64_t>(co.gpu_chunk_limit));
+    b.write_int64(static_cast<uint64_t>(co.internal_procedure_thunks));
+    b.write_string(co.mod_files_dir);
+    write_string_vec(b, co.include_dirs);
+
+    b.write_string(co.target);
+    b.write_string(co.march);
+    b.write_string(co.mcpu);
+    b.write_string(co.mtune);
+    b.write_int8(static_cast<uint8_t>(co.code_model));
+    b.write_int8(static_cast<uint8_t>(co.relocation_model));
+    wb(co.emit_debug_info);
+    wb(co.detect_leaks);
+    wb(co.rtlib);
+    wb(co.use_runtime_colors);
+    wb(co.use_stacktrace_colors);
+    wb(co.explicit_color);
+    b.write_int32(static_cast<uint32_t>(co.fpe_traps));
+    b.write_string(co.gpu_backend);
+    wb(co.gpu_cpu_emulation);
+    wb(co.gpu_hip);
+    b.write_string(co.device_compiler);
+    b.write_string(co.gpu_arch);
+    wb(co.gpu_lazy_init);
+    wb(co.gpu_overlap);
+    b.write_string(co.openmp_lib_dir);
+    b.write_string(co.coarray_lib_dir);
+    b.write_int32(checked_integer_cast<uint32_t>(co.warning_controls.size()));
+    for (const WarningControl &wc : co.warning_controls) {
+        b.write_int8(static_cast<uint8_t>(wc.kind));
+        b.write_string(wc.selector);
+    }
+    b.write_string(co.arg_pass);
+    b.write_string(co.skip_pass);
+}
+
+template <typename Reader>
+void read_asr_compile_options(Reader &b, ASRObjectCompileOptions &co) {
+    auto rb = [&]() { return b.read_int8() != 0; };
+    co.fast = rb();
+    co.fast_safe = rb();
+    co.no_fast_math = rb();
+    co.realloc_lhs_arrays = rb();
+    co.explicit_realloc_lhs = rb();
+    co.stack_arrays = rb();
+    co.bounds_checking = rb();
+    co.explicit_bounds_checking = rb();
+    co.strict_bounds_checking = rb();
+    co.logical_short_circuit = rb();
+    co.descriptor_index_64 = rb();
+    co.openmp = rb();
+    co.coarray = rb();
+    co.verify_all_passes = rb();
+    co.dump_all_passes = rb();
+    co.dump_fortran = rb();
+    co.pass_cumulative = rb();
+    co.verbose = rb();
+    co.module_name_mangling = rb();
+    co.intrinsic_module_name_mangling = rb();
+    co.global_symbols_mangling = rb();
+    co.intrinsic_symbols_mangling = rb();
+    co.all_symbols_mangling = rb();
+    co.bindc_mangling = rb();
+    co.fortran_mangling = rb();
+    co.mangle_underscore = rb();
+    co.mangle_underscore_external = rb();
+    co.gpu_offload_metal = rb();
+    co.gpu_offload_cuda = rb();
+    co.gpu_offload_hip = rb();
+    co.gpu_cuda_warps = rb();
+    co.gpu_offload_omp_loops = rb();
+    co.gpu_allow_cpu_fallback = rb();
+    co.gpu_loop_transforms = b.read_string();
+    co.gpu_cache_bytes = static_cast<int64_t>(b.read_int64());
+    co.gpu_split_min_iterations = static_cast<int64_t>(b.read_int64());
+    co.gpu_chunk_limit = static_cast<int64_t>(b.read_int64());
+    co.internal_procedure_thunks = static_cast<int64_t>(b.read_int64());
+    co.mod_files_dir = b.read_string();
+    read_string_vec(b, co.include_dirs);
+
+    co.target = b.read_string();
+    co.march = b.read_string();
+    co.mcpu = b.read_string();
+    co.mtune = b.read_string();
+    co.code_model = static_cast<CodeModel>(b.read_int8());
+    co.relocation_model = static_cast<RelocationModel>(b.read_int8());
+    co.emit_debug_info = rb();
+    co.detect_leaks = rb();
+    co.rtlib = rb();
+    co.use_runtime_colors = rb();
+    co.use_stacktrace_colors = rb();
+    co.explicit_color = rb();
+    co.fpe_traps = static_cast<int32_t>(b.read_int32());
+    co.gpu_backend = b.read_string();
+    co.gpu_cpu_emulation = rb();
+    co.gpu_hip = rb();
+    co.device_compiler = b.read_string();
+    co.gpu_arch = b.read_string();
+    co.gpu_lazy_init = rb();
+    co.gpu_overlap = rb();
+    co.openmp_lib_dir = b.read_string();
+    co.coarray_lib_dir = b.read_string();
+    uint32_t n_warn = b.read_int32();
+    co.warning_controls.reserve(n_warn);
+    for (uint32_t i = 0; i < n_warn; i++) {
+        WarningControl wc;
+        wc.kind = static_cast<WarningControlKind>(b.read_int8());
+        wc.selector = b.read_string();
+        co.warning_controls.push_back(std::move(wc));
+    }
+    co.arg_pass = b.read_string();
+    co.skip_pass = b.read_string();
+}
+
 template <typename Reader>
 bool read_asr_object_header_and_manifest(Reader &b,
         ASRObjectManifest &manifest, std::string &error_message) {
@@ -614,22 +768,131 @@ bool read_asr_object_header_and_manifest(Reader &b,
     read_string_vec(b, manifest.needed_modules);
     read_string_vec(b, manifest.needed_intrinsic_modules);
     read_string_vec(b, manifest.needed_globals);
+    read_asr_compile_options(b, manifest.compile_options);
     return true;
+}
+
+class LoadedModDirectRefCollector :
+        public ASR::SerializationBaseVisitor<LoadedModDirectRefCollector> {
+public:
+    const std::unordered_map<const SymbolTable *, ASR::Module_t *> &symtab_to_mod;
+    std::unordered_set<const ASR::ttype_t *> visited_ttypes;
+    std::unordered_set<const ASR::expr_t *> visited_exprs;
+    std::unordered_set<ASR::Module_t *> referenced_mods;
+
+    explicit LoadedModDirectRefCollector(
+            const std::unordered_map<const SymbolTable *, ASR::Module_t *> &m)
+        : symtab_to_mod(m) {}
+
+    void write_int8(uint8_t) {}
+    void write_int64(uint64_t) {}
+    void write_bool(bool) {}
+    void write_string(const std::string &) {}
+    void write_location(const Location &) {}
+    void write_real(double, ASR::ttype_t *) {}
+    void write_complex_part(double, ASR::ttype_t *) {}
+    void write_integer_constant(int64_t, ASR::ttype_t *) {}
+    void write_array_constant_data(void *, int64_t, ASR::ttype_t *) {}
+
+    void visit_ttype(const ASR::ttype_t &x) {
+        if (!visited_ttypes.insert(&x).second) return;
+        ASR::SerializationBaseVisitor<LoadedModDirectRefCollector>::visit_ttype(x);
+    }
+
+    void visit_expr(const ASR::expr_t &x) {
+        if (!visited_exprs.insert(&x).second) return;
+        ASR::SerializationBaseVisitor<LoadedModDirectRefCollector>::visit_expr(x);
+    }
+
+    void write_symbol(const ASR::symbol_t &x) {
+        const SymbolTable *st = ASRUtils::symbol_parent_symtab(&x);
+        auto it = symtab_to_mod.find(st);
+        if (it != symtab_to_mod.end()) {
+            referenced_mods.insert(it->second);
+        }
+    }
+};
+
+void collect_nested_symtabs(const SymbolTable *st, ASR::Module_t *owner,
+        std::unordered_map<const SymbolTable *, ASR::Module_t *> &out) {
+    if (!st || !out.emplace(st, owner).second) return;
+    for (const auto &kv : st->get_scope()) {
+        if (SymbolTable *child = ASRUtils::symbol_symtab(kv.second)) {
+            collect_nested_symtabs(child, owner, out);
+        }
+    }
 }
 
 } // namespace
 
 std::string save_asr_object_payload(const ASR::TranslationUnit_t &tu,
-        const LCompilers::LocationManager &lm, size_t max_lm_files) {
+        const LCompilers::LocationManager &lm, size_t max_lm_files,
+        const ASRObjectCompileOptions &compile_options) {
     ASRObjectManifest manifest = build_asr_object_manifest(tu);
+    manifest.compile_options = compile_options;
+
+    // Identify any m_loaded_from_mod modules that MUST be retained because
+    // (a) this TU added monomorphized PDT Struct_t instantiations into them, or
+    // (b) a non-loaded symbol in this TU holds a direct symbol_t* reference
+    //     into their symtab (which deserialize_asr requires to exist).
+    std::unordered_map<const SymbolTable *, ASR::Module_t *> symtab_to_loaded_mod;
+    std::unordered_set<ASR::Module_t *> keep_loaded_mods;
+    for (const auto &kv : tu.m_symtab->get_scope()) {
+        if (!ASR::is_a<ASR::Module_t>(*kv.second)) continue;
+        ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(kv.second);
+        if (!m->m_loaded_from_mod) continue;
+        collect_nested_symtabs(m->m_symtab, m, symtab_to_loaded_mod);
+        for (const auto &mkv : m->m_symtab->get_scope()) {
+            if (ASR::is_a<ASR::Struct_t>(*mkv.second)
+                    && ASR::down_cast<ASR::Struct_t>(mkv.second)->m_kind_template != nullptr) {
+                keep_loaded_mods.insert(m);
+                break;
+            }
+        }
+    }
+    if (!symtab_to_loaded_mod.empty()) {
+        LoadedModDirectRefCollector collector(symtab_to_loaded_mod);
+        for (const auto &kv : tu.m_symtab->get_scope()) {
+            if (ASR::is_a<ASR::Module_t>(*kv.second)
+                    && ASR::down_cast<ASR::Module_t>(kv.second)->m_loaded_from_mod) {
+                continue;
+            }
+            collector.visit_symbol(*kv.second);
+        }
+        std::vector<ASR::Module_t *> worklist(
+            collector.referenced_mods.begin(), collector.referenced_mods.end());
+        for (ASR::Module_t *m : keep_loaded_mods) {
+            if (collector.referenced_mods.insert(m).second) {
+                worklist.push_back(m);
+            }
+        }
+        for (size_t i = 0; i < worklist.size(); i++) {
+            ASR::Module_t *m = worklist[i];
+            keep_loaded_mods.insert(m);
+            size_t before = collector.referenced_mods.size();
+            collector.visit_Module(*m);
+            if (collector.referenced_mods.size() > before) {
+                for (ASR::Module_t *dep : collector.referenced_mods) {
+                    if (!keep_loaded_mods.count(dep)) {
+                        keep_loaded_mods.insert(dep);
+                        worklist.push_back(dep);
+                    }
+                }
+            }
+        }
+    }
 
     Allocator filter_al(4 * 1024);
     SymbolTable *filtered_symtab = filter_al.make_new<SymbolTable>(nullptr);
+    // Preserve the TU symtab counter so top-level symbols whose
+    // m_parent_symtab points to tu.m_symtab (e.g. ExternalSymbol) match
+    // filtered_symtab during deserialization.
+    filtered_symtab->counter = tu.m_symtab->counter;
     std::vector<std::pair<SymbolTable *, SymbolTable *>> saved_parents;
     for (const auto &kv : tu.m_symtab->get_scope()) {
         if (ASR::is_a<ASR::Module_t>(*kv.second)) {
             ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(kv.second);
-            if (m->m_loaded_from_mod) continue;
+            if (m->m_loaded_from_mod && !keep_loaded_mods.count(m)) continue;
         }
         filtered_symtab->add_symbol(kv.first, kv.second);
         if (SymbolTable *child_st = ASRUtils::symbol_symtab(kv.second)) {
@@ -667,6 +930,7 @@ std::string save_asr_object_payload(const ASR::TranslationUnit_t &tu,
     write_string_vec(b, manifest.needed_modules);
     write_string_vec(b, manifest.needed_intrinsic_modules);
     write_string_vec(b, manifest.needed_globals);
+    write_asr_compile_options(b, manifest.compile_options);
     b.write_string(asr_stream);
     return b.get_str();
 }

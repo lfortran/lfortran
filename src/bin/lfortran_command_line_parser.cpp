@@ -613,7 +613,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--show-ast-f90", opts.show_ast_f90, "Show Fortran from AST for the given file and exit")->group(group_output_debugging_options);
         app.add_flag("--no-color", opts.arg_no_color,
             "Turn off colored diagnostics and AST/ASR (same as --color=never)")->group(group_output_debugging_options);
-        app.add_option("--color", opts.arg_color,
+        CLI::Option *color_opt = app.add_option("--color", opts.arg_color,
             "Color diagnostics and AST/ASR: auto (on a terminal, unless NO_COLOR is set), always or never")
             ->check(CLI::IsMember({"auto", "always", "never"}))
             ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
@@ -1083,6 +1083,9 @@ namespace LCompilers::CommandLineInterface {
         if (auto *o = last_seen({realloc_lhs_opt, no_realloc_lhs_opt, disable_realloc_lhs_opt})) {
             compiler_options.po.realloc_lhs_arrays = (o == realloc_lhs_opt) ? arg_realloc_lhs
                 : (o == no_realloc_lhs_opt ? !arg_no_realloc_lhs : !arg_disable_realloc_lhs);
+            opts.explicit_realloc_lhs = true;
+        } else if (opts.arg_standard == "f23") {
+            opts.explicit_realloc_lhs = true;
         }
         if (auto *o = last_seen({separate_compilation_opt, generate_object_code_opt})) {
             compiler_options.separate_compilation = (o == separate_compilation_opt)
@@ -1100,6 +1103,7 @@ namespace LCompilers::CommandLineInterface {
         }
         bool explicit_bounds_on = array_bounds_checking->count() > 0;
         bool explicit_bounds_off = no_array_bounds_checking->count() > 0;
+        opts.explicit_bounds_checking = explicit_bounds_on || explicit_bounds_off;
         if (explicit_bounds_on && explicit_bounds_off) {
             throw lc::LCompilersException(
                 "error: --array-bounds-checking and --no-array-bounds-checking"
@@ -1114,6 +1118,7 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.po.strict_bounds_checking = false;
         }
 
+        opts.explicit_color = opts.arg_no_color || color_opt->count() > 0;
         if (opts.arg_no_color) {
             opts.arg_color = "never";
         }

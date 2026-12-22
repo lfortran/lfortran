@@ -79,6 +79,9 @@ namespace LCompilers::CommandLineInterface {
         bool cpp_infer = false;
         bool no_cpp = false;
         bool cpp_explicit = false;
+        bool explicit_bounds_checking = false;
+        bool explicit_realloc_lhs = false;
+        bool explicit_color = false;
 
         // LSP specific options
         bool show_errors = false;
