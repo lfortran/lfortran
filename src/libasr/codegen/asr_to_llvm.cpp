@@ -28339,15 +28339,39 @@ public:
             });
     }
 
+    // The address and the LLVM type of the variable of an implied DO loop,
+    // which may be a pointer, or belong to a module or to the host.
+    std::pair<llvm::Value*, llvm::Type*> implied_do_variable(ASR::ImpliedDoLoop_t* idl) {
+        ASR::ttype_t* type = ASRUtils::expr_type(idl->m_var);
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = LLVM::is_llvm_pointer(*type) ? 1 : 0;
+        this->visit_expr_wrapper(idl->m_var, false);
+        ptr_loads = ptr_loads_copy;
+        return {tmp, llvm_utils->get_type_from_ttype_t_util(idl->m_var,
+            ASRUtils::type_get_past_allocatable_pointer(type), module.get())};
+    }
+
+    // For an implied DO loop with a unit increment that is lowered without a
+    // loop: defines its variable as the loop would, and returns the number of
+    // iterations.
+    llvm::Value* finish_unit_implied_do(ASR::ImpliedDoLoop_t* idl,
+            llvm::Value* start, llvm::Value* end) {
+        end = llvm_utils->convert_kind(end, start->getType());
+        // The first value for which the loop does not run
+        llvm::Value* last = builder->CreateSelect(
+            builder->CreateICmpSGE(end, start),
+            builder->CreateAdd(end, llvm::ConstantInt::get(end->getType(), 1)), start);
+        auto [var_ptr, var_type] = implied_do_variable(idl);
+        builder->CreateStore(llvm_utils->convert_kind(last, var_type), var_ptr);
+        return builder->CreateSub(last, start);
+    }
+
     void generate_read_implied_do_loop(ASR::ImpliedDoLoop_t* idl,
             llvm::Value* unit_val, llvm::Value* iostat,
             bool is_string = false,
             llvm::Value* str_src_data = nullptr,
             llvm::Value* str_src_len = nullptr,
             llvm::Value* str_offset = nullptr) {
-        ASR::Variable_t* loop_var_sym = ASR::down_cast<ASR::Variable_t>(
-            ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
-
         this->visit_expr_wrapper(idl->m_start, true);
         llvm::Value* start_val = tmp;
         this->visit_expr_wrapper(idl->m_end, true);
@@ -28360,15 +28384,12 @@ public:
             inc_val = llvm::ConstantInt::get(start_val->getType(), 1);
         }
 
-        uint64_t loop_var_hash = get_hash((ASR::asr_t*)loop_var_sym);
         llvm::Value* loop_var_ptr;
-        if (llvm_symtab.find(loop_var_hash) == llvm_symtab.end()) {
-            loop_var_ptr = llvm_utils->CreateAlloca(start_val->getType(), nullptr,
-                loop_var_sym->m_name);
-            llvm_symtab[loop_var_hash] = loop_var_ptr;
-        } else {
-            loop_var_ptr = llvm_symtab[loop_var_hash];
-        }
+        llvm::Type* loop_var_type;
+        std::tie(loop_var_ptr, loop_var_type) = implied_do_variable(idl);
+        start_val = llvm_utils->convert_kind(start_val, loop_var_type);
+        end_val = llvm_utils->convert_kind(end_val, loop_var_type);
+        inc_val = llvm_utils->convert_kind(inc_val, loop_var_type);
 
         builder->CreateStore(start_val, loop_var_ptr);
         llvm::Function* fn = builder->GetInsertBlock()->getParent();
@@ -28946,12 +28967,10 @@ public:
                                     llvm::Value* section_ptr = builder->CreateGEP(llvm_arr_type, arr_ptr,
                                         {llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0), offset});
 
-                                    // Compute size: end - start + 1
+                                    // Compute size: max(end - start + 1, 0)
                                     this->visit_expr_wrapper(idl->m_end, true);
                                     llvm::Value* end_idx = tmp;
-                                    llvm::Value* diff = builder->CreateSub(end_idx, start_idx);
-                                    llvm::Value* size = builder->CreateAdd(diff,
-                                        llvm::ConstantInt::get(diff->getType(), 1));
+                                    llvm::Value* size = finish_unit_implied_do(idl, start_idx, end_idx);
                                     size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 
                                     if (is_string) {
@@ -29033,12 +29052,10 @@ public:
                                     section_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type, data_ptr, offset);
                                 }
 
-                                // Compute size: end - start + 1
+                                // Compute size: max(end - start + 1, 0)
                                 this->visit_expr_wrapper(idl->m_end, true);
                                 llvm::Value* end_idx = tmp;
-                                llvm::Value* diff = builder->CreateSub(end_idx, start_idx);
-                                llvm::Value* size = builder->CreateAdd(diff,
-                                    llvm::ConstantInt::get(diff->getType(), 1));
+                                llvm::Value* size = finish_unit_implied_do(idl, start_idx, end_idx);
                                 // Convert size to i32
                                 size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 

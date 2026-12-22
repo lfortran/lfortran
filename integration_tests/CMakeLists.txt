@@ -8059,6 +8059,7 @@ RUN(NAME read_implied_do_1 LABELS gfortran llvm) # READ implied-do list with a s
 RUN(NAME read_implied_do_2 LABELS gfortran llvm) # READ implied-do list with an array section: constant outer bounds (#15529), pointer, allocatable and loop-dependent section bounds (#18938)
 RUN(NAME read_implied_do_3 LABELS gfortran llvm) # READ implied-do list with a whole-array item (#20214)
 RUN(NAME read_implied_do_4 LABELS gfortran llvm) # READ of a character array through an implied-do list with run-time bounds
+RUN(NAME read_implied_do_5 LABELS gfortran llvm) # READ implied-do list defines its loop variable, also with no iteration
 RUN(NAME file_unformatted_derived_type_array_01 LABELS gfortran llvm) # unformatted READ/WRITE of derived-type arrays and sections (#18628)
 RUN(NAME file_unformatted_derived_type_array_02 LABELS gfortran llvm EXTRAFILES file_unformatted_derived_type_array_02_types.f90 file_unformatted_derived_type_array_02_io.f90 EXTRA_ARGS --separate-compilation) # separate-compilation unformatted READ/WRITE of imported derived-type arrays, sections, nested and extended types (#18628)
 RUN(NAME file_unformatted_host_assoc_01 LABELS gfortran llvm)
