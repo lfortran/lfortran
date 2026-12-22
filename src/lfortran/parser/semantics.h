@@ -29,7 +29,9 @@ using LCompilers::LFortran::CoarrayArg;
 using LCompilers::LFortran::VarType;
 using LCompilers::LFortran::ArgStarKw;
 using LCompilers::LFortran::EndStmt;
+using LCompilers::LFortran::StmtEnd;
 using LCompilers::LFortran::ContainsEnd;
+using LCompilers::LFortran::SelectBodyEnd;
 
 
 static inline expr_t* EXPR(const ast_t *f)
@@ -1885,6 +1887,28 @@ void append_labeled_end(Allocator &al, Vec<ast_t*> &decl_stmts,
 // the label it optionally carries.
 EndStmt END_STMT(ast_t *name, int64_t label, const Location &loc) {
     return {name, label, loc};
+}
+
+StmtEnd STMT_END(ast_t *stmt, int64_t end_label, const Location &end_loc) {
+    return {stmt, end_label, end_loc};
+}
+
+SelectBodyEnd* SELECT_BODY_END_EMPTY(Allocator &al, int64_t end_label,
+        const Location &end_loc) {
+    SelectBodyEnd *result = al.make_new<SelectBodyEnd>();
+    result->stmts.reserve(al, 0);
+    result->end_label = end_label;
+    result->end_loc = end_loc;
+    return result;
+}
+
+SelectBodyEnd* SELECT_BODY_END(Allocator &al, Vec<ast_t*> stmts,
+        int64_t end_label, const Location &end_loc) {
+    SelectBodyEnd *result = al.make_new<SelectBodyEnd>();
+    result->stmts = stmts;
+    result->end_label = end_label;
+    result->end_loc = end_loc;
+    return result;
 }
 
 // A program unit's contains block together with its END statement. The two
