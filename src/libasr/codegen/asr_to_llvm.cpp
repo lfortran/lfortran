@@ -31614,7 +31614,7 @@ public:
                     args.push_back(kind_val);
                     args.push_back(elem_size_val);
                     this->visit_expr_wrapper(m_values[i], true);
-                    llvm::Type* type = llvm_utils->get_type_from_ttype_t_util(m_values[i], ASRUtils::expr_type(m_values[i]), module.get());
+                    llvm::Type* type = llvm_utils->get_type_from_ttype_t_util(m_values[i], value_type_base, module.get());
                     llvm::Value* llvm_arg = llvm_utils->CreateAlloca(type);
                     builder->CreateStore(tmp, llvm_arg);
                     args.push_back(llvm_arg);
