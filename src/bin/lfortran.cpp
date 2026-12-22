@@ -111,7 +111,6 @@
 #define MAGENTA "\033[35m"   // Magenta for 'File reading' and 'Src -> ASR'
 #define RED        "\033[31m"   // Red for 'Time taken by pass' and 'ASR -> ASR passes'
 
-extern std::string lcompilers_unique_ID_separate_compilation;   // Used in naming unique symbols during separate compilation
 extern std::string lcompilers_commandline_options;
 
 namespace {
@@ -147,7 +146,6 @@ LCompilers::TempDir temp_dir(TEMP_DIR_PREFIX);
 constexpr const char *TEMP_LINK_DIR = "link";
 
 // The unique compilation ID for this invocation of the compiler.
-// Used in naming unique symbols during separate compilation.
 const std::string LCOMPILERS_UNIQUE_ID = LCompilers::get_unique_ID();
 
 void print_one_component(std::string component) {
@@ -1436,7 +1434,6 @@ int compile_src_to_object_file(const std::string &infile,
             asr_text_allocator, fe, lm, diagnostics,
             from_asr && found_main != nullptr);
     t2 = std::chrono::high_resolution_clock::now();
-    lcompilers_unique_ID_separate_compilation = compiler_options.separate_compilation ? LCOMPILERS_UNIQUE_ID : "";
 
     time_src_to_asr = std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
     std::cerr << diagnostics.render(lm, compiler_options);
@@ -2799,7 +2796,6 @@ int compile_monolithic_fortran_to_object_file(
     LCompilers::Result<LCompilers::ASR::TranslationUnit_t *> result =
         assemble_monolithic_asr(fortran_files, opts, compiler_options, fe, lm,
             diagnostics, &time_file_read, &time_src_to_asr);
-    lcompilers_unique_ID_separate_compilation = "";
 
     std::cerr << diagnostics.render(lm, compiler_options);
     if (!result.ok || diagnostics.has_error()) {
@@ -3778,7 +3774,6 @@ int compile_merged_asr_units_to_object_file(
     Allocator &al = fe.get_al();
     LCompilers::LocationManager lm;
     LCompilers::diag::Diagnostics diagnostics;
-    lcompilers_unique_ID_separate_compilation = "";
 
     LCompilers::SymbolTable *merged_symtab = al.make_new<LCompilers::SymbolTable>(nullptr);
     LCompilers::Vec<LCompilers::ASR::asr_t *> merged_items;
@@ -5500,7 +5495,6 @@ int main_app(int argc, char *argv[]) {
         }
     }
 
-    lcompilers_unique_ID_separate_compilation = parser.opts.compiler_options.separate_compilation ? LCOMPILERS_UNIQUE_ID : "";
     if (parser.opts.compiler_options.separate_compilation) {
         compiler_options.po.intrinsic_symbols_mangling = true;
         compiler_options.po.intrinsic_module_name_mangling = true;

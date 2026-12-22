@@ -6,6 +6,11 @@
 #include <libasr/alloc.h>
 #include <libasr/containers.h>
 extern std::string lcompilers_commandline_options;
+// The ID of the translation unit whose passes are running under separate
+// compilation (`ASRUtils::get_unit_ID`), empty otherwise. The names of the
+// symbols that the passes generate carry it, so that the symbols that every
+// unit generates for itself do not clash between the units of a program.
+extern std::string lcompilers_unique_ID_separate_compilation;
 
 namespace LCompilers  {
 
