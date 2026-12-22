@@ -1222,7 +1222,7 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
             if (!m->m_parent_module) {
                 modfile_name = std::string(m->m_name) + ".mod";
             } else {
-                modfile_name = std::string(m->m_parent_module) + "@" + std::string(m->m_name) + ".smod";
+                modfile_name = std::string(m->m_name) + ".smod";
             }
 
             std::filesystem::path filename { modfile_name };
@@ -1243,11 +1243,16 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
                 }
             }
 
-            // Create an empty modfile for submodules using submodule name to satify CMAKE condition.
+            // Create an empty modfile for submodules using submodule name to satisfy CMAKE condition.
             if (m->m_parent_module) {
-                std::filesystem::path emptyfile_filename { std::string(m->m_name) + ".mod" };
+                std::string submod_name = m->m_name;
+                auto at_pos = submod_name.rfind('@');
+                if (at_pos != std::string::npos) {
+                    submod_name = submod_name.substr(at_pos + 1);
+                }
+                std::filesystem::path emptyfile_filename { submod_name + ".mod" };
                 std::filesystem::path emptyfile_fullpath = compiler_options.po.mod_files_dir / emptyfile_filename;
-                {
+                if (!std::filesystem::exists(emptyfile_fullpath)) {
                     std::ofstream emptyfile_out(emptyfile_fullpath);
                 }
             }

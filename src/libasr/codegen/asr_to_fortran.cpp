@@ -912,9 +912,13 @@ public:
             strcmp(x.m_name, "lfortran_intrinsic_iso_fortran_env") == 0)) {
             return;
         }
+        std::string mod_name = x.m_name;
+        if (auto at = mod_name.rfind('@'); at != std::string::npos) {
+            mod_name = mod_name.substr(at + 1);
+        }
         r = "module";
         r += " ";
-        r.append(x.m_name);
+        r.append(mod_name);
         handle_line_truncation(r, 2);
         r += "\n";
         for (auto &item : x.m_symtab->get_scope()) {
@@ -991,7 +995,7 @@ public:
         }
         r += "end module";
         r += " ";
-        r.append(x.m_name);
+        r.append(mod_name);
         r += "\n";
         src = r;
     }
@@ -1363,7 +1367,11 @@ public:
         if (!is_a<ASR::Struct_t>(*sym) && !is_a<ASR::Enum_t>(*sym)) {
             src = indent;
             src += "use ";
-            src.append(x.m_module_name);
+            std::string ext_mod_name = x.m_module_name;
+            if (auto at = ext_mod_name.rfind('@'); at != std::string::npos) {
+                ext_mod_name = ext_mod_name.substr(at + 1);
+            }
+            src.append(ext_mod_name);
             src += ", only: ";
             std::string import_name;
             append_import_name(import_name);

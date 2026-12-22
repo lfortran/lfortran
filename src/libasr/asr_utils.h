@@ -2548,6 +2548,14 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
 // Whether find_and_load_module finds a modfile of the module `msym`.
 bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options);
 
+// Convert an ASR module or submodule name (e.g. "m1@sub") into a linker-safe
+// identifier fragment for symbol mangling.
+inline std::string mangle_module_name(const std::string &name) {
+    size_t pos = name.find('@');
+    if (pos == std::string::npos) return name;
+    return name.substr(0, pos) + "__submod_" + name.substr(pos + 1);
+}
+
 Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodules(Allocator &al, const std::string &msym,
                                                             SymbolTable &symtab,
                                                             LCompilers::PassOptions &pass_options,

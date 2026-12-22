@@ -1071,7 +1071,8 @@ public:
     }
 
     template <typename T, typename R>
-    void visit_ModuleSubmoduleCommon(const T &x, std::string parent_name="") {
+    void visit_ModuleSubmoduleCommon(const T &x, std::string parent_name="",
+            std::string qualified_name="") {
         ScopingUnitScope scoping_unit_scope(*this,
             x.class_type == AST::modType::Submodule
                 ? ScopingUnitKind::Submodule : ScopingUnitKind::Module);
@@ -1115,6 +1116,7 @@ public:
         // device, as a unit that calls them with one assumes.
         bool host_only_object = compiler_options.separate_compilation
             && gpu_device_selected(compiler_options.po) == GpuDevice::None;
+        std::string sym_name = qualified_name.empty() ? to_lower(x.m_name) : qualified_name;
         if( x.class_type == AST::modType::Submodule ) {
             ASR::symbol_t* submod_parent = (ASR::symbol_t*)(ASRUtils::load_module(al, global_scope,
                                                 parent_name, x.base.base.loc, false, loaded_submodules,
@@ -1128,7 +1130,7 @@ public:
             ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(submod_parent);
             tmp0 = ASR::make_Module_t(al, x.base.base.loc,
                                                 /* a_symtab */ current_scope,
-                                                /* a_name */ s2c(al, to_lower(x.m_name)),
+                                                /* a_name */ s2c(al, sym_name),
                                                 m->m_name,
                                                 nullptr,
                                                 0,
@@ -1395,7 +1397,6 @@ public:
         R *m = ASR::down_cast2<R>(tmp);
         m->m_dependencies = current_module_dependencies.p;
         m->n_dependencies = current_module_dependencies.size();
-        std::string sym_name = to_lower(x.m_name);
         if (parent_scope->get_symbol(sym_name) != nullptr) {
             diag.add(diag::Diagnostic(
                 "Module already defined",
@@ -1548,13 +1549,13 @@ public:
 
     void visit_Submodule(const AST::Submodule_t &x) {
         in_submodule = true;
-        std::string parent_name;
-        if (x.m_parent_name) {
-            parent_name = to_lower(x.m_parent_name);
-        } else {
-            parent_name = to_lower(x.m_id);
-        }
-        visit_ModuleSubmoduleCommon<AST::Submodule_t, ASR::Module_t>(x, parent_name);
+        std::string ancestor_name = to_lower(x.m_id);
+        std::string parent_name = x.m_parent_name
+            ? ancestor_name + "@" + to_lower(x.m_parent_name)
+            : ancestor_name;
+        std::string qualified_name = ancestor_name + "@" + to_lower(x.m_name);
+        visit_ModuleSubmoduleCommon<AST::Submodule_t, ASR::Module_t>(
+            x, parent_name, qualified_name);
         pending_proc_placeholders.clear();
         deferred_procedure_component_values.clear();
         in_submodule = false;

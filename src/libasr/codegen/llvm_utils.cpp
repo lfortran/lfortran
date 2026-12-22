@@ -11796,7 +11796,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 } else {
                     ASR::symbol_t* owner = ASRUtils::get_asr_owner(matching_func_sym);
                     if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
-                        func_name = "__module_" + std::string(ASRUtils::symbol_name(owner))
+                        func_name = "__module_"
+                            + ASRUtils::mangle_module_name(std::string(ASRUtils::symbol_name(owner)))
                             + "_" + ASRUtils::symbol_name(matching_func_sym);
                     } else {
                         func_name = std::string(ASRUtils::symbol_name(matching_func_sym));
