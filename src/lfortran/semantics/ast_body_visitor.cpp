@@ -9130,8 +9130,13 @@ public:
                             ASRUtils::import_type_declaration(al,
                                 select_variable_m_type_declaration,
                                 current_scope);
-                        assoc_variable->m_dependencies = selector_variable_dependencies;
-                        assoc_variable->n_dependencies = selector_variable_n_dependencies;
+                        SetChar assoc_deps;
+                        assoc_deps.reserve(al, 1);
+                        std::string assoc_variable_name = std::string(assoc_variable->m_name);
+                        ASRUtils::collect_variable_dependencies(al, assoc_deps, target_type,
+                            nullptr, nullptr, assoc_variable_name);
+                        assoc_variable->m_dependencies = assoc_deps.p;
+                        assoc_variable->n_dependencies = assoc_deps.size();
                     }
                     Vec<ASR::stmt_t*> class_default_body;
                     class_default_body.reserve(al, class_default->n_body);
