@@ -29703,6 +29703,11 @@ public:
             // no_values flag: 1 if no values were read, 0 otherwise
             llvm::Value* no_values_flag = llvm::ConstantInt::get(
                 llvm::Type::getInt32Ty(context), x.n_values == 0 ? 1 : 0);
+            // The end of an unformatted READ detects a missing or an invalid
+            // record, which ends the program without IOSTAT=. `read *` is not
+            // marked as formatted, but has no unit.
+            llvm::Value* drain_iostat = x.m_is_formatted || !x.m_unit
+                ? iostat_for_empty_read : iostat;
             // An empty formatted READ with ADVANCE='no' must leave the
             // record open, so it must not drain to the next record.
             // List-directed and internal reads never carry a conforming
@@ -29747,7 +29752,7 @@ public:
                 llvm::Value* iostat_is_zero = builder->CreateICmpEQ(
                     iostat_val, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
                 llvm_utils->create_if_else(iostat_is_zero, [&]() {
-                    builder->CreateCall(fn, {unit_val, iostat_for_empty_read, no_values_flag});
+                    builder->CreateCall(fn, {unit_val, drain_iostat, no_values_flag});
                 }, [&]() {
                     llvm::Value* is_error = builder->CreateICmpSGT(
                         iostat_val, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
@@ -29759,7 +29764,7 @@ public:
                     }, [](){});
                 });
             } else {
-                builder->CreateCall(fn, {unit_val, iostat_for_empty_read, no_values_flag});
+                builder->CreateCall(fn, {unit_val, drain_iostat, no_values_flag});
             }
             };
             if (has_advance_guard) {
