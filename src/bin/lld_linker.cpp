@@ -53,6 +53,26 @@ bool is_dir(const std::string &path) {
     return llvm::sys::fs::is_directory(path);
 }
 
+bool file_exists(const std::string &path) {
+    // stat(), not access(): qemu-user redirects only the former into
+    // QEMU_LD_PREFIX, so access() misses the emulated host's loader and libc.
+    llvm::sys::fs::file_status status;
+    return !llvm::sys::fs::status(path, status) && llvm::sys::fs::exists(status);
+}
+
+std::string runtime_library_path(const std::string &runtime_library_dir,
+        const std::string &runtime_lib, bool static_executable) {
+    if (runtime_library_dir.empty()) {
+        return "";
+    }
+#ifdef __APPLE__
+    const char *ext = static_executable ? ".a" : ".dylib";
+#else
+    const char *ext = static_executable ? ".a" : ".so";
+#endif
+    return runtime_library_dir + "/lib" + runtime_lib + ext;
+}
+
 std::string arch_of(const std::string &triple) {
     if (triple.find("aarch64") != std::string::npos
             || triple.find("arm64") != std::string::npos) {
@@ -73,13 +93,6 @@ std::string arch_of(const std::string &triple) {
 }
 
 #ifndef __APPLE__
-
-bool file_exists(const std::string &path) {
-    // stat(), not access(): qemu-user redirects only the former into
-    // QEMU_LD_PREFIX, so access() misses the emulated host's loader and libc.
-    llvm::sys::fs::file_status status;
-    return !llvm::sys::fs::status(path, status) && llvm::sys::fs::exists(status);
-}
 
 std::string strip_trailing_slashes(std::string path) {
     while (path.size() > 1 && path.back() == '/') {
@@ -1447,8 +1460,8 @@ int link_elf(
     // The directories above can hold another LFortran's runtime, such as a
     // distribution package in /usr/lib. Link this compiler's own runtime
     // by path so that a library search cannot pick a different one.
-    const std::string runtime_path = runtime_library_dir + "/lib" + runtime_lib
-        + (static_executable ? ".a" : ".so");
+    const std::string runtime_path = runtime_library_path(
+        runtime_library_dir, runtime_lib, static_executable);
     if (tc.explicit_sysroot_mode) {
         // An installed runtime can share its directory with host libraries.
         // Link only the LFortran runtime from that directory.
@@ -1690,7 +1703,7 @@ int link_macho(
         const std::string &outfile,
         const std::string &runtime_library_dir,
         const std::string &runtime_lib,
-        bool shared_executable, bool verbose,
+        bool static_executable, bool shared_executable, bool verbose,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple) {
@@ -1750,7 +1763,13 @@ int link_macho(
     }
     args.add("-rpath");
     args.add(runtime_library_dir);
-    args.add("-l" + runtime_lib);
+    // The directories above (such as a discovered OpenMP directory or
+    // /usr/local/lib) can hold another LFortran's runtime. Link this
+    // compiler's own runtime by path so that a library search cannot pick
+    // a different one.
+    const std::string runtime_path = runtime_library_path(
+        runtime_library_dir, runtime_lib, static_executable);
+    args.add(file_exists(runtime_path) ? runtime_path : "-l" + runtime_lib);
     args.add("-lm");
     if (openmp) {
         if (!openmp_lib_dir.empty()) {
@@ -1815,7 +1834,6 @@ int link_with_lld(
         const std::string &linker_crt,
         const std::string &sysroot) {
 #ifdef __APPLE__
-    (void)static_executable;
     if (!linker_crt.empty()) {
         std::cerr << "error: --linker-crt=" << linker_crt
             << " is only supported with the built-in Linux ELF LLD linker"
@@ -1829,8 +1847,9 @@ int link_with_lld(
         return 10;
     }
     return link_macho(inputs, extra_objects, outfile,
-        runtime_library_dir, runtime_lib, shared_executable, verbose,
-        extra_libs, openmp_lib_dir, openmp, triple);
+        runtime_library_dir, runtime_lib, static_executable,
+        shared_executable, verbose, extra_libs, openmp_lib_dir, openmp,
+        triple);
 #else
     return link_elf(inputs, extra_objects, outfile,
         runtime_library_dir, runtime_lib, static_executable,
