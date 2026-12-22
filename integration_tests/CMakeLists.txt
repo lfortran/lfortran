@@ -2093,6 +2093,7 @@ RUN(NAME procedure_pointer_54 LABELS gfortran llvm llvm_submodule EXTRAFILES pro
 RUN(NAME procedure_pointer_55 LABELS gfortran llvm) # module procedure pointer with function call in character result length (#19997)
 RUN(NAME procedure_pointer_56 LABELS gfortran llvm) # local and component procedure pointers shadowing intrinsic procedures
 RUN(NAME procedure_pointer_57 LABELS gfortran llvm) # procedure pointer component function calls (nopass/pass, optional args, aggregate results)
+RUN(NAME procedure_pointer_58 LABELS gfortran llvm) # default initialization of procedure pointer components in structure constructors (#21267)
 RUN(NAME procedure_pointer_component_01 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
 RUN(NAME bindc_assumed_rank_01 LABELS gfortran llvm)
 RUN(NAME bindc_assumed_rank_02 LABELS gfortran llvm) # SIZE and SHAPE of an assumed-rank dummy of a bind(c) procedure

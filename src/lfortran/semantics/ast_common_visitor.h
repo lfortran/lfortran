@@ -36489,7 +36489,8 @@ public:
             if (member != nullptr && ASR::is_a<ASR::Variable_t>(*member)) {
                 ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(member);
                 if (member_var->m_value == nullptr
-                        && member_var->m_symbolic_value != nullptr) {
+                        && member_var->m_symbolic_value != nullptr
+                        && !ASRUtils::is_pointer(member_var->m_type)) {
                     // The component's default initializer, such as a scalar
                     // structure constructor for an array component, has no
                     // constant value; it is not used here, and leaving the
@@ -36500,7 +36501,9 @@ public:
                     has_default_initialization = true;
                 } else {
                     arg.m_value = member_var->m_value != nullptr ? member_var->m_value
-                        : get_default_initialized_component_value(member_var, loc);
+                        : (member_var->m_symbolic_value != nullptr
+                            ? member_var->m_symbolic_value
+                            : get_default_initialized_component_value(member_var, loc));
                 }
             }
             if (arg.m_value != nullptr) {
@@ -36670,7 +36673,7 @@ public:
                     ASR::Variable_t* arg_var = ASR::down_cast<ASR::Variable_t>(arg_sym);
                     default_init = is_kind_param ? arg_var->m_symbolic_value
                         : (arg_var->m_value ? arg_var->m_value
-                            : (!ASRUtils::is_pointer(arg_var->m_type) ? arg_var->m_symbolic_value : nullptr));
+                            : arg_var->m_symbolic_value);
                     if( ASRUtils::is_allocatable(arg_var->m_type) ) {
                         is_default_needed = false;
                     }

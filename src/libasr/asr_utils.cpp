@@ -13754,6 +13754,29 @@ ASR::expr_t* externalize_struct_refs_in_init(Allocator& al,
             return ASRUtils::EXPR(ASR::make_ArrayConstructor_t(al, init_expr->base.loc,
                 new_args.p, new_args.size(), ac->m_type, new_value, ac->m_storage_format, ac->m_struct_var));
         }
+    } else if (ASR::is_a<ASR::Var_t>(*init_expr)) {
+        ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(init_expr);
+        if (var->m_v != nullptr && !is_named_from(var->m_v, scope)) {
+            ASR::symbol_t* imported = import_symbol(al, var->m_v, scope,
+                ASR::accessType::Private, "1_");
+            if (imported != var->m_v) {
+                return ASRUtils::EXPR(ASR::make_Var_t(al, init_expr->base.loc, imported));
+            }
+        }
+    } else if (ASR::is_a<ASR::FunctionPointerCast_t>(*init_expr)) {
+        ASR::FunctionPointerCast_t* fpc = ASR::down_cast<ASR::FunctionPointerCast_t>(init_expr);
+        ASR::expr_t* new_arg = externalize_struct_refs_in_init(al, fpc->m_arg, scope);
+        ASR::symbol_t* new_to = fpc->m_to;
+        if (new_to != nullptr && !is_named_from(new_to, scope)) {
+            new_to = import_symbol(al, new_to, scope, ASR::accessType::Private, "1_");
+        }
+        ASR::ttype_t* new_type = import_procedure_type(al, fpc->m_type, scope);
+        ASR::expr_t* new_value = externalize_struct_refs_in_init(al, fpc->m_value, scope);
+        if (new_arg != fpc->m_arg || new_to != fpc->m_to
+                || new_type != fpc->m_type || new_value != fpc->m_value) {
+            return ASRUtils::EXPR(ASR::make_FunctionPointerCast_t(al, init_expr->base.loc,
+                new_arg, new_to, new_type, new_value));
+        }
     }
 
     // For other expression types, return as-is (they don't contain struct references in their construction)
