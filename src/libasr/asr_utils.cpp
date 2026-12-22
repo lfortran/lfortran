@@ -522,11 +522,12 @@ ASR::symbol_t* get_struct_sym_from_struct_expr(ASR::expr_t* expression)
             return ASRUtils::get_struct_sym_from_struct_expr(array_physical_cast->m_arg);
         }
         case ASR::exprType::BufferCast: {
-            ASR::BufferCast_t* bc = ASR::down_cast<ASR::BufferCast_t>(expression);
-            LCOMPILERS_ASSERT(bc->m_arg != nullptr);
-            if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(ASRUtils::expr_type(bc->m_arg)))) {
-                return ASRUtils::get_struct_sym_from_struct_expr(bc->m_arg);
-            }
+            // BufferCast reinterprets its operand as the callee's formal type
+            // `bc->m_type` (which carries no derived-type symbol of its own).
+            // Do not recurse into `bc->m_arg`: it may have a different derived
+            // type (e.g. `type(t2)` passed to `type(t1)` under no_arg_check or
+            // ignore_tkr(t)). Returning nullptr lets `types_equal` compare
+            // `bc->m_type` structurally against the formal StructType.
             return nullptr;
         }
         case ASR::exprType::IntegerCompare: {
@@ -15703,9 +15704,16 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     }
                 } else if (!ASRUtils::is_array(arg_type) &&
                            ASRUtils::is_character(*arg_type) &&
+                           !formal_is_descriptor &&
                            !formal_is_bindc_str_desc) {
                     if (ASRUtils::get_string_type(arg_type)->m_physical_type == ASR::DescriptorString) {
                         inner = create_string_physical_cast(al, arg, ASR::CChar, false);
+                    }
+                } else if (!ASRUtils::is_array(arg_type) &&
+                           ASRUtils::is_character(*arg_type) &&
+                           formal_is_descriptor) {
+                    if (ASRUtils::get_string_type(arg_type)->m_physical_type != ASR::DescriptorString) {
+                        inner = create_string_physical_cast(al, arg, ASR::DescriptorString, false);
                     }
                 } else if (ASRUtils::is_array(arg_type) && formal_is_descriptor) {
                     ASR::Array_t* arg_arr = ASR::down_cast<ASR::Array_t>(arg_type);

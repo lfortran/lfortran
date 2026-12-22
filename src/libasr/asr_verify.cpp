@@ -122,7 +122,6 @@ private:
     bool _inside_call = false;
     const ASR::asr_t* _buffer_cast_expr = nullptr;
     const ASR::Variable_t* _buffer_cast_dummy = nullptr;
-    const ASR::Function_t* _buffer_cast_func = nullptr;
     ASR::expr_t* _buffer_cast_formal_expr = nullptr;
     bool _inside_array_physical_cast_type = false;
     bool _processing_assumed_rank_array = false;
@@ -4265,7 +4264,7 @@ public:
                         "(actual argument to INTENT = OUT/INOUT)",
                         passed_arg_expr->base.loc);
 
-                    ASR::expr_t* unwrapped_arg = ASRUtils::get_past_array_physical_cast(
+                    ASR::expr_t* unwrapped_arg = ASRUtils::get_past_physical_casts(
                         ASRUtils::get_past_buffer_cast(passed_arg_expr));
                     if (unwrapped_arg && ASR::is_a<ASR::Var_t>(*unwrapped_arg)) {
                         ASR::symbol_t* passed_sym = ASR::down_cast<ASR::Var_t>(unwrapped_arg)->m_v;
@@ -4308,25 +4307,21 @@ public:
             if( x.m_args[i].m_value ) {
                 const ASR::asr_t* prev_bc_expr = _buffer_cast_expr;
                 const ASR::Variable_t* prev_bc_dummy = _buffer_cast_dummy;
-                const ASR::Function_t* prev_bc_func = _buffer_cast_func;
                 ASR::expr_t* prev_bc_formal_expr = _buffer_cast_formal_expr;
                 _buffer_cast_expr = nullptr;
                 _buffer_cast_dummy = nullptr;
-                _buffer_cast_func = nullptr;
                 _buffer_cast_formal_expr = nullptr;
                 if (func && i < func->n_args && ASR::is_a<ASR::Var_t>(*func->m_args[i])) {
                     ASR::symbol_t* arg_sym = ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v;
                     if (ASR::is_a<ASR::Variable_t>(*arg_sym)) {
                         _buffer_cast_expr = &x.m_args[i].m_value->base;
                         _buffer_cast_dummy = ASR::down_cast<ASR::Variable_t>(arg_sym);
-                        _buffer_cast_func = func;
                         _buffer_cast_formal_expr = func->m_args[i];
                     }
                 }
                 visit_expr(*(x.m_args[i].m_value));
                 _buffer_cast_expr = prev_bc_expr;
                 _buffer_cast_dummy = prev_bc_dummy;
-                _buffer_cast_func = prev_bc_func;
                 _buffer_cast_formal_expr = prev_bc_formal_expr;
             }
         }
@@ -4378,6 +4373,10 @@ public:
                 } else {
                     require(ASRUtils::is_assumed_rank_array(x.m_type),
                         "BufferCast scalar argument cannot target a non-assumed-rank descriptor dummy");
+                    if (ASRUtils::is_character(*arg_t)) {
+                        require(ASRUtils::get_string_type(arg_t)->m_physical_type == ASR::DescriptorString,
+                            "BufferCast scalar character argument for descriptor dummy must be DescriptorString");
+                    }
                 }
             } else {
                 if (ASRUtils::is_array(arg_t)) {
@@ -4394,16 +4393,13 @@ public:
         }
         const ASR::asr_t* prev_bc_expr = _buffer_cast_expr;
         const ASR::Variable_t* prev_bc_dummy = _buffer_cast_dummy;
-        const ASR::Function_t* prev_bc_func = _buffer_cast_func;
         ASR::expr_t* prev_bc_formal_expr = _buffer_cast_formal_expr;
         _buffer_cast_expr = nullptr;
         _buffer_cast_dummy = nullptr;
-        _buffer_cast_func = nullptr;
         _buffer_cast_formal_expr = nullptr;
         BaseWalkVisitor<VerifyVisitor>::visit_BufferCast(x);
         _buffer_cast_expr = prev_bc_expr;
         _buffer_cast_dummy = prev_bc_dummy;
-        _buffer_cast_func = prev_bc_func;
         _buffer_cast_formal_expr = prev_bc_formal_expr;
     }
 

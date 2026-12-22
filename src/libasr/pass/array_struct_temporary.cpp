@@ -7738,6 +7738,14 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                 stabilize_actual_designator(
                     ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg)->m_arg);
                 break;
+            case ASR::exprType::BufferCast:
+                stabilize_actual_designator(
+                    ASR::down_cast<ASR::BufferCast_t>(arg)->m_arg);
+                break;
+            case ASR::exprType::StringPhysicalCast:
+                stabilize_actual_designator(
+                    ASR::down_cast<ASR::StringPhysicalCast_t>(arg)->m_arg);
+                break;
             case ASR::exprType::ArrayItem: {
                 auto* item = ASR::down_cast<ASR::ArrayItem_t>(arg);
                 stabilize_actual_designator(item->m_v);
