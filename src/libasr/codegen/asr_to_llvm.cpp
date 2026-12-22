@@ -26343,10 +26343,18 @@ public:
             source_ptr = llvm_utils->CreateAlloca(source_type, nullptr, "bitcast_source");
             builder->CreateStore(source, source_ptr);
         }
-        source_ptr = normalize_bitcast_struct_source(x.m_source, source_ptr);
-
         /* Handle The Return Of The Expression (String, Array, Integer_8, etc.) */
         ASR::ttype_t* mold_type_unwrapped = ASRUtils::type_get_past_allocatable_pointer(expr_type(x.m_mold));
+        // Only normalize indirect pointer wrappers (replacing the heap
+        // descriptor/class wrapper pointer with its underlying target data
+        // pointer) when the mold is neither a character type (used to
+        // serialize raw struct bytes for later transfer back to the struct)
+        // nor a derived type (used to transfer directly to a struct).
+        ASR::ttype_t* mold_elem_type = ASRUtils::extract_type(mold_type_unwrapped);
+        if (!ASRUtils::is_character(*mold_elem_type) &&
+            !ASR::is_a<ASR::StructType_t>(*mold_elem_type)) {
+            source_ptr = normalize_bitcast_struct_source(x.m_source, source_ptr);
+        }
         switch(mold_type_unwrapped->type){
             case(ASR::Array) : {// Array result from transfer(source, array_mold)
                 // Calculate number of elements = source_size / element_size
