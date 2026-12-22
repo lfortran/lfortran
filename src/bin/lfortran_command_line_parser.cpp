@@ -761,8 +761,6 @@ namespace LCompilers::CommandLineInterface {
             ->check(CLI::IsMember({"auto", "always", "never"}))
             ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)
             ->type_name("MODE")->group(group_output_debugging_options);
-        CLI::Option *no_color_opt = app.add_flag("--no-color", opts.arg_no_color,
-            "Disable color output (same as --color=never)")->group(group_output_debugging_options);
         add_bool_flag("--runtime-color", opts.arg_runtime_color, "Color runtime error messages", group_output_debugging_options);
         add_bool_flag("--indent", arg_indent, "Indent printed AST/ASR (default: on)", group_output_debugging_options);
         add_bool_flag("--loc", arg_loc, "Include source locations in JSON (default: on)", group_output_debugging_options);
@@ -865,6 +863,7 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *alias_bounds_check_opt = app.add_flag("--array-bounds-checking", alias_bounds_check, "Deprecated alias for --bounds-check")->group(group_hidden);
         CLI::Option *alias_no_bounds_check_opt = app.add_flag("--no-array-bounds-checking", alias_no_bounds_check, "Deprecated alias for --no-bounds-check")->group(group_hidden);
         CLI::Option *alias_strict_bounds_check_opt = app.add_flag("--strict-array-bounds-checking", alias_strict_bounds_check, "Deprecated alias for --strict-bounds-check")->group(group_hidden);
+        CLI::Option *alias_no_color_opt = app.add_flag("--no-color", opts.arg_no_color, "Deprecated alias for --color=never")->group(group_hidden);
         CLI::Option *alias_print_targets_opt = app.add_flag("--print-targets", alias_print_targets, "Deprecated alias for --show-targets")->group(group_hidden);
         CLI::Option *alias_print_c_include_dir_opt = app.add_flag("--print-c-include-dir", alias_print_c_include_dir, "Deprecated alias for --show-c-include-dir")->group(group_hidden);
         CLI::Option *alias_show_gpu_kernel_source_opt = app.add_flag("--show-gpu-kernel-source", alias_show_gpu_kernel_source, "Deprecated alias for --show-gpu-kernel")->group(group_hidden);
@@ -1165,6 +1164,10 @@ namespace LCompilers::CommandLineInterface {
             if (last_seen({strict_bounds_check_opt, alias_strict_bounds_check_opt}) == alias_strict_bounds_check_opt) {
                 compiler_options.po.strict_bounds_checking = alias_strict_bounds_check;
             }
+        }
+        if (alias_no_color_opt->count() > 0) {
+            add_deprecated_use(deprecated_uses, "--no-color",
+                replacement_message("--no-color", "--color=never"), false);
         }
         if (generate_object_code_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--generate-object-code",
@@ -1521,7 +1524,7 @@ namespace LCompilers::CommandLineInterface {
         }
 
         opts.explicit_color = opts.arg_no_color || color_opt->count() > 0;
-        if (last_seen({color_opt, no_color_opt}) == no_color_opt && opts.arg_no_color) {
+        if (last_seen({color_opt, alias_no_color_opt}) == alias_no_color_opt && opts.arg_no_color) {
             opts.arg_color = "never";
         }
         // Decided when the program runs, so that the object code does not

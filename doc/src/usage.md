@@ -462,6 +462,7 @@ validation. Each one is diagnosed at most once per invocation under the
 | `-Wl,ARG1,ARG2` | `--linker-arg=ARG1 --linker-arg=ARG2`, one per argument, in order | Quiet by default |
 | `-fdefault-integer-8` | `--default-integer-kind=8` | Quiet by default |
 | `--disable-implicit-typing` | `--no-implicit-typing` | Quiet by default |
+| `--no-color` | `--color=never` | Quiet by default |
 | `--array-bounds-checking`, `--no-array-bounds-checking` | `--bounds-check`, `--no-bounds-check` | Quiet by default |
 | `--strict-array-bounds-checking` | `--strict-bounds-check` | Quiet by default |
 | `--implicit-argument-casting`, `--no-implicit-argument-casting` | `--implicit-arg-cast`, `--no-implicit-arg-cast` | Quiet by default |

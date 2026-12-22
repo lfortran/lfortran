@@ -46,7 +46,6 @@ LFortran is a modern interactive Fortran compiler based on LLVM.
 - `--color=WHEN`: Color diagnostics and AST/ASR: `auto` (the default) colors
   only output to a terminal and not when the `NO_COLOR` environment variable
   is set to a non-empty value, `always` or `never`
-- `--no-color`: Turn off colored diagnostics and AST/ASR (same as `--color=never`)
 - `--indent`: Indent printed AST/ASR (default: on; `--no-indent` disables it)
 - `--tree`: Tree structure print ASR/AST
 - `--json`: Print ASR/AST Json format
@@ -151,6 +150,7 @@ Quiet by default (reported with `--warnings=deprecated-option`, `--warnings=extr
 - `-Wl,ARG1,ARG2`: use `--linker-arg=ARG1 --linker-arg=ARG2`
 - `-fdefault-integer-8`: use `--default-integer-kind=8`
 - `--disable-implicit-typing`: use `--no-implicit-typing`
+- `--no-color`: use `--color=never`
 - `--array-bounds-checking`, `--no-array-bounds-checking`: use `--bounds-check`, `--no-bounds-check`
 - `--strict-array-bounds-checking`: use `--strict-bounds-check`
 - `--implicit-argument-casting`, `--no-implicit-argument-casting`: use `--implicit-arg-cast`, `--no-implicit-arg-cast`

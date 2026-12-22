@@ -1170,7 +1170,7 @@ TEST_CASE("CLI options comply with naming, length, and 80-column --help policy")
     CHECK(help_text.find("--realloc-lhs-arrays") != std::string::npos);
     CHECK(help_text.find("--style-suggestions") != std::string::npos);
     CHECK(help_text.find("--continue-compilation") != std::string::npos);
-    CHECK(help_text.find("--no-color") != std::string::npos);
+    CHECK(help_text.find("--no-color") == std::string::npos);
     CHECK(help_text.find("--implicit-arg-cast") != std::string::npos);
     CHECK(help_text.find("--show-targets") != std::string::npos);
     CHECK(help_text.find("--mangle LIST") != std::string::npos);
@@ -1318,10 +1318,10 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
             "--warnings=deprecated-option", "--array-bounds-checking",
             "--implicit-argument-casting", "--no-color", "input.f90"
         });
-        // --no-color is not deprecated, so only 2 deprecation warnings
-        REQUIRE(audited.option_warnings.size() == 2);
+        REQUIRE(audited.option_warnings.size() == 3);
         CHECK(has_warning(audited.option_warnings, "--bounds-check"));
         CHECK(has_warning(audited.option_warnings, "--implicit-arg-cast"));
+        CHECK(has_warning(audited.option_warnings, "--color=never"));
     }
 
     // Warn-by-default aliases warn immediately and respect --no-warnings=deprecated-option
