@@ -17393,13 +17393,9 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
                 }
                 case ASR::exprType::PointerNullConstant: {
                     auto *x = ASR::down_cast<ASR::PointerNullConstant_t>(expr);
-                    if (x->m_var_expr != nullptr &&
-                            ASR::is_a<ASR::Var_t>(*x->m_var_expr)) {
-                        return !ASRUtils::is_visible_from(
-                            ASR::down_cast<ASR::Var_t>(x->m_var_expr)->m_v,
-                            scope);
-                    }
-                    return false;
+                    return x->m_var_expr != nullptr &&
+                        !ASRUtils::expr_symbols_visible_from(
+                            x->m_var_expr, scope);
                 }
                 default:
                     return false;

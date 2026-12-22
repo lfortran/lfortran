@@ -1104,6 +1104,60 @@ ASR::expr_t* anchor_cptr_null_constant_to_type_declaration(Allocator& al,
         al, expr->base.loc, pnc->m_type, new_var_expr));
 }
 
+namespace {
+class ExprSymbolsVisibleVisitor
+    : public ASR::BaseWalkVisitor<ExprSymbolsVisibleVisitor> {
+public:
+    SymbolTable* scope;
+    bool all_visible = true;
+
+    explicit ExprSymbolsVisibleVisitor(SymbolTable* scope_) : scope(scope_) {}
+
+    void visit_Var(const ASR::Var_t& x) {
+        if (!is_visible_from(x.m_v, scope)) {
+            all_visible = false;
+        }
+    }
+
+    void visit_StructConstant(const ASR::StructConstant_t& x) {
+        if (!is_visible_from(x.m_dt_sym, scope)) {
+            all_visible = false;
+        }
+        ASR::BaseWalkVisitor<ExprSymbolsVisibleVisitor>::visit_StructConstant(x);
+    }
+
+    void visit_StructConstructor(const ASR::StructConstructor_t& x) {
+        if (!is_visible_from(x.m_dt_sym, scope)) {
+            all_visible = false;
+        }
+        ASR::BaseWalkVisitor<ExprSymbolsVisibleVisitor>::visit_StructConstructor(x);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+        if (!is_visible_from(x.m_name, scope)) {
+            all_visible = false;
+        }
+        ASR::BaseWalkVisitor<ExprSymbolsVisibleVisitor>::visit_FunctionCall(x);
+    }
+
+    // Avoid recursing into self-referential derived/union types.
+    void visit_StructType(const ASR::StructType_t& /*x*/) {}
+    void visit_UnionType(const ASR::UnionType_t& /*x*/) {}
+};
+} // namespace
+
+bool expr_symbols_visible_from(ASR::expr_t* expr, SymbolTable* scope) {
+    if (expr == nullptr || scope == nullptr) {
+        return true;
+    }
+    if (ASR::is_a<ASR::Var_t>(*expr)) {
+        return is_visible_from(ASR::down_cast<ASR::Var_t>(expr)->m_v, scope);
+    }
+    ExprSymbolsVisibleVisitor v(scope);
+    v.visit_expr(*expr);
+    return v.all_visible;
+}
+
 static ASR::symbol_t* struct_symbol_reachable_from(Allocator& al,
         ASR::symbol_t* sym, SymbolTable* scope) {
     if (sym == nullptr || is_visible_from(sym, scope)) {
@@ -1222,33 +1276,34 @@ ASR::expr_t* anchor_struct_constants(Allocator& al, ASR::expr_t* expr,
         case ASR::exprType::PointerNullConstant: {
             ASR::PointerNullConstant_t* x =
                 ASR::down_cast<ASR::PointerNullConstant_t>(expr);
-            if (x->m_var_expr == nullptr) {
+            if (x->m_var_expr == nullptr ||
+                    expr_symbols_visible_from(x->m_var_expr, scope)) {
                 return expr;
             }
+            ASR::symbol_t* anchored = nullptr;
             if (ASR::is_a<ASR::Var_t>(*x->m_var_expr)) {
                 ASR::symbol_t* sym =
                     ASR::down_cast<ASR::Var_t>(x->m_var_expr)->m_v;
-                if (is_visible_from(sym, scope)) {
-                    return expr;
-                }
-                ASR::symbol_t* anchored =
-                    struct_symbol_reachable_from(al, sym, scope);
-                if (!is_visible_from(anchored, scope)) {
-                    ASR::symbol_t* dt =
-                        ASRUtils::get_struct_sym_from_struct_expr(x->m_var_expr);
-                    anchored = dt != nullptr
-                        ? struct_symbol_reachable_from(al, dt, scope)
-                        : nullptr;
-                }
-                ASR::expr_t* new_var_expr =
-                    (anchored != nullptr && is_visible_from(anchored, scope))
-                        ? ASRUtils::EXPR(ASR::make_Var_t(
-                            al, x->m_var_expr->base.loc, anchored))
-                        : nullptr;
-                return ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
-                    al, x->base.base.loc, x->m_type, new_var_expr));
+                anchored = struct_symbol_reachable_from(al, sym, scope);
             }
-            return expr;
+            if (anchored == nullptr || !is_visible_from(anchored, scope)) {
+                ASR::symbol_t* dt =
+                    ASRUtils::get_struct_sym_from_struct_expr(x->m_var_expr);
+                if (dt == nullptr && ASR::is_a<ASR::CPtr_t>(
+                        *ASRUtils::extract_type(x->m_type))) {
+                    dt = get_cptr_type_declaration_from_expr(x->m_var_expr);
+                }
+                anchored = dt != nullptr
+                    ? struct_symbol_reachable_from(al, dt, scope)
+                    : nullptr;
+            }
+            ASR::expr_t* new_var_expr =
+                (anchored != nullptr && is_visible_from(anchored, scope))
+                    ? ASRUtils::EXPR(ASR::make_Var_t(
+                        al, x->m_var_expr->base.loc, anchored))
+                    : nullptr;
+            return ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                al, x->base.base.loc, x->m_type, new_var_expr));
         }
         case ASR::exprType::ArrayConstructor: {
             ASR::ArrayConstructor_t* x = ASR::down_cast<ASR::ArrayConstructor_t>(expr);

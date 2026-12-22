@@ -169,6 +169,7 @@ ASR::expr_t* anchor_cptr_null_constant_to_type_declaration(Allocator& al,
 // That symbol table is not part of this module's file. Copy such constants
 // (the originals belong to the defining module) and name the type with a
 // symbol `scope` can reach, so the module file can be loaded again.
+bool expr_symbols_visible_from(ASR::expr_t* expr, SymbolTable* scope);
 ASR::expr_t* anchor_struct_constants(Allocator& al, ASR::expr_t* expr,
         SymbolTable* scope);
 ASR::Variable_t* get_variable_from_symbol(ASR::symbol_t* sym);
