@@ -28274,16 +28274,6 @@ public:
         llvm::Type* desc_type;
         llvm::Value* desc;
         std::tie(desc_type, desc) = input_item_descriptor(item, ptr);
-        bool has_iostat = !llvm::isa<llvm::ConstantPointerNull>(iostat);
-        auto stop_on_error = [&](llvm::BasicBlock* loop_end) {
-            if (!has_iostat) return;
-            llvm::BasicBlock* next = llvm::BasicBlock::Create(context,
-                "read_elem.next", builder->GetInsertBlock()->getParent());
-            builder->CreateCondBr(builder->CreateICmpEQ(
-                builder->CreateLoad(i32_type, iostat),
-                llvm::ConstantInt::get(i32_type, 0)), next, loop_end);
-            builder->SetInsertPoint(next);
-        };
         if (ASR::is_a<ASR::String_t>(*elem_type)) {
             llvm::Value* data = llvm_utils->get_stringArray_data(type, desc);
             llvm::Value* len = builder->CreateSExtOrTrunc(
@@ -28297,7 +28287,7 @@ public:
                         llvm::Type::getInt8Ty(context), data,
                         builder->CreateMul(offset, len)), elem_data);
                     builder->CreateCall(read_fn, {elem_data, len, unit_val, iostat});
-                    stop_on_error(loop_end);
+                    emit_stop_on_read_error(iostat, loop_end);
                 });
             return;
         }
@@ -28332,11 +28322,24 @@ public:
                 builder->CreateStore(is_logical ? builder->CreateICmpNE(value,
                     llvm::Constant::getNullValue(el_type)) : value, elem_tmp);
                 builder->CreateCall(read_fn, {elem_tmp, unit_val, iostat});
-                stop_on_error(loop_end);
+                emit_stop_on_read_error(iostat, loop_end);
                 value = llvm_utils->CreateLoad2(read_type, elem_tmp);
                 builder->CreateStore(is_logical ? builder->CreateZExt(value, el_type)
                     : value, elem_ptr);
             });
+    }
+
+    // Leaves the item list of a READ for `items_end` if an earlier item
+    // failed. Without IOSTAT= the runtime has already ended the program.
+    void emit_stop_on_read_error(llvm::Value* iostat, llvm::BasicBlock* items_end) {
+        if (llvm::isa<llvm::ConstantPointerNull>(iostat)) return;
+        llvm::Type* i32_type = llvm::Type::getInt32Ty(context);
+        llvm::BasicBlock* next = llvm::BasicBlock::Create(context, "read_item",
+            builder->GetInsertBlock()->getParent());
+        builder->CreateCondBr(builder->CreateICmpEQ(
+            builder->CreateLoad(i32_type, iostat),
+            llvm::ConstantInt::get(i32_type, 0)), next, items_end);
+        builder->SetInsertPoint(next);
     }
 
     void generate_read_implied_do_loop(ASR::ImpliedDoLoop_t* idl,
@@ -28390,6 +28393,7 @@ public:
         builder->SetInsertPoint(loop_body);
 
         for (size_t vi = 0; vi < idl->n_values; vi++) {
+            if (!is_string) emit_stop_on_read_error(iostat, loop_end);
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[vi])) {
                 ASR::ImpliedDoLoop_t* inner_idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[vi]);
                 generate_read_implied_do_loop(inner_idl, unit_val, iostat,
@@ -28869,7 +28873,15 @@ public:
                         ASRUtils::get_string_type(x.m_unit), unit_val);
                 }
             }
+            // An error before or in an item of an external READ ends the
+            // transfer: the other items and the bounds of their implied DO
+            // loops are not evaluated.
+            llvm::BasicBlock* items_end = nullptr;
+            if (!is_string && x.m_iostat && x.n_values > 0) {
+                items_end = llvm::BasicBlock::Create(context, "read_items.end");
+            }
             for (size_t i=0; i<x.n_values; i++) {
+                if (items_end) emit_stop_on_read_error(iostat, items_end);
                 // Handle ImpliedDoLoop: read(10,*) (vals(j), j=1,n)
                 // Transform to reading n elements into vals starting at start index
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_values[i])) {
@@ -29316,6 +29328,8 @@ public:
                 }
             }
 
+            if (items_end) llvm_utils->start_new_block(items_end);
+
             // In Fortran, read(u, *) is used to read the entire line. The
             // next read(u, *) function is intended to read the next entire
             // line. Let's take an example: `read(u, *) n`, where n is an
@@ -29375,6 +29389,8 @@ public:
             auto emit_drain = [&]() {
             // When x.m_iostat is provided and values were read (n_values > 0),
             // only call empty_read if no error occurred during value reads.
+            // After an error, the rest of the current record is skipped and
+            // the status stays that of the error.
             // When n_values == 0, no reads happened yet so call unconditionally.
             if (x.m_iostat && x.n_values > 0) {
                 llvm::Value* iostat_val = builder->CreateLoad(
@@ -29383,7 +29399,14 @@ public:
                     iostat_val, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
                 llvm_utils->create_if_else(iostat_is_zero, [&]() {
                     builder->CreateCall(fn, {unit_val, drain_iostat, no_values_flag});
-                }, [](){});
+                }, [&]() {
+                    llvm::Function *finish_fn = LLVM::get_or_declare_function(*module,
+                        "_lfortran_finish_failed_read", llvm_utils->void_type, {
+                            llvm_utils->i32,
+                            llvm_utils->i32
+                        });
+                    builder->CreateCall(finish_fn, {unit_val, iostat_val});
+                });
             } else {
                 builder->CreateCall(fn, {unit_val, drain_iostat, no_values_flag});
             }

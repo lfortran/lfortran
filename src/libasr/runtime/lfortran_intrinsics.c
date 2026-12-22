@@ -19923,6 +19923,30 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
     }
 }
 
+// Finish the record of a READ statement that ended with the nonzero status
+// `iostat`, so that the next READ starts at the next record. The status of
+// the statement stays that of the error.
+LFORTRAN_API void _lfortran_finish_failed_read(int32_t unit_num, int32_t iostat) {
+    int32_t discard_iostat = 0;
+    if (unit_num != -1) {
+        bool unit_file_bin;
+        bool read_access = true;
+        FILE* fp = get_file_pointer_from_unit(unit_num, &unit_file_bin, NULL, &read_access, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+        if (!fp || !read_access) return;
+        if (unit_file_bin) {
+            // The error may be that there is no record to begin.
+            if (find_unit(unit_num)->seq_unf_in_record) {
+                _lfortran_empty_read(unit_num, &discard_iostat, 0);
+            }
+            return;
+        }
+    }
+    // At the end of the file there is no record to finish.
+    if (iostat > 0) {
+        _lfortran_empty_read(unit_num, &discard_iostat, 0);
+    }
+}
+
 LFORTRAN_API void _lfortran_dtio_unformatted_read_begin(int32_t* unit) {
     _lfortran_set_child_io(*unit, 1);
 }
@@ -19934,8 +19958,7 @@ LFORTRAN_API void _lfortran_dtio_unformatted_read_end(
     if (*iostat == 0) {
         _lfortran_empty_read(unit_num, (*has_iostat != 0) ? iostat : NULL, 0);
     } else {
-        int32_t discard_iostat = 0;
-        _lfortran_empty_read(unit_num, &discard_iostat, 0);
+        _lfortran_finish_failed_read(unit_num, *iostat);
     }
 }
 

@@ -3155,7 +3155,10 @@ public:
     // Appends the label branches that follow a READ with END=, ERR= or EOR=.
     // When the compiler inserted the IOSTAT= variable, an end-of-file or an
     // error condition without its label runs the READ again without IOSTAT=,
-    // so that the runtime library ends the program as it would have.
+    // so that the runtime library ends the program as it would have. An
+    // unformatted or list-directed READ from an external unit has already
+    // moved past the record of the error, so there the program is ended
+    // directly.
     void emit_read_label_branches(ASR::asr_t* read_stmt, int64_t end_label,
             int64_t err_label, int64_t eor_label, ASR::expr_t* a_iostat,
             bool inserted_iostat, const Location& loc,
@@ -3195,8 +3198,24 @@ public:
         if (err_label == -1) {
             ASR::expr_t* err_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                 al, loc, a_iostat, ASR::cmpopType::Gt, zero, cmp_type, nullptr));
+            ASR::FileRead_t* read = ASR::down_cast<ASR::FileRead_t>(first_read);
+            bool past_record = read->m_fmt == nullptr && read->m_nml == nullptr
+                && (read->m_unit == nullptr
+                    || !ASRUtils::is_character(*ASRUtils::expr_type(read->m_unit)));
             Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-            body.push_back(al, fallback_read());
+            if (past_record) {
+                std::string msg = "Runtime Error: Invalid input or record too short in READ";
+                ASR::ttype_t* msg_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1,
+                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, msg.size(),
+                        ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+                    ASR::string_length_kindType::ExpressionLength,
+                    ASR::string_physical_typeType::DescriptorString));
+                body.push_back(al, ASRUtils::STMT(ASR::make_ErrorStop_t(al, loc,
+                    ASRUtils::EXPR(ASR::make_StringConstant_t(al, loc,
+                        s2c(al, msg), msg_type)))));
+            } else {
+                body.push_back(al, fallback_read());
+            }
             tmp_vec.push_back(ASR::make_If_t(al, loc, nullptr, err_test,
                 body.p, body.size(), nullptr, 0));
         }
