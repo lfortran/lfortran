@@ -13,6 +13,7 @@ program read_list_directed_string_end_01
     type(t) :: s
     integer :: ios, i, j
     integer(8) :: ios8
+    character(40) :: msg
 
     blank = ''
 
@@ -122,6 +123,18 @@ program read_list_directed_string_end_01
     read(rec, *, iostat=ios) c, c1
     if (ios /= 0) error stop 42
     if (any(c /= 'old')) error stop 43
+
+    ! IOMSG= is set at the end of the file, and is unchanged otherwise
+    msg = 'none'
+    read(blank, *, iostat=ios, iomsg=msg) c1
+    if (.not. is_iostat_end(ios) .or. msg == 'none' .or. msg == '') error stop 44
+    msg = 'none'
+    read(blank, *, iostat=ios, iomsg=msg) c
+    if (.not. is_iostat_end(ios) .or. msg == 'none' .or. msg == '') error stop 45
+    msg = 'none'
+    rec = 'a'
+    read(rec, *, iostat=ios, iomsg=msg) c1
+    if (ios /= 0 .or. msg /= 'none') error stop 46
 
     print *, "ok"
 end program
