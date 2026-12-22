@@ -22,6 +22,15 @@ module lfortran_intrinsic_ieee_exceptions
         integer :: flags(5)
     end type
 
+    ! In IEEE_SUPPORT_FLAG, X is optional only in the single precision
+    ! specific, which also answers a reference without X: two specifics
+    ! whose only real argument is optional would not be distinguishable
+    ! (F2018 C1514).
+    interface ieee_support_flag
+        module procedure spieee_support_flag, dpieee_support_flag, &
+            qpieee_support_flag, xpieee_support_flag
+    end interface
+
 contains
 
     ! Exception flags are not yet wired to the hardware status word.
@@ -55,5 +64,39 @@ contains
     subroutine ieee_set_status(status_value)
         type(ieee_status_type), intent(in) :: status_value
     end subroutine
+
+    pure function spieee_support_flag(flag, x) result(r)
+        type(ieee_flag_type), intent(in) :: flag
+        real(4), intent(in), optional :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function dpieee_support_flag(flag, x) result(r)
+        type(ieee_flag_type), intent(in) :: flag
+        real(8), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function xpieee_support_flag(flag, x) result(r)
+        type(ieee_flag_type), intent(in) :: flag
+        real(10), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function qpieee_support_flag(flag, x) result(r)
+        type(ieee_flag_type), intent(in) :: flag
+        real(16), intent(in) :: x
+        logical :: r
+        r = .true.
+    end function
+
+    pure function ieee_support_halting(flag) result(r)
+        type(ieee_flag_type), intent(in) :: flag
+        logical :: r
+        r = .true.
+    end function
 
 end module

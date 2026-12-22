@@ -22633,6 +22633,10 @@ public:
             mod_name = mod->m_name;
             orig_name = ASRUtils::symbol_name(resolved);
         }
+        if (mod_name == "lfortran_intrinsic_ieee_exceptions") {
+            return orig_name == "spieee_support_flag"
+                || orig_name == "dpieee_support_flag";
+        }
         if (mod_name != "lfortran_intrinsic_ieee_arithmetic") {
             return false;
         }
