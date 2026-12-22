@@ -1364,15 +1364,16 @@ LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_
         fputc('\n', stderr);
         error_exit();
     }
+    // Taken before `dtio_capture_formatted`, which drops the report.
+    bool keeps_record_open;
+    int64_t trailing_spaces = take_formatted_output_report(orig_str, orig_len,
+        &keeps_record_open);
+    if (keeps_record_open) end_len = 0;
     // PRINT in a defined output procedure of a statement writing to unit 6.
     if (dtio_capture_formatted(6, NULL, (const char*)str, str_len)) {
         internal_free(encoded);
         return;
     }
-    bool keeps_record_open;
-    int64_t trailing_spaces = take_formatted_output_report(orig_str, orig_len,
-        &keeps_record_open);
-    if (keeps_record_open) end_len = 0;
     dtio_report_formatted(-1, 0);
 
     bool has_data = (str_len > 0);

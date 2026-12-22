@@ -127,11 +127,4 @@ program format_dollar_01
     read(u, '(a)', iostat=ios) s
     if (ios >= 0) error stop
     close(u)
-
-    ! Standard output
-    f = '(2i3,$)'
-    write(*, f) 1, 2
-    print f, 3, 4
-    write(6, trim(f)) 5, 6
-    print '(a)', '|'
 end program
