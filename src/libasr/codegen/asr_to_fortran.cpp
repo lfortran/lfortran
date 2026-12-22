@@ -3081,6 +3081,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(Chdir, "chdir")
             SET_INTRINSIC_SUBROUTINE_NAME(Rename, "rename")
             SET_INTRINSIC_SUBROUTINE_NAME(Etime, "etime")
+            SET_INTRINSIC_SUBROUTINE_NAME(Itime, "itime")
             SET_INTRINSIC_SUBROUTINE_NAME(CoSum, "co_sum")
             SET_INTRINSIC_SUBROUTINE_NAME(CoBroadcast, "co_broadcast")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMax, "co_max")

@@ -2538,6 +2538,7 @@ public:
         {"chdir", IntrinsicSignature({"name", "status"}, 1, 2)},
         {"rename", IntrinsicSignature({"path1", "path2", "status"}, 2, 3)},
         {"etime", IntrinsicSignature({"values", "time"}, 2, 2)},
+        {"itime", IntrinsicSignature({"values"}, 1, 1)},
         {"system_clock", IntrinsicSignature({"count", "count_rate", "count_max"}, 0, 3)},
         {"cpu_time", IntrinsicSignature({"time"}, 1, 1)},
         {"date_and_time", IntrinsicSignature({"date", "time", "zone", "values"}, 0, 4)},
@@ -28569,6 +28570,13 @@ public:
             "`etime` is a GNU extension",
             {loc},
             "standard Fortran has no etime intrinsic; use the standard `cpu_time` intrinsic instead");
+    }
+
+    void warn_itime_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`itime` is a GNU extension",
+            {loc},
+            "standard Fortran has no itime intrinsic; use the standard `date_and_time` intrinsic instead");
     }
 
     void warn_getenv_extension(const Location& loc) {

@@ -45,6 +45,7 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(Chdir)
         INTRINSIC_SUBROUTINE_NAME_CASE(Rename)
         INTRINSIC_SUBROUTINE_NAME_CASE(Etime)
+        INTRINSIC_SUBROUTINE_NAME_CASE(Itime)
         INTRINSIC_SUBROUTINE_NAME_CASE(Tokenize)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicDefine)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicRef)
@@ -116,6 +117,8 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&Rename::instantiate_Rename, &Rename::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Etime),
             {&Etime::instantiate_EtimeSubroutine, &Etime::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::Itime),
+            {&Itime::instantiate_Itime, &Itime::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Tokenize),
             {&Tokenize::instantiate_Tokenize, &Tokenize::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicDefine),
@@ -142,6 +145,7 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"chdir", &Chdir::create_Chdir},
                 {"rename", &Rename::create_Rename},
                 {"etime", &Etime::create_EtimeSubroutine},
+                {"itime", &Itime::create_Itime},
                 {"system_clock", &SystemClock::create_SystemClock},
                 {"get_environment_variable", &GetEnvironmentVariable::create_GetEnvironmentVariable},
                 // GNU/g77 extension alias for get_environment_variable(name, value).

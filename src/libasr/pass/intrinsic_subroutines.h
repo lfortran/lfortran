@@ -46,6 +46,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Chdir,
     Rename,
     Etime,
+    Itime,
     Tokenize,
     AtomicDefine,
     AtomicRef,
@@ -179,6 +180,87 @@ namespace Etime {
     }
 
 } // namespace Etime
+
+namespace Itime {
+
+    static inline bool valid_values(ASR::expr_t* arg) {
+        if (!arg) return false;
+        ASR::ttype_t* type = expr_type(arg);
+        if (!is_integer(*type) || extract_n_dims_from_ttype(type) != 1 ||
+                !GetCwd::definable_output(arg)) {
+            return false;
+        }
+        ASR::ttype_t* bare = type_get_past_allocatable_pointer(type);
+        if (is_fixed_size_array(bare) && get_fixed_size_of_array(bare) < 3) {
+            return false;
+        }
+        return true;
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1,
+            "itime requires one argument", x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(valid_values(x.m_args[0]),
+                "itime values argument must be a rank-1 integer output array of size at least 3",
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_Itime(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !valid_values(args[0])) {
+            append_error(diag,
+                "itime values argument must be a rank-1 integer output array of size at least 3",
+                loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::Itime), args.p, args.n, 0);
+    }
+
+    static inline ASR::stmt_t* instantiate_Itime(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_itime_subroutine");
+        ASR::ttype_t* values_type = elementwise_array_dummy_type(al, loc, arg_types[0]);
+        fill_func_arg_sub("values", values_type, Out);
+
+        std::string c_func_name = "_lfortran_itime";
+        Vec<ASR::ttype_t*> param_types; param_types.reserve(al, 3);
+        param_types.push_back(al, int32);
+        param_types.push_back(al, int32);
+        param_types.push_back(al, int32);
+        ASR::symbol_t* c_sym = b.create_c_subroutine_interface(
+            c_func_name, fn_symtab, param_types, {"hour", "minute", "second"});
+        fn_symtab->add_symbol(c_func_name, c_sym);
+        dep.push_back(al, s2c(al, c_func_name));
+
+        ASR::expr_t* hour = declare("hour", int32, Local);
+        ASR::expr_t* minute = declare("minute", int32, Local);
+        ASR::expr_t* second = declare("second", int32, Local);
+        Vec<ASR::call_arg_t> c_args; c_args.reserve(al, 3);
+        c_args.push_back(al, {loc, hour});
+        c_args.push_back(al, {loc, minute});
+        c_args.push_back(al, {loc, second});
+        body.push_back(al, b.SubroutineCall(c_sym, c_args));
+
+        ASR::ttype_t* element_type = ASRUtils::type_get_past_array(extract_type(arg_types[0]));
+        ASR::expr_t* hour_cast = CastingUtil::perform_casting(hour, element_type, al, loc);
+        ASR::expr_t* minute_cast = CastingUtil::perform_casting(minute, element_type, al, loc);
+        ASR::expr_t* second_cast = CastingUtil::perform_casting(second, element_type, al, loc);
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(1)}), hour_cast));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(2)}), minute_cast));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(3)}), second_cast));
+
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace Itime
 
 namespace Chdir {
 
