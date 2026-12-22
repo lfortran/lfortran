@@ -7657,6 +7657,7 @@ RUN(NAME openmp_threadprivate_08 LABELS gfortran llvm_omp EXTRA_ARGS --realloc-l
 RUN(NAME openmp_threadprivate_09 LABELS gfortran llvm_omp
     EXTRAFILES openmp_threadprivate_09_mod.f90
     EXTRA_ARGS --separate-compilation GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_threadprivate_10 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_separate_compilation_01 LABELS gfortran llvm_omp
     EXTRAFILES openmp_separate_compilation_01_mod.f90
     EXTRA_ARGS --separate-compilation GFORTRAN_ARGS -fopenmp)

@@ -18012,7 +18012,8 @@ void RemoveArrayProcessingNodeVisitor::visit_Variable(const ASR::Variable_t& x) 
     bool preserve_static_copy = replacer.preserve_static_array_broadcast;
     replacer.preserve_struct_array_broadcast = true;
     replacer.preserve_static_array_broadcast =
-        (x.m_common_block != nullptr || x.m_abi == ASR::abiType::BindC);
+        (x.m_common_block != nullptr || x.m_abi == ASR::abiType::BindC
+            || x.m_storage == ASR::storage_typeType::Threadprivate);
     if (xx.m_symbolic_value != nullptr) {
         ASR::expr_t** current_expr_copy = current_expr;
         current_expr = &(xx.m_symbolic_value);
