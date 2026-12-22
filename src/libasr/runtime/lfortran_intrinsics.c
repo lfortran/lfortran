@@ -17866,6 +17866,17 @@ static size_t formatted_read_component_size(int32_t type_code)
     }
 }
 
+static bool int64_fits_size(int64_t value, size_t size)
+{
+    switch (size) {
+        case sizeof(int8_t):  return value >= INT8_MIN && value <= INT8_MAX;
+        case sizeof(int16_t): return value >= INT16_MIN && value <= INT16_MAX;
+        case sizeof(int32_t): return value >= INT32_MIN && value <= INT32_MAX;
+        case sizeof(int64_t): return true;
+        default: return false;
+    }
+}
+
 // Store `value` into the component `ptr` of type `type_code`. An integer or
 // logical item gets the value, a real component (B/O/Z input) its bit pattern.
 static void store_formatted_read_int(void* ptr, int32_t type_code, int64_t value)
@@ -17937,8 +17948,16 @@ static void parse_integer_from_buffer(char* buffer, int field_len,
         return;
     }
 
-    store_formatted_read_int(int_ptr, type_code,
-        (int64_t)strtoll(processed, NULL, 10));
+    errno = 0;
+    char *endptr = NULL;
+    long long val = strtoll(processed, &endptr, 10);
+    if (errno == ERANGE || endptr == processed || *endptr != '\0' ||
+            !int64_fits_size((int64_t)val, formatted_read_component_size(type_code))) {
+        internal_free(processed);
+        *error = true;
+        return;
+    }
+    store_formatted_read_int(int_ptr, type_code, (int64_t)val);
 
     internal_free(processed);
 }
@@ -18006,14 +18025,22 @@ static bool parse_real_from_buffer(char* buffer, int field_len,
             memcpy(real_ptr, v128.bytes, 16);
             return true;
         }
-        char* temp = (char*)internal_malloc(field_len + 1);
-        if (temp) {
-            memcpy(temp, buffer, field_len);
-            temp[field_len] = '\0';
-            store_formatted_read_int(real_ptr, type_code,
-                (int64_t)strtoll(temp, NULL, 10));
-            internal_free(temp);
+        if (field_len == 0) {
+            store_formatted_read_int(real_ptr, type_code, 0);
+            return true;
         }
+        char* temp = (char*)internal_malloc(field_len + 1);
+        if (!temp) return false;
+        memcpy(temp, buffer, field_len);
+        temp[field_len] = '\0';
+        errno = 0;
+        char *endptr = NULL;
+        long long val = strtoll(temp, &endptr, 10);
+        bool ok = (errno != ERANGE && endptr != temp && *endptr == '\0' &&
+            int64_fits_size((int64_t)val, formatted_read_component_size(type_code)));
+        internal_free(temp);
+        if (!ok) return false;
+        store_formatted_read_int(real_ptr, type_code, (int64_t)val);
         return true;
     }
     // Replace D/d and Q/q with E for parsing, check for exponent/decimal point
@@ -21053,73 +21080,45 @@ static int _lfortran_skip_comma(char *buf, int *skip, int64_t off, int64_t *offs
     return 0;
 }
 
+static bool string_read_is_int_separator(char next) {
+    /* Fortran 2018 (13.10.2): valid separators: comma, slash, or blanks */
+    return next == '\0' || next == ' ' || next == '\t' || next == '\n'
+        || next == '\r' || next == ',' || next == '/';
+}
+
+static bool parse_string_read_int(const char *s, int64_t min_val,
+        int64_t max_val, int64_t *out_val, int *consumed) {
+    const char *p = s;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
+        p++;
+    }
+    const char *tok_start = p;
+    if (*p == '+' || *p == '-') {
+        p++;
+    }
+    if (*p < '0' || *p > '9') {
+        return false;
+    }
+    errno = 0;
+    char *endptr = NULL;
+    long long val = strtoll(tok_start, &endptr, 10);
+    if (errno == ERANGE || endptr == tok_start ||
+            !string_read_is_int_separator(*endptr)) {
+        return false;
+    }
+    int64_t v = (int64_t)val;
+    if (v < min_val || v > max_val) {
+        return false;
+    }
+    *out_val = v;
+    if (consumed) {
+        *consumed = (int)(endptr - s);
+    }
+    return true;
+}
+
 LFORTRAN_API void _lfortran_string_read_i8(char *str, int64_t len, char *format, int8_t *i, int32_t *iostat, int64_t *offset) {
-    int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset)) {
-        if (iostat) *iostat = 0;
-        return;
-    }
-    int64_t off = offset ? *offset : 0;
-    char *buf = to_c_string((const fchar*)(str + off), len - off);
-    int rc;
-    int32_t tmp;
-    int skip = 0;
-    if (offset) {
-        if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
-            internal_free(buf);
-            return;
-        }
-        int n = 0;
-        rc = sscanf(buf + skip, "%d%n", &tmp, &n);
-        *offset = off + skip + n;
-    } else {
-        rc = sscanf(buf, format, &tmp);
-    }
-    int is_eof = _lfortran_buf_is_blank(buf + skip);
-    internal_free(buf);
-    if (rc != 1) {
-        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
-        fprintf(stderr, "Error: Bad integer for item in list input\n");
-        error_exit();
-    }
-    *i = (int8_t)tmp;
-    if (iostat) *iostat = 0;
-}
-
-LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format, int16_t *i, int32_t *iostat, int64_t *offset) {
-    int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset)) {
-        if (iostat) *iostat = 0;
-        return;
-    }
-    int64_t off = offset ? *offset : 0;
-    char *buf = to_c_string((const fchar*)(str + off), len - off);
-    int rc;
-    int32_t tmp;
-    int skip = 0;
-    if (offset) {
-        if (_lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
-            internal_free(buf);
-            return;
-        }
-        int n = 0;
-        rc = sscanf(buf + skip, "%d%n", &tmp, &n);
-        *offset = off + skip + n;
-    } else {
-        rc = sscanf(buf, format, &tmp);
-    }
-    int is_eof = _lfortran_buf_is_blank(buf + skip);
-    internal_free(buf);
-    if (rc != 1) {
-        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
-        fprintf(stderr, "Error: Bad integer for item in list input\n");
-        error_exit();
-    }
-    *i = (int16_t)tmp;
-    if (iostat) *iostat = 0;
-}
-
-LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format, int32_t *i, int32_t *iostat, int64_t *offset) {
+    (void)format;
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, &offset, &value_offset)) {
         if (iostat) *iostat = 0;
@@ -21135,29 +21134,84 @@ LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format
         return;
     }
 
-    /* Parse integer */
     int n = 0;
-    int32_t tmp_i;
-    int rc = sscanf(buf + skip, "%d%n", &tmp_i, &n);
-
-    if (rc == 1) {
-        char next = buf[skip + n];
-
-        /*
-         * Fortran 2018 (13.10.2): valid separators
-         * comma, slash, or blanks
-         */
-        if (next != '\0' && next != ' ' && next != '\t' && next != '\n'
-                         && next != ',' && next != '/') {
-            rc = 0;
-        } else {
-            *i = tmp_i;
-            if (offset) *offset = off + skip + n;
-        }
+    int64_t tmp_i = 0;
+    bool ok = parse_string_read_int(buf + skip, INT8_MIN, INT8_MAX, &tmp_i, &n);
+    if (ok) {
+        *i = (int8_t)tmp_i;
+        if (offset) *offset = off + skip + n;
     }
     int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
-    if (rc != 1) {
+    if (!ok) {
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
+        fprintf(stderr, "Error: Bad integer for item in list input\n");
+        error_exit();
+    }
+    if (iostat) *iostat = 0;
+}
+
+LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format, int16_t *i, int32_t *iostat, int64_t *offset) {
+    (void)format;
+    int64_t value_offset;
+    if (string_read_scalar_item(&str, &len, &offset, &value_offset)) {
+        if (iostat) *iostat = 0;
+        return;
+    }
+    int64_t off = offset ? *offset : 0;
+    char *buf = to_c_string((const fchar*)(str + off), len - off);
+    int skip = 0;
+
+    /* Handle empty fields like: 10, , 20 */
+    if (offset && _lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
+        internal_free(buf);
+        return;
+    }
+
+    int n = 0;
+    int64_t tmp_i = 0;
+    bool ok = parse_string_read_int(buf + skip, INT16_MIN, INT16_MAX, &tmp_i, &n);
+    if (ok) {
+        *i = (int16_t)tmp_i;
+        if (offset) *offset = off + skip + n;
+    }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
+    internal_free(buf);
+    if (!ok) {
+        if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
+        fprintf(stderr, "Error: Bad integer for item in list input\n");
+        error_exit();
+    }
+    if (iostat) *iostat = 0;
+}
+
+LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format, int32_t *i, int32_t *iostat, int64_t *offset) {
+    (void)format;
+    int64_t value_offset;
+    if (string_read_scalar_item(&str, &len, &offset, &value_offset)) {
+        if (iostat) *iostat = 0;
+        return;
+    }
+    int64_t off = offset ? *offset : 0;
+    char *buf = to_c_string((const fchar*)(str + off), len - off);
+    int skip = 0;
+
+    /* Handle empty fields like: 10, , 20 */
+    if (offset && _lfortran_skip_comma(buf, &skip, off, offset, iostat)) {
+        internal_free(buf);
+        return;
+    }
+
+    int n = 0;
+    int64_t tmp_i = 0;
+    bool ok = parse_string_read_int(buf + skip, INT32_MIN, INT32_MAX, &tmp_i, &n);
+    if (ok) {
+        *i = (int32_t)tmp_i;
+        if (offset) *offset = off + skip + n;
+    }
+    int is_eof = _lfortran_buf_is_blank(buf + skip);
+    internal_free(buf);
+    if (!ok) {
         if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
@@ -21166,6 +21220,7 @@ LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format
 }
 
 LFORTRAN_API void _lfortran_string_read_i64(char *str, int64_t len, char *format, int64_t *i, int32_t *iostat, int64_t *offset) {
+    (void)format;
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, &offset, &value_offset)) {
         if (iostat) *iostat = 0;
@@ -21181,29 +21236,16 @@ LFORTRAN_API void _lfortran_string_read_i64(char *str, int64_t len, char *format
         return;
     }
 
-    /* Parse integer */
     int n = 0;
-    int64_t tmp_i;
-    int rc = sscanf(buf + skip, "%" PRId64 "%n", &tmp_i, &n);
-
-    if (rc == 1) {
-        char next = buf[skip + n];
-
-        /*
-         * Fortran 2018 (13.10.2): valid separators
-         * comma, slash, or blanks
-         */
-        if (next != '\0' && next != ' ' && next != '\t' && next != '\n'
-                         && next != ',' && next != '/') {
-            rc = 0;
-        } else {
-            *i = tmp_i;
-            if (offset) *offset = off + skip + n;
-        }
+    int64_t tmp_i = 0;
+    bool ok = parse_string_read_int(buf + skip, INT64_MIN, INT64_MAX, &tmp_i, &n);
+    if (ok) {
+        *i = tmp_i;
+        if (offset) *offset = off + skip + n;
     }
     int is_eof = _lfortran_buf_is_blank(buf + skip);
     internal_free(buf);
-    if (rc != 1) {
+    if (!ok) {
         if (iostat) { *iostat = is_eof ? -1 : 5010; return; }
         fprintf(stderr, "Error: Bad integer for item in list input\n");
         error_exit();
@@ -21617,8 +21659,8 @@ LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *
     char *buf = to_c_string((const fchar*)(str + off), len - off);
     const char *pos = buf;
     const char *end = buf + (len - off);
-    char *next = NULL;
     int64_t count = 0;
+    int parse_error = 0;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
         string_read_item_kind item = string_read_item(str, len, &cur);
@@ -21627,7 +21669,10 @@ LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *
             int32_t value_iostat = 0;
             _lfortran_string_read_i32(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, &arr[count * stride], &value_iostat, NULL);
-            if (value_iostat != 0) break;
+            if (value_iostat != 0) {
+                parse_error = (value_iostat > 0);
+                break;
+            }
         }
         if (item != STRING_READ_VALUE) {
             count++;
@@ -21637,16 +21682,19 @@ LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *
             pos++;
         }
         if (pos >= end) break;
-        errno = 0;
-        long value = strtol(pos, &next, 10);
-        if (next == pos) break;
+        int consumed = 0;
+        int64_t value = 0;
+        if (!parse_string_read_int(pos, INT32_MIN, INT32_MAX, &value, &consumed)) {
+            parse_error = 1;
+            break;
+        }
         arr[count * stride] = (int32_t)value;
         count++;
-        pos = next;
+        pos += consumed;
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = (count < array_size) ? -1 : 0;
+    if (iostat) *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
 }
 
 LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *format,
@@ -21656,8 +21704,8 @@ LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *
     char *buf = to_c_string((const fchar*)(str + off), len - off);
     const char *pos = buf;
     const char *end = buf + (len - off);
-    char *next = NULL;
     int64_t count = 0;
+    int parse_error = 0;
     while (count < array_size) {
         int64_t cur = off + (pos - buf);
         string_read_item_kind item = string_read_item(str, len, &cur);
@@ -21666,7 +21714,10 @@ LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *
             int32_t value_iostat = 0;
             _lfortran_string_read_i64(lf_string_repeat.text, lf_string_repeat.text_len,
                 format, &arr[count * stride], &value_iostat, NULL);
-            if (value_iostat != 0) break;
+            if (value_iostat != 0) {
+                parse_error = (value_iostat > 0);
+                break;
+            }
         }
         if (item != STRING_READ_VALUE) {
             count++;
@@ -21676,16 +21727,19 @@ LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *
             pos++;
         }
         if (pos >= end) break;
-        errno = 0;
-        long long value = strtoll(pos, &next, 10);
-        if (next == pos) break;
-        arr[count * stride] = (int64_t)value;
+        int consumed = 0;
+        int64_t value = 0;
+        if (!parse_string_read_int(pos, INT64_MIN, INT64_MAX, &value, &consumed)) {
+            parse_error = 1;
+            break;
+        }
+        arr[count * stride] = value;
         count++;
-        pos = next;
+        pos += consumed;
     }
     if (offset) *offset = off + (pos - buf);
     internal_free(buf);
-    if (iostat) *iostat = (count < array_size) ? -1 : 0;
+    if (iostat) *iostat = parse_error ? 5010 : ((count < array_size) ? -1 : 0);
 }
 
 LFORTRAN_API void _lfortran_string_read_i128_array(char *str, int64_t len, char *format,
