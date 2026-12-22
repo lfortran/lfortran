@@ -8609,13 +8609,10 @@ namespace Pack {
                 fill_func_arg("vector", duplicate_type_with_empty_dims(al, arg_types[2]));
             }
         }
-        ASR::ttype_t* ret_type = return_type;
-        if (overload_id == 2) {
-            ret_type = ASRUtils::duplicate_type_with_empty_dims(
-                al, ASRUtils::type_get_past_pointer(
-                        ASRUtils::type_get_past_allocatable(return_type)),
-                ASR::array_physical_typeType::DescriptorArray, true);
-        }
+        ASR::ttype_t* ret_type = ASRUtils::duplicate_type_with_empty_dims(
+            al, ASRUtils::type_get_past_pointer(
+                    ASRUtils::type_get_past_allocatable(return_type)),
+            ASR::array_physical_typeType::DescriptorArray, true);
         ret_type = ArrIntrinsic::result_dummy_type(al, ret_type);
         ASR::expr_t *result;
         if (is_struct_type_arg) {
@@ -8853,7 +8850,11 @@ namespace Unpack {
         } else {
             fill_func_arg("field", duplicate_type_with_empty_dims(al, field_type));
         }
-        ASR::ttype_t *res_type = ArrIntrinsic::result_dummy_type(al, return_type);
+        ASR::ttype_t *res_type = ASRUtils::duplicate_type_with_empty_dims(
+            al, ASRUtils::type_get_past_pointer(
+                    ASRUtils::type_get_past_allocatable(return_type)),
+            ASR::array_physical_typeType::DescriptorArray, true);
+        res_type = ArrIntrinsic::result_dummy_type(al, res_type);
         ASR::expr_t *result;
         if (is_struct_type_vec) {
             result = declare_struct_type("result", res_type, Out, m_args[0].m_value);
