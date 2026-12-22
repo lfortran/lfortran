@@ -1113,7 +1113,7 @@ TEST_CASE("CLI options comply with naming, length, and 80-column --help policy")
     auto fmt = std::static_pointer_cast<CLI::Formatter>(parser.app.get_formatter());
     const std::vector<std::string> banned_prefixes = {
         "disable-", "enable-", "use-", "allow-", "apply-",
-        "with-", "print-", "list-", "generate-"
+        "with-", "print-", "list-", "generate-", "do-"
     };
     const std::vector<std::string> banned_words = {
         "argument", "variable", "procedure", "library", "directory", "temporary"
@@ -1227,9 +1227,69 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
         CHECK(!o.compiler_options.po.all_symbols_mangling);
     }
 
-    // Invalid --mangle token
+    // Invalid and empty --mangle tokens, plus all 9 valid tokens and repeated --mangle
     CHECK(parse_error({"--mangle=bogus", "input.f90"}).find("invalid --mangle value 'bogus'")
         != std::string::npos);
+    CHECK(parse_error({"--mangle", "", "input.f90"}).find("empty value in '--mangle'")
+        != std::string::npos);
+    CHECK(parse_error({"--mangle=mod,", "input.f90"}).find("empty value in '--mangle'")
+        != std::string::npos);
+    CHECK(parse_error({"--mangle=,mod", "input.f90"}).find("empty value in '--mangle'")
+        != std::string::npos);
+    CHECK(parse_error({"--mangle=mod,,global", "input.f90"}).find("empty value in '--mangle'")
+        != std::string::npos);
+    {
+        auto all_m = parse_ok({
+            "--mangle=mod,intrinsic-mod,global,intrinsic",
+            "--mangle=bindc,fortran,underscore,underscore-ext,all",
+            "input.f90"
+        });
+        CHECK(all_m.compiler_options.po.module_name_mangling);
+        CHECK(all_m.compiler_options.po.intrinsic_module_name_mangling);
+        CHECK(all_m.compiler_options.po.global_symbols_mangling);
+        CHECK(all_m.compiler_options.po.intrinsic_symbols_mangling);
+        CHECK(all_m.compiler_options.po.bindc_mangling);
+        CHECK(all_m.compiler_options.po.fortran_mangling);
+        CHECK(all_m.compiler_options.po.mangle_underscore);
+        CHECK(all_m.compiler_options.po.mangle_underscore_external);
+        CHECK(all_m.compiler_options.po.all_symbols_mangling);
+    }
+
+    // Per-occurrence --pic/--no-pic and --pie/--no-pie ordering
+    {
+        using RM = LCompilers::RelocationModel;
+        CHECK(parse_ok({"--pic", "--pie", "--no-pie", "input.f90"}).compiler_options.relocation_model == RM::Default);
+        CHECK(parse_ok({"--pie", "--pic", "--no-pic", "input.f90"}).compiler_options.relocation_model == RM::Default);
+        CHECK(parse_ok({"-fPIE", "--pic", "--no-pic", "input.f90"}).compiler_options.relocation_model == RM::Default);
+        CHECK(parse_ok({"-fPIC", "--pie", "--no-pie", "input.f90"}).compiler_options.relocation_model == RM::Default);
+    }
+
+    // -Ofast and --no-fast ordering
+    {
+        auto cancel = parse_ok({"-Ofast", "--no-fast", "input.f90"});
+        CHECK(!cancel.compiler_options.po.fast);
+        CHECK(cancel.compiler_options.po.opt_level == LCompilers::OptLevel::O0);
+        CHECK(cancel.compiler_options.po.bounds_checking);
+
+        auto reenable = parse_ok({"--no-fast", "-Ofast", "input.f90"});
+        CHECK(reenable.compiler_options.po.fast);
+        CHECK(reenable.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+
+        auto safe_after_cancel = parse_ok({"-Ofast", "--no-fast", "--fast-safe", "input.f90"});
+        CHECK(safe_after_cancel.compiler_options.po.fast);
+        CHECK(safe_after_cancel.compiler_options.po.fast_safe);
+        CHECK(safe_after_cancel.compiler_options.po.bounds_checking);
+    }
+
+    // Left-to-right precedence between hidden aliases and --no-<canonical>
+    {
+        CHECK(!parse_ok({"--continue-compilation", "--no-keep-going", "input.f90"}).compiler_options.continue_compilation);
+        CHECK(parse_ok({"--no-keep-going", "--continue-compilation", "input.f90"}).compiler_options.continue_compilation);
+        CHECK(!parse_ok({"--dump-all-passes", "--no-dump-passes", "input.f90"}).compiler_options.po.dump_all_passes);
+        CHECK(!parse_ok({"--verify-all-passes", "--no-verify-passes", "input.f90"}).compiler_options.po.verify_all_passes);
+        CHECK(!parse_ok({"--with-intrinsic-mods", "--no-intrinsic-mods", "input.f90"}).compiler_options.po.with_intrinsic_mods);
+        CHECK(!parse_ok({"--gpu-allow-cpu-fallback", "--no-gpu-cpu-fallback", "input.f90"}).compiler_options.po.gpu_allow_cpu_fallback);
+    }
 
     // Quiet aliases emit no warnings by default, but warn with --warnings=deprecated-option
     {

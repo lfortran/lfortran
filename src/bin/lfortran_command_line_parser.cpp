@@ -679,13 +679,13 @@ namespace LCompilers::CommandLineInterface {
             "Temporary spellings of codegen and kind options")->allow_extra_args(false)->group(group_hidden);
 
         // Optimization Options (prefer --fast / --fast-safe / --no-fast-math over -O)
-        add_bool_flag("--fast", compiler_options.po.fast, "Recommended release mode (best host performance)", group_optimization_options);
+        CLI::Option *fast_opt = add_bool_flag("--fast", compiler_options.po.fast, "Recommended release mode (best host performance)", group_optimization_options);
         add_bool_flag("--fast-safe", compiler_options.po.fast_safe, "Optimize like --fast with runtime checks on", group_optimization_options);
         add_bool_flag("--fast-math", arg_fast_math, "Allow fast-math under --fast (default: on)", group_optimization_options);
         CLI::Option *bounds_check_opt = add_bool_flag("--bounds-check", arg_bounds_check, "Check array bounds at runtime (default: on)", group_optimization_options);
         CLI::Option *strict_bounds_check_opt = add_bool_flag("--strict-bounds-check", compiler_options.po.strict_bounds_checking, "Require exact array sizes in calls", group_optimization_options);
         add_bool_flag("--stack-arrays", compiler_options.po.stack_arrays, "Allocate arrays on the stack", group_optimization_options);
-        app.add_option("-O", opts.O_flags, "LLVM opt level 0-3,s,fast (prefer --fast)")
+        CLI::Option *O_opt = app.add_option("-O", opts.O_flags, "LLVM opt level 0-3,s,fast (prefer --fast)")
             ->allow_extra_args(false)->type_name("LEVEL")
             ->check(CLI::IsMember({"0", "1", "2", "3", "s", "fast"}))
             ->group(group_optimization_options);
@@ -760,7 +760,7 @@ namespace LCompilers::CommandLineInterface {
         add_bool_flag("--show-stacktrace", compiler_options.show_stacktrace, "Show internal stacktrace on compiler errors", group_output_debugging_options);
         app.add_flag("--from-asr", opts.from_asr, "Parse input file as ASR text")->group(group_output_debugging_options);
         app.add_flag("--verify-asr", opts.verify_asr, "Parse and verify ASR text without passes")->group(group_output_debugging_options);
-        add_bool_flag("--intrinsic-mods", compiler_options.po.with_intrinsic_mods, "Include intrinsic modules in ASR output", group_output_debugging_options);
+        CLI::Option *intrinsic_mods_opt = add_bool_flag("--intrinsic-mods", compiler_options.po.with_intrinsic_mods, "Include intrinsic modules in ASR output", group_output_debugging_options);
         CLI::Option *color_opt = app.add_option("--color", opts.arg_color,
             "Color output: auto, always, never (default: auto)")
             ->check(CLI::IsMember({"auto", "always", "never"}))
@@ -781,9 +781,9 @@ namespace LCompilers::CommandLineInterface {
         // Pass and Transformation Options
         app.add_option("--pass", opts.arg_pass, "Run ASR pass and show ASR")->type_name("PASS")->group(group_pass_transformation_options);
         app.add_option("--skip-pass", opts.skip_pass, "Skip an ASR pass in the default pipeline")->type_name("PASS")->group(group_pass_transformation_options);
-        add_bool_flag("--verify-passes", compiler_options.po.verify_all_passes, "Verify ASR invariants after every pass", group_pass_transformation_options);
-        add_bool_flag("--dump-passes", compiler_options.po.dump_all_passes, "Dump ASR after each pass to files", group_pass_transformation_options);
-        add_bool_flag("--dump-passes-f90", compiler_options.po.dump_fortran, "Dump Fortran after each pass to files", group_pass_transformation_options);
+        CLI::Option *verify_passes_opt = add_bool_flag("--verify-passes", compiler_options.po.verify_all_passes, "Verify ASR invariants after every pass", group_pass_transformation_options);
+        CLI::Option *dump_passes_opt = add_bool_flag("--dump-passes", compiler_options.po.dump_all_passes, "Dump ASR after each pass to files", group_pass_transformation_options);
+        CLI::Option *dump_passes_f90_opt = add_bool_flag("--dump-passes-f90", compiler_options.po.dump_fortran, "Dump Fortran after each pass to files", group_pass_transformation_options);
         add_bool_flag("--cumulative", compiler_options.po.pass_cumulative, "Run passes cumulatively up to --pass", group_pass_transformation_options);
         CLI::Option *max_proc_thunks_opt = app.add_option("--max-proc-thunks",
             compiler_options.po.internal_procedure_thunks,
@@ -827,7 +827,7 @@ namespace LCompilers::CommandLineInterface {
         add_bool_flag("--gpu-overlap", compiler_options.gpu_overlap, "Enable CUDA programmatic dependent launch", group_backend_codegen_options);
         add_bool_flag("--gpu-lazy-init", compiler_options.gpu_lazy_init, "Defer CUDA context creation until first call", group_backend_codegen_options);
         add_bool_flag("--gpu-offload-omp-loops", compiler_options.po.gpu_offload_omp_loops, "Offload !$omp parallel do loops to GPU", group_backend_codegen_options);
-        add_bool_flag("--gpu-cpu-fallback", compiler_options.po.gpu_allow_cpu_fallback, "Fall back to CPU on unsupported GPU loops", group_backend_codegen_options);
+        CLI::Option *gpu_cpu_fallback_opt = add_bool_flag("--gpu-cpu-fallback", compiler_options.po.gpu_allow_cpu_fallback, "Fall back to CPU on unsupported GPU loops", group_backend_codegen_options);
         CLI::Option *gpu_loop_opts_opt = app.add_option("--gpu-loop-opts", compiler_options.po.gpu_loop_transforms, "GPU loop transforms: all, none, or fuse,swap,...")->type_name("LIST")->group(group_backend_codegen_options);
         app.add_option("--gpu-cache-bytes", compiler_options.po.gpu_cache_bytes, "Assumed GPU last-level cache size in bytes")->type_name("INT")->group(group_backend_codegen_options);
         CLI::Option *gpu_split_min_opt = app.add_option("--gpu-split-min", compiler_options.po.gpu_split_min_iterations, "Min iterations for GPU loop splitting (default: 0)")->type_name("INT")->group(group_backend_codegen_options);
@@ -842,7 +842,7 @@ namespace LCompilers::CommandLineInterface {
         add_bool_flag("--symtab-only", compiler_options.symtab_only, "Build ASR symbol tables only (skip body)", group_symbol_lookup_options);
 
         // Miscellaneous Options
-        add_bool_flag("--keep-going", compiler_options.continue_compilation, "Continue compilation after semantic errors", group_miscellaneous_options);
+        CLI::Option *keep_going_opt = add_bool_flag("--keep-going", compiler_options.continue_compilation, "Continue compilation after semantic errors", group_miscellaneous_options);
         add_bool_flag("--semantics-only", compiler_options.semantics_only, "Run parsing and semantics only", group_miscellaneous_options);
         CLI::Option *leading_space_opt = add_bool_flag("--leading-space", compiler_options.print_leading_space, "Print leading space in list-directed output", group_miscellaneous_options);
         add_bool_flag("--interactive-parse", compiler_options.interactive, "Use interactive parser mode", group_miscellaneous_options);
@@ -957,6 +957,8 @@ namespace LCompilers::CommandLineInterface {
         size_t n_linker_args = 0;
         size_t n_w_flags = 0;
         size_t n_f_flags = 0;
+        size_t n_pic = 0;
+        size_t n_pie = 0;
         bool last_int_kind_from_f = false;
         bool last_real_kind_from_f = false;
         for (const CLI::Option *option : parse_order) {
@@ -1032,13 +1034,17 @@ namespace LCompilers::CommandLineInterface {
                         + "'; see '--help=warnings' for the warning options and use '--linker-arg=ARG' for the linker");
                 }
             } else if (option == pic_opt) {
-                if (arg_pic) {
+                bool on = true;
+                CLI::detail::lexical_cast(pic_opt->results()[n_pic++], on);
+                if (on) {
                     compiler_options.relocation_model = lc::RelocationModel::PIC;
                 } else if (compiler_options.relocation_model == lc::RelocationModel::PIC) {
                     compiler_options.relocation_model = lc::RelocationModel::Default;
                 }
             } else if (option == pie_opt) {
-                if (arg_pie) {
+                bool on = true;
+                CLI::detail::lexical_cast(pie_opt->results()[n_pie++], on);
+                if (on) {
                     compiler_options.relocation_model = lc::RelocationModel::PIE;
                 } else if (compiler_options.relocation_model == lc::RelocationModel::PIE) {
                     compiler_options.relocation_model = lc::RelocationModel::Default;
@@ -1079,6 +1085,9 @@ namespace LCompilers::CommandLineInterface {
 
         // Parse --mangle LIST values
         for (const std::string &entry : mangle_args) {
+            if (entry.empty() || entry.back() == ',') {
+                throw lc::LCompilersException("error: empty value in '--mangle'");
+            }
             std::string token;
             std::istringstream stream(entry);
             while (std::getline(stream, token, ',')) {
@@ -1208,17 +1217,23 @@ namespace LCompilers::CommandLineInterface {
         if (alias_dump_all_passes_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--dump-all-passes",
                 replacement_message("--dump-all-passes", "--dump-passes"), true);
-            compiler_options.po.dump_all_passes = true;
+            if (last_seen({dump_passes_opt, alias_dump_all_passes_opt}) == alias_dump_all_passes_opt) {
+                compiler_options.po.dump_all_passes = alias_dump_all_passes;
+            }
         }
         if (alias_dump_all_passes_fortran_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--dump-all-passes-fortran",
                 replacement_message("--dump-all-passes-fortran", "--dump-passes-f90"), true);
-            compiler_options.po.dump_fortran = true;
+            if (last_seen({dump_passes_f90_opt, alias_dump_all_passes_fortran_opt}) == alias_dump_all_passes_fortran_opt) {
+                compiler_options.po.dump_fortran = alias_dump_all_passes_fortran;
+            }
         }
         if (alias_verify_all_passes_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--verify-all-passes",
                 replacement_message("--verify-all-passes", "--verify-passes"), false);
-            compiler_options.po.verify_all_passes = true;
+            if (last_seen({verify_passes_opt, alias_verify_all_passes_opt}) == alias_verify_all_passes_opt) {
+                compiler_options.po.verify_all_passes = alias_verify_all_passes;
+            }
         }
         if (alias_clean_temp_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--clean-temp",
@@ -1228,31 +1243,31 @@ namespace LCompilers::CommandLineInterface {
         if (alias_with_intrinsic_mods_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--with-intrinsic-mods",
                 replacement_message("--with-intrinsic-mods", "--intrinsic-mods"), false);
-            compiler_options.po.with_intrinsic_mods = true;
+            if (last_seen({intrinsic_mods_opt, alias_with_intrinsic_mods_opt}) == alias_with_intrinsic_mods_opt) {
+                compiler_options.po.with_intrinsic_mods = alias_with_intrinsic_mods;
+            }
         }
         if (alias_print_leading_space_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--print-leading-space",
                 replacement_message("--print-leading-space", "--leading-space"), false);
-            if (last_seen({leading_space_opt, alias_print_leading_space_opt}) == alias_print_leading_space_opt) {
-                compiler_options.print_leading_space = true;
-            }
         }
         if (alias_continue_compilation_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--continue-compilation",
                 replacement_message("--continue-compilation", "--keep-going"), false);
-            compiler_options.continue_compilation = true;
+            if (last_seen({keep_going_opt, alias_continue_compilation_opt}) == alias_continue_compilation_opt) {
+                compiler_options.continue_compilation = alias_continue_compilation;
+            }
         }
         if (alias_logical_casting_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--logical-casting",
                 replacement_message("--logical-casting", "--logical-cast"), false);
-            if (last_seen({logical_cast_opt, alias_logical_casting_opt}) == alias_logical_casting_opt) {
-                compiler_options.logical_casting = true;
-            }
         }
         if (alias_gpu_allow_cpu_fallback_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--gpu-allow-cpu-fallback",
                 replacement_message("--gpu-allow-cpu-fallback", "--gpu-cpu-fallback"), false);
-            compiler_options.po.gpu_allow_cpu_fallback = true;
+            if (last_seen({gpu_cpu_fallback_opt, alias_gpu_allow_cpu_fallback_opt}) == alias_gpu_allow_cpu_fallback_opt) {
+                compiler_options.po.gpu_allow_cpu_fallback = alias_gpu_allow_cpu_fallback;
+            }
         }
         if (alias_internal_proc_thunks_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--internal-procedure-thunks",
@@ -1480,33 +1495,43 @@ namespace LCompilers::CommandLineInterface {
             compiler_options.logical_casting = alias_logical_casting;
         }
 
-        // Resolve -O levels in command-line order (last wins). -Ofast acts as
-        // an alias for --fast; a later -O0/-O1/-O2/-O3/-Os overrides an
-        // earlier -Ofast unless --fast was also passed explicitly.
-        bool ofast_active = false;
-        for (const std::string &level : opts.O_flags) {
-            if (level == "0") {
-                compiler_options.po.opt_level = lc::OptLevel::O0;
-                ofast_active = false;
-            } else if (level == "1") {
-                compiler_options.po.opt_level = lc::OptLevel::O1;
-                ofast_active = false;
-            } else if (level == "2") {
-                compiler_options.po.opt_level = lc::OptLevel::O2;
-                ofast_active = false;
-            } else if (level == "3") {
-                compiler_options.po.opt_level = lc::OptLevel::O3;
-                ofast_active = false;
-            } else if (level == "s") {
-                compiler_options.po.opt_level = lc::OptLevel::Os;
-                ofast_active = false;
-            } else if (level == "fast") {
-                compiler_options.po.opt_level = lc::OptLevel::O3;
-                ofast_active = true;
+        // Resolve -O levels and --fast/--no-fast in command-line order.
+        // -Ofast acts as an alias for --fast; a later -O0..-O3/-Os overrides
+        // an earlier -Ofast unless --fast was also passed explicitly, and
+        // --no-fast cancels an earlier --fast or -Ofast.
+        {
+            size_t n_O = 0;
+            size_t n_fast = 0;
+            bool explicit_fast = false;
+            lc::OptLevel last_non_fast_level = lc::OptLevel::O0;
+            compiler_options.po.fast = false;
+            for (const CLI::Option *option : parse_order) {
+                if (option == fast_opt) {
+                    bool on = true;
+                    CLI::detail::lexical_cast(fast_opt->results()[n_fast++], on);
+                    explicit_fast = on;
+                    compiler_options.po.fast = on;
+                    if (!on) {
+                        compiler_options.po.opt_level = last_non_fast_level;
+                    }
+                } else if (option == O_opt) {
+                    const std::string &level = opts.O_flags[n_O++];
+                    if (level == "fast") {
+                        compiler_options.po.opt_level = lc::OptLevel::O3;
+                        compiler_options.po.fast = true;
+                    } else {
+                        if (level == "0") last_non_fast_level = lc::OptLevel::O0;
+                        else if (level == "1") last_non_fast_level = lc::OptLevel::O1;
+                        else if (level == "2") last_non_fast_level = lc::OptLevel::O2;
+                        else if (level == "3") last_non_fast_level = lc::OptLevel::O3;
+                        else if (level == "s") last_non_fast_level = lc::OptLevel::Os;
+                        compiler_options.po.opt_level = last_non_fast_level;
+                        if (!explicit_fast) {
+                            compiler_options.po.fast = false;
+                        }
+                    }
+                }
             }
-        }
-        if (ofast_active) {
-            compiler_options.po.fast = true;
         }
 
         if (compiler_options.po.fast && compiler_options.po.fast_safe) {

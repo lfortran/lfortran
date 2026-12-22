@@ -709,7 +709,7 @@ lfortran: temporary files kept in /tmp/lfortran-node1-12345-a1B2c3
 
 A compiler that is killed with `SIGKILL` (for example by a job scheduler or
 the out-of-memory killer), or a machine that loses power, cannot remove the
-directory. `lfortran --clean-temp` removes the directories in `TMPDIR` that
+directory. `lfortran --clean-temps` removes the directories in `TMPDIR` that
 belong to you, were created on the same host, and whose compiler process no
 longer exists, and prints each removed directory. Directories of compilers that are still running, of other
 users and of other hosts are left alone.
@@ -721,7 +721,7 @@ first character of each output line controls a conceptual "line printer".  A
 space " " means
 single-space, a zero "0" means double-space and one "1" means form-feed
 before printing.  This is obsolete and LFortran omits this unless
-`--print-leading-space` is selected at compile-time.
+`--leading-space` is selected at compile-time.
 
 LFortran does not currently expose arbitrary Clang options such as `-flto`.
 Use `-O1`/`-O2`/`-O3`/`-Os` for portable, bounds-checked LLVM optimization, or `--fast` (`-Ofast`) and the target-selection options above for native optimization.
@@ -740,7 +740,7 @@ non-executable.
 Each instance of the host that makes such a value holds one of its K thunks
 until it returns. If more than K recursive instances of one host hold a
 thunk at the same time, the program stops with an error that names the
-option. Recompile with a larger `--internal-procedure-thunks=<K>` in that
+option. Recompile with a larger `--max-proc-thunks=<K>` in that
 case; Knuth's "man or boy" test with k = 10, for example, needs 384.
 
 GNU extension declarations `real*8 xvalue` are accepted but deprecated. This

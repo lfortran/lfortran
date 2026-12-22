@@ -194,7 +194,7 @@ and respect `--` as the end of options.
    (`--<flag>`, `<= 24` chars) in the `--help` left column, noting
    `(default: on)` in the description when a flag defaults to `true`, plus a
    global footer note in `--help`:
-   `Note: Boolean flags accept --no-<flag> to negate (e.g., --no-bounds-check).`
+   `Note: Boolean and warning flags accept --no-<flag> to negate (e.g., --no-bounds-check).`
 
 ### Target and linker examples
 
