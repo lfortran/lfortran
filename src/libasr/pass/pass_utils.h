@@ -1381,7 +1381,8 @@ namespace LCompilers {
                     ASR::expr_t* curr_init = idoloop->m_values[i];
                     ASR::ttype_t* curr_init_type = ASRUtils::expr_type(curr_init);
                     int n_dims = ASRUtils::extract_n_dims_from_ttype(curr_init_type);
-                    if (n_dims > 1) {
+                    if (n_dims > 1 && (ASR::is_a<ASR::Var_t>(*curr_init) ||
+                            ASR::is_a<ASR::StructInstanceMember_t>(*curr_init))) {
                         Vec<ASR::expr_t*> idx_vars_local;
                         PassUtils::create_idx_vars(idx_vars_local, n_dims, loc, al, current_scope, "_t");
                         Vec<ASR::stmt_t*> inner_body;
@@ -1468,8 +1469,28 @@ namespace LCompilers {
                         false, false, !is_alloc_return_func);
                     ASR::expr_t* res = ASRUtils::EXPR(ASR::make_ArraySection_t(
                         al, loc, arr_var, array_section_index.p, 1, section_type, nullptr));
+                    ASR::expr_t* rhs = curr_init;
+                    if (n_dims > 1) {
+                        Vec<ASR::expr_t*> ac_args;
+                        ac_args.reserve(al, 1);
+                        ac_args.push_back(al, curr_init);
+                        Vec<ASR::dimension_t> ac_dims;
+                        ac_dims.reserve(al, 1);
+                        ASR::dimension_t ac_dim;
+                        ac_dim.loc = loc;
+                        ac_dim.m_start = int32_one;
+                        ac_dim.m_length = get_constructor_section_extent_for_type(curr_init, al);
+                        ac_dims.push_back(al, ac_dim);
+                        ASR::ttype_t* ac_type = ASRUtils::make_Array_t_util(
+                            al, loc,
+                            ASRUtils::extract_type(curr_init_type),
+                            ac_dims.p, ac_dims.size());
+                        rhs = ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(
+                            al, loc, ac_args.p, ac_args.size(), ac_type,
+                            ASR::arraystorageType::ColMajor));
+                    }
                     ASR::stmt_t* doloop_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al,
-                        arr_var->base.loc, res, curr_init, nullptr, false, false));
+                        arr_var->base.loc, res, rhs, nullptr, false, false));
                     doloop_body.push_back(al, doloop_stmt);
                     ASR::stmt_t* inc_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al,
                         arr_var->base.loc, arr_idx,

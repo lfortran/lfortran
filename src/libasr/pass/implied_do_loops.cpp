@@ -828,6 +828,52 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return first_len;
     }
 
+    bool should_defer_array_constructor_arg(ASR::expr_t* arg) {
+        if( arg == nullptr ) return false;
+        if( ASR::is_a<ASR::ArrayConstructor_t>(*arg) ) {
+            ASR::ArrayConstructor_t* nested = ASR::down_cast<ASR::ArrayConstructor_t>(arg);
+            for( size_t i = 0; i < nested->n_args; i++ ) {
+                if( should_defer_array_constructor_arg(nested->m_args[i]) ) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if( ASR::is_a<ASR::ImpliedDoLoop_t>(*arg) ) {
+            return false;
+        }
+        ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
+        if( !ASRUtils::is_array(arg_type) ) {
+            return false;
+        }
+        if( ASR::is_a<ASR::FunctionCall_t>(*arg) ||
+            ASR::is_a<ASR::IntrinsicElementalFunction_t>(*arg) ||
+            ASR::is_a<ASR::IntrinsicArrayFunction_t>(*arg) ) {
+            return true;
+        }
+        // For rank >= 2 array expressions that are not directly indexable
+        // (e.g. unary minus `-b`, binary ops `a * 2.0`), PassUtils::visit_ArrayConstructor
+        // cannot index them directly with ArrayItem. Defer to array_struct_temporary
+        // + array_op which materialize them into a temporary variable first.
+        if( ASRUtils::extract_n_dims_from_ttype(arg_type) > 1 ) {
+            ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(arg);
+            while( ASR::is_a<ASR::Cast_t>(*inner) &&
+                   ASRUtils::is_array(ASRUtils::expr_type(
+                       ASR::down_cast<ASR::Cast_t>(inner)->m_arg)) ) {
+                inner = ASRUtils::get_past_array_physical_cast(
+                    ASR::down_cast<ASR::Cast_t>(inner)->m_arg);
+            }
+            if( !ASR::is_a<ASR::Var_t>(*inner) &&
+                !ASR::is_a<ASR::ArrayConstant_t>(*inner) &&
+                !ASR::is_a<ASR::ArraySection_t>(*inner) &&
+                !ASR::is_a<ASR::ArrayItem_t>(*inner) &&
+                !ASR::is_a<ASR::StructInstanceMember_t>(*inner) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void replace_ArrayConstructor(ASR::ArrayConstructor_t* x) {
         // The statements that evaluate a constructor are put in front of
         // the FORALL, where its indices are not defined. A constructor that
@@ -837,26 +883,13 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             return;
         }
         // Skip ArrayConstructor replacement when any argument is a function
-        // call (FunctionCall or IntrinsicElementalFunction) returning an array.
-        // The implied_do_loop pass incorrectly expands these into do-loops,
-        // generating invalid code (e.g. lbound(Nint(data), ...) or calling
-        // functions multiple times). The downstream passes
+        // call returning an array or a rank >= 2 non-directly-addressable
+        // array expression (e.g. `-b`, `a * 2.0`). The implied_do_loop pass
+        // would expand these into invalid do-loops (e.g. lbound(expr, ...) or
+        // ArrayItem on an expression). The downstream passes
         // (array_struct_temporary + array_op) handle these cases properly.
         for( size_t i = 0; i < x->n_args; i++ ) {
-            ASR::expr_t* arg = x->m_args[i];
-            if( arg == nullptr ) continue;
-            bool is_array_func_call = false;
-            if( ASR::is_a<ASR::FunctionCall_t>(*arg) &&
-                ASRUtils::is_array(ASRUtils::expr_type(arg)) ) {
-                is_array_func_call = true;
-            } else if( ASR::is_a<ASR::IntrinsicElementalFunction_t>(*arg) &&
-                       ASRUtils::is_array(ASRUtils::expr_type(arg)) ) {
-                is_array_func_call = true;
-            } else if( ASR::is_a<ASR::IntrinsicArrayFunction_t>(*arg) &&
-                       ASRUtils::is_array(ASRUtils::expr_type(arg)) ) {
-                is_array_func_call = true;
-            }
-            if( is_array_func_call ) {
+            if( should_defer_array_constructor_arg(x->m_args[i]) ) {
                 return;
             }
         }
