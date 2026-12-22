@@ -5444,16 +5444,13 @@ public:
     //
     // The ac-do-variable of an array constructor implied-do loop has the
     // scope of the implied-do (19.4), so reading it in the values is not
-    // reading a local. Such an implied-do loop is not supported yet in a
-    // specification expression, so the first one whose ac-do-variable is a
-    // local of the scoping unit is found separately, for its own diagnostic.
+    // reading a local.
     class SpecificationExprLocalFinder :
             public ASR::BaseWalkVisitor<SpecificationExprLocalFinder> {
         public:
             CommonVisitor &v;
             ASR::symbol_t *local_sym = nullptr;
             Location local_loc = {};
-            const ASR::ImpliedDoLoop_t *implied_do_loop = nullptr;
             // The ac-do-variables of the implied-do loops whose values are
             // being walked.
             std::vector<ASR::symbol_t*> ac_do_variables;
@@ -5484,10 +5481,6 @@ public:
                 }
                 ASR::symbol_t *ac_do_variable = ASR::is_a<ASR::Var_t>(*x.m_var)
                     ? ASR::down_cast<ASR::Var_t>(x.m_var)->m_v : nullptr;
-                if (implied_do_loop == nullptr &&
-                        v.is_local_of_current_scoping_unit(ac_do_variable)) {
-                    implied_do_loop = &x;
-                }
                 ac_do_variables.push_back(ac_do_variable);
                 for (size_t i = 0; i < x.n_values; i++) {
                     this->visit_expr(*x.m_values[i]);
@@ -5566,9 +5559,7 @@ public:
     }
 
     // Rejects `e`, the array bound or character length just built for
-    // `context`, when it reads a local of the scoping unit being compiled,
-    // or when it has an array constructor implied-do loop whose
-    // ac-do-variable is such a local, which is not supported yet.
+    // `context`, when it reads a local of the scoping unit being compiled.
     // The context is passed in rather than read from
     // `restricted_expr_context`, because a character length is checked once
     // its `RestrictedExprScope` has already been left.
@@ -5585,22 +5576,11 @@ public:
         }
         SpecificationExprLocalFinder finder(*this);
         finder.visit_expr(*e);
-        std::string what = (context == RestrictedExprContext::CharacterLength)
-            ? "a character length" : "an array bound";
         if (finder.local_sym == nullptr) {
-            // LBOUND and UBOUND without DIM of an assumed-rank array are
-            // also built as one, `[(ubound(c, i), i = 1, rank(c))]`.
-            if (finder.implied_do_loop != nullptr) {
-                diag.add(Diagnostic(
-                    "an array constructor with an implied-do loop in a "
-                    "specification expression is not supported yet",
-                    Level::Error, Stage::Semantic, {
-                        Label("an implied-do loop is evaluated here to give "
-                            + what, {finder.implied_do_loop->base.base.loc})}));
-                throw SemanticAbort();
-            }
             return;
         }
+        std::string what = (context == RestrictedExprContext::CharacterLength)
+            ? "a character length" : "an array bound";
         std::string name = ASRUtils::symbol_name(finder.local_sym);
         diag.add(Diagnostic(
             "the variable '" + name + "' is local to this scoping unit, so it "

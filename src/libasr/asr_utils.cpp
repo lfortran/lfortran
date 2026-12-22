@@ -30,10 +30,15 @@ public:
     SymbolTable* scope;
     const ASR::Variable_t* undefined = nullptr;
     std::unordered_set<const ASR::Variable_t*> metadata_seen;
+    std::vector<ASR::symbol_t*> ac_do_variables;
 
     EntryInitializerReference(SymbolTable* scope_) : scope(scope_) {}
 
     void visit_Var(const ASR::Var_t &x) {
+        if (std::find(ac_do_variables.begin(), ac_do_variables.end(),
+                x.m_v) != ac_do_variables.end()) {
+            return;
+        }
         ASR::symbol_t* sym = symbol_get_past_external(x.m_v);
         if (undefined != nullptr || !ASR::is_a<ASR::Variable_t>(*sym)) return;
         const ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
@@ -45,6 +50,20 @@ public:
                 !is_entry_initialized_local(*v)) {
             undefined = v;
         }
+    }
+
+    void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+        visit_expr(*x.m_start);
+        visit_expr(*x.m_end);
+        if (x.m_increment) visit_expr(*x.m_increment);
+        ASR::symbol_t* ac_do_var = ASR::is_a<ASR::Var_t>(*x.m_var)
+            ? ASR::down_cast<ASR::Var_t>(x.m_var)->m_v : nullptr;
+        ac_do_variables.push_back(ac_do_var);
+        for (size_t i = 0; i < x.n_values; i++) {
+            visit_expr(*x.m_values[i]);
+        }
+        visit_ttype(*x.m_type);
+        ac_do_variables.pop_back();
     }
 
     // Inquiries need no element values, but a deferred descriptor and the
