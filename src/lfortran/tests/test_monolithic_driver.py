@@ -600,6 +600,80 @@ def test_monolithic_retained_pdt_module_location_reporting(lfortran, workdir):
     return failures
 
 
+def test_temp_object_basename_collision_disambiguation(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as case_dir:
+        dir1 = os.path.join(case_dir, "dir1")
+        dir2 = os.path.join(case_dir, "dir2")
+        tmp_root = os.path.join(case_dir, "tmp")
+        os.makedirs(dir1, exist_ok=True)
+        os.makedirs(dir2, exist_ok=True)
+        os.makedirs(tmp_root, exist_ok=True)
+
+        f1 = os.path.join(dir1, "unit.f90")
+        f2 = os.path.join(dir2, "unit.f90")
+        exe = os.path.join(case_dir, "app")
+        with open(f1, "w") as f:
+            f.write(
+                "module unit_m1\n"
+                "implicit none\n"
+                "contains\n"
+                "integer function get_val()\n"
+                "    get_val = 7\n"
+                "end function\n"
+                "end module\n"
+            )
+        with open(f2, "w") as f:
+            f.write(
+                "program main\n"
+                "use unit_m1, only: get_val\n"
+                "implicit none\n"
+                "if (get_val() /= 7) error stop 1\n"
+                "print *, 'ok'\n"
+                "end program\n"
+            )
+
+        env = os.environ.copy()
+        env["TMPDIR"] = tmp_root
+        res = subprocess.run(
+            [lfortran, "--separate-compilation", "--save-temps", f1, f2, "-o", exe],
+            cwd=case_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            failures.append(
+                f"colliding-basename --separate-compilation failed: {res.stderr}"
+            )
+            return failures
+        kept = None
+        for line in res.stderr.splitlines():
+            prefix = "lfortran: temporary files kept in "
+            if line.startswith(prefix):
+                kept = line[len(prefix) :].strip()
+        if not kept or not os.path.isdir(kept):
+            failures.append(
+                f"expected kept temp dir reported on stderr, got: {res.stderr!r}"
+            )
+            return failures
+        try:
+            entries = sorted(os.listdir(kept))
+            if "unit.o" not in entries or "unit_1.o" not in entries:
+                failures.append(
+                    f"expected unit.o and unit_1.o in kept temp dir, got: {entries}"
+                )
+            run_res = run_cmd([exe], case_dir)
+            if run_res.returncode != 0 or run_res.stdout.strip() != "ok":
+                failures.append(
+                    f"colliding-basename executable failed: rc={run_res.returncode} "
+                    f"out={run_res.stdout!r} err={run_res.stderr!r}"
+                )
+        finally:
+            shutil.rmtree(kept, ignore_errors=True)
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -631,6 +705,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_retained_pdt_module_location_reporting(
+        args.lfortran, args.workdir
+    )
+    failures += test_temp_object_basename_collision_disambiguation(
         args.lfortran, args.workdir
     )
 

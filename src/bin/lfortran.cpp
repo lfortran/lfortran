@@ -5604,11 +5604,27 @@ int main_app(int argc, char *argv[]) {
     bool found_main = false;
     bool any_fortran_src = false;
     bool any_asr_src = false;
-    size_t temp_obj_counter = 0;
+    std::unordered_set<std::string> used_temp_object_names;
     auto make_temp_object_file = [&](const std::string &path_hint) {
-        std::string stem = std::filesystem::path(path_hint).filename()
-            .replace_extension(".o").string();
-        return temp_dir.file(std::to_string(temp_obj_counter++) + "_" + stem);
+        std::string hint = path_hint;
+        auto lparen = hint.rfind('(');
+        if (lparen != std::string::npos && !hint.empty() && hint.back() == ')'
+                && lparen + 1 < hint.size() - 1) {
+            hint = hint.substr(lparen + 1, hint.size() - lparen - 2);
+        }
+        std::string stem = std::filesystem::path(hint).filename().stem().string();
+        if (stem.empty()) {
+            stem = "object";
+        }
+        std::string candidate = stem + ".o";
+        if (used_temp_object_names.count(candidate)) {
+            size_t suffix = 1;
+            do {
+                candidate = stem + "_" + std::to_string(suffix++) + ".o";
+            } while (used_temp_object_names.count(candidate));
+        }
+        used_temp_object_names.insert(candidate);
+        return temp_dir.file(candidate);
     };
 
     std::vector<std::string> fortran_files;
