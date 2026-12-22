@@ -536,6 +536,10 @@ public:
     // name that the scoping units being visited do not declare can be. A
     // name declared only by the placeholder of a procedure interface, see
     // `pending_proc_placeholders`, is not declared yet either.
+    bool is_in_interface_body() const {
+        return is_interface;
+    }
+
     ProcedureDeclaredLater procedure_declared_later(const std::string &name) {
         for (ContainedProcedureScope *procedures = contained_procedure_scope;
                 procedures; procedures = procedures->enclosing) {
@@ -5731,6 +5735,8 @@ public:
 
             // Resolve AST node + set it in the holder.
             bool in_subroutine_or_function_copy{in_Subroutine}; in_Subroutine = true;
+            SetChar current_function_dependencies_copy = current_function_dependencies;
+            current_function_dependencies.clear(al);
             ASR::expr_t* call = nullptr;
             try {
                 visit_expr(*funcCall);
@@ -5741,6 +5747,7 @@ public:
             } catch (SemanticAbort &) {
                 current_scope = current_scope_copy;
                 in_Subroutine = in_subroutine_or_function_copy;
+                current_function_dependencies = current_function_dependencies_copy;
                 throw;
             }
             in_Subroutine = in_subroutine_or_function_copy;
@@ -5800,6 +5807,18 @@ public:
                     func->n_dependencies = func_dep.n;
                 }
             }
+            if (current_function_dependencies.size() > 0) {
+                SetChar func_dep;
+                func_dep.from_pointer_n_copy(al, func->m_dependencies, func->n_dependencies);
+                for (size_t i = 0; i < current_function_dependencies.size(); i++) {
+                    if (std::string(current_function_dependencies[i]) != std::string(func->m_name)) {
+                        func_dep.push_back(al, current_function_dependencies[i]);
+                    }
+                }
+                func->m_dependencies = func_dep.p;
+                func->n_dependencies = func_dep.n;
+            }
+            current_function_dependencies = current_function_dependencies_copy;
 
             // Revert current scope
             current_scope = current_scope_copy;
