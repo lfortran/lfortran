@@ -162,7 +162,7 @@ ASR::ttype_t* make_cptr_type(Allocator& al, const Location& loc,
         SymbolTable* scope, ASR::symbol_t* type_decl);
 ASR::expr_t* make_iso_c_null_constant(Allocator& al, const Location& loc,
         SymbolTable* scope, ASR::symbol_t* null_sym);
-void anchor_cptr_null_constant_to_type_declaration(Allocator& al,
+ASR::expr_t* anchor_cptr_null_constant_to_type_declaration(Allocator& al,
         ASR::expr_t* expr, ASR::Variable_t* var);
 // A parameter array of a use-associated derived type stores each element as a
 // StructConstant whose type symbol lives in the module that defined the type.

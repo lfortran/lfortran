@@ -16283,14 +16283,8 @@ public:
                     }
                 }
                 if ( variable_added_to_symtab != nullptr ) {
-                    // A derived type's own scope holds its members. An import
-                    // of a type used by an initializer belongs next to the type.
-                    SymbolTable *anchor_scope = current_scope;
-                    if (is_derived_type && current_scope->parent) {
-                        anchor_scope = current_scope->parent;
-                    }
-                    value = ASRUtils::anchor_struct_constants(al, value, anchor_scope);
-                    init_expr = ASRUtils::anchor_struct_constants(al, init_expr, anchor_scope);
+                    value = ASRUtils::anchor_struct_constants(al, value, current_scope);
+                    init_expr = ASRUtils::anchor_struct_constants(al, init_expr, current_scope);
                     variable_added_to_symtab->m_value = value;
                     variable_added_to_symtab->m_symbolic_value = init_expr;
                     variable_added_to_symtab->m_storage = storage_type;
@@ -16306,10 +16300,12 @@ public:
                             take_pending_protected(sym);
                         }
                     }
-                    ASRUtils::anchor_cptr_null_constant_to_type_declaration(
-                        al, variable_added_to_symtab->m_value, variable_added_to_symtab);
-                    ASRUtils::anchor_cptr_null_constant_to_type_declaration(
-                        al, variable_added_to_symtab->m_symbolic_value, variable_added_to_symtab);
+                    value = ASRUtils::anchor_cptr_null_constant_to_type_declaration(
+                        al, value, variable_added_to_symtab);
+                    init_expr = ASRUtils::anchor_cptr_null_constant_to_type_declaration(
+                        al, init_expr, variable_added_to_symtab);
+                    variable_added_to_symtab->m_value = value;
+                    variable_added_to_symtab->m_symbolic_value = init_expr;
                     if ( !is_implicitly_declared && !is_external) {
                         if ( symbols_having_only_attributes_without_type.find(sym) != symbols_having_only_attributes_without_type.end() ) {
                             ASR::symbol_t* symbol = symbols_having_only_attributes_without_type[sym];
