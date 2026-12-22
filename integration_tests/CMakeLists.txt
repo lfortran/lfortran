@@ -7724,6 +7724,12 @@ RUN(NAME openmp_external_runtime_01 LABELS gfortran llvm_omp
 RUN(NAME openmp_implicit_typing_01 LABELS gfortran llvm_omp
     EXTRA_ARGS --implicit-typing
     GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_fixed_form_01 LABELS gfortran llvm_omp
+    EXTRA_ARGS --fixed-form
+    GFORTRAN_ARGS -ffixed-form -fopenmp)
+RUN(NAME openmp_fixed_form_02 LABELS gfortran llvm_omp
+    EXTRA_ARGS --cpp --fixed-form
+    GFORTRAN_ARGS -cpp -ffixed-form -fopenmp)
 
 RUN(NAME nullify_01 LABELS gfortran fortran llvm)
 RUN(NAME nullify_02 LABELS gfortran fortran llvm)
