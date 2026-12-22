@@ -11082,6 +11082,8 @@ static inline void seq_unf_state_reset(struct UNIT_FILE *uf) {
 }
 
 // Begin reading from a sequential unformatted record if not already in one.
+// All the items of a READ statement come from this record, which
+// _lfortran_empty_read finishes at the end of the statement.
 // Returns 0 on success, -1 on EOF, 1 on error.
 static inline int seq_unf_begin_record(int32_t unit_num, FILE* filep) {
     struct UNIT_FILE *uf = find_unit(unit_num);
@@ -11097,27 +11099,6 @@ static inline int seq_unf_begin_record(int32_t unit_num, FILE* filep) {
         uf->seq_unf_pending = marker;
         uf->seq_unf_record_len = marker;
         uf->seq_unf_in_record = true;
-    }
-    return 0;
-}
-
-// Finish reading a sequential unformatted record if all bytes consumed.
-// In child I/O mode (DTIO), defer finishing the record until the parent
-// READ statement completes so subsequent child READs stay in the same record.
-// Returns 0 on success, 1 on error.
-static inline int seq_unf_finish_record(int32_t unit_num, FILE* filep) {
-    struct UNIT_FILE *uf = find_unit(unit_num);
-    if (!uf) return 1;
-    if (uf->lf_child_io_mode > 0) return 0;
-    if (uf->seq_unf_in_record && uf->seq_unf_pending == 0 && uf->seq_unf_record_len > 0) {
-        int32_t end_marker = 0;
-        if (unf_fread(&end_marker, sizeof(int32_t), 1, filep, unit_num) != 1) {
-            return 1;
-        }
-        if (end_marker != uf->seq_unf_record_len) {
-            return 1;
-        }
-        seq_unf_state_reset(uf);
     }
     return 0;
 }
@@ -14491,11 +14472,6 @@ LFORTRAN_API void _lfortran_read_int8(int8_t *p, int32_t unit_num, int32_t *iost
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(int8_t);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading int8_t.\n");
-                error_exit();
-            }
         } else {
             if (input_read(p, sizeof(*p), 1, filep) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -14630,11 +14606,6 @@ LFORTRAN_API void _lfortran_read_int16(int16_t *p, int32_t unit_num, int32_t *io
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(int16_t);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading int16_t.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(*p), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -14771,11 +14742,6 @@ LFORTRAN_API void _lfortran_read_int32(int32_t *p, int32_t unit_num, int32_t *io
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(int32_t);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Internal Compiler Error: Invalid trailing record marker while reading int32_t.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(int32_t), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -14907,11 +14873,6 @@ LFORTRAN_API void _lfortran_read_int64(int64_t *p, int32_t unit_num, int32_t *io
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(int64_t);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading int64_t.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(*p), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -15021,11 +14982,6 @@ LFORTRAN_API void _lfortran_read_int128(uint8_t *p, int32_t unit_num, int32_t *i
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(lf_int128);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading int128.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p128, sizeof(lf_int128), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -15158,11 +15114,6 @@ LFORTRAN_API void _lfortran_read_logical(bool *p, int32_t unit_num, int32_t *ios
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(int32_t);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading logical.\n");
-                error_exit();
-            }
             *p = (temp != 0);
         } else {
             int32_t temp = 0;
@@ -15249,11 +15200,6 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in int8 array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (input_read(p, sizeof(int8_t), array_size, filep) != (size_t)array_size) {
@@ -15364,11 +15310,6 @@ LFORTRAN_API void _lfortran_read_array_logical(void *p, int array_size, int kind
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in logical array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, kind, array_size, filep, unit_num) != (size_t)array_size) {
@@ -15480,11 +15421,6 @@ LFORTRAN_API void _lfortran_read_array_int16(int16_t *p, int array_size, int32_t
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in int16 array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(int16_t), array_size, filep, unit_num) != (size_t)array_size) {
@@ -15585,11 +15521,6 @@ LFORTRAN_API void _lfortran_read_array_int32(int32_t *p, int array_size, int32_t
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in int32 array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(int32_t), array_size, filep, unit_num) != (size_t)array_size) {
@@ -15689,11 +15620,6 @@ LFORTRAN_API void _lfortran_read_array_int64(int64_t *p, int array_size, int32_t
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in int64 array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(int64_t), array_size, filep, unit_num) != (size_t)array_size) {
@@ -15792,11 +15718,6 @@ LFORTRAN_API void _lfortran_read_array_int128(uint8_t *p, int array_size, int32_
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in int128 array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p128, sizeof(lf_int128), array_size, filep, unit_num) != (size_t)array_size) {
@@ -16005,24 +15926,17 @@ LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num,
                 error_exit();
             }
 
-            int32_t data_length = find_unit(unit_num)->seq_unf_pending;
-            if (data_length > p_len) data_length = (int32_t)p_len;
-
-            if (data_length > 0 && input_read(*p, sizeof(char), data_length, filep) != (size_t)data_length) {
+            if (find_unit(unit_num)->seq_unf_pending < p_len) {
+                if (iostat) { *iostat = 1; return; }
+                fprintf(stderr, "Error: Record too short for character.\n");
+                error_exit();
+            }
+            if (input_read(*p, sizeof(char), (size_t)p_len, filep) != (size_t)p_len) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 printf("Error reading data from file.\n");
                 error_exit();
             }
-
-            find_unit(unit_num)->seq_unf_pending -= data_length;
-
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                printf("Error: Mismatched record markers while reading character data.\n");
-                error_exit();
-            }
-
-            pad_with_spaces(*p, data_length, p_len);
+            find_unit(unit_num)->seq_unf_pending -= (int32_t)p_len;
         }
 
     } else {
@@ -16353,11 +16267,6 @@ LFORTRAN_API void _lfortran_read_float(float *p, int32_t unit_num, int32_t *iost
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(float);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading float.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(*p), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -16471,11 +16380,6 @@ LFORTRAN_API void _lfortran_read_complex_float(struct _lfortran_complex_32 *p, i
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(struct _lfortran_complex_32);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading complex float.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(float), 2, filep, unit_num) != 2) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -16589,11 +16493,6 @@ LFORTRAN_API void _lfortran_read_complex_double(struct _lfortran_complex_64 *p, 
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(struct _lfortran_complex_64);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading complex double.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(double), 2, filep, unit_num) != 2) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -16678,11 +16577,6 @@ LFORTRAN_API void _lfortran_read_array_complex_float(struct _lfortran_complex_32
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in complex float array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(float), 2 * (size_t)array_size, filep, unit_num) != 2 * (size_t)array_size) {
@@ -16783,11 +16677,6 @@ LFORTRAN_API void _lfortran_read_array_complex_double(struct _lfortran_complex_6
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in complex double array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(double), 2 * (size_t)array_size, filep, unit_num) != 2 * (size_t)array_size) {
@@ -17012,11 +16901,6 @@ LFORTRAN_API void _lfortran_read_float128(lf_float128 *p, int32_t unit_num, int3
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(lf_float128);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading double.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(*p), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -17099,11 +16983,6 @@ LFORTRAN_API void _lfortran_read_array_float128(lf_float128 *p, int array_size, 
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in double array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(lf_float128), array_size, filep, unit_num) != (size_t)array_size) {
@@ -17237,11 +17116,6 @@ LFORTRAN_API void _lfortran_read_complex_float128(struct _lfortran_complex_128 *
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(struct _lfortran_complex_128);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading complex double.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(lf_float128), 2, filep, unit_num) != 2) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -17326,11 +17200,6 @@ LFORTRAN_API void _lfortran_read_array_complex_float128(struct _lfortran_complex
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in complex double array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(lf_float128), 2 * (size_t)array_size, filep, unit_num) != 2 * (size_t)array_size) {
@@ -17430,11 +17299,6 @@ LFORTRAN_API void _lfortran_read_array_float(float *p, int array_size, int32_t s
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in float array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(float), array_size, filep, unit_num) != (size_t)array_size) {
@@ -17537,11 +17401,6 @@ LFORTRAN_API void _lfortran_read_array_double(double *p, int array_size, int32_t
                 }
             }
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in double array read.\n");
-                error_exit();
-            }
         } else {
             if (stride == 1) {
                 if (unf_fread(p, sizeof(double), array_size, filep, unit_num) != (size_t)array_size) {
@@ -17628,11 +17487,6 @@ LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_s
                 memset(p + got, ' ', want - got);
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)want;
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker in char array read.\n");
-                error_exit();
-            }
         } else {
             size_t got = input_read(p, sizeof(char), want, filep);
             if (got != want) {
@@ -17744,11 +17598,6 @@ LFORTRAN_API void _lfortran_read_double(double *p, int32_t unit_num, int32_t *io
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(double);
-            if (seq_unf_finish_record(unit_num, filep) != 0) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Invalid trailing record marker while reading double.\n");
-                error_exit();
-            }
         } else {
             if (unf_fread(p, sizeof(*p), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
@@ -20039,15 +19888,13 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             // advance to the next record.
             return;
         }
-        if (no_values) {
-            // No values were read in this READ statement. We need to begin
-            // and skip the entire record (handles `read(10)` with empty iolist).
-            int rc = seq_unf_begin_record(unit_num, fp);
-            if (rc != 0) {
-                if (iostat) { *iostat = (rc == -1) ? -1 : 1; return; }
-                fprintf(stderr, "Error reading record marker in empty read.\n");
-                error_exit();
-            }
+        // A READ statement that transferred no value, as `read(10)` or
+        // `read(10) (a(i), i=1,0)`, has not begun its record yet.
+        int rc = seq_unf_begin_record(unit_num, fp);
+        if (rc != 0) {
+            if (iostat) { *iostat = rc; return; }
+            fprintf(stderr, "Error reading record marker in empty read.\n");
+            error_exit();
         }
         if (uf && uf->seq_unf_in_record) {
             if (uf->seq_unf_pending > 0) {
