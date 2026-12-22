@@ -2028,6 +2028,8 @@ RUN(NAME submodule_66 LABELS gfortran llvm) # submodule shadowing host-associate
 RUN(NAME submodule_67 LABELS llvm) # submodule shadowing host-associated derived types and procedures (gfortran 15.3.0 rejects valid F2018 19.5.1.4 derived-type and procedure shadowing in submodules)
 RUN(NAME submodule_68a LABELS gfortran llvm_submodule EXTRAFILES submodule_68b.f90 submodule_68c.f90 submodule_68d.f90 submodule_68e.f90 submodule_68f.f90 submodule_68g.f90)
 RUN(NAME submodule_69 LABELS gfortran llvm)
+RUN(NAME submodule_70 LABELS gfortran llvm)
+RUN(NAME submodule_71a LABELS gfortran llvm_submodule EXTRAFILES submodule_71b.f90 submodule_71c.f90 submodule_71d.f90 submodule_71e.f90 submodule_71f.f90)
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)
