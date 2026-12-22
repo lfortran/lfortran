@@ -33475,6 +33475,123 @@ public:
         return cfi_desc;
     }
 
+    // Ensure an allocatable/pointer character array with a declared length
+    // has a descriptor carrying that length before passing it to an
+    // allocatable/pointer character array dummy. Struct-array elements skip
+    // eager allocatable array descriptor initialization (leaving the slot
+    // NULL), so without this a `len=*` dummy sees NULL (crashing on len())
+    // or allocates a zeroed string descriptor with length 0.
+    llvm::Value* ensure_char_array_descriptor_for_call_arg(
+            ASR::expr_t* actual, ASR::Variable_t* orig_arg, llvm::Value* arg_val) {
+        if (!actual || !orig_arg || !arg_val || !arg_val->getType()->isPointerTy()) {
+            return arg_val;
+        }
+        if (ASRUtils::expr_value(actual) != nullptr) {
+            return arg_val;
+        }
+        ASR::ttype_t* actual_type = ASRUtils::expr_type(actual);
+        ASR::ttype_t* dummy_type = orig_arg->m_type;
+        if (!LLVM::is_llvm_pointer(*actual_type) || !LLVM::is_llvm_pointer(*dummy_type)) {
+            return arg_val;
+        }
+        if (!ASRUtils::is_array(actual_type) || !ASRUtils::is_character(*actual_type) ||
+                !ASRUtils::is_array(dummy_type) || !ASRUtils::is_character(*dummy_type)) {
+            return arg_val;
+        }
+        ASR::array_physical_typeType actual_phys = ASRUtils::extract_physical_type(actual_type);
+        ASR::array_physical_typeType dummy_phys = ASRUtils::extract_physical_type(dummy_type);
+        if (actual_phys != ASR::array_physical_typeType::DescriptorArray ||
+                (dummy_phys != ASR::array_physical_typeType::DescriptorArray &&
+                 dummy_phys != ASR::array_physical_typeType::AssumedRankArray)) {
+            return arg_val;
+        }
+        ASR::String_t* actual_str = ASRUtils::get_string_type(actual_type);
+        ASR::String_t* dummy_str = ASRUtils::get_string_type(dummy_type);
+        if (actual_str->m_physical_type != ASR::string_physical_typeType::DescriptorString ||
+                dummy_str->m_physical_type != ASR::string_physical_typeType::DescriptorString ||
+                actual_str->m_len_kind != ASR::string_length_kindType::ExpressionLength ||
+                actual_str->m_len == nullptr) {
+            return arg_val;
+        }
+
+        // Do not dereference an optional dummy whose presence is tracked
+        // separately (if absent, its slot may be uninitialized or null).
+        if (ASR::is_a<ASR::Var_t>(*actual)) {
+            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(actual)->m_v);
+            if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                if (v->m_presence == ASR::presenceType::Optional ||
+                        (current_scope && current_scope->resolve_symbol(
+                            std::string("__libasr_is_present_") + v->m_name) != nullptr)) {
+                    return arg_val;
+                }
+            }
+        }
+
+        ASR::ttype_t* actual_array_type = ASRUtils::type_get_past_allocatable_pointer(actual_type);
+        llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(
+            actual, actual_array_type, module.get());
+        if (arg_val->getType() != desc_type->getPointerTo()->getPointerTo()) {
+            return arg_val;
+        }
+        llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
+            actual, ASRUtils::extract_type(actual_array_type), module.get());
+
+        llvm::Value* desc_ptr = llvm_utils->CreateLoad2(desc_type->getPointerTo(), arg_val);
+        llvm::Value* desc_is_null = builder->CreateICmpEQ(
+            desc_ptr, llvm::ConstantPointerNull::get(desc_type->getPointerTo()));
+
+        if (orig_arg->m_intent == ASR::intentType::In) {
+            // For intent(in), avoid mutating the actual's storage (which may
+            // be intent(in) / read-only) and avoid heap allocation: build a
+            // stack descriptor with null data and the declared length when
+            // the actual's descriptor is NULL.
+            llvm::Value* stack_desc = arr_descr->create_descriptor_alloca(
+                desc_type, "char_arr_in_desc");
+            llvm::Value* stack_str_desc = llvm_utils->CreateAlloca(
+                str_desc_type, nullptr, "char_arr_in_str_desc");
+            llvm::Value* stack_slot = llvm_utils->CreateAlloca(
+                desc_type->getPointerTo(), nullptr, "char_arr_in_slot");
+            llvm_utils->create_if_else(desc_is_null, [&]() {
+                builder->CreateStore(llvm::Constant::getNullValue(desc_type), stack_desc);
+                int n_dims = ASRUtils::extract_n_dims_from_ttype(actual_array_type);
+                arr_descr->set_rank(desc_type, stack_desc,
+                    llvm::ConstantInt::get(context, llvm::APInt(32, n_dims)));
+                builder->CreateStore(llvm::Constant::getNullValue(str_desc_type), stack_str_desc);
+                setup_string_length(stack_str_desc, actual_str, actual_str->m_len);
+                builder->CreateStore(stack_str_desc,
+                    arr_descr->get_pointer_to_data(desc_type, stack_desc));
+                builder->CreateStore(stack_desc, stack_slot);
+            }, []() {});
+            return builder->CreateSelect(desc_is_null, stack_slot, arg_val);
+        }
+
+        // For mutable dummies (intent(out), intent(inout), unspecified),
+        // lazily allocate the descriptor and string descriptor on the heap
+        // so allocations inside the callee write back into the actual and
+        // the owning scope's finalizer releases them cleanly.
+        llvm_utils->create_if_else(desc_is_null, [&]() {
+            llvm::Value* new_desc = arr_descr->allocate_descriptor_on_heap(desc_type);
+            llvm::Value* str_desc = llvm_utils->allocate_string_descriptor_on_heap(str_desc_type);
+            setup_string_length(str_desc, actual_str, actual_str->m_len);
+            builder->CreateStore(str_desc, arr_descr->get_pointer_to_data(desc_type, new_desc));
+            builder->CreateStore(new_desc, arg_val);
+        }, [&]() {
+            llvm::Value* data_ptr_ptr = arr_descr->get_pointer_to_data(desc_type, desc_ptr);
+            llvm::Value* str_desc = llvm_utils->CreateLoad2(
+                str_desc_type->getPointerTo(), data_ptr_ptr);
+            llvm::Value* str_desc_null = builder->CreateICmpEQ(
+                str_desc, llvm::ConstantPointerNull::get(str_desc_type->getPointerTo()));
+            llvm_utils->create_if_else(str_desc_null, [&]() {
+                llvm::Value* new_str_desc = llvm_utils->allocate_string_descriptor_on_heap(str_desc_type);
+                setup_string_length(new_str_desc, actual_str, actual_str->m_len);
+                builder->CreateStore(new_str_desc, data_ptr_ptr);
+            }, []() {});
+        });
+        return arg_val;
+    }
+
     template <typename T>
     std::vector<llvm::Value*> convert_call_args(const T &x, bool skip_self = false, size_t skip_self_idx = 0) {
         std::vector<llvm::Value *> args;
@@ -34963,6 +35080,11 @@ public:
                 }
             }
 
+            if (orig_arg && x_abi != ASR::abiType::BindC) {
+                tmp = ensure_char_array_descriptor_for_call_arg(
+                    x.m_args[i].m_value, orig_arg, tmp);
+            }
+
             // A scalar passed to a Fortran pointer/allocatable assumed-rank
             // dummy has a freshly constructed descriptor, but the dummy ABI
             // expects the address of a descriptor pointer. Array actuals
@@ -35105,8 +35227,14 @@ public:
                         llvm_utils->create_if_else(desc_is_null, [&]() {
                             llvm::Value* new_desc = arr_descr->allocate_descriptor_on_heap(desc_type);
                             if (ASRUtils::is_character(*elem_asr_type)) {
+                                llvm::Value* str_desc = llvm_utils->allocate_string_descriptor_on_heap(elem_llvm_type);
+                                ASR::String_t* str_type = ASRUtils::get_string_type(elem_asr_type);
+                                if (str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
+                                        str_type->m_len) {
+                                    setup_string_length(str_desc, str_type, str_type->m_len);
+                                }
                                 builder->CreateStore(
-                                    llvm_utils->allocate_string_descriptor_on_heap(elem_llvm_type),
+                                    str_desc,
                                     arr_descr->get_pointer_to_data(desc_type, new_desc));
                             }
                             builder->CreateStore(new_desc, desc_ptr_ptr);
