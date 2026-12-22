@@ -46,6 +46,9 @@ program read_real_hex_01
     write(u, '(A)') "-0X1p2"
     write(u, '(A)') "(0x10, 1.0)"
     write(u, '(A)') "(1.0, 0x10)"
+    write(u, '(A)') "1.0 0x10"
+    write(u, '(A)') "1.0 -0X1p2"
+    write(u, '(A)') "(1.5d1, -2.5e-1)"
     write(u, '(A)') "1.5d2"
     rewind(u)
 
@@ -67,9 +70,25 @@ program read_real_hex_01
     read(u, *, iostat=ios) z8
     if (ios <= 0) error stop 36
 
+    z4 = (-1.0_real32, -2.0_real32)
+    read(u, *, iostat=ios) z4
+    if (ios <= 0) error stop 37
+    if (z4 /= (-1.0_real32, -2.0_real32)) error stop 38
+
+    z8 = (-1.0_real64, -2.0_real64)
+    read(u, *, iostat=ios) z8
+    if (ios <= 0) error stop 39
+    if (z8 /= (-1.0_real64, -2.0_real64)) error stop 40
+
+    z8 = (-1.0_real64, -2.0_real64)
+    read(u, *, iostat=ios) z8
+    if (ios /= 0) error stop 91
+    if (abs(real(z8) - 15.0_real64) > 1.0e-12_real64 .or. &
+        abs(aimag(z8) + 0.25_real64) > 1.0e-12_real64) error stop 92
+
     x8 = -1.0_real64
     read(u, *, iostat=ios) x8
-    if (ios /= 0 .or. abs(x8 - 150.0_real64) > 1.0e-12_real64) error stop 37
+    if (ios /= 0 .or. abs(x8 - 150.0_real64) > 1.0e-12_real64) error stop 93
     close(u, status="delete")
 
     ! --- List-directed internal complex reads: hex floats must be rejected ---

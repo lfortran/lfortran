@@ -16567,6 +16567,44 @@ LFORTRAN_API void _lfortran_read_float(float *p, int32_t unit_num, int32_t *iost
     }
 }
 
+// Read the imaginary-part token for an unparenthesized list-directed complex
+// value. Returns true on success with `buffer` populated and `*delim_consumed`
+// indicating whether a trailing list separator was already consumed.
+static bool read_list_directed_imag_token(const list_directed_input *in,
+        char *buffer, size_t bufsize, bool *delim_consumed,
+        const char *err_msg, int32_t *iostat)
+{
+    *delim_consumed = false;
+    if (in->unit_num == -1) {
+        list_directed_token_status status = read_stdin_list_directed_token(
+            in, buffer, bufsize, iostat);
+        if (status == LD_TOKEN_OK) {
+            *delim_consumed = true;
+            return true;
+        }
+        if (iostat) {
+            if (*iostat == 0) *iostat = 1;
+            return false;
+        }
+        fprintf(stderr, "%s\n", err_msg);
+        error_exit();
+    }
+
+    int delim = 0;
+    list_directed_token_status status = read_list_directed_token(
+        in, iostat, buffer, bufsize, err_msg, NULL, &delim);
+    if (status == LD_TOKEN_OK) {
+        *delim_consumed = (delim == in->lsep);
+        return true;
+    }
+    if (iostat) {
+        if (*iostat == 0) *iostat = 1;
+        return false;
+    }
+    fprintf(stderr, "%s\n", err_msg);
+    error_exit();
+}
+
 // The list-directed input of one complex(4) item.
 static void read_list_directed_complex_float(struct _lfortran_complex_32 *p,
         const list_directed_input *in, int32_t *iostat)
@@ -16576,6 +16614,7 @@ static void read_list_directed_complex_float(struct _lfortran_complex_32 *p,
     FILE *filep = in->filep;
     char buffer[200];
     bool repeated = false;
+    bool delim_consumed = false;
     int rc = read_list_directed_complex_token(in, buffer, sizeof(buffer),
         &repeated);
     if (rc == -1) {
@@ -16605,17 +16644,25 @@ static void read_list_directed_complex_float(struct _lfortran_complex_32 *p,
             fprintf(stderr, "Error: Invalid complex float format '%s'.\n", buffer);
             error_exit();
         }
+        char im_buf[200];
+        if (!read_list_directed_imag_token(in, im_buf, sizeof(im_buf),
+                &delim_consumed,
+                "Error: Failed to read imaginary part of complex float.",
+                iostat)) {
+            return;
+        }
+        normalize_numeric_input(im_buf, dmode);
         float im_val = 0.0f;
-        if (input_scan(filep, "%f", &im_val) != 1) {
-            if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
-            fprintf(stderr, "Error: Failed to read imaginary part of complex float.\n");
+        if (!parse_fortran_float(im_buf, &im_val)) {
+            if (iostat) { *iostat = 1; return; }
+            fprintf(stderr, "Error: Invalid complex float format '%s'.\n", im_buf);
             error_exit();
         }
         p->re = re_val;
         p->im = im_val;
     }
     // Consume trailing comma
-    if (!repeated) {
+    if (!repeated && !delim_consumed) {
         skip_trailing_comma(filep, lsep);
     }
 }
@@ -16692,6 +16739,7 @@ static void read_list_directed_complex_double(struct _lfortran_complex_64 *p,
     FILE *filep = in->filep;
     char buffer[200];
     bool repeated = false;
+    bool delim_consumed = false;
     int rc = read_list_directed_complex_token(in, buffer, sizeof(buffer),
         &repeated);
     if (rc == -1) {
@@ -16721,16 +16769,24 @@ static void read_list_directed_complex_double(struct _lfortran_complex_64 *p,
             fprintf(stderr, "Error: Invalid complex double format '%s'.\n", buffer);
             error_exit();
         }
+        char im_buf[200];
+        if (!read_list_directed_imag_token(in, im_buf, sizeof(im_buf),
+                &delim_consumed,
+                "Error: Failed to read imaginary part of complex double.",
+                iostat)) {
+            return;
+        }
+        normalize_numeric_input(im_buf, dmode);
         double im_val = 0.0;
-        if (input_scan(filep, "%lf", &im_val) != 1) {
-            if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
-            fprintf(stderr, "Error: Failed to read imaginary part of complex double.\n");
+        if (!parse_fortran_double(im_buf, &im_val)) {
+            if (iostat) { *iostat = 1; return; }
+            fprintf(stderr, "Error: Invalid complex double format '%s'.\n", im_buf);
             error_exit();
         }
         p->re = re_val;
         p->im = im_val;
     }
-    if (!repeated) {
+    if (!repeated && !delim_consumed) {
         skip_trailing_comma(filep, lsep);
     }
 }
