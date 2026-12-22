@@ -7610,12 +7610,18 @@ ASR::expr_t* get_expr_size_expr(ASR::expr_t* x, bool inside_binop /* = false*/) 
         return get_binop_size_var<ASR::ComplexBinOp_t>(x);
     } else if (ASR::is_a<ASR::LogicalBinOp_t>(*x)) {
         return get_binop_size_var<ASR::LogicalBinOp_t>(x);
+    } else if (ASR::is_a<ASR::UnsignedIntegerBinOp_t>(*x)) {
+        return get_binop_size_var<ASR::UnsignedIntegerBinOp_t>(x);
     } else if (ASR::is_a<ASR::IntegerCompare_t>(*x)) {
         return get_binop_size_var<ASR::IntegerCompare_t>(x);
     } else if (ASR::is_a<ASR::RealCompare_t>(*x)) {
         return get_binop_size_var<ASR::RealCompare_t>(x);
     } else if (ASR::is_a<ASR::ComplexCompare_t>(*x)) {
         return get_binop_size_var<ASR::ComplexCompare_t>(x);
+    } else if (ASR::is_a<ASR::LogicalCompare_t>(*x)) {
+        return get_binop_size_var<ASR::LogicalCompare_t>(x);
+    } else if (ASR::is_a<ASR::UnsignedIntegerCompare_t>(*x)) {
+        return get_binop_size_var<ASR::UnsignedIntegerCompare_t>(x);
     } else if (ASR::is_a<ASR::StringCompare_t>(*x)) {
         return get_binop_size_var<ASR::StringCompare_t>(x);
     } else if (ASR::is_a<ASR::OverloadedCompare_t>(*x)) {
@@ -7629,6 +7635,11 @@ ASR::expr_t* get_expr_size_expr(ASR::expr_t* x, bool inside_binop /* = false*/) 
         }
     } else if (ASR::is_a<ASR::RealUnaryMinus_t>(*x)) {
         ASR::expr_t* arg = ASR::down_cast<ASR::RealUnaryMinus_t>(x)->m_arg;
+        if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
+            return get_expr_size_expr(arg);
+        }
+    } else if (ASR::is_a<ASR::ComplexUnaryMinus_t>(*x)) {
+        ASR::expr_t* arg = ASR::down_cast<ASR::ComplexUnaryMinus_t>(x)->m_arg;
         if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
             return get_expr_size_expr(arg);
         }
