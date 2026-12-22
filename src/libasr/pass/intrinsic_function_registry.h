@@ -1102,6 +1102,8 @@ enum class IntrinsicImpureFunctions : int64_t {
     System,
     GetPid,
     Etime,
+    FDate,
+    HostNm,
     // ...
 };
 
@@ -1620,6 +1622,126 @@ namespace Etime {
 
 } // namespace Etime
 
+namespace FDate {
+
+    static inline ASR::asr_t* create_FDate(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 0) {
+            append_error(diag, "fdate takes no arguments", loc);
+            return nullptr;
+        }
+        ASRBuilder b(al, loc);
+        ASR::ttype_t* str24 = b.String(b.i32(24), ASR::ExpressionLength);
+        return ASR::make_IntrinsicImpureFunction_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureFunctions::FDate),
+            args.p, args.n, 0, str24, nullptr);
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureFunction_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 0, "fdate takes no arguments",
+            x.base.base.loc, diagnostics);
+        require_impl(x.m_type && is_character(*x.m_type) && !is_array(x.m_type) &&
+            extract_kind_from_ttype_t(x.m_type) == 1,
+            "fdate result must be a scalar default-kind character",
+            x.base.base.loc, diagnostics);
+    }
+
+    // Both GNU forms use the same explicitly typed, length-aware C interface.
+    static inline ASR::stmt_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* buffer, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_fdate";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1));
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_subroutine_interface(
+            name, scope, types, {"buffer", "length"}, {false, true});
+        ASR::Variable_t* output = EXPR2VAR(ASR::down_cast<ASR::Function_t>(interface)->m_args[0]);
+        output->m_intent = ASR::intentType::Out;
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::call_arg_t> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, {loc, create_string_physical_cast(al, buffer, ASR::CChar)});
+        actuals.push_back(al, {loc, EXPR(ASR::make_StringLen_t(al, loc, buffer, int64, nullptr))});
+        return b.SubroutineCall(interface, actuals);
+    }
+
+    static inline ASR::expr_t* instantiate_FDate(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::call_arg_t>& new_args) {
+        declare_basic_variables("_lcompilers_fdate_function");
+        ASR::ttype_t* str24 = b.String(b.i32(24), ASR::ExpressionLength);
+        ASR::expr_t* result = declare("date", str24, ReturnVar);
+        body.push_back(al, runtime_call(al, loc, fn_symtab, result, dep));
+        ASR::symbol_t* function = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, function);
+        return b.Call(function, new_args, str24);
+    }
+
+} // namespace FDate
+
+namespace HostNm {
+
+    static inline ASR::asr_t* create_HostNm(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !GetCwd::valid_output(args[0])) {
+            append_error(diag, "hostnm requires one scalar default-kind character output variable", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureFunction_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureFunctions::HostNm),
+            args.p, args.n, 0, int32, nullptr);
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureFunction_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1, "hostnm requires one argument",
+            x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(GetCwd::valid_output(x.m_args[0]),
+                "hostnm requires a scalar default-kind character output variable",
+                x.base.base.loc, diagnostics);
+        }
+        require_impl(x.m_type && is_integer(*x.m_type) &&
+            extract_kind_from_ttype_t(x.m_type) == 4,
+            "hostnm result must be integer(4)", x.base.base.loc, diagnostics);
+    }
+
+    // Both GNU forms use the same explicitly typed, length-aware C interface.
+    static inline ASR::expr_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* buffer, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_hostnm";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1));
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_func(name, scope, int32, 2, types);
+        ASR::Variable_t* output = EXPR2VAR(ASR::down_cast<ASR::Function_t>(interface)->m_args[0]);
+        output->m_intent = ASR::intentType::Out;
+        output->m_value_attr = false;
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, create_string_physical_cast(al, buffer, ASR::CChar));
+        actuals.push_back(al, EXPR(ASR::make_StringLen_t(al, loc, buffer, int64, nullptr)));
+        return b.Call(interface, actuals, int32);
+    }
+
+    static inline ASR::expr_t* instantiate_HostNm(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::call_arg_t>& new_args) {
+        declare_basic_variables("_lcompilers_hostnm_function");
+        fill_func_arg_sub("buffer", b.String(nullptr, ASR::AssumedLength), Out);
+        ASR::expr_t* result = declare("status", int32, ReturnVar);
+        body.push_back(al, b.Assignment(result, runtime_call(al, loc, fn_symtab, args[0], dep)));
+        ASR::symbol_t* function = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, function);
+        return b.Call(function, new_args, int32);
+    }
+
+} // namespace HostNm
+
 typedef void (*verify_impure_function)(
     const ASR::IntrinsicImpureFunction_t&, diag::Diagnostics&);
 
@@ -1641,6 +1763,8 @@ namespace IntrinsicImpureFunctionRegistry {
             {"system", {&SystemFn::create_System, nullptr}},
             {"getpid", {&GetPidFn::create_GetPid, nullptr}},
             {"etime", {&Etime::create_Etime, nullptr}},
+            {"fdate", {&FDate::create_FDate, nullptr}},
+            {"hostnm", {&HostNm::create_HostNm, nullptr}},
         };
         return function_by_name_db;
     }
@@ -1664,6 +1788,8 @@ namespace IntrinsicImpureFunctionRegistry {
             case IntrinsicImpureFunctions::System: return &SystemFn::verify_args;
             case IntrinsicImpureFunctions::GetPid: return &GetPidFn::verify_args;
             case IntrinsicImpureFunctions::Etime: return &Etime::verify_args;
+            case IntrinsicImpureFunctions::FDate: return &FDate::verify_args;
+            case IntrinsicImpureFunctions::HostNm: return &HostNm::verify_args;
             default: return nullptr;
         }
     }
@@ -1676,6 +1802,8 @@ namespace IntrinsicImpureFunctionRegistry {
             case IntrinsicImpureFunctions::System: return &SystemFn::instantiate_System;
             case IntrinsicImpureFunctions::GetPid: return &GetPidFn::instantiate_GetPid;
             case IntrinsicImpureFunctions::Etime: return &Etime::instantiate_Etime;
+            case IntrinsicImpureFunctions::FDate: return &FDate::instantiate_FDate;
+            case IntrinsicImpureFunctions::HostNm: return &HostNm::instantiate_HostNm;
             default: return nullptr;
         }
     }
@@ -1690,6 +1818,8 @@ namespace IntrinsicImpureFunctionRegistry {
             case IntrinsicImpureFunctions::System:
             case IntrinsicImpureFunctions::GetPid:
             case IntrinsicImpureFunctions::Etime:
+            case IntrinsicImpureFunctions::FDate:
+            case IntrinsicImpureFunctions::HostNm:
                 return true;
             default: return false;
         }
@@ -1714,6 +1844,8 @@ inline std::string get_impure_intrinsic_name(int64_t x) {
         IMPURE_INTRINSIC_NAME_CASE(System)
         IMPURE_INTRINSIC_NAME_CASE(GetPid)
         IMPURE_INTRINSIC_NAME_CASE(Etime)
+        IMPURE_INTRINSIC_NAME_CASE(FDate)
+        IMPURE_INTRINSIC_NAME_CASE(HostNm)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }

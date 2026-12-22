@@ -22893,6 +22893,66 @@ LFORTRAN_API int32_t getpid_(void) {
     return _lfortran_getpid();
 }
 
+// fdate (GNU extension subroutine/function). Writes 24-char ctime string without newline.
+LFORTRAN_API void _lfortran_fdate(char* buffer, int64_t length) {
+    if (!buffer || length <= 0) return;
+    memset(buffer, ' ', (size_t)length);
+    time_t now = time(NULL);
+    if (now == (time_t)-1) return;
+#if defined(_WIN32)
+    char tmp[64];
+    if (ctime_s(tmp, sizeof(tmp), &now) != 0) return;
+    char* s = tmp;
+#elif defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    char* s = ctime(&now);
+    if (!s) return;
+#else
+    char tmp[64];
+    char* s = ctime_r(&now, tmp);
+    if (!s) return;
+#endif
+    size_t slen = strlen(s);
+    while (slen > 0 && (s[slen - 1] == '\n' || s[slen - 1] == '\r')) {
+        slen--;
+    }
+    _lfortran_copy_str_and_pad(buffer, length, s, (int64_t)slen, 1);
+}
+
+// hostnm (GNU extension subroutine/function).
+LFORTRAN_API int32_t _lfortran_hostnm(char* buffer, int64_t length) {
+#if defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    if (buffer && length > 0) memset(buffer, ' ', (size_t)length);
+    return ENOSYS;
+#else
+    if (!buffer || length <= 0) return EINVAL;
+    if ((uint64_t)length >= SIZE_MAX) return ENOMEM;
+    memset(buffer, ' ', (size_t)length);
+#if defined(_WIN32)
+    char name[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD size = MAX_COMPUTERNAME_LENGTH + 1;
+    if (GetComputerNameA(name, &size)) {
+        _lfortran_copy_str_and_pad(buffer, length, name, (int64_t)size, 1);
+        return 0;
+    }
+    DWORD err = GetLastError();
+    return (err == ERROR_BUFFER_OVERFLOW) ? ENAMETOOLONG : (int32_t)err;
+#else
+    size_t capacity = (size_t)length + 1;
+    char* name = (char*)internal_malloc(capacity);
+    if (!name) return ENOMEM;
+    name[capacity - 1] = '\0';
+    int ret = gethostname(name, capacity);
+    int32_t status = (ret == 0) ? 0 : errno;
+    if (ret == 0) {
+        name[capacity - 1] = '\0';
+        _lfortran_copy_str_and_pad(buffer, length, name, (int64_t)strlen(name), 1);
+    }
+    internal_free(name);
+    return status;
+#endif
+#endif
+}
+
 // get_command_argument
 LFORTRAN_API void _lfortran_get_command_argument_value(int n, char* receiver) {
     if (n >= 0 && n < _argc) {
