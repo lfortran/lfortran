@@ -28908,15 +28908,23 @@ public:
                             ASR::is_a<ASR::Var_t>(*arr_item->m_args[0].m_right)) {
                             ASR::Var_t* idx_var = ASR::down_cast<ASR::Var_t>(arr_item->m_args[0].m_right);
                             ASR::Var_t* loop_var = ASR::down_cast<ASR::Var_t>(idl->m_var);
-                            // The elements of a character array behind a pointer or
-                            // of an assumed-shape array may not be contiguous: the
-                            // general case below reads them one by one.
+                            // The elements of an array behind a pointer or of an
+                            // assumed-shape array may not be contiguous. The runtime
+                            // takes a stride only for a numeric or logical array read
+                            // from an external unit. The general case below reads
+                            // the others one by one, and also an array that depends
+                            // on the loop variable, as in (b(i)%a(i), i=1,n), and
+                            // characters from an internal unit, whose array read
+                            // does not handle null values.
                             ASR::ttype_t* item_arr_type = ASRUtils::expr_type(arr_item->m_v);
-                            bool may_have_gaps = ASRUtils::is_array_of_strings(item_arr_type) &&
-                                ASRUtils::extract_physical_type(item_arr_type) ==
+                            bool may_have_gaps = ASRUtils::extract_physical_type(item_arr_type) ==
                                     ASR::array_physical_typeType::DescriptorArray &&
                                 !ASRUtils::is_allocatable(item_arr_type);
-                            if (idx_var->m_v == loop_var->m_v && !may_have_gaps) {
+                            bool is_string_array = ASRUtils::is_array_of_strings(item_arr_type);
+                            bool one_by_one = is_string ? (may_have_gaps || is_string_array)
+                                : (may_have_gaps && is_string_array);
+                            if (idx_var->m_v == loop_var->m_v && !one_by_one &&
+                                    !ASRUtils::expr_references_symbol(arr_item->m_v, loop_var->m_v)) {
                                 // Get array data pointer
                                 int64_t ptr_loads_copy = ptr_loads;
                                 ptr_loads = 0;
@@ -28996,6 +29004,8 @@ public:
                                 bool is_pointer_array = (arr_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
                                     arr_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray);
                                 llvm::Value* descriptor_lbound = nullptr;
+                                llvm::Value* stride_val = llvm::ConstantInt::get(
+                                    llvm::Type::getInt32Ty(context), 1);
                                 if (is_pointer_array) {
                                     // Check if this is a dummy argument (passed by value as pointer)
                                     // vs local variable (stored as pointer-to-pointer, needs load)
@@ -29027,6 +29037,13 @@ public:
                                             arr_descr->get_pointer_to_dimension_descriptor_array(llvm_arr_type, arr_ptr),
                                             llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
                                         descriptor_lbound = arr_descr->get_lower_bound(dim_des);
+                                        if (may_have_gaps) {
+                                            data_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type,
+                                                data_ptr, arr_descr->get_offset(llvm_arr_type, arr_ptr));
+                                            stride_val = builder->CreateSExtOrTrunc(
+                                                rank_1_descriptor_stride(llvm_arr_type, arr_ptr),
+                                                llvm::Type::getInt32Ty(context));
+                                        }
                                     }
                                 }
 
@@ -29049,7 +29066,9 @@ public:
                                         builder->CreateMul(elem_len,
                                             builder->CreateSExtOrTrunc(offset, llvm_utils->i64)));
                                 } else {
-                                    section_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type, data_ptr, offset);
+                                    section_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type, data_ptr,
+                                        builder->CreateMul(offset, builder->CreateSExtOrTrunc(
+                                            stride_val, offset->getType())));
                                 }
 
                                 // Compute size: max(end - start + 1, 0)
@@ -29059,31 +29078,12 @@ public:
                                 // Convert size to i32
                                 size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 
-                                // Pointer-array string reads call the special API 
-                                // _lfortran_string_read_str_array so that passed input 
-                                // strings are copied into the target character array.
-                                if (is_string && is_string_elem) {
-                                    llvm::Type* char_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
-                                    llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
-                                    llvm::FunctionType* str_arr_ft = llvm::FunctionType::get(
-                                        llvm::Type::getVoidTy(context),
-                                        { char_ptr_type, i64_type, char_ptr_type, char_ptr_type,
-                                          i64_type, i64_type, i64_type, i64_type->getPointerTo() }, false);
-                                    llvm::Value* fmt_val = LCompilers::create_global_string_ptr(
-                                        context, *module, *builder, "%s");
-                                    std::vector<llvm::Value*> args = {str_src_data, str_src_len, fmt_val,
-                                        section_ptr, elem_len, builder->CreateSExt(size, i64_type),
-                                        llvm::ConstantInt::get(i64_type, 1), str_offset};
-                                    builder->CreateCall(module->getOrInsertFunction(
-                                            "_lfortran_string_read_str_array", str_arr_ft), args);
-                                } else if (is_string) {
+                                if (is_string) {
                                     emit_string_read_loop(elem_type, llvm_elem_type,
                                         section_ptr, size, str_src_data, str_src_len,
                                         iostat, str_offset, idl->m_values[0]);
                                 } else {
                                     llvm::Function* fn = get_read_function(arr_type);
-                                    llvm::Value* stride_val = llvm::ConstantInt::get(
-                                        llvm::Type::getInt32Ty(context), 1);
                                     if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
                                         int a_kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
                                         llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32, a_kind));
