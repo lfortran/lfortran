@@ -32843,6 +32843,32 @@ public:
         return actual;
     }
 
+    // On typed-pointer LLVM (< 15), bitcast a procedure-pointer call argument
+    // when its LLVM function-pointer type differs nominally from `formal`'s
+    // declared interface (e.g., named vs anonymous structs or implicit
+    // interfaces). When `as_pointer_slot` is true, `val` is the address of a
+    // procedure-pointer storage slot (`fntype**`); otherwise it is a function
+    // pointer value (`fntype*`). On opaque-pointer LLVM (>= 15), this is a
+    // no-op.
+    llvm::Value* bitcast_procedure_call_arg(llvm::Value* val,
+            const ASR::Variable_t& formal, bool as_pointer_slot) {
+#if LLVM_VERSION_MAJOR < 15
+        llvm::Type* expected_type = llvm_utils->get_type_from_ttype_t_util(
+            ASRUtils::type_get_past_pointer(formal.m_type),
+            formal.m_type_declaration, module.get());
+        if (as_pointer_slot) {
+            expected_type = expected_type->getPointerTo();
+        }
+        if (val->getType() != expected_type) {
+            val = builder->CreateBitCast(val, expected_type);
+        }
+#else
+        (void)formal;
+        (void)as_pointer_slot;
+#endif
+        return val;
+    }
+
     // Loads a complex actual argument (held as a pointer to {float, float} or
     // {double, double}) using the platform-specific bind(C) VALUE ABI,
     // matching LLVMUtils::get_arg_type_from_ttype_t.
@@ -33146,23 +33172,8 @@ public:
                                      (ASRUtils::is_pointer(arg->m_type) && ASRUtils::is_arg_dummy(arg->m_intent)));
                                 if( needs_func_ptr_load ) {
                                     // (FunctionType**) --> (FunctionType*)
-                                    bool pass_by_value = true;
-                                    if ( ASR::is_a<ASR::Function_t>(*func_subrout) ) {
-                                        ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(func_subrout);
-                                        size_t arg_idx = i;
-                                        if ( arg_idx < func->n_args && ASR::is_a<ASR::Var_t>(*func->m_args[arg_idx]) ){
-                                            ASR::symbol_t* func_var_sym = ASRUtils::symbol_get_past_external(
-                                                ASR::down_cast<ASR::Var_t>(func->m_args[arg_idx])->m_v);
-                                            if ( ASR::is_a<ASR::Variable_t>(*func_var_sym) ) {
-                                                ASR::Variable_t* func_variable = ASR::down_cast<ASR::Variable_t>(func_var_sym);
-                                                if ( func_variable->m_intent == ASRUtils::intent_inout || func_variable->m_intent == ASRUtils::intent_out ||
-                                                     ASRUtils::is_pointer(func_variable->m_type) ) {
-                                                    pass_by_value = false;
-                                                }
-                                            }
-                                        }
-                                    }
-
+                                    bool pass_by_value = !(orig_arg &&
+                                        LLVM::is_procedure_dummy_passed_by_reference(*orig_arg));
                                     if ( pass_by_value ) {
                                         // Pass-by-Value
                                         ASR::ttype_t* load_type = ASRUtils::type_get_past_pointer(arg->m_type);
@@ -33272,33 +33283,17 @@ public:
                             }
                         }
                     }
-#if LLVM_VERSION_MAJOR < 15
-                    // Bitcast procedure pointer if LLVM types don't match.
-                    // Handles implicit/explicit interfaces where LLVM generates
-                    // structurally equivalent but nominally different types
-                    // (e.g., named vs anonymous structs). When both actual and
-                    // formal are Pointer(FunctionType_t), tmp is at alloca
-                    // level (extra pointer), so compare at that level.
                     if (orig_arg &&
                             ASR::is_a<ASR::FunctionType_t>(
                                 *ASRUtils::type_get_past_pointer(arg->m_type)) &&
                             ASR::is_a<ASR::FunctionType_t>(
                                 *ASRUtils::type_get_past_pointer(orig_arg->m_type))) {
-                        llvm::Type* expected_type = llvm_utils->get_type_from_ttype_t_util(
-                            orig_arg->m_type, orig_arg->m_type_declaration, module.get());
-                        // When the variable is a procedure pointer stored in an
-                        // alloca, tmp has an extra pointer level. Match at that
-                        // level so we bitcast void({void*}*)** → void(%named*)**
-                        // rather than incorrectly casting void()** → void()*.
-                        if (ASRUtils::is_pointer(arg->m_type) &&
-                                ASRUtils::is_pointer(orig_arg->m_type)) {
-                            expected_type = expected_type->getPointerTo();
-                        }
-                        if (tmp->getType() != expected_type) {
-                            tmp = builder->CreateBitCast(tmp, expected_type);
-                        }
+                        // When both actual and formal are procedure pointers,
+                        // tmp is at storage-slot level (fntype**).
+                        bool as_pointer_slot = ASRUtils::is_pointer(arg->m_type) &&
+                            ASRUtils::is_pointer(orig_arg->m_type);
+                        tmp = bitcast_procedure_call_arg(tmp, *orig_arg, as_pointer_slot);
                     }
-#endif
                     // When the formal is a pointer type but the actual is not,
                     // wrap the value with an extra pointer level. Skip this when
                     // the formal is a class type — convert_to_polymorphic_arg
@@ -33336,22 +33331,13 @@ public:
                         LCOMPILERS_ASSERT(llvm_symtab_fn_arg.find(h) != llvm_symtab_fn_arg.end());
                     }
                     tmp = get_procedure_value(fn);
-#if LLVM_VERSION_MAJOR < 15
-                    // Bitcast function pointer if LLVM types don't match.
-                    // Handles implicit interfaces and typed-pointer LLVM
-                    // where named vs anonymous struct types may differ.
                     // Must happen BEFORE alloca wrapping to preserve the
                     // correct pointer indirection level.
                     if (orig_arg && orig_arg->m_type_declaration &&
                             ASR::is_a<ASR::FunctionType_t>(
                             *ASRUtils::type_get_past_pointer(orig_arg->m_type))) {
-                        llvm::Type* expected_type = llvm_utils->get_type_from_ttype_t_util(
-                            ASRUtils::type_get_past_pointer(orig_arg->m_type), orig_arg->m_type_declaration, module.get());
-                        if (tmp->getType() != expected_type) {
-                            tmp = builder->CreateBitCast(tmp, expected_type);
-                        }
+                        tmp = bitcast_procedure_call_arg(tmp, *orig_arg, false);
                     }
-#endif
                     // If the target parameter is a procedure pointer,
                     // wrap the function pointer in an alloca
                     if (orig_arg &&
@@ -33418,14 +33404,8 @@ public:
                     ASRUtils::type_get_past_allocatable(
                         ASRUtils::expr_type(x.m_args[i].m_value)))) ) {
                 ASR::expr_t* actual = x.m_args[i].m_value;
-                bool pass_by_ref = orig_arg && orig_arg->m_type_declaration &&
-                    ASR::is_a<ASR::Function_t>(
-                        *ASRUtils::symbol_get_past_external(orig_arg->m_type_declaration)) &&
-                    ASR::is_a<ASR::FunctionType_t>(
-                        *ASRUtils::type_get_past_pointer(orig_arg->m_type)) &&
-                    (ASRUtils::is_pointer(orig_arg->m_type) ||
-                     orig_arg->m_intent == ASRUtils::intent_out ||
-                     orig_arg->m_intent == ASRUtils::intent_inout);
+                bool pass_by_ref = orig_arg &&
+                    LLVM::is_procedure_dummy_passed_by_reference(*orig_arg);
                 bool actual_has_storage = false;
                 if (ASR::is_a<ASR::StructInstanceMember_t>(*actual) &&
                         ASRUtils::expr_value(actual) == nullptr) {
@@ -33456,29 +33436,13 @@ public:
                     // directly so pointer association changes in the callee
                     // update the caller's component.
                     this->visit_expr_wrapper(actual, false);
-#if LLVM_VERSION_MAJOR < 15
-                    llvm::Type* expected_type = llvm_utils->get_type_from_ttype_t_util(
-                        ASRUtils::type_get_past_pointer(orig_arg->m_type),
-                        orig_arg->m_type_declaration, module.get())->getPointerTo();
-                    if (tmp->getType() != expected_type) {
-                        tmp = builder->CreateBitCast(tmp, expected_type);
-                    }
-#endif
+                    tmp = bitcast_procedure_call_arg(tmp, *orig_arg, true);
                 } else {
                     this->visit_expr_wrapper(actual, true);
                     if (orig_arg && orig_arg->m_type_declaration &&
                             ASR::is_a<ASR::FunctionType_t>(
                             *ASRUtils::type_get_past_pointer(orig_arg->m_type))) {
-#if LLVM_VERSION_MAJOR < 15
-                        // Bitcast function pointer if LLVM types don't match.
-                        // Handles both implicit and explicit interfaces where
-                        // typed-pointer LLVM generates mismatching types.
-                        llvm::Type* expected_type = llvm_utils->get_type_from_ttype_t_util(
-                            ASRUtils::type_get_past_pointer(orig_arg->m_type), orig_arg->m_type_declaration, module.get());
-                        if (tmp->getType() != expected_type) {
-                            tmp = builder->CreateBitCast(tmp, expected_type);
-                        }
-#endif
+                        tmp = bitcast_procedure_call_arg(tmp, *orig_arg, false);
                         if (pass_by_ref) {
                             llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
                             builder->CreateStore(tmp, target);
