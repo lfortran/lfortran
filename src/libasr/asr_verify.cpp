@@ -5266,6 +5266,19 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_IntegerConstant(x);
     }
 
+    // Whether `v` is the value of a real(4) number, as the constants of kind 4
+    // hold: a result computed in double must be rounded before it is stored.
+    static bool is_real4_value(double v) {
+        return std::isnan(v) || ASRUtils::round_to_kind_double(v, 4) == v;
+    }
+
+    void visit_RealConstant(const RealConstant_t& x) {
+        require(ASRUtils::extract_kind_from_ttype_t(x.m_type) != 4 ||
+                is_real4_value(x.m_r),
+            "the value of a real(4) RealConstant must be rounded to real(4)");
+        BaseWalkVisitor<VerifyVisitor>::visit_RealConstant(x);
+    }
+
     void visit_ComplexConstant(const ComplexConstant_t& x) {
         require(ASRUtils::is_complex(*x.m_type),
             "ComplexConstant::m_type must be a complex type");
@@ -5277,6 +5290,10 @@ public:
                 "the parts of a complex(16) ComplexConstant must point to "
                 "binary128 values");
         }
+        require(ASRUtils::extract_kind_from_ttype_t(x.m_type) != 4 ||
+                (is_real4_value(x.m_re) && is_real4_value(x.m_im)),
+            "the parts of a complex(4) ComplexConstant must be rounded to "
+            "real(4)");
         BaseWalkVisitor<VerifyVisitor>::visit_ComplexConstant(x);
     }
 

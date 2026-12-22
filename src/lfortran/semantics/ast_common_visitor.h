@@ -12258,6 +12258,10 @@ public:
                                                                 ASRUtils::expr_value(init_val)) {
                                                                 init_val = ASRUtils::expr_value(init_val);
                                                             }
+                                                        } else if (ASRUtils::is_real(*v->m_type) && !ASRUtils::is_wide_float_kind(
+                                                                ASRUtils::extract_kind_from_ttype_t(v->m_type))) {
+                                                            init_val = ASRUtils::make_RealConstant_util(al, x.base.base.loc,
+                                                                ASRUtils::real_constant_get_double(rc), v->m_type);
                                                         } else {
                                                             init_val = ASRUtils::EXPR(ASR::make_RealConstant_t(al, x.base.base.loc, rc->m_r, v->m_type));
                                                         }
@@ -12298,7 +12302,7 @@ public:
                                                             }
                                                         }
                                                         if (ASRUtils::is_real(*v->m_type)) {
-                                                            value = ASRUtils::EXPR(ASR::make_RealConstant_t(al, x.base.base.loc, re_val, v->m_type));
+                                                            value = ASRUtils::make_RealConstant_util(al, x.base.base.loc, re_val, v->m_type);
                                                             init_val = ASRUtils::EXPR(ASR::make_Cast_t(al, x.base.base.loc, init_val,
                                                                 ASR::cast_kindType::ComplexToReal, v->m_type, value, nullptr));
                                                         } else if (ASRUtils::is_integer(*v->m_type)) {
@@ -16031,8 +16035,8 @@ public:
                                                     ASR::RealConstant_t *real_const = ASR::down_cast<ASR::RealConstant_t>(e);
                                                     // Existing behavior: the value is truncated to an integer
                                                     double val = static_cast<double>(static_cast<int64_t>(real_const->m_r));
-                                                    ASR::expr_t *real_const2 = ASRUtils::EXPR(ASR::make_RealConstant_t(al, real_const->base.base.loc,
-                                                        val, ASRUtils::type_get_past_array(cast_type)));
+                                                    ASR::expr_t *real_const2 = ASRUtils::make_RealConstant_util(al, real_const->base.base.loc,
+                                                        val, ASRUtils::type_get_past_array(cast_type));
                                                     body.push_back(al, real_const2);
                                                     is_convertible = true;
                                                 } else {
@@ -16080,8 +16084,8 @@ public:
                                                     ASR::ComplexConstant_t *complex_const = ASR::down_cast<ASR::ComplexConstant_t>(e);
                                                     // Existing behavior: the value is truncated to an integer
                                                     double val = static_cast<double>(static_cast<int64_t>(ASRUtils::complex_constant_re(complex_const)));
-                                                    ASR::expr_t *real_const = ASRUtils::EXPR(ASR::make_RealConstant_t(al, complex_const->base.base.loc,
-                                                        val, ASRUtils::type_get_past_array(cast_type)));
+                                                    ASR::expr_t *real_const = ASRUtils::make_RealConstant_util(al, complex_const->base.base.loc,
+                                                        val, ASRUtils::type_get_past_array(cast_type));
                                                     body.push_back(al, real_const);
                                                     is_convertible = true;
                                                 } else {
@@ -28880,8 +28884,8 @@ public:
                         *ASRUtils::expr_value(arg))) {
                 double dval = ASR::down_cast<ASR::LogicalConstant_t>(
                                         ASRUtils::expr_value(arg))->m_value;
-                value =  ASR::down_cast<ASR::expr_t>(make_RealConstant_t(al,
-                                loc, dval, to_type));
+                value =  ASRUtils::make_RealConstant_util(al,
+                                loc, dval, to_type);
             }
             return (ASR::asr_t *)ASR::down_cast<ASR::expr_t>(ASR::make_Cast_t(
                 al, loc, arg, ASR::cast_kindType::LogicalToReal,
