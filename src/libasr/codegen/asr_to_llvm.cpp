@@ -236,6 +236,61 @@ public:
     }
 };
 
+// The threadprivate variables that a procedure or a program uses itself, in
+// its declarations, its body and its blocks, but not in the procedures it
+// contains.
+class ThreadprivateVariables : public ASR::BaseWalkVisitor<ThreadprivateVariables> {
+public:
+    std::vector<ASR::Variable_t*> variables;
+
+    template <typename T>
+    void visit_scope(const T &x) {
+        for (auto &item : x.m_symtab->get_scope()) {
+            visit_symbol(*item.second);
+        }
+        for (size_t i = 0; i < x.n_body; i++) {
+            visit_stmt(*x.m_body[i]);
+        }
+    }
+
+    void add(ASR::symbol_t *sym) {
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (sym == nullptr || !ASR::is_a<ASR::Variable_t>(*sym)) return;
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+        if (v->m_storage == ASR::storage_typeType::Threadprivate &&
+                std::find(variables.begin(), variables.end(), v) == variables.end()) {
+            variables.push_back(v);
+        }
+    }
+
+    void visit_Var(const ASR::Var_t &x) {
+        add(x.m_v);
+    }
+
+    void visit_Function(const ASR::Function_t &) {}
+
+    // A namelist statement names only the group, which may be one of the host
+    // or of a module, and the group names its variables without a Var.
+    void add_namelist(ASR::symbol_t *nml) {
+        if (nml == nullptr) return;
+        ASR::Namelist_t *group = ASR::down_cast<ASR::Namelist_t>(
+            ASRUtils::symbol_get_past_external(nml));
+        for (size_t i = 0; i < group->n_var_list; i++) {
+            add(group->m_var_list[i]);
+        }
+    }
+
+    void visit_FileRead(const ASR::FileRead_t &x) {
+        add_namelist(x.m_nml);
+        BaseWalkVisitor::visit_FileRead(x);
+    }
+
+    void visit_FileWrite(const ASR::FileWrite_t &x) {
+        add_namelist(x.m_nml);
+        BaseWalkVisitor::visit_FileWrite(x);
+    }
+};
+
 // Whether an expression has an array element whose subscript references
 // `variable`, such as b(i) in c(b(i)) for the variable i.
 class ElementIndexedByVariable : public ASR::BaseWalkVisitor<ElementIndexedByVariable> {
@@ -1768,6 +1823,20 @@ public:
         bool defined_here; // This translation unit defines the module variable.
     };
     std::vector<struct_array_global> struct_array_global_members_details;
+    struct threadprivate_setup { /* A threadprivate variable that each thread sets up before it uses its copy */
+        ASR::Variable_t* v;
+        llvm::GlobalVariable* storage;
+        llvm::Function* setup;
+        // The parts of the storage that hold an address of other per-thread
+        // storage, and that address: it is not a link-time constant.
+        std::vector<std::pair<llvm::Constant*, llvm::Constant*>> addresses;
+        std::vector<struct_global> struct_members;
+        std::vector<struct_array_global> struct_array_members;
+    };
+    std::vector<threadprivate_setup> threadprivate_setups;
+    // The global of each variable that the procedure being emitted uses
+    // through a local reference, see emit_threadprivate_setup_calls.
+    std::vector<std::pair<uint64_t, llvm::Value*>> threadprivate_globals;
     struct variable_inital_value { /* Saves information for variables that need to be initialized once. To be initialized in `program`*/
         ASR::Variable_t* v;
         llvm::Value* target_var; // Corresponds to variable `v` in llvm IR.
@@ -3781,6 +3850,8 @@ public:
         // the ASR already calls those where Fortran says they run.
         emit_global_init_ctor(x);
 
+        emit_threadprivate_setups();
+
         // Metal has no separate device object file, so the shader source this
         // translation unit generated is embedded here and registered under
         // every kernel name it defines. Loading a kernel is then a name
@@ -3862,6 +3933,223 @@ public:
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
         llvm::appendToGlobalCtors(*module, F, 65534);
+    }
+
+    // Whether each thread has to set up its copy of the threadprivate variable
+    // `x` at run time. The translation unit that defines `x` and those that
+    // only use it must agree, so this depends on the declaration alone.
+    static bool threadprivate_needs_setup(const ASR::Variable_t &x) {
+        if (ASRUtils::is_allocatable_or_pointer(x.m_type)) {
+            return ASRUtils::is_array(x.m_type)
+                || ASRUtils::is_static_pointer_association(x);
+        }
+        return ASRUtils::is_character(*x.m_type)
+            || (x.m_abi != ASR::abiType::BindC
+                && ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(x.m_type)));
+    }
+
+    // Returns the static initializer `value` of the threadprivate storage
+    // `s.storage`, or of the part of it that `path` selects, without the
+    // addresses of per-thread storage, which are recorded in `s.addresses`.
+    // The helper globals that hold the data `value` refers to, such as an
+    // array descriptor or the characters of a string, become per-thread too.
+    llvm::Constant* extract_thread_local_addresses(threadprivate_setup &s,
+            llvm::Constant* value, std::vector<llvm::Constant*> &path,
+            const std::set<llvm::GlobalVariable*> &helpers) {
+        if (value->getType()->isPointerTy()) {
+            llvm::GlobalVariable* base = llvm::dyn_cast<llvm::GlobalVariable>(
+                value->stripInBoundsOffsets());
+            if (base == nullptr) return value;
+            if (helpers.find(base) != helpers.end() && !base->isThreadLocal()) {
+                base->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
+                if (base->hasInitializer()) {
+                    std::vector<llvm::Constant*> base_path = {path[0]};
+                    llvm::GlobalVariable* storage = s.storage;
+                    s.storage = base;
+                    base->setInitializer(extract_thread_local_addresses(s,
+                        base->getInitializer(), base_path, helpers));
+                    s.storage = storage;
+                }
+            }
+            if (!base->isThreadLocal()) return value;
+            s.addresses.push_back({llvm::ConstantExpr::getInBoundsGetElementPtr(
+                s.storage->getValueType(), s.storage, path), value});
+            return llvm::Constant::getNullValue(value->getType());
+        }
+        if (!llvm::isa<llvm::ConstantStruct>(value)
+                && !llvm::isa<llvm::ConstantArray>(value)) {
+            return value;
+        }
+        std::vector<llvm::Constant*> elements;
+        for (unsigned i = 0; i < value->getNumOperands(); i++) {
+            path.push_back(llvm::ConstantInt::get(
+                llvm::Type::getInt32Ty(context), i));
+            elements.push_back(extract_thread_local_addresses(s,
+                llvm::cast<llvm::Constant>(value->getOperand(i)), path, helpers));
+            path.pop_back();
+        }
+        if (llvm::StructType* type = llvm::dyn_cast<llvm::StructType>(value->getType())) {
+            return llvm::ConstantStruct::get(type, elements);
+        }
+        return llvm::ConstantArray::get(
+            llvm::cast<llvm::ArrayType>(value->getType()), elements);
+    }
+
+    // Makes the storage `address` of the threadprivate variable `x`, which
+    // visit_Variable just laid out, per-thread. `last_global` is the last
+    // global that existed before that, so the later ones are its helpers.
+    void make_storage_threadprivate(const ASR::Variable_t &x, llvm::Value* address,
+            llvm::GlobalVariable* last_global) {
+        llvm::GlobalVariable* storage = llvm::dyn_cast<llvm::GlobalVariable>(
+            address->stripPointerCasts());
+        if (storage == nullptr) {
+            throw CodeGenError("threadprivate variable '" + std::string(x.m_name)
+                + "' that shares the storage of another variable is not "
+                "supported yet", x.base.base.loc);
+        }
+        storage->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
+        threadprivate_setup s;
+        s.v = const_cast<ASR::Variable_t*>(&x);
+        s.storage = storage;
+        s.setup = nullptr;
+        if (!allocatable_array_details.empty()
+                && allocatable_array_details.back().var == &x) {
+            allocatable_array_details.pop_back();
+        }
+        if (!struct_global_members_details.empty()
+                && struct_global_members_details.back().ptr == address) {
+            if (threadprivate_needs_setup(x)) {
+                s.struct_members.push_back(struct_global_members_details.back());
+            }
+            struct_global_members_details.pop_back();
+        }
+        if (!struct_array_global_members_details.empty()
+                && struct_array_global_members_details.back().ptr == address) {
+            s.struct_array_members.push_back(
+                struct_array_global_members_details.back());
+            struct_array_global_members_details.pop_back();
+        }
+        if (storage->hasInitializer()) {
+            std::set<llvm::GlobalVariable*> helpers;
+            auto g = last_global == nullptr ? module->global_begin()
+                : std::next(last_global->getIterator());
+            for (; g != module->global_end(); ++g) {
+                if (!g->isConstant()) {
+                    helpers.insert(&*g);
+                }
+            }
+            std::vector<llvm::Constant*> path = {llvm::ConstantInt::get(
+                llvm::Type::getInt32Ty(context), 0)};
+            storage->setInitializer(extract_thread_local_addresses(s,
+                storage->getInitializer(), path, helpers));
+        }
+        if (!threadprivate_needs_setup(x)) {
+            if (!s.addresses.empty() || !s.struct_array_members.empty()) {
+                throw CodeGenError("threadprivate variable '"
+                    + std::string(x.m_name) + "' of this type is not supported yet",
+                    x.base.base.loc);
+            }
+            return;
+        }
+        llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::ExternalLinkage;
+        if (storage->hasLocalLinkage()) {
+            linkage = llvm::GlobalValue::InternalLinkage;
+        } else if (storage->hasCommonLinkage() || storage->hasWeakLinkage()) {
+            linkage = llvm::GlobalValue::WeakODRLinkage;
+        }
+        s.setup = llvm::Function::Create(llvm::FunctionType::get(
+            llvm::Type::getVoidTy(context), {}, false), linkage,
+            threadprivate_setup_name(storage), module.get());
+        // Inlined into the entry block of a procedure, its branch would move
+        // the allocas after it out of that block.
+        s.setup->addFnAttr(llvm::Attribute::NoInline);
+        threadprivate_setups.push_back(s);
+    }
+
+    static std::string threadprivate_setup_name(const llvm::GlobalVariable* storage) {
+        return storage->getName().str() + ".thread_setup";
+    }
+
+    // Defines the setup procedure of every threadprivate variable this
+    // translation unit defines. Its first call in a thread sets that thread's
+    // copy up, as a static initializer and the startup of the program do for
+    // a variable that all threads share.
+    void emit_threadprivate_setups() {
+        for (threadprivate_setup &s : threadprivate_setups) {
+            if (s.storage->isDeclaration()) continue;
+            llvm::Type* i1 = llvm::Type::getInt1Ty(context);
+            llvm::GlobalVariable* done = new llvm::GlobalVariable(*module, i1,
+                false, llvm::GlobalValue::InternalLinkage,
+                llvm::ConstantInt::getFalse(context),
+                s.storage->getName().str() + ".thread_setup_done");
+            done->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
+            builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", s.setup));
+            builder->SetCurrentDebugLocation(nullptr);
+            llvm_utils->create_if_else(builder->CreateNot(
+                    builder->CreateLoad(i1, done)), [&]() {
+                builder->CreateStore(llvm::ConstantInt::getTrue(context), done);
+                for (auto &item : s.addresses) {
+                    // A pointer may be associated with another threadprivate
+                    // variable, whose storage then has to be ready as well.
+                    llvm::Function* target_setup = module->getFunction(
+                        threadprivate_setup_name(llvm::cast<llvm::GlobalVariable>(
+                            item.second->stripInBoundsOffsets())));
+                    if (target_setup != nullptr) {
+                        builder->CreateCall(target_setup, {});
+                    }
+                    builder->CreateStore(item.second, item.first);
+                }
+                struct_global_members_details = s.struct_members;
+                struct_array_global_members_details = s.struct_array_members;
+                emit_global_struct_members_setup();
+            }, [](){});
+            builder->CreateRetVoid();
+            builder->ClearInsertionPoint();
+        }
+    }
+
+    // Sets up the running thread's copy of the threadprivate variables that
+    // the procedure or program `x` uses. This runs on entry, before the
+    // declarations of `x`, which may use them.
+    template <typename T>
+    void emit_threadprivate_setup_calls(const T &x) {
+        if (threadprivate_setups.empty()) return;
+        ThreadprivateVariables uses;
+        uses.visit_scope(x);
+        for (ASR::Variable_t *v : uses.variables) {
+            auto s = std::find_if(threadprivate_setups.begin(),
+                threadprivate_setups.end(), [&](const threadprivate_setup &s) {
+                    return s.v == v;
+                });
+            if (s == threadprivate_setups.end()) continue;
+            builder->CreateCall(s->setup, {});
+            if (ASRUtils::is_allocatable(v->m_type)
+                    && ASRUtils::is_array(v->m_type)) {
+                // The global always points to the same descriptor in a
+                // thread. Look it up once: finding the address of
+                // per-thread storage is a call on some platforms, too slow
+                // for every element access of a loop.
+                uint64_t h = get_hash((ASR::asr_t*)v);
+                llvm::Type* type = s->storage->getValueType();
+                llvm::Value* reference = llvm_utils->CreateAlloca(type, nullptr,
+                    std::string(v->m_name) + "_threadprivate");
+                builder->CreateStore(builder->CreateLoad(type, s->storage), reference);
+                threadprivate_globals.push_back({h, llvm_symtab[h]});
+                llvm_symtab[h] = reference;
+                if (alias_info_enabled()) {
+                    descriptor_pointer_slots.insert(reference);
+                }
+            }
+        }
+    }
+
+    // Undoes the local references of emit_threadprivate_setup_calls at the
+    // end of the procedure they belong to.
+    void restore_threadprivate_globals() {
+        for (auto &item : threadprivate_globals) {
+            llvm_symtab[item.first] = item.second;
+        }
+        threadprivate_globals.clear();
     }
 
     // `ASRUtils::struct_needs_member_init` for a global of the derived type
@@ -9747,6 +10035,26 @@ public:
         // translation unit, just referenced).
         LCOMPILERS_ASSERT(x.m_intent == intent_local || x.m_intent == ASRUtils::intent_unspecified
             || x.m_abi == ASR::abiType::ExternalUndefined);
+        bool threadprivate = x.m_storage == ASR::storage_typeType::Threadprivate;
+        llvm::GlobalVariable *last_global = nullptr;
+        if (threadprivate) {
+            if (x.m_symbolic_value != nullptr) {
+                // Lay out the variables its initializer refers to first: they
+                // are not helpers of its own storage.
+                ReferencedVariables targets;
+                targets.visit_expr(*x.m_symbolic_value);
+                for (ASR::symbol_t *target : targets.variables) {
+                    if (target != &x.base && ASR::is_a<ASR::Variable_t>(*target) &&
+                            llvm_symtab.find(get_hash((ASR::asr_t*)target))
+                                == llvm_symtab.end()) {
+                        visit_Variable(*ASR::down_cast<ASR::Variable_t>(target));
+                    }
+                }
+            }
+            if (!module->global_empty()) {
+                last_global = &*std::prev(module->global_end());
+            }
+        }
         bool external = (x.m_abi != ASR::abiType::Source);
         // BindC variables defined in this module (intent local) are
         // definitions, not external declarations, unless their module is
@@ -10302,7 +10610,8 @@ public:
                     llvm::GlobalVariable *gv = module->getNamedGlobal(llvm_var_name);
                     gv->setInitializer(descriptor);
                     if (is_static_allocatable_array) {
-                        gv->setConstant(true);
+                        // The setup of a thread's copy stores its descriptor.
+                        gv->setConstant(!threadprivate);
                     } else {
                         allocatable_array_details.back().descriptor = descriptor;
                     }
@@ -10314,7 +10623,7 @@ public:
                     set_global_variable_linkage_as_common(ptr, x);
                 }
             } else if (is_static_allocatable_array && !init_value) {
-                module->getNamedGlobal(llvm_var_name)->setConstant(true);
+                module->getNamedGlobal(llvm_var_name)->setConstant(!threadprivate);
             }
             llvm_symtab[h] = ptr;
         } else if (x.m_type->type == ASR::ttypeType::List) {
@@ -10431,15 +10740,20 @@ public:
         } else {
             throw CodeGenError("Variable type not supported " + ASRUtils::type_to_str_python_symbol(x.m_type, x.m_type_declaration), x.base.base.loc);
         }
-        if (x.m_storage == ASR::storage_typeType::Threadprivate) {
-            if (llvm::GlobalVariable *gv = module->getNamedGlobal(llvm_var_name)) {
-                gv->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
-            }
-        }
         if (!external && is_translation_unit_private(x.m_parent_symtab, x.m_access)) {
             if (llvm::GlobalVariable *gv = module->getNamedGlobal(llvm_var_name)) {
                 gv->setLinkage(llvm::GlobalValue::InternalLinkage);
             }
+        }
+        if (threadprivate) {
+            if (x.m_abi == ASR::abiType::BindC) {
+                // The storage C sees, which is not that of a character
+                // variable's descriptor.
+                if (llvm::GlobalVariable *gv = module->getNamedGlobal(llvm_var_name)) {
+                    gv->setThreadLocalMode(llvm::GlobalValue::GeneralDynamicTLSModel);
+                }
+            }
+            make_storage_threadprivate(x, llvm_symtab[h], last_global);
         }
         if (!external && x.m_storage == ASR::storage_typeType::Save
                 && ASRUtils::is_class_type(ASRUtils::extract_type(x.m_type))) {
@@ -11006,6 +11320,7 @@ public:
             emit_allocatable_global_array_setup();
         }
         emit_global_struct_members_setup();
+        emit_threadprivate_setup_calls(x);
         declare_vars(x);
         for(variable_inital_value var_to_initalize : variable_inital_value_vec){
             set_VariableInital_value(var_to_initalize.v, var_to_initalize.target_var);
@@ -11026,6 +11341,9 @@ public:
         finalize_list_call_arg_allocas();
         // Free globals if detecting leaks is ON, to print clean report
         if(compiler_options.detect_leaks){
+            for (threadprivate_setup &s : threadprivate_setups) {
+                builder->CreateCall(s.setup, {});
+            }
             SymbolTable* tranlsationUnit_symtab = ASRUtils::get_tu_symtab(x.m_symtab);
             for(auto &name_sym_pair : tranlsationUnit_symtab->get_scope()){
                 auto &sym = name_sym_pair.second;
@@ -11081,6 +11399,7 @@ public:
                 llvm::APInt(32, 0));
             builder->CreateRet(ret_val2);
         }
+        restore_threadprivate_globals();
         dict_api_lp->set_is_dict_present(is_dict_present_copy_lp);
         dict_api_sc->set_is_dict_present(is_dict_present_copy_sc);
         set_api_lp->set_is_set_present(is_set_present_copy_lp);
@@ -15513,6 +15832,7 @@ public:
                 ".entry", F);
         builder->SetInsertPoint(BB);
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
+        emit_threadprivate_setup_calls(x);
         declare_args(x, *F);
         if (dummies_may_be_noalias(x)) {
             noalias_functions.insert(F);
@@ -16354,6 +16674,7 @@ public:
                 }
                 
                 define_function_exit(x, emit_avail_ext);
+                restore_threadprivate_globals();
             }
         } else if( ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::Intrinsic &&
                    ASRUtils::get_FunctionType(x)->m_deftype == ASR::deftypeType::Interface ) {
