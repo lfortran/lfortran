@@ -3870,6 +3870,128 @@ int compile_merged_asr_units_to_object_file(
     merged_unit_records.reserve(selected_units.size());
     std::unordered_map<std::string, std::string> aliased_runtime_modules;
 
+    auto has_custom_bindc_name = [](const LCompilers::ASR::FunctionType_t *ft) {
+        return ft->m_abi == LCompilers::ASR::abiType::BindC
+            && ft->m_bindc_name && ft->m_bindc_name[0] != '\0';
+    };
+    auto has_bindc_binding_label = [](const LCompilers::ASR::FunctionType_t *ft) {
+        return ft->m_abi == LCompilers::ASR::abiType::BindC
+            && (ft->m_bindc_name == nullptr || ft->m_bindc_name[0] != '\0');
+    };
+    auto effective_func_link_name = [&](const LCompilers::ASR::Function_t *f,
+            const LCompilers::ASR::FunctionType_t *ft) {
+        if (has_custom_bindc_name(ft)) {
+            return std::string(ft->m_bindc_name);
+        }
+        return LCompilers::to_lower(f->m_name);
+    };
+    auto has_bindc_var_definition = [](const LCompilers::ASR::Variable_t *v) {
+        return v->m_abi == LCompilers::ASR::abiType::BindC
+            && v->m_storage != LCompilers::ASR::storage_typeType::Parameter
+            && v->m_symbolic_value != nullptr
+            && (v->m_bindc_name == nullptr || v->m_bindc_name[0] != '\0');
+    };
+    auto effective_var_bindc_name = [](const LCompilers::ASR::Variable_t *v) {
+        if (v->m_bindc_name && v->m_bindc_name[0] != '\0') {
+            return std::string(v->m_bindc_name);
+        }
+        return LCompilers::to_lower(v->m_name);
+    };
+
+    std::unordered_map<std::string, LCompilers::ASR::Function_t *> global_proc_by_link_name;
+    std::unordered_map<std::string, std::string> global_proc_symtab_key;
+    std::unordered_set<std::string> bindc_defined_labels;
+
+    auto register_module_bindc_definitions = [&](LCompilers::ASR::Module_t *mod) -> bool {
+        if (!mod || mod->m_loaded_from_mod || mod->m_intrinsic) {
+            return true;
+        }
+        for (const auto &mkv : mod->m_symtab->get_scope()) {
+            LCompilers::ASR::symbol_t *msym = mkv.second;
+            if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*msym)) {
+                auto *mf = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(msym);
+                auto *mft = LCompilers::ASRUtils::get_FunctionType(mf);
+                if (mft->m_deftype == LCompilers::ASR::deftypeType::Implementation
+                        && has_bindc_binding_label(mft)) {
+                    std::string label = effective_func_link_name(mf, mft);
+                    if (!bindc_defined_labels.insert(label).second) {
+                        std::cerr << "error: duplicate bind(c) symbol '" << label
+                            << "' in linked object files" << std::endl;
+                        return false;
+                    }
+                }
+            } else if (LCompilers::ASR::is_a<LCompilers::ASR::Variable_t>(*msym)) {
+                auto *mv = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(msym);
+                if (has_bindc_var_definition(mv)) {
+                    std::string label = effective_var_bindc_name(mv);
+                    if (!bindc_defined_labels.insert(label).second) {
+                        std::cerr << "error: duplicate bind(c) symbol '" << label
+                            << "' in linked object files" << std::endl;
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    };
+
+    auto place_global_function = [&](const std::string &name,
+            LCompilers::ASR::Function_t *nf,
+            const LCompilers::ASR::FunctionType_t *nft,
+            std::string &placed_key) -> bool {
+        LCompilers::ASR::symbol_t *occ = merged_symtab->get_symbol(name);
+        if (occ == nullptr) {
+            merged_symtab->add_symbol(name, &nf->base);
+            LCompilers::ASR::set_symbol_parent_symtab(&nf->base, merged_symtab);
+            placed_key = name;
+            return true;
+        }
+        if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*occ)) {
+            auto *occ_f = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(occ);
+            auto *occ_ft = LCompilers::ASRUtils::get_FunctionType(occ_f);
+            std::string unique_name = merged_symtab->get_unique_name(name);
+            if (has_custom_bindc_name(nft)) {
+                nf->m_name = LCompilers::s2c(al, unique_name);
+                merged_symtab->add_symbol(unique_name, &nf->base);
+                LCompilers::ASR::set_symbol_parent_symtab(&nf->base, merged_symtab);
+                placed_key = unique_name;
+                return true;
+            }
+            if (has_custom_bindc_name(occ_ft)) {
+                // `occ_f` has the custom BIND(C, NAME=...) label; relocate `occ_f`
+                // under `unique_name` so `nf` (Source ABI or unnamed BIND(C))
+                // keeps its Fortran link symbol name unchanged.
+                std::string occ_link = effective_func_link_name(occ_f, occ_ft);
+                occ_f->m_name = LCompilers::s2c(al, unique_name);
+                merged_symtab->add_symbol(unique_name, occ);
+                LCompilers::ASR::set_symbol_parent_symtab(occ, merged_symtab);
+                if (!LCompilers::startswith(name, "__lcompilers_")) {
+                    global_proc_symtab_key[occ_link] = unique_name;
+                }
+                merged_symtab->overwrite_symbol(name, &nf->base);
+                LCompilers::ASR::set_symbol_parent_symtab(&nf->base, merged_symtab);
+                placed_key = name;
+                return true;
+            }
+            std::cerr << "error: duplicate global symbol '" << name
+                << "' in linked object files" << std::endl;
+            return false;
+        }
+        if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*occ)) {
+            std::string unique_key = merged_symtab->get_unique_name(name);
+            if (has_custom_bindc_name(nft)) {
+                nf->m_name = LCompilers::s2c(al, unique_key);
+            }
+            merged_symtab->add_symbol(unique_key, &nf->base);
+            LCompilers::ASR::set_symbol_parent_symtab(&nf->base, merged_symtab);
+            placed_key = unique_key;
+            return true;
+        }
+        std::cerr << "error: duplicate global symbol '" << name
+            << "' in linked object files" << std::endl;
+        return false;
+    };
+
     std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> global_remap;
     for (const MonolithicASRUnit *u : selected_units) {
         LCompilers::Result<LCompilers::ASR::TranslationUnit_t *, LCompilers::ErrorMessage>
@@ -3893,6 +4015,81 @@ int compile_merged_asr_units_to_object_file(
                     return 1;
                 }
                 has_program = true;
+            }
+            if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
+                auto *nf = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(sym);
+                auto *nft = LCompilers::ASRUtils::get_FunctionType(nf);
+                if (LCompilers::startswith(name, "__lcompilers_")) {
+                    if (merged_symtab->get_symbol(name) == nullptr) {
+                        merged_symtab->add_symbol(name, sym);
+                    } else {
+                        std::string unique_name = merged_symtab->get_unique_name(name);
+                        nf->m_name = LCompilers::s2c(al, unique_name);
+                        merged_symtab->add_symbol(unique_name, sym);
+                    }
+                    LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                    unit_record.syms.push_back(sym);
+                    continue;
+                }
+                bool n_impl = nft->m_deftype
+                    == LCompilers::ASR::deftypeType::Implementation;
+                std::string link_name = effective_func_link_name(nf, nft);
+                auto proc_it = global_proc_by_link_name.find(link_name);
+                if (proc_it != global_proc_by_link_name.end()) {
+                    LCompilers::ASR::Function_t *ef = proc_it->second;
+                    auto *eft = LCompilers::ASRUtils::get_FunctionType(ef);
+                    bool e_impl = eft->m_deftype
+                        == LCompilers::ASR::deftypeType::Implementation;
+                    if (e_impl && n_impl) {
+                        std::cerr << "error: duplicate global procedure '" << link_name
+                            << "' in linked object files" << std::endl;
+                        return 1;
+                    }
+                    if (n_impl && !e_impl) {
+                        if (has_bindc_binding_label(nft)
+                                && bindc_defined_labels.count(link_name)) {
+                            std::cerr << "error: duplicate bind(c) symbol '" << link_name
+                                << "' in linked object files" << std::endl;
+                            return 1;
+                        }
+                        auto key_it = global_proc_symtab_key.find(link_name);
+                        if (key_it != global_proc_symtab_key.end()
+                                && merged_symtab->get_symbol(key_it->second) == &ef->base) {
+                            merged_symtab->erase_symbol(key_it->second);
+                        }
+                        std::string placed_key;
+                        if (!place_global_function(name, nf, nft, placed_key)) {
+                            return 1;
+                        }
+                        global_proc_by_link_name[link_name] = nf;
+                        global_proc_symtab_key[link_name] = placed_key;
+                        global_remap[&ef->base] = sym;
+                        unit_record.syms.push_back(sym);
+                        if (has_bindc_binding_label(nft)) {
+                            bindc_defined_labels.insert(link_name);
+                        }
+                    } else {
+                        unit_remap[sym] = &ef->base;
+                    }
+                    continue;
+                }
+                if (n_impl && has_bindc_binding_label(nft)
+                        && bindc_defined_labels.count(link_name)) {
+                    std::cerr << "error: duplicate bind(c) symbol '" << link_name
+                        << "' in linked object files" << std::endl;
+                    return 1;
+                }
+                std::string placed_key;
+                if (!place_global_function(name, nf, nft, placed_key)) {
+                    return 1;
+                }
+                global_proc_by_link_name[link_name] = nf;
+                global_proc_symtab_key[link_name] = placed_key;
+                unit_record.syms.push_back(sym);
+                if (n_impl && has_bindc_binding_label(nft)) {
+                    bindc_defined_labels.insert(link_name);
+                }
+                continue;
             }
             LCompilers::ASR::symbol_t *existing = merged_symtab->get_symbol(name);
             if (existing != nullptr) {
@@ -3946,6 +4143,9 @@ int compile_merged_asr_units_to_object_file(
                                     << "' in linked object files" << std::endl;
                                 return 1;
                             }
+                            if (!register_module_bindc_definitions(nm)) {
+                                return 1;
+                            }
                             merged_symtab->overwrite_symbol(name, sym);
                             LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
                             unit_record.syms.push_back(sym);
@@ -3958,6 +4158,9 @@ int compile_merged_asr_units_to_object_file(
                         continue;
                     }
                     if (em->m_loaded_from_mod) {
+                        if (!register_module_bindc_definitions(nm)) {
+                            return 1;
+                        }
                         absorb_loaded_module(em, nm, global_remap, moved_syms);
                         merged_symtab->overwrite_symbol(name, sym);
                         if (!nm->m_intrinsic) {
@@ -3970,82 +4173,26 @@ int compile_merged_asr_units_to_object_file(
                     return 1;
                 }
                 if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*existing)
-                        && LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
-                    auto *ef = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(existing);
-                    auto *nf = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(sym);
-                    auto *eft = LCompilers::ASRUtils::get_FunctionType(ef);
-                    auto *nft = LCompilers::ASRUtils::get_FunctionType(nf);
-                    bool e_impl = eft->m_deftype
-                        == LCompilers::ASR::deftypeType::Implementation;
-                    bool n_impl = nft->m_deftype
-                        == LCompilers::ASR::deftypeType::Implementation;
-                    auto has_custom_bindc_name = [](const LCompilers::ASR::FunctionType_t *ft) {
-                        return ft->m_abi == LCompilers::ASR::abiType::BindC
-                            && ft->m_bindc_name && ft->m_bindc_name[0] != '\0';
-                    };
-                    auto effective_link_name = [&](const LCompilers::ASR::Function_t *f,
-                            const LCompilers::ASR::FunctionType_t *ft) {
-                        if (has_custom_bindc_name(ft)) {
-                            return std::string(ft->m_bindc_name);
-                        }
-                        return LCompilers::to_lower(f->m_name);
-                    };
-                    bool distinct_bindc = (eft->m_abi == LCompilers::ASR::abiType::BindC
-                            || nft->m_abi == LCompilers::ASR::abiType::BindC)
-                        && effective_link_name(ef, eft) != effective_link_name(nf, nft);
-                    if (distinct_bindc) {
-                        std::string unique_name = merged_symtab->get_unique_name(name);
-                        if (has_custom_bindc_name(nft)) {
-                            nf->m_name = LCompilers::s2c(al, unique_name);
-                            merged_symtab->add_symbol(unique_name, sym);
-                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
-                            unit_record.syms.push_back(sym);
-                        } else {
-                            // `ef` has the custom BIND(C, NAME=...) label; relocate `ef`
-                            // under `unique_name` so `nf` (Source ABI or unnamed BIND(C))
-                            // keeps its Fortran link symbol name unchanged.
-                            ef->m_name = LCompilers::s2c(al, unique_name);
-                            merged_symtab->add_symbol(unique_name, existing);
-                            merged_symtab->overwrite_symbol(name, sym);
-                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
-                            unit_record.syms.push_back(sym);
-                        }
-                        continue;
-                    }
-                    if (e_impl && n_impl) {
-                        bool is_compiler_helper = LCompilers::startswith(name, "__lcompilers_");
-                        if (is_compiler_helper) {
-                            std::string unique_name = merged_symtab->get_unique_name(name);
-                            nf->m_name = LCompilers::s2c(al, unique_name);
-                            merged_symtab->add_symbol(unique_name, sym);
-                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
-                            unit_record.syms.push_back(sym);
-                            continue;
-                        }
-                        std::cerr << "error: duplicate global procedure '" << name
-                            << "' in linked object files" << std::endl;
+                        && LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)) {
+                    auto *nm = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym);
+                    if (!register_module_bindc_definitions(nm)) {
                         return 1;
                     }
-                    if (n_impl && !e_impl) {
-                        merged_symtab->overwrite_symbol(name, sym);
-                        LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
-                        unit_record.syms.push_back(sym);
+                    auto *ef = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(existing);
+                    auto *eft = LCompilers::ASRUtils::get_FunctionType(ef);
+                    std::string unique_key = merged_symtab->get_unique_name(name);
+                    if (!LCompilers::startswith(name, "__lcompilers_")) {
+                        std::string ef_link = effective_func_link_name(ef, eft);
+                        if (has_custom_bindc_name(eft)) {
+                            ef->m_name = LCompilers::s2c(al, unique_key);
+                        }
+                        global_proc_symtab_key[ef_link] = unique_key;
                     }
-                    continue;
-                }
-                if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*existing)
-                        && LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
-                    std::string unique_key = merged_symtab->get_unique_name(name);
-                    merged_symtab->add_symbol(unique_key, sym);
-                    unit_record.syms.push_back(sym);
-                    continue;
-                }
-                if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*existing)
-                        && LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)) {
-                    std::string unique_key = merged_symtab->get_unique_name(name);
                     merged_symtab->add_symbol(unique_key, existing);
+                    LCompilers::ASR::set_symbol_parent_symtab(existing, merged_symtab);
                     merged_symtab->overwrite_symbol(name, sym);
-                    if (!LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym)->m_intrinsic) {
+                    LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                    if (!nm->m_intrinsic) {
                         unit_record.syms.push_back(sym);
                     }
                     continue;
@@ -4069,6 +4216,22 @@ int compile_merged_asr_units_to_object_file(
                 std::cerr << "error: duplicate global symbol '" << name
                     << "' in linked object files" << std::endl;
                 return 1;
+            }
+            if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)) {
+                auto *nm = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym);
+                if (!register_module_bindc_definitions(nm)) {
+                    return 1;
+                }
+            } else if (LCompilers::ASR::is_a<LCompilers::ASR::Variable_t>(*sym)) {
+                auto *nv = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(sym);
+                if (has_bindc_var_definition(nv)) {
+                    std::string label = effective_var_bindc_name(nv);
+                    if (!bindc_defined_labels.insert(label).second) {
+                        std::cerr << "error: duplicate bind(c) symbol '" << label
+                            << "' in linked object files" << std::endl;
+                        return 1;
+                    }
+                }
             }
             merged_symtab->add_symbol(name, sym);
             LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);

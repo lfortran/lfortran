@@ -983,6 +983,312 @@ def test_user_omp_lib_c_backend(lfortran, workdir):
     return failures
 
 
+def test_monolithic_bindc_duplicate_diagnostics(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        # (a) 3-way same-Fortran-name bind(c) collision where the first
+        # occurrence is relocated and the third collides on its binding label.
+        with open(os.path.join(cwd, "s1.f90"), "w") as f:
+            f.write(
+                "subroutine s(x) bind(c, name='c1')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 1\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "s2.f90"), "w") as f:
+            f.write(
+                "subroutine s(x) bind(c, name='c2')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 2\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "s3.f90"), "w") as f:
+            f.write(
+                "subroutine s(x) bind(c, name='c1')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 3\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "main_dup.f90"), "w") as f:
+            f.write(
+                "program main_dup\n"
+                "    print *, 'ok'\n"
+                "end program\n"
+            )
+        # (b) Cross-Fortran-name bind(c) collision.
+        with open(os.path.join(cwd, "a_dup.f90"), "w") as f:
+            f.write(
+                "subroutine a_dup(x) bind(c, name='dup_c')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 10\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "b_dup.f90"), "w") as f:
+            f.write(
+                "subroutine b_dup(x) bind(c, name='dup_c')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 20\n"
+                "end subroutine\n"
+            )
+        # (c)-(e) Module bind(c) var/proc collisions and global vs module collision.
+        with open(os.path.join(cwd, "m1.f90"), "w") as f:
+            f.write(
+                "module m_bc1\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), bind(c, name='shared_var') :: x = 1\n"
+                "contains\n"
+                "    subroutine m1_sub() bind(c, name='shared_proc')\n"
+                "    end subroutine\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "m2.f90"), "w") as f:
+            f.write(
+                "module m_bc2\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), bind(c, name='shared_var') :: y = 2\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "m3.f90"), "w") as f:
+            f.write(
+                "module m_bc3\n"
+                "    use iso_c_binding, only: c_int\n"
+                "contains\n"
+                "    subroutine m3_sub() bind(c, name='shared_proc')\n"
+                "    end subroutine\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "g_shared.f90"), "w") as f:
+            f.write(
+                "subroutine g_shared() bind(c, name='shared_proc')\n"
+                "end subroutine\n"
+            )
+
+        failures += expect_ok(
+            [
+                lfortran, "--no-color", "-c",
+                "s1.f90", "s2.f90", "s3.f90", "main_dup.f90",
+                "a_dup.f90", "b_dup.f90",
+                "m1.f90", "m2.f90", "m3.f90", "g_shared.f90",
+            ],
+            cwd,
+            "compile bind(c) collision test objects",
+        )
+
+        suffix = ".exe" if os.name == "nt" else ""
+        for label, objs, expected_msg in [
+            ("3way_s1_s2_s3", ["s1.o", "s2.o", "s3.o", "main_dup.o"], "duplicate global procedure 'c1'"),
+            ("3way_s2_s1_s3", ["s2.o", "s1.o", "s3.o", "main_dup.o"], "duplicate global procedure 'c1'"),
+            ("cross_name_ab", ["a_dup.o", "b_dup.o", "main_dup.o"], "duplicate global procedure 'dup_c'"),
+            ("cross_name_ba", ["b_dup.o", "a_dup.o", "main_dup.o"], "duplicate global procedure 'dup_c'"),
+            ("mod_var_dup", ["m1.o", "m2.o", "main_dup.o"], "duplicate bind(c) symbol 'shared_var'"),
+            ("mod_proc_dup", ["m1.o", "m3.o", "main_dup.o"], "duplicate bind(c) symbol 'shared_proc'"),
+            ("global_vs_mod_gm", ["g_shared.o", "m1.o", "main_dup.o"], "duplicate bind(c) symbol 'shared_proc'"),
+            ("global_vs_mod_mg", ["m1.o", "g_shared.o", "main_dup.o"], "duplicate bind(c) symbol 'shared_proc'"),
+        ]:
+            exe = os.path.join(cwd, f"app_{label}{suffix}")
+            p = run_cmd([lfortran, "--no-color"] + objs + ["-o", exe], cwd)
+            if p.returncode == 0:
+                failures.append(f"expected bind(c) collision ({label}) to fail link")
+            elif expected_msg not in p.stdout:
+                failures.append(
+                    f"expected {expected_msg!r} for {label}, got:\n{p.stdout}"
+                )
+
+        # (f) Non-duplicate bind(c) declarations/tentatives/empty names must succeed.
+        with open(os.path.join(cwd, "iface_m1.f90"), "w") as f:
+            f.write(
+                "module iface_m1\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), bind(c, name='c_tentative') :: v1\n"
+                "    integer(c_int), bind(c, name='') :: empty_v1 = 5\n"
+                "    interface\n"
+                "        subroutine c_ext_fn(x) bind(c, name='c_ext_fn')\n"
+                "            import :: c_int\n"
+                "            integer(c_int), intent(out) :: x\n"
+                "        end subroutine\n"
+                "    end interface\n"
+                "contains\n"
+                "    subroutine empty_s1(x) bind(c, name='')\n"
+                "        integer(c_int), intent(out) :: x\n"
+                "        x = empty_v1\n"
+                "    end subroutine\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "iface_m2.f90"), "w") as f:
+            f.write(
+                "module iface_m2\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), bind(c, name='c_tentative') :: v2\n"
+                "    integer(c_int), bind(c, name='') :: empty_v2 = 7\n"
+                "    interface\n"
+                "        subroutine c_ext_fn(x) bind(c, name='c_ext_fn')\n"
+                "            import :: c_int\n"
+                "            integer(c_int), intent(out) :: x\n"
+                "        end subroutine\n"
+                "    end interface\n"
+                "contains\n"
+                "    subroutine empty_s2(x) bind(c, name='')\n"
+                "        integer(c_int), intent(out) :: x\n"
+                "        x = empty_v2\n"
+                "    end subroutine\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "c_ext_impl.f90"), "w") as f:
+            f.write(
+                "subroutine c_ext_impl(x) bind(c, name='c_ext_fn')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 30\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "main_nondup.f90"), "w") as f:
+            f.write(
+                "program main_nondup\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    use iface_m1, only: v1, empty_s1, c_ext_fn\n"
+                "    use iface_m2, only: v2, empty_s2\n"
+                "    implicit none\n"
+                "    integer(c_int) :: a, b, c\n"
+                "    v1 = 11\n"
+                "    call empty_s1(a)\n"
+                "    call empty_s2(b)\n"
+                "    call c_ext_fn(c)\n"
+                "    if (v2 /= 11 .or. a /= 5 .or. b /= 7 .or. c /= 30) error stop 1\n"
+                "    print *, a + b + c\n"
+                "end program\n"
+            )
+        failures += expect_ok(
+            [
+                lfortran, "--no-color", "-c",
+                "iface_m1.f90", "iface_m2.f90", "c_ext_impl.f90", "main_nondup.f90",
+            ],
+            cwd,
+            "compile non-duplicate bind(c) interface/tentative/empty-name objects",
+        )
+        exe_nd = os.path.join(cwd, f"app_nondup{suffix}")
+        nd_failures = expect_ok(
+            [
+                lfortran, "--no-color", "--verify-all-passes",
+                "iface_m1.o", "iface_m2.o", "c_ext_impl.o", "main_nondup.o",
+                "-o", exe_nd,
+            ],
+            cwd,
+            "link non-duplicate bind(c) interface/tentative/empty-name objects",
+        )
+        failures += nd_failures
+        if not nd_failures:
+            p = run_cmd([exe_nd], cwd)
+            if p.returncode != 0 or p.stdout.strip() != "42":
+                failures.append(
+                    f"non-duplicate bind(c) app failed: rc={p.returncode} out={p.stdout!r}"
+                )
+    return failures
+
+
+def test_monolithic_three_way_distinct_bindc_and_interface_orders(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "s_src.f90"), "w") as f:
+            f.write(
+                "subroutine s(x)\n"
+                "    integer, intent(out) :: x\n"
+                "    x = 10\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "s_c1.f90"), "w") as f:
+            f.write(
+                "subroutine s(x) bind(c, name='c1')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 20\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "s_c2.f90"), "w") as f:
+            f.write(
+                "subroutine s(x) bind(c, name='c2')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 30\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "s_c3.f90"), "w") as f:
+            f.write(
+                "subroutine s(x) bind(c, name='c3')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 40\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "main.f90"), "w") as f:
+            f.write(
+                "program main\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    implicit none\n"
+                "    interface\n"
+                "        subroutine s(x)\n"
+                "            integer, intent(out) :: x\n"
+                "        end subroutine\n"
+                "        subroutine call_c1(x) bind(c, name='c1')\n"
+                "            import :: c_int\n"
+                "            integer(c_int), intent(out) :: x\n"
+                "        end subroutine\n"
+                "        subroutine call_c2(x) bind(c, name='c2')\n"
+                "            import :: c_int\n"
+                "            integer(c_int), intent(out) :: x\n"
+                "        end subroutine\n"
+                "        subroutine call_c3(x) bind(c, name='c3')\n"
+                "            import :: c_int\n"
+                "            integer(c_int), intent(out) :: x\n"
+                "        end subroutine\n"
+                "    end interface\n"
+                "    integer :: x0\n"
+                "    integer(c_int) :: x1, x2, x3\n"
+                "    call s(x0)\n"
+                "    call call_c1(x1)\n"
+                "    call call_c2(x2)\n"
+                "    call call_c3(x3)\n"
+                "    if (x0 /= 10 .or. x1 /= 20 .or. x2 /= 30 .or. x3 /= 40) error stop 1\n"
+                "    print *, x0 + x1 + x2 + x3\n"
+                "end program\n"
+            )
+
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "s_src.f90", "s_c1.f90", "s_c2.f90", "s_c3.f90", "main.f90"],
+            cwd,
+            "compile 3-way distinct bind(c) + Source ABI s",
+        )
+        suffix = ".exe" if os.name == "nt" else ""
+        for extra_flags, mode in [
+            (["--verify-all-passes"], "verify"),
+            (["--fast"], "fast"),
+        ]:
+            for label, objs in [
+                ("bindc_first", ["s_c1.o", "s_c2.o", "s_c3.o", "s_src.o", "main.o"]),
+                ("src_first", ["s_src.o", "s_c1.o", "s_c2.o", "s_c3.o", "main.o"]),
+                ("main_first", ["main.o", "s_c2.o", "s_src.o", "s_c3.o", "s_c1.o"]),
+            ]:
+                exe = os.path.join(cwd, f"app_{mode}_{label}{suffix}")
+                link_failures = expect_ok(
+                    [lfortran, "--no-color"] + extra_flags + objs + ["-o", exe],
+                    cwd,
+                    f"link 3-way distinct bind(c) ({mode}, {label})",
+                )
+                failures += link_failures
+                if not link_failures:
+                    p = run_cmd([exe], cwd)
+                    if p.returncode != 0 or p.stdout.strip() != "100":
+                        failures.append(
+                            f"3-way distinct bind(c) app ({mode}, {label}) failed: "
+                            f"rc={p.returncode} out={p.stdout!r}"
+                        )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -1026,6 +1332,12 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_user_omp_lib_c_backend(args.lfortran, args.workdir)
+    failures += test_monolithic_bindc_duplicate_diagnostics(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_three_way_distinct_bindc_and_interface_orders(
+        args.lfortran, args.workdir
+    )
 
     if failures:
         for failure in failures:
