@@ -11125,6 +11125,19 @@ class InitialiseExprWithTarget: public ASR::BaseWalkVisitor<InitialiseExprWithTa
         if ( ASR::is_a<ASR::StringSection_t>(*x.m_value) && !ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) ) {
             return;
         }
+        // Do not link an array RHS directly to a polymorphic array target:
+        // computing directly into the target bypasses polymorphic
+        // (re)allocation and dynamic-type setup in array_op and can write
+        // concrete elements onto the polymorphic descriptor. Preserve the
+        // link for allocatable array function results, which
+        // subroutine_from_function handles via move-allocation.
+        ASR::ttype_t* target_type = ASRUtils::expr_type(x.m_target);
+        if ( ASRUtils::is_array(target_type) &&
+             ASRUtils::is_class_type(ASRUtils::extract_type(target_type)) &&
+             !(ASR::is_a<ASR::FunctionCall_t>(*x.m_value) &&
+               ASRUtils::is_allocatable(ASRUtils::expr_type(x.m_value))) ) {
+            return;
+        }
         exprs_with_target[x.m_value] = std::make_pair(const_cast<ASR::expr_t*>(x.m_target), targetType::OriginalTarget);
     }
 
