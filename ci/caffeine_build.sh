@@ -11,7 +11,7 @@ set -euo pipefail
 
 # Use the same commit ci/test_caffeine.sh tests.
 eval $(grep caffeine_commit= $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test_caffeine.sh)
-test -n $caffeine_commit
+test -n "$caffeine_commit"
 
 force=false
 install_args=()
@@ -68,7 +68,7 @@ if [[ "${LFORTRAN_LINKER:-}" == gcc ]] ; then
 fi
 if [[ $(uname -s) == Linux ]] ; then
   # GASNet calls shm_open, which glibc < 2.34 keeps in librt.
-  export LIBS="-lrt"
+  export LIBS="${LIBS:-} -lrt"
 fi
 
 command -v "$FC"

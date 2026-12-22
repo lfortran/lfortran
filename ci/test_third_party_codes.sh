@@ -139,7 +139,7 @@ time_section "🧪 Testing conda-forge fpm" '
 time_section "🧪 Testing caffeine" '
   # Use the same commit ci/test_caffeine.sh tests.
   eval $(grep caffeine_commit= $CI_DIR/test_caffeine.sh)
-  test -n $caffeine_commit
+  test -n "$caffeine_commit"
 
   git clone -b main https://github.com/BerkeleyLab/caffeine.git
   cd caffeine

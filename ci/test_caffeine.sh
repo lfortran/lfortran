@@ -109,7 +109,7 @@ command -v "$CC"
 
 if [[ $(uname -s) == Linux ]] ; then
   # GASNet calls shm_open, which glibc < 2.34 (such as the conda sysroot) keeps in librt.
-  LIBS="-lrt"
+  export LIBS="-lrt"
 fi
 
 # Build caffeine
