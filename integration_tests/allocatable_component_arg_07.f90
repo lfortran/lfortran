@@ -4,6 +4,7 @@ module allocatable_component_arg_07_mod
   type :: item_t
     character(len=8), allocatable :: names(:)
     character(len=5), allocatable :: grid(:,:)
+    character(len=8), pointer :: ptr(:) => null()
   end type item_t
 
   type :: outer_t
@@ -11,6 +12,7 @@ module allocatable_component_arg_07_mod
   end type outer_t
 
   type(item_t) :: g_items(2)
+  character(len=8), target :: g_target(2) = ['alpha   ', 'beta    ']
 
 contains
 
@@ -76,6 +78,42 @@ contains
     val = 'abcde'
   end subroutine fill_grid
 
+  subroutine check_ptr_in(val, expected_len, expect_assoc)
+    character(len=*), pointer, intent(in) :: val(:)
+    integer, intent(in) :: expected_len
+    logical, intent(in) :: expect_assoc
+    if (associated(val) .neqv. expect_assoc) error stop 29
+    if (len(val) /= expected_len) error stop 30
+  end subroutine check_ptr_in
+
+  subroutine alloc_ptr_out(val, expected_len)
+    character(len=*), pointer, intent(out) :: val(:)
+    integer, intent(in) :: expected_len
+    if (len(val) /= expected_len) error stop 31
+    allocate(val(1))
+    val(1) = 'ptrval  '
+  end subroutine alloc_ptr_out
+
+  function get_target_ptr() result(res)
+    character(len=8), pointer :: res(:)
+    res => g_target
+  end function get_target_ptr
+
+  subroutine check_ar_in(val, expected_len, expected_rank)
+    character(len=*), allocatable, intent(in) :: val(..)
+    integer, intent(in) :: expected_len, expected_rank
+    if (allocated(val)) error stop 32
+    if (len(val) /= expected_len) error stop 33
+    if (rank(val) /= expected_rank) error stop 34
+  end subroutine check_ar_in
+
+  subroutine check_opt_in(val)
+    character(len=*), allocatable, intent(in), optional :: val(:)
+    if (present(val)) then
+      if (len(val) /= 8) error stop 35
+    end if
+  end subroutine check_opt_in
+
 end module allocatable_component_arg_07_mod
 
 program allocatable_component_arg_07
@@ -85,6 +123,7 @@ program allocatable_component_arg_07
   type(item_t) :: s, v(2)
   type(item_t), allocatable :: av(:)
   type(outer_t) :: o(2)
+  character(len=8), pointer :: lp(:) => null()
 
   ! 1. Scalar derived type and fixed-size derived-type array element
   call check_in(s%names, 8, .false.)
@@ -137,6 +176,23 @@ program allocatable_component_arg_07
   call fill_grid(v(1)%grid, 5)
   if (.not. allocated(v(1)%grid) .or. len(v(1)%grid) /= 5) error stop 27
   if (any(v(1)%grid /= 'abcde')) error stop 28
+
+  ! 8. Pointer components, disassociated pointers, and non-slot actuals
+  call check_ptr_in(v(1)%ptr, 8, .false.)
+  call check_ptr_in(g_items(2)%ptr, 8, .false.)
+  call check_ptr_in(lp, 8, .false.)
+  call check_ptr_in(null(lp), 8, .false.)
+  call check_ptr_in(get_target_ptr(), 8, .true.)
+  call alloc_ptr_out(v(1)%ptr, 8)
+  if (.not. associated(v(1)%ptr) .or. v(1)%ptr(1) /= 'ptrval  ') error stop 36
+  deallocate(v(1)%ptr)
+  call check_ptr_in(v(1)%ptr, 8, .false.)
+
+  ! 9. Assumed-rank and optional dummies
+  call check_ar_in(v(2)%grid, 5, 2)
+  call check_ar_in(av(2)%grid, 5, 2)
+  call check_opt_in()
+  call check_opt_in(av(2)%names)
 
   print *, "PASS"
 end program allocatable_component_arg_07

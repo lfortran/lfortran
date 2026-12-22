@@ -33483,10 +33483,7 @@ public:
     // or allocates a zeroed string descriptor with length 0.
     llvm::Value* ensure_char_array_descriptor_for_call_arg(
             ASR::expr_t* actual, ASR::Variable_t* orig_arg, llvm::Value* arg_val) {
-        if (!actual || !orig_arg || !arg_val || !arg_val->getType()->isPointerTy()) {
-            return arg_val;
-        }
-        if (ASRUtils::expr_value(actual) != nullptr) {
+        if (!actual || !orig_arg || !arg_val) {
             return arg_val;
         }
         ASR::ttype_t* actual_type = ASRUtils::expr_type(actual);
@@ -33514,27 +33511,67 @@ public:
             return arg_val;
         }
 
+        // Only materialize descriptor-pointer slots for addressable variables
+        // or struct components whose base chain is backed by non-constant
+        // variable storage (not PARAMETER constants, struct constructors, or
+        // function results). Gate on ASR directly rather than LLVM pointer
+        // types, which collapse to opaque `ptr` on LLVM 15+.
+        if (!ASR::is_a<ASR::Var_t>(*actual) &&
+                !ASR::is_a<ASR::StructInstanceMember_t>(*actual)) {
+            return arg_val;
+        }
+        ASR::expr_t* base = actual;
+        while (base != nullptr) {
+            if (ASRUtils::expr_value(base) != nullptr) {
+                return arg_val;
+            }
+            if (ASR::is_a<ASR::Var_t>(*base)) {
+                ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(base)->m_v);
+                if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+                    return arg_val;
+                }
+                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                if (v->m_storage == ASR::storage_typeType::Parameter ||
+                        llvm_symtab.find(get_hash((ASR::asr_t*)v)) == llvm_symtab.end()) {
+                    return arg_val;
+                }
+                break;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+                base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+            } else if (ASR::is_a<ASR::ArrayItem_t>(*base)) {
+                base = ASR::down_cast<ASR::ArrayItem_t>(base)->m_v;
+            } else if (ASR::is_a<ASR::UnionInstanceMember_t>(*base)) {
+                base = ASR::down_cast<ASR::UnionInstanceMember_t>(base)->m_v;
+            } else if (ASR::is_a<ASR::Cast_t>(*base)) {
+                base = ASR::down_cast<ASR::Cast_t>(base)->m_arg;
+            } else {
+                return arg_val;
+            }
+        }
+        if (base == nullptr) {
+            return arg_val;
+        }
+
         // Do not dereference an optional dummy whose presence is tracked
         // separately (if absent, its slot may be uninitialized or null).
         if (ASR::is_a<ASR::Var_t>(*actual)) {
-            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(actual)->m_v);
-            if (ASR::is_a<ASR::Variable_t>(*sym)) {
-                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
-                if (v->m_presence == ASR::presenceType::Optional ||
-                        (current_scope && current_scope->resolve_symbol(
-                            std::string("__libasr_is_present_") + v->m_name) != nullptr)) {
-                    return arg_val;
-                }
+            ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(
+                ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(actual)->m_v));
+            if (v->m_presence == ASR::presenceType::Optional ||
+                    (current_scope && current_scope->resolve_symbol(
+                        std::string("__libasr_is_present_") + v->m_name) != nullptr)) {
+                return arg_val;
             }
         }
 
         ASR::ttype_t* actual_array_type = ASRUtils::type_get_past_allocatable_pointer(actual_type);
         llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(
             actual, actual_array_type, module.get());
-        if (arg_val->getType() != desc_type->getPointerTo()->getPointerTo()) {
-            return arg_val;
-        }
+#if LLVM_VERSION_MAJOR < 15
+        LCOMPILERS_ASSERT(arg_val->getType() == desc_type->getPointerTo()->getPointerTo());
+#endif
         llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
             actual, ASRUtils::extract_type(actual_array_type), module.get());
 
@@ -33546,14 +33583,27 @@ public:
             // For intent(in), avoid mutating the actual's storage (which may
             // be intent(in) / read-only) and avoid heap allocation: build a
             // stack descriptor with null data and the declared length when
-            // the actual's descriptor is NULL.
+            // either the descriptor pointer or its string descriptor is NULL.
+            llvm::Value* needs_stack_slot = llvm_utils->CreateAlloca(
+                llvm::Type::getInt1Ty(context), nullptr, "char_arr_needs_stack");
+            builder->CreateStore(desc_is_null, needs_stack_slot);
+            llvm_utils->create_if_else(desc_is_null, []() {}, [&]() {
+                llvm::Value* data_ptr_ptr = arr_descr->get_pointer_to_data(desc_type, desc_ptr);
+                llvm::Value* str_desc = llvm_utils->CreateLoad2(
+                    str_desc_type->getPointerTo(), data_ptr_ptr);
+                llvm::Value* str_desc_null = builder->CreateICmpEQ(
+                    str_desc, llvm::ConstantPointerNull::get(str_desc_type->getPointerTo()));
+                builder->CreateStore(str_desc_null, needs_stack_slot);
+            });
+            llvm::Value* needs_stack = llvm_utils->CreateLoad2(
+                llvm::Type::getInt1Ty(context), needs_stack_slot);
             llvm::Value* stack_desc = arr_descr->create_descriptor_alloca(
                 desc_type, "char_arr_in_desc");
             llvm::Value* stack_str_desc = llvm_utils->CreateAlloca(
                 str_desc_type, nullptr, "char_arr_in_str_desc");
             llvm::Value* stack_slot = llvm_utils->CreateAlloca(
                 desc_type->getPointerTo(), nullptr, "char_arr_in_slot");
-            llvm_utils->create_if_else(desc_is_null, [&]() {
+            llvm_utils->create_if_else(needs_stack, [&]() {
                 builder->CreateStore(llvm::Constant::getNullValue(desc_type), stack_desc);
                 int n_dims = ASRUtils::extract_n_dims_from_ttype(actual_array_type);
                 arr_descr->set_rank(desc_type, stack_desc,
@@ -33564,7 +33614,7 @@ public:
                     arr_descr->get_pointer_to_data(desc_type, stack_desc));
                 builder->CreateStore(stack_desc, stack_slot);
             }, []() {});
-            return builder->CreateSelect(desc_is_null, stack_slot, arg_val);
+            return builder->CreateSelect(needs_stack, stack_slot, arg_val);
         }
 
         // For mutable dummies (intent(out), intent(inout), unspecified),
