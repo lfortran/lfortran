@@ -2093,6 +2093,7 @@ RUN(NAME procedure_pointer_55 LABELS gfortran llvm) # module procedure pointer w
 RUN(NAME procedure_pointer_56 LABELS gfortran llvm) # local and component procedure pointers shadowing intrinsic procedures
 RUN(NAME procedure_pointer_57 LABELS gfortran llvm) # procedure pointer component function calls (nopass/pass, optional args, aggregate results)
 RUN(NAME procedure_pointer_component_01 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
+RUN(NAME procedure_pointer_component_02 LABELS gfortran llvm)
 RUN(NAME bindc_assumed_rank_01 LABELS gfortran llvm)
 RUN(NAME bindc_assumed_rank_02 LABELS gfortran llvm) # SIZE and SHAPE of an assumed-rank dummy of a bind(c) procedure
 RUN(NAME bindc_assumed_rank_component_01 LABELS gfortran llvm) # array components passed to assumed-rank and assumed-shape bind(c) dummies (#17154)

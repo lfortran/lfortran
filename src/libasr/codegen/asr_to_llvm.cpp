@@ -33417,24 +33417,73 @@ public:
                 *ASRUtils::type_get_past_pointer(
                     ASRUtils::type_get_past_allocatable(
                         ASRUtils::expr_type(x.m_args[i].m_value)))) ) {
-                this->visit_expr_wrapper(x.m_args[i].m_value, true);
-                if (orig_arg && orig_arg->m_type_declaration &&
-                        ASR::is_a<ASR::FunctionType_t>(
-                        *ASRUtils::type_get_past_pointer(orig_arg->m_type))) {
+                ASR::expr_t* actual = x.m_args[i].m_value;
+                bool pass_by_ref = orig_arg && orig_arg->m_type_declaration &&
+                    ASR::is_a<ASR::Function_t>(
+                        *ASRUtils::symbol_get_past_external(orig_arg->m_type_declaration)) &&
+                    ASR::is_a<ASR::FunctionType_t>(
+                        *ASRUtils::type_get_past_pointer(orig_arg->m_type)) &&
+                    (ASRUtils::is_pointer(orig_arg->m_type) ||
+                     orig_arg->m_intent == ASRUtils::intent_out ||
+                     orig_arg->m_intent == ASRUtils::intent_inout);
+                bool actual_has_storage = false;
+                if (ASR::is_a<ASR::StructInstanceMember_t>(*actual) &&
+                        ASRUtils::expr_value(actual) == nullptr) {
+                    ASR::expr_t* base = ASR::down_cast<ASR::StructInstanceMember_t>(actual)->m_v;
+                    while (ASR::is_a<ASR::StructInstanceMember_t>(*base) ||
+                           ASR::is_a<ASR::ArrayItem_t>(*base) ||
+                           ASR::is_a<ASR::ArrayPhysicalCast_t>(*base) ||
+                           ASR::is_a<ASR::Cast_t>(*base) ||
+                           ASR::is_a<ASR::CoarrayRef_t>(*base)) {
+                        if (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+                            base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+                        } else if (ASR::is_a<ASR::ArrayItem_t>(*base)) {
+                            base = ASR::down_cast<ASR::ArrayItem_t>(base)->m_v;
+                        } else if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*base)) {
+                            base = ASR::down_cast<ASR::ArrayPhysicalCast_t>(base)->m_arg;
+                        } else if (ASR::is_a<ASR::Cast_t>(*base)) {
+                            base = ASR::down_cast<ASR::Cast_t>(base)->m_arg;
+                        } else {
+                            base = ASR::down_cast<ASR::CoarrayRef_t>(base)->m_var;
+                        }
+                    }
+                    actual_has_storage = ASR::is_a<ASR::Var_t>(*base) ||
+                        (ASR::is_a<ASR::FunctionCall_t>(*base) &&
+                         ASRUtils::is_pointer(ASRUtils::expr_type(base)));
+                }
+                if (pass_by_ref && actual_has_storage) {
+                    // Pass the procedure-pointer component's storage address
+                    // directly so pointer association changes in the callee
+                    // update the caller's component.
+                    this->visit_expr_wrapper(actual, false);
 #if LLVM_VERSION_MAJOR < 15
-                    // Bitcast function pointer if LLVM types don't match.
-                    // Handles both implicit and explicit interfaces where
-                    // typed-pointer LLVM generates mismatching types.
                     llvm::Type* expected_type = llvm_utils->get_type_from_ttype_t_util(
-                        ASRUtils::type_get_past_pointer(orig_arg->m_type), orig_arg->m_type_declaration, module.get());
+                        ASRUtils::type_get_past_pointer(orig_arg->m_type),
+                        orig_arg->m_type_declaration, module.get())->getPointerTo();
                     if (tmp->getType() != expected_type) {
                         tmp = builder->CreateBitCast(tmp, expected_type);
                     }
 #endif
-                    if (ASRUtils::is_pointer(orig_arg->m_type)) {
-                        llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
-                        builder->CreateStore(tmp, target);
-                        tmp = target;
+                } else {
+                    this->visit_expr_wrapper(actual, true);
+                    if (orig_arg && orig_arg->m_type_declaration &&
+                            ASR::is_a<ASR::FunctionType_t>(
+                            *ASRUtils::type_get_past_pointer(orig_arg->m_type))) {
+#if LLVM_VERSION_MAJOR < 15
+                        // Bitcast function pointer if LLVM types don't match.
+                        // Handles both implicit and explicit interfaces where
+                        // typed-pointer LLVM generates mismatching types.
+                        llvm::Type* expected_type = llvm_utils->get_type_from_ttype_t_util(
+                            ASRUtils::type_get_past_pointer(orig_arg->m_type), orig_arg->m_type_declaration, module.get());
+                        if (tmp->getType() != expected_type) {
+                            tmp = builder->CreateBitCast(tmp, expected_type);
+                        }
+#endif
+                        if (pass_by_ref) {
+                            llvm::AllocaInst *target = get_call_arg_alloca(tmp->getType());
+                            builder->CreateStore(tmp, target);
+                            tmp = target;
+                        }
                     }
                 }
             } else if ((x_abi == ASR::abiType::Source || x_abi == ASR::abiType::ExternalUndefined)
