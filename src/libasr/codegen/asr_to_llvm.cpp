@@ -32562,7 +32562,7 @@ public:
         llvm::Value *increment = tmp;
         if (ASR::is_a<ASR::Real_t>(*ASRUtils::expr_type(x.m_target))) {
             // Do not use `atomicrmw fadd`: LLVM 7-8 do not have it, and for
-            // AArch64 without LSE atomics LLVM 9-19 expand it to a `cmpxchg`
+            // AArch64 without LSE atomics LLVM 11-19 expand it to a `cmpxchg`
             // that is not expanded further. With optimizations on, that one is
             // selected as `stlxr wzr, ...`, which discards the status of the
             // store, so a failed store is not retried and the update is lost.

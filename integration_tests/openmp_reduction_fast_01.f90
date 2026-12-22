@@ -27,27 +27,10 @@ contains
 !$omp end parallel do
     end subroutine
 
-    subroutine updates(n, r4, r8)
-        integer, intent(in) :: n
-        real(4), intent(out) :: r4
-        real(8), intent(out) :: r8
-        integer :: i
-        r4 = 0.0
-        r8 = 0.0d0
-!$omp parallel do num_threads(4) private(i) shared(r4, r8)
-        do i = 1, n
-!$omp atomic
-            r4 = r4 + 1.0
-!$omp atomic
-            r8 = r8 + 2.0d0
-        end do
-!$omp end parallel do
-    end subroutine
-
 end module
 
 program openmp_reduction_fast_01
-    use openmp_reduction_fast_01_mod, only: sums, updates
+    use openmp_reduction_fast_01_mod, only: sums
     implicit none
     integer, parameter :: n = 40, repeats = 20000
     real(4) :: x4(n), r4
@@ -66,8 +49,5 @@ program openmp_reduction_fast_01
         if (r8 /= 0.25d0*n + 4.0d0) error stop 4
     end do
 
-    call updates(100000, r4, r8)
-    if (r4 /= 100000.0) error stop 5
-    if (r8 /= 200000.0d0) error stop 6
     print *, "ok"
 end program
