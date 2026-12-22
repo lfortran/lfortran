@@ -22730,6 +22730,61 @@ LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length) {
 #endif
 }
 
+#if !defined(COMPILE_TO_WASM) || defined(__EMSCRIPTEN__)
+static char* _lfortran_trim_path(const char* name, int64_t length, int32_t* err) {
+    if (!name || length < 0) {
+        *err = EINVAL;
+        return NULL;
+    }
+    while (length > 0 && name[length - 1] == ' ') length--;
+    for (int64_t i = 0; i < length; i++) {
+        if (name[i] == '\0') {
+            length = i;
+            break;
+        }
+    }
+    if ((uint64_t)length >= SIZE_MAX) {
+        *err = ENOMEM;
+        return NULL;
+    }
+    char* path = (char*)internal_malloc((size_t)length + 1);
+    if (!path) {
+        *err = ENOMEM;
+        return NULL;
+    }
+    if (length > 0) memcpy(path, name, (size_t)length);
+    path[length] = '\0';
+    *err = 0;
+    return path;
+}
+#endif
+
+// rename (GNU extension subroutine/function). Trailing blanks are not part of the paths.
+LFORTRAN_API int32_t _lfortran_rename(char* path1, int64_t length1,
+        char* path2, int64_t length2) {
+#if defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    (void)path1;
+    (void)length1;
+    (void)path2;
+    (void)length2;
+    return ENOSYS;
+#else
+    int32_t err = 0;
+    char* p1 = _lfortran_trim_path(path1, length1, &err);
+    if (!p1) return err;
+    char* p2 = _lfortran_trim_path(path2, length2, &err);
+    if (!p2) {
+        internal_free(p1);
+        return err;
+    }
+    int val = rename(p1, p2);
+    err = (val == 0) ? 0 : errno;
+    internal_free(p1);
+    internal_free(p2);
+    return err;
+#endif
+}
+
 // getpid (GNU extension function).
 LFORTRAN_API int32_t _lfortran_getpid(void) {
 #if defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)

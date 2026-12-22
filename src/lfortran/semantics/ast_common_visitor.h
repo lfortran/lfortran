@@ -2536,6 +2536,7 @@ public:
         {"getcwd", IntrinsicSignature({"c", "status"}, 1, 2)},
         {"getpid", IntrinsicSignature({}, 0, 0)},
         {"chdir", IntrinsicSignature({"name", "status"}, 1, 2)},
+        {"rename", IntrinsicSignature({"path1", "path2", "status"}, 2, 3)},
         {"etime", IntrinsicSignature({"values", "time"}, 2, 2)},
         {"system_clock", IntrinsicSignature({"count", "count_rate", "count_max"}, 0, 3)},
         {"cpu_time", IntrinsicSignature({"time"}, 1, 1)},
@@ -28289,6 +28290,9 @@ public:
                 } else if (var_name == "chdir") {
                     std::vector<std::string> kwarg_names = {"name"};
                     handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
+                } else if (var_name == "rename") {
+                    std::vector<std::string> kwarg_names = {"path1", "path2"};
+                    handle_intrinsic_node_args(x, args, kwarg_names, 2, 2, var_name);
                 } else if (var_name == "system") {
                     std::vector<std::string> kwarg_names = {"command"};
                     handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
@@ -28309,12 +28313,14 @@ public:
                 ASRUtils::create_intrinsic_function create_func =
                     ASRUtils::IntrinsicImpureFunctionRegistry::get_create_function(var_name);
                 tmp = create_func(al, x.base.base.loc, args, diag);
-                if (var_name == "getcwd" || var_name == "chdir" || var_name == "system" || var_name == "getpid") {
+                if (var_name == "getcwd" || var_name == "chdir" || var_name == "rename" || var_name == "system" || var_name == "getpid") {
                     if (!tmp) throw SemanticAbort();
                     if (var_name == "getcwd") {
                         warn_getcwd_extension(x.base.base.loc);
                     } else if (var_name == "chdir") {
                         warn_chdir_extension(x.base.base.loc);
+                    } else if (var_name == "rename") {
+                        warn_rename_extension(x.base.base.loc);
                     } else if (var_name == "system") {
                         diag.semantic_warning_label(
                             "`system` is a non-standard extension for legacy codes",
@@ -28549,6 +28555,13 @@ public:
             "`chdir` is a GNU extension",
             {loc},
             "standard Fortran has no chdir intrinsic; call the platform function through a bind(c) interface");
+    }
+
+    void warn_rename_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`rename` is a GNU extension",
+            {loc},
+            "standard Fortran has no rename intrinsic; call the platform function through a bind(c) interface");
     }
 
     void warn_etime_extension(const Location& loc) {
