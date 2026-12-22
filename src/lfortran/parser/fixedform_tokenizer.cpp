@@ -1278,6 +1278,11 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
+        if (next_is(cur, "forall(")) {
+            lex_forall(cur);
+            return true;
+        }
+
         if (next_is(cur, "selectrank(")) {
             lex_selectrank(cur);
             return true;
@@ -2013,6 +2018,48 @@ struct FixedFormRecursiveDescent {
                 loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
                     "Expected an executable statement inside where block",
+                    diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
+                throw parser_local::TokenizerAbort();
+            }
+        }
+    }
+
+    void lex_forall(unsigned char *&cur) {
+        unsigned char *probe = cur;
+        if (!try_next(probe, "forall")) {
+            return;
+        }
+        bool is_block = false;
+        if (try_next(probe, "(")) {
+            if (try_expr(probe, true) && *probe == ')') {
+                probe++;
+                is_block = next_is_eos(probe);
+            }
+        }
+
+        push_token_advance(cur, "forall");
+        tokenize_line(cur);
+        if (!is_block) {
+            return;
+        }
+
+        while (true) {
+            if (next_is(cur, "endforall")) {
+                push_token_advance(cur, "endforall");
+                tokenize_line(cur);
+                break;
+            }
+            if (next_is(cur, "end_forall")) {
+                push_token_advance(cur, "end_forall");
+                tokenize_line(cur);
+                break;
+            }
+            if (!lex_body_statement(cur)) {
+                Location loc;
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
+                diag.add(diag::Diagnostic(
+                    "Expected an executable statement inside forall block",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
                 throw parser_local::TokenizerAbort();
             }
