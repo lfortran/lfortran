@@ -2786,6 +2786,7 @@ RUN(NAME parameter_36 LABELS gfortran llvm) # implied-shape parameter with a low
 RUN(NAME parameter_37 LABELS gfortran llvm) # substring of a parameter array element
 RUN(NAME parameter_38 LABELS gfortran llvm) # separate PARAMETER statement broadcasting a scalar to an array
 RUN(NAME parameter_39 LABELS gfortran llvm) # array bounds and string length indexing module parameter array at runtime
+RUN(NAME parameter_40 LABELS gfortran llvm) # scalar-array arithmetic in large (>256 elements) parameter arrays
 
 RUN(NAME fortuno_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
