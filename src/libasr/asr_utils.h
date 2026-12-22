@@ -702,6 +702,19 @@ static inline ASR::ttype_t* extract_type(ASR::ttype_t *f) {
                 type_get_past_pointer(f)));
 }
 
+// True when `ArrayConstant_t::m_data` stores an array of `ASR::expr_t*`
+// element pointers (rather than raw bytes or `long double` elements).
+// Shared by serialization, deserialization, symbol-pointer remapping, and
+// reference collectors so they never diverge on which `ArrayConstant` nodes
+// hold nested ASR expressions.
+static inline bool array_constant_stores_expr_ptrs(ASR::ttype_t *type) {
+    if (!type) return false;
+    ASR::ttype_t *element_type = extract_type(type);
+    return element_type != nullptr &&
+        (ASR::is_a<ASR::StructType_t>(*element_type) ||
+         ASR::is_a<ASR::CPtr_t>(*element_type));
+}
+
 static inline ASR::ttype_t* type_get_past_allocatable_pointer(ASR::ttype_t* f) {
     return type_get_past_allocatable(
         type_get_past_pointer(f)

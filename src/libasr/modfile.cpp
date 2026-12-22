@@ -792,7 +792,18 @@ public:
     void write_real(double, ASR::ttype_t *) {}
     void write_complex_part(double, ASR::ttype_t *) {}
     void write_integer_constant(int64_t, ASR::ttype_t *) {}
-    void write_array_constant_data(void *, int64_t, ASR::ttype_t *) {}
+    void write_array_constant_data(void *data, int64_t n_data, ASR::ttype_t *type) {
+        if (!data || !ASRUtils::array_constant_stores_expr_ptrs(type)) return;
+        LCOMPILERS_ASSERT(n_data >= 0 &&
+            n_data % static_cast<int64_t>(sizeof(ASR::expr_t*)) == 0);
+        int64_t n_exprs = n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
+        ASR::expr_t **exprs = static_cast<ASR::expr_t**>(data);
+        for (int64_t i = 0; i < n_exprs; i++) {
+            if (exprs[i] != nullptr) {
+                visit_expr(*exprs[i]);
+            }
+        }
+    }
 
     void visit_ttype(const ASR::ttype_t &x) {
         if (!visited_ttypes.insert(&x).second) return;

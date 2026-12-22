@@ -1759,3 +1759,348 @@ end module
         module->m_symtab->get_symbol("host_n"));
     CHECK(destination->get_symbol("host_n") != module->m_symtab->get_symbol("host_n"));
 }
+
+TEST_CASE("ArrayConstant element expressions retain referenced symbols in collectors") {
+    namespace ASR = LCompilers::ASR;
+    namespace ASRUtils = LCompilers::ASRUtils;
+    using LCompilers::s2c;
+    using LCompilers::Vec;
+    using LCompilers::SymbolTable;
+    using LCompilers::Location;
+    using LCompilers::LocationManager;
+
+    auto make_minimal_lm = []() {
+        LocationManager lm;
+        lm.file_ends.push_back(0);
+        LocationManager::FileLocations file;
+        file.out_start.push_back(0);
+        file.in_start.push_back(0);
+        file.in_newlines.push_back(0);
+        file.in_filename = "test.f90";
+        file.current_line = 1;
+        file.preprocessor = false;
+        file.out_start0.push_back(0);
+        file.in_start0.push_back(0);
+        file.in_size0.push_back(0);
+        file.interval_type0.push_back(0);
+        file.in_newlines0.push_back(0);
+        lm.files.push_back(file);
+        return lm;
+    };
+
+    auto make_1d_dims = [](Allocator &al, const Location &loc, ASR::ttype_t *int4, int64_t len) {
+        Vec<ASR::dimension_t> dims;
+        dims.reserve(al, 1);
+        ASR::dimension_t d;
+        d.loc = loc;
+        d.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int4));
+        d.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len, int4));
+        dims.push_back(al, d);
+        return dims;
+    };
+
+    SUBCASE("LoadedModDirectRefCollector retains loaded module via StructType ArrayConstant") {
+        Allocator al(64 * 1024);
+        Location loc{};
+        SymbolTable::reset_global_counter();
+        auto *tu_symtab = al.make_new<SymbolTable>(nullptr);
+        auto *mod_symtab = al.make_new<SymbolTable>(tu_symtab);
+        auto *struct_symtab = al.make_new<SymbolTable>(mod_symtab);
+        auto *prog_symtab = al.make_new<SymbolTable>(tu_symtab);
+
+        ASR::ttype_t *int4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        auto *x_member = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+            al, loc, struct_symtab, s2c(al, "x"), nullptr, 0,
+            ASR::intentType::Local, nullptr, nullptr,
+            ASR::storage_typeType::Default, int4, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false, false, false, nullptr,
+            false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+            nullptr, 0));
+        struct_symtab->add_symbol("x", x_member);
+
+        Vec<ASR::ttype_t*> member_types;
+        member_types.reserve(al, 1);
+        member_types.push_back(al, int4);
+        ASR::ttype_t *struct_type = ASRUtils::TYPE(ASR::make_StructType_t(
+            al, loc, member_types.p, member_types.size(), nullptr, 0, true, false));
+        Vec<char*> member_names;
+        member_names.reserve(al, 1);
+        member_names.push_back(al, s2c(al, "x"));
+
+        auto *struct_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(
+            al, loc, struct_symtab, s2c(al, "s"), struct_type, nullptr, 0,
+            member_names.p, member_names.size(), nullptr, 0,
+            ASR::abiType::Source, ASR::accessType::Public,
+            false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0));
+        mod_symtab->add_symbol("s", struct_sym);
+
+        auto *mod_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Module_t(
+            al, loc, mod_symtab, s2c(al, "loaded_m"), nullptr, nullptr, 0,
+            /*a_loaded_from_mod=*/true, /*a_intrinsic=*/false, false, false, nullptr));
+        tu_symtab->add_symbol("loaded_m", mod_sym);
+
+        Vec<ASR::call_arg_t> sc_args;
+        sc_args.reserve(al, 1);
+        ASR::call_arg_t arg0;
+        arg0.loc = loc;
+        arg0.m_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 42, int4));
+        sc_args.push_back(al, arg0);
+        ASR::expr_t *sc = ASRUtils::EXPR(ASR::make_StructConstant_t(
+            al, loc, struct_sym, sc_args.p, sc_args.size(), struct_type));
+
+        auto dims = make_1d_dims(al, loc, int4, 1);
+        ASR::ttype_t *arr_type = ASRUtils::TYPE(ASR::make_Array_t(
+            al, loc, struct_type, dims.p, dims.size(),
+            ASR::array_physical_typeType::FixedSizeArray,
+            ASR::memory_spaceType::Global));
+        ASR::expr_t **elems = al.allocate<ASR::expr_t*>(1);
+        elems[0] = sc;
+        ASR::expr_t *arr_const = ASRUtils::EXPR(ASR::make_ArrayConstant_t(
+            al, loc, static_cast<int64_t>(sizeof(ASR::expr_t*)), elems,
+            arr_type, ASR::arraystorageType::ColMajor));
+
+        // The ONLY reference from prog to loaded_m is inside arr_const->m_data.
+        ASR::expr_t *one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int4));
+        ASR::expr_t *arr_size = ASRUtils::EXPR(ASR::make_ArraySize_t(
+            al, loc, arr_const, nullptr, int4, one));
+        auto *arr_var = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+            al, loc, prog_symtab, s2c(al, "n"), nullptr, 0,
+            ASR::intentType::Local, arr_size, one,
+            ASR::storage_typeType::Parameter, int4, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false, false, false, nullptr,
+            false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+            nullptr, 0));
+        prog_symtab->add_symbol("n", arr_var);
+
+        auto *prog_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Program_t(
+            al, loc, prog_symtab, s2c(al, "p"), nullptr, 0, nullptr, 0, nullptr));
+        tu_symtab->add_symbol("p", prog_sym);
+        auto *tu = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(
+            al, loc, tu_symtab, nullptr, 0, nullptr));
+
+        LocationManager lm = make_minimal_lm();
+        std::string payload = LCompilers::save_asr_object_payload(*tu, lm, 1);
+
+        Allocator al_dst(64 * 1024);
+        SymbolTable dst_symtab(nullptr);
+        LocationManager dst_lm;
+        auto res = LCompilers::load_asr_object_payload(al_dst, payload, dst_symtab, dst_lm);
+        REQUIRE(res.ok);
+        ASR::symbol_t *loaded_mod = res.result->m_symtab->get_symbol("loaded_m");
+        REQUIRE(loaded_mod != nullptr);
+        auto *loaded_m = ASR::down_cast<ASR::Module_t>(loaded_mod);
+        ASR::symbol_t *loaded_s = loaded_m->m_symtab->get_symbol("s");
+        REQUIRE(loaded_s != nullptr);
+        auto *loaded_p = ASR::down_cast<ASR::Program_t>(res.result->m_symtab->get_symbol("p"));
+        REQUIRE(loaded_p != nullptr);
+        auto *loaded_n = ASR::down_cast<ASR::Variable_t>(loaded_p->m_symtab->get_symbol("n"));
+        REQUIRE(loaded_n != nullptr);
+        auto *loaded_sz = ASR::down_cast<ASR::ArraySize_t>(loaded_n->m_symbolic_value);
+        auto *loaded_ac = ASR::down_cast<ASR::ArrayConstant_t>(loaded_sz->m_v);
+        auto *loaded_sc = ASR::down_cast<ASR::StructConstant_t>(
+            static_cast<ASR::expr_t**>(loaded_ac->m_data)[0]);
+        CHECK(loaded_sc->m_dt_sym == loaded_s);
+    }
+
+    SUBCASE("LoadedModDirectRefCollector retains loaded module via CPtr ArrayConstant") {
+        Allocator al(64 * 1024);
+        Location loc{};
+        SymbolTable::reset_global_counter();
+        auto *tu_symtab = al.make_new<SymbolTable>(nullptr);
+        auto *mod_symtab = al.make_new<SymbolTable>(tu_symtab);
+        auto *prog_symtab = al.make_new<SymbolTable>(tu_symtab);
+
+        ASR::ttype_t *int4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        ASR::ttype_t *cptr_t = ASRUtils::TYPE(ASR::make_CPtr_t(
+            al, loc, ASR::cptr_kindType::CPointer));
+        auto *p_var = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+            al, loc, mod_symtab, s2c(al, "null_handle"), nullptr, 0,
+            ASR::intentType::Local, nullptr, nullptr,
+            ASR::storage_typeType::Default, cptr_t, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false, false, false, nullptr,
+            false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+            nullptr, 0));
+        mod_symtab->add_symbol("null_handle", p_var);
+
+        auto *mod_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Module_t(
+            al, loc, mod_symtab, s2c(al, "loaded_cptr_m"), nullptr, nullptr, 0,
+            /*a_loaded_from_mod=*/true, /*a_intrinsic=*/false, false, false, nullptr));
+        tu_symtab->add_symbol("loaded_cptr_m", mod_sym);
+
+        auto dims = make_1d_dims(al, loc, int4, 1);
+        ASR::ttype_t *arr_type = ASRUtils::TYPE(ASR::make_Array_t(
+            al, loc, cptr_t, dims.p, dims.size(),
+            ASR::array_physical_typeType::FixedSizeArray,
+            ASR::memory_spaceType::Global));
+        ASR::expr_t **elems = al.allocate<ASR::expr_t*>(1);
+        elems[0] = ASRUtils::EXPR(ASR::make_Var_t(al, loc, p_var));
+        ASR::expr_t *arr_const = ASRUtils::EXPR(ASR::make_ArrayConstant_t(
+            al, loc, static_cast<int64_t>(sizeof(ASR::expr_t*)), elems,
+            arr_type, ASR::arraystorageType::ColMajor));
+
+        auto *arr_var = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+            al, loc, prog_symtab, s2c(al, "ptrs"), nullptr, 0,
+            ASR::intentType::Local, nullptr, arr_const,
+            ASR::storage_typeType::Parameter, arr_type, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false, false, false, nullptr,
+            false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+            nullptr, 0));
+        prog_symtab->add_symbol("ptrs", arr_var);
+
+        auto *prog_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Program_t(
+            al, loc, prog_symtab, s2c(al, "p_cptr"), nullptr, 0, nullptr, 0, nullptr));
+        tu_symtab->add_symbol("p_cptr", prog_sym);
+        auto *tu = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(
+            al, loc, tu_symtab, nullptr, 0, nullptr));
+
+        LocationManager lm = make_minimal_lm();
+        std::string payload = LCompilers::save_asr_object_payload(*tu, lm, 1);
+
+        Allocator al_dst(64 * 1024);
+        SymbolTable dst_symtab(nullptr);
+        LocationManager dst_lm;
+        auto res = LCompilers::load_asr_object_payload(al_dst, payload, dst_symtab, dst_lm);
+        REQUIRE(res.ok);
+        ASR::symbol_t *loaded_mod = res.result->m_symtab->get_symbol("loaded_cptr_m");
+        REQUIRE(loaded_mod != nullptr);
+        auto *loaded_m = ASR::down_cast<ASR::Module_t>(loaded_mod);
+        ASR::symbol_t *loaded_handle = loaded_m->m_symtab->get_symbol("null_handle");
+        REQUIRE(loaded_handle != nullptr);
+        auto *loaded_p = ASR::down_cast<ASR::Program_t>(res.result->m_symtab->get_symbol("p_cptr"));
+        REQUIRE(loaded_p != nullptr);
+        auto *loaded_arr = ASR::down_cast<ASR::Variable_t>(loaded_p->m_symtab->get_symbol("ptrs"));
+        auto *loaded_ac = ASR::down_cast<ASR::ArrayConstant_t>(loaded_arr->m_value);
+        auto *loaded_var = ASR::down_cast<ASR::Var_t>(
+            static_cast<ASR::expr_t**>(loaded_ac->m_data)[0]);
+        CHECK(loaded_var->m_v == loaded_handle);
+    }
+
+    SUBCASE("InterfaceRefCollector retains private symbols referenced only inside ArrayConstant") {
+        Allocator al(64 * 1024);
+        Location loc{};
+        SymbolTable::reset_global_counter();
+        auto *tu_symtab = al.make_new<SymbolTable>(nullptr);
+        auto *mod_symtab = al.make_new<SymbolTable>(tu_symtab);
+        auto *struct_symtab = al.make_new<SymbolTable>(mod_symtab);
+
+        ASR::ttype_t *int4 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        ASR::ttype_t *cptr_t = ASRUtils::TYPE(ASR::make_CPtr_t(
+            al, loc, ASR::cptr_kindType::CPointer));
+
+        auto *x_member = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+            al, loc, struct_symtab, s2c(al, "x"), nullptr, 0,
+            ASR::intentType::Local, nullptr, nullptr,
+            ASR::storage_typeType::Default, int4, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false, false, false, nullptr,
+            false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+            nullptr, 0));
+        struct_symtab->add_symbol("x", x_member);
+
+        Vec<ASR::ttype_t*> member_types;
+        member_types.reserve(al, 1);
+        member_types.push_back(al, int4);
+        ASR::ttype_t *struct_type = ASRUtils::TYPE(ASR::make_StructType_t(
+            al, loc, member_types.p, member_types.size(), nullptr, 0, true, false));
+        Vec<char*> member_names;
+        member_names.reserve(al, 1);
+        member_names.push_back(al, s2c(al, "x"));
+
+        // Private struct and private CPtr variable referenced ONLY inside public ArrayConstants.
+        auto *secret_struct = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(
+            al, loc, struct_symtab, s2c(al, "secret_s"), struct_type, nullptr, 0,
+            member_names.p, member_names.size(), nullptr, 0,
+            ASR::abiType::Source, ASR::accessType::Private,
+            false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0));
+        mod_symtab->add_symbol("secret_s", secret_struct);
+
+        auto *secret_ptr = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+            al, loc, mod_symtab, s2c(al, "secret_ptr"), nullptr, 0,
+            ASR::intentType::Local, nullptr, nullptr,
+            ASR::storage_typeType::Default, cptr_t, nullptr,
+            ASR::abiType::Source, ASR::accessType::Private,
+            ASR::presenceType::Required, false, false, false, nullptr,
+            false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+            nullptr, 0));
+        mod_symtab->add_symbol("secret_ptr", secret_ptr);
+
+        Vec<ASR::call_arg_t> sc_args;
+        sc_args.reserve(al, 1);
+        ASR::call_arg_t arg0;
+        arg0.loc = loc;
+        arg0.m_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 7, int4));
+        sc_args.push_back(al, arg0);
+        ASR::expr_t *sc = ASRUtils::EXPR(ASR::make_StructConstant_t(
+            al, loc, secret_struct, sc_args.p, sc_args.size(), struct_type));
+
+        auto dims1 = make_1d_dims(al, loc, int4, 1);
+        ASR::ttype_t *s_arr_type = ASRUtils::TYPE(ASR::make_Array_t(
+            al, loc, struct_type, dims1.p, dims1.size(),
+            ASR::array_physical_typeType::FixedSizeArray,
+            ASR::memory_spaceType::Global));
+        ASR::expr_t **s_elems = al.allocate<ASR::expr_t*>(1);
+        s_elems[0] = sc;
+        ASR::expr_t *s_arr_const = ASRUtils::EXPR(ASR::make_ArrayConstant_t(
+            al, loc, static_cast<int64_t>(sizeof(ASR::expr_t*)), s_elems,
+            s_arr_type, ASR::arraystorageType::ColMajor));
+
+        ASR::expr_t *one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int4));
+        ASR::expr_t *s_arr_size = ASRUtils::EXPR(ASR::make_ArraySize_t(
+            al, loc, s_arr_const, nullptr, int4, one));
+        auto *pub_structs = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+            al, loc, mod_symtab, s2c(al, "pub_structs_n"), nullptr, 0,
+            ASR::intentType::Local, s_arr_size, one,
+            ASR::storage_typeType::Parameter, int4, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false, false, false, nullptr,
+            false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+            nullptr, 0));
+        mod_symtab->add_symbol("pub_structs_n", pub_structs);
+
+        auto dims2 = make_1d_dims(al, loc, int4, 1);
+        ASR::ttype_t *p_arr_type = ASRUtils::TYPE(ASR::make_Array_t(
+            al, loc, cptr_t, dims2.p, dims2.size(),
+            ASR::array_physical_typeType::FixedSizeArray,
+            ASR::memory_spaceType::Global));
+        ASR::expr_t **p_elems = al.allocate<ASR::expr_t*>(1);
+        p_elems[0] = ASRUtils::EXPR(ASR::make_Var_t(al, loc, secret_ptr));
+        ASR::expr_t *p_arr_const = ASRUtils::EXPR(ASR::make_ArrayConstant_t(
+            al, loc, static_cast<int64_t>(sizeof(ASR::expr_t*)), p_elems,
+            p_arr_type, ASR::arraystorageType::ColMajor));
+
+        auto *pub_ptrs = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+            al, loc, mod_symtab, s2c(al, "pub_ptrs"), nullptr, 0,
+            ASR::intentType::Local, nullptr, p_arr_const,
+            ASR::storage_typeType::Parameter, p_arr_type, nullptr,
+            ASR::abiType::Source, ASR::accessType::Public,
+            ASR::presenceType::Required, false, false, false, nullptr,
+            false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+            nullptr, 0));
+        mod_symtab->add_symbol("pub_ptrs", pub_ptrs);
+
+        auto *mod_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Module_t(
+            al, loc, mod_symtab, s2c(al, "iface_arr_m"), nullptr, nullptr, 0,
+            /*a_loaded_from_mod=*/false, /*a_intrinsic=*/false, false, false, nullptr));
+        tu_symtab->add_symbol("iface_arr_m", mod_sym);
+        auto *tu = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(
+            al, loc, tu_symtab, nullptr, 0, nullptr));
+
+        LocationManager lm = make_minimal_lm();
+        std::string modfile = LCompilers::save_modfile(*tu, lm, /*omit_function_bodies=*/true);
+
+        Allocator al_dst(64 * 1024);
+        SymbolTable dst_symtab(nullptr);
+        LocationManager dst_lm;
+        auto res = LCompilers::load_modfile(al_dst, modfile, true, dst_symtab, dst_lm);
+        REQUIRE(res.ok);
+        auto *loaded_m = ASR::down_cast<ASR::Module_t>(
+            res.result->m_symtab->get_symbol("iface_arr_m"));
+        REQUIRE(loaded_m != nullptr);
+        CHECK(loaded_m->m_symtab->get_symbol("secret_s") != nullptr);
+        CHECK(loaded_m->m_symtab->get_symbol("secret_ptr") != nullptr);
+    }
+}
