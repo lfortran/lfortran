@@ -2962,15 +2962,7 @@ llvm::Expected<llvm::StringRef> object_section_contents(
 
 llvm::Expected<llvm::StringRef> object_symbol_name(
         const llvm::object::SymbolRef &sym) {
-#if LLVM_VERSION_MAJOR >= 10
     return sym.getName();
-#else
-    llvm::StringRef name;
-    if (auto error = sym.getName(name)) {
-        return llvm::errorCodeToError(error);
-    }
-    return name;
-#endif
 }
 
 template <typename SymRef>
@@ -3105,8 +3097,8 @@ void collect_symbols_from_object(
         std::unordered_set<std::string> &defined_symbols,
         std::unordered_set<std::string> &undefined_symbols) {
     bool strip_leading_underscore = llvm::isa<llvm::object::MachOObjectFile>(&object);
-    if (auto *coff = llvm::dyn_cast<llvm::object::COFFObjectFile>(&object)) {
-        if (coff->getMachine() == llvm::COFF::IMAGE_FILE_MACHINE_I386) {
+    if (llvm::isa<llvm::object::COFFObjectFile>(&object)) {
+        if (object.getArch() == llvm::Triple::x86) {
             strip_leading_underscore = true;
         }
     }
