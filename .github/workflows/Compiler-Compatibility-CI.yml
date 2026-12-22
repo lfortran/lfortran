@@ -51,7 +51,7 @@ jobs:
 
       # `install: "no"`: use the environment's sccache rather than
       # downloading one with a plain curl.
-      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           install: "no"
           variant: sccache
