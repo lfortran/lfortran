@@ -1592,8 +1592,9 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         // The values of `idl` with the loop variables replaced by their
         // values (see `ASRUtils::expand_implied_do_loop`), if it can be
         // expanded at compile time.
-        bool expand_implied_do_loop_flat(ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*>& result) {
-            return ASRUtils::expand_implied_do_loop(al, idl, result).blocker ==
+        bool expand_implied_do_loop_flat(ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*>& result,
+                uint64_t max_values = std::numeric_limits<uint64_t>::max()) {
+            return ASRUtils::expand_implied_do_loop(al, idl, result, max_values).blocker ==
                 ASRUtils::ImpliedDoExpansionBlocker::None;
         }
 
@@ -2200,9 +2201,10 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                         bool character_items = character_io_items(implied_do_loop);
                         Vec<ASR::expr_t*> expanded_values;
                         expanded_values.reserve(al, 16);
-                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values) &&
-                                (!character_items || expanded_values.size() <=
-                                ASRUtils::implied_do_loop_folded_bounds_expansion_limit)) {
+                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values,
+                                character_items ?
+                                ASRUtils::implied_do_loop_folded_bounds_expansion_limit :
+                                std::numeric_limits<uint64_t>::max())) {
                             Vec<ASR::expr_t*> new_args;
                             new_args.reserve(al, x.n_args + expanded_values.size());
                             for (size_t j = 0; j < i; j++) {

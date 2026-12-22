@@ -8295,7 +8295,8 @@ static ImpliedDoExpansion append_implied_do_loop_values(Allocator &al,
 }
 
 ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
-        ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result) {
+        ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result,
+        uint64_t max_values) {
     // Loops whose bounds are all integer literals are expanded in full.
     uint64_t iterations = implied_do_loop_has_literal_bounds(idl)
         ? std::numeric_limits<uint64_t>::max()
@@ -8308,6 +8309,7 @@ ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     implied_do_loop_derived_types(idl, derived_types);
     uint64_t values = derived_types.size() > 1
         ? implied_do_loop_expansion_limit : std::numeric_limits<uint64_t>::max();
+    values = std::min(values, max_values);
     return append_implied_do_loop_values(al, idl, result, iterations, values);
 }
 
