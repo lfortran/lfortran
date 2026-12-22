@@ -21588,27 +21588,11 @@ LFORTRAN_API void _lfortran_string_read_bool(char *str, int64_t len, char *forma
         token_len++;
     }
 
-    int rc = 0;
-    if (token_len > 0) {
-        char tok[16];
-        if (token_len < (int)sizeof(tok)) {
-            for (int j = 0; j < token_len; j++) {
-                tok[j] = (char)tolower((unsigned char)buf[j]);
-            }
-            tok[token_len] = '\0';
-
-            if (strcmp(tok, "t") == 0 || strcmp(tok, "true") == 0 ||
-                    strcmp(tok, ".t.") == 0 || strcmp(tok, ".true.") == 0 ||
-                    strcmp(tok, ".true") == 0) {
-                *i = 1;
-                rc = 1;
-            } else if (strcmp(tok, "f") == 0 || strcmp(tok, "false") == 0 ||
-                    strcmp(tok, ".f.") == 0 || strcmp(tok, ".false.") == 0 ||
-                    strcmp(tok, ".false") == 0) {
-                *i = 0;
-                rc = 1;
-            }
-        }
+    // An optional period, then T or F, then any characters (F2018 13.7.3)
+    char letter = (char)tolower((unsigned char)buf[buf[0] == '.' ? 1 : 0]);
+    int rc = letter == 't' || letter == 'f';
+    if (rc == 1) {
+        *i = letter == 't';
     }
 
     *offset = off + token_len;
