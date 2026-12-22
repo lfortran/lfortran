@@ -60,8 +60,7 @@ type(grid_t) :: g
 integer(4) :: me
 integer(4) :: n
 real(4), dimension(3) :: r
-integer(4) :: stat
-call __module_prif_prif_init(stat)
+call __module_prif_prif_init()
 call __module_prif_prif_sync_all()
 me = lcompilers_prif_this_image()
 n = lcompilers_prif_num_images()
@@ -187,7 +186,7 @@ end interface
 
 interface
     subroutine __module_prif_prif_init(stat)
-        integer(4), intent(out) :: stat
+        integer(4), intent(out), optional :: stat
     end subroutine __module_prif_prif_init
 end interface
 

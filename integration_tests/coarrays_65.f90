@@ -10,7 +10,7 @@ program coarrays_65
     integer :: n
     n = mod(this_image() - 1, 2) + 1
     form team (n, ts(1))
-    form team (1, ts(2), NEW_INDEX=1)
+    form team (this_image(), ts(2), NEW_INDEX=1)
     change team (ts(1))
         if (num_images() /= num_images(ts(1))) error stop 1
     end team
