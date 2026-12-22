@@ -98,10 +98,37 @@ bool is_unaliased_designator(ASR::expr_t* x) {
     }
 }
 
+// A defined operation is evaluated as its function call `m_overloaded`.
+static ASR::expr_t* get_past_defined_operation(ASR::expr_t* x) {
+    switch( x->type ) {
+        case ASR::exprType::OverloadedBinOp:
+            return ASR::down_cast<ASR::OverloadedBinOp_t>(x)->m_overloaded;
+        case ASR::exprType::OverloadedBoolOp:
+            return ASR::down_cast<ASR::OverloadedBoolOp_t>(x)->m_overloaded;
+        case ASR::exprType::OverloadedCompare:
+            return ASR::down_cast<ASR::OverloadedCompare_t>(x)->m_overloaded;
+        case ASR::exprType::OverloadedStringConcat:
+            return ASR::down_cast<ASR::OverloadedStringConcat_t>(x)->m_overloaded;
+        case ASR::exprType::OverloadedUnaryMinus:
+            return ASR::down_cast<ASR::OverloadedUnaryMinus_t>(x)->m_overloaded;
+        default:
+            return x;
+    }
+}
+
 bool is_vectorise_able(ASR::expr_t* x, bool allow_vector_subscript = false) {
     switch( x->type ) {
         case ASR::exprType::FunctionCall: {
             return ASRUtils::is_elemental(ASR::down_cast<ASR::FunctionCall_t>(x)->m_name);
+        }
+        case ASR::exprType::OverloadedBinOp:
+        case ASR::exprType::OverloadedBoolOp:
+        case ASR::exprType::OverloadedCompare:
+        case ASR::exprType::OverloadedUnaryMinus:
+        case ASR::exprType::OverloadedStringConcat: {
+            ASR::expr_t* overloaded = get_past_defined_operation(x);
+            return overloaded != x && overloaded != nullptr &&
+                is_vectorise_able(overloaded, allow_vector_subscript);
         }
         case ASR::exprType::IntrinsicElementalFunction: {
             return true;
@@ -2328,24 +2355,6 @@ ASR::expr_t* create_and_declare_temporary_variable_for_scalar(
     return scalar_var_temporary;
 }
 
-// A defined operation is evaluated as its function call `m_overloaded`.
-static ASR::expr_t* get_past_defined_operation(ASR::expr_t* x) {
-    switch( x->type ) {
-        case ASR::exprType::OverloadedBinOp:
-            return ASR::down_cast<ASR::OverloadedBinOp_t>(x)->m_overloaded;
-        case ASR::exprType::OverloadedBoolOp:
-            return ASR::down_cast<ASR::OverloadedBoolOp_t>(x)->m_overloaded;
-        case ASR::exprType::OverloadedCompare:
-            return ASR::down_cast<ASR::OverloadedCompare_t>(x)->m_overloaded;
-        case ASR::exprType::OverloadedStringConcat:
-            return ASR::down_cast<ASR::OverloadedStringConcat_t>(x)->m_overloaded;
-        case ASR::exprType::OverloadedUnaryMinus:
-            return ASR::down_cast<ASR::OverloadedUnaryMinus_t>(x)->m_overloaded;
-        default:
-            return x;
-    }
-}
-
 ASR::expr_t* create_and_allocate_temporary_variable_for_array(
     ASR::expr_t* array_expr, const std::string& name_hint, Allocator& al,
     Vec<ASR::stmt_t*>*& current_body, SymbolTable* current_scope,
@@ -2904,6 +2913,25 @@ void add_elementwise_call_arguments_read_in_place(ASR::expr_t* value,
 void add_elementwise_operations(ASR::expr_t* value,
         std::set<ASR::expr_t*>& operations) {
     ASR::expr_t* operation = ASRUtils::get_past_array_physical_cast(value);
+    ASR::expr_t* unwrapped = get_past_defined_operation(operation);
+    if (unwrapped != operation && unwrapped != nullptr) {
+        add_elementwise_operations(unwrapped, operations);
+        if (operations.count(ASRUtils::get_past_array_physical_cast(unwrapped)) > 0) {
+            operations.insert(operation);
+        }
+        return;
+    }
+    if (ASRUtils::ElementwiseReduction::is_elemental_function_reference(operation) &&
+            !ASRUtils::is_simd_array(operation)) {
+        ASR::FunctionCall_t* call = ASR::down_cast<ASR::FunctionCall_t>(operation);
+        for (size_t i = 0; i < call->n_args; i++) {
+            if (call->m_args[i].m_value != nullptr) {
+                add_elementwise_operations(call->m_args[i].m_value, operations);
+            }
+        }
+        operations.insert(operation);
+        return;
+    }
     if (ASRUtils::ElementwiseReduction::is_elementwise_operation_of(operation,
             [&](ASR::expr_t* operand) {
                 add_elementwise_operations(operand, operations);
@@ -5605,7 +5633,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 }
             }
             if( is_temporary_needed(arg_item.m_value) ) {
+                bool prev_non_elemental = in_non_elemental_call;
+                if (inside_where) {
+                    in_non_elemental_call = true;
+                }
                 visit_call_arg(arg_item);
+                in_non_elemental_call = prev_non_elemental;
                 // E.g. the target `b(1:2)` of the elemental defined
                 // assignment `b(1:2) = b(2:3)`, which is passed to its
                 // `intent(inout)` dummy.
@@ -6455,7 +6488,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                  is_vectorise_able(expr, inside_where && !in_non_elemental_call))) &&
             (expr->type != allowed_expr)
         ) {
+            bool prev_non_elemental = in_non_elemental_call;
+            if (inside_where) {
+                in_non_elemental_call = true;
+            }
             visit_expr(*expr);
+            in_non_elemental_call = prev_non_elemental;
             ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(expr, al, current_body, name_hint, current_scope, exprs_with_target);
             return array_var_temporary;
         } else if( ASRUtils::is_struct(*ASRUtils::expr_type(expr)) &&
@@ -7178,11 +7216,44 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         in_non_elemental_call = prev_non_elemental;
     }
 
+    template <typename T>
+    void visit_OverloadedOp(const T& x) {
+        if (x.m_overloaded != nullptr) {
+            visit_expr(*x.m_overloaded);
+            const_cast<T&>(x).m_type = ASRUtils::expr_type(x.m_overloaded);
+        }
+    }
+
+    void visit_OverloadedCompare(const ASR::OverloadedCompare_t& x) {
+        visit_OverloadedOp(x);
+    }
+
+    void visit_OverloadedBinOp(const ASR::OverloadedBinOp_t& x) {
+        visit_OverloadedOp(x);
+    }
+
+    void visit_OverloadedBoolOp(const ASR::OverloadedBoolOp_t& x) {
+        visit_OverloadedOp(x);
+    }
+
+    void visit_OverloadedUnaryMinus(const ASR::OverloadedUnaryMinus_t& x) {
+        visit_OverloadedOp(x);
+    }
+
+    void visit_OverloadedStringConcat(const ASR::OverloadedStringConcat_t& x) {
+        visit_OverloadedOp(x);
+    }
+
     void replace_expr_with_temporary_variable(ASR::expr_t* &xx_member,
         ASR::expr_t* x_member, const std::string& name_hint,
         bool override_physical_type=false) {
         if( var_check(x_member)) {
+            bool prev_non_elemental = in_non_elemental_call;
+            if (inside_where) {
+                in_non_elemental_call = true;
+            }
             visit_expr(*x_member);
+            in_non_elemental_call = prev_non_elemental;
             bool is_pointer_required =
                 name_hint.find("_array_is_contiguous_array") != std::string::npos &&
                 ((ASR::is_a<ASR::ArraySection_t>(*x_member) &&
@@ -9960,23 +10031,32 @@ private:
     // element.
     static bool may_access_other_elements(ASR::expr_t* expr,
             ASR::expr_t* target) {
-        ASR::expr_t* x = ASRUtils::get_past_array_physical_cast(expr);
+        ASR::expr_t* x = get_past_defined_operation(
+            ASRUtils::get_past_array_physical_cast(expr));
         if( is_whole_array_designator(x) &&
                 is_same_designator_as_target(x, target) ) {
             return false;
         }
-        if( ASRUtils::ElementwiseReduction::is_elemental_function_reference(x) ) {
+        if( ASRUtils::ElementwiseReduction::is_elemental_function_reference(x) &&
+                !ASRUtils::is_simd_array(x) ) {
+            ASR::FunctionCall_t* call = ASR::down_cast<ASR::FunctionCall_t>(x);
             ASR::symbol_t* component = nullptr;
             ASR::symbol_t* root = get_unaliased_assignment_root(target,
                 component);
             std::set<ASR::Function_t*> visiting;
             if( root == nullptr || function_may_read_target(
                     ASR::down_cast<ASR::Function_t>(
-                        ASRUtils::symbol_get_past_external(
-                            ASR::down_cast<ASR::FunctionCall_t>(x)->m_name)),
+                        ASRUtils::symbol_get_past_external(call->m_name)),
                     root, component, visiting) ) {
                 return true;
             }
+            for( size_t i = 0; i < call->n_args; i++ ) {
+                if( call->m_args[i].m_value != nullptr &&
+                        may_access_other_elements(call->m_args[i].m_value, target) ) {
+                    return true;
+                }
+            }
+            return false;
         }
         bool other = false;
         if( ASRUtils::ElementwiseReduction::is_elementwise_operation_of(x,
@@ -10138,23 +10218,73 @@ private:
             expr_has_nonelemental_array_call(assignment->m_value);
     }
 
-    bool is_aliasing_vector_subscript_assignment(ASR::stmt_t* stmt) {
+    static bool expr_has_elemental_call(ASR::expr_t* expr) {
+        if( expr == nullptr ) {
+            return false;
+        }
+        class Finder: public ASR::BaseWalkVisitor<Finder> {
+        public:
+            bool found = false;
+            Finder() { visit_compile_time_value = false; }
+            void visit_ttype(const ASR::ttype_t& /*x*/) {}
+            void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+                if( ASRUtils::is_elemental(x.m_name) &&
+                        ASRUtils::is_array(x.m_type) ) {
+                    found = true;
+                    return ;
+                }
+            }
+            void visit_call_arg(const ASR::call_arg_t& x) {
+                if( x.m_value ) {
+                    visit_expr(*x.m_value);
+                }
+            }
+            void visit_IntrinsicArrayFunction(const ASR::IntrinsicArrayFunction_t& /*x*/) {}
+            void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t& /*x*/) {}
+            void visit_ArrayTranspose(const ASR::ArrayTranspose_t& /*x*/) {}
+            void visit_ArrayPack(const ASR::ArrayPack_t& /*x*/) {}
+            void visit_ArrayReshape(const ASR::ArrayReshape_t& /*x*/) {}
+        } finder;
+        finder.visit_expr(*expr);
+        return finder.found;
+    }
+
+    bool is_aliasing_masked_rhs_assignment(ASR::stmt_t* stmt) {
         if( !ASR::is_a<ASR::Assignment_t>(*stmt) ) {
             return false;
         }
         ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(stmt);
+        ASR::ttype_t* target_type = ASRUtils::expr_type(assignment->m_target);
+        ASR::ttype_t* value_type = ASRUtils::expr_type(assignment->m_value);
         if( assignment->m_overloaded != nullptr ||
-                !ASRUtils::is_array(ASRUtils::expr_type(assignment->m_target)) ||
-                !ASRUtils::is_array(ASRUtils::expr_type(assignment->m_value)) ) {
+                assignment->m_move_allocation ||
+                !ASRUtils::is_array(target_type) ||
+                !ASRUtils::is_array(value_type) ||
+                ASRUtils::is_class_type(ASRUtils::extract_type(value_type)) ) {
             return false;
         }
-        if( !expr_has_elementwise_vector_subscript(assignment->m_target) &&
-                !expr_has_elementwise_vector_subscript(assignment->m_value) ) {
+        bool has_vecsub = expr_has_elementwise_vector_subscript(assignment->m_target) ||
+            expr_has_elementwise_vector_subscript(assignment->m_value);
+        if( !has_vecsub &&
+                (assignments_in_place.count(stmt) > 0 ||
+                 !expr_has_elemental_call(assignment->m_value)) ) {
             return false;
         }
         ASR::expr_t* lhs_var = ASRUtils::extract_array_variable(assignment->m_target);
-        return can_rhs_refer_to_lhs(al, lhs_var, assignment->m_value,
-            dummies_sharing_actual);
+        if( can_rhs_refer_to_lhs(al, lhs_var, assignment->m_value,
+                dummies_sharing_actual) ) {
+            return true;
+        }
+        if( !has_vecsub && lhs_var != nullptr && ASR::is_a<ASR::Var_t>(*lhs_var) ) {
+            if( contains_associate_variable(assignment->m_value) ) {
+                return true;
+            }
+            if( ASRUtils::is_allocatable(target_type) &&
+                    has_pointer_target_alias(al, lhs_var, assignment->m_value) ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool where_needs_ordering(ASR::Where_t* x) {
@@ -10166,7 +10296,7 @@ private:
     bool stmts_need_ordering(ASR::stmt_t** stmts, size_t n) {
         for( size_t i = 0; i < n; i++ ) {
             if( is_array_call_assignment(stmts[i]) ||
-                    is_aliasing_vector_subscript_assignment(stmts[i]) ||
+                    is_aliasing_masked_rhs_assignment(stmts[i]) ||
                     (ASR::is_a<ASR::Where_t>(*stmts[i]) && where_needs_ordering(
                         ASR::down_cast<ASR::Where_t>(stmts[i]))) ) {
                 return true;
@@ -10392,21 +10522,23 @@ private:
         };
         for( size_t i = 0; i < n; i++ ) {
             bool has_call = is_array_call_assignment(stmts[i]);
-            bool has_aliasing_vecsub = is_aliasing_vector_subscript_assignment(stmts[i]);
-            if( has_call || has_aliasing_vecsub ) {
+            bool has_aliasing_masked_rhs = is_aliasing_masked_rhs_assignment(stmts[i]);
+            if( has_call || has_aliasing_masked_rhs ) {
                 add_to_body(i);
                 emit_masked(mask, body);
                 ASR::Assignment_t* assign = ASR::down_cast<ASR::Assignment_t>(stmts[i]);
                 if( has_call ) {
                     hoist_array_calls(&assign->m_value);
                 }
-                if( has_aliasing_vecsub ) {
+                if( has_aliasing_masked_rhs ) {
                     ASR::expr_t* tmp = create_masked_rhs_temp(
                         assign->m_value, mask_var, assign->m_target, "_where_rhs_");
                     Vec<ASR::stmt_t*> eval_body; eval_body.reserve(al, 1);
-                    eval_body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                    ASR::stmt_t* eval_assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                         al, assign->base.base.loc, duplicate(tmp), assign->m_value,
-                        nullptr, false, false)));
+                        nullptr, false, false));
+                    assignments_in_place.insert(eval_assign);
+                    eval_body.push_back(al, eval_assign);
                     emit_masked(mask, eval_body);
                     assign->m_value = tmp;
                 }
