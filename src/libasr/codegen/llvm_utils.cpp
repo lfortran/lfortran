@@ -3045,7 +3045,8 @@ namespace LCompilers {
                 }
             }
             case ASR::UnboundedPointerArray:
-            case ASR::PointerArray:{
+            case ASR::PointerArray:
+            case ASR::StringArraySinglePointer:{
                 switch (str_type->m_physical_type){
                     // `string_descriptor*` and `char*`
                     case ASR::DescriptorString :
@@ -3492,7 +3493,8 @@ namespace LCompilers {
                 return get_string_data(str, str_desc, get_pointer_to_data);
             }
             case ASR::UnboundedPointerArray:
-            case ASR::PointerArray:{
+            case ASR::PointerArray:
+            case ASR::StringArraySinglePointer:{
                 return get_string_data(str, arr_ptr, get_pointer_to_data);
             }
             default:
@@ -3514,7 +3516,8 @@ namespace LCompilers {
                 return get_string_length(str, str_desc);
             }
             case ASR::UnboundedPointerArray:
-            case ASR::PointerArray:{
+            case ASR::PointerArray:
+            case ASR::StringArraySinglePointer:{
                 return get_string_length(str, arr_ptr);
             }
             default:
