@@ -1329,7 +1329,8 @@ static bool dtio_capture_formatted(int32_t unit_num, int32_t* iostat,
 static int32_t dtio_take_error(int32_t* iostat);
 static void dtio_report_formatted(int64_t len, int64_t cursor);
 static void clear_formatted_output_report(void);
-static int64_t take_formatted_trailing_spaces(const char* ptr, int64_t len);
+static int64_t take_formatted_output_report(const char* ptr, int64_t len,
+    bool* keeps_record_open);
 static void flush_pending_spaces_before_write(int32_t unit_num, FILE* filep,
     bool has_data, bool starts_with_newline);
 static void update_pending_spaces_after_write(int32_t unit_num, FILE* filep,
@@ -1363,12 +1364,16 @@ LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_
         fputc('\n', stderr);
         error_exit();
     }
+    // Taken before `dtio_capture_formatted`, which drops the report.
+    bool keeps_record_open;
+    int64_t trailing_spaces = take_formatted_output_report(orig_str, orig_len,
+        &keeps_record_open);
+    if (keeps_record_open) end_len = 0;
     // PRINT in a defined output procedure of a statement writing to unit 6.
     if (dtio_capture_formatted(6, NULL, (const char*)str, str_len)) {
         internal_free(encoded);
         return;
     }
-    int64_t trailing_spaces = take_formatted_trailing_spaces(orig_str, orig_len);
     dtio_report_formatted(-1, 0);
 
     bool has_data = (str_len > 0);
@@ -3529,11 +3534,8 @@ static char** parse_fortran_format(const fchar* format, const int64_t format_len
                 break;
             case '/' :
             case ':' :
-                format_values_2[format_values_count++] = substring(cformat, index, index+1);
-                last_was_descriptor = false;
-                comma_seen = false;
-                break;
             case '$' :
+                format_values_2[format_values_count++] = substring(cformat, index, index+1);
                 last_was_descriptor = false;
                 comma_seen = false;
                 break;
@@ -5530,14 +5532,26 @@ static DTIO_Capture_Frame* dtio_find_capture_frame(int32_t unit_num) {
     return NULL;
 }
 
-// Trailing blank positions left by positional edit descriptors (nX, TR, T)
-// at the end of the most recent `_lcompilers_string_format_fortran` call.
-// Consumed by the immediately following output call so non-advancing WRITEs
-// preserve the cursor position without emitting trailing blanks on advancing
-// records (F2018 13.8.1.1).
-static const char* last_formatted_ptr = NULL;
-static int64_t last_formatted_len = -1;
-static int64_t last_formatted_trailing_spaces = 0;
+// Thread-local storage, for the report below and the arena.
+#if defined(COMPILE_TO_WASM) || defined(__EMSCRIPTEN__)
+#  define LFORTRAN_ARENA_TLS
+#elif defined(_MSC_VER)
+#  define LFORTRAN_ARENA_TLS __declspec(thread)
+#else
+#  define LFORTRAN_ARENA_TLS _Thread_local
+#endif
+
+// What the most recent `_lcompilers_string_format_fortran` call tells the
+// immediately following output call, which consumes it:
+// - the trailing blank positions left by positional edit descriptors (nX, TR,
+//   T), so non-advancing WRITEs preserve the cursor position without emitting
+//   trailing blanks on advancing records (F2018 13.8.1.1);
+// - whether the format reached a `$` edit descriptor (an extension), which
+//   suppresses the end of the record.
+static LFORTRAN_ARENA_TLS const char* last_formatted_ptr = NULL;
+static LFORTRAN_ARENA_TLS int64_t last_formatted_len = -1;
+static LFORTRAN_ARENA_TLS int64_t last_formatted_trailing_spaces = 0;
+static LFORTRAN_ARENA_TLS bool last_formatted_keeps_record_open = false;
 
 // Reports that the formatter of a statement running inside a defined output
 // procedure produced an output `len` characters long that ended at
@@ -5549,10 +5563,12 @@ static void dtio_report_formatted(int64_t len, int64_t cursor) {
     frame->formatted_cursor = cursor;
 }
 
-static void report_formatted_output(const char* ptr, int64_t len, int64_t end_cursor) {
+static void report_formatted_output(const char* ptr, int64_t len, int64_t end_cursor,
+        bool keeps_record_open) {
     last_formatted_ptr = ptr;
     last_formatted_len = len;
     last_formatted_trailing_spaces = (end_cursor > len) ? (end_cursor - len) : 0;
+    last_formatted_keeps_record_open = keeps_record_open;
     dtio_report_formatted(len, end_cursor);
 }
 
@@ -5560,17 +5576,24 @@ static void clear_formatted_output_report(void) {
     last_formatted_ptr = NULL;
     last_formatted_len = -1;
     last_formatted_trailing_spaces = 0;
+    last_formatted_keeps_record_open = false;
     dtio_report_formatted(-1, 0);
 }
 
-static int64_t take_formatted_trailing_spaces(const char* ptr, int64_t len) {
+// Takes the report of `report_formatted_output` for the output `ptr`, `len`
+// characters long. Returns its trailing blank positions.
+static int64_t take_formatted_output_report(const char* ptr, int64_t len,
+        bool* keeps_record_open) {
     int64_t spaces = 0;
+    *keeps_record_open = false;
     if (last_formatted_ptr == ptr && last_formatted_len == len) {
         spaces = last_formatted_trailing_spaces;
+        *keeps_record_open = last_formatted_keeps_record_open;
     }
     last_formatted_ptr = NULL;
     last_formatted_len = -1;
     last_formatted_trailing_spaces = 0;
+    last_formatted_keeps_record_open = false;
     return spaces;
 }
 
@@ -5593,6 +5616,7 @@ static bool dtio_capture_formatted(int32_t unit_num, int32_t* iostat,
     last_formatted_ptr = NULL;
     last_formatted_len = -1;
     last_formatted_trailing_spaces = 0;
+    last_formatted_keeps_record_open = false;
     DTIO_Capture_Frame* frame = dtio_find_capture_frame(unit_num);
     if (frame == NULL) return false;
     if (str_len > 0 && str[0] == '\b') {
@@ -6286,7 +6310,7 @@ fast_done:
     if (final_len > 0) memcpy(res, out, (size_t)final_len);
     res[final_len] = '\0';
     *result_size = final_len;
-    report_formatted_output(res, final_len, end_cursor);
+    report_formatted_output(res, final_len, end_cursor, false);
     return res;
 }
 
@@ -6439,6 +6463,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
     // The end of the last field written in the current record.
     int64_t last_field_end = 0;
     bool field_written = false;
+    // Whether the format reached a `$` edit descriptor.
+    bool keeps_record_open = false;
     while (1) {
         bool consumed_data_item_in_cycle = false;
         bool is_array = false;
@@ -6554,6 +6580,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
             if (value[0] == ':') {
                 if (!move_to_next_element(&s_info, true)) break;
                 continue;
+            } else if (value[0] == '$') {
+                keeps_record_open = true;
             } else if (value[0] == '/') {
                 // Trim trailing blanks from the current record before newline.
                 // Also ensure we don't lose content when cursor is behind high-water mark (after TL).
@@ -7523,7 +7551,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
 
     (*result_size) = result_extent;
     if (result[0] != '\b') {
-        report_formatted_output(result, result_extent, end_cursor);
+        report_formatted_output(result, result_extent, end_cursor, keeps_record_open);
     }
     return result;
 }
@@ -10278,14 +10306,6 @@ LFORTRAN_API void _lfortran_free_alloc(lfortran_allocator_t* al, char* ptr) {
 }
 
 /* Per-thread chunked bump-pointer arena for automatic and large local arrays */
-
-#if defined(COMPILE_TO_WASM) || defined(__EMSCRIPTEN__)
-#  define LFORTRAN_ARENA_TLS
-#elif defined(_MSC_VER)
-#  define LFORTRAN_ARENA_TLS __declspec(thread)
-#else
-#  define LFORTRAN_ARENA_TLS _Thread_local
-#endif
 
 #if defined(_MSC_VER)
 #  define LFORTRAN_ARENA_NOINLINE __declspec(noinline)
@@ -20578,7 +20598,9 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         va_start(args, format_len);
         char* str = va_arg(args, char*);
         int64_t str_len = va_arg(args, int64_t);
-        int64_t trailing_spaces = take_formatted_trailing_spaces(str, str_len);
+        bool keeps_record_open;
+        int64_t trailing_spaces = take_formatted_output_report(str, str_len,
+            &keeps_record_open);
         // `%S` marks a value of character kind > 1: it carries a kind after the
         // length, and its code units are written out as UTF-8.
         char* wide_encoded = NULL;
@@ -20616,15 +20638,16 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         if(strcmp(format_data + 2, "%s") == 0){
             end = va_arg(args, char*);
             end_len = va_arg(args, int64_t);
+            if (keeps_record_open) end_len = 0;
         } else if (strcmp(format_data, "%s") != 0){
             fprintf(stderr,"Compiler Error : Undefined Format");
             error_exit();
         }
 
         // A formatted sequential WRITE leaves its record open unless it
-        // wrote an end-of-record terminator. A non-advancing WRITE (and the
-        // `$` edit descriptor) passes an empty terminator, and a write with
-        // no output list passes the terminator as its data.
+        // wrote an end-of-record terminator. A non-advancing WRITE passes an
+        // empty terminator, the `$` edit descriptor suppresses it, and a
+        // write with no output list passes the terminator as its data.
         bool record_terminated = true;
         // For direct access formatted writes, handle record boundaries:
         // The '/' edit descriptor produces '\n' in the formatted string.
