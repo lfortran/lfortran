@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct t {
-    long v;
+    int64_t v;
 };
 
 struct __ScalarArgs___lfortran_gpu_kernel_0_13gpu_metal_316 {
