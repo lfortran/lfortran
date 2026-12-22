@@ -1,6 +1,6 @@
 ! The end of a record separates values in a list-directed READ from a character
-! array, also when the values fill the records. Only a delimited character
-! constant continues in the next record.
+! array, also when the values fill the records. A delimited character constant
+! continues in the next record.
 program read_list_directed_string_array_unit_01
     implicit none
     character(4) :: u(3), a, b, c(3)
@@ -57,6 +57,20 @@ program read_list_directed_string_array_unit_01
     u = ["'x' ", "'abc", "de' "]
     read(u, *) y
     if (y(1) /= 'x' .or. y(2) /= 'abcde') error stop 15
+
+    ! The end of a record does not split a doubled delimiter
+    u = ["'ab'", "'cd'", "'e' "]
+    read(u, *) a, b
+    if (a /= 'ab' .or. b /= 'cd') error stop 18
+    read(u, *) c
+    if (any(c /= [character(4) :: 'ab', 'cd', 'e'])) error stop 19
+    u = ["2*''", "''  ", "'f' "]
+    c = 'old'
+    read(u, *) c, a
+    if (any(c /= '') .or. a /= 'f') error stop 20
+    u = ["'a''", "b'  ", "'g' "]
+    read(u, *) a, b
+    if (a /= "a'b" .or. b /= 'g') error stop 21
 
     print *, "ok"
 end program

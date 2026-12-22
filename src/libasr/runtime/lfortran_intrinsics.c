@@ -21098,10 +21098,11 @@ static int64_t string_read_value_end(const char *str, int64_t len, int64_t pos,
         int64_t record_len, char lsep, bool is_complex) {
     int64_t i = pos;
     if (str[pos] == '\'' || str[pos] == '"') {
-        // The constant can continue in the next record.
+        // The constant can continue in the next record, but the end of a record
+        // does not split a doubled delimiter (F2018 13.10.3.1).
         for (i = pos + 1; i < len; i++) {
             if (str[i] == str[pos]) {
-                if (i + 1 == len || str[i + 1] != str[pos]) {
+                if ((i + 1) % record_len == 0 || str[i + 1] != str[pos]) {
                     return i + 1;
                 }
                 i++;
