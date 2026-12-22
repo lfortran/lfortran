@@ -372,6 +372,7 @@ public:
         bool rank = false;
         bool device = false;
         bool contiguous = false;
+        bool unsupported_p = false;
         Location loc;
     };
     bool allow_ignore_tkr_directives = false;
@@ -490,10 +491,10 @@ public:
                     diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
                 throw SemanticAbort();
             }
-            bool t_f = true, k_f = true, r_f = true, d_f = true, c_f = false;
+            bool t_f = true, k_f = true, r_f = true, d_f = true, c_f = false, p_f = false;
             if (t[pos] == '(') {
                 pos++;
-                t_f = k_f = r_f = d_f = c_f = false;
+                t_f = k_f = r_f = d_f = c_f = p_f = false;
                 size_t close = t.find(')', pos);
                 if (close == std::string::npos) {
                     diag.add(diag::Diagnostic(
@@ -514,16 +515,15 @@ public:
                     } else if (low == 'r') {
                         r_f = true;
                     } else if (low == 'd') {
-                        r_f = true;
                         d_f = true;
                     } else if (low == 'm') {
                         d_f = true;
                     } else if (low == 'c') {
                         c_f = true;
                     } else if (low == 'p') {
-                        // Legacy compatibility no-op.
+                        p_f = true;
                     } else if (low == 'a') {
-                        t_f = k_f = r_f = d_f = c_f = true;
+                        t_f = k_f = r_f = d_f = true;
                     } else {
                         diag.add(diag::Diagnostic(
                             "unknown `ignore_tkr` letter `" + std::string(1, ch) + "`",
@@ -551,17 +551,16 @@ public:
                     diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {loc})}));
                 throw SemanticAbort();
             }
-            if (t_f || k_f || r_f || d_f || c_f) {
-                PendingIgnoreTkr item;
-                item.name = to_lower(name);
-                item.type = t_f;
-                item.kind = k_f;
-                item.rank = r_f;
-                item.device = d_f;
-                item.contiguous = c_f;
-                item.loc = loc;
-                pending_ignore_tkr.push_back(item);
-            }
+            PendingIgnoreTkr item;
+            item.name = to_lower(name);
+            item.type = t_f;
+            item.kind = k_f;
+            item.rank = r_f;
+            item.device = d_f;
+            item.contiguous = c_f;
+            item.unsupported_p = p_f;
+            item.loc = loc;
+            pending_ignore_tkr.push_back(item);
             while (pos < t.size() && (t[pos] == ' ' || t[pos] == '\t')) pos++;
             if (pos >= t.size()) break;
             if (t[pos] == ',') {
@@ -602,6 +601,12 @@ public:
             if (from_bare_directive) return;
             diag.add(diag::Diagnostic(
                 "procedure dummy argument `" + name + "` cannot have `ignore_tkr`/`no_arg_check`",
+                diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
+            throw SemanticAbort();
+        }
+        if (item.unsupported_p) {
+            diag.add(diag::Diagnostic(
+                "unsupported `ignore_tkr` letter `p` (allocatable/pointer relaxation is not supported)",
                 diag::Level::Error, diag::Stage::Semantic, {diag::Label("", {item.loc})}));
             throw SemanticAbort();
         }

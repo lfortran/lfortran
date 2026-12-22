@@ -18,7 +18,7 @@ ignore_tkr = (bool type, bool kind, bool rank, bool device, bool contiguous)
 |----------|-------------|
 | `type` | `true` when actual-to-dummy type checking is ignored (`t`). |
 | `kind` | `true` when actual-to-dummy kind checking is ignored (`k`). |
-| `rank` | `true` when actual-to-dummy rank checking is ignored (`r`, `d`). |
+| `rank` | `true` when actual-to-dummy rank checking is ignored (`r`). |
 | `device` | `true` when host/device memory-space checking is ignored (`d`, `m`). |
 | `contiguous` | `true` when contiguous copy-in/copy-out checking is ignored (`c`). |
 

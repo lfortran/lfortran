@@ -59,11 +59,21 @@ end interface
 
 contains
 
+subroutine ignore_tkr_a_and_d(a, b, n)
+    real(4), dimension(*), intent(in) :: a
+    !dir$ ignore_tkr (tkrd) a
+    real(8), dimension(:), intent(in) :: b
+    !dir$ ignore_tkr (d) b
+    integer(4), intent(in) :: n
+    call c_buf(a, n)
+    call c_buf(b, n)
+end subroutine ignore_tkr_a_and_d
+
 subroutine omp_and_directives(a, b, n)
     real(4), dimension(*), intent(in) :: a
     !dir$ ignore_tkr (tkr) a
     real(8), dimension(:), intent(in) :: b
-    !dir$ ignore_tkr (m) b
+    !dir$ ignore_tkr (d) b
     integer(4), intent(in) :: n
     call c_buf(a, n)
     call c_buf(b, n)

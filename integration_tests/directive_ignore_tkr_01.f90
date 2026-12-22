@@ -32,20 +32,20 @@ module directive_ignore_tkr_01_mod
             real(c_double), intent(out) :: out_sum
         end subroutine check_cfi_tk
 
-        ! Selective !dir$ ignore_tkr (dk) on real vs integer for generic disambiguation
-        real(c_double) function sum_real_dk(buf, n) bind(C, name="sum_f64_tkr_c")
+        ! Selective !dir$ ignore_tkr (rk) on real vs integer for generic disambiguation
+        real(c_double) function sum_real_rk(buf, n) bind(C, name="sum_f64_tkr_c")
             import :: c_double, c_float, c_int32_t
             real(c_float), intent(in) :: buf(*)
-            !dir$ ignore_tkr (dk) buf
+            !dir$ ignore_tkr (rk) buf
             integer(c_int32_t), value :: n
-        end function sum_real_dk
+        end function sum_real_rk
 
-        integer(c_int32_t) function sum_int_dk(buf, n) bind(C, name="sum_i32_tkr_c")
+        integer(c_int32_t) function sum_int_rk(buf, n) bind(C, name="sum_i32_tkr_c")
             import :: c_int32_t, c_int64_t
             integer(c_int64_t), intent(in) :: buf(*)
-            !dir$ ignore_tkr (dk) buf
+            !dir$ ignore_tkr (rk) buf
             integer(c_int32_t), value :: n
-        end function sum_int_dk
+        end function sum_int_rk
 
         ! Default !DIR$ IGNORE_TKR var (applies tkrd)
         real(c_double) function sum_default_dir(buf, n) bind(C, name="sum_f64_tkr_c")
@@ -60,7 +60,7 @@ module directive_ignore_tkr_01_mod
             import :: c_double, c_float, c_int32_t
             real(c_float), intent(in) :: buf(*)
             !DEC$ IGNORE_TKR &
-            !DEC$   (tkd) buf
+            !DEC$   (tkrd) buf
             integer(c_int32_t), value :: n
         end function sum_dec_tkr
 
@@ -165,11 +165,11 @@ module directive_ignore_tkr_01_mod
         end function sum_t2_via_t1_arr
     end interface
 
-    ! Generic interface disambiguating real vs integer overloads with !dir$ ignore_tkr (dk)
-    interface gen_sum_dk
-        procedure sum_real_dk
-        procedure sum_int_dk
-    end interface gen_sum_dk
+    ! Generic interface disambiguating real vs integer overloads with !dir$ ignore_tkr (rk)
+    interface gen_sum_rk
+        procedure sum_real_rk
+        procedure sum_int_rk
+    end interface gen_sum_rk
 
 contains
 
@@ -244,6 +244,13 @@ contains
         call check_cfi_ar_scalar(x, 4_c_int32_t, out_rank, el, out_val)
     end subroutine fwd_typestar_scalar_to_cfi_ar
 
+    ! !dir$ ignore_tkr (d) on assumed-shape dummy (device-only, does not ignore rank)
+    real(c_double) function sum_device_only_assumed_shape(a)
+        real(c_double), intent(in) :: a(:)
+        !dir$ ignore_tkr (d) a
+        sum_device_only_assumed_shape = sum(a)
+    end function sum_device_only_assumed_shape
+
 end module directive_ignore_tkr_01_mod
 
 program directive_ignore_tkr_01
@@ -278,10 +285,10 @@ program directive_ignore_tkr_01
     call source_assumed_shape_tk(d2, n1, n2)
     if (n1 /= 2 .or. n2 /= 3) error stop 2
 
-    ! 3. Generic interface disambiguating real vs integer with !dir$ ignore_tkr (dk)
-    if (abs(gen_sum_dk(d2, 6_c_int32_t) - 21.0d0) > 1.0d-12) error stop 3
+    ! 3. Generic interface disambiguating real vs integer with !dir$ ignore_tkr (rk)
+    if (abs(gen_sum_rk(d2, 6_c_int32_t) - 21.0d0) > 1.0d-12) error stop 3
     i32 = [10_c_int32_t, 20_c_int32_t, 30_c_int32_t]
-    if (gen_sum_dk(i32, 3_c_int32_t) /= 60_c_int32_t) error stop 4
+    if (gen_sum_rk(i32, 3_c_int32_t) /= 60_c_int32_t) error stop 4
 
     ! 4. Bare !dir$ ignore_tkr
     f_src = [5.5, 6.5]
@@ -417,6 +424,9 @@ program directive_ignore_tkr_01
     call check_cfi_ar_scalar(poly_t3, 5_c_int32_t, rnk, elem_len, ar_val)
     if (rnk /= 0 .or. elem_len /= 24 .or. ar_val /= 666) error stop 51
     deallocate(poly_t3)
+
+    ! 18. !dir$ ignore_tkr (d) on assumed-shape dummy (device-only, does not ignore rank)
+    if (abs(sum_device_only_assumed_shape(d4) - 20.0d0) > 1.0d-12) error stop 52
 
     print *, "ok"
 end program directive_ignore_tkr_01

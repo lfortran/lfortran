@@ -1618,12 +1618,8 @@ public:
             std::string letters;
             if (x.m_ignore_tkr->m_type) letters += 't';
             if (x.m_ignore_tkr->m_kind) letters += 'k';
-            if (x.m_ignore_tkr->m_rank && x.m_ignore_tkr->m_device) {
-                letters += 'd';
-            } else {
-                if (x.m_ignore_tkr->m_rank) letters += 'r';
-                if (x.m_ignore_tkr->m_device) letters += 'm';
-            }
+            if (x.m_ignore_tkr->m_rank) letters += 'r';
+            if (x.m_ignore_tkr->m_device) letters += 'd';
             if (x.m_ignore_tkr->m_contiguous) letters += 'c';
             r += indent + "!dir$ ignore_tkr (" + letters + ") " + std::string(x.m_name) + "\n";
         }

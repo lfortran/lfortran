@@ -27,4 +27,14 @@ contains
         call c_buf(b, n)
     end subroutine omp_and_directives
 
+    subroutine ignore_tkr_a_and_d(a, b, n)
+        real(c_float), intent(in) :: a(*)
+        real(c_double), intent(in) :: b(:)
+        !DIR$ ignore_tkr (a) a
+        !DIR$ ignore_tkr (d) b
+        integer(c_int32_t), intent(in) :: n
+        call c_buf(a, n)
+        call c_buf(b, n)
+    end subroutine ignore_tkr_a_and_d
+
 end module ignore_tkr_01_mod

@@ -92,6 +92,12 @@ contains
         !dir$ ignore_tkr a,
     end subroutine bad_syntax
 
+    subroutine bad_unsupported_p(a)
+        real :: a(*)
+        !dir$ ignore_tkr (p) not_a_dummy
+        !dir$ ignore_tkr (p) a
+    end subroutine bad_unsupported_p
+
     ! 6. Directive after executable statement in a subroutine
     subroutine bad_after_exec(a)
         real :: a(*)
@@ -115,10 +121,15 @@ contains
         !dir$ ignore_tkr (k) a
     end subroutine sub_k_shape2d
 
-    subroutine sub_dk_real(a)
+    subroutine sub_rk_real(a)
         real(4), intent(in) :: a(*)
-        !dir$ ignore_tkr (dk) a
-    end subroutine sub_dk_real
+        !dir$ ignore_tkr (rk) a
+    end subroutine sub_rk_real
+
+    subroutine sub_d_scalar(x)
+        real(8), intent(in) :: x
+        !dir$ ignore_tkr (d) x
+    end subroutine sub_d_scalar
 
 end module ignore_tkr_err_mod
 
@@ -150,12 +161,13 @@ program ignore_tkr_err_01
         blk_x = 1
     end block
 
-    ! 12. Selective call-site errors for (k) and (dk)
+    ! 12. Selective call-site errors for (k), (rk), and (d)
     call sub_k_scalar(i4)       ! type mismatch
     call sub_k_scalar(d3)       ! array-to-scalar
     call sub_k_arr10(r8)        ! scalar-to-array
     call sub_k_shape2d(d1)      ! 1D-to-2D assumed-shape
     call sub_k_arr10(d3)        ! explicit-shape too small (3 < 10)
     call sub_k_scalar(poly)     ! class(*) to (k)
-    call sub_dk_real(i4)        ! (dk) rejecting type mismatch
+    call sub_rk_real(i4)        ! (rk) rejecting type mismatch
+    call sub_d_scalar(d3)       ! (d) is device-only, must reject array-to-scalar
 end program ignore_tkr_err_01

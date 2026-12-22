@@ -605,6 +605,202 @@
                                     []
                                     ()
                                 ),
+                            ignore_tkr_a_and_d:
+                                (Function
+                                    (SymbolTable
+                                        15
+                                        {
+                                            a:
+                                                (Variable
+                                                    15
+                                                    a
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Array
+                                                        (Real 4)
+                                                        [(()
+                                                        ())]
+                                                        UnboundedPointerArray
+                                                        Global
+                                                    )
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                    (.true.
+                                                    .true.
+                                                    .true.
+                                                    .true.
+                                                    .false.)
+                                                ),
+                                            b:
+                                                (Variable
+                                                    15
+                                                    b
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Array
+                                                        (Real 8)
+                                                        [(()
+                                                        ())]
+                                                        DescriptorArray
+                                                        Global
+                                                    )
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                    (.false.
+                                                    .false.
+                                                    .false.
+                                                    .true.
+                                                    .false.)
+                                                ),
+                                            n:
+                                                (Variable
+                                                    15
+                                                    n
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    ignore_tkr_a_and_d
+                                    (FunctionType
+                                        [(Array
+                                            (Real 4)
+                                            [(()
+                                            ())]
+                                            UnboundedPointerArray
+                                            Global
+                                        )
+                                        (Array
+                                            (Real 8)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )
+                                        (Integer 4)]
+                                        ()
+                                        Source
+                                        Implementation
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    [c_buf]
+                                    [(Var 15 a)
+                                    (Var 15 b)
+                                    (Var 15 n)]
+                                    [(SubroutineCall
+                                        2 c_buf
+                                        ()
+                                        [((ArrayPhysicalCast
+                                            (Var 15 a)
+                                            UnboundedPointerArray
+                                            PointerArray
+                                            (Array
+                                                (Real 4)
+                                                [(()
+                                                ())]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ()
+                                        ))
+                                        ((Var 15 n))]
+                                        ()
+                                        .false.
+                                    )
+                                    (SubroutineCall
+                                        2 c_buf
+                                        ()
+                                        [((BufferCast
+                                            (ArrayPhysicalCast
+                                                (Var 15 b)
+                                                DescriptorArray
+                                                UnboundedPointerArray
+                                                (Array
+                                                    (Real 8)
+                                                    [(()
+                                                    ())]
+                                                    UnboundedPointerArray
+                                                    Global
+                                                )
+                                                ()
+                                            )
+                                            (Array
+                                                (Real 4)
+                                                [(()
+                                                ())]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ()
+                                        ))
+                                        ((Var 15 n))]
+                                        ()
+                                        .false.
+                                    )]
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
                             omp_and_directives:
                                 (Function
                                     (SymbolTable
