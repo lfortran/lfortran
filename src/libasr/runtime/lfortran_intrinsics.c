@@ -21817,11 +21817,12 @@ LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, cha
         }
         pad_with_spaces(dest_data, dest_pos, dest_len);
     } else if (offset) {
-        // Multi-value read: read one token (until separator)
+        // Multi-value read: read one token (until a separator or a slash,
+        // which stays, so that it ends the input for the next item)
         char lsep = list_directed_separator(-1);
         int64_t start = pos;
         while (pos < src_len && !isspace((unsigned char)src_data[pos]) &&
-               src_data[pos] != lsep) {
+               src_data[pos] != lsep && src_data[pos] != '/') {
             pos++;
         }
         int64_t token_len = pos - start;
