@@ -21090,35 +21090,45 @@ static int64_t list_directed_repeat_prefix(const char *s, int64_t len,
     return i + 1;
 }
 
-// Length of the list-directed constant that starts at `s`: a delimited
-// character constant, a parenthesized complex constant, or the characters
-// up to the next blank, value separator or slash.
-static int64_t list_directed_value_length(const char *s, int64_t len,
-        char lsep) {
-    int64_t i = 0;
-    if (len > 0 && (s[0] == '\'' || s[0] == '"')) {
-        char delim = s[0];
-        i = 1;
-        while (i < len) {
-            if (s[i] == delim) {
-                if (i + 1 < len && s[i + 1] == delim) {
-                    i += 2;
-                    continue;
+// End of the list-directed constant that starts at `pos` in the internal file
+// `str`, whose records have the length `record_len`: a delimited character
+// constant, a parenthesized complex constant for a complex item, or the
+// characters up to the next blank, value separator, slash or end of the record.
+static int64_t string_read_value_end(const char *str, int64_t len, int64_t pos,
+        int64_t record_len, char lsep, bool is_complex) {
+    int64_t i = pos;
+    if (str[pos] == '\'' || str[pos] == '"') {
+        // The constant can continue in the next record.
+        for (i = pos + 1; i < len; i++) {
+            if (str[i] == str[pos]) {
+                if (i + 1 == len || str[i + 1] != str[pos]) {
+                    return i + 1;
                 }
-                return i + 1;
+                i++;
             }
-            i++;
         }
         return len;
     }
-    if (len > 0 && s[0] == '(') {
-        while (i < len && s[i] != ')') {
-            i++;
+    if (is_complex && str[pos] == '(') {
+        // The end of a record can come before or after a part of the constant,
+        // but not inside a part (F2018 13.10.3.1).
+        bool in_part = false;
+        for (i = pos; i < len; i++) {
+            bool part = !isspace((unsigned char)str[i]) && str[i] != lsep
+                && str[i] != '(' && str[i] != ')';
+            if (in_part && part && i % record_len == 0) {
+                return i;
+            }
+            if (str[i] == ')') {
+                return i + 1;
+            }
+            in_part = part;
         }
-        return i < len ? i + 1 : len;
+        return len;
     }
-    while (i < len && !isspace((unsigned char)s[i]) && s[i] != lsep
-            && s[i] != '/') {
+    int64_t record_end = pos - pos % record_len + record_len;
+    while (i < record_end && !isspace((unsigned char)str[i]) && str[i] != lsep
+            && str[i] != '/') {
         i++;
     }
     return i;
@@ -21169,9 +21179,10 @@ static int64_t string_read_skip_blanks(const char *str, int64_t len, int64_t pos
 // takes the next value of a pending repeat, or a new r*c or r*, whose extent it
 // consumes. A slash ends the input, so it and all the items after it take null
 // values. For STRING_READ_VALUE, moves `*offset` to the value and sets
-// `*value_end` to its end.
+// `*value_end` to its end. Only for a complex item (`is_complex`) does a `(`
+// start a constant that contains separators.
 static string_read_item_kind string_read_item(char *str, int64_t len,
-        int64_t *offset, int64_t *value_end) {
+        bool is_complex, int64_t *offset, int64_t *value_end) {
     int64_t pos = *offset;
     if (pos == 0) {
         lf_string_repeat.remaining = 0;
@@ -21215,12 +21226,9 @@ static string_read_item_kind string_read_item(char *str, int64_t len,
     int64_t prefix = list_directed_repeat_prefix(str + pos, record_end - pos, &count);
     pos += prefix;
     int64_t value_len = 0;
-    if (pos < record_end && !isspace((unsigned char)str[pos]) && str[pos] != lsep
-            && str[pos] != '/') {
-        // Only a delimited character constant continues in the next record.
-        bool delimited = str[pos] == '\'' || str[pos] == '"';
-        value_len = list_directed_value_length(str + pos,
-            (delimited ? len : record_end) - pos, lsep);
+    if (pos < record_end) {
+        value_len = string_read_value_end(str, len, pos, record_len, lsep,
+            is_complex) - pos;
     }
     if (prefix == 0) {
         *offset = pos;
@@ -21243,8 +21251,8 @@ static string_read_item_kind string_read_item(char *str, int64_t len,
 // constant c of a repeat, `*str`, `*len` and `*offset` are changed to c, so that
 // the reader parses c.
 static bool string_read_scalar_item(char **str, int64_t *len,
-        int64_t **offset, int64_t *value_offset, int32_t *iostat) {
-    switch (string_read_item(*str, *len, *offset, len)) {
+        bool is_complex, int64_t **offset, int64_t *value_offset, int32_t *iostat) {
+    switch (string_read_item(*str, *len, is_complex, *offset, len)) {
         case STRING_READ_NULL:
             return true;
         case STRING_READ_END:
@@ -21306,7 +21314,7 @@ static bool parse_string_read_int(const char *s, int64_t min_val,
 LFORTRAN_API void _lfortran_string_read_i8(char *str, int64_t len, char *format, int8_t *i, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21331,7 +21339,7 @@ LFORTRAN_API void _lfortran_string_read_i8(char *str, int64_t len, char *format,
 LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format, int16_t *i, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21356,7 +21364,7 @@ LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format
 LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format, int32_t *i, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21381,7 +21389,7 @@ LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format
 LFORTRAN_API void _lfortran_string_read_i64(char *str, int64_t len, char *format, int64_t *i, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21406,7 +21414,7 @@ LFORTRAN_API void _lfortran_string_read_i64(char *str, int64_t len, char *format
 LFORTRAN_API void _lfortran_string_read_i128(char *str, int64_t len, char *format, uint8_t *i, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21443,7 +21451,7 @@ LFORTRAN_API void _lfortran_string_read_i128(char *str, int64_t len, char *forma
 LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format, float *f, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21470,7 +21478,7 @@ LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format
 LFORTRAN_API void _lfortran_string_read_f64(char *str, int64_t len, char *format, double *f, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21524,7 +21532,7 @@ static char* remove_whitespace(char* str, int64_t* len) {
 // error of an earlier item.
 LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, char *dest_data, int64_t dest_len, int32_t *iostat, int64_t *offset) {
     int64_t value_offset;
-    if (string_read_scalar_item(&src_data, &src_len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&src_data, &src_len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t pos = *offset;
@@ -21568,7 +21576,7 @@ LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, cha
 
 LFORTRAN_API void _lfortran_string_read_bool(char *str, int64_t len, char *format, int32_t *i, int32_t *iostat, int64_t *offset) {
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21613,20 +21621,10 @@ LFORTRAN_API void _lfortran_string_read_bool(char *str, int64_t len, char *forma
     if (iostat) *iostat = 0;
 }
 
-// Replace Fortran 'd'/'D' and 'q'/'Q' exponents with 'e' so that C's sscanf can parse them
-static void _lfortran_replace_d_exponent(char *buf) {
-    for (int i = 0; buf[i]; i++) {
-        if ((buf[i] == 'd' || buf[i] == 'D' || buf[i] == 'q' || buf[i] == 'Q') && i > 0
-            && (buf[i-1] == '.' || (buf[i-1] >= '0' && buf[i-1] <= '9'))) {
-            buf[i] = 'e';
-        }
-    }
-}
-
 LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format, struct _lfortran_complex_32 *c, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, true, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21650,7 +21648,7 @@ LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format
 LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format, struct _lfortran_complex_64 *c, int32_t *iostat, int64_t *offset) {
     (void)format;
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, true, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
@@ -21767,7 +21765,7 @@ static bool string_read_f128_separator(char next)
 
 LFORTRAN_API void _lfortran_string_read_f128(char *str, int64_t len, char *format, lf_float128 *f, int32_t *iostat, int64_t *offset) {
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     (void)format;
@@ -21839,7 +21837,7 @@ static int string_read_f80_token(const char *s, long double *value, int *consume
 
 LFORTRAN_API void _lfortran_string_read_f80(char *str, int64_t len, char *format, void *f, int32_t *iostat, int64_t *offset) {
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     (void)format;
@@ -21900,7 +21898,7 @@ static int string_read_c128_value(const char *s, struct _lfortran_complex_128 *c
 
 LFORTRAN_API void _lfortran_string_read_c128(char *str, int64_t len, char *format, struct _lfortran_complex_128 *c, int32_t *iostat, int64_t *offset) {
     int64_t value_offset;
-    if (string_read_scalar_item(&str, &len, &offset, &value_offset, iostat)) {
+    if (string_read_scalar_item(&str, &len, true, &offset, &value_offset, iostat)) {
         return;
     }
     (void)format;
