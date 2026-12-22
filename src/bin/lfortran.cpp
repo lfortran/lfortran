@@ -3149,9 +3149,15 @@ struct MonolithicASRUnit {
     LCompilers::ASRObjectManifest manifest;
 };
 
+struct MonolithicNativeArchiveMember {
+    std::unordered_set<std::string> defined_symbols;
+    std::unordered_set<std::string> undefined_symbols;
+};
+
 struct MonolithicLinkScanResult {
     std::vector<MonolithicASRUnit> direct_units;
     std::vector<MonolithicASRUnit> archive_units;
+    std::vector<MonolithicNativeArchiveMember> native_archive_members;
     std::unordered_set<std::string> foreign_defined_symbols;
     std::unordered_set<std::string> foreign_undefined_symbols;
     std::vector<bool> consumed_link_inputs;
@@ -3209,6 +3215,10 @@ int inspect_archive_for_asr(
                 return 1;
             } else {
                 has_native_members = true;
+                MonolithicNativeArchiveMember member;
+                collect_symbols_from_object(*child_obj,
+                    member.defined_symbols, member.undefined_symbols);
+                scan.native_archive_members.push_back(std::move(member));
             }
         } else {
             has_native_members = true;
@@ -3332,12 +3342,24 @@ int scan_monolithic_link_inputs(
 }
 
 std::vector<const MonolithicASRUnit *> select_monolithic_units(
-        const MonolithicLinkScanResult &scan, bool shared_link) {
+        const MonolithicLinkScanResult &scan, bool shared_link,
+        std::unordered_set<std::string> &selected_foreign_defined_symbols) {
     std::vector<const MonolithicASRUnit *> selected;
     std::unordered_set<std::string> included_modules;
     std::unordered_set<std::string> needed_modules;
     std::unordered_set<std::string> needed_globals;
     bool has_program = false;
+    selected_foreign_defined_symbols = scan.foreign_defined_symbols;
+
+    auto add_needed_foreign_symbol = [&](const std::string &sym) {
+        if (sym.empty()) return;
+        needed_globals.insert(sym);
+        std::string lower = LCompilers::to_lower(sym);
+        needed_globals.insert(lower);
+        if (lower.size() > 1 && lower.back() == '_') {
+            needed_globals.insert(lower.substr(0, lower.size() - 1));
+        }
+    };
 
     auto add_unit = [&](const MonolithicASRUnit &u) {
         selected.push_back(&u);
@@ -3356,12 +3378,43 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
         }
     };
 
+    std::vector<bool> native_selected(scan.native_archive_members.size(), false);
+    auto add_native_member = [&](size_t idx) {
+        native_selected[idx] = true;
+        const MonolithicNativeArchiveMember &member = scan.native_archive_members[idx];
+        for (const std::string &def : member.defined_symbols) {
+            selected_foreign_defined_symbols.insert(def);
+        }
+        for (const std::string &undef : member.undefined_symbols) {
+            add_needed_foreign_symbol(undef);
+        }
+    };
+
+    auto native_member_is_needed = [&](const MonolithicNativeArchiveMember &member) {
+        for (const std::string &def : member.defined_symbols) {
+            if (needed_globals.count(def)) return true;
+            std::string lower = LCompilers::to_lower(def);
+            if (needed_globals.count(lower)) return true;
+            if (lower.size() > 1 && lower.back() == '_'
+                    && needed_globals.count(lower.substr(0, lower.size() - 1))) {
+                return true;
+            }
+            if (!needed_modules.empty() && LCompilers::startswith(lower, "__module_")) {
+                for (const std::string &m : needed_modules) {
+                    if (LCompilers::startswith(lower, "__module_" + LCompilers::to_lower(m) + "_")) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    };
+
     for (const MonolithicASRUnit &u : scan.direct_units) {
         add_unit(u);
     }
     for (const std::string &undef : scan.foreign_undefined_symbols) {
-        needed_globals.insert(undef);
-        needed_globals.insert(LCompilers::to_lower(undef));
+        add_needed_foreign_symbol(undef);
     }
 
     std::vector<bool> archive_selected(scan.archive_units.size(), false);
@@ -3370,6 +3423,14 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
             if (!scan.archive_units[i].manifest.defined_programs.empty()) {
                 archive_selected[i] = true;
                 add_unit(scan.archive_units[i]);
+                break;
+            }
+        }
+    }
+    if (!has_program && !shared_link && !selected_foreign_defined_symbols.count("main")) {
+        for (size_t i = 0; i < scan.native_archive_members.size(); i++) {
+            if (scan.native_archive_members[i].defined_symbols.count("main")) {
+                add_native_member(i);
                 break;
             }
         }
@@ -3408,6 +3469,13 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
             if (pull) {
                 archive_selected[i] = true;
                 add_unit(scan.archive_units[i]);
+                changed = true;
+            }
+        }
+        for (size_t i = 0; i < scan.native_archive_members.size(); i++) {
+            if (native_selected[i]) continue;
+            if (native_member_is_needed(scan.native_archive_members[i])) {
+                add_native_member(i);
                 changed = true;
             }
         }
@@ -3776,23 +3844,44 @@ int compile_merged_asr_units_to_object_file(
                         == LCompilers::ASR::deftypeType::Implementation;
                     bool n_impl = nft->m_deftype
                         == LCompilers::ASR::deftypeType::Implementation;
+                    auto has_custom_bindc_name = [](const LCompilers::ASR::FunctionType_t *ft) {
+                        return ft->m_abi == LCompilers::ASR::abiType::BindC
+                            && ft->m_bindc_name && ft->m_bindc_name[0] != '\0';
+                    };
+                    auto effective_link_name = [&](const LCompilers::ASR::Function_t *f,
+                            const LCompilers::ASR::FunctionType_t *ft) {
+                        if (has_custom_bindc_name(ft)) {
+                            return std::string(ft->m_bindc_name);
+                        }
+                        return LCompilers::to_lower(f->m_name);
+                    };
+                    bool distinct_bindc = (eft->m_abi == LCompilers::ASR::abiType::BindC
+                            || nft->m_abi == LCompilers::ASR::abiType::BindC)
+                        && effective_link_name(ef, eft) != effective_link_name(nf, nft);
+                    if (distinct_bindc) {
+                        std::string unique_name = merged_symtab->get_unique_name(name);
+                        if (has_custom_bindc_name(nft)) {
+                            nf->m_name = LCompilers::s2c(al, unique_name);
+                            merged_symtab->add_symbol(unique_name, sym);
+                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                        } else {
+                            // `ef` has the custom BIND(C, NAME=...) label; relocate `ef`
+                            // under `unique_name` so `nf` (Source ABI or unnamed BIND(C))
+                            // keeps its Fortran link symbol name unchanged.
+                            ef->m_name = LCompilers::s2c(al, unique_name);
+                            merged_symtab->add_symbol(unique_name, existing);
+                            merged_symtab->overwrite_symbol(name, sym);
+                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                        }
+                        continue;
+                    }
                     if (e_impl && n_impl) {
                         bool is_compiler_helper = LCompilers::startswith(name, "__lcompilers_");
-                        auto effective_link_name = [](const LCompilers::ASR::Function_t *f,
-                                const LCompilers::ASR::FunctionType_t *ft) {
-                            if (ft->m_abi == LCompilers::ASR::abiType::BindC
-                                    && ft->m_bindc_name && ft->m_bindc_name[0] != '\0') {
-                                return std::string(ft->m_bindc_name);
-                            }
-                            return LCompilers::to_lower(f->m_name);
-                        };
-                        bool distinct_bindc = (eft->m_abi == LCompilers::ASR::abiType::BindC
-                                || nft->m_abi == LCompilers::ASR::abiType::BindC)
-                            && effective_link_name(ef, eft) != effective_link_name(nf, nft);
-                        if (is_compiler_helper || distinct_bindc) {
+                        if (is_compiler_helper) {
                             std::string unique_name = merged_symtab->get_unique_name(name);
                             nf->m_name = LCompilers::s2c(al, unique_name);
                             merged_symtab->add_symbol(unique_name, sym);
+                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
                             continue;
                         }
                         std::cerr << "error: duplicate global procedure '" << name
@@ -3801,6 +3890,7 @@ int compile_merged_asr_units_to_object_file(
                     }
                     if (n_impl && !e_impl) {
                         merged_symtab->overwrite_symbol(name, sym);
+                        LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
                     }
                     continue;
                 }
@@ -5593,8 +5683,10 @@ int main_app(int argc, char *argv[]) {
             }
         }
 
+        std::unordered_set<std::string> selected_foreign_defined_symbols;
         std::vector<const MonolithicASRUnit *> selected_units =
-            select_monolithic_units(asr_scan, opts.shared_link);
+            select_monolithic_units(asr_scan, opts.shared_link,
+                selected_foreign_defined_symbols);
 
         std::string whole_program_o;
         if (!selected_units.empty()) {
@@ -5611,7 +5703,7 @@ int main_app(int argc, char *argv[]) {
             whole_program_o = make_temp_object_file(selected_units[0]->origin);
             bool require_main = !opts.shared_link && !has_foreign_native_file;
             int merge_err = compile_merged_asr_units_to_object_file(
-                std::move(selected_units), asr_scan.foreign_defined_symbols,
+                std::move(selected_units), selected_foreign_defined_symbols,
                 whole_program_o, compiler_options, lfortran_pass_manager,
                 require_main);
             if (merge_err) return merge_err;

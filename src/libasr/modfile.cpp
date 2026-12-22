@@ -908,7 +908,16 @@ std::string save_asr_object_payload(const ASR::TranslationUnit_t &tu,
         ASR::down_cast2<ASR::TranslationUnit_t>(filtered_asr);
 
     std::string asr_stream;
-    save_asr(*filtered_tu, asr_stream, lm, false, 0, 0, max_lm_files);
+    // Retained m_loaded_from_mod modules carry ASR locations from lm.files[1..];
+    // serialize all LocationManager entries when any loaded module is kept, and
+    // clamp stray out-of-range locations otherwise so they never collide with
+    // later linked objects.
+    size_t effective_lm_files = keep_loaded_mods.empty()
+        ? max_lm_files : lm.files.size();
+    uint32_t loc_end = (keep_loaded_mods.empty()
+        && max_lm_files > 0 && max_lm_files <= lm.file_ends.size())
+        ? lm.file_ends[max_lm_files - 1] : 0;
+    save_asr(*filtered_tu, asr_stream, lm, false, 0, loc_end, effective_lm_files);
 
     for (auto &sp : saved_parents) {
         sp.first->parent = sp.second;

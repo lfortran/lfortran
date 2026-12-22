@@ -329,6 +329,277 @@ def test_monolithic_c_gpu_offload_diagnostics(lfortran, workdir):
     return failures
 
 
+def test_monolithic_distinct_bindc_both_link_orders(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "a.f90"), "w") as f:
+            f.write(
+                "subroutine foo(x) bind(c, name='c_foo')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    implicit none\n"
+                "    integer(c_int), intent(out) :: x\n"
+                "    x = 10\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "b.f90"), "w") as f:
+            f.write(
+                "subroutine foo(y)\n"
+                "    implicit none\n"
+                "    integer, intent(out) :: y\n"
+                "    y = 32\n"
+                "end subroutine\n"
+            )
+        with open(os.path.join(cwd, "main.f90"), "w") as f:
+            f.write(
+                "program main\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    implicit none\n"
+                "    interface\n"
+                "        subroutine foo(y)\n"
+                "            integer, intent(out) :: y\n"
+                "        end subroutine\n"
+                "        subroutine call_c_foo(x) bind(c, name='c_foo')\n"
+                "            import :: c_int\n"
+                "            integer(c_int), intent(out) :: x\n"
+                "        end subroutine\n"
+                "    end interface\n"
+                "    integer(c_int) :: x\n"
+                "    integer :: y\n"
+                "    call call_c_foo(x)\n"
+                "    call foo(y)\n"
+                "    if (x /= 10 .or. y /= 32) error stop 1\n"
+                "end program\n"
+            )
+
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "a.f90", "b.f90", "main.f90"],
+            cwd,
+            "compile distinct bind(c) and Source-ABI foo",
+        )
+        suffix = ".exe" if os.name == "nt" else ""
+        for label, objs in [
+            ("b_before_a", ["b.o", "a.o", "main.o"]),
+            ("a_before_b", ["a.o", "b.o", "main.o"]),
+            ("main_first", ["main.o", "a.o", "b.o"]),
+        ]:
+            exe = os.path.join(cwd, f"app_{label}{suffix}")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + objs + ["-o", exe],
+                cwd,
+                f"link distinct bind(c) ({label})",
+            )
+            failures += link_failures
+            if not link_failures:
+                failures += expect_ok([exe], cwd, f"run distinct bind(c) ({label})")
+    return failures
+
+
+def test_monolithic_native_c_archive_calls_fortran(lfortran, workdir):
+    if os.name == "nt":
+        return []
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    ar = shutil.which("ar")
+    if not cc or not ar:
+        return []
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "c_driver.c"), "w") as f:
+            f.write(
+                "extern int f_from_archive(void);\n"
+                "int c_driver(void) { return f_from_archive() + 1; }\n"
+            )
+        with open(os.path.join(cwd, "f_arch.f90"), "w") as f:
+            f.write(
+                "integer(c_int) function f_from_archive() bind(c, name='f_from_archive')\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    f_from_archive = 41\n"
+                "end function\n"
+            )
+        with open(os.path.join(cwd, "main.f90"), "w") as f:
+            f.write(
+                "program main\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    implicit none\n"
+                "    interface\n"
+                "        integer(c_int) function c_driver() bind(c, name='c_driver')\n"
+                "            import :: c_int\n"
+                "        end function\n"
+                "    end interface\n"
+                "    if (c_driver() /= 42) error stop 1\n"
+                "end program\n"
+            )
+        with open(os.path.join(cwd, "sep_mod.f90"), "w") as f:
+            f.write(
+                "module sep_arch_mod\n"
+                "    implicit none\n"
+                "contains\n"
+                "    integer function sep_val()\n"
+                "        sep_val = 77\n"
+                "    end function\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "use_sep.f90"), "w") as f:
+            f.write(
+                "program use_sep\n"
+                "    use sep_arch_mod, only: sep_val\n"
+                "    implicit none\n"
+                "    if (sep_val() /= 77) error stop 1\n"
+                "end program\n"
+            )
+
+        failures += expect_ok(
+            [cc, "-c", "c_driver.c", "-o", "c_driver.o"],
+            cwd,
+            "compile C archive member",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "f_arch.f90", "main.f90"],
+            cwd,
+            "compile monolithic f_arch.o and main.o",
+        )
+        failures += expect_ok(
+            [ar, "rcs", "libmixed.a", "c_driver.o", "f_arch.o"],
+            cwd,
+            "create mixed C+Fortran archive",
+        )
+        failures += expect_ok(
+            [ar, "rcs", "libc_wrap.a", "c_driver.o"],
+            cwd,
+            "create native C archive",
+        )
+        failures += expect_ok(
+            [ar, "rcs", "libf_arch.a", "f_arch.o"],
+            cwd,
+            "create monolithic Fortran archive",
+        )
+
+        exe_mixed = os.path.join(cwd, "app_mixed")
+        mixed_failures = expect_ok(
+            [lfortran, "--no-color", "main.o", "libmixed.a", "-o", exe_mixed],
+            cwd,
+            "link monolithic main.o with mixed C+Fortran archive",
+        )
+        failures += mixed_failures
+        if not mixed_failures:
+            failures += expect_ok([exe_mixed], cwd, "run mixed archive app")
+
+        exe_sep = os.path.join(cwd, "app_sep")
+        sep_failures = expect_ok(
+            [lfortran, "--no-color", "main.o", "libc_wrap.a", "libf_arch.a", "-o", exe_sep],
+            cwd,
+            "link monolithic main.o with separate C and Fortran archives",
+        )
+        failures += sep_failures
+        if not sep_failures:
+            failures += expect_ok([exe_sep], cwd, "run separate archives app")
+
+        # Separately-compiled Fortran module inside a native .a archive linked
+        # with a monolithic consumer object
+        failures += expect_ok(
+            [lfortran, "--no-color", "--separate-compilation", "-c", "sep_mod.f90", "-o", "sep_mod.o"],
+            cwd,
+            "compile separate-compilation module",
+        )
+        failures += expect_ok(
+            [ar, "rcs", "libsep_mod.a", "sep_mod.o"],
+            cwd,
+            "create native archive with separately-compiled module",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "use_sep.f90", "-o", "use_sep.o"],
+            cwd,
+            "compile monolithic consumer of separately-compiled module",
+        )
+        exe_sep_mod = os.path.join(cwd, "app_sep_mod")
+        sep_mod_failures = expect_ok(
+            [lfortran, "--no-color", "use_sep.o", "libsep_mod.a", "-o", exe_sep_mod],
+            cwd,
+            "link monolithic consumer with native separately-compiled module archive",
+        )
+        failures += sep_mod_failures
+        if not sep_mod_failures:
+            failures += expect_ok([exe_sep_mod], cwd, "run separately-compiled module archive app")
+    return failures
+
+
+def test_monolithic_retained_pdt_module_location_reporting(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "m.f90"), "w") as f:
+            f.write(
+                "module pdt_loc_m\n"
+                "    implicit none\n"
+                "    type :: box(k)\n"
+                "        integer, kind :: k = 4\n"
+                "        integer(k) :: x\n"
+                "    end type\n"
+                "contains\n"
+                "    subroutine m_oob(i)\n"
+                "        integer, intent(in) :: i\n"
+                "        integer :: a(2)\n"
+                "        a = [1, 2]\n"
+                "        print *, a(i)\n"
+                "    end subroutine\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "u.f90"), "w") as f:
+            f.write(
+                "program main\n"
+                "    use pdt_loc_m\n"
+                "    implicit none\n"
+                "    type(box(8)) :: b\n"
+                "    b%x = 1\n"
+                "    call m_oob(5)\n"
+                "end program\n"
+            )
+        with open(os.path.join(cwd, "other.f90"), "w") as f:
+            f.write(
+                "subroutine other_sub()\n"
+                "    ! padding line 01\n"
+                "    ! padding line 02\n"
+                "    ! padding line 03\n"
+                "    ! padding line 04\n"
+                "    ! padding line 05\n"
+                "    ! padding line 06\n"
+                "    ! padding line 07\n"
+                "    ! padding line 08\n"
+                "    ! padding line 09\n"
+                "    ! padding line 10\n"
+                "    print *, 'other'\n"
+                "end subroutine\n"
+            )
+
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "m.f90", "u.f90", "other.f90"],
+            cwd,
+            "compile PDT module and consumer for location test",
+        )
+        suffix = ".exe" if os.name == "nt" else ""
+        for label, objs in [
+            ("u_before_other", ["u.o", "other.o"]),
+            ("other_before_u", ["other.o", "u.o"]),
+        ]:
+            exe = os.path.join(cwd, f"app_{label}{suffix}")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + objs + ["-o", exe],
+                cwd,
+                f"link retained PDT module ({label})",
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe], cwd)
+                if p.returncode == 0:
+                    failures.append(
+                        f"expected bounds-check runtime failure ({label}), got exit 0"
+                    )
+                elif "m.f90:12" not in p.stdout or "other.f90" in p.stdout:
+                    failures.append(
+                        f"expected runtime error at m.f90:12 (not other.f90) for {label}, got:\n"
+                        + p.stdout
+                    )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -351,6 +622,15 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_c_gpu_offload_diagnostics(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_distinct_bindc_both_link_orders(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_native_c_archive_calls_fortran(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_retained_pdt_module_location_reporting(
         args.lfortran, args.workdir
     )
 
