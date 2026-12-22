@@ -6928,6 +6928,19 @@ public:
             std::map<int64_t, std::vector<DataComponentValue>>> elements;
     };
 
+    // The values that a DATA implied-do statement of a module or BLOCK DATA
+    // gives elements of plain arrays, grouped by target array variable in the
+    // order encountered.
+    struct DataModuleArrayValues {
+        std::vector<ASR::expr_t*> values;
+        std::vector<int64_t> indices;
+    };
+
+    struct DataModuleElements {
+        std::vector<ASR::Variable_t*> arrays;
+        std::map<ASR::Variable_t*, DataModuleArrayValues> elements;
+    };
+
     void emit_data_element_assignment(const AST::DataStmt_t &data_stmt,
             ASR::expr_t* target, ASR::expr_t* value) {
         ASRUtils::make_ArrayBroadcast_t_util(al, data_stmt.base.base.loc, target, value);
@@ -6981,9 +6994,7 @@ public:
                                           AST::DataStmtSet_t *data_stmt_set,
                                           ASR::expr_t* implied_do_loop_expr,
                                           size_t &value_index,
-                                          Vec<ASR::expr_t*>* collected_values = nullptr,
-                                          Vec<int64_t>* collected_indices = nullptr,
-                                          ASR::Variable_t* target_variable = nullptr,
+                                          DataModuleElements* module_elements = nullptr,
                                           std::vector<DataLocalElement>* local_elements = nullptr,
                                           DataComponentElements* component_elements = nullptr) {
         ASR::ImpliedDoLoop_t *implied_do_loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(implied_do_loop_expr);
@@ -7042,44 +7053,21 @@ public:
         ASR::symbol_t* loop_var_sym = ASRUtils::symbol_get_past_external(
             ASR::down_cast<ASR::Var_t>(implied_do_loop->m_var)->m_v);
 
-        //collect values when in top level module scope or block data instead of runtime assignments for data stmts
-        bool top_level_module_scope = ((current_module != nullptr || in_block_data) && collected_values == nullptr);
-        Vec<ASR::expr_t*> local_collected_values;
-        Vec<int64_t> local_collected_indices;
+        // Collect values when in top-level module scope or BLOCK DATA instead
+        // of emitting runtime assignments for DATA statements.
+        bool top_level_module_scope = ((current_module != nullptr || in_block_data) && module_elements == nullptr);
+        DataModuleElements statement_module_elements;
         DataComponentElements statement_component_elements;
         if (top_level_module_scope) {
+            module_elements = &statement_module_elements;
             component_elements = &statement_component_elements;
-            local_collected_values.reserve(al, data_stmt_set->n_value);
-            local_collected_indices.reserve(al, data_stmt_set->n_value);
-            collected_values = &local_collected_values;
-            collected_indices = &local_collected_indices;
-            // Determine the target Variable from the first ArrayItem so we can
-            // compute flat (ColMajor) indices and preserve the full array shape.
-            ASR::expr_t* first_val = implied_do_loop->m_values[0];
-            while (ASR::is_a<ASR::ImpliedDoLoop_t>(*first_val)) {
-                first_val = ASR::down_cast<ASR::ImpliedDoLoop_t>(first_val)->m_values[0];
-            }
-            if (ASR::is_a<ASR::ArrayItem_t>(*first_val)) {
-                ASR::ArrayItem_t* arr_item = ASR::down_cast<ASR::ArrayItem_t>(first_val);
-                ASR::symbol_t* sym = nullptr;
-                if (ASR::is_a<ASR::Var_t>(*arr_item->m_v)) {
-                    sym = ASRUtils::symbol_get_past_external(
-                        ASR::down_cast<ASR::Var_t>(arr_item->m_v)->m_v);
-                } else if (ASR::is_a<ASR::StructInstanceMember_t>(*arr_item->m_v)) {
-                    sym = ASRUtils::symbol_get_past_external(
-                        ASR::down_cast<ASR::StructInstanceMember_t>(arr_item->m_v)->m_m);
-                }
-                if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
-                    target_variable = ASR::down_cast<ASR::Variable_t>(sym);
-                }
-            }
         }
         // In a procedure or BLOCK, the elements of local arrays are collected
         // for the whole statement, so that each array gets its initial value
         // once instead of once per element.
         std::vector<DataLocalElement> statement_local_elements;
         bool outermost_local_loop = !top_level_module_scope
-            && collected_values == nullptr && local_elements == nullptr;
+            && module_elements == nullptr && local_elements == nullptr;
         if (outermost_local_loop) {
             local_elements = &statement_local_elements;
         }
@@ -7093,7 +7081,7 @@ public:
                     // Substitute the current loop variable in nested loop before recursing
                     ASR::ImpliedDoLoop_t* nested_idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(duplicatedExpr);
                     substitute_var_in_implied_do_loop(nested_idl, loop_var_sym, loop_var, integer_type);
-                    handle_implied_do_loop_data_stmt(data_stmt, data_stmt_set, duplicatedExpr, value_index, collected_values, collected_indices, target_variable, local_elements, component_elements);
+                    handle_implied_do_loop_data_stmt(data_stmt, data_stmt_set, duplicatedExpr, value_index, module_elements, local_elements, component_elements);
                 } else if (ASR::is_a<ASR::ArrayItem_t>(*duplicatedExpr)
                         || (ASR::is_a<ASR::StructInstanceMember_t>(*duplicatedExpr)
                             && !ASRUtils::is_array(ASRUtils::expr_type(duplicatedExpr))
@@ -7110,10 +7098,10 @@ public:
                     // In a module, a component of an element of an array of
                     // derived type is set in the initial value of the array.
                     std::vector<ASR::expr_t*> component_parts;
-                    ASR::ArrayItem_t* component_element = collected_values
+                    ASR::ArrayItem_t* component_element = module_elements
                         ? data_component_array_element(duplicatedExpr, component_parts)
                         : nullptr;
-                    if (collected_values && !array_item_expr && !component_element) {
+                    if (module_elements && !array_item_expr && !component_element) {
                         diag.add(Diagnostic(
                             "a structure component of an array element in a "
                             "DATA implied do loop is only supported in a "
@@ -7160,52 +7148,35 @@ public:
                         set_data_component_value(component_element,
                             component_parts, duplicatedExpr, value,
                             *component_elements);
-                    } else if (collected_values) {
+                    } else if (module_elements) {
                         ASR::expr_t* expression_value = ASRUtils::expr_value(value);
                         if (!expression_value) expression_value = value;
-                        collected_values->push_back(al, expression_value);
-                        if (collected_indices && target_variable) {
-                            // Compute flat (ColMajor) index from the substituted
-                            // subscripts, using the target variable's dimensions
-                            // (including declared lower bounds).
-                            ASR::ttype_t* tv_arr_ttype = ASRUtils::type_get_past_allocatable(
-                                ASRUtils::type_get_past_pointer(target_variable->m_type));
-                            ASR::dimension_t* tv_dims = nullptr;
-                            size_t tv_n_dims = 0;
-                            if (ASR::is_a<ASR::Array_t>(*tv_arr_ttype)) {
-                                ASR::Array_t* tv_arr_t = ASR::down_cast<ASR::Array_t>(tv_arr_ttype);
-                                tv_dims = tv_arr_t->m_dims;
-                                tv_n_dims = tv_arr_t->n_dims;
+                        ASR::Variable_t* target_var = nullptr;
+                        int64_t flat = -1;
+                        if (array_item_expr) {
+                            ASR::symbol_t* sym = nullptr;
+                            if (ASR::is_a<ASR::Var_t>(*array_item_expr->m_v)) {
+                                sym = ASRUtils::symbol_get_past_external(
+                                    ASR::down_cast<ASR::Var_t>(array_item_expr->m_v)->m_v);
+                            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*array_item_expr->m_v)) {
+                                sym = ASRUtils::symbol_get_past_external(
+                                    ASR::down_cast<ASR::StructInstanceMember_t>(array_item_expr->m_v)->m_m);
                             }
-                            int64_t flat = 0;
-                            int64_t stride = 1;
-                            bool indices_valid = (tv_n_dims == array_item_expr->n_args);
-                            for (size_t d = 0; d < tv_n_dims && d < array_item_expr->n_args; d++) {
-                                int64_t idx_val = 0;
-                                int64_t start_val = 1;
-                                int64_t dim_size = 1;
-                                bool ok = true;
-                                ASR::expr_t* idx_expr = array_item_expr->m_args[d].m_right;
-                                if (idx_expr) {
-                                    ASR::expr_t* iv = ASRUtils::expr_value(idx_expr);
-                                    if (!iv) iv = idx_expr;
-                                    if (!ASRUtils::extract_value(iv, idx_val)) ok = false;
-                                } else {
-                                    ok = false;
+                            if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
+                                target_var = ASR::down_cast<ASR::Variable_t>(sym);
+                                ASR::Variable_t* pos_var = nullptr;
+                                if (!data_array_element_position(array_item_expr, pos_var, flat)) {
+                                    flat = -1;
                                 }
-                                if (tv_dims[d].m_start) {
-                                    ASR::expr_t* sv = ASRUtils::expr_value(tv_dims[d].m_start);
-                                    if (sv) ASRUtils::extract_value(sv, start_val);
-                                }
-                                if (tv_dims[d].m_length) {
-                                    ASR::expr_t* lv = ASRUtils::expr_value(tv_dims[d].m_length);
-                                    if (lv) ASRUtils::extract_value(lv, dim_size);
-                                }
-                                if (!ok) { indices_valid = false; break; }
-                                flat += (idx_val - start_val) * stride;
-                                stride *= dim_size;
                             }
-                            collected_indices->push_back(al, indices_valid ? flat : (int64_t)-1);
+                        }
+                        if (target_var) {
+                            auto &arr_vals = module_elements->elements[target_var];
+                            if (arr_vals.values.empty()) {
+                                module_elements->arrays.push_back(target_var);
+                            }
+                            arr_vals.values.push_back(expression_value);
+                            arr_vals.indices.push_back(flat);
                         }
                     } else {
                         ASR::Variable_t* arr_var = nullptr;
@@ -7236,81 +7207,68 @@ public:
         if (outermost_local_loop) {
             set_data_local_elements_value(data_stmt, statement_local_elements);
         }
-        // The values of a plain array are set only in the array of the first
-        // object, so they would be lost, or set in the derived type, when that
-        // object is a structure component.
-        if (top_level_module_scope && !statement_component_elements.arrays.empty()
-                && local_collected_values.size() > 0
-                && (target_variable == nullptr
-                    || ASR::is_a<ASR::Struct_t>(*ASRUtils::get_asr_owner(
-                        &target_variable->base)))) {
-            diag.add(Diagnostic(
-                "a DATA implied do loop that initializes both a structure "
-                "component of an array element and another array, with the "
-                "structure component first, is not supported in a module yet",
-                Level::Error, Stage::Semantic, {
-                    Label("", {implied_do_loop_expr->base.loc})
-                }));
-            throw SemanticAbort();
-        }
         if (top_level_module_scope) {
             set_data_component_elements_value(statement_component_elements,
                 data_stmt.base.base.loc);
-        }
-
-        //In module scope, set the collected values on the array variable as a
-        //full-size ArrayConstructor, preserving any values from prior DATA
-        //statements and placing new values at their correct flat (ColMajor)
-        //positions.
-        if (top_level_module_scope && local_collected_values.size() > 0
-                && target_variable != nullptr) {
-            ASR::Variable_t* v2 = target_variable;
+            // Set the collected values on each target array variable as a
+            // full-size ArrayConstructor, preserving any values from prior DATA
+            // statements and placing new values at their correct flat (ColMajor)
+            // positions.
             ASR::ttype_t *int_type = ASRUtils::TYPE(
                 ASR::make_Integer_t(al, data_stmt.base.base.loc,
                                     compiler_options.po.default_integer_kind));
-            ASR::ttype_t* tv_arr_ttype = ASRUtils::type_get_past_allocatable(
-                ASRUtils::type_get_past_pointer(v2->m_type));
-            int64_t total_size = ASRUtils::get_fixed_size_of_array(tv_arr_ttype);
-            bool have_indices = (local_collected_indices.size()
-                                    == local_collected_values.size());
-            bool indices_ok = (total_size > 0) && have_indices;
-            if (indices_ok) {
-                for (size_t k = 0; k < local_collected_indices.size(); k++) {
-                    if (local_collected_indices[k] < 0
-                        || local_collected_indices[k] >= total_size) {
-                        indices_ok = false;
-                        break;
+            for (ASR::Variable_t* v2 : statement_module_elements.arrays) {
+                const DataModuleArrayValues &arr_vals = statement_module_elements.elements[v2];
+                if (arr_vals.values.empty()) continue;
+                ASR::ttype_t* tv_arr_ttype = ASRUtils::type_get_past_allocatable(
+                    ASRUtils::type_get_past_pointer(v2->m_type));
+                int64_t total_size = ASRUtils::get_fixed_size_of_array(tv_arr_ttype);
+                bool have_indices = (arr_vals.indices.size()
+                                        == arr_vals.values.size());
+                bool indices_ok = (total_size > 0) && have_indices;
+                if (indices_ok) {
+                    for (size_t k = 0; k < arr_vals.indices.size(); k++) {
+                        if (arr_vals.indices[k] < 0
+                            || arr_vals.indices[k] >= total_size) {
+                            indices_ok = false;
+                            break;
+                        }
                     }
                 }
-            }
 
-            if (indices_ok) {
-                std::vector<std::pair<int64_t, ASR::expr_t*>> elements;
-                elements.reserve(local_collected_values.size());
-                for (size_t k = 0; k < local_collected_values.size(); k++) {
-                    elements.push_back({local_collected_indices[k],
-                        local_collected_values[k]});
+                if (indices_ok) {
+                    std::vector<std::pair<int64_t, ASR::expr_t*>> elements;
+                    elements.reserve(arr_vals.values.size());
+                    for (size_t k = 0; k < arr_vals.values.size(); k++) {
+                        elements.push_back({arr_vals.indices[k],
+                            arr_vals.values[k]});
+                    }
+                    set_data_array_elements_value(v2, elements, data_stmt.base.base.loc);
+                } else {
+                    // Fallback: 1D ArrayConstructor sized to collected values.
+                    // Used when we can't compute flat indices or array bounds
+                    // aren't known at compile time.
+                    Vec<ASR::expr_t*> values_vec;
+                    values_vec.reserve(al, arr_vals.values.size());
+                    for (ASR::expr_t* val : arr_vals.values) {
+                        values_vec.push_back(al, val);
+                    }
+                    Vec<ASR::dimension_t> dims;
+                    dims.reserve(al, 1);
+                    ASR::dimension_t dim;
+                    dim.loc = data_stmt.base.base.loc;
+                    dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, data_stmt.base.base.loc, 1, int_type));
+                    dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, data_stmt.base.base.loc, (int64_t)values_vec.size(), int_type));
+                    dims.push_back(al, dim);
+                    ASR::ttype_t* arr_type = ASRUtils::duplicate_type(al, v2->m_type, &dims);
+                    ASR::asr_t* arr_constructor = ASRUtils::make_ArrayConstructor_t_util(
+                        al, data_stmt.base.base.loc, values_vec.p,
+                        values_vec.size(), arr_type,
+                        ASR::arraystorageType::ColMajor);
+                    set_data_initial_value(v2, ASRUtils::EXPR(arr_constructor));
                 }
-                set_data_array_elements_value(v2, elements, data_stmt.base.base.loc);
-            } else {
-                // Fallback: old behavior (1D ArrayConstructor sized to
-                // collected values). Used when we can't compute flat indices
-                // or array bounds aren't known at compile time.
-                Vec<ASR::dimension_t> dims;
-                dims.reserve(al, 1);
-                ASR::dimension_t dim;
-                dim.loc = data_stmt.base.base.loc;
-                dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                    al, data_stmt.base.base.loc, 1, int_type));
-                dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                    al, data_stmt.base.base.loc, (int64_t)local_collected_values.size(), int_type));
-                dims.push_back(al, dim);
-                ASR::ttype_t* arr_type = ASRUtils::duplicate_type(al, v2->m_type, &dims);
-                ASR::asr_t* arr_constructor = ASRUtils::make_ArrayConstructor_t_util(
-                    al, data_stmt.base.base.loc, local_collected_values.p,
-                    local_collected_values.size(), arr_type,
-                    ASR::arraystorageType::ColMajor);
-                set_data_initial_value(v2, ASRUtils::EXPR(arr_constructor));
             }
         }
     }
@@ -7321,13 +7279,16 @@ public:
     bool data_array_element_position(ASR::ArrayItem_t* arr_item,
             ASR::Variable_t*& arr_var, int64_t& flat) {
         arr_var = nullptr;
+        ASR::symbol_t* sym = nullptr;
         if (ASR::is_a<ASR::Var_t>(*arr_item->m_v)) {
-            arr_var = ASR::down_cast<ASR::Variable_t>(
+            sym = ASRUtils::symbol_get_past_external(
                 ASR::down_cast<ASR::Var_t>(arr_item->m_v)->m_v);
         } else if (ASR::is_a<ASR::StructInstanceMember_t>(*arr_item->m_v)) {
             ASR::StructInstanceMember_t* mem = ASR::down_cast<ASR::StructInstanceMember_t>(arr_item->m_v);
-            arr_var = ASR::down_cast<ASR::Variable_t>(
-                ASRUtils::symbol_get_past_external(mem->m_m));
+            sym = ASRUtils::symbol_get_past_external(mem->m_m);
+        }
+        if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
+            arr_var = ASR::down_cast<ASR::Variable_t>(sym);
         }
         if (!arr_var || !ASRUtils::is_array(arr_var->m_type)
                 || ASR::is_a<ASR::Pointer_t>(*arr_var->m_type)) {

@@ -4638,19 +4638,6 @@ contains
     end subroutine
 end module
 
-! In a module, a DATA implied do loop cannot yet initialize a plain array after
-! a structure component of an array element.
-module cc1_data_implied_do_component_mixed
-    implicit none
-    type :: cc1_data_mixed_t
-        integer :: x(2)
-    end type
-    integer, private :: i
-    type(cc1_data_mixed_t) :: cc1_data_mixed_a(2)
-    integer :: cc1_data_mixed_y(2)
-    data (cc1_data_mixed_a(i)%x(1), cc1_data_mixed_y(i), i=1,2) / 1, 10, 2, 20 /  ! {Error} a DATA implied do loop that initializes both a structure component of an array element and another array, with the structure component first, is not supported in a module yet
-end module
-
 ! A host's access statement on a use-associated name changes only the host's
 ! re-export, so importing that name from the host by `use host, only:` fails.
 module cc1_priv_reexport_m0
