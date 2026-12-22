@@ -7296,6 +7296,7 @@ RUN(NAME transfer_ptr_struct_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-ar
 RUN(NAME transfer_reshape_assumed_shape_01 LABELS gfortran llvm) # transfer of reshape of an assumed-shape array to an array mold (#19742)
 RUN(NAME transfer_pointer_mold_01 LABELS gfortran llvm) # transfer with pointer or allocatable mold (#20783)
 RUN(NAME transfer_56 LABELS gfortran llvm) # transfer to a scalar derived-type mold with array components (#20602)
+RUN(NAME transfer_57 LABELS gfortran llvm NO_FAST_MATH EXTRAFILES transfer_57_mod.f90) # BOZ literal inside transfer(int(...)) in real parameter declaration
 
 RUN(NAME present_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME present_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

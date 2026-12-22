@@ -3427,6 +3427,13 @@ public:
     bool current_function_deterministic = true;
     bool current_function_side_effect_free = true;
     ASR::ttype_t* current_variable_type_;
+    bool allow_boz_real_context_ = true;
+    struct BozRealContextGuard {
+        bool& flag;
+        bool prev;
+        BozRealContextGuard(bool& f, bool val) : flag(f), prev(f) { flag = val; }
+        ~BozRealContextGuard() { flag = prev; }
+    };
     ASR::expr_t* current_struct_type_var_expr = nullptr; // used for setting the struct symbol in `PointerNullConstant`
     std::string current_deferred_struct_type_name;
     struct NullContextScope {
@@ -31898,6 +31905,10 @@ public:
             return;
         }
         std::string var_name = to_lower(x.m_func);
+        // Inside a call or array reference (such as int(z'...'), real(z'...', 8),
+        // dble(z'...'), or transfer(int(z'...'), 1.0)), a BOZ literal must not
+        // inherit an enclosing real variable's type context.
+        BozRealContextGuard boz_real_guard(allow_boz_real_context_, false);
         if (x.n_temp_args > 0) {
             var_name = handle_templated(x.m_func,
                 ASRUtils::is_owned_by_template(current_scope),
@@ -35243,7 +35254,8 @@ public:
         // Where the literal supplies the value of a real, its bits are the
         // internal representation of that real. boz_literal_to_real leaves the
         // constant as it is for a kind those bits cannot fill.
-        if (current_variable_type_ != nullptr && ASR::is_a<ASR::Real_t>(*current_variable_type_)) {
+        if (allow_boz_real_context_ && current_variable_type_ != nullptr
+                && ASR::is_a<ASR::Real_t>(*current_variable_type_)) {
             tmp = (ASR::asr_t*)boz_literal_to_real(ASRUtils::EXPR(tmp),
                     ASRUtils::extract_kind_from_ttype_t(current_variable_type_));
         }
