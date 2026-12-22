@@ -1090,3 +1090,104 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
         == "Cannot use --no-implicit-argument-casting and "
            "--implicit-argument-casting at the same time");
 }
+
+TEST_CASE("Darwin shared-library linker options forward in command line order")
+{
+    using Kind = LinkInput::Kind;
+    using LCompilers::quote_path;
+
+    // CMake's Darwin.cmake passes -install_name (and optionally
+    // -compatibility_version / -current_version) directly to the driver.
+    auto opts = parse_ok({
+        "--shared", "--warnings-as-errors", "-o", "libmylib.dylib",
+        "a.o", "-install_name", "@rpath/libmylib.dylib",
+        "-compatibility_version", "1.0",
+        "-current_version", "1.2.3",
+        "-L", "lib", "-lfoo", "b.o"
+    });
+    CHECK(opts.shared_link);
+    CHECK(opts.compiler_options.arg_o == "libmylib.dylib");
+    CHECK(opts.option_warnings.empty());
+    CHECK(opts.linker_args == std::vector<std::string>{
+        "-install_name", "@rpath/libmylib.dylib",
+        "-compatibility_version", "1.0",
+        "-current_version", "1.2.3"
+    });
+    const std::vector<std::pair<Kind, std::string>> expected = {
+        {Kind::File, "a.o"},
+        {Kind::LinkerArg, "-install_name"},
+        {Kind::LinkerArg, "@rpath/libmylib.dylib"},
+        {Kind::LinkerArg, "-compatibility_version"},
+        {Kind::LinkerArg, "1.0"},
+        {Kind::LinkerArg, "-current_version"},
+        {Kind::LinkerArg, "1.2.3"},
+        {Kind::LibraryDir, "lib"},
+        {Kind::Library, "foo"},
+        {Kind::File, "b.o"},
+    };
+    REQUIRE(opts.link_inputs.size() == expected.size());
+    for (size_t i = 0; i < expected.size(); i++) {
+        CHECK(opts.link_inputs[i].kind == expected[i].first);
+        CHECK(opts.link_inputs[i].value == expected[i].second);
+    }
+    auto q = [](const std::string &s) { return " " + quote_path(s); };
+    CHECK(LCompilers::driver_link_args(opts.link_inputs)
+        == q("a.o") + q("-Wl,-install_name") + q("-Wl,@rpath/libmylib.dylib")
+        + q("-Wl,-compatibility_version") + q("-Wl,1.0")
+        + q("-Wl,-current_version") + q("-Wl,1.2.3")
+        + q("-Llib") + q("-lfoo") + q("b.o"));
+
+    // A required argument starting with a dash is forwarded, not parsed as a flag.
+    auto dash_val = parse_ok({"--shared", "-install_name", "--help", "a.o"});
+    CHECK(dash_val.linker_args == std::vector<std::string>{"-install_name", "--help"});
+
+    // Option values and arguments after `--` or a subcommand are not rewritten.
+    auto out_name = parse_ok({"-o", "-install_name", "a.f90"});
+    CHECK(out_name.compiler_options.arg_o == "-install_name");
+    CHECK(out_name.linker_args.empty());
+
+    auto bundled_out = parse_ok({"-co", "-install_name", "a.f90"});
+    CHECK(bundled_out.arg_c);
+    CHECK(bundled_out.compiler_options.arg_o == "-install_name");
+    CHECK(bundled_out.linker_args.empty());
+
+    auto explicit_linker_arg = parse_ok({
+        "--linker-arg", "-install_name",
+        "--linker-arg", "@rpath/libmylib.dylib", "a.o"
+    });
+    CHECK(explicit_linker_arg.linker_args == std::vector<std::string>{
+        "-install_name", "@rpath/libmylib.dylib"
+    });
+
+    auto after_end = parse_ok({"--", "-install_name"});
+    CHECK(after_end.linker_args.empty());
+    CHECK(after_end.arg_files == std::vector<std::string>{"-install_name"});
+
+    // An option value matching a subcommand name does not stop option scanning.
+    auto out_subcmd_name = parse_ok({
+        "--shared", "-o", "fmt", "-install_name", "@rpath/libfmt.dylib", "a.o"
+    });
+    CHECK(out_subcmd_name.compiler_options.arg_o == "fmt");
+    CHECK(out_subcmd_name.linker_args == std::vector<std::string>{
+        "-install_name", "@rpath/libfmt.dylib"
+    });
+
+    // The vector constructor follows the same normalization path.
+    std::vector<std::string> vec_args = {
+        "--shared", "-install_name", "@rpath/libvec.dylib", "a.o"
+    };
+    LFortranCommandLineParser vec_parser(vec_args);
+    REQUIRE_NOTHROW(vec_parser.parse());
+    CHECK(vec_parser.opts.linker_args == std::vector<std::string>{
+        "-install_name", "@rpath/libvec.dylib"
+    });
+
+    // Missing and empty arguments are rejected cleanly.
+    for (const char *flag : {
+            "-install_name", "-compatibility_version", "-current_version"}) {
+        CHECK(parse_error({"--shared", flag})
+            == "error: missing argument for '" + std::string(flag) + "'");
+        CHECK(parse_error({"--shared", flag, "", "a.o"})
+            == "error: empty argument for '" + std::string(flag) + "'");
+    }
+}

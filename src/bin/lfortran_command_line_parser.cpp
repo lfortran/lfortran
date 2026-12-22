@@ -459,6 +459,96 @@ namespace LCompilers::CommandLineInterface {
         return message;
     }
 
+    // Darwin shared-library linker options emitted by CMake
+    // (Platform/Darwin.cmake) and accepted by clang/gfortran on macOS. Each
+    // takes a single required argument and is forwarded to the linker in
+    // command line order.
+    static bool is_darwin_linker_option_with_arg(const std::string &arg) {
+        return arg == "-install_name"
+            || arg == "-compatibility_version"
+            || arg == "-current_version";
+    }
+
+    static bool is_subcommand_name(const CLI::App &app, const std::string &arg) {
+        for (const CLI::App *sub : app.get_subcommands({})) {
+            if (!sub->get_name().empty() && sub->check_name(arg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Rewrite Darwin single-dash multi-character linker options into
+    // `--linker-arg` pairs before CLI11 parses the arguments (CLI11 restricts
+    // single-dash option names to one character). Respects `--`, subcommands,
+    // and options that consume the next token so option values such as
+    // `-o -install_name` or `--linker-arg -install_name` are not rewritten.
+    static std::vector<std::string> normalize_darwin_linker_args(
+            const CLI::App &app, const std::vector<std::string> &raw_args) {
+        std::vector<std::string> out;
+        out.reserve(raw_args.size());
+        bool positional_only = false;
+        for (size_t i = 0; i < raw_args.size(); ++i) {
+            const std::string &arg = raw_args[i];
+            if (positional_only) {
+                out.push_back(arg);
+                continue;
+            }
+            if (arg == "--") {
+                positional_only = true;
+                out.push_back(arg);
+                continue;
+            }
+            if (is_subcommand_name(app, arg)) {
+                out.insert(out.end(), raw_args.begin() + i, raw_args.end());
+                break;
+            }
+            if (is_darwin_linker_option_with_arg(arg)) {
+                if (i + 1 >= raw_args.size()) {
+                    throw lc::LCompilersException(
+                        "error: missing argument for '" + arg + "'");
+                }
+                const std::string &value = raw_args[++i];
+                if (value.empty()) {
+                    throw lc::LCompilersException(
+                        "error: empty argument for '" + arg + "'");
+                }
+                out.push_back("--linker-arg");
+                out.push_back(arg);
+                out.push_back("--linker-arg");
+                out.push_back(value);
+                continue;
+            }
+            out.push_back(arg);
+            if (arg.size() > 2 && arg[0] == '-' && arg[1] == '-') {
+                if (arg.find('=') == std::string::npos) {
+                    const CLI::Option *opt = app.get_option_no_throw(arg);
+                    if (opt != nullptr && opt->get_items_expected_min() > 0
+                            && opt->get_type_size_min() > 0
+                            && i + 1 < raw_args.size()) {
+                        out.push_back(raw_args[++i]);
+                    }
+                }
+            } else if (arg.size() >= 2 && arg[0] == '-' && arg[1] != '-') {
+                for (size_t k = 1; k < arg.size(); ++k) {
+                    std::string short_name = std::string("-") + arg[k];
+                    const CLI::Option *opt = app.get_option_no_throw(short_name);
+                    if (opt == nullptr) {
+                        break;
+                    }
+                    if (opt->get_items_expected_min() > 0
+                            && opt->get_type_size_min() > 0) {
+                        if (k + 1 == arg.size() && i + 1 < raw_args.size()) {
+                            out.push_back(raw_args[++i]);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     auto LFortranCommandLineParser::parse() -> void {
         CompilerOptions &compiler_options = opts.compiler_options;
         compiler_options.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
@@ -758,13 +848,24 @@ namespace LCompilers::CommandLineInterface {
         app.get_formatter()->column_width(25);
 
         try {
+            std::vector<std::string> raw_args;
             if (argv != nullptr) {
-                app.parse(argc, argv);
+                if (argc > 0) {
+                    app.name(argv[0]);
+                }
+                raw_args.reserve(argc > 1 ? static_cast<size_t>(argc - 1) : 0);
+                for (int i = 1; i < argc; ++i) {
+                    raw_args.emplace_back(argv[i]);
+                }
             } else {
-                // CLI11 takes the arguments of a vector from its back
-                std::vector<std::string> reversed(args.rbegin(), args.rend());
-                app.parse(reversed);
+                raw_args = args;
             }
+            std::vector<std::string> normalized =
+                normalize_darwin_linker_args(app, raw_args);
+            // CLI11 takes the arguments of a vector from its back
+            std::vector<std::string> reversed(
+                normalized.rbegin(), normalized.rend());
+            app.parse(reversed);
         } catch (const CLI::CallForHelp &) {
             // `--help=<category>`; `--help <word>` is the general help
             std::vector<std::string> help_values = app.get_help_ptr()->results();

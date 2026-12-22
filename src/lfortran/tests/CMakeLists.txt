@@ -522,4 +522,14 @@ if (APPLE)
     add_test(NAME test_gpu_metal_memory
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test_gpu_metal_memory.sh)
     set_tests_properties(test_gpu_metal_memory PROPERTIES TIMEOUT 180)
+    if (WITH_LLVM AND NOT EMSCRIPTEN AND NOT XEUS_LFORTRAN_WASM_BUILD)
+        add_test(
+            NAME test_darwin_linker_options
+            COMMAND ${LFORTRAN_TEST_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_darwin_linker_options.py
+                --lfortran $<TARGET_FILE:lfortran>
+                --workdir ${PROJECT_BINARY_DIR}/darwin-linker-options
+        )
+        set_tests_properties(test_darwin_linker_options PROPERTIES TIMEOUT 180)
+    endif()
 endif()
