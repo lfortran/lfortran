@@ -107,6 +107,11 @@ echo "CC=${CC}"
 command -v "$CC"
 "$CC" --version
 
+if [[ $(uname -s) == Linux ]] ; then
+  # GASNet calls shm_open, which glibc < 2.34 (such as the conda sysroot) keeps in librt.
+  LIBS="-lrt"
+fi
+
 # Build caffeine
 
 ./install.sh --yes --prefix=$PWD/inst --verbose --enable-rpath --enable-debug --without-cxx
@@ -193,14 +198,8 @@ opencoarrays_unsupported+=" coarrays_98"  # gfortran 13.4 rejects a coindexed ac
 opencoarrays_unsupported+=" coarrays_99"  # gfortran 13.4 + OpenCoarrays put garbage into a character(len=*) coarray dummy section, d(1:2)[n] = ["p", "q"] (error stop 3)
 opencoarrays_unsupported+=" coarrays_100"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(INOUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
 
-gasnet_libs=(-lgasnet-smp-seq)
-if [[ $(uname -s) == Linux ]] ; then
-  # GASNet calls shm_open, which glibc < 2.34 (such as the conda sysroot)
-  # keeps in librt.
-  gasnet_libs+=(-lrt)
-fi
-
 # loop over $tests
+test_i=0
 while IFS=';' read -r -u 3 testfile num_images extra_args extrafiles || [[ -n "$testfile" ]]; do
 
 if [ -z "$num_images" ]; then
@@ -220,13 +219,34 @@ base=$(basename "$testfile" .f90)
 # ----------------------------------------
 # Compile with LFortran + caffeine
 # ----------------------------------------
+compile_args=("$@" $extrafiles $testfile $extra_args -o "${base}_lf.out")
 
-lfortran "$@" $extrafiles $testfile \
-    $extra_args \
-    -o "${base}_lf.out" \
-    -L$PWD/caffeine/inst/lib \
-    -lcaffeine \
-    "${gasnet_libs[@]}"
+# Exercise four different equivalent ways to specify the Caffeine location:
+((test_i += 1))
+case $((test_i % 4)) in
+
+  0) ## Fully manual libraries (not recommended)
+     caffeine_libs=(-lcaffeine-smp-seq -lgasnet-smp-seq)
+     if [[ $(uname -s) == Linux ]] ; then
+        # GASNet calls shm_open, which glibc < 2.34 keeps in librt.
+        caffeine_libs+=(-lrt)
+     fi
+     lfortran "${compile_args[@]}" -L$PWD/caffeine/inst/lib "${caffeine_libs[@]}"
+     ;; 
+
+  1) ## --coarray-lib-dir option
+     lfortran --coarray-lib-dir=$PWD/caffeine/inst/lib  "${compile_args[@]}"
+     ;;
+
+  2) ## LFORTRAN_COARRAY_LIB_DIR envvar
+     env LFORTRAN_COARRAY_LIB_DIR=$PWD/caffeine/inst/lib lfortran "${compile_args[@]}"
+     ;;
+
+  3) ## Caffeine compiler wrapper caf
+     $PWD/caffeine/inst/bin/caf "${compile_args[@]}"
+     ;;
+
+esac
 
 # ----------------------------------------
 # Run LFortran executable

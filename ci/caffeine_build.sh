@@ -66,6 +66,10 @@ if [[ "${LFORTRAN_LINKER:-}" == gcc ]] ; then
   export CFLAGS="${CFLAGS:-} $toolchain"
   export CXXFLAGS="${CXXFLAGS:-} $toolchain"
 fi
+if [[ $(uname -s) == Linux ]] ; then
+  # GASNet calls shm_open, which glibc < 2.34 keeps in librt.
+  export LIBS="-lrt"
+fi
 
 command -v "$FC"
 "$FC" --version
