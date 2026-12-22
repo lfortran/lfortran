@@ -2180,3 +2180,146 @@ TEST_CASE("Monolithic ASR object header neutrality and verify unresolved externa
         CHECK_FALSE(LCompilers::asr_verify(*tu, /*check_external=*/true, diag_true));
     }
 }
+
+TEST_CASE("InterfaceRefCollector retains private same-module symbols referenced via ExternalSymbol") {
+    using namespace LCompilers;
+
+    Allocator al(64 * 1024);
+    Location loc{};
+    SymbolTable::reset_global_counter();
+    auto *tu_symtab = al.make_new<SymbolTable>(nullptr);
+    auto *mod_symtab = al.make_new<SymbolTable>(tu_symtab);
+
+    // Private abstract interface `f` in `priv_iface_mod`
+    auto *iface_symtab = al.make_new<SymbolTable>(mod_symtab);
+    ASR::ttype_t *real4 = ASRUtils::TYPE(ASR::make_Real_t(al, loc, 4));
+    ASR::ttype_t *complex4 = ASRUtils::TYPE(ASR::make_Complex_t(al, loc, 4));
+    auto *arg_x = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+        al, loc, iface_symtab, s2c(al, "x"), nullptr, 0,
+        ASR::intentType::In, nullptr, nullptr, ASR::storage_typeType::Default,
+        real4, nullptr, ASR::abiType::Source, ASR::accessType::Private,
+        ASR::presenceType::Required, false, false, false, nullptr,
+        false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+        nullptr, 0));
+    auto *arg_r = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+        al, loc, iface_symtab, s2c(al, "r"), nullptr, 0,
+        ASR::intentType::Out, nullptr, nullptr, ASR::storage_typeType::Default,
+        complex4, nullptr, ASR::abiType::Source, ASR::accessType::Private,
+        ASR::presenceType::Required, false, false, false, nullptr,
+        false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+        nullptr, 0));
+    iface_symtab->add_symbol("x", arg_x);
+    iface_symtab->add_symbol("r", arg_r);
+
+    Vec<ASR::expr_t*> iface_args;
+    iface_args.reserve(al, 2);
+    iface_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, arg_x)));
+    iface_args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, arg_r)));
+
+    Vec<ASR::ttype_t*> iface_arg_types;
+    iface_arg_types.reserve(al, 2);
+    iface_arg_types.push_back(al, real4);
+    iface_arg_types.push_back(al, complex4);
+
+    ASR::ttype_t *iface_ft = ASRUtils::TYPE(ASR::make_FunctionType_t(
+        al, loc, iface_arg_types.p, iface_arg_types.size(), nullptr,
+        ASR::abiType::Source, ASR::deftypeType::Interface,
+        nullptr, false, false, false, false, false,
+        nullptr, 0, false, ASR::exec_spaceType::Host));
+    auto *iface_fn = ASR::down_cast<ASR::symbol_t>(ASR::make_Function_t(
+        al, loc, iface_symtab, s2c(al, "f"), iface_ft,
+        nullptr, 0, iface_args.p, iface_args.size(), nullptr, 0, nullptr,
+        ASR::accessType::Private, false, false, nullptr,
+        nullptr, nullptr, nullptr));
+    mod_symtab->add_symbol("f", iface_fn);
+
+    // Unreferenced private variable that should still be pruned
+    auto *unused_priv = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+        al, loc, mod_symtab, s2c(al, "unused_priv"), nullptr, 0,
+        ASR::intentType::Local, nullptr, nullptr, ASR::storage_typeType::Default,
+        real4, nullptr, ASR::abiType::Source, ASR::accessType::Private,
+        ASR::presenceType::Required, false, false, false, nullptr,
+        false, false, false, ASR::pass_attrType::NotMethod, nullptr,
+        nullptr, 0));
+    mod_symtab->add_symbol("unused_priv", unused_priv);
+
+    // Public struct `my_type` with component `f` referencing `f` via same-module ExternalSymbol `1_f`
+    auto *struct_symtab = al.make_new<SymbolTable>(mod_symtab);
+    auto *ext_iface = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+        al, loc, struct_symtab, s2c(al, "1_f"), iface_fn,
+        s2c(al, "priv_iface_mod"), nullptr, 0, s2c(al, "f"),
+        ASR::accessType::Public));
+    struct_symtab->add_symbol("1_f", ext_iface);
+
+    ASR::ttype_t *ptr_iface_ft = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, iface_ft));
+    auto *comp_f = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(
+        al, loc, struct_symtab, s2c(al, "f"), nullptr, 0,
+        ASR::intentType::Local, nullptr, nullptr, ASR::storage_typeType::Default,
+        ptr_iface_ft, ext_iface, ASR::abiType::Source, ASR::accessType::Public,
+        ASR::presenceType::Required, false, false, false, nullptr,
+        false, false, false, ASR::pass_attrType::NoPass, nullptr,
+        nullptr, 0));
+    struct_symtab->add_symbol("f", comp_f);
+
+    Vec<ASR::ttype_t*> member_types;
+    member_types.reserve(al, 1);
+    member_types.push_back(al, ptr_iface_ft);
+    ASR::ttype_t *struct_type = ASRUtils::TYPE(ASR::make_StructType_t(
+        al, loc, member_types.p, member_types.size(), nullptr, 0, true, false));
+    Vec<char*> members;
+    members.reserve(al, 1);
+    members.push_back(al, s2c(al, "f"));
+    auto *struct_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(
+        al, loc, struct_symtab, s2c(al, "my_type"), struct_type,
+        nullptr, 0, members.p, members.size(), nullptr, 0,
+        ASR::abiType::Source, ASR::accessType::Public,
+        false, false, false, nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr));
+    mod_symtab->add_symbol("my_type", struct_sym);
+
+    auto *mod_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Module_t(
+        al, loc, mod_symtab, s2c(al, "priv_iface_mod"), nullptr, nullptr, 0,
+        false, false, false, false, nullptr));
+    tu_symtab->add_symbol("priv_iface_mod", mod_sym);
+    auto *tu = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(
+        al, loc, tu_symtab, nullptr, 0, nullptr));
+
+    LocationManager lm;
+    lm.file_ends.push_back(0);
+    LocationManager::FileLocations file;
+    file.out_start.push_back(0);
+    file.in_start.push_back(0);
+    file.in_newlines.push_back(0);
+    file.in_filename = "priv_iface_mod.f90";
+    file.current_line = 1;
+    file.preprocessor = false;
+    file.out_start0.push_back(0);
+    file.in_start0.push_back(0);
+    file.in_size0.push_back(0);
+    file.interval_type0.push_back(0);
+    file.in_newlines0.push_back(0);
+    lm.files.push_back(file);
+
+    std::string modfile = LCompilers::save_modfile(*tu, lm, /*omit_function_bodies=*/true);
+
+    Allocator al_dst(64 * 1024);
+    SymbolTable dst_symtab(nullptr);
+    LocationManager dst_lm;
+    auto res = LCompilers::load_modfile(al_dst, modfile, true, dst_symtab, dst_lm);
+    REQUIRE(res.ok);
+    LCompilers::fix_external_symbols(*res.result, dst_symtab);
+
+    auto *loaded_m = ASR::down_cast<ASR::Module_t>(
+        res.result->m_symtab->get_symbol("priv_iface_mod"));
+    REQUIRE(loaded_m != nullptr);
+    ASR::symbol_t *loaded_f = loaded_m->m_symtab->get_symbol("f");
+    REQUIRE(loaded_f != nullptr);
+    CHECK(loaded_m->m_symtab->get_symbol("unused_priv") == nullptr);
+
+    auto *loaded_struct = ASR::down_cast<ASR::Struct_t>(
+        loaded_m->m_symtab->get_symbol("my_type"));
+    REQUIRE(loaded_struct != nullptr);
+    auto *loaded_ext = ASR::down_cast<ASR::ExternalSymbol_t>(
+        loaded_struct->m_symtab->get_symbol("1_f"));
+    REQUIRE(loaded_ext != nullptr);
+    CHECK(loaded_ext->m_external == loaded_f);
+}
