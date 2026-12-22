@@ -7053,11 +7053,27 @@ ASR::asr_t* make_ArraySize_t_util(
     bool is_dimension_constant = (a_dim != nullptr) && ASRUtils::extract_value(
         ASRUtils::expr_value(a_dim), dim);
     ASR::ttype_t* array_func_type = nullptr;
-    if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*a_v) ) {
-        ASR::expr_t* inner = ASR::down_cast<ASR::ArrayPhysicalCast_t>(a_v)->m_arg;
-        if (ASRUtils::is_array(ASRUtils::expr_type(inner))) {
-            a_v = inner;
+    while (true) {
+        if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*a_v) ) {
+            ASR::expr_t* inner = ASR::down_cast<ASR::ArrayPhysicalCast_t>(a_v)->m_arg;
+            if (ASRUtils::is_array(ASRUtils::expr_type(inner))) {
+                a_v = inner;
+                continue;
+            }
+        } else if( ASR::is_a<ASR::ComplexRe_t>(*a_v) ) {
+            ASR::expr_t* inner = ASR::down_cast<ASR::ComplexRe_t>(a_v)->m_arg;
+            if (ASRUtils::is_array(ASRUtils::expr_type(inner))) {
+                a_v = inner;
+                continue;
+            }
+        } else if( ASR::is_a<ASR::ComplexIm_t>(*a_v) ) {
+            ASR::expr_t* inner = ASR::down_cast<ASR::ComplexIm_t>(a_v)->m_arg;
+            if (ASRUtils::is_array(ASRUtils::expr_type(inner))) {
+                a_v = inner;
+                continue;
+            }
         }
+        break;
     }
     if ( ASR::is_a<ASR::IntrinsicArrayFunction_t>(*a_v) && for_type ) {
         ASR::IntrinsicArrayFunction_t* af = ASR::down_cast<ASR::IntrinsicArrayFunction_t>(a_v);

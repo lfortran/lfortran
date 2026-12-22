@@ -3628,6 +3628,7 @@ RUN(NAME complex_48 LABELS gfortran llvm)
 RUN(NAME complex_49 LABELS gfortran llvm) # complex array minus scalar inside sum(dim) with a spec-function result extent (#3780)
 RUN(NAME complex_50 LABELS gfortran llvm) # complex(8) compared with default real constants (#3417)
 RUN(NAME complex_51 LABELS gfortran llvm) # complex parts of an allocatable or pointer array component passed as arrays (#19090)
+RUN(NAME complex_52 LABELS gfortran llvm) # %re/%im on assumed-shape, promoted allocatable, and rank-2 complex arrays
 RUN(NAME complex4_c_abi_01 LABELS gfortran llvm) # complex(4) values passed to and returned from C by value (#20817)
 RUN(NAME complex_allocatable_scalar_01 LABELS gfortran llvm)
 RUN(NAME complex_array_member_access LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)

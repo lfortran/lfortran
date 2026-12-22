@@ -696,6 +696,16 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
         }
     }
 
+    void replace_ComplexRe(ASR::ComplexRe_t* x) {
+        ASR::BaseExprReplacer<EditProcedureReplacer>::replace_ComplexRe(x);
+        PassUtils::restore_complex_part_array_descriptor(v.al, x);
+    }
+
+    void replace_ComplexIm(ASR::ComplexIm_t* x) {
+        ASR::BaseExprReplacer<EditProcedureReplacer>::replace_ComplexIm(x);
+        PassUtils::restore_complex_part_array_descriptor(v.al, x);
+    }
+
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
         edit_symbol_pointer(name)
         edit_original_name(x->m_original_name);

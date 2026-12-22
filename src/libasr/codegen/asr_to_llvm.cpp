@@ -25840,17 +25840,11 @@ public:
         }
         ASR::ttype_t* arg_ttype = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(t.m_arg));
-        bool arg_is_fixed_size = ASRUtils::extract_physical_type(arg_ttype) ==
-            ASR::array_physical_typeType::FixedSizeArray;
-        llvm::Value* complex_data = nullptr;
-        if( arg_is_fixed_size ) {
-            // No descriptor: the array storage itself is the data.
-            complex_data = llvm_utils->create_gep2(
-                des_complex_type_, des_complex_arr, 0);
-        } else {
-            complex_data = llvm_utils->CreateLoad2(des_complex_type->getPointerTo(),
-                arr_descr->get_pointer_to_data(des_complex_type_, des_complex_arr));
-        }
+        LCOMPILERS_ASSERT(ASRUtils::extract_physical_type(arg_ttype) ==
+            ASR::array_physical_typeType::DescriptorArray);
+        llvm::Value* complex_data = llvm_utils->CreateLoad2(
+            des_complex_type->getPointerTo(),
+            arr_descr->get_pointer_to_data(des_complex_type_, des_complex_arr));
         int kind = ASRUtils::extract_kind_from_ttype_t(t.m_type);
         llvm::Type* pointer_cast_type = nullptr;
         if (kind == 4) {
@@ -25863,12 +25857,6 @@ public:
         int n_dims_ = checked_integer_cast<int>(ASRUtils::extract_dimensions_from_ttype(t.m_type, m_dims_));
         if( !ASRUtils::is_dimension_empty(m_dims_, n_dims_) ) {
             PointerToData_to_Descriptor(t.m_arg, t.m_type, t.m_type);
-        } else if( !ASRUtils::is_dimension_empty(arg_ttype) ) {
-            // The result type has no dims but the argument does (e.g. the
-            // promote_allocatable_to_nonallocatable pass rewrote the argument
-            // to a fixed-size array without updating the ComplexRe/ComplexIm
-            // result type); take the dimensions from the argument instead.
-            PointerToData_to_Descriptor(t.m_arg, t.m_type, arg_ttype);
         } else {
             // Deferred shape (allocatable/pointer source): dimensions are
             // only known at runtime, so copy them from the complex array's
@@ -25913,6 +25901,9 @@ public:
         for (int i = 0; i < n_dims; i++) {
             llvm::Value* dim_idx = llvm::ConstantInt::get(context, llvm::APInt(32, i));
             llvm::Value* dim_des_real_arr_idx = arr_descr->get_pointer_to_dimension_descriptor(dim_des_real_arr, dim_idx);
+            builder->CreateStore(
+                llvm::ConstantInt::get(context, llvm::APInt(idx_bits, 1)),
+                arr_descr->get_lower_bound(dim_des_real_arr_idx, false));
             llvm::Value* doubled_stride = builder->CreateMul(
                 arr_descr->get_stride(dim_des_real_arr_idx, true),
                 llvm::ConstantInt::get(context, llvm::APInt(idx_bits, 2)));
