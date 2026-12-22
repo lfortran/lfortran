@@ -3649,8 +3649,7 @@ class ParallelRegionVisitor :
             }
             
             SetChar module_dependencies; module_dependencies.reserve(al, 1);
-            module_dependencies.push_back(al, s2c(al, "iso_c_binding"));
-            std::set<std::string> added_module_deps = {"iso_c_binding"};
+            std::set<std::string> added_module_deps;
             SetChar struct_dependencies; struct_dependencies.reserve(al, 0);
             std::set<std::string> added_struct_deps;
             LCompilers::LocationManager lm;
@@ -3667,6 +3666,9 @@ class ParallelRegionVisitor :
                 [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm
                 ));
             LCOMPILERS_ASSERT(iso_c_binding != nullptr && ASR::is_a<ASR::Module_t>(*iso_c_binding));
+            std::string iso_c_dep_name = ASRUtils::symbol_name(iso_c_binding);
+            module_dependencies.push_back(al, s2c(al, iso_c_dep_name));
+            added_module_deps.insert(iso_c_dep_name);
             current_scope = al.make_new<SymbolTable>(current_scope);
             std::string unsupported_sym_name = import_all(ASR::down_cast<ASR::Module_t>(iso_c_binding));
             LCOMPILERS_ASSERT(unsupported_sym_name == "");

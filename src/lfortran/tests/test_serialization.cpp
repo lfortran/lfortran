@@ -648,8 +648,9 @@ end module
                 pos += 16;
                 count++;
             }
-            // Variable_t parameter stores both m_symbolic_value and m_value.
-            REQUIRE(count == 2);
+            // Variable_t parameter's m_symbolic_value and m_value share the same
+            // expr_t* node, which expression DAG deduplication writes once.
+            REQUIRE(count == 1);
             return patched;
         };
 
@@ -1031,8 +1032,9 @@ end module
             pos += replacement.size();
             count++;
         }
-        // Variable_t parameter stores both m_symbolic_value and m_value.
-        REQUIRE(count == 2);
+        // Variable_t parameter's m_symbolic_value and m_value share the same
+        // expr_t* node, which expression DAG deduplication writes once.
+        REQUIRE(count == 1);
 
         Allocator al_dst(64*1024);
         LCompilers::ASR::TranslationUnit_t *tu2 = roundtrip_tu(al_dst, patched);

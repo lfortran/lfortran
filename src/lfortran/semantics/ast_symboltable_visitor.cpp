@@ -2641,7 +2641,6 @@ public:
         DeferredArgScope deferred_arg_scope(*this, sym_name, subroutine_temp_args,
             x.n_temp_args > 0);
         TemplateDefinitionScope template_definition_scope(*this, x.n_temp_args > 0);
-        check_global_procedure_and_enable_separate_compilation(parent_scope);
 
         // Handle templated subroutines
         std::vector<std::string> saved_explicit_intrinsic_procedures = explicit_intrinsic_procedures;
@@ -3318,7 +3317,6 @@ public:
         DeferredArgScope deferred_arg_scope(*this, sym_name, function_temp_args,
             x.n_temp_args > 0);
         TemplateDefinitionScope template_definition_scope(*this, x.n_temp_args > 0);
-        check_global_procedure_and_enable_separate_compilation(parent_scope);
 
         // Handle templated functions
         std::vector<std::string> saved_explicit_intrinsic_procedures = explicit_intrinsic_procedures;

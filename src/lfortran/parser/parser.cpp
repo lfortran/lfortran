@@ -291,6 +291,7 @@ Result<AST::TranslationUnit_t*> parse(Allocator &al, const std::string &s,
     Parser p(al, diagnostics, co.fixed_form, co.continue_compilation, co.openmp,
         co.c_preprocessor);
     p.m_tokenizer.loc_offset = loc_offset;
+    p.f_tokenizer.loc_offset = loc_offset;
     try {
         if (!p.parse(s)) {
             if (!co.continue_compilation) {

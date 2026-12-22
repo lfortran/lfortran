@@ -1331,7 +1331,7 @@ public:
             if (!ASR::is_a<ASR::Var_t>(*x.m_args[i])) continue;
             ASR::symbol_t *arg_sym = ASRUtils::symbol_get_past_external(
                 ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
-            if (!ASR::is_a<ASR::Variable_t>(*arg_sym)) continue;
+            if (!arg_sym || !ASR::is_a<ASR::Variable_t>(*arg_sym)) continue;
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(arg_sym);
             if (!ASRUtils::is_bindc_string_dummy_with_descriptor(*ftype, *v)) {
                 continue;
@@ -2386,9 +2386,11 @@ public:
                             && str->m_len_kind != ASR::AssumedLength){
                         require(str->m_len_kind == ASR::ExpressionLength, 
                             "Cbind character variable that isn't local must have length kind \"ExpressionLength\"");
-                        int64_t len = 0; ASRUtils::extract_value(str->m_len, len);
-                        require(len == 1,
-                            "Cbind character variable that isn't local must have length 1");
+                        if (check_external || ASR::is_a<ASR::IntegerConstant_t>(*str->m_len)) {
+                            int64_t len = 0; ASRUtils::extract_value(str->m_len, len);
+                            require(len == 1,
+                                "Cbind character variable that isn't local must have length 1");
+                        }
                     }
                 }
             }

@@ -131,6 +131,11 @@ struct PassOptions {
     // read back from a `.mod` file is defined elsewhere and this translation
     // unit only refers to it.
     bool separate_compilation = false;
+    // Keep externally visible module/global/bind(c) procedures and module
+    // character globals exported, e.g. when building a shared library or
+    // linking monolithic Fortran sources alongside foreign native objects,
+    // archives, or libraries.
+    bool export_public_symbols = false;
     // The code generator only declares a procedure that another translation
     // unit defines (`ASRUtils::is_defined_elsewhere`) and never emits its
     // body, so the passes need not lower that body. Only the LLVM backend
@@ -301,15 +306,6 @@ struct CompilerOptions {
         avialable in ASR. This needs to be explicity set to true.
     */
     bool separate_compilation = false;
-    /*
-        Generates object code *only* for global procedures ( subroutines / functions ) *if present* in ASR
-        by marking modules as external. We have a utility that identifies global procedures and hence this
-        option is not exposed to user. It gets set to true if there are any global procedures in ASR.
-        This is the default behaviour.
-
-        It is overridden by `generate_object_code` option.
-    */
-    bool generate_code_for_global_procedures = false;
     // The warning options in command line order
     std::vector<WarningControl> warning_controls;
     bool show_style_suggestions = true;

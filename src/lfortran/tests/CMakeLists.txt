@@ -376,6 +376,13 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
                 --lfortran $<TARGET_FILE:lfortran>
                 --workdir ${PROJECT_BINARY_DIR}/module-search-path
         )
+        add_test(
+            NAME test_monolithic_driver
+            COMMAND ${LFORTRAN_TEST_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_monolithic_driver.py
+                --lfortran $<TARGET_FILE:lfortran>
+                --workdir ${PROJECT_BINARY_DIR}/monolithic-driver
+        )
         if (NOT WIN32 AND NOT EMSCRIPTEN)
             add_test(
                 NAME test_openmp_lib_discovery

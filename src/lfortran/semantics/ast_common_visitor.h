@@ -32821,16 +32821,6 @@ public:
         }
     }
 
-    void check_global_procedure_and_enable_separate_compilation(SymbolTable *parent_scope) {
-        if ( parent_scope->parent != nullptr ) {
-            return;
-        }
-        compiler_options.generate_code_for_global_procedures = true;
-        compiler_options.po.intrinsic_symbols_mangling = true;
-        return;
-    }
-
-
     // `unmatched_generic`: `remote_sym` is a generic that none of its specific procedures matched
     ASR::symbol_t* resolve_intrinsic_function(const Location &loc, const std::string &remote_sym,
             bool unmatched_generic=false) {

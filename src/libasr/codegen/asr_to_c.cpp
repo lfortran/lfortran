@@ -1093,7 +1093,8 @@ R"(
             intrinsic_module = false;
         }
 
-        if(to_lower(x.m_name) == "omp_lib") {
+        if(to_lower(x.m_name) == "omp_lib" ||
+                (x.m_intrinsic && startswith(to_lower(x.m_name), "__lcompilers_runtime_omp_lib"))) {
             headers.insert("omp.h");
             return;
         } else if (to_lower(x.m_name) == "iso_c_binding" || to_lower(x.m_name) == "lfortran_intrinsic_iso_c_binding") {
