@@ -1,0 +1,13 @@
+{
+    "basename": "asr-sequence_element_class_f23_01-b125d0b",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/sequence_element_class_f23_01.f90",
+    "infile_hash": "76ab783a0a0982df6521aa000fb3838bbb6316bfbcc81a82486b35c5",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-sequence_element_class_f23_01-b125d0b.stderr",
+    "stderr_hash": "aa695818ef09bd0283f22a2cfe1af44d574e408442a1a8e964b8b076",
+    "returncode": 2
+}

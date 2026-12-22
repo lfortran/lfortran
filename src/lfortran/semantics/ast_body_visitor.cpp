@@ -9331,7 +9331,7 @@ public:
         v->m_body = body.p;
         v->n_body = body.size();
 
-        replace_ArrayItem_in_SubroutineCall(al, compiler_options.legacy_array_sections, current_scope, compiler_options.po.default_integer_kind);
+        replace_ArrayItem_in_SubroutineCall(al, sequence_association_enabled(), current_scope, compiler_options.po.default_integer_kind);
         ElementalChecks::check_body(*v, diag, compiler_options);
 
         for (size_t i=0; i<x.n_contains; i++) {
@@ -10319,7 +10319,7 @@ public:
         current_function_deterministic = old_deterministic;
         current_function_side_effect_free = old_side_effect_free;
 
-        replace_ArrayItem_in_SubroutineCall(al, compiler_options.legacy_array_sections, current_scope, compiler_options.po.default_integer_kind);
+        replace_ArrayItem_in_SubroutineCall(al, sequence_association_enabled(), current_scope, compiler_options.po.default_integer_kind);
         ElementalChecks::check_body(*v, diag, compiler_options);
 
         for (size_t i=0; i<x.n_contains; i++) {
@@ -10428,7 +10428,7 @@ public:
         current_function_deterministic = old_deterministic;
         current_function_side_effect_free = old_side_effect_free;
 
-        replace_ArrayItem_in_SubroutineCall(al, compiler_options.legacy_array_sections, current_scope, compiler_options.po.default_integer_kind);
+        replace_ArrayItem_in_SubroutineCall(al, sequence_association_enabled(), current_scope, compiler_options.po.default_integer_kind);
         ElementalChecks::check_body(*v, diag, compiler_options);
 
         for (size_t i=0; i<x.n_contains; i++) {
