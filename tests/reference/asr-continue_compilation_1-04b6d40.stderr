@@ -8443,6 +8443,72 @@ semantic error: cannot deallocate intent(in) variable `a_in`
 6857 |         deallocate(a_in)  ! {Error} cannot deallocate intent(in) variable `a_in`
      |                    ^^^^ 
 
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6894:14
+     |
+6894 |         ok = associated(ip, nt)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |              ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6895:14
+     |
+6895 |         ok = associated(ip, (t))  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |              ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6898:18
+     |
+6898 |             ok = associated(ip, a)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                  ^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6900:22
+     |
+6900 |                 ok = associated(ip, a2)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                      ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6905:18
+     |
+6905 |             ok = associated(ip, a)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                  ^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6910:18
+     |
+6910 |             ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                  ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6912:18
+     |
+6912 |             ok = associated(ip, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                  ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6917:18
+     |
+6917 |             ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                  ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6922:18
+     |
+6922 |             ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                  ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6927:18
+     |
+6927 |             ok = associated(bp, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                  ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+    --> tests/errors/continue_compilation_1.f90:6929:18
+     |
+6929 |             ok = associated(ip, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+     |                  ^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
