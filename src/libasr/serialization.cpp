@@ -38,6 +38,7 @@ public:
     SymbolTable *fn_parent_symtab = nullptr;
     bool collecting_module = false;
     std::unordered_set<const ASR::symbol_t*> kept;
+    std::unordered_set<const ASR::ExternalSymbol_t*> visited_externals;
     std::unordered_set<const ASR::ttype_t*> visited_ttypes;
     std::unordered_set<const ASR::expr_t*> visited_exprs;
     std::unordered_set<std::string> mod_deps;
@@ -108,9 +109,62 @@ public:
         }
     }
 
+    void record_external_target(const ASR::ExternalSymbol_t &ext) {
+        if (!visited_externals.insert(&ext).second) return;
+        if (collecting_module && target_symtab
+                && ext.m_module_name && ext.m_module_name[0] != '\0') {
+            ASR::symbol_t *local = target_symtab->get_symbol(ext.m_module_name);
+            if (local) mark_symbol(local);
+        }
+        // An ExternalSymbol in this module or a nested scope (for example, a
+        // derived-type component shadowing a private abstract interface or
+        // type declared in the same module) serializes module/symbol names
+        // rather than a direct write_symbol() reference. Walk its resolved
+        // target so interface pruning retains the owning symbol in
+        // target_symtab and records any sibling procedure dependency.
+        if (ext.m_external) {
+            const ASR::symbol_t *cur = ext.m_external;
+            SymbolTable *st = symbol_parent_symtab(const_cast<ASR::symbol_t*>(cur));
+            while (st) {
+                if (fn_parent_symtab && st == fn_parent_symtab
+                        && ASR::is_a<ASR::Function_t>(*cur)) {
+                    fn_deps.insert(ASR::down_cast<ASR::Function_t>(cur)->m_name);
+                }
+                if (st == target_symtab) {
+                    mark_symbol(cur);
+                    break;
+                }
+                if (st->asr_owner && ASR::is_a<ASR::symbol_t>(*st->asr_owner)) {
+                    cur = ASR::down_cast<ASR::symbol_t>(st->asr_owner);
+                    st = st->parent;
+                } else {
+                    break;
+                }
+            }
+        } else if (collecting_module && target_symtab
+                && ext.m_module_name && ext.m_module_name[0] != '\0'
+                && target_symtab->asr_owner
+                && ASR::is_a<ASR::symbol_t>(*target_symtab->asr_owner)
+                && ASR::is_a<ASR::Module_t>(
+                    *ASR::down_cast<ASR::symbol_t>(target_symtab->asr_owner))) {
+            const char *mod_name = ASR::down_cast<ASR::Module_t>(
+                ASR::down_cast<ASR::symbol_t>(target_symtab->asr_owner))->m_name;
+            if (mod_name && std::strcmp(ext.m_module_name, mod_name) == 0) {
+                const char *top_name = (ext.n_scope_names > 0 && ext.m_scope_names[0])
+                    ? ext.m_scope_names[0] : ext.m_original_name;
+                if (top_name && top_name[0] != '\0') {
+                    if (ASR::symbol_t *local = target_symtab->get_symbol(top_name)) {
+                        mark_symbol(local);
+                    }
+                }
+            }
+        }
+        record_external_module(ext);
+    }
+
     void record_external(const ASR::symbol_t *s) {
         if (ASR::is_a<ASR::ExternalSymbol_t>(*s)) {
-            record_external_module(*ASR::down_cast<ASR::ExternalSymbol_t>(s));
+            record_external_target(*ASR::down_cast<ASR::ExternalSymbol_t>(s));
         }
     }
 
@@ -177,11 +231,7 @@ public:
     }
 
     void visit_ExternalSymbol(const ASR::ExternalSymbol_t &x) {
-        if (x.m_module_name && x.m_module_name[0] != '\0' && collecting_module && target_symtab) {
-            ASR::symbol_t *local = target_symtab->get_symbol(x.m_module_name);
-            if (local) mark_symbol(local);
-        }
-        record_external_module(x);
+        record_external_target(x);
     }
 
     void collect_function_interface(const ASR::Function_t &x) {
