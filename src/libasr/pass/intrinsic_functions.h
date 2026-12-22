@@ -8336,7 +8336,7 @@ namespace Adjustl {
         ASR::StringConstant_t* arg = ASR::down_cast<ASR::StringConstant_t>(args[0]);
         int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(arg->m_type);
         std::vector<std::string> characters =
-            ASRUtils::string_value_characters(arg->m_s, char_kind);
+            ASRUtils::string_value_characters(arg);
         size_t first_non_space = 0;
         while (first_non_space < characters.size() &&
                 characters[first_non_space] == " ") {
@@ -8429,7 +8429,7 @@ namespace Adjustr {
         ASR::StringConstant_t* arg = ASR::down_cast<ASR::StringConstant_t>(args[0]);
         int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(arg->m_type);
         std::vector<std::string> characters =
-            ASRUtils::string_value_characters(arg->m_s, char_kind);
+            ASRUtils::string_value_characters(arg);
         int last_non_space = (int)characters.size() - 1;
         while (last_non_space >= 0 && characters[last_non_space] == " ") {
             last_non_space--;
@@ -8853,9 +8853,8 @@ namespace StringLenTrim {
     static ASR::expr_t *eval_StringLenTrim(Allocator &al, const Location &loc,
             ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         ASR::StringConstant_t* arg = ASR::down_cast<ASR::StringConstant_t>(args[0]);
-        int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(arg->m_type);
         std::vector<std::string> characters =
-            ASRUtils::string_value_characters(arg->m_s, char_kind);
+            ASRUtils::string_value_characters(arg);
         for (int i = (int)characters.size() - 1; i >= 0; i--) {
             if (characters[i] != " ") {
                 return ASRUtils::make_IntegerConstant_util(al, loc, i + 1, t1);
@@ -8913,7 +8912,7 @@ namespace StringTrim {
         ASR::StringConstant_t* arg = ASR::down_cast<ASR::StringConstant_t>(args[0]);
         int char_kind = ASRUtils::extract_kind_from_ttype_t(t1);
         std::vector<std::string> characters =
-            ASRUtils::string_value_characters(arg->m_s, char_kind);
+            ASRUtils::string_value_characters(arg);
         size_t trimmed = characters.size();
         while (trimmed > 0 && characters[trimmed - 1] == " ") trimmed--;
         std::string res;
@@ -9378,18 +9377,22 @@ namespace Repeat {
     static ASR::expr_t *eval_Repeat(Allocator &al, const Location &loc,
             ASR::ttype_t* /*t1*/, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         ASRUtils::ASRBuilder b(al, loc);
-        char* str = ASR::down_cast<ASR::StringConstant_t>(expr_value(args[0]))->m_s;
+        ASR::StringConstant_t* str_const = ASR::down_cast<ASR::StringConstant_t>(expr_value(args[0]));
         int64_t n = 0;
-        if (!ASRUtils::extract_int64_from_constant(expr_value(args[1]), n)) {
+        if (!ASRUtils::extract_int64_from_constant(expr_value(args[1]), n) || n < 0) {
             return nullptr;
         }
         int char_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[0]));
         // The result length is a character count, so repeat whole characters
-        // rather than bytes.
-        size_t len = ASRUtils::string_value_characters(str, char_kind).size();
-        size_t new_len = len*n;
+        // rather than bytes, preserving embedded NUL bytes for kind == 1.
+        std::vector<std::string> characters = ASRUtils::string_value_characters(str_const);
+        size_t len = characters.size();
+        size_t new_len = len * n;
+        std::string single;
+        for (const auto& ch : characters) single += ch;
         std::string repeated;
-        for (int64_t i = 0; i < n; i++) repeated += str;
+        repeated.reserve(single.size() * n);
+        for (int64_t i = 0; i < n; i++) repeated += single;
         char* result = s2c(al, repeated);
         ASR::ttype_t *return_type = b.String(
             ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, new_len,
@@ -9525,11 +9528,10 @@ namespace StringContainsSet {
         bool back = ASR::down_cast<ASR::LogicalConstant_t>(args[2])->m_value;
         // Positions count characters, so for kind > 1 walk code points rather
         // than the bytes of the UTF-8 encoding.
-        int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(string_arg->m_type);
         std::vector<std::string> string =
-            ASRUtils::string_value_characters(string_arg->m_s, char_kind);
+            ASRUtils::string_value_characters(string_arg);
         std::vector<std::string> set =
-            ASRUtils::string_value_characters(set_arg->m_s, char_kind);
+            ASRUtils::string_value_characters(set_arg);
         size_t len = string.size();
         int64_t result = 0;
         // VERIFY reports the first character that is *not* in the set.
@@ -9669,11 +9671,10 @@ namespace StringFindSet {
         bool back = ASR::down_cast<ASR::LogicalConstant_t>(args[2])->m_value;
         // Positions count characters, so for kind > 1 walk code points rather
         // than the bytes of the UTF-8 encoding.
-        int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(string_arg->m_type);
         std::vector<std::string> string =
-            ASRUtils::string_value_characters(string_arg->m_s, char_kind);
+            ASRUtils::string_value_characters(string_arg);
         std::vector<std::string> set =
-            ASRUtils::string_value_characters(set_arg->m_s, char_kind);
+            ASRUtils::string_value_characters(set_arg);
         size_t len = string.size();
         int64_t result = 0;
         // SCAN reports the first character that is in the set.
@@ -9811,11 +9812,10 @@ namespace SubstrIndex {
         // INDEX counts characters, so walk the values character by character
         // rather than byte by byte: for kind > 1 one character can span
         // several UTF-8 bytes.
-        int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(string_arg->m_type);
         std::vector<std::string> string =
-            ASRUtils::string_value_characters(string_arg->m_s, char_kind);
+            ASRUtils::string_value_characters(string_arg);
         std::vector<std::string> substring =
-            ASRUtils::string_value_characters(substring_arg->m_s, char_kind);
+            ASRUtils::string_value_characters(substring_arg);
         size_t len = string.size();
         int64_t result = 0;
         auto matches_at = [&](size_t start) {

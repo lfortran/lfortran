@@ -2754,11 +2754,12 @@ static inline bool is_character(ASR::ttype_t &x) {
 }
 
 // The Fortran characters of a compile time string value: one entry per
-// character. A kind 1 value stores one byte per character, while a kind > 1
-// value stores UTF-8 in `StringConstant::m_s`, so one entry can span several
-// bytes.
+// character. A kind 1 value stores one byte per character (and may contain
+// embedded NUL bytes, so its length comes from its String_t type), while a
+// kind > 1 value stores UTF-8 in `StringConstant::m_s`, so one entry can span
+// several bytes.
 std::vector<std::string> string_value_characters(
-        const char* s, int64_t kind);
+        const ASR::StringConstant_t* s);
 
 // The Unicode code point of the first character of a compile time string
 // value, i.e. the result of ICHAR/IACHAR applied to it. A kind 1 value yields
