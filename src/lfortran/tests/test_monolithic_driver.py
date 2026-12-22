@@ -1297,6 +1297,298 @@ def test_monolithic_three_way_distinct_bindc_and_interface_orders(lfortran, work
     return failures
 
 
+def test_monolithic_submodule_compiled_after_program_and_archive(lfortran, workdir):
+    # Regression test for #14167:
+    # Compiling m.f90, then p.f90 (before any .smod exists), then s.f90 and
+    # child submodule s2.f90, then linking direct .o files and a .a archive,
+    # plus incremental recompilation of a submodule without recompiling p.f90.
+    failures = []
+    suffix = ".exe" if os.name == "nt" else ""
+    ar = None if os.name == "nt" else shutil.which("ar")
+
+    for mode_flags, mode_tag in [([], "default"), (["--fast"], "fast")]:
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            with open(os.path.join(cwd, "m.f90"), "w") as f:
+                f.write(
+                    "module m_14167\n"
+                    "    implicit none\n"
+                    "    interface\n"
+                    "        module subroutine f(x)\n"
+                    "            integer, intent(out) :: x\n"
+                    "        end subroutine\n"
+                    "    end interface\n"
+                    "end module\n"
+                )
+            with open(os.path.join(cwd, "p.f90"), "w") as f:
+                f.write(
+                    "program p_14167\n"
+                    "    use m_14167, only: f\n"
+                    "    implicit none\n"
+                    "    integer :: x\n"
+                    "    call f(x)\n"
+                    "    print '(I0)', x\n"
+                    "end program\n"
+                )
+            with open(os.path.join(cwd, "s.f90"), "w") as f:
+                f.write(
+                    "submodule (m_14167) s\n"
+                    "    implicit none\n"
+                    "    interface\n"
+                    "        module subroutine g(y)\n"
+                    "            integer, intent(out) :: y\n"
+                    "        end subroutine\n"
+                    "    end interface\n"
+                    "contains\n"
+                    "    module procedure f\n"
+                    "        call g(x)\n"
+                    "        x = x + 2\n"
+                    "    end procedure\n"
+                    "end submodule\n"
+                )
+            with open(os.path.join(cwd, "s2.f90"), "w") as f:
+                f.write(
+                    "submodule (m_14167:s) s2\n"
+                    "    implicit none\n"
+                    "contains\n"
+                    "    module procedure g\n"
+                    "        y = 40\n"
+                    "    end procedure\n"
+                    "end submodule\n"
+                )
+
+            # Compile m.f90, then p.f90 BEFORE any submodule is compiled.
+            failures += expect_ok(
+                [lfortran, "--no-color"] + mode_flags + ["-c", "m.f90"],
+                cwd,
+                f"#14167 compile m.f90 ({mode_tag})",
+            )
+            failures += expect_ok(
+                [lfortran, "--no-color"] + mode_flags + ["-c", "p.f90"],
+                cwd,
+                f"#14167 compile p.f90 before submodules ({mode_tag})",
+            )
+            if os.path.exists(os.path.join(cwd, "m_14167@s.smod")):
+                failures.append(
+                    f"#14167 ({mode_tag}): unexpected m_14167@s.smod before compiling s.f90"
+                )
+
+            # Now compile the submodule and nested child submodule.
+            failures += expect_ok(
+                [lfortran, "--no-color"] + mode_flags + ["-c", "s.f90"],
+                cwd,
+                f"#14167 compile s.f90 ({mode_tag})",
+            )
+            failures += expect_ok(
+                [lfortran, "--no-color"] + mode_flags + ["-c", "s2.f90"],
+                cwd,
+                f"#14167 compile s2.f90 ({mode_tag})",
+            )
+
+            # Link direct .o files.
+            exe_o = os.path.join(cwd, f"app_o_{mode_tag}{suffix}")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"]
+                + mode_flags
+                + ["m.o", "p.o", "s.o", "s2.o", "-o", exe_o],
+                cwd,
+                f"#14167 link m.o p.o s.o s2.o ({mode_tag})",
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe_o], cwd)
+                if p.returncode != 0 or p.stdout.strip() != "42":
+                    failures.append(
+                        f"#14167 direct .o run ({mode_tag}) failed: "
+                        f"rc={p.returncode} out={p.stdout!r}"
+                    )
+
+            # Link via static archive libms.a containing m.o, s.o, s2.o.
+            if ar:
+                ar_failures = expect_ok(
+                    [ar, "rcs", "libms.a", "m.o", "s.o", "s2.o"],
+                    cwd,
+                    f"#14167 archive libms.a ({mode_tag})",
+                )
+                failures += ar_failures
+                if not ar_failures:
+                    exe_a = os.path.join(cwd, f"app_a_{mode_tag}{suffix}")
+                    link_a_failures = expect_ok(
+                        [lfortran, "--no-color"]
+                        + mode_flags
+                        + ["p.o", "libms.a", "-o", exe_a],
+                        cwd,
+                        f"#14167 link p.o libms.a ({mode_tag})",
+                    )
+                    failures += link_a_failures
+                    if not link_a_failures:
+                        p = run_cmd([exe_a], cwd)
+                        if p.returncode != 0 or p.stdout.strip() != "42":
+                            failures.append(
+                                f"#14167 archive run ({mode_tag}) failed: "
+                                f"rc={p.returncode} out={p.stdout!r}"
+                            )
+
+            # Incremental rebuild: modify only s2.f90 and relink without
+            # recompiling p.f90, m.f90, or s.f90.
+            with open(os.path.join(cwd, "s2.f90"), "w") as f:
+                f.write(
+                    "submodule (m_14167:s) s2\n"
+                    "    implicit none\n"
+                    "contains\n"
+                    "    module procedure g\n"
+                    "        y = 97\n"
+                    "    end procedure\n"
+                    "end submodule\n"
+                )
+            incr_compile = expect_ok(
+                [lfortran, "--no-color"] + mode_flags + ["-c", "s2.f90"],
+                cwd,
+                f"#14167 incremental recompile s2.f90 ({mode_tag})",
+            )
+            failures += incr_compile
+            if not incr_compile:
+                exe_incr = os.path.join(cwd, f"app_incr_{mode_tag}{suffix}")
+                incr_link = expect_ok(
+                    [lfortran, "--no-color"]
+                    + mode_flags
+                    + ["m.o", "p.o", "s.o", "s2.o", "-o", exe_incr],
+                    cwd,
+                    f"#14167 incremental relink ({mode_tag})",
+                )
+                failures += incr_link
+                if not incr_link:
+                    p = run_cmd([exe_incr], cwd)
+                    if p.returncode != 0 or p.stdout.strip() != "99":
+                        failures.append(
+                            f"#14167 incremental rebuild run ({mode_tag}) failed: "
+                            f"rc={p.returncode} out={p.stdout!r}"
+                        )
+    return failures
+
+
+def test_monolithic_external_proc_uses_module_unreferenced_by_main(lfortran, workdir):
+    # Regression test for #17288:
+    # An external subroutine compiled with --implicit-interface references both
+    # a module variable and a module procedure, while the main program does not
+    # USE that module. Verify both same-file (module + external sub) and
+    # separate-file layouts in single-invocation and -c + link builds.
+    failures = []
+    suffix = ".exe" if os.name == "nt" else ""
+
+    for mode_flags, mode_tag in [([], "default"), (["--fast"], "fast")]:
+        for layout in ("same_file", "separate_files"):
+            with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+                if layout == "same_file":
+                    with open(os.path.join(cwd, "lib.f90"), "w") as f:
+                        f.write(
+                            "module sizes_17288\n"
+                            "    implicit none\n"
+                            "    integer :: n = 3\n"
+                            "contains\n"
+                            "    subroutine bump(k)\n"
+                            "        integer, intent(inout) :: k\n"
+                            "        k = k + 39\n"
+                            "    end subroutine\n"
+                            "end module\n"
+                            "\n"
+                            "subroutine show_17288()\n"
+                            "    use sizes_17288, only: n, bump\n"
+                            "    implicit none\n"
+                            "    integer :: val\n"
+                            "    val = n\n"
+                            "    call bump(val)\n"
+                            "    print '(I0)', val\n"
+                            "end subroutine\n"
+                        )
+                    srcs = ["lib.f90", "main.f90"]
+                    objs = ["lib.o", "main.o"]
+                else:
+                    with open(os.path.join(cwd, "sizes.f90"), "w") as f:
+                        f.write(
+                            "module sizes_17288\n"
+                            "    implicit none\n"
+                            "    integer :: n = 3\n"
+                            "contains\n"
+                            "    subroutine bump(k)\n"
+                            "        integer, intent(inout) :: k\n"
+                            "        k = k + 39\n"
+                            "    end subroutine\n"
+                            "end module\n"
+                        )
+                    with open(os.path.join(cwd, "show.f90"), "w") as f:
+                        f.write(
+                            "subroutine show_17288()\n"
+                            "    use sizes_17288, only: n, bump\n"
+                            "    implicit none\n"
+                            "    integer :: val\n"
+                            "    val = n\n"
+                            "    call bump(val)\n"
+                            "    print '(I0)', val\n"
+                            "end subroutine\n"
+                        )
+                    srcs = ["sizes.f90", "show.f90", "main.f90"]
+                    objs = ["sizes.o", "show.o", "main.o"]
+
+                with open(os.path.join(cwd, "main.f90"), "w") as f:
+                    f.write(
+                        "program main_17288\n"
+                        "    implicit none\n"
+                        "    call show_17288()\n"
+                        "end program\n"
+                    )
+
+                # (a) Single-invocation build
+                exe_single = os.path.join(
+                    cwd, f"app_single_{layout}_{mode_tag}{suffix}"
+                )
+                single_fail = expect_ok(
+                    [lfortran, "--no-color", "--implicit-interface"]
+                    + mode_flags
+                    + srcs
+                    + ["-o", exe_single],
+                    cwd,
+                    f"#17288 single-invocation ({layout}, {mode_tag})",
+                )
+                failures += single_fail
+                if not single_fail:
+                    p = run_cmd([exe_single], cwd)
+                    if p.returncode != 0 or p.stdout.strip() != "42":
+                        failures.append(
+                            f"#17288 single-invocation run ({layout}, {mode_tag}) failed: "
+                            f"rc={p.returncode} out={p.stdout!r}"
+                        )
+
+                # (b) Separate -c + link build
+                c_fail = []
+                for src in srcs:
+                    c_fail += expect_ok(
+                        [lfortran, "--no-color", "--implicit-interface"]
+                        + mode_flags
+                        + ["-c", src],
+                        cwd,
+                        f"#17288 -c {src} ({layout}, {mode_tag})",
+                    )
+                failures += c_fail
+                if not c_fail:
+                    exe_link = os.path.join(
+                        cwd, f"app_link_{layout}_{mode_tag}{suffix}"
+                    )
+                    link_fail = expect_ok(
+                        [lfortran, "--no-color"] + mode_flags + objs + ["-o", exe_link],
+                        cwd,
+                        f"#17288 link ({layout}, {mode_tag})",
+                    )
+                    failures += link_fail
+                    if not link_fail:
+                        p = run_cmd([exe_link], cwd)
+                        if p.returncode != 0 or p.stdout.strip() != "42":
+                            failures.append(
+                                f"#17288 -c + link run ({layout}, {mode_tag}) failed: "
+                                f"rc={p.returncode} out={p.stdout!r}"
+                            )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -1344,6 +1636,12 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_three_way_distinct_bindc_and_interface_orders(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_submodule_compiled_after_program_and_archive(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_external_proc_uses_module_unreferenced_by_main(
         args.lfortran, args.workdir
     )
 
