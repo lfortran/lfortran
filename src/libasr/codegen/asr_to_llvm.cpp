@@ -21344,6 +21344,16 @@ public:
         }
         llvm::Value* data_ptr = arr_descr->get_pointer_to_data(target_type, target);
         llvm::Value* tmp_cast = tmp;
+        ASR::ttype_t* src_asr_type = ASRUtils::expr_type(expr);
+        if (is_polymorphic_to_concrete_cast(src_asr_type, m_type)) {
+            llvm::Type* src_el_type = llvm_utils->get_el_type(
+                expr,
+                ASRUtils::extract_type(
+                    ASRUtils::type_get_past_allocatable_pointer(src_asr_type)),
+                module.get());
+            tmp_cast = get_typed_array_data_ptr(
+                src_asr_type, m_type, src_el_type, llvm_data_type, tmp_cast);
+        }
         if (tmp_cast->getType() != expected_data_ptr_type) {
             tmp_cast = builder->CreateBitCast(tmp_cast, expected_data_ptr_type);
         }
@@ -21517,6 +21527,12 @@ public:
             }
             ASR::ttype_t* src_asr_type = ASRUtils::expr_type(m_arg);
             tmp = llvm_utils->CreateLoad2(data_type->getPointerTo(), arr_descr->get_pointer_to_data(m_arg, src_asr_type, tmp, module.get()));
+            llvm::Type* dst_el_type = llvm_utils->get_el_type(
+                m_arg,
+                ASRUtils::extract_type(
+                    ASRUtils::type_get_past_allocatable_pointer(m_type)),
+                module.get());
+            tmp = get_typed_array_data_ptr(src_asr_type, m_type, data_type, dst_el_type, tmp);
             llvm::Type* target_type = llvm_utils->get_type_from_ttype_t_util(m_arg, m_type, module.get())->getPointerTo();
             tmp = builder->CreateBitCast(tmp, target_type);
         } else if(
@@ -21745,11 +21761,25 @@ public:
              m_new == ASR::array_physical_typeType::UnboundedPointerArray) &&
             m_old == ASR::array_physical_typeType::AssumedRankArray) {
             // Both are pointers to the first element of the array data.
+            ASR::ttype_t* src_asr_type = ASRUtils::expr_type(m_arg);
+            llvm::Type* dst_el_type = llvm_utils->get_el_type(
+                m_arg,
+                ASRUtils::extract_type(
+                    ASRUtils::type_get_past_allocatable_pointer(m_type)),
+                module.get());
             tmp = llvm_utils->CreateLoad2(data_type->getPointerTo(), arr_descr->get_pointer_to_data(arr_type, arg));
             tmp = llvm_utils->create_ptr_gep2(data_type, tmp, arr_descr->get_offset(arr_type, arg));
+            tmp = get_typed_array_data_ptr(src_asr_type, m_type, data_type, dst_el_type, tmp);
         } else if (
             m_new == ASR::array_physical_typeType::FixedSizeArray &&
             m_old == ASR::array_physical_typeType::PointerArray) {
+            ASR::ttype_t* src_asr_type = ASRUtils::expr_type(m_arg);
+            llvm::Type* dst_el_type = llvm_utils->get_el_type(
+                m_arg,
+                ASRUtils::extract_type(
+                    ASRUtils::type_get_past_allocatable_pointer(m_type)),
+                module.get());
+            tmp = get_typed_array_data_ptr(src_asr_type, m_type, data_type, dst_el_type, tmp);
             llvm::Type* target_type = llvm_utils->get_type_from_ttype_t_util(
                 m_arg, m_type, module.get())->getPointerTo();
             tmp = builder->CreateBitCast(tmp, target_type);
