@@ -7679,6 +7679,7 @@ RUN(NAME openmp_strided_assumed_shape_01 LABELS gfortran llvm llvm_omp GFORTRAN_
 RUN(NAME openmp_atomic_privatize_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_strided_assumed_shape_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_reduction_logical_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_reduction_fast_01 LABELS gfortran llvm llvm_omp EXTRA_ARGS --fast GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_nested_proc_call_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_fast_alias_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_proc_ptr_component_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)

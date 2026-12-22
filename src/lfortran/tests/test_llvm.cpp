@@ -2035,14 +2035,9 @@ end subroutine
                     for (auto &inst : block) {
                         if (auto *rmw = llvm::dyn_cast<llvm::AtomicRMWInst>(&inst)) {
                             int_adds += rmw->getOperation() == llvm::AtomicRMWInst::Add;
-#if LLVM_VERSION_MAJOR >= 9
-                            real_adds += rmw->getOperation() == llvm::AtomicRMWInst::FAdd;
-#endif
                         }
-#if LLVM_VERSION_MAJOR < 9
-                        // Before LLVM 9, real atomic adds are compare-exchange loops.
+                        // Real atomic adds are compare-exchange loops.
                         real_adds += llvm::isa<llvm::AtomicCmpXchgInst>(&inst);
-#endif
                         auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
                         if (call && call->getCalledFunction() &&
                                 call->getCalledFunction()->getName() == "GOMP_atomic_start") ++locks;
@@ -2071,6 +2066,92 @@ subroutine extrema(n, count, largest)
 end subroutine
 )", true, false);
 }
+
+#ifdef HAVE_TARGET_AARCH64
+TEST_CASE("OpenMP atomics on AArch64 without LSE retry a failed store") {
+    // A store-exclusive instruction writes whether it failed to its first
+    // operand. If that is `wzr`, the status is discarded and a failed store is
+    // not retried, so the update of the thread is lost.
+    const std::string source = R"(
+subroutine totals(n, a4, a8, i4, i8, r4, r8, p4, p8, m4, m8)
+    implicit none
+    integer, intent(in) :: n
+    real(4), intent(in) :: a4(n)
+    real(8), intent(in) :: a8(n)
+    integer(4), intent(inout) :: i4, m4
+    integer(8), intent(inout) :: i8, m8
+    real(4), intent(inout) :: r4, p4
+    real(8), intent(inout) :: r8, p8
+    integer :: i
+    !$omp parallel do reduction(+:i4,i8,r4,r8)
+    do i = 1, n
+        i4 = i4 + 1
+        i8 = i8 + 1_8
+        r4 = r4 + a4(i)
+        r8 = r8 + a8(i)
+    end do
+    !$omp end parallel do
+    !$omp parallel do shared(p4, p8, m4, m8)
+    do i = 1, n
+        !$omp atomic
+        p4 = p4 + a4(i)
+        !$omp atomic
+        p8 = p8 * a8(i)
+        !$omp atomic
+        m4 = m4 - i
+        !$omp atomic
+        m8 = m8 * 3_8
+    end do
+    !$omp end parallel do
+end subroutine
+)";
+    for (const std::string triple: {"aarch64-unknown-linux-gnu",
+            "arm64-apple-macosx11.0.0"}) {
+        for (bool fast: {false, true}) {
+            for (LCompilers::OptLevel level: {LCompilers::OptLevel::O0,
+                    LCompilers::OptLevel::O1, LCompilers::OptLevel::O2,
+                    LCompilers::OptLevel::O3, LCompilers::OptLevel::Os}) {
+                if (fast && level != LCompilers::OptLevel::O0) continue;
+                CAPTURE(triple);
+                CAPTURE(fast);
+                CAPTURE(static_cast<int>(level));
+                CompilerOptions co;
+                co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+                co.target = triple;
+                co.openmp = co.po.openmp = true;
+                co.po.fast = fast;
+                co.po.opt_level = level;
+                LCompilers::FortranEvaluator evaluator(co);
+                LCompilers::LocationManager lm;
+                LCompilers::LocationManager::FileLocations file;
+                file.in_filename = "atomics.f90";
+                lm.files.push_back(file);
+                lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+                LCompilers::PassManager lpm;
+                lpm.use_default_passes();
+                LCompilers::diag::Diagnostics diagnostics;
+                LCompilers::Result<std::string> assembly
+                    = evaluator.get_asm(source, lm, lpm, diagnostics);
+                INFO(diagnostics.render2());
+                REQUIRE(assembly.ok);
+                int stores = 0, discarded = 0;
+                std::istringstream lines(assembly.result);
+                for (std::string line; std::getline(lines, line);) {
+                    std::istringstream words(line);
+                    std::string instruction, status;
+                    words >> instruction >> status;
+                    if (instruction == "stxr" || instruction == "stlxr") {
+                        stores++;
+                        discarded += status == "wzr,";
+                    }
+                }
+                CHECK(stores >= (fast ? 8 : 4));
+                CHECK(discarded == 0);
+            }
+        }
+    }
+}
+#endif
 
 TEST_CASE("LLVM internal procedures have internal linkage") {
     // With --fast, `integrate` is copied into `host` as the internal procedure

@@ -32507,49 +32507,72 @@ public:
         // No-op: coarray sync all is not yet supported at runtime
     }
 
+    // Atomically replace the integer or real scalar of type `type` at `address`
+    // with `update(old value)`, using a compare-exchange loop.
+    template <typename Update>
+    void create_atomic_cas_loop(llvm::Value *address, llvm::Type *type,
+            Update update) {
+        unsigned bits = type->getScalarSizeInBits();
+        llvm::Type *int_ty = llvm::IntegerType::get(context, bits);
+        llvm::Value *int_ptr = type->isIntegerTy() ? address
+            : builder->CreateBitCast(address, int_ty->getPointerTo());
+
+        llvm::BasicBlock *entry_bb = builder->GetInsertBlock();
+        llvm::Function *fn = entry_bb->getParent();
+        llvm::LoadInst *init_load = builder->CreateLoad(int_ty, int_ptr);
+        init_load->setOrdering(llvm::AtomicOrdering::Monotonic);
+        init_load->setAlignment(llvm::Align(bits / 8));
+
+        llvm::BasicBlock *cas_loop = llvm::BasicBlock::Create(context, "atomic.cas.loop", fn);
+        llvm::BasicBlock *cas_done = llvm::BasicBlock::Create(context, "atomic.cas.done", fn);
+        builder->CreateBr(cas_loop);
+
+        builder->SetInsertPoint(cas_loop);
+        llvm::PHINode *old_int = builder->CreatePHI(int_ty, 2, "atomic.old");
+        old_int->addIncoming(init_load, entry_bb);
+
+        llvm::Value *new_int = builder->CreateBitCast(
+            update(builder->CreateBitCast(old_int, type)), int_ty);
+
+#if LLVM_VERSION_MAJOR >= 13
+        llvm::AtomicCmpXchgInst *cmpxchg = builder->CreateAtomicCmpXchg(
+            int_ptr, old_int, new_int,
+            llvm::MaybeAlign(bits / 8),
+            llvm::AtomicOrdering::Monotonic,
+            llvm::AtomicOrdering::Monotonic);
+#else
+        llvm::AtomicCmpXchgInst *cmpxchg = builder->CreateAtomicCmpXchg(
+            int_ptr, old_int, new_int,
+            llvm::AtomicOrdering::Monotonic,
+            llvm::AtomicOrdering::Monotonic);
+#endif
+        cmpxchg->setWeak(true);
+        llvm::Value *loaded_int = builder->CreateExtractValue(cmpxchg, 0);
+        llvm::Value *success = builder->CreateExtractValue(cmpxchg, 1);
+        old_int->addIncoming(loaded_int, cas_loop);
+        builder->CreateCondBr(success, cas_done, cas_loop);
+
+        builder->SetInsertPoint(cas_done);
+    }
+
     void visit_AtomicAdd(const ASR::AtomicAdd_t &x) {
         visit_expr_load_wrapper(x.m_target, 0);
         llvm::Value *address = tmp;
         visit_expr_load_wrapper(x.m_increment, 1, true);
-        bool is_real = ASR::is_a<ASR::Real_t>(*ASRUtils::expr_type(x.m_target));
-#if LLVM_VERSION_MAJOR < 9
-        // atomicrmw fadd was added in LLVM 9; use a compare-exchange loop.
-        if (is_real) {
-            llvm::Type *fp_ty = tmp->getType();
-            unsigned bits = fp_ty->getPrimitiveSizeInBits();
-            llvm::Type *int_ty = llvm::IntegerType::get(context, bits);
-            llvm::Value *int_ptr = builder->CreateBitCast(address,
-                int_ty->getPointerTo());
-            llvm::BasicBlock *entry_bb = builder->GetInsertBlock();
-            llvm::LoadInst *init_load = builder->CreateLoad(int_ty, int_ptr);
-            init_load->setAtomic(llvm::AtomicOrdering::Monotonic);
-            init_load->setAlignment(bits / 8);
-            llvm::Function *fn = entry_bb->getParent();
-            llvm::BasicBlock *cas_loop = llvm::BasicBlock::Create(context,
-                "atomic.add.loop", fn);
-            llvm::BasicBlock *cas_done = llvm::BasicBlock::Create(context,
-                "atomic.add.done", fn);
-            builder->CreateBr(cas_loop);
-            builder->SetInsertPoint(cas_loop);
-            llvm::PHINode *old_int = builder->CreatePHI(int_ty, 2);
-            old_int->addIncoming(init_load, entry_bb);
-            llvm::Value *new_int = builder->CreateBitCast(builder->CreateFAdd(
-                builder->CreateBitCast(old_int, fp_ty), tmp), int_ty);
-            llvm::AtomicCmpXchgInst *cmpxchg = builder->CreateAtomicCmpXchg(
-                int_ptr, old_int, new_int, llvm::AtomicOrdering::Monotonic,
-                llvm::AtomicOrdering::Monotonic);
-            cmpxchg->setWeak(true);
-            old_int->addIncoming(builder->CreateExtractValue(cmpxchg, 0), cas_loop);
-            builder->CreateCondBr(builder->CreateExtractValue(cmpxchg, 1),
-                cas_done, cas_loop);
-            builder->SetInsertPoint(cas_done);
+        llvm::Value *increment = tmp;
+        if (ASR::is_a<ASR::Real_t>(*ASRUtils::expr_type(x.m_target))) {
+            // Do not use `atomicrmw fadd`: LLVM 7-8 do not have it, and for
+            // AArch64 without LSE atomics LLVM 9-19 expand it to a `cmpxchg`
+            // that is not expanded further. With optimizations on, that one is
+            // selected as `stlxr wzr, ...`, which discards the status of the
+            // store, so a failed store is not retried and the update is lost.
+            create_atomic_cas_loop(address, increment->getType(),
+                [&](llvm::Value *old_value) {
+                    return builder->CreateFAdd(old_value, increment);
+                });
             return;
         }
-        auto op = llvm::AtomicRMWInst::Add;
-#else
-        auto op = is_real ? llvm::AtomicRMWInst::FAdd : llvm::AtomicRMWInst::Add;
-#endif
-        builder->CreateAtomicRMW(op, address, tmp,
+        builder->CreateAtomicRMW(llvm::AtomicRMWInst::Add, address, increment,
 #if LLVM_VERSION_MAJOR >= 13
             llvm::MaybeAlign(),
 #endif
@@ -32663,9 +32686,6 @@ public:
         LCOMPILERS_ASSERT(target_ptr && target_ptr->getType()->isPointerTy());
 
         bool is_real = ASR::is_a<ASR::Real_t>(*target_type);
-        int kind = is_real
-            ? ASR::down_cast<ASR::Real_t>(target_type)->m_kind
-            : ASR::down_cast<ASR::Integer_t>(target_type)->m_kind;
         ASR::binopType op;
         ASR::expr_t *rhs_expr = nullptr;
         bool target_on_left = true;
@@ -32701,7 +32721,7 @@ public:
                 : llvm::AtomicRMWInst::Sub;
 #if LLVM_VERSION_MAJOR >= 13
             builder->CreateAtomicRMW(rmw_op, target_ptr, rhs_val,
-                llvm::MaybeAlign(static_cast<uint64_t>(kind)),
+                llvm::MaybeAlign(rhs_val->getType()->getScalarSizeInBits() / 8),
                 llvm::AtomicOrdering::Monotonic);
 #else
             builder->CreateAtomicRMW(rmw_op, target_ptr, rhs_val,
@@ -32711,67 +32731,20 @@ public:
         }
 
         // Lock-free CAS loop for floating-point updates and integer multiply
-        llvm::Type *int_ty = (kind == 8)
-            ? llvm::Type::getInt64Ty(context)
-            : llvm::Type::getInt32Ty(context);
-        llvm::Type *fp_ty = (kind == 8)
-            ? llvm::Type::getDoubleTy(context)
-            : llvm::Type::getFloatTy(context);
-        llvm::Value *int_ptr = is_real
-            ? builder->CreateBitCast(target_ptr, int_ty->getPointerTo())
-            : target_ptr;
-
-        llvm::Function *fn = builder->GetInsertBlock()->getParent();
-        llvm::BasicBlock *entry_bb = builder->GetInsertBlock();
-        llvm::LoadInst *init_load = builder->CreateLoad(int_ty, int_ptr);
-        init_load->setOrdering(llvm::AtomicOrdering::Monotonic);
-        init_load->setAlignment(llvm::Align(static_cast<uint64_t>(kind)));
-
-        llvm::BasicBlock *cas_loop = llvm::BasicBlock::Create(context, "atomic.cas.loop", fn);
-        llvm::BasicBlock *cas_done = llvm::BasicBlock::Create(context, "atomic.cas.done", fn);
-        builder->CreateBr(cas_loop);
-
-        builder->SetInsertPoint(cas_loop);
-        llvm::PHINode *old_int = builder->CreatePHI(int_ty, 2, "atomic.old");
-        old_int->addIncoming(init_load, entry_bb);
-
-        llvm::Value *new_int = nullptr;
-        if (is_real) {
-            llvm::Value *old_fp = builder->CreateBitCast(old_int, fp_ty);
-            llvm::Value *a = target_on_left ? old_fp : rhs_val;
-            llvm::Value *b = target_on_left ? rhs_val : old_fp;
-            llvm::Value *new_fp = nullptr;
-            switch (op) {
-                case ASR::binopType::Add: new_fp = builder->CreateFAdd(a, b); break;
-                case ASR::binopType::Sub: new_fp = builder->CreateFSub(a, b); break;
-                case ASR::binopType::Mul: new_fp = builder->CreateFMul(a, b); break;
-                case ASR::binopType::Div: new_fp = builder->CreateFDiv(a, b); break;
-                default: LCOMPILERS_ASSERT(false);
-            }
-            new_int = builder->CreateBitCast(new_fp, int_ty);
-        } else {
-            new_int = builder->CreateMul(old_int, rhs_val);
-        }
-
-#if LLVM_VERSION_MAJOR >= 13
-        llvm::AtomicCmpXchgInst *cmpxchg = builder->CreateAtomicCmpXchg(
-            int_ptr, old_int, new_int,
-            llvm::MaybeAlign(static_cast<uint64_t>(kind)),
-            llvm::AtomicOrdering::Monotonic,
-            llvm::AtomicOrdering::Monotonic);
-#else
-        llvm::AtomicCmpXchgInst *cmpxchg = builder->CreateAtomicCmpXchg(
-            int_ptr, old_int, new_int,
-            llvm::AtomicOrdering::Monotonic,
-            llvm::AtomicOrdering::Monotonic);
-#endif
-        cmpxchg->setWeak(true);
-        llvm::Value *loaded_int = builder->CreateExtractValue(cmpxchg, 0);
-        llvm::Value *success = builder->CreateExtractValue(cmpxchg, 1);
-        old_int->addIncoming(loaded_int, cas_loop);
-        builder->CreateCondBr(success, cas_done, cas_loop);
-
-        builder->SetInsertPoint(cas_done);
+        create_atomic_cas_loop(target_ptr, rhs_val->getType(),
+            [&](llvm::Value *old_value) -> llvm::Value* {
+                if (!is_real) return builder->CreateMul(old_value, rhs_val);
+                llvm::Value *a = target_on_left ? old_value : rhs_val;
+                llvm::Value *b = target_on_left ? rhs_val : old_value;
+                switch (op) {
+                    case ASR::binopType::Add: return builder->CreateFAdd(a, b);
+                    case ASR::binopType::Sub: return builder->CreateFSub(a, b);
+                    case ASR::binopType::Mul: return builder->CreateFMul(a, b);
+                    case ASR::binopType::Div: return builder->CreateFDiv(a, b);
+                    default: throw CodeGenError("unsupported operator in atomic update",
+                        x.base.base.loc);
+                }
+            });
     }
 
     void visit_GpuLaneIndex(const ASR::GpuLaneIndex_t & /* x */) {
