@@ -5056,6 +5056,22 @@ public:
         }
     }
 
+    // Inside a BLOCK outside a subprogram, a nonconstant specification
+    // expression may reference variables from enclosing scopes, but not
+    // non-parameter local variables declared in the same BLOCK.
+    bool is_valid_block_dim_expr(ASR::expr_t* dim_expr) {
+        if (is_derived_type || current_scope == nullptr ||
+                current_scope->asr_owner == nullptr ||
+                !ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner) ||
+                !ASR::is_a<ASR::Block_t>(
+                    *ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner))) {
+            return false;
+        }
+        SpecificationExprLocalFinder finder(*this);
+        finder.visit_expr(*dim_expr);
+        return finder.local_sym == nullptr;
+    }
+
     void dimension_attribute_error_check(ASR::expr_t* dim_expr) {
         check_intent_out_in_spec_expr(dim_expr);
         bool error = false;
@@ -5104,7 +5120,7 @@ public:
                         scope = scope->parent;
                     }
                 }
-                if (!in_function_scope) {
+                if (!in_function_scope && !is_valid_block_dim_expr(dim_expr)) {
                     diag.add(Diagnostic(
                         "Explicit shaped array with nonconstant bounds",
                         Level::Error, Stage::Semantic, {
