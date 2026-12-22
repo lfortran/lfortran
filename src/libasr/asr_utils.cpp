@@ -1836,7 +1836,7 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                 ? (startswith(module_name, "lfortran_intrinsic_")
                     ? module_name
                     : "lfortran_intrinsic_" + module_name)
-                : "__lcompilers_runtime_" + module_name;
+                : std::string(runtime_module_alias_prefix) + module_name;
             if (ASR::symbol_t *rm = symtab->resolve_symbol(target_name)) {
                 if (ASR::is_a<ASR::Module_t>(*rm)
                         && ASR::down_cast<ASR::Module_t>(rm)->m_intrinsic) {

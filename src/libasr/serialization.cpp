@@ -39,6 +39,7 @@ public:
     bool collecting_module = false;
     std::unordered_set<const ASR::symbol_t*> kept;
     std::unordered_set<const ASR::ttype_t*> visited_ttypes;
+    std::unordered_set<const ASR::expr_t*> visited_exprs;
     std::unordered_set<std::string> mod_deps;
     std::unordered_set<std::string> fn_deps;
 
@@ -54,11 +55,27 @@ public:
     void write_real(double, ASR::ttype_t *) {}
     void write_complex_part(double, ASR::ttype_t *) {}
     void write_integer_constant(int64_t, ASR::ttype_t *) {}
-    void write_array_constant_data(void *, int64_t, ASR::ttype_t *) {}
+    void write_array_constant_data(void *data, int64_t n_data, ASR::ttype_t *type) {
+        if (!data || !ASRUtils::array_constant_stores_expr_ptrs(type)) return;
+        LCOMPILERS_ASSERT(n_data >= 0 &&
+            n_data % static_cast<int64_t>(sizeof(ASR::expr_t*)) == 0);
+        int64_t n_exprs = n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
+        ASR::expr_t **exprs = static_cast<ASR::expr_t**>(data);
+        for (int64_t i = 0; i < n_exprs; i++) {
+            if (exprs[i] != nullptr) {
+                visit_expr(*exprs[i]);
+            }
+        }
+    }
 
     void visit_ttype(const ASR::ttype_t &x) {
         if (!visited_ttypes.insert(&x).second) return;
         ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_ttype(x);
+    }
+
+    void visit_expr(const ASR::expr_t &x) {
+        if (!visited_exprs.insert(&x).second) return;
+        ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_expr(x);
     }
 
     void write_symbol(const ASR::symbol_t &x) {
@@ -435,8 +452,7 @@ public:
     // into serialized module files.
     void write_array_constant_data(void *data, int64_t n_data, ASR::ttype_t *type) {
         ASR::ttype_t *element_type = ASRUtils::extract_type(type);
-        if (ASR::is_a<ASR::StructType_t>(*element_type) ||
-                ASR::is_a<ASR::CPtr_t>(*element_type)) {
+        if (ASRUtils::array_constant_stores_expr_ptrs(type)) {
             LCOMPILERS_ASSERT(n_data >= 0 &&
                 n_data % static_cast<int64_t>(sizeof(ASR::expr_t*)) == 0);
             int64_t n_exprs = n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
@@ -896,8 +912,7 @@ public:
             static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
             static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
         ASR::ttype_t *element_type = ASRUtils::extract_type(type);
-        if (ASR::is_a<ASR::StructType_t>(*element_type) ||
-                ASR::is_a<ASR::CPtr_t>(*element_type)) {
+        if (ASRUtils::array_constant_stores_expr_ptrs(type)) {
             uint64_t n_exprs = read_int64();
             if (n_exprs > max_bytes / sizeof(ASR::expr_t*)) {
                 throw LCompilersException(
@@ -1452,16 +1467,12 @@ public:
 
     void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
         ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper>::visit_ArrayConstant(x);
-        if (x.m_data && x.m_type) {
-            ASR::ttype_t *element_type = ASRUtils::extract_type(x.m_type);
-            if (ASR::is_a<ASR::StructType_t>(*element_type) ||
-                    ASR::is_a<ASR::CPtr_t>(*element_type)) {
-                int64_t n_exprs = x.m_n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
-                ASR::expr_t **exprs = static_cast<ASR::expr_t**>(x.m_data);
-                for (int64_t i = 0; i < n_exprs; i++) {
-                    if (exprs[i] != nullptr) {
-                        this->visit_expr(*exprs[i]);
-                    }
+        if (x.m_data && ASRUtils::array_constant_stores_expr_ptrs(x.m_type)) {
+            int64_t n_exprs = x.m_n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
+            ASR::expr_t **exprs = static_cast<ASR::expr_t**>(x.m_data);
+            for (int64_t i = 0; i < n_exprs; i++) {
+                if (exprs[i] != nullptr) {
+                    this->visit_expr(*exprs[i]);
                 }
             }
         }

@@ -101,6 +101,21 @@ inline bool is_header_only_runtime_module(const ASR::Module_t &m) {
     return m.m_intrinsic || startswith(m.m_name, "lfortran_intrinsic");
 }
 
+inline constexpr const char *runtime_module_alias_prefix = "__lcompilers_runtime_";
+
+// True for compiler-provided runtime `omp_lib` modules (including prefixed or
+// aliased instances created when a user defines a non-intrinsic `module omp_lib`).
+// Returns false for non-intrinsic user modules named `omp_lib`.
+inline bool is_runtime_omp_lib_module(const ASR::Module_t &m) {
+    if (!m.m_intrinsic || m.m_name == nullptr) {
+        return false;
+    }
+    std::string name = to_lower(m.m_name);
+    return name == "omp_lib"
+        || endswith(name, "_intrinsic_omp_lib")
+        || startswith(name, std::string(runtime_module_alias_prefix) + "omp_lib");
+}
+
 // True when a module loaded from its `.mod` file already has its procedures
 // and globals defined in its own object file (either because this translation
 // unit is compiled with `--separate-compilation`, or because the module itself
@@ -700,6 +715,19 @@ static inline ASR::ttype_t* extract_type(ASR::ttype_t *f) {
     return type_get_past_array(
             type_get_past_allocatable(
                 type_get_past_pointer(f)));
+}
+
+// True when `ArrayConstant_t::m_data` stores an array of `ASR::expr_t*`
+// element pointers (rather than raw bytes or `long double` elements).
+// Shared by serialization, deserialization, symbol-pointer remapping, and
+// reference collectors so they never diverge on which `ArrayConstant` nodes
+// hold nested ASR expressions.
+static inline bool array_constant_stores_expr_ptrs(ASR::ttype_t *type) {
+    if (!type) return false;
+    ASR::ttype_t *element_type = extract_type(type);
+    return element_type != nullptr &&
+        (ASR::is_a<ASR::StructType_t>(*element_type) ||
+         ASR::is_a<ASR::CPtr_t>(*element_type));
 }
 
 static inline ASR::ttype_t* type_get_past_allocatable_pointer(ASR::ttype_t* f) {
