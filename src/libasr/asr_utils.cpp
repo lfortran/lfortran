@@ -11936,9 +11936,10 @@ ASR::ttype_t* make_Array_t_util(Allocator& al, const Location& loc,
             is_argument && abi == ASR::abiType::BindC &&
             ASRUtils::get_string_type(type)->m_len_kind !=
                 ASR::string_length_kindType::AssumedLength &&
-            (is_dimension_star || ASRUtils::is_fixed_size_array(m_dims, n_dims)) ) {
-        // A bind(C) dummy array of strings of known or assumed size is one
-        // C character buffer. One of assumed length is passed as a C
+            (is_dimension_star || ASRUtils::is_fixed_size_array(m_dims, n_dims) ||
+             !ASRUtils::is_dimension_empty(m_dims, n_dims)) ) {
+        // A bind(C) dummy array of strings of explicit shape or assumed size
+        // is one C character buffer. One of assumed length is passed as a C
         // descriptor instead, which carries the length
         // (is_bindc_string_dummy_with_descriptor).
         physical_type = ASR::array_physical_typeType::StringArraySinglePointer;

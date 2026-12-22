@@ -11431,7 +11431,7 @@ public:
                                         phy_type == ASR::array_physical_typeType::UnboundedPointerArray ||
                                         phy_type == ASR::array_physical_typeType::FixedSizeArray ||
                                         (phy_type == ASR::array_physical_typeType::StringArraySinglePointer &&
-                                        ASRUtils::is_fixed_size_array(symbol_type)));
+                                        !ASRUtils::is_dimension_empty(m_dims, n_dims)));
                     if (phy_type == ASR::array_physical_typeType::DescriptorArray ||
                         (phy_type == ASR::array_physical_typeType::StringArraySinglePointer &&
                         ASRUtils::is_dimension_empty(m_dims, n_dims))) {
@@ -37267,6 +37267,8 @@ public:
         if (physical_type == ASR::array_physical_typeType::StringArraySinglePointer) {
             if (ASRUtils::is_fixed_size_array(x_mv_type)) {
                 physical_type = ASR::array_physical_typeType::FixedSizeArray;
+            } else if (!ASRUtils::is_dimension_empty(x_mv_type)) {
+                physical_type = ASR::array_physical_typeType::PointerArray;
             } else {
                 physical_type = ASR::array_physical_typeType::DescriptorArray;
             }
