@@ -6974,3 +6974,58 @@ end subroutine
 subroutine cc1_priv_assign_use_explicit()
     use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
 end subroutine
+
+! Pointer components in structure constructors follow F2018 7.5.10 / 10.2.2.3
+! type compatibility rules for derived and polymorphic types.
+subroutine cc1_struct_ctor_poly_ptr_mismatch(cb, cc, tb, tc, to, up)
+    implicit none
+    type :: base_t
+        integer :: id = 10
+    end type
+    type, extends(base_t) :: child_t
+        integer :: extra = 20
+    end type
+    type :: other_t
+        integer :: id = 30
+    end type
+    type :: box_type_base
+        type(base_t), pointer :: p => null()
+    end type
+    type :: box_class_base
+        class(base_t), pointer :: p => null()
+    end type
+    type :: box_class_child
+        class(child_t), pointer :: p => null()
+    end type
+    type :: box_int
+        integer, pointer :: p => null()
+    end type
+    class(base_t), intent(in), target :: cb
+    class(child_t), intent(in), target :: cc
+    type(base_t), intent(in), target :: tb
+    type(child_t), intent(in), target :: tc
+    type(other_t), intent(in), target :: to
+    class(*), intent(in), target :: up
+    type(box_type_base) :: b
+    type(box_class_base) :: c
+    type(box_class_child) :: cch
+    type(box_int) :: bi
+
+    ! Valid: same declared type or extension for polymorphic pointer.
+    b = box_type_base(p=cb)
+    b = box_type_base(p=tb)
+    c = box_class_base(p=cb)
+    c = box_class_base(p=cc)
+    c = box_class_base(p=tb)
+    c = box_class_base(p=tc)
+
+    ! Invalid: mismatched derived or polymorphic types.
+    b = box_type_base(p=tc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=cc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type type(base_t)
+    c = box_class_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type class(base_t)
+    cch = box_class_child(p=cb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    cch = box_class_child(p=tb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    bi = box_int(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
+end subroutine

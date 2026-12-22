@@ -19703,6 +19703,58 @@ public:
         return ASRUtils::check_equal_type(member_scalar, value_scalar, nullptr, nullptr);
     }
 
+    // Whether `arg` has a type that pointer component `member_var` can be
+    // pointer-associated with (F2018 7.5.10, 10.2.2.3, 7.3.2.3):
+    // - `class(*), pointer` accepts any target type.
+    // - `class(T), pointer` accepts `type(S)` or `class(S)` where `S` is `T`
+    //   or an extension of `T`.
+    // - `type(T), pointer` accepts `type(T)` or `class(T)` (same declared
+    //   type), and `class(*)` when `T` is a SEQUENCE or BIND(C) type.
+    // - non-derived-type pointers require equal target types.
+    bool pointer_component_target_type_matches(ASR::Variable_t* member_var,
+            ASR::expr_t* arg) {
+        ASR::ttype_t* member_target_type = ASRUtils::type_get_past_pointer(
+            member_var->m_type);
+        ASR::ttype_t* arg_target_type = ASRUtils::type_get_past_pointer(
+            ASRUtils::expr_type(arg));
+        ASR::ttype_t* member_elem = ASRUtils::extract_type(member_target_type);
+        ASR::ttype_t* arg_elem = ASRUtils::extract_type(arg_target_type);
+        if (ASRUtils::is_unlimited_polymorphic_type(member_elem)) {
+            return true;
+        }
+        if (ASR::is_a<ASR::StructType_t>(*member_elem)
+                || ASR::is_a<ASR::StructType_t>(*arg_elem)) {
+            if (!ASR::is_a<ASR::StructType_t>(*member_elem)
+                    || !ASR::is_a<ASR::StructType_t>(*arg_elem)) {
+                return false;
+            }
+            ASR::symbol_t* member_sym = member_var->m_type_declaration != nullptr
+                ? ASRUtils::symbol_get_past_external(member_var->m_type_declaration)
+                : nullptr;
+            ASR::symbol_t* arg_sym = ASRUtils::get_struct_sym_from_struct_expr(arg);
+            if (arg_sym != nullptr) {
+                arg_sym = ASRUtils::symbol_get_past_external(arg_sym);
+            }
+            if (member_sym != nullptr && arg_sym != nullptr
+                    && ASR::is_a<ASR::Struct_t>(*member_sym)
+                    && ASR::is_a<ASR::Struct_t>(*arg_sym)) {
+                ASR::Struct_t* member_struct = ASR::down_cast<ASR::Struct_t>(member_sym);
+                ASR::Struct_t* arg_struct = ASR::down_cast<ASR::Struct_t>(arg_sym);
+                if (ASRUtils::is_class_type(member_elem)) {
+                    return ASRUtils::is_same_derived_type(member_struct, arg_struct)
+                        || ASRUtils::is_parent(member_struct, arg_struct);
+                }
+                if (ASRUtils::is_unlimited_polymorphic_type(arg_struct)) {
+                    return member_struct->m_is_sequence
+                        || member_struct->m_abi == ASR::abiType::BindC;
+                }
+                return ASRUtils::is_same_derived_type(member_struct, arg_struct);
+            }
+        }
+        return ASRUtils::check_equal_type(member_target_type, arg_target_type,
+            nullptr, nullptr);
+    }
+
     // `type` as written in a diagnostic, such as `integer(4)`,
     // `real(8), dimension(2)` or `type(a_t), dimension(:)`.
     // `type_declaration` names the derived type when `type` is one.
@@ -19712,7 +19764,13 @@ public:
         std::string type_str = ASRUtils::type_to_str_fortran_symbol(
             scalar, type_declaration, true);
         if (ASR::is_a<ASR::StructType_t>(*scalar)) {
-            type_str = "type(" + type_str + ")";
+            if (ASRUtils::is_unlimited_polymorphic_type(scalar)) {
+                type_str = "class(*)";
+            } else if (ASRUtils::is_class_type(scalar)) {
+                type_str = "class(" + type_str + ")";
+            } else {
+                type_str = "type(" + type_str + ")";
+            }
         }
         ASR::dimension_t* dims = nullptr;
         size_t rank = ASRUtils::extract_dimensions_from_ttype(type, dims);
@@ -20539,7 +20597,6 @@ public:
             ASR::expr_t* arg = vals[i].m_value;
             check_procedure_component_of_constant(arg,
                 "a component value in a structure constructor");
-            ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
             if (ASRUtils::is_procedure_pointer_value(member_var, arg)) {
                 // A procedure defined later, or one given to a component
                 // whose interface is a procedure defined later, is checked
@@ -20578,11 +20635,7 @@ public:
                 vals.p[i].m_value = nullptr;
                 continue;
             }
-            ASR::ttype_t* member_target_type = ASRUtils::type_get_past_pointer(
-                member_var->m_type);
-            ASR::ttype_t* arg_target_type = ASRUtils::type_get_past_pointer(arg_type);
-            if (!ASRUtils::check_equal_type(member_target_type, arg_target_type,
-                    nullptr, nullptr)) {
+            if (!pointer_component_target_type_matches(member_var, arg)) {
                 diag.add(Diagnostic("type mismatch in structure constructor: value of type "
                     + ASRUtils::type_to_str_with_kind(ASRUtils::expr_type(arg), arg)
                     + " cannot be the value of pointer component '"
