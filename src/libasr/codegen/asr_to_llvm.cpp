@@ -17932,39 +17932,37 @@ public:
         // the descriptor the pointer owns. Storing its address instead would
         // leave the pointer referring to a dead stack slot after return, and
         // the finalizer of a derived type would free that stack slot.
-        llvm::Value* owned_desc = llvm_utils->CreateLoad2(
-            target_type->getPointerTo(), target_desc);
         // The descriptor of a pointer array variable of this procedure is
         // on its stack, so the descriptor is copied into it without testing
         // it, which lets LLVM keep the descriptor in registers.
         if (!ASRUtils::is_character(*target_desc_type) &&
                 owns_stack_descriptor(target_expr)) {
+            llvm::Value* owned_desc = llvm_utils->CreateLoad2(
+                target_type->getPointerTo(), target_desc);
             builder->CreateStore(llvm_utils->CreateLoad2(target_type, temp_desc),
                 owned_desc);
             return;
         }
+        llvm::Value* owned_desc = llvm_utils->ensure_array_descriptor_on_heap(
+            target_expr, target_desc_type, target_type, target_desc);
+        if (!ASRUtils::is_character(*target_desc_type)) {
+            builder->CreateStore(llvm_utils->CreateLoad2(target_type, temp_desc),
+                owned_desc);
+            return;
+        }
+        // Keep the string descriptor the pointer owns and copy the temporary's one into it.
         ASR::ttype_t* target_elem_type = ASRUtils::extract_type(target_desc_type);
-        llvm_utils->create_if_else(builder->CreateIsNull(owned_desc), [&]() {
-            builder->CreateStore(temp_desc, target_desc);
-        }, [&]() {
-            if (!ASRUtils::is_character(*target_desc_type)) {
-                builder->CreateStore(llvm_utils->CreateLoad2(target_type, temp_desc),
-                    owned_desc);
-                return;
-            }
-            // Keep the string descriptor the pointer owns and copy the temporary's one into it.
-            llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
-                target_expr, target_elem_type, module.get());
-            llvm::Value* data_field = arr_descr->get_pointer_to_data(target_type, owned_desc);
-            llvm::Value* own_str_desc = llvm_utils->CreateLoad2(
-                str_desc_type->getPointerTo(), data_field);
-            builder->CreateStore(llvm_utils->CreateLoad2(target_type, temp_desc), owned_desc);
-            llvm::Value* section_str_desc = llvm_utils->CreateLoad2(
-                str_desc_type->getPointerTo(), data_field);
-            builder->CreateStore(own_str_desc, data_field);
-            llvm_utils->copy_to_own_string_descriptor(target_type, owned_desc,
-                str_desc_type, section_str_desc);
-        });
+        llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
+            target_expr, target_elem_type, module.get());
+        llvm::Value* data_field = arr_descr->get_pointer_to_data(target_type, owned_desc);
+        llvm::Value* own_str_desc = llvm_utils->CreateLoad2(
+            str_desc_type->getPointerTo(), data_field);
+        builder->CreateStore(llvm_utils->CreateLoad2(target_type, temp_desc), owned_desc);
+        llvm::Value* section_str_desc = llvm_utils->CreateLoad2(
+            str_desc_type->getPointerTo(), data_field);
+        builder->CreateStore(own_str_desc, data_field);
+        llvm_utils->copy_to_own_string_descriptor(target_type, owned_desc,
+            str_desc_type, section_str_desc);
     }
 
     // An allocatable or pointer assumed-rank variable is visited as the
@@ -18660,22 +18658,14 @@ public:
                                     auto emit_copy_descriptor = [&]() {
                                     llvm::Value* const value_rank = arr_descr->get_rank(
                                         value_array_desc_type, llvm_value);
-                                    // If the target descriptor pointer is NULL, allocate one, then re-load.
-                                    llvm::Value* target_desc_check = llvm_utils->CreateLoad2(
-                                        target_array_desc_type->getPointerTo(), llvm_target);
-                                    llvm_utils->create_if_else(
-                                        builder->CreateICmpEQ(
-                                            target_desc_check,
-                                            llvm::ConstantPointerNull::get(target_array_desc_type->getPointerTo())),
-                                        [&]() {
-                                            llvm::Value* new_desc = arr_descr->create_descriptor_alloca(target_array_desc_type);
-                                            builder->CreateMemSet(new_desc, llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
-                                                 llvm::DataLayout(module->getDataLayout()).getTypeAllocSize(new_desc->getType()), llvm::MaybeAlign());
-                                            arr_descr->set_rank(target_array_desc_type, new_desc, value_rank);
-                                            builder->CreateStore(new_desc, llvm_target);
-                                        },
-                                        []() {});
-                                    llvm::Value* llvm_target_ = builder->CreateLoad(target_array_desc_type->getPointerTo(), llvm_target);
+                                    // A local pointer array variable already owns a stack descriptor;
+                                    // otherwise allocate a heap descriptor if the target slot is NULL.
+                                    llvm::Value* llvm_target_ = owns_stack_descriptor(x.m_target)
+                                        ? llvm_utils->CreateLoad2(
+                                            target_array_desc_type->getPointerTo(), llvm_target)
+                                        : llvm_utils->ensure_array_descriptor_on_heap(
+                                            x.m_target, ASRUtils::type_get_past_allocatable_pointer(target_type),
+                                            target_array_desc_type, llvm_target);
 
                                     // Get element types and check if source is a class wrapper
                                     llvm::Type* value_el_type = llvm_utils->get_el_type(x.m_value,
@@ -18815,22 +18805,28 @@ public:
                             llvm::Type* llvm_target_type = llvm_utils->get_type_from_ttype_t_util(x.m_target, target_type_, module.get());
                             ASR::dimension_t* m_dims = nullptr;
                             size_t n_dims = ASRUtils::extract_dimensions_from_ttype(value_type, m_dims);
-                            // Reuse the existing descriptor if the target already owns one
-                            // (e.g. a heap-allocated struct member descriptor that struct
-                            // finalization will free); only allocate a new one if null.
-                            llvm::Value* target_desc_check = llvm_utils->CreateLoad2(
-                                llvm_target_type->getPointerTo(), llvm_target);
-                            llvm_utils->create_if_else(
-                                builder->CreateICmpEQ(
-                                    target_desc_check,
-                                    llvm::ConstantPointerNull::get(llvm_target_type->getPointerTo())),
-                                [&]() {
-                                    llvm::Value* new_desc = arr_descr->create_descriptor_alloca(llvm_target_type);
-                                    builder->CreateStore(new_desc, llvm_target);
-                                },
-                                []() {});
-                            llvm::Value* llvm_target_ = llvm_utils->CreateLoad2(
-                                llvm_target_type->getPointerTo(), llvm_target);
+                            llvm::Value* llvm_target_;
+                            if (owns_stack_descriptor(x.m_target)) {
+                                llvm_target_ = llvm_utils->CreateLoad2(
+                                    llvm_target_type->getPointerTo(), llvm_target);
+                            } else {
+                                // Reuse the existing descriptor if the target already owns one
+                                // (e.g. a heap-allocated struct member descriptor that struct
+                                // finalization will free); only allocate a new one on the heap if null.
+                                llvm::Value* target_desc_check = llvm_utils->CreateLoad2(
+                                    llvm_target_type->getPointerTo(), llvm_target);
+                                llvm_utils->create_if_else(
+                                    builder->CreateICmpEQ(
+                                        target_desc_check,
+                                        llvm::ConstantPointerNull::get(llvm_target_type->getPointerTo())),
+                                    [&]() {
+                                        llvm::Value* new_desc = arr_descr->allocate_descriptor_on_heap(llvm_target_type);
+                                        builder->CreateStore(new_desc, llvm_target);
+                                    },
+                                    []() {});
+                                llvm_target_ = llvm_utils->CreateLoad2(
+                                    llvm_target_type->getPointerTo(), llvm_target);
+                            }
                             ASR::ttype_t* data_type = ASRUtils::duplicate_type_without_dims(
                                                         al, target_type_, target_type_->base.loc);
                             // Use the array element *storage* type (e.g. logical arrays are i8-backed).
