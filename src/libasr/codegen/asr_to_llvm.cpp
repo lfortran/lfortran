@@ -26020,9 +26020,15 @@ public:
     }
 
     static ASR::Struct_t* nested_value_struct(ASR::Variable_t* mem_var) {
-        if (!mem_var || !ASR::is_a<ASR::StructType_t>(*mem_var->m_type) ||
-            ASRUtils::is_class_type(mem_var->m_type) ||
-            mem_var->m_type_declaration == nullptr) {
+        if (!mem_var || mem_var->m_type_declaration == nullptr) {
+            return nullptr;
+        }
+        ASR::ttype_t* elem_t = mem_var->m_type;
+        if (ASRUtils::is_fixed_size_array(elem_t)) {
+            elem_t = ASRUtils::extract_type(elem_t);
+        }
+        if (!ASR::is_a<ASR::StructType_t>(*elem_t) ||
+            ASRUtils::is_class_type(elem_t)) {
             return nullptr;
         }
         ASR::symbol_t* nested_sym = ASRUtils::symbol_get_past_external(
@@ -26063,7 +26069,7 @@ public:
 
     void replace_indirect_ptr_members_for_bitcast(
             ASR::Struct_t* struct_t, llvm::StructType* struct_llvm_type,
-            llvm::Value* copy_ptr) {
+            llvm::Value* copy_ptr, bool clone_descriptors = false) {
         int field_idx = 0;
         if (struct_t->m_parent != nullptr) {
             ASR::symbol_t* parent_sym = ASRUtils::symbol_get_past_external(
@@ -26076,11 +26082,13 @@ public:
                         struct_llvm_type, copy_ptr, 0);
                     replace_indirect_ptr_members_for_bitcast(
                         ASR::down_cast<ASR::Struct_t>(parent_sym),
-                        parent_struct_ty, parent_ptr);
+                        parent_struct_ty, parent_ptr, clone_descriptors);
                 }
             }
             field_idx = 1;
         }
+        llvm::DataLayout dl(module->getDataLayout());
+        llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
         for (size_t i = 0; i < struct_t->n_members; i++) {
             ASR::symbol_t* mem_sym = struct_t->m_symtab->get_symbol(
                 struct_t->m_members[i]);
@@ -26110,6 +26118,8 @@ public:
                                 llvm::ConstantPointerNull::get(ptr_ty));
                             bool poly_arr = is_polymorphic_descriptor_array_ptr(
                                 mem_var->m_type);
+                            bool char_arr = ASR::is_a<ASR::Array_t>(*pointee) &&
+                                ASRUtils::is_character(*pointee);
                             llvm_utils->create_if_else(is_not_null, [&]() {
                                 llvm::Value* data_ptr_ptr =
                                     llvm_utils->create_gep2(
@@ -26118,7 +26128,100 @@ public:
                                     wrapper_ty->getElementType(data_idx);
                                 llvm::Value* data_ptr = llvm_utils->CreateLoad2(
                                     data_ptr_ty, data_ptr_ptr);
-                                if (poly_arr) {
+                                auto store_null = [&]() {
+                                    builder->CreateStore(
+                                        llvm::ConstantPointerNull::get(ptr_ty),
+                                        field_ptr);
+                                };
+                                auto emit_clone_wrapper = [&](llvm::Value* inner_clone) {
+                                    llvm::Value* wrapper_sz = llvm::ConstantInt::get(
+                                        i64_ty, dl.getTypeAllocSize(wrapper_ty));
+                                    llvm::Value* clone_i8 = LLVMArrUtils::lfortran_malloc(
+                                        context, *module, *builder, wrapper_sz);
+                                    builder->CreateMemCpy(
+                                        clone_i8, llvm::MaybeAlign(),
+                                        builder->CreateBitCast(wrapper_ptr, llvm_utils->i8_ptr),
+                                        llvm::MaybeAlign(), wrapper_sz);
+                                    if (inner_clone != nullptr) {
+                                        llvm::Value* clone_typed = builder->CreateBitCast(
+                                            clone_i8, wrapper_ty->getPointerTo());
+                                        llvm::Value* clone_data_slot = llvm_utils->create_gep2(
+                                            wrapper_ty, clone_typed, data_idx);
+                                        builder->CreateStore(inner_clone, clone_data_slot);
+                                    }
+                                    builder->CreateStore(
+                                        builder->CreateBitCast(clone_i8, field_ty),
+                                        field_ptr);
+                                };
+                                if (clone_descriptors) {
+                                    auto* data_llvm_ptr_ty =
+                                        llvm::cast<llvm::PointerType>(data_ptr_ty);
+                                    llvm::Value* data_not_null = builder->CreateICmpNE(
+                                        data_ptr,
+                                        llvm::ConstantPointerNull::get(data_llvm_ptr_ty));
+                                    if (poly_arr) {
+                                        ASR::ttype_t* elem_t =
+                                            ASR::down_cast<ASR::Array_t>(pointee)->m_type;
+                                        llvm::Type* elem_llvm_ty =
+                                            llvm_utils->get_el_type(
+                                                nullptr, elem_t, module.get(),
+                                                mem_var->m_type_declaration);
+                                        if (auto* class_ty =
+                                                llvm::dyn_cast<llvm::StructType>(elem_llvm_ty)) {
+                                            llvm_utils->create_if_else(data_not_null, [&]() {
+                                                llvm::Value* inner_data_ptr = llvm_utils->CreateLoad2(
+                                                    class_ty->getElementType(1),
+                                                    llvm_utils->create_gep2(class_ty, data_ptr, 1));
+                                                llvm::Value* inner_not_null = builder->CreateICmpNE(
+                                                    inner_data_ptr,
+                                                    llvm::Constant::getNullValue(
+                                                        class_ty->getElementType(1)));
+                                                llvm_utils->create_if_else(inner_not_null, [&]() {
+                                                    llvm::Value* cls_sz = llvm::ConstantInt::get(
+                                                        i64_ty, dl.getTypeAllocSize(class_ty));
+                                                    llvm::Value* cls_i8 = LLVMArrUtils::lfortran_malloc(
+                                                        context, *module, *builder, cls_sz);
+                                                    builder->CreateMemCpy(
+                                                        cls_i8, llvm::MaybeAlign(),
+                                                        builder->CreateBitCast(data_ptr, llvm_utils->i8_ptr),
+                                                        llvm::MaybeAlign(), cls_sz);
+                                                    emit_clone_wrapper(builder->CreateBitCast(
+                                                        cls_i8, data_ptr_ty));
+                                                }, store_null);
+                                            }, store_null);
+                                        } else {
+                                            llvm_utils->create_if_else(data_not_null, [&]() {
+                                                emit_clone_wrapper(nullptr);
+                                            }, store_null);
+                                        }
+                                    } else if (char_arr) {
+                                        llvm::Type* str_desc_ty = llvm_utils->string_descriptor;
+                                        llvm_utils->create_if_else(data_not_null, [&]() {
+                                            llvm::Value* str_data = llvm_utils->CreateLoad2(
+                                                llvm_utils->i8_ptr,
+                                                llvm_utils->create_gep2(str_desc_ty, data_ptr, 0));
+                                            llvm::Value* str_not_null = builder->CreateICmpNE(
+                                                str_data,
+                                                llvm::ConstantPointerNull::get(llvm_utils->i8_ptr));
+                                            llvm_utils->create_if_else(str_not_null, [&]() {
+                                                llvm::Value* str_sz = llvm::ConstantInt::get(
+                                                    i64_ty, dl.getTypeAllocSize(str_desc_ty));
+                                                llvm::Value* str_i8 = LLVMArrUtils::lfortran_malloc(
+                                                    context, *module, *builder, str_sz);
+                                                builder->CreateMemCpy(
+                                                    str_i8, llvm::MaybeAlign(),
+                                                    builder->CreateBitCast(data_ptr, llvm_utils->i8_ptr),
+                                                    llvm::MaybeAlign(), str_sz);
+                                                emit_clone_wrapper(builder->CreateBitCast(
+                                                    str_i8, data_ptr_ty));
+                                            }, store_null);
+                                        }, store_null);
+                                    } else {
+                                        llvm_utils->create_if_else(data_not_null, [&]() {
+                                            emit_clone_wrapper(nullptr);
+                                        }, store_null);
+                                    }
+                                } else if (poly_arr) {
                                     if (auto* inner_ptr_ty =
                                             llvm::dyn_cast<llvm::PointerType>(
                                                 data_ptr_ty)) {
@@ -26155,12 +26258,7 @@ public:
                                                                 field_ty);
                                                         builder->CreateStore(
                                                             casted, field_ptr);
-                                                    }, [&]() {
-                                                        builder->CreateStore(
-                                                            llvm::ConstantPointerNull::get(
-                                                                ptr_ty),
-                                                            field_ptr);
-                                                    });
+                                                    }, store_null);
                                             }
                                         }
                                     }
@@ -26183,7 +26281,41 @@ public:
                         llvm::Value* nested_ptr = llvm_utils->create_gep2(
                             struct_llvm_type, copy_ptr, field_idx);
                         replace_indirect_ptr_members_for_bitcast(
-                            nested, nested_llvm_ty, nested_ptr);
+                            nested, nested_llvm_ty, nested_ptr, clone_descriptors);
+                    } else if (auto* arr_ty =
+                            llvm::dyn_cast<llvm::ArrayType>(field_ty)) {
+                        if (auto* elem_struct_ty =
+                                llvm::dyn_cast<llvm::StructType>(arr_ty->getElementType())) {
+                            uint64_t num_elems = arr_ty->getNumElements();
+                            llvm::Value* arr_ptr = llvm_utils->create_gep2(
+                                struct_llvm_type, copy_ptr, field_idx);
+                            llvm::Value* idx_var = llvm_utils->CreateAlloca(i64_ty);
+                            builder->CreateStore(llvm::ConstantInt::get(i64_ty, 0), idx_var);
+                            llvm::BasicBlock* loop_head =
+                                llvm::BasicBlock::Create(context, "bitcast_arr_head");
+                            llvm::BasicBlock* loop_body =
+                                llvm::BasicBlock::Create(context, "bitcast_arr_body");
+                            llvm::BasicBlock* loop_end =
+                                llvm::BasicBlock::Create(context, "bitcast_arr_end");
+                            builder->CreateBr(loop_head);
+                            llvm_utils->start_new_block(loop_head);
+                            llvm::Value* idx = llvm_utils->CreateLoad2(i64_ty, idx_var);
+                            builder->CreateCondBr(
+                                builder->CreateICmpULT(
+                                    idx, llvm::ConstantInt::get(i64_ty, num_elems)),
+                                loop_body, loop_end);
+                            llvm_utils->start_new_block(loop_body);
+                            llvm::Value* elem_ptr = builder->CreateInBoundsGEP(
+                                arr_ty, arr_ptr,
+                                {llvm::ConstantInt::get(i64_ty, 0), idx});
+                            replace_indirect_ptr_members_for_bitcast(
+                                nested, elem_struct_ty, elem_ptr, clone_descriptors);
+                            builder->CreateStore(
+                                builder->CreateAdd(idx, llvm::ConstantInt::get(i64_ty, 1)),
+                                idx_var);
+                            builder->CreateBr(loop_head);
+                            llvm_utils->start_new_block(loop_end);
+                        }
                     }
                 }
             }
@@ -26192,7 +26324,8 @@ public:
     }
 
     llvm::Value* normalize_bitcast_struct_source(
-            ASR::expr_t* source_expr, llvm::Value* source_ptr) {
+            ASR::expr_t* source_expr, llvm::Value* source_ptr,
+            bool clone_descriptors = false) {
         ASR::ttype_t* src_t = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(source_expr));
         if (!ASR::is_a<ASR::StructType_t>(*src_t) ||
@@ -26223,7 +26356,7 @@ public:
             struct_llvm_type, source_ptr);
         builder->CreateStore(orig_val, copy_ptr);
         replace_indirect_ptr_members_for_bitcast(
-            struct_t, struct_llvm_type, copy_ptr);
+            struct_t, struct_llvm_type, copy_ptr, clone_descriptors);
         return copy_ptr;
     }
 
@@ -26345,15 +26478,21 @@ public:
         }
         /* Handle The Return Of The Expression (String, Array, Integer_8, etc.) */
         ASR::ttype_t* mold_type_unwrapped = ASRUtils::type_get_past_allocatable_pointer(expr_type(x.m_mold));
-        // Only normalize indirect pointer wrappers (replacing the heap
-        // descriptor/class wrapper pointer with its underlying target data
-        // pointer) when the mold is neither a character type (used to
-        // serialize raw struct bytes for later transfer back to the struct)
-        // nor a derived type (used to transfer directly to a struct).
+        // For character molds (serializing raw struct bytes for later transfer
+        // back to the struct, potentially after the source variable goes out
+        // of scope), store NULL for unassociated indirect pointer descriptors
+        // and heap-clone associated descriptors so they survive finalization
+        // of the source variable. For non-character, non-struct molds (e.g.
+        // integer hash/identity transfer), replace with the underlying target
+        // data pointer. For struct-to-struct transfer, keep the live pointers
+        // directly since deepcopy runs immediately.
         ASR::ttype_t* mold_elem_type = ASRUtils::extract_type(mold_type_unwrapped);
-        if (!ASRUtils::is_character(*mold_elem_type) &&
-            !ASR::is_a<ASR::StructType_t>(*mold_elem_type)) {
-            source_ptr = normalize_bitcast_struct_source(x.m_source, source_ptr);
+        if (ASRUtils::is_character(*mold_elem_type)) {
+            source_ptr = normalize_bitcast_struct_source(
+                x.m_source, source_ptr, /*clone_descriptors=*/true);
+        } else if (!ASR::is_a<ASR::StructType_t>(*mold_elem_type)) {
+            source_ptr = normalize_bitcast_struct_source(
+                x.m_source, source_ptr, /*clone_descriptors=*/false);
         }
         switch(mold_type_unwrapped->type){
             case(ASR::Array) : {// Array result from transfer(source, array_mold)
