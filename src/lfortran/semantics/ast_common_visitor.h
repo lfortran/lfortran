@@ -32965,37 +32965,70 @@ public:
     }
 
     ASR::expr_t* extract_value(ASR::expr_t* left_value, ASR::expr_t* right_value, ASR::binopType op, ASR::ttype_t* dest_type, const Location& loc) {
-        if (left_value && right_value &&
-            ASR::is_a<ASR::ArrayConstant_t>(*left_value) &&
-            ASR::is_a<ASR::ArrayConstant_t>(*right_value)) {
-            ASR::ArrayConstant_t* left_array = ASR::down_cast<ASR::ArrayConstant_t>(left_value);
-            ASR::ArrayConstant_t* right_array = ASR::down_cast<ASR::ArrayConstant_t>(right_value);
+        if (!left_value || !right_value) {
+            return nullptr;
+        }
+        bool left_is_arr = ASR::is_a<ASR::ArrayConstant_t>(*left_value);
+        bool right_is_arr = ASR::is_a<ASR::ArrayConstant_t>(*right_value);
+        if (!left_is_arr && !right_is_arr) {
+            return nullptr;
+        }
 
-            Vec<ASR::expr_t*> values; values.reserve(al, ASRUtils::get_fixed_size_of_array(left_array->m_type));
+        ASR::ttype_t* value_type = ASRUtils::type_get_past_allocatable_pointer(dest_type);
+        value_type = ASRUtils::type_get_past_pointer(value_type);
+        if (!ASRUtils::is_array(value_type)) {
+            return nullptr;
+        }
 
-            for (size_t i = 0; i < (size_t) ASRUtils::get_fixed_size_of_array(left_array->m_type); i++) {
-                ASR::expr_t* element = visit_BinOp_helper(ASRUtils::fetch_ArrayConstant_value(al, left_array, i),
-                                ASRUtils::fetch_ArrayConstant_value(al, right_array, i), op, loc, ASRUtils::expr_type(ASRUtils::fetch_ArrayConstant_value(al, left_array, i)));
-                if (element == nullptr) {
-                    // An element that cannot be folded leaves the array
-                    // to be evaluated at run time
-                    return nullptr;
-                }
-                values.push_back(al, element);
+        ASR::Array_t* value_array_type = ASR::down_cast<ASR::Array_t>(value_type);
+        ASR::ttype_t* elem_type = value_array_type->m_type;
+        if (!ASRUtils::is_array_constant_element_type(elem_type)) {
+            return nullptr;
+        }
+
+        ASR::ArrayConstant_t* left_array = left_is_arr ? ASR::down_cast<ASR::ArrayConstant_t>(left_value) : nullptr;
+        ASR::ArrayConstant_t* right_array = right_is_arr ? ASR::down_cast<ASR::ArrayConstant_t>(right_value) : nullptr;
+
+        int64_t arr_size = -1;
+        if (left_is_arr && right_is_arr) {
+            int64_t left_size = ASRUtils::get_fixed_size_of_array(left_array->m_type);
+            int64_t right_size = ASRUtils::get_fixed_size_of_array(right_array->m_type);
+            if (left_size < 0 || left_size != right_size) {
+                return nullptr;
             }
-
-            ASR::ttype_t* value_type = ASRUtils::type_get_past_allocatable_pointer(dest_type);
-            value_type = ASRUtils::type_get_past_pointer(value_type);
-            LCOMPILERS_ASSERT(ASRUtils::is_array(value_type));
-
-            ASR::Array_t* value_array_type = ASR::down_cast<ASR::Array_t>(value_type);
-            void* data = ASRUtils::set_ArrayConstant_data(values.p, values.size(), value_array_type->m_type);
-
+            arr_size = left_size;
+        } else if (left_is_arr) {
+            arr_size = ASRUtils::get_fixed_size_of_array(left_array->m_type);
+        } else {
+            arr_size = ASRUtils::get_fixed_size_of_array(right_array->m_type);
+        }
+        if (arr_size < 0) {
+            return nullptr;
+        }
+        if (arr_size == 0) {
             return ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, loc,
-                                    data, value_type,
+                                    nullptr, value_type,
                                     ASR::arraystorageType::ColMajor));
         }
-        return nullptr;
+
+        Vec<ASR::expr_t*> values; values.reserve(al, arr_size);
+        for (int64_t i = 0; i < arr_size; i++) {
+            ASR::expr_t* lhs_elem = left_is_arr ? ASRUtils::fetch_ArrayConstant_value(al, left_array, i) : left_value;
+            ASR::expr_t* rhs_elem = right_is_arr ? ASRUtils::fetch_ArrayConstant_value(al, right_array, i) : right_value;
+            ASR::expr_t* element = visit_BinOp_helper(lhs_elem, rhs_elem, op, loc, elem_type);
+            if (element == nullptr) {
+                // An element that cannot be folded leaves the array
+                // to be evaluated at run time
+                return nullptr;
+            }
+            values.push_back(al, element);
+        }
+
+        void* data = ASRUtils::set_ArrayConstant_data(values.p, values.size(), elem_type);
+
+        return ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, loc,
+                                data, value_type,
+                                ASR::arraystorageType::ColMajor));
     }
 
     void visit_BinOp2(Allocator &al, const AST::BinOp_t &x,
@@ -33152,47 +33185,49 @@ public:
             throw SemanticAbort();
         }
         ASR::expr_t *value = nullptr;
+        ASR::expr_t *left_val = ASRUtils::expr_value(left);
+        ASR::expr_t *right_val = ASRUtils::expr_value(right);
 
         if (ASRUtils::is_integer(*dest_type)) {
 
-            if (ASRUtils::expr_value(left) != nullptr && ASRUtils::expr_value(right) != nullptr ) {
-                value = visit_BinOp_helper(ASRUtils::expr_value(left), ASRUtils::expr_value(right), op, x.base.base.loc, dest_type);
+            if (left_val != nullptr && right_val != nullptr) {
+                value = visit_BinOp_helper(left_val, right_val, op, x.base.base.loc, dest_type);
+                value = value ? value : extract_value(left_val, right_val, op, dest_type, x.base.base.loc);
             }
 
             ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, left, right);
-            value = value ? value : extract_value(ASRUtils::expr_value(left), ASRUtils::expr_value(right), op, dest_type, x.base.base.loc);
             asr = ASR::make_IntegerBinOp_t(al, x.base.base.loc, left, op, right, ASRUtils::type_get_past_allocatable_pointer(dest_type), value);
 
         } else if (ASRUtils::is_unsigned_integer(*dest_type)) {
 
-            if (ASRUtils::expr_value(left) != nullptr && ASRUtils::expr_value(right) != nullptr ) {
-                value = visit_BinOp_helper(ASRUtils::expr_value(left), ASRUtils::expr_value(right), op, x.base.base.loc, dest_type);
+            if (left_val != nullptr && right_val != nullptr) {
+                value = visit_BinOp_helper(left_val, right_val, op, x.base.base.loc, dest_type);
+                value = value ? value : extract_value(left_val, right_val, op, dest_type, x.base.base.loc);
             }
 
             ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, left, right);
-            value = value ? value : extract_value(ASRUtils::expr_value(left), ASRUtils::expr_value(right), op, dest_type, x.base.base.loc);
             asr = ASR::make_UnsignedIntegerBinOp_t(al, x.base.base.loc, left, op, right,
                 ASRUtils::type_get_past_pointer(dest_type), value);
 
         } else if (ASRUtils::is_real(*dest_type)) {
 
-            if (ASRUtils::expr_value(left) != nullptr && ASRUtils::expr_value(right) != nullptr) {
-                value = visit_BinOp_helper(ASRUtils::expr_value(left), ASRUtils::expr_value(right), op, x.base.base.loc, dest_type);
+            if (left_val != nullptr && right_val != nullptr) {
+                value = visit_BinOp_helper(left_val, right_val, op, x.base.base.loc, dest_type);
+                value = value ? value : extract_value(left_val, right_val, op, dest_type, x.base.base.loc);
             }
 
             ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, left, right);
-            value = value ? value : extract_value(ASRUtils::expr_value(left), ASRUtils::expr_value(right), op, dest_type, x.base.base.loc);
             asr = ASR::make_RealBinOp_t(al, x.base.base.loc, left, op, right,
                 ASRUtils::type_get_past_pointer(dest_type), value);
 
         } else if (ASRUtils::is_complex(*dest_type)) {
 
-            if (ASRUtils::expr_value(left) != nullptr && ASRUtils::expr_value(right) != nullptr) {
-                value = visit_BinOp_helper(ASRUtils::expr_value(left), ASRUtils::expr_value(right), op, x.base.base.loc, dest_type);
+            if (left_val != nullptr && right_val != nullptr) {
+                value = visit_BinOp_helper(left_val, right_val, op, x.base.base.loc, dest_type);
+                value = value ? value : extract_value(left_val, right_val, op, dest_type, x.base.base.loc);
             }
 
             ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, left, right);
-            value = value ? value : extract_value(ASRUtils::expr_value(left), ASRUtils::expr_value(right), op, dest_type, x.base.base.loc);
             asr = ASR::make_ComplexBinOp_t(al, x.base.base.loc, left, op, right,
                 ASRUtils::type_get_past_pointer(dest_type), value);
 
