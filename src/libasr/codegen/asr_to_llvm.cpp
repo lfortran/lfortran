@@ -19080,6 +19080,13 @@ public:
                     src_data = llvm_utils->create_gep2(src_llvm, source_ptr, 0);
                 } else if (source_ptype ==
                         ASR::array_physical_typeType::DescriptorArray) {
+                    llvm::Type* src_desc = llvm_utils->get_type_from_ttype_t_util(
+                        bc->m_source, source_type_, module.get());
+                    if (ASR::is_a<ASR::StructInstanceMember_t>(*bc->m_source) &&
+                            LLVM::is_llvm_pointer(*source_type)) {
+                        source_ptr = llvm_utils->CreateLoad2(
+                            src_desc->getPointerTo(), source_ptr);
+                    }
                     llvm::Type* src_el = llvm_utils->get_type_from_ttype_t_util(
                         bc->m_source, ASRUtils::extract_type(source_type_),
                         module.get());
@@ -19087,8 +19094,6 @@ public:
                         bc->m_source, source_type, source_ptr, module.get());
                     src_data = llvm_utils->CreateLoad2(
                         src_el->getPointerTo(), data_ptr_ptr);
-                    llvm::Type* src_desc = llvm_utils->get_type_from_ttype_t_util(
-                        bc->m_source, source_type_, module.get());
                     llvm::Value* offset = arr_descr->get_offset(
                         src_desc, source_ptr);
                     src_data = llvm_utils->create_ptr_gep2(
@@ -19121,6 +19126,13 @@ public:
                         tgt_llvm, target_ptr, 0);
                 } else if (tgt_ptype ==
                         ASR::array_physical_typeType::DescriptorArray) {
+                    llvm::Type* tgt_desc = llvm_utils->get_type_from_ttype_t_util(
+                        x.m_target, tgt_type_, module.get());
+                    if (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target) &&
+                            LLVM::is_llvm_pointer(*target_type)) {
+                        target_ptr = llvm_utils->CreateLoad2(
+                            tgt_desc->getPointerTo(), target_ptr);
+                    }
                     llvm::Type* tgt_el = llvm_utils->get_type_from_ttype_t_util(
                         x.m_target, ASRUtils::extract_type(tgt_type_),
                         module.get());
@@ -19128,8 +19140,6 @@ public:
                         x.m_target, target_type, target_ptr, module.get());
                     dest_data = llvm_utils->CreateLoad2(
                         tgt_el->getPointerTo(), data_ptr_ptr);
-                    llvm::Type* tgt_desc = llvm_utils->get_type_from_ttype_t_util(
-                        x.m_target, tgt_type_, module.get());
                     llvm::Value* offset = arr_descr->get_offset(
                         tgt_desc, target_ptr);
                     dest_data = llvm_utils->create_ptr_gep2(
