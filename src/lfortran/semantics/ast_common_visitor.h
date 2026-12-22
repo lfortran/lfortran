@@ -4636,17 +4636,24 @@ public:
         */
         // The getter is created in the host of the procedure (not in the
         // procedure itself, which the nested_vars pass would wrongly
-        // manipulate). The procedures of an interface block in a BLOCK
-        // construct have the BLOCK as their host, but the backends define no
-        // procedures there, so the getter is created in the procedure or
-        // program that contains the BLOCK. A variable of the BLOCK is not
-        // visible there, so the getter reads it through a pointer of that
-        // procedure or program instead, see construct_variable_pointers.
-        SymbolTable* parent_scope = ASRUtils::scope_past_constructs(current_scope->parent);
+        // manipulate). When declaring a local array inside a BLOCK construct,
+        // `current_scope` is the BLOCK (or a nested construct), so walk past
+        // enclosing constructs first to reach the procedure or program whose
+        // host should hold the getter. The procedures of an interface block
+        // in a BLOCK construct have the BLOCK as their host, but the backends
+        // define no procedures there, so the getter is created in the
+        // procedure or program that contains the BLOCK. A variable of the
+        // BLOCK is not visible there, so the getter reads it through a
+        // pointer of that procedure or program instead, see
+        // construct_variable_pointers.
+        SymbolTable* owner_scope = ASRUtils::scope_past_constructs(current_scope);
+        SymbolTable* parent_scope = owner_scope->parent
+            ? ASRUtils::scope_past_constructs(owner_scope->parent)
+            : owner_scope;
         ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::symbol_type(end_sym));
         ASR::symbol_t* read_sym = end_sym;
-        if (parent_scope != current_scope->parent &&
+        if (parent_scope != owner_scope->parent &&
                 !ASR::is_a<ASR::ExternalSymbol_t>(*end_sym)) {
             SymbolTable* symbol_scope = ASRUtils::symbol_parent_symtab(end_sym);
             if (symbol_scope != parent_scope &&
