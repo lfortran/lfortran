@@ -4305,7 +4305,7 @@ end module
             {{"initialize", "_m_initialize"},
              {"initialize_finalizable", "_m_initialize_finalizable"},
              {"initialize_pointer", "_m_initialize_pointer"}},
-            [&](const std::string &procedure, llvm::Function &fn) {
+            [&](const std::string &, llvm::Function &fn) {
                 unsigned entry_allocations = 0;
                 for (llvm::Instruction &inst: fn.getEntryBlock()) {
                     auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
@@ -4315,7 +4315,7 @@ end module
                         entry_allocations++;
                     }
                 }
-                CHECK(entry_allocations == (procedure == "initialize" ? 0 : 1));
+                CHECK(entry_allocations == 0);
             });
     }
 }
@@ -4476,7 +4476,6 @@ end module
     std::string expected =
         "automatic:load float:data; "
         "automatic:store float:data; "
-        "equivalenced:load pointer:descriptor; "
         "equivalenced:store i32:data; "
         "equivalenced:store i64:descriptor; "
         "equivalenced:store i8:descriptor; "
@@ -4484,7 +4483,7 @@ end module
         "fixed:load i32:data; "
         "fixed:store i32:data; ";
     std::string expected_shape_load = expected;
-    expected_shape_load.insert(expected_shape_load.find("equivalenced:load pointer"),
+    expected_shape_load.insert(expected_shape_load.find("equivalenced:store i32:data"),
         "equivalenced:load i32:data; ");
     std::string accesses = tbaa_accesses(source, true, procedures);
     CHECK((accesses == expected || accesses == expected_shape_load));

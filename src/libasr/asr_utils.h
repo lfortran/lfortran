@@ -2951,9 +2951,17 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type);
 // points at; every other component contributes its own layout.
 static inline std::pair<int64_t, int64_t> compute_struct_member_size_align(
         ASR::ttype_t* member_type) {
-    if ((ASR::is_a<ASR::Pointer_t>(*member_type) ||
-         ASR::is_a<ASR::Allocatable_t>(*member_type)) &&
-        !ASR::is_a<ASR::Array_t>(*member_type)) {
+    if (ASR::is_a<ASR::Pointer_t>(*member_type) ||
+        ASR::is_a<ASR::Allocatable_t>(*member_type)) {
+        ASR::ttype_t* inner = type_get_past_allocatable_pointer(member_type);
+        if (ASR::is_a<ASR::Array_t>(*inner)) {
+            ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(inner);
+            if (arr->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
+                int64_t n_dims = arr->n_dims > 0 ? static_cast<int64_t>(arr->n_dims) : 15;
+                // Inline CFI-compatible descriptor: 40-byte header + 24 bytes per dimension.
+                return {40 + 24 * n_dims, 8};
+            }
+        }
         return {8, 8};
     }
     return compute_type_size_align(member_type);
