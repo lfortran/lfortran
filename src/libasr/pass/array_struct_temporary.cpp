@@ -1076,6 +1076,21 @@ static ASR::expr_t* elemental_shape_source(ASR::expr_t* arg) {
     return shape_arg != nullptr ? shape_arg : arg;
 }
 
+// Element `i`, counted from zero, of the `shape` argument of `reshape`. Its
+// size is constant, but its lower bound need not be one.
+static ASR::expr_t* get_reshape_extent(ASRUtils::ASRBuilder& b,
+        ASR::expr_t* shape, int i) {
+    ASR::dimension_t* dims = nullptr;
+    ASRUtils::extract_dimensions_from_ttype(ASRUtils::expr_type(
+        ASRUtils::get_past_array_physical_cast(shape)), dims);
+    int64_t start = 1;
+    if( dims[0].m_start == nullptr || !ASRUtils::extract_value(
+            ASRUtils::expr_value(dims[0].m_start), start) ) {
+        start = 1;
+    }
+    return b.ArrayItem_01(shape, {b.i32(start + i)});
+}
+
 bool set_allocation_size(
     Allocator& al, ASR::expr_t* value,
     ASR::expr_t* temporary_var,
@@ -1810,7 +1825,7 @@ bool set_allocation_size(
                 if( set_length_to_zero ) {
                     allocate_dim.m_length = b.i32(0);
                 } else {
-                    allocate_dim.m_length = b.ArrayItem_01(array_reshape_t->m_shape, {b.i32(i + 1)});
+                    allocate_dim.m_length = get_reshape_extent(b, array_reshape_t->m_shape, i);
                 }
                 allocate_dims.push_back(al, allocate_dim);
             }
