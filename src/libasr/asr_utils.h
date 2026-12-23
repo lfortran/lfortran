@@ -3236,9 +3236,11 @@ struct ImpliedDoExpansion {
 // Otherwise returns what keeps it from being expanded, and `result` is
 // incomplete. The `implied_do_loops` pass expands loops with values of
 // different types this way; the semantic checks use it to reject the loops
-// over derived types that cannot be expanded.
+// over derived types that cannot be expanded. The expansion stops with
+// `TooManyValues` once it would exceed `max_values`.
 ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
-    ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result);
+    ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result,
+    uint64_t max_values = std::numeric_limits<uint64_t>::max());
 
 // Flattens one iteration's values of `idl` (expanding any constant-bound
 // nested implied-do loops that do not reuse an enclosing loop variable) into

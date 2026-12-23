@@ -8501,7 +8501,8 @@ static ImpliedDoExpansion append_implied_do_loop_values(Allocator &al,
 }
 
 ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
-        ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result) {
+        ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result,
+        uint64_t max_values) {
     // Loops whose bounds are all integer literals are expanded in full.
     uint64_t iterations = implied_do_loop_has_literal_bounds(idl)
         ? std::numeric_limits<uint64_t>::max()
@@ -8514,6 +8515,7 @@ ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     implied_do_loop_derived_types(idl, derived_types);
     uint64_t values = derived_types.size() > 1
         ? implied_do_loop_expansion_limit : std::numeric_limits<uint64_t>::max();
+    values = std::min(values, max_values);
     return append_implied_do_loop_values(al, idl, result, iterations, values);
 }
 
@@ -8574,14 +8576,8 @@ bool flatten_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
         }
         ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(value));
-        if (ASR::is_a<ASR::String_t>(*type)) {
-            ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
-            int64_t len = 0;
-            if (str->m_len == nullptr ||
-                    !ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len)) {
-                return false;
-            }
-        } else if (ASR::is_a<ASR::Integer_t>(*type) ||
+        if (ASR::is_a<ASR::String_t>(*type) ||
+                ASR::is_a<ASR::Integer_t>(*type) ||
                 ASR::is_a<ASR::Real_t>(*type) ||
                 ASR::is_a<ASR::Complex_t>(*type) ||
                 ASR::is_a<ASR::Logical_t>(*type)) {

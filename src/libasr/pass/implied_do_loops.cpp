@@ -1368,47 +1368,88 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return false;
         }
 
-        // Check if the values of an implied do loop hold character values that
-        // do not all share one and the same compile time length. Such a loop
+        static bool has_function_call(ASR::expr_t* expr) {
+            class HasFunctionCall : public ASR::BaseWalkVisitor<HasFunctionCall> {
+                public:
+                bool found = false;
+                void visit_FunctionCall(const ASR::FunctionCall_t &/*x*/) {
+                    found = true;
+                }
+            };
+            HasFunctionCall has_call;
+            has_call.visit_expr(*expr);
+            return has_call.found;
+        }
+
+        static void collect_character_items(ASR::ImpliedDoLoop_t* idl,
+                std::vector<ASR::expr_t*>& items) {
+            for (size_t i = 0; i < idl->n_values; i++) {
+                ASR::expr_t* value = idl->m_values[i];
+                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
+                    collect_character_items(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(value), items);
+                } else if (ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(
+                        ASRUtils::expr_type(value)))) {
+                    items.push_back(value);
+                }
+            }
+        }
+
+        // Whether the run time length of the character value `item` is known
+        // to be the same in every iteration of the loops with the variables
+        // `loop_vars`.
+        static bool string_length_is_loop_invariant(ASR::expr_t* item,
+                const std::set<ASR::symbol_t*>& loop_vars) {
+            if (has_function_call(item)) return false;
+            if (ASR::is_a<ASR::Var_t>(*item)) return true;
+            // The elements of one array share their length
+            ASR::expr_t* object = nullptr;
+            if (ASR::is_a<ASR::ArrayItem_t>(*item)) {
+                object = ASR::down_cast<ASR::ArrayItem_t>(item)->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*item)) {
+                object = ASR::down_cast<ASR::ArraySection_t>(item)->m_v;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*item)) {
+                object = ASR::down_cast<ASR::StructInstanceMember_t>(item)->m_v;
+            }
+            if (object && !references_any(object, loop_vars)) return true;
+            ASR::expr_t* len = ASR::down_cast<ASR::String_t>(
+                ASRUtils::extract_type(ASRUtils::expr_type(item)))->m_len;
+            return len && !references_any(len, loop_vars);
+        }
+
+        // Check if the character values of an implied do loop, those of its
+        // nested loops included, may have different lengths, either from one
+        // value to the next or from one iteration to the next. Such a loop
         // must not be gathered into a temporary array: an array has a single
         // element length, so every character value would be padded (or
         // truncated) to it. Each value has to be emitted at its own length
         // instead.
         bool implied_do_loop_has_varying_string_length(ASR::ImpliedDoLoop_t* idl) {
-            size_t string_values = 0;
+            std::vector<ASR::expr_t*> items;
+            collect_character_items(idl, items);
+            std::vector<ASR::symbol_t*> vars;
+            implied_do_variables(idl, vars);
+            std::set<ASR::symbol_t*> loop_vars(vars.begin(), vars.end());
             int64_t common_len = -1;
-            bool has_runtime_len = false;
-            for (size_t i = 0; i < idl->n_values; i++) {
-                ASR::expr_t* value = idl->m_values[i];
-                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                    // A nested loop carries its own values, leave it alone.
-                    return false;
-                }
-                ASR::ttype_t* value_type = ASRUtils::extract_type(
-                    ASRUtils::expr_type(value));
-                if (!ASR::is_a<ASR::String_t>(*value_type)) {
-                    continue;
-                }
-                string_values += 1;
-                ASR::expr_t* len = ASR::down_cast<ASR::String_t>(value_type)->m_len;
+            for (ASR::expr_t* item : items) {
+                ASR::expr_t* len = ASR::down_cast<ASR::String_t>(
+                    ASRUtils::extract_type(ASRUtils::expr_type(item)))->m_len;
                 int64_t len_value = -1;
                 if (len == nullptr ||
                     !ASRUtils::extract_value(ASRUtils::expr_value(len), len_value)) {
-                    has_runtime_len = true;
-                    continue;
-                }
-                if (common_len == -1) {
+                    // A length known only at runtime cannot be shown to agree
+                    // with the lengths of the other values.
+                    if (items.size() > 1 ||
+                            !string_length_is_loop_invariant(item, loop_vars)) {
+                        return true;
+                    }
+                } else if (common_len == -1) {
                     common_len = len_value;
                 } else if (common_len != len_value) {
                     return true;
                 }
             }
-            if (string_values < 2) {
-                return false;
-            }
-            // A length known only at runtime cannot be shown to agree with the
-            // lengths of the other values.
-            return has_runtime_len;
+            return false;
         }
 
         void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
@@ -1551,9 +1592,16 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         // The values of `idl` with the loop variables replaced by their
         // values (see `ASRUtils::expand_implied_do_loop`), if it can be
         // expanded at compile time.
-        bool expand_implied_do_loop_flat(ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*>& result) {
-            return ASRUtils::expand_implied_do_loop(al, idl, result).blocker ==
+        bool expand_implied_do_loop_flat(ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*>& result,
+                uint64_t max_values = std::numeric_limits<uint64_t>::max()) {
+            return ASRUtils::expand_implied_do_loop(al, idl, result, max_values).blocker ==
                 ASRUtils::ImpliedDoExpansionBlocker::None;
+        }
+
+        ASR::ttype_t* deferred_length_string(const Location& loc, int kind) {
+            return ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
+                ASRUtils::TYPE(ASR::make_String_t(al, loc, kind, nullptr,
+                    ASR::DeferredLength, ASR::DescriptorString))));
         }
 
         // I/O items may have different character lengths. Store each in a
@@ -1581,10 +1629,8 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             if (!sym) {
                 SymbolTable* members_scope = al.make_new<SymbolTable>(global_scope);
                 ASRUtils::ASRBuilder b(al, loc);
-                b.Variable(members_scope, "text", ASRUtils::TYPE(
-                    ASR::make_Allocatable_t(al, loc, ASRUtils::TYPE(
-                        ASR::make_String_t(al, loc, kind, nullptr,
-                            ASR::DeferredLength, ASR::DescriptorString)))), ASR::Local);
+                b.Variable(members_scope, "text",
+                    deferred_length_string(loc, kind), ASR::Local);
                 Vec<char*> members;
                 members.reserve(al, 1);
                 members.push_back(al, s2c(al, "text"));
@@ -1653,11 +1699,16 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 if (ASR::is_a<ASR::String_t>(*type)) {
                     ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
                     int64_t len = 0;
-                    ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len);
-                    type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
-                        ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
-                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
-                        ASR::ExpressionLength, ASR::DescriptorString));
+                    if (str->m_len && ASRUtils::extract_value(
+                            ASRUtils::expr_value(str->m_len), len)) {
+                        type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
+                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
+                                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+                            ASR::ExpressionLength, ASR::DescriptorString));
+                    } else {
+                        // Every iteration stores the value at its own length
+                        type = deferred_length_string(loc, str->m_kind);
+                    }
                 } else if (ASR::is_a<ASR::StructType_t>(*type)) {
                     type_decl = ASRUtils::get_struct_sym_from_struct_expr(value);
                     if (!ASRUtils::is_visible_from(type_decl, current_scope)) {
@@ -2006,13 +2057,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         bool can_run_implied_do_again(ASR::ImpliedDoLoop_t* idl,
                 const std::vector<ASR::symbol_t*>& nest,
                 std::vector<ASR::symbol_t*>& enclosing) {
-            class HasFunctionCall : public ASR::BaseWalkVisitor<HasFunctionCall> {
-                public:
-                bool found = false;
-                void visit_FunctionCall(const ASR::FunctionCall_t &/*x*/) {
-                    found = true;
-                }
-            };
             if (!ASR::is_a<ASR::Var_t>(*idl->m_var)) return false;
             ASR::symbol_t* var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
             if (std::find(enclosing.begin(), enclosing.end(), var) != enclosing.end()) {
@@ -2020,9 +2064,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             }
             for (ASR::expr_t* bound : {idl->m_start, idl->m_end, idl->m_increment}) {
                 if (!bound) continue;
-                HasFunctionCall has_call;
-                has_call.visit_expr(*bound);
-                if (has_call.found) return false;
+                if (has_function_call(bound)) return false;
                 if (enclosing.empty()) continue;
                 for (ASR::symbol_t* var : nest) {
                     if (std::find(enclosing.begin(), enclosing.end(), var) == enclosing.end()
@@ -2151,12 +2193,18 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
                     ASR::ImpliedDoLoop_t* implied_do_loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
                     // Character values of differing lengths cannot share one
-                    // temporary array, so expand the loop and keep every value
-                    // at its own length.
+                    // temporary array. Expand a short loop, and otherwise
+                    // make each value a separate descriptor item, so that
+                    // this one StringFormat writes every value at its own
+                    // length, together with the siblings of the loop.
                     if (implied_do_loop_has_varying_string_length(implied_do_loop)) {
+                        bool character_items = character_io_items(implied_do_loop);
                         Vec<ASR::expr_t*> expanded_values;
                         expanded_values.reserve(al, 16);
-                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values)) {
+                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values,
+                                character_items ?
+                                ASRUtils::implied_do_loop_folded_bounds_expansion_limit :
+                                std::numeric_limits<uint64_t>::max())) {
                             Vec<ASR::expr_t*> new_args;
                             new_args.reserve(al, x.n_args + expanded_values.size());
                             for (size_t j = 0; j < i; j++) {
@@ -2171,6 +2219,10 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                             string_format_stmt->m_args = new_args.p;
                             string_format_stmt->n_args = new_args.size();
                             i = i + expanded_values.size() - 1;
+                            continue;
+                        }
+                        if (character_items) {
+                            replace_with_character_io_items(string_format_stmt, i, value);
                             continue;
                         }
                     }
@@ -2207,38 +2259,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                     if (file_write && m_unit != nullptr) {
                         ASR::ttype_t* unit_type = ASRUtils::extract_type(ASRUtils::expr_type(m_unit));
                         is_internal_file = ASR::is_a<ASR::String_t>(*unit_type);
-                    }
-                    if ( (x.m_fmt != nullptr) && is_internal_file &&
-                         implied_do_loop_has_string_trim(implied_do_loop) ) {
-                        // Try flat expansion first to preserve sibling args
-                        Vec<ASR::expr_t*> expanded_values;
-                        expanded_values.reserve(al, 16);
-                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values)) {
-                            Vec<ASR::expr_t*> new_args;
-                            new_args.reserve(al, x.n_args + expanded_values.size());
-                            for (size_t j = 0; j < i; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            for (size_t j = 0; j < expanded_values.size(); j++) {
-                                new_args.push_back(al, expanded_values.p[j]);
-                            }
-                            for (size_t j = i + 1; j < x.n_args; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            string_format_stmt->m_args = new_args.p;
-                            string_format_stmt->n_args = new_args.size();
-                            i = i + expanded_values.size() - 1;
-                            continue;
-                        }
-                        // Each trimmed value is a separate output item with
-                        // its own length, so the whole loop and its siblings
-                        // are written by this one StringFormat. Writing the
-                        // loop one iteration at a time would start a new
-                        // record of the internal file at every iteration.
-                        if (character_io_items(implied_do_loop)) {
-                            replace_with_character_io_items(string_format_stmt, i, value);
-                            continue;
-                        }
                     }
                     if ( (x.m_fmt != nullptr) &&
                          (ASR::is_a<ASR::Tuple_t>(*implied_do_loop->m_type) ||
@@ -2313,8 +2333,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                         }
                     }
                     if ( (x.m_fmt == nullptr) &&
-                         (ASR::is_a<ASR::Tuple_t>(*implied_do_loop->m_type) ||
-                          implied_do_loop_has_string_trim(implied_do_loop)) ) {
+                         ASR::is_a<ASR::Tuple_t>(*implied_do_loop->m_type) ) {
                         Vec<ASR::expr_t*> expanded_values;
                         expanded_values.reserve(al, 16);
                         if (expand_implied_do_loop_flat(implied_do_loop, expanded_values)) {
