@@ -220,5 +220,13 @@ program read_formatted_dependent_04
     read(s, '(6i2)') (l(k), k=1,n), (a(m), m=k,sum(l(1:k-1))+1)
     if (any(a /= [0, 0, 3, 4, 0, 0])) error stop 34
 
+    ! A later item redefines the bound of a loop whose variable is used in an
+    ! array operand
+    a = 0
+    n = 2
+    k = 1
+    read(s, '(6i2)') (l(k), k=1,n), n, a(count([1, 2, 3, 4] <= k))
+    if (n /= 3 .or. any(a /= [0, 0, 4, 0, 0, 0])) error stop 35
+
     print *, "ok"
 end program

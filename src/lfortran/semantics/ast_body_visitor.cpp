@@ -3122,15 +3122,19 @@ public:
     }
 
     // Whether an expression has an array or character operand, such as `l` in
-    // `count(l < k)`. The compiler may evaluate such an expression, or a part
-    // of it, before the statement.
-    class ArrayOrStringFinder : public ASR::BaseWalkVisitor<ArrayOrStringFinder> {
+    // `count(l < k)`, or a structure that is not a variable, such as `t(k)` in
+    // `f(t(k))`. The compiler may evaluate such an expression, or a part of
+    // it, before the statement.
+    class EarlyOperandFinder : public ASR::BaseWalkVisitor<EarlyOperandFinder> {
     public:
         bool found = false;
         void visit_expr(const ASR::expr_t& x) {
             ASR::ttype_t* type = ASRUtils::expr_type(const_cast<ASR::expr_t*>(&x));
-            found = found || ASRUtils::is_array(type) || ASRUtils::is_character(*type);
-            if (!found) ASR::BaseWalkVisitor<ArrayOrStringFinder>::visit_expr(x);
+            found = found || ASRUtils::is_array(type) || ASRUtils::is_character(*type) ||
+                ASR::is_a<ASR::StructConstructor_t>(x) ||
+                (ASR::is_a<ASR::FunctionCall_t>(x) &&
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type)));
+            if (!found) ASR::BaseWalkVisitor<EarlyOperandFinder>::visit_expr(x);
         }
     };
 
@@ -3212,13 +3216,13 @@ public:
         ASR::expr_t* var = nullptr;
     };
 
-    // Whether a subscript or bound of the input item `item` has an array or
-    // character operand.
+    // Whether a subscript or bound of the input item `item` has an operand
+    // that EarlyOperandFinder finds.
     static bool has_index_evaluated_early(ASR::expr_t* item) {
         std::vector<ASR::expr_t**> indices;
         collect_input_item_indices(item, indices);
         for (ASR::expr_t** index : indices) {
-            ArrayOrStringFinder finder;
+            EarlyOperandFinder finder;
             finder.visit_expr(**index);
             if (finder.found) return true;
         }
@@ -3245,14 +3249,72 @@ public:
         return e;
     }
 
+    // Declares an integer variable for a value that is assigned before the
+    // current statement. Each thread of an enclosing OpenMP region has its own.
+    ASR::expr_t* declare_value_before_statement(const Location& loc,
+            std::string name, ASR::ttype_t* type) {
+        SymbolTable* scope = current_scope;
+        // A clause of a region outside a block cannot name a variable in it.
+        while (current_scope->asr_owner != nullptr &&
+                ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner) &&
+                (ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(
+                    current_scope->asr_owner)) ||
+                ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(
+                    current_scope->asr_owner)))) {
+            current_scope = current_scope->parent;
+        }
+        ASR::expr_t* var = ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+            declare_implicit_variable2(loc, current_scope->get_unique_name(name),
+                ASRUtils::intent_local, type)));
+        current_scope = scope;
+        for (auto it = omp_region_body.rbegin(); it != omp_region_body.rend(); ++it) {
+            if (!ASR::is_a<ASR::OMPRegion_t>(**it)) continue;
+            ASR::OMPRegion_t* region = ASR::down_cast<ASR::OMPRegion_t>(*it);
+            if (closed_omp_regions.count(region) || !creates_threads(region->m_region)) {
+                continue;
+            }
+            Vec<ASR::expr_t*> vars;
+            vars.reserve(al, 1);
+            vars.push_back(al, var);
+            Vec<ASR::omp_clause_t*> clauses;
+            clauses.reserve(al, region->n_clauses + 1);
+            for (size_t i = 0; i < region->n_clauses; i++) {
+                clauses.push_back(al, region->m_clauses[i]);
+            }
+            clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPPrivate_t(al, loc, vars.p, vars.n)));
+            region->m_clauses = clauses.p;
+            region->n_clauses = clauses.n;
+            break;
+        }
+        return var;
+    }
+
+    // Whether an OpenMP region runs its body in new threads or tasks. The
+    // threads of the other regions are those of an enclosing one.
+    static bool creates_threads(ASR::omp_region_typeType region) {
+        switch (region) {
+            case ASR::omp_region_typeType::Parallel:
+            case ASR::omp_region_typeType::ParallelDo:
+            case ASR::omp_region_typeType::ParallelSections:
+            case ASR::omp_region_typeType::Task:
+            case ASR::omp_region_typeType::Taskloop:
+            case ASR::omp_region_typeType::Teams:
+            case ASR::omp_region_typeType::TeamsDistribute:
+            case ASR::omp_region_typeType::DistributeParallelDo:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     // The variable that holds `v.value`. It is assigned before the statement.
     ASR::expr_t* value_after_loop(ValueAfterLoop& v) {
         const Location& loc = v.value->base.loc;
         if (v.var == nullptr) {
-            v.var = ASRUtils::EXPR(ASR::make_Var_t(al, loc,
-                declare_implicit_variable2(loc,
-                    current_scope->get_unique_name("lfortran_read_after_loop"),
-                    ASRUtils::intent_local, ASRUtils::expr_type(v.value))));
+            v.var = declare_value_before_statement(loc, "lfortran_read_after_loop",
+                ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(v.value)));
             tmp_vec.push_back(ASR::make_Assignment_t(al, loc, v.var, v.value,
                 nullptr, false, false, false, false));
         }
@@ -3265,7 +3327,7 @@ public:
         std::vector<ASR::expr_t**> indices;
         collect_input_item_indices(item, indices);
         for (ASR::expr_t** index : indices) {
-            ArrayOrStringFinder finder;
+            EarlyOperandFinder finder;
             finder.visit_expr(**index);
             if (finder.found) {
                 *index = with_values_after_loops(*index, after_loop, hidden);
@@ -3302,8 +3364,8 @@ public:
         ASRUtils::decode_data_designator(item, symbols, indices);
     }
 
-    // A subscript or bound with an array or character operand, such as
-    // `count(l < k)`, may be evaluated before the statement, when the variable
+    // A subscript or bound with an operand that EarlyOperandFinder finds, such
+    // as `count(l < k)`, may be evaluated before the statement, when the variable
     // `k` of an earlier implied-do loop still has its old value. Replaces such
     // a variable by the value it has after its loop, unless the bounds of that
     // loop use what the items before it define.
@@ -3322,10 +3384,8 @@ public:
                 var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
                 bool known = true;
                 auto bound = [&](ASR::expr_t* e) {
-                    CallFinder call_finder;
-                    call_finder.visit_expr(*e);
                     e = with_values_after_loops(e, after_loop, {});
-                    known = known && !call_finder.found &&
+                    known = known &&
                         std::none_of(defined.begin(), defined.end(),
                             [&](ASR::symbol_t* v) {
                                 return ASRUtils::expr_references_symbol(e, v);
@@ -3336,13 +3396,14 @@ public:
                 ASR::expr_t* end = bound(idl->m_end);
                 ASR::expr_t* step = idl->m_increment ? bound(idl->m_increment) : nullptr;
                 if (known) {
-                    // start + max((end - start + step) / step, 0) * step
                     ASRUtils::ASRBuilder b(al, idl->base.base.loc);
                     ASRUtils::ExprStmtDuplicator dup(al);
-                    ASR::ttype_t* type = ASRUtils::expr_type(idl->m_var);
+                    ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
+                        ASRUtils::expr_type(idl->m_var));
                     auto copy = [&](ASR::expr_t* e) {
                         return e ? dup.duplicate_expr(e) : b.i_t(1, type);
                     };
+                    // start + max((end - start + step) / step, 0) * step
                     value = b.Add(copy(start), b.Mul(b.Max(b.Div(b.Add(
                         b.Sub(copy(end), copy(start)), copy(step)), copy(step)),
                         b.i_t(0, type)), copy(step)));
@@ -5427,6 +5488,11 @@ public:
                         a_iostat, a_advance, a_size, a_id, a_pos, a_values_vec.p, a_values_vec.size(),
                         nullptr, formatted, a_nml, a_rec, a_pad, a_decimal);
                     print_statements[tmp] = std::make_pair(&r->base, label);
+                    if (!tmp_vec.empty() && !has_read_labels) {
+                        // The assignments of values that it uses come first.
+                        tmp_vec.push_back(tmp);
+                        tmp = nullptr;
+                    }
                 }
                 if (has_read_labels) {
                     tmp_vec.push_back(tmp);

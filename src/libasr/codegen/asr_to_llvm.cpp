@@ -30760,8 +30760,9 @@ public:
         ASR::expr_t* idl_expr = &idl->base;
         bool read_each_item = read_list &&
             ASRUtils::input_items_depend_on_each_other(&idl_expr, 1);
-        llvm::Type* var_type = llvm_utils->get_type_from_ttype_t_util(
-            idl->m_var, ASRUtils::expr_type(idl->m_var), module.get());
+        ASR::ttype_t* var_asr_type = ASRUtils::expr_type(idl->m_var);
+        llvm::Type* var_type = llvm_utils->get_type_from_ttype_t_util(idl->m_var,
+            ASRUtils::type_get_past_allocatable_pointer(var_asr_type), module.get());
         auto loop_parameter = [&](ASR::expr_t* e) {
             this->visit_expr_wrapper(e, true);
             load_non_array_non_character_pointers(e, ASRUtils::expr_type(e), tmp);
@@ -30776,6 +30777,9 @@ public:
         this->visit_expr_wrapper(idl->m_var, false);
         ptr_loads = ptr_loads_copy;
         llvm::Value* var_ptr = tmp;
+        if (ASRUtils::is_allocatable_or_pointer(var_asr_type)) {
+            var_ptr = llvm_utils->CreateLoad2(var_type->getPointerTo(), var_ptr);
+        }
         builder->CreateStore(start, var_ptr);
 
         llvm_utils->create_loop("read_idl", [&]() {
