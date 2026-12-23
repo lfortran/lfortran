@@ -3110,6 +3110,14 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(CoMin, "co_min")
             SET_INTRINSIC_SUBROUTINE_NAME(AtomicDefine, "atomic_define")
             SET_INTRINSIC_SUBROUTINE_NAME(AtomicRef, "atomic_ref")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicAdd, "atomic_add")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicAnd, "atomic_and")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicOr, "atomic_or")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicXor, "atomic_xor")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicFetchAdd, "atomic_fetch_add")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicFetchAnd, "atomic_fetch_and")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicFetchOr, "atomic_fetch_or")
+            SET_INTRINSIC_SUBROUTINE_NAME(AtomicFetchXor, "atomic_fetch_xor")
             SET_INTRINSIC_SUBROUTINE_NAME(Tokenize, "tokenize")
             default : {
                 throw LCompilersException("IntrinsicImpureSubroutine: `"

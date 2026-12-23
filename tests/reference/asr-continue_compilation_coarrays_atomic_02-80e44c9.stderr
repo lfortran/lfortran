@@ -1,0 +1,23 @@
+semantic error: `atom` argument of `atomic_add` must have a coindex, such as `a[1]`; an atom without a coindex is not supported yet
+ --> tests/errors/continue_compilation_coarrays_atomic_02.f90:8:21
+  |
+8 |     call atomic_add(a, 1)
+  |                     ^ 
+
+semantic error: `old` argument of `atomic_fetch_add` must be a scalar of type `integer(atomic_int_kind)`
+  --> tests/errors/continue_compilation_coarrays_atomic_02.f90:10:36
+   |
+10 |     call atomic_fetch_add(a[1], 1, old4)
+   |                                    ^^^^ 
+
+semantic error: `value` argument of `atomic_or` must be a scalar integer
+  --> tests/errors/continue_compilation_coarrays_atomic_02.f90:12:26
+   |
+12 |     call atomic_or(a[1], 1.0)
+   |                          ^^^ 
+
+semantic error: `atom` argument of `atomic_xor` of logical type is not supported yet
+  --> tests/errors/continue_compilation_coarrays_atomic_02.f90:14:21
+   |
+14 |     call atomic_xor(la[1], 1)
+   |                     ^^^^^ 

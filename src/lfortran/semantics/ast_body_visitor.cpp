@@ -11769,7 +11769,7 @@ public:
     ASR::asr_t* intrinsic_subroutine_as_node(const AST::SubroutineCall_t &x, std::string var_name) {
         if (is_intrinsic_registry_subroutine(var_name)) {
             if ( ASRUtils::IntrinsicImpureSubroutineRegistry::is_intrinsic_subroutine(var_name)) {
-                if ((var_name == "atomic_define" || var_name == "atomic_ref")
+                if (var_name.rfind("atomic_", 0) == 0
                         && !compiler_options.po.coarray) {
                     diag.add(Diagnostic(
                         "`" + var_name + "` is only supported with --coarray=true",

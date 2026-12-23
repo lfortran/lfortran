@@ -8401,6 +8401,7 @@ RUN(NAME coarrays_98 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed objects
 RUN(NAME coarrays_99 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # padded character puts; coarray components deallocated on return
 RUN(NAME coarrays_100 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # write-back of coindexed arguments of functions in IF, SELECT CASE, DO and DO WHILE heads
 RUN(NAME coarrays_102 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_104 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max and co_min of non-contiguous sections
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).

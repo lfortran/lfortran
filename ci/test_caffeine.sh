@@ -197,6 +197,7 @@ opencoarrays_unsupported+=" coarrays_97"  # gfortran 13.4 rejects a coindexed sc
 opencoarrays_unsupported+=" coarrays_98"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(OUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
 opencoarrays_unsupported+=" coarrays_99"  # gfortran 13.4 + OpenCoarrays put garbage into a character(len=*) coarray dummy section, d(1:2)[n] = ["p", "q"] (error stop 3)
 opencoarrays_unsupported+=" coarrays_100"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(INOUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_104"  # OpenCoarrays does not implement most atomic operations with MPI < 3
 
 # loop over $tests
 test_i=0
