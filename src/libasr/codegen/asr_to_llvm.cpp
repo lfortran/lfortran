@@ -7648,15 +7648,9 @@ public:
              !ASRUtils::is_fixed_size_array(pad_type));
     }
 
-    /*
-        Fills the elements `n_source`, ..., `n_result - 1` of the contiguous
-        reshape result `result_data` from the array `pad_expr`, whose size is
-        only known at run time: its elements are taken in array element
-        order, through its descriptor, and repeated as often as needed.
-    */
-    void fill_reshape_result_from_descriptor_pad(ASR::expr_t* pad_expr,
-            llvm::Type* llvm_data_type, llvm::Value* result_data,
-            int64_t n_source, int64_t n_result) {
+    // The descriptor of the reshape `pad`, and its type.
+    std::pair<llvm::Type*, llvm::Value*> get_reshape_pad_descriptor(
+            ASR::expr_t* pad_expr) {
         ASR::ttype_t* pad_type = ASRUtils::expr_type(pad_expr);
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
@@ -7677,6 +7671,20 @@ public:
         if (LLVM::is_llvm_pointer(*pad_type)) {
             pad = llvm_utils->CreateLoad2(pad_llvm_type->getPointerTo(), pad);
         }
+        return {pad_llvm_type, pad};
+    }
+
+    /*
+        Fills the elements `n_source`, ..., `n_result - 1` of the contiguous
+        reshape result `result_data` from the array `pad_expr`, whose size is
+        only known at run time: its elements are taken in array element
+        order, through its descriptor, and repeated as often as needed.
+    */
+    void fill_reshape_result_from_descriptor_pad(ASR::expr_t* pad_expr,
+            llvm::Type* llvm_data_type, llvm::Value* result_data,
+            int64_t n_source, int64_t n_result) {
+        ASR::ttype_t* pad_type = ASRUtils::expr_type(pad_expr);
+        auto [pad_llvm_type, pad] = get_reshape_pad_descriptor(pad_expr);
         llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
         llvm::Value* pad_size = arr_descr->get_array_size(pad_llvm_type, pad, nullptr, 8);
         llvm::Value* index_ptr = llvm_utils->CreateAlloca(i64_ty);
@@ -7707,11 +7715,20 @@ public:
             this->visit_expr(*x.m_value);
             return;
         }
-        // The array_struct_temporary pass evaluates `reshape` of a character
-        // array in a statement, but it does not see a declaration.
-        if (ASRUtils::is_character(*x.m_type)) {
-            throw CodeGenError("`reshape` of a character array is not "
-                "supported in this declaration", x.base.base.loc);
+        ASR::expr_t* m_order = x.m_order;
+        bool is_character = ASRUtils::is_character(*x.m_type);
+        if (is_character && m_order == nullptr) {
+            // `reshape` of a character array is evaluated by the
+            // array_struct_temporary pass, except where the pass places no
+            // statements, such as in a declaration. Its elements are copied
+            // one by one, which the code for `order` does.
+            std::vector<ASR::expr_t*> order;
+            ASRUtils::ASRBuilder b(al, x.base.base.loc);
+            size_t rank = ASRUtils::extract_n_dims_from_ttype(x.m_type);
+            for (size_t i = 1; i <= rank; i++) {
+                order.push_back(b.i32(i));
+            }
+            m_order = b.ArrayConstant(order, b.int_type(4), false);
         }
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
@@ -7749,8 +7766,8 @@ public:
                     x.m_array, ASRUtils::type_get_past_allocatable_pointer(asr_result_type),
                     module.get());
                 llvm::Value* order = nullptr;
-                if (x.m_order != nullptr) {
-                    this->visit_expr(*x.m_order);
+                if (m_order != nullptr) {
+                    this->visit_expr(*m_order);
                     order = tmp;
                 }
 
@@ -7760,9 +7777,14 @@ public:
                 if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_shape))) {
                     shape = llvm_utils->CreateLoad2(shape_type->getPointerTo(), shape);
                 }
+                std::pair<llvm::Type*, llvm::Value*> pad = {nullptr, nullptr};
+                if (is_character && x.m_pad != nullptr) {
+                    pad = get_reshape_pad_descriptor(x.m_pad);
+                }
                 tmp = arr_descr->reshape(array_type, array, llvm_data_type, shape_type, shape, asr_shape_type, module.get(),
                     const_cast<ASR::expr_t*>(x.m_array), asr_data_type,
-                    result_desc_type, order, x.m_order, result, x.m_type);
+                    result_desc_type, order, m_order, result, x.m_type,
+                    pad.first, pad.second, x.m_pad);
                 // If the result type is PointerArray, extract the data pointer
                 // from the descriptor, since the assignment expects a raw pointer.
                 ASR::array_physical_typeType result_ptype = ASRUtils::extract_physical_type(
@@ -7876,8 +7898,8 @@ public:
                     }
                 }
 
-                if (x.m_order != nullptr) {
-                    this->visit_expr(*x.m_order);
+                if (m_order != nullptr) {
+                    this->visit_expr(*m_order);
                     llvm::Value* order_base = tmp;
 
                     ASR::dimension_t* result_dims = nullptr;
@@ -7885,18 +7907,18 @@ public:
                     int64_t n = static_cast<int64_t>(rank);
                     ASR::ttype_t* order_elem_type = ASRUtils::type_get_past_array(
                         ASRUtils::type_get_past_allocatable(
-                        ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x.m_order))));
-                    llvm::Type* llvm_order_type = llvm_utils->get_el_type(x.m_order, order_elem_type, module.get());
+                        ASRUtils::type_get_past_pointer(ASRUtils::expr_type(m_order))));
+                    llvm::Type* llvm_order_type = llvm_utils->get_el_type(m_order, order_elem_type, module.get());
                     llvm::Type* order_array_type = llvm_utils->get_type_from_ttype_t_util(
-                        x.m_order, ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x.m_order)), module.get());
+                        m_order, ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(m_order)), module.get());
 
                     llvm::Value* order_data_base = order_base;
-                    ASR::array_physical_typeType order_physical_type = ASRUtils::extract_physical_type(ASRUtils::expr_type(x.m_order));
+                    ASR::array_physical_typeType order_physical_type = ASRUtils::extract_physical_type(ASRUtils::expr_type(m_order));
                     if (order_physical_type == ASR::array_physical_typeType::DescriptorArray) {
                         order_data_base = llvm_utils->create_gep2(order_array_type, order_base, 0);
                         order_data_base = llvm_utils->CreateLoad2(llvm_order_type->getPointerTo(), order_data_base);
                     } else if (order_physical_type == ASR::array_physical_typeType::FixedSizeArray && 
-                                !ASRUtils::expr_value(x.m_order)) {
+                                !ASRUtils::expr_value(m_order)) {
                         order_data_base = llvm_utils->create_gep2(order_array_type, order_base, 0);
                     }
 
@@ -8015,10 +8037,10 @@ public:
             case ASR::PointerArray: {
                 ASR::array_physical_typeType result_ptype = ASRUtils::extract_physical_type(
                     ASRUtils::expr_type(const_cast<ASR::expr_t*>(&(x.base))));
-                // A derived-type array is always reshaped through a
-                // descriptor: its elements are deep copied there, rather
-                // than copied as raw bytes below.
-                if (x.m_order != nullptr ||
+                // An array of characters or derived types is always reshaped
+                // through a descriptor: its elements are copied one by one
+                // there, rather than copied as raw bytes below.
+                if (m_order != nullptr ||
                     ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(x_m_array_type)) ||
                     result != nullptr ||
                     result_ptype == ASR::array_physical_typeType::DescriptorArray) {
@@ -8045,17 +8067,22 @@ public:
                         x.m_array, ASRUtils::type_get_past_allocatable_pointer(asr_result_type),
                         module.get());
                     llvm::Value* order = nullptr;
-                    if (x.m_order != nullptr) {
-                        this->visit_expr(*x.m_order);
+                    if (m_order != nullptr) {
+                        this->visit_expr(*m_order);
                         order = tmp;
                     }
                     if (LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_shape))) {
                         shape = llvm_utils->CreateLoad2(shape_type->getPointerTo(), shape);
                     }
+                    std::pair<llvm::Type*, llvm::Value*> pad = {nullptr, nullptr};
+                    if (is_character && x.m_pad != nullptr) {
+                        pad = get_reshape_pad_descriptor(x.m_pad);
+                    }
                     tmp = arr_descr->reshape(array_type, array, llvm_data_type,
                         shape_type, shape, asr_shape_type, module.get(),
                         const_cast<ASR::expr_t*>(x.m_array), asr_data_type,
-                        result_desc_type, order, x.m_order, result, x.m_type);
+                        result_desc_type, order, m_order, result, x.m_type,
+                        pad.first, pad.second, x.m_pad);
                     // If the result type is not a descriptor, extract the data
                     // pointer from the descriptor, since the consumer expects
                     // a raw pointer.
@@ -22476,6 +22503,21 @@ public:
                                      x.m_new == ASR::array_physical_typeType::DescriptorArray &&
                                      target_n_dims > src_n_dims &&
                                      is_src_alloc_or_ptr && is_dst_alloc_or_ptr);
+        if (ASR::is_a<ASR::ArrayReshape_t>(*x.m_arg) &&
+                ASRUtils::is_character(*src_asr_type) &&
+                x.m_old == ASR::array_physical_typeType::PointerArray &&
+                x.m_new == ASR::array_physical_typeType::DescriptorArray) {
+            ASR::dimension_t* dims = nullptr;
+            ASRUtils::extract_dimensions_from_ttype(src_asr_type, dims);
+            if (dims[0].m_length == nullptr) {
+                // The extents are only known at run time, so they are only
+                // in the descriptor that `reshape` creates: keep it.
+                ASR::ArrayReshape_t reshape = *ASR::down_cast<ASR::ArrayReshape_t>(x.m_arg);
+                reshape.m_type = x.m_type;
+                this->visit_ArrayReshape(reshape);
+                return;
+            }
+        }
         int64_t ptr_loads_copy = ptr_loads;
         if (is_alloc_rank_expand) {
             ptr_loads = 0;
