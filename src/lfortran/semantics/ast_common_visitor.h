@@ -37001,6 +37001,9 @@ public:
                         throw SemanticAbort();
                     }
                     is_tmp_array = true;
+                } else if (!is_tmp_array &&
+                           ASRUtils::is_array(ASRUtils::expr_type(ASRUtils::EXPR(tmp)))) {
+                    is_tmp_array = true;
                 }
             }
             i = x_n_member - 1;
@@ -37104,7 +37107,7 @@ public:
             if(check_m_m){
                 ASR::symbol_t* m_m_underlying = ASRUtils::symbol_get_past_external(tmp2->m_m);
                 if(ASR::is_a<ASR::Variable_t>(*m_m_underlying) &&
-                    ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable(ASRUtils::symbol_type(m_m_underlying)))){
+                    ASR::is_a<ASR::Array_t>(*ASRUtils::type_get_past_allocatable_pointer(ASRUtils::symbol_type(m_m_underlying)))){
                     if(array_found){
                         diag.add(Diagnostic(
                             "The expression with derived types contains two or more arrays.",
@@ -37215,7 +37218,11 @@ public:
                         ptr_arr->m_physical_type = ASR::array_physical_typeType::PointerArray;
                     }
                     array_type = ASR::intern_ttype_tree(al, array_type);
-                    tmp2->m_type = ASRUtils::type_get_past_pointer(array_type);
+                    if (array_is_whole && ASR::is_a<ASR::Pointer_t>(*tmp2->m_type)) {
+                        tmp2->m_type = array_type;
+                    } else {
+                        tmp2->m_type = ASRUtils::type_get_past_pointer(array_type);
+                    }
                 }
 
             } else if (ASR::is_a<ASR::ArrayItem_t>(*ASRUtils::EXPR(tmp))) {
@@ -37224,7 +37231,8 @@ public:
                 // component out of every element of the base, and only a
                 // reference to a single element can be marked in bounds.
                 if (ASR::is_a<ASR::Array_t>(*array_type) ||
-                        ASR::is_a<ASR::Allocatable_t>(*array_type)) {
+                        ASR::is_a<ASR::Allocatable_t>(*array_type) ||
+                        ASR::is_a<ASR::Pointer_t>(*array_type)) {
                     tmp2->m_in_bounds = false;
                 }
                 if(ASR::is_a<ASR::Array_t>(*array_type)){
@@ -37241,6 +37249,16 @@ public:
                     ASR::down_cast<ASR::Array_t>((ASR::down_cast<ASR::Allocatable_t>(array_type))->m_type)->m_type = ASRUtils::type_get_past_array(ASRUtils::type_get_past_allocatable(tmp2->m_type));
                     array_type = ASR::intern_ttype_tree(al, array_type);
                     tmp2->m_type = array_type;
+                }
+                if(ASR::is_a<ASR::Pointer_t>(*array_type)){
+                    ASR::Array_t* ptr_arr = ASR::down_cast<ASR::Array_t>(ASR::down_cast<ASR::Pointer_t>(array_type)->m_type);
+                    ptr_arr->m_type = ASRUtils::type_get_past_array(ASRUtils::type_get_past_pointer(tmp2->m_type));
+                    if (ASRUtils::is_character(*ptr_arr->m_type) &&
+                            ptr_arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
+                        ptr_arr->m_physical_type = ASR::array_physical_typeType::PointerArray;
+                    }
+                    array_type = ASR::intern_ttype_tree(al, array_type);
+                    tmp2->m_type = ASRUtils::type_get_past_pointer(array_type);
                 }
             }
             // Only the outermost member was given the array shape above. In a
