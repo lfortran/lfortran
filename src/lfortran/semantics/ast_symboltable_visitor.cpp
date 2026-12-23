@@ -1558,6 +1558,9 @@ public:
             populate_implicit_dictionary(a_loc, implicit_dictionary);
             process_implicit_statements(x, implicit_dictionary);
             implicit_stack.push_back(implicit_dictionary);
+            // The body visitor needs the rules of this module for its DATA
+            // statements.
+            implicit_mapping[get_hash(tmp0)] = implicit_dictionary;
         } else {
             for (size_t i=0; i<x.n_items; i++) {
                 if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Implicit)) continue;
