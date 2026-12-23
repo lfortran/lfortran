@@ -4628,23 +4628,43 @@ public:
         return nullptr;
     }
 
+    // The name for a new getter of `variable` in `scope`. The name of a getter
+    // in a module is a part of the interface of that module, so it is made of
+    // the variable and the module that owns it: two versions of a module that
+    // declare their procedures in another order give the getter of a variable
+    // the same name, and never give it to the getter of another variable.
+    // Otherwise the name has the identifier of this compilation (with
+    // --separate-compilation): every file that needs a getter in the scope of
+    // the translation unit creates its own, and a number that only tells
+    // variables of the same name apart is not the same in another version.
+    static std::string getter_name(ASR::symbol_t* variable, SymbolTable* scope) {
+        variable = ASRUtils::symbol_get_past_external(variable);
+        std::string name = ASRUtils::symbol_name(variable);
+        ASR::asr_t* owner = ASRUtils::symbol_parent_symtab(variable)->asr_owner;
+        bool in_module = owner && ASR::is_a<ASR::symbol_t>(*owner)
+            && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner));
+        if (in_module) {
+            name = ASRUtils::mangle_module_symbol(ASRUtils::symbol_name(
+                ASR::down_cast<ASR::symbol_t>(owner)), name);
+        }
+        bool use_unique_id = !in_module || ASRUtils::is_tu_scope(scope);
+        // In lower case, like any Fortran name, so that a USE of the module
+        // imports the getter under its own name.
+        std::string base_name = "__lcompilers_get_" + name;
+        std::string func_name = to_lower(scope->get_unique_name(base_name, use_unique_id));
+        if (scope->get_symbol(func_name) != nullptr) {
+            func_name = scope->get_unique_name(base_name, false);
+        }
+        return func_name;
+    }
+
     std::string create_getter_function(const Location& loc, ASR::symbol_t* end_sym,
             ASR::ttype_t* type, SymbolTable* parent_scope) {
         SymbolTable* current_scope_copy = current_scope;
         ASRUtils::ASRBuilder b(al, loc);
         current_scope = al.make_new<SymbolTable>(parent_scope);
 
-        // In lower case, like any Fortran name, so that a USE of the module
-        // imports the getter under its own name.
-        std::string base_name = "__lcompilers_get_" + std::string(ASRUtils::symbol_name(end_sym));
-        // A module distinguishes its getters from those of other files, so
-        // only a getter of the translation unit needs the identifier of this
-        // compilation in its name (with --separate-compilation).
-        std::string func_name = to_lower(parent_scope->get_unique_name(base_name,
-            ASRUtils::is_tu_scope(parent_scope)));
-        if (parent_scope->get_symbol(func_name) != nullptr) {
-            func_name = parent_scope->get_unique_name(base_name, false);
-        }
+        std::string func_name = getter_name(end_sym, parent_scope);
         if (ASR::is_a<ASR::ExternalSymbol_t>(*end_sym)) {
             ASRUtils::SymbolDuplicator sd(al);
             sd.duplicate_symbol(end_sym, current_scope);
@@ -30053,6 +30073,9 @@ public:
         for (ASR::symbol_t* getter : getters) {
             ASR::symbol_t*& copy = copies[getter];
             if (copy == nullptr) {
+                copy = find_getter_function(module_scope, getter_variable(getter));
+            }
+            if (copy == nullptr) {
                 ASRUtils::SymbolDuplicator duplicator(al);
                 copy = duplicator.duplicate_Function(
                     ASR::down_cast<ASR::Function_t>(getter), module_scope);
@@ -30060,8 +30083,7 @@ public:
                     return false;
                 }
                 ASR::Function_t* copy_fn = ASR::down_cast<ASR::Function_t>(copy);
-                std::string copy_name = module_scope->get_unique_name(
-                    ASRUtils::symbol_name(getter), false);
+                std::string copy_name = getter_name(getter_variable(getter), module_scope);
                 copy_fn->m_name = s2c(al, copy_name);
                 // Public, as the getters of module procedures are, so that
                 // a USE of the module imports it.

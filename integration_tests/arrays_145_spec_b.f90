@@ -1,10 +1,23 @@
 ! The entities of arrays_145_spec_a.f90 with the same interface but other
-! bodies, and more entities and more arrays with bounds from a module
+! bodies, in another order, and more entities and more arrays with bounds from
+! a module
 module arrays_145_spec
     use arrays_145_defs, only: n, m
     implicit none
     real(8), save :: scale = 1.0d0
 contains
+
+    function twos() result(r)
+        use arrays_145_other_defs, only: length
+        real(8) :: r(length)
+        r = 2
+    end function twos
+
+    function ones() result(r)
+        use arrays_145_defs, only: length
+        real(8) :: r(length)
+        r = 1
+    end function ones
 
     subroutine helper(a, b, c)
         real(8), intent(in) :: a(n), b(m)
