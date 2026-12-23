@@ -9051,6 +9051,72 @@ public:
         }
     }
 
+    // Fortran 2018 8.10.1 / 19.5.1.4: an equivalence object name is a local
+    // entity of the current scoping unit and shadows any host-associated
+    // entity of the same name. Ensure the base variable exists in
+    // `current_scope` before visiting the designator expression so that
+    // `resolve_variable` binds to the local variable rather than a host
+    // entity (while subscripts still resolve normally in the enclosing scope).
+    void ensure_local_equivalence_variable(const AST::expr_t &object) {
+        std::string name = equivalence_object_name(object);
+        if (name.empty()) {
+            return;
+        }
+        const Location &loc = object.base.loc;
+        ASR::symbol_t *sym = current_scope->get_symbol(name);
+        if (sym == nullptr) {
+            if (compiler_options.implicit_typing && !in_Subroutine &&
+                    implicit_mapping.size() != 0 && current_scope->asr_owner) {
+                auto it = implicit_mapping.find(get_hash(current_scope->asr_owner));
+                if (it != implicit_mapping.end()) {
+                    implicit_dictionary = it->second;
+                }
+                if (implicit_dictionary.size() == 0 && current_scope->parent &&
+                        current_scope->parent->asr_owner) {
+                    implicit_dictionary = implicit_mapping[get_hash(
+                        current_scope->parent->asr_owner)];
+                }
+            }
+            bool implicit_typing_active = compiler_options.implicit_typing;
+            std::string first_letter(1, name[0]);
+            auto it = implicit_dictionary.find(first_letter);
+            if (implicit_typing_active && it != implicit_dictionary.end() &&
+                    it->second == nullptr) {
+                implicit_typing_active = false;
+            }
+            if (!implicit_typing_active) {
+                diag.semantic_error_label("Variable '" + name
+                    + "' is not declared", {loc},
+                    "'" + name + "' is undeclared");
+                throw SemanticAbort();
+            }
+            ASR::intentType intent = ASRUtils::intent_local;
+            if (std::find(current_procedure_args.begin(),
+                    current_procedure_args.end(), name) !=
+                    current_procedure_args.end()) {
+                intent = ASRUtils::intent_unspecified;
+            }
+            if (it != implicit_dictionary.end()) {
+                sym = declare_implicit_variable2(loc, name, intent, it->second);
+            } else {
+                sym = declare_implicit_variable(loc, name, intent);
+            }
+        }
+        if (!ASR::is_a<ASR::Variable_t>(*sym)) {
+            diag.semantic_error_label("an equivalence object must be a "
+                "variable, an array element or a substring",
+                {loc}, "not allowed in EQUIVALENCE");
+            throw SemanticAbort();
+        }
+        if (ASR::down_cast<ASR::Variable_t>(sym)->m_storage ==
+                ASR::storage_typeType::Parameter) {
+            diag.semantic_error_label("named constant '" + name
+                + "' cannot be an equivalence object",
+                {loc}, "not allowed in EQUIVALENCE");
+            throw SemanticAbort();
+        }
+    }
+
     // Safe arithmetic helpers for COMMON/EQUIVALENCE byte offset calculations.
     static bool checked_add_i64(int64_t a, int64_t b, int64_t &out) {
         if (b > 0 && a > std::numeric_limits<int64_t>::max() - b) return false;
@@ -9490,6 +9556,7 @@ public:
         ASR::Variable_t *anchor_variable = nullptr;
         int64_t anchor_element = 0, anchor_character = 0;
         for (size_t m = 0; m < set.n_set_list; m++) {
+            ensure_local_equivalence_variable(*set.m_set_list[m]);
             this->visit_expr(*set.m_set_list[m]);
             ASR::expr_t *designator = ASRUtils::EXPR(tmp);
             designators.push_back(designator);
@@ -12980,6 +13047,7 @@ public:
                         if (eq->m_args[i].n_set_list >= 2) {
                           size_t n_set = eq->m_args[i].n_set_list;
                           AST::expr_t *anchor = eq->m_args[i].m_set_list[n_set - 1];
+                          ensure_local_equivalence_variable(*anchor);
                           this->visit_expr(*anchor);
                           ASR::expr_t* asr_anchor = ASRUtils::EXPR(tmp);
                           ASR::expr_t* asr_first_eq1 = nullptr;
@@ -12991,6 +13059,7 @@ public:
                           for (size_t eq_idx = 0; eq_idx < n_set - 1; eq_idx++) {
                             AST::expr_t *eq1 = eq->m_args[i].m_set_list[eq_idx];
                             AST::expr_t *eq2 = anchor;
+                            ensure_local_equivalence_variable(*eq1);
                             this->visit_expr(*eq1);
                             ASR::expr_t* asr_eq1 = ASRUtils::EXPR(tmp);
                             ASR::expr_t* asr_eq2 = asr_anchor;
