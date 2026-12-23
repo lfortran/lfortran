@@ -4605,6 +4605,29 @@ public:
         }
     }
 
+    // The variable that a getter made by create_getter_function reads.
+    static ASR::symbol_t* getter_variable(ASR::symbol_t* getter) {
+        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(getter);
+        ASR::Assignment_t* read = ASR::down_cast<ASR::Assignment_t>(fn->m_body[0]);
+        return ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(read->m_value)->m_v);
+    }
+
+    // The getter in `scope` that reads `variable`, or null. All procedures of
+    // a scope share one getter for each variable, so that the names of the
+    // getters, which are a part of the interface of a module, do not depend
+    // on how many declarations use the variable.
+    ASR::symbol_t* find_getter_function(SymbolTable* scope, ASR::symbol_t* variable) {
+        variable = ASRUtils::symbol_get_past_external(variable);
+        for (ASR::symbol_t* getter : getter_functions) {
+            if (ASRUtils::symbol_parent_symtab(getter) == scope
+                    && getter_variable(getter) == variable) {
+                return getter;
+            }
+        }
+        return nullptr;
+    }
+
     std::string create_getter_function(const Location& loc, ASR::symbol_t* end_sym,
             ASR::ttype_t* type, SymbolTable* parent_scope) {
         SymbolTable* current_scope_copy = current_scope;
@@ -4614,7 +4637,11 @@ public:
         // In lower case, like any Fortran name, so that a USE of the module
         // imports the getter under its own name.
         std::string base_name = "__lcompilers_get_" + std::string(ASRUtils::symbol_name(end_sym));
-        std::string func_name = to_lower(parent_scope->get_unique_name(base_name));
+        // A module distinguishes its getters from those of other files, so
+        // only a getter of the translation unit needs the identifier of this
+        // compilation in its name (with --separate-compilation).
+        std::string func_name = to_lower(parent_scope->get_unique_name(base_name,
+            ASRUtils::is_tu_scope(parent_scope)));
         if (parent_scope->get_symbol(func_name) != nullptr) {
             func_name = parent_scope->get_unique_name(base_name, false);
         }
@@ -4698,8 +4725,10 @@ public:
                 read_sym = create_construct_variable_pointer(end_sym, parent_scope);
             }
         }
-        std::string func_name = create_getter_function(end_sym->base.loc, read_sym,
-            type, parent_scope);
+        ASR::symbol_t* getter = find_getter_function(parent_scope, read_sym);
+        std::string func_name = getter
+            ? std::string(ASRUtils::symbol_name(getter))
+            : create_getter_function(end_sym->base.loc, read_sym, type, parent_scope);
         ASR::symbol_t* getter_func_sym = parent_scope->resolve_symbol(LCompilers::s2c(al,func_name));
         current_function_dependencies.push_back(al,s2c(al, func_name));
 
