@@ -8635,6 +8635,36 @@ semantic error: `shape` array in reshape intrinsic should be of constant size
 7070 |     print *, reshape(cc1_rs_v, [integer(8) :: (cc1_rs_s(cc1_rs_i), cc1_rs_i=1,cc1_rs_n), cc1_rs_k(1:1)])  ! {Error} `shape` array in reshape intrinsic should be of constant size
      |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a constant size array
 
+semantic error: Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+    --> tests/errors/continue_compilation_1.f90:7116:13
+     |
+7116 |         n = 4 + a  ! {Error} Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+     |             ^^^^^ 
+
+semantic error: Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+    --> tests/errors/continue_compilation_1.f90:7117:13
+     |
+7117 |         n = 4 == a  ! {Error} Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+     |             ^^^^^^ 
+
+semantic error: Left operand must be LOGICAL or LOGICAL array
+    --> tests/errors/continue_compilation_1.f90:7118:13
+     |
+7118 |         n = 4 .and. a  ! {Error} Left operand must be LOGICAL or LOGICAL array
+     |             ^ 
+
+semantic error: Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+    --> tests/errors/continue_compilation_1.f90:7119:13
+     |
+7119 |         n = s - k  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+     |             ^^^^^ 
+
+semantic error: Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+    --> tests/errors/continue_compilation_1.f90:7120:13
+     |
+7120 |         n = s - 5  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+     |             ^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
