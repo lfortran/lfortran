@@ -9823,3 +9823,4 @@ RUN(NAME directive_ignore_tkr_01 LABELS llvm EXTRAFILES directive_ignore_tkr_01c
 # no gfortran: gfortran does not support cGCC$& sentinel continuations or indented !DIR$
 RUN(NAME directive_ignore_tkr_02 LABELS llvm EXTRA_ARGS --fixed-form)
 RUN(NAME derived_types_ptr_array_comp_01 LABELS gfortran llvm)
+RUN(NAME pointer_array_comp_desc_inline_01 LABELS gfortran llvm)
