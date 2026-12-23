@@ -6607,6 +6607,18 @@ public:
             new_scope->add_symbol(name, ASR::down_cast<ASR::symbol_t>(v));
             ASR::symbol_t* associate_sym = ASR::down_cast<ASR::symbol_t>(v);
             associate_variables.insert(associate_sym);
+            // The associate name of a whole scalar coarray stands for that
+            // coarray in a coindexed reference.
+            if (ASR::is_a<ASR::Var_t>(*tmp_expr) && !ASRUtils::is_array(tmp_type)) {
+                ASR::symbol_t *selector_sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(tmp_expr)->m_v);
+                auto outer = associate_coarray_selector.find(selector_sym);
+                if (outer != associate_coarray_selector.end()) {
+                    associate_coarray_selector[associate_sym] = outer->second;
+                } else if (ASRUtils::is_coarray(selector_sym)) {
+                    associate_coarray_selector[associate_sym] = selector_sym;
+                }
+            }
             if (selector_is_constant) {
                 non_definable_associate_variables.insert(associate_sym);
             }

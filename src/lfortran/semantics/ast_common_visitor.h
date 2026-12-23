@@ -30539,6 +30539,10 @@ public:
     // represents it internally with an ASR Pointer_t.
     std::set<ASR::symbol_t*> associate_variables;
 
+    // The whole scalar coarray that an associate name is associated with. A
+    // coindexed reference to the associate name is a reference to it.
+    std::map<ASR::symbol_t*, ASR::symbol_t*> associate_coarray_selector;
+
     // An associate name of a constant selector is not definable
     // (see BodyVisitor::visit_AssociateBlock).
     std::set<ASR::symbol_t*> non_definable_associate_variables;
@@ -33204,6 +33208,14 @@ public:
         } else {
             // Simple coarray access like x[i] or x(i,j)[k]
             ASR::symbol_t *v = current_scope->resolve_symbol(var_name);
+            // An associate name of a scalar coarray is a coarray: y[k] refers
+            // to the coarray that y is associated with.
+            while (v) {
+                auto selector = associate_coarray_selector.find(
+                    ASRUtils::symbol_get_past_external(v));
+                if (selector == associate_coarray_selector.end()) break;
+                v = selector->second;
+            }
             if (!v) {
                 diag.add(Diagnostic(
                     "Variable '" + var_name + "' not found",
