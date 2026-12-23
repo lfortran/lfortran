@@ -103,6 +103,17 @@ program namelist_60
     if (ios /= 0 .or. b /= 16) error stop 12
     read(u, nml=h, iostat=ios)
     if (ios /= 0 .or. b /= 19) error stop 13
+
+    ! 7. Groups with a comma or a semicolon between them
+    rewind(u)
+    write(u, '(a)') "&g a = 20 /, &other m = 'km/ $s x' /; &h2 b = 21 /"
+    write(u, '(a)') '&h b = 22 /, &k c = 23 /'
+    write(u, '(a)') '&k c = 24 /'
+    rewind(u)
+    read(u, nml=h, iostat=ios)
+    if (ios /= 0 .or. b /= 22) error stop 14
+    read(u, nml=k, iostat=ios)
+    if (ios /= 0 .or. c /= 24) error stop 15
     close(u)
 
     print *, "ok"

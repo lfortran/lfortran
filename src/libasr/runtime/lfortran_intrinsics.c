@@ -25595,8 +25595,9 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
     bool in_group = false;
     char group_delim = '\0';
     char in_quote = '\0';
-    // Only blanks since the start of the record or the end of a group. The
-    // end can also be that of a group that was not skipped: '/' or &end.
+    // Only blanks, ',' or ';' since the start of the record or the end of a
+    // group. The end can also be that of a group that was not skipped: '/' or
+    // &end.
     bool header_allowed = false;
 
     while ((*read_len = nml_getline(reader, line_buf, line_len)) != -1) {
@@ -25693,7 +25694,8 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
             }
 
             if (!isspace((unsigned char)*p)) {
-                header_allowed = *p == '/';
+                header_allowed = *p == '/' ||
+                    (header_allowed && (*p == ',' || *p == ';'));
             }
             p++;
         }
