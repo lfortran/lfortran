@@ -2902,7 +2902,8 @@ public:
         }
         ASR::expr_t* value = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc,
             arr, args.p, args.size(), item_type,
-            ASR::arraystorageType::ColMajor, nullptr, false));
+            ASR::arraystorageType::ColMajor, nullptr,
+            is_legacy_assumed_size_element(arr, args.p, args.size())));
         if (item_part) {
             value = item_part(value);
         }
