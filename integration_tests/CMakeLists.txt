@@ -1766,6 +1766,7 @@ RUN(NAME namelist_55 LABELS gfortran llvm) # derived-type namelist declaration o
 RUN(NAME namelist_56 LABELS gfortran llvm) # multiple namelist groups in the same record (#18738)
 RUN(NAME namelist_57 LABELS llvm) # namelist group scan edge cases: quoted &group, bare $, internal EOF (GFortran matches &group inside quotes and returns iostat=0 on missing scalar internal group) (#18738)
 RUN(NAME namelist_58 LABELS gfortran llvm) # automatic (non-constant dimension) arrays and non-default lower bounds in namelist READ/WRITE
+RUN(NAME namelist_59 LABELS gfortran llvm) # values written by a namelist WRITE read back unchanged
 RUN(NAME namelist_60 LABELS gfortran llvm) # "$" and "&" in text between namelist groups
 RUN(NAME namelist_iomsg_01 LABELS gfortran llvm)
 RUN(NAME namelist_null_01 LABELS gfortran llvm) # null values in namelist READ (#16994, #18215)

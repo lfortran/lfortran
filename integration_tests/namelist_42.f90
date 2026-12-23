@@ -27,7 +27,7 @@ program namelist_42
     write(buf, nml=nx)
     call squeeze(buf)
     if (.not. has(buf, "X%K=1,2,3")) error stop 1
-    if (.not. has(buf, "X%R=1.0000000E+01,2.0000000E+01,3.0000000E+01")) error stop 2
+    if (.not. has(buf, "X%R=1.00000000E+01,2.00000000E+01,3.00000000E+01")) error stop 2
 
     x%k = 0
     x%r = 0
