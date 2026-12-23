@@ -21247,13 +21247,16 @@ static string_read_item_kind string_read_item(char *str, int64_t len,
 }
 
 // Starts a scalar item of an internal list-directed READ. Returns true when
-// there is no value to read: the item takes a null value, or it is at the end
-// of the file, which is reported unless `*iostat` holds the error of an earlier
-// item. Otherwise the value is at `**offset` and ends at `*len`. When it is the
+// there is no value to read: an earlier item of the statement failed, which ends
+// the READ, the item takes a null value, or it is at the end of the file, which
+// is reported. Otherwise the value is at `**offset` and ends at `*len`. When it is the
 // constant c of a repeat, `*str`, `*len` and `*offset` are changed to c, so that
 // the reader parses c.
 static bool string_read_scalar_item(char **str, int64_t *len,
         bool is_complex, int64_t **offset, int64_t *value_offset, int32_t *iostat) {
+    if (iostat && *iostat != 0) {
+        return true;
+    }
     switch (string_read_item(*str, *len, is_complex, *offset, len)) {
         case STRING_READ_NULL:
             return true;
@@ -21261,9 +21264,8 @@ static bool string_read_scalar_item(char **str, int64_t *len,
             if (!iostat) {
                 fprintf(stderr, "Error: End of file for item in list input\n");
                 error_exit();
-            } else if (*iostat == 0) {
-                *iostat = -1;
             }
+            *iostat = -1;
             return true;
         case STRING_READ_REPEAT:
             *str = lf_string_repeat.text;
