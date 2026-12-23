@@ -160,7 +160,7 @@ stacktrace support, linking with `-g` also invokes `llvm-dwarfdump` (and
 
 Define a C preprocessor macro `MACRO` with value `VALUE`, or `1` if `=VALUE` is
 omitted (repeatable). `-D` does not enable C preprocessing on its own; pass
-`--cpp`, `--cpp-infer` (for `.F`/`.F90` files), or `-E` for macros to take
+`--cpp`, `--cpp-infer` (by file extension), or `-E` for macros to take
 effect.
 
 `-D` and `-U` are applied strictly in command-line order, so `-DX -UX` leaves
@@ -457,13 +457,14 @@ continuation character, `C`/`*` in column 1 comments; default: off, enabled by
 
 ### `--fixed-form-infer`
 
-**Infer fixed form from .f/.F extension.** *(Negation: `--no-fixed-form-infer`)*
+**Infer fixed form from file extension.** *(Negation: `--no-fixed-form-infer`)*
 
 Automatically select fixed-form parsing per file based on its filename
-extension: `.f` and `.F` are parsed as fixed form, while `.f90` and `.F90` are
-parsed as free form (default: off). Useful when compiling mixed Fortran 77 and
-modern Fortran codebases such as LAPACK. Overridden by an explicit
-`--fixed-form` or `--no-fixed-form`.
+extension: `.f`, `.for`, `.ftn` and `.fpp` (also in uppercase) are parsed as
+fixed form, while `.f90`, `.f95`, `.f03`, `.f08`, `.f18` and `.f23` (also with an
+uppercase `F`) are parsed as free form (default: off). Useful when compiling
+mixed Fortran 77 and modern Fortran codebases such as LAPACK. Overridden by an
+explicit `--fixed-form` or `--no-fixed-form`.
 
 ### `--fixed-line-length N`
 
@@ -632,8 +633,9 @@ lfortran --cpp -DDEBUG=1 prog.f90 -o prog
 **Infer C preprocessing from file extension.** *(Negation: `--no-cpp-infer`)*
 
 Automatically enable C preprocessing per file based on its filename extension:
-`.F90` and `.F` (uppercase) are preprocessed, while `.f90` and `.f` are not
-(default: off). Overridden by an explicit `--cpp` or `--no-cpp`.
+names with an uppercase `F`, such as `.F90`, `.F95`, `.F` and `.FOR`, and `.fpp`
+are preprocessed, while `.f90`, `.f95`, `.f` and `.for` are not (default: off).
+Overridden by an explicit `--cpp` or `--no-cpp`.
 
 ### `--prescan`
 

@@ -9789,6 +9789,9 @@ RUN(NAME monolithic_multi_file_04 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES monolithic_multi_file_04_mod.f90 monolithic_multi_file_04_sub.f90)
 RUN(NAME monolithic_multi_file_05 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES monolithic_multi_file_05_mod.f90 monolithic_multi_file_05_real.f90 monolithic_multi_file_05_complex.f90)
+RUN(NAME source_suffix_01 LABELS gfortran llvm llvm_single_invocation
+    EXTRAFILES source_suffix_01_a.f95 source_suffix_01_b.f03 source_suffix_01_c.F08 source_suffix_01_d.for
+    EXTRA_ARGS --cpp-infer --fixed-form-infer) # Fortran source suffixes other than .f90 and .f
 RUN(NAME monolithic_static_lib_01 LABELS gfortran llvm
     STATIC_LIBRARY_FILES monolithic_static_lib_01_mod.f90 monolithic_static_lib_01_sub.f90 monolithic_static_lib_01_unused.f90)
 
