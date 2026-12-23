@@ -31505,6 +31505,29 @@ public:
         Vec<ASR::ttype_t*> type_tuple;
         type_tuple.reserve(al, 1);
         bool unique_type = true;
+        std::string var_name = to_lower(x.m_var);
+        // The type given in the implied do loop, as in
+        // `(a(i), integer :: i=1,3)`, holds for its variable, also without a
+        // declaration, or with one of another type (F2023 19.4). A variable
+        // of its own stands for it in the objects. The DATA statement
+        // replaces it there with its values, so it does not stay in the scope.
+        ASR::symbol_t* own_sym = nullptr;
+        std::unique_ptr<ShadowedNameScope> shadowed_name;
+        if (x.m_type != nullptr) {
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, 1);
+            ASR::symbol_t* type_declaration = nullptr;
+            ASR::ttype_t* var_type = determine_type(x.base.base.loc, var_name,
+                x.m_type, false, false, dims, nullptr, type_declaration,
+                ASR::abiType::Source);
+            std::string own_name = current_scope->get_unique_name(
+                "lfortran_implied_do_" + var_name);
+            own_sym = declare_implicit_variable2(x.base.base.loc, own_name,
+                ASRUtils::intent_local, var_type);
+            current_scope->erase_symbol(own_name);
+            shadowed_name = std::make_unique<ShadowedNameScope>(
+                current_scope, var_name, own_sym);
+        }
         for( size_t i = 0; i < x.n_object_list; i++ ) {
             this->visit_expr(*(x.m_object_list[i]));
             ASR::expr_t *expr = ASRUtils::EXPR(tmp);
@@ -31522,6 +31545,7 @@ public:
 
             a_values_vec.push_back(al, expr);
         }
+        shadowed_name.reset();
         this->visit_expr(*(x.m_start));
         a_start = ASRUtils::EXPR(tmp);
         this->visit_expr(*(x.m_end));
@@ -31533,10 +31557,10 @@ public:
         ASR::expr_t** a_values = a_values_vec.p;
         size_t n_values = a_values_vec.size();
 
-        ASR::symbol_t* a_sym = current_scope->resolve_symbol(to_lower(x.m_var));
+        ASR::symbol_t* a_sym = own_sym ? own_sym
+            : current_scope->resolve_symbol(var_name);
         if (a_sym == nullptr) {
             if (compiler_options.implicit_typing) {
-                std::string var_name = to_lower(x.m_var);
                 std::string first_letter = std::string(1, var_name[0]);
                 if (implicit_dictionary.find(first_letter) != implicit_dictionary.end()) {
                     ASR::ttype_t *t = implicit_dictionary[first_letter];
@@ -31552,13 +31576,13 @@ public:
                 }
             } else {
                 diag.add(Diagnostic("The implied do loop variable '" +
-                    to_lower(x.m_var) + "' is not declared",
+                    var_name + "' is not declared",
                     Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
                 throw SemanticAbort();
             }
         }
         ASR::expr_t* a_var = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, a_sym));
-        check_implied_do_loop_variable(a_var, to_lower(x.m_var), x.base.base.loc);
+        check_implied_do_loop_variable(a_var, var_name, x.base.base.loc);
         if( !unique_type ) {
             type = ASRUtils::TYPE(ASR::make_Tuple_t(al, x.base.base.loc, type_tuple.p, type_tuple.size()));
         }
