@@ -6268,6 +6268,7 @@ RUN(NAME read_formatted_dependent_04 LABELS gfortran llvm) # ... with array sect
 RUN(NAME read_formatted_dependent_05 LABELS gfortran llvm) # a section after the implied-do loop whose variable it uses
 RUN(NAME read_formatted_dependent_06 LABELS gfortran llvm) # ... with operands that are evaluated before the statement
 RUN(NAME read_legacy_array_section_01 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections) # sections of dummy arrays with the last dimension 1
+RUN(NAME read_section_bounds_01 LABELS gfortran llvm) # unformatted and list-directed READ of a section whose bounds use an earlier item
 RUN(NAME openmp_read_formatted_01 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME write_direct_record_01 LABELS gfortran llvm) # REC= and record length of an unformatted direct access WRITE
