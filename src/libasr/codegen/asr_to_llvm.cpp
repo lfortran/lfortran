@@ -27642,6 +27642,7 @@ public:
             llvm::Type::getInt64Ty(context),             // stride
             llvm::Type::getInt8Ty(context)->getPointerTo(), // data
             llvm::Type::getInt64Ty(context)->getPointerTo(), // shape
+            llvm::Type::getInt64Ty(context)->getPointerTo(), // lbound
             llvm::Type::getInt32Ty(context),             // n_levels
             get_namelist_level_type()->getPointerTo()     // levels
         );
@@ -27665,7 +27666,7 @@ public:
 
         llvm::StructType* item_type = get_namelist_item_type();
         llvm::StructType* level_type = get_namelist_level_type();
-        llvm::Type* i64_ptr = llvm::Type::getInt64Ty(context)->getPointerTo();
+        llvm::PointerType* i64_ptr = llvm::Type::getInt64Ty(context)->getPointerTo();
 
         // Fixed-size arrays of a derived type that enclose the item being
         // described, outermost first. An item of an intrinsic type nested in
@@ -27679,26 +27680,80 @@ public:
         };
         std::vector<NmlLevel> levels;
 
-        auto make_i64_array = [&](const std::vector<int64_t> &vals) -> llvm::Constant* {
-            std::vector<llvm::Constant*> elems;
-            for (int64_t v: vals) {
-                elems.push_back(llvm::ConstantInt::get(context, llvm::APInt(64, v, true)));
-            }
+        auto make_i64_array_value = [&](const std::vector<llvm::Value*> &vals,
+                                        const std::string &name) -> llvm::Value* {
             llvm::ArrayType* arr_type = llvm::ArrayType::get(
                 llvm::Type::getInt64Ty(context), vals.size());
-            llvm::GlobalVariable* global = new llvm::GlobalVariable(
-                *module, arr_type, true, llvm::GlobalValue::PrivateLinkage,
-                llvm::ConstantArray::get(arr_type, elems), "nml_dims");
-            return llvm::ConstantExpr::getBitCast(global, i64_ptr);
+            std::vector<llvm::Constant*> const_vals;
+            const_vals.reserve(vals.size());
+            for (llvm::Value* v : vals) {
+                if (auto* c = llvm::dyn_cast<llvm::Constant>(v)) {
+                    const_vals.push_back(c);
+                } else {
+                    const_vals.clear();
+                    break;
+                }
+            }
+            if (!const_vals.empty()) {
+                llvm::GlobalVariable* global = new llvm::GlobalVariable(
+                    *module, arr_type, true, llvm::GlobalValue::PrivateLinkage,
+                    llvm::ConstantArray::get(arr_type, const_vals), name);
+                return builder->CreateConstGEP2_32(arr_type, global, 0, 0);
+            }
+            llvm::Value* arr = llvm_utils->CreateAlloca(arr_type);
+            for (size_t d = 0; d < vals.size(); d++) {
+                builder->CreateStore(vals[d], builder->CreateConstGEP2_32(
+                    arr_type, arr, 0, checked_integer_cast<unsigned>(d)));
+            }
+            return builder->CreateConstGEP2_32(arr_type, arr, 0, 0);
         };
 
-        // Integer value of a constant array bound
-        auto get_constant_bound = [&](ASR::expr_t* bound) -> int64_t {
-            this->visit_expr(*bound);
-            if (!llvm::isa<llvm::ConstantInt>(tmp)) {
-                throw CodeGenError("Namelist with non-constant array dimensions not yet supported");
+        auto eval_i64_dim_expr = [&](ASR::expr_t* expr, bool clamp_non_negative) -> llvm::Value* {
+            load_array_size_deep_copy(expr);
+            llvm::Value* val = tmp;
+            llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
+            if (!llvm::isa<llvm::IntegerType>(val->getType())) {
+                throw CodeGenError("Namelist array dimension must be an integer");
             }
-            return llvm::cast<llvm::ConstantInt>(tmp)->getSExtValue();
+            if (auto* ci = llvm::dyn_cast<llvm::ConstantInt>(val)) {
+                int64_t v = ci->getSExtValue();
+                if (clamp_non_negative && v < 0) v = 0;
+                return llvm::ConstantInt::get(context, llvm::APInt(64, v, true));
+            }
+            if (val->getType() != i64_ty) {
+                val = builder->CreateSExtOrTrunc(val, i64_ty);
+            }
+            if (clamp_non_negative) {
+                llvm::Value* zero = llvm::ConstantInt::get(i64_ty, 0);
+                llvm::Value* is_neg = builder->CreateICmpSLT(val, zero);
+                val = builder->CreateSelect(is_neg, zero, val);
+            }
+            return val;
+        };
+
+        auto build_explicit_dims = [&](ASR::dimension_t* dims, size_t n_dims,
+                                       const std::string &item_name,
+                                       llvm::Value*& shape_ptr,
+                                       llvm::Value*& lbound_ptr) {
+            std::vector<llvm::Value*> extents;
+            std::vector<llvm::Value*> lbounds;
+            extents.reserve(n_dims);
+            lbounds.reserve(n_dims);
+            llvm::Constant* one_i64 = llvm::ConstantInt::get(
+                context, llvm::APInt(64, 1, true));
+            for (size_t d = 0; d < n_dims; d++) {
+                if (!dims[d].m_length) {
+                    throw CodeGenError("Namelist array must have explicit dimensions");
+                }
+                extents.push_back(eval_i64_dim_expr(dims[d].m_length, true));
+                lbounds.push_back(dims[d].m_start
+                    ? eval_i64_dim_expr(dims[d].m_start, false)
+                    : one_i64);
+            }
+            std::string safe_name = item_name;
+            std::replace(safe_name.begin(), safe_name.end(), '%', '_');
+            shape_ptr = make_i64_array_value(extents, "nml_shape_" + safe_name);
+            lbound_ptr = make_i64_array_value(lbounds, "nml_lbound_" + safe_name);
         };
 
         std::function<void(const std::string&, ASR::ttype_t*, llvm::Value*, ASR::symbol_t*)> add_namelist_item;
@@ -27780,9 +27835,9 @@ public:
                 llvm::Value *nml_item = nml_items.back();
                 builder->CreateStore(llvm::ConstantInt::get(
                     llvm::Type::getInt32Ty(context), levels.size()),
-                    builder->CreateStructGEP(item_type, nml_item, 7));
-                builder->CreateStore(builder->CreateConstGEP2_32(levels_arr_type, levels_arr, 0, 0),
                     builder->CreateStructGEP(item_type, nml_item, 8));
+                builder->CreateStore(builder->CreateConstGEP2_32(levels_arr_type, levels_arr, 0, 0),
+                    builder->CreateStructGEP(item_type, nml_item, 9));
             }
         };
 
@@ -27884,22 +27939,19 @@ public:
                 } else if (arr_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                     ASR::dimension_t* dims = nullptr;
                     ASRUtils::extract_dimensions_from_ttype(item_type_asr, dims);
-                    std::vector<int64_t> extents, lbounds;
-                    for (size_t d = 0; d < n_dims; d++) {
-                        if (!dims[d].m_length) {
-                            throw CodeGenError("Namelist array must have explicit dimensions");
-                        }
-                        extents.push_back(get_constant_bound(dims[d].m_length));
-                        lbounds.push_back(dims[d].m_start ? get_constant_bound(dims[d].m_start) : 1);
-                    }
-                    shape_ptr = make_i64_array(extents);
-                    lbound_ptr = make_i64_array(lbounds);
+                    build_explicit_dims(dims, n_dims, item_name, shape_ptr, lbound_ptr);
                     llvm::Type* arr_type = llvm_utils->get_type_from_ttype_t_util(
                         nullptr, past_alloc, module.get());
                     if (data_ptr->getType() != arr_type->getPointerTo()) {
                         data_ptr = builder->CreateBitCast(data_ptr, arr_type->getPointerTo());
                     }
                     struct_ptr = llvm_utils->create_gep2(arr_type, data_ptr, 0);
+                } else if (arr_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
+                           arr_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray) {
+                    ASR::dimension_t* dims = nullptr;
+                    ASRUtils::extract_dimensions_from_ttype(item_type_asr, dims);
+                    build_explicit_dims(dims, n_dims, item_name, shape_ptr, lbound_ptr);
+                    struct_ptr = data_ptr;
                 } else {
                     throw CodeGenError("Namelist arrays of derived types with non-fixed storage are not supported yet");
                 }
@@ -27951,68 +28003,20 @@ public:
                 }
             }
 
-            // Get rank and shape
+            // Get rank, shape, and lower bounds
             int32_t rank = 0;
-            llvm::Value* shape_ptr = llvm::ConstantPointerNull::get(llvm::Type::getInt64Ty(context)->getPointerTo());
+            llvm::Value* shape_ptr = llvm::ConstantPointerNull::get(i64_ptr);
+            llvm::Value* lbound_ptr = llvm::ConstantPointerNull::get(i64_ptr);
 
             if (ASRUtils::is_array(item_type_asr)) {
                 ASR::dimension_t* dims = nullptr;
                 size_t n_dims = ASRUtils::extract_dimensions_from_ttype(item_type_asr, dims);
                 rank = (int32_t)n_dims;
 
-                if (rank > 0) {
-                    // Check if this is a descriptor array (allocatable/pointer)
-                    if (ASRUtils::extract_physical_type(item_type_asr) != ASR::array_physical_typeType::DescriptorArray) {
-                        // Build compile-time constant shape array for fixed-size arrays
-                        std::vector<llvm::Constant*> shape_vals;
-                        for (size_t d = 0; d < n_dims; d++) {
-                            if (dims[d].m_length) {
-                                this->visit_expr(*dims[d].m_length);
-                                llvm::Value* dim_len = tmp;
-                                if (llvm::isa<llvm::Constant>(dim_len)) {
-                                    llvm::Constant* dim_len_const = llvm::cast<llvm::Constant>(dim_len);
-                                    // For integer constants, extract the value and create a new i64 constant
-                                    // This avoids ConstantExpr issues in LLVM > 15
-                                    if (llvm::isa<llvm::ConstantInt>(dim_len_const)) {
-                                        llvm::ConstantInt* ci = llvm::cast<llvm::ConstantInt>(dim_len_const);
-                                        int64_t val = ci->getSExtValue();
-                                        dim_len_const = llvm::ConstantInt::get(context, llvm::APInt(64, val, true));
-                                    } else if (dim_len_const->getType() != llvm::Type::getInt64Ty(context)) {
-                                        if (!llvm::isa<llvm::IntegerType>(dim_len_const->getType())) {
-                                            throw CodeGenError("Namelist array dimension must be an integer constant");
-                                        }
-                                        llvm::IntegerType* src_ty = llvm::cast<llvm::IntegerType>(dim_len_const->getType());
-                                        unsigned src_bits = src_ty->getBitWidth();
-                                        if (src_bits < 64) {
-                                            dim_len_const = llvm::ConstantExpr::getCast(
-                                                llvm::Instruction::SExt, dim_len_const,
-                                                llvm::Type::getInt64Ty(context));
-                                        } else if (src_bits > 64) {
-                                            dim_len_const = llvm::ConstantExpr::getCast(
-                                                llvm::Instruction::Trunc, dim_len_const,
-                                                llvm::Type::getInt64Ty(context));
-                                        }
-                                    }
-                                    shape_vals.push_back(dim_len_const);
-                                } else {
-                                    // Non-constant dimension - not supported in initial version
-                                    throw CodeGenError("Namelist with non-constant array dimensions not yet supported");
-                                }
-                            } else {
-                                throw CodeGenError("Namelist array must have explicit dimensions");
-                            }
-                        }
-
-                        llvm::ArrayType* shape_arr_type = llvm::ArrayType::get(llvm::Type::getInt64Ty(context), n_dims);
-                        llvm::Constant* shape_arr = llvm::ConstantArray::get(shape_arr_type, shape_vals);
-                        std::string shape_name = "nml_shape_" + item_name;
-                        std::replace(shape_name.begin(), shape_name.end(), '%', '_');
-                        llvm::GlobalVariable* shape_global = new llvm::GlobalVariable(
-                            *module, shape_arr_type, true, llvm::GlobalValue::PrivateLinkage,
-                            shape_arr, shape_name);
-                        shape_ptr = builder->CreateBitCast(shape_global, llvm::Type::getInt64Ty(context)->getPointerTo());
-                    }
-                    // For descriptor arrays, shape_ptr will be filled later after getting data_ptr
+                if (rank > 0 &&
+                    ASRUtils::extract_physical_type(item_type_asr) !=
+                        ASR::array_physical_typeType::DescriptorArray) {
+                    build_explicit_dims(dims, n_dims, item_name, shape_ptr, lbound_ptr);
                 }
             }
 
@@ -28049,14 +28053,21 @@ public:
                 ASR::ttype_t* past_alloc = ASRUtils::type_get_past_allocatable_pointer(item_type_asr);
                 if (ASR::is_a<ASR::Array_t>(*past_alloc)) {
                     ASR::Array_t* arr_t = ASR::down_cast<ASR::Array_t>(past_alloc);
+                    if (str_desc_ptr != nullptr && ASRUtils::is_array_of_strings(item_type_asr)) {
+                        elem_len_val = builder->CreateSExtOrTrunc(
+                            llvm_utils->get_stringArray_length(item_type_asr, data_ptr),
+                            llvm::Type::getInt64Ty(context));
+                    }
                     if (arr_t->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
-                        data_ptr = descriptor_array_data(item_type_asr, data_ptr, shape_ptr);
+                        data_ptr = descriptor_array_data(item_type_asr, data_ptr, shape_ptr, &lbound_ptr);
                     } else if (arr_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                         // For FixedSizeArray, data_ptr points to [N x Type]*, we need Type*
                         // Use GEP with indices [0, 0] to get pointer to first element
                         llvm::Type* arr_type = llvm_utils->get_type_from_ttype_t_util(nullptr, past_alloc, module.get());
                         data_ptr = builder->CreateConstGEP2_32(arr_type, data_ptr, 0, 0);
-                    } else if (arr_t->m_physical_type == ASR::array_physical_typeType::PointerArray) {
+                    } else if (arr_t->m_physical_type == ASR::array_physical_typeType::PointerArray ||
+                               arr_t->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray ||
+                               arr_t->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer) {
                         if (ASRUtils::is_array_of_strings(item_type_asr)) {
                             data_ptr = llvm_utils->get_stringArray_data(item_type_asr, data_ptr);
                         }
@@ -28092,10 +28103,11 @@ public:
                                  builder->CreateStructGEP(item_type, item, 4));
             builder->CreateStore(data_ptr, builder->CreateStructGEP(item_type, item, 5));
             builder->CreateStore(shape_ptr, builder->CreateStructGEP(item_type, item, 6));
+            builder->CreateStore(lbound_ptr, builder->CreateStructGEP(item_type, item, 7));
             builder->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
-                                 builder->CreateStructGEP(item_type, item, 7));
-            builder->CreateStore(llvm::ConstantPointerNull::get(level_type->getPointerTo()),
                                  builder->CreateStructGEP(item_type, item, 8));
+            builder->CreateStore(llvm::ConstantPointerNull::get(level_type->getPointerTo()),
+                                 builder->CreateStructGEP(item_type, item, 9));
 
             nml_items.push_back(item);
         };
