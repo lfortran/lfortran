@@ -63,4 +63,5 @@ cnt = 0
 if (s(f(2):f(4)) /= "vwx") error stop
 if (cnt /= 2) error stop
 print *, r
+deallocate(ip, jp)
 end program
