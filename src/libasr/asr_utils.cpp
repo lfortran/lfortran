@@ -6661,8 +6661,12 @@ static ASR::asr_t* array_intrinsic_shape_size(Allocator &al,
         size_t ra = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(a));
         size_t rb = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(b));
         if( ra == 2 && rb == 2 ) {
-            shape.push_back({a, 1});
-            shape.push_back({b, 2});
+            // overload_id: 3 = A*B, 4 = A*B^T, 5 = A^T*B, 6 = A^T*B^T.
+            int64_t oid = af->m_overload_id;
+            int64_t dim_a = (oid == 5 || oid == 6) ? 2 : 1;
+            int64_t dim_b = (oid == 4 || oid == 6) ? 1 : 2;
+            shape.push_back({a, dim_a});
+            shape.push_back({b, dim_b});
         } else if( ra == 2 && rb == 1 ) {
             shape.push_back({a, 1});
         } else if( ra == 1 && rb == 2 ) {
