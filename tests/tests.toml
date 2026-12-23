@@ -7228,10 +7228,6 @@ filename = "openmp_threadprivate_program_01.f90"
 asr_openmp = true
 
 [[test]]
-filename = "errors/openmp_default_01.f90"
-asr_openmp = true
-
-[[test]]
 filename = "errors/openmp_missing_end_01.f90"
 asr_openmp = true
 
@@ -7266,10 +7262,6 @@ pass = "openmp"
 options = "--openmp"
 
 [[test]]
-filename = "errors/openmp_default_02.f90"
-asr_openmp = true
-
-[[test]]
 filename = "errors/openmp_default_03.f90"
 asr_openmp = true
 
@@ -7279,6 +7271,14 @@ asr_openmp = true
 
 [[test]]
 filename = "errors/openmp_default_05.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_default_06.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_default_07.f90"
 asr_openmp = true
 
 [[test]]
