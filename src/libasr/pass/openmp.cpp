@@ -6849,7 +6849,36 @@ class ParallelRegionVisitor :
             // larger than the struct's alignment. No member type the task
             // data holds is aligned to more than 16 bytes.
             ASR::expr_t* data_align = b.i64(16);
-            ASR::expr_t* if_clause = b.bool_t(true, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1))); // Always create task (c_bool kind)
+            ASR::ttype_t* c_bool_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1));
+            ASR::expr_t* if_cond = nullptr;
+            for (size_t i = 0; i < x.n_clauses; i++) {
+                if (x.m_clauses[i]->type == ASR::omp_clauseType::OMPIf) {
+                    if_cond = ASR::down_cast<ASR::OMPIf_t>(x.m_clauses[i])->m_condition;
+                    break;
+                }
+            }
+            ASR::expr_t* if_clause = b.bool_t(true, c_bool_type); // Always create task (c_bool kind)
+            if (if_cond != nullptr) {
+                ASR::expr_t* omp_task_if = b.Variable(
+                    current_scope,
+                    current_scope->get_unique_name("omp_task_if"),
+                    c_bool_type, ASR::intentType::Local);
+                Vec<ASR::stmt_t*> if_body; if_body.reserve(al, 1);
+                if_body.push_back(al, b.Assignment(omp_task_if, b.bool_t(true, c_bool_type)));
+                Vec<ASR::stmt_t*> else_body; else_body.reserve(al, 1);
+                else_body.push_back(al, b.Assignment(omp_task_if, b.bool_t(false, c_bool_type)));
+                ASR::stmt_t* if_stmt = ASRUtils::STMT(
+                    ASR::make_If_t(al, loc, nullptr, if_cond,
+                        if_body.p, if_body.n, else_body.p, else_body.n));
+                if (outline_depth > 0) {
+                    DoConcurrentStatementVisitor stmt_visitor(al, current_scope, program_procedure_copies);
+                    stmt_visitor.current_expr = nullptr;
+                    stmt_visitor.visit_stmt(*if_stmt);
+                    if (failed()) return;
+                }
+                nested_lowered_body.push_back(if_stmt);
+                if_clause = omp_task_if;
+            }
             ASR::expr_t* flags = b.i32(0);      // No special flags
             Vec<ASR::call_arg_t> task_call_args; 
             task_call_args.reserve(al, 8);
