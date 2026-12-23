@@ -2940,6 +2940,7 @@ RUN(NAME modules_107 LABELS gfortran llvm) # USE module shadowed by local entity
 RUN(NAME modules_108 LABELS gfortran llvm EXTRAFILES modules_108_m1.f90 modules_108_m2.f90 EXTRA_ARGS --separate-compilation) # USE module shadowed by host derived type under separate compilation
 RUN(NAME modules_109 LABELS gfortran llvm c) # injective module-entity mangling prevents underscore collisions (#16554)
 RUN(NAME modules_110 LABELS gfortran llvm EXTRAFILES modules_110a.f90 modules_110b.f90 EXTRA_ARGS --separate-compilation) # injective module-entity mangling under separate compilation (#16554)
+RUN(NAME modules_111 LABELS gfortran llvm EXTRAFILES modules_111_m1.f90 modules_111_m2.f90 modules_111_m3.f90) # procedure interface dummy array bound referencing component of another dummy in .mod (#21243)
 RUN(NAME mod_avail_ext_inline_01 LABELS gfortran llvm EXTRAFILES mod_avail_ext_inline_01_mod.f90 EXTRA_ARGS --separate-compilation) # cross-module available_externally inlining of small scalar .mod functions under --fast
 RUN(NAME associate_06 LABELS gfortran EXTRAFILES
         associate_06_module.f90)
