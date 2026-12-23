@@ -41292,7 +41292,13 @@ public:
     // imports of the generic's specifics. If the scope has that generic
     // already, the specifics it lacks are added to it (F2018 C1515). See
     // doc/src/asr/asr_nodes/symbol_nodes/GenericProcedure.md.
-    void import_generic(ASR::symbol_t *generic, const std::string &local_name) {
+    //
+    // `named_procedure`: the procedure that this scope imported as
+    // `local_name` before, if it is one of the specifics. The name of the
+    // generic designates it, also if it has another name in the module of the
+    // generic.
+    void import_generic(ASR::symbol_t *generic, const std::string &local_name,
+            ASR::symbol_t *named_procedure=nullptr) {
         bool is_gp = ASR::is_a<ASR::GenericProcedure_t>(*generic);
         Vec<ASR::symbol_t*> procs;
         procs.reserve(al, 1);
@@ -41311,8 +41317,9 @@ public:
             }
             for (size_t i = 0; i < n_g_procs; i++) {
                 ASR::symbol_t *target = ASRUtils::symbol_get_past_external(g_procs[i]);
-                bool named_like_generic = is_gp && has_name_of_generic(g_procs[i],
-                    *ASR::down_cast<ASR::GenericProcedure_t>(g));
+                bool named_like_generic = is_gp && (target == named_procedure
+                    || has_name_of_generic(g_procs[i],
+                        *ASR::down_cast<ASR::GenericProcedure_t>(g)));
                 size_t j = 0;
                 while (j < procs.size()
                         && ASRUtils::symbol_get_past_external(procs[j]) != target) {
@@ -41358,6 +41365,33 @@ public:
         current_scope->add_or_overwrite_symbol(local_name, ASR::down_cast<ASR::symbol_t>(node));
     }
 
+    // Whether `sym` is a generic interface that has the procedure `procedure`
+    // (past any external symbol) among its specific procedures.
+    static bool is_generic_of(ASR::symbol_t *sym, ASR::symbol_t *procedure) {
+        if (!ASR::is_a<ASR::GenericProcedure_t>(*sym)) {
+            return false;
+        }
+        ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(sym);
+        return std::any_of(gp->m_procs, gp->m_procs + gp->n_procs,
+            [&](ASR::symbol_t *p) {
+                return ASRUtils::symbol_get_past_external(p) == procedure;
+            });
+    }
+
+    // The procedure `procedure` is imported into this scope under the name of
+    // its generic interface `generic`, which was imported before. The name
+    // stays that of the generic interface and also designates the procedure.
+    void import_procedure_of_generic(ASR::GenericProcedure_t *generic,
+            ASR::symbol_t *procedure) {
+        for (size_t i = 0; i < generic->n_procs; i++) {
+            if (ASRUtils::symbol_get_past_external(generic->m_procs[i]) == procedure
+                    && !has_name_of_generic(generic->m_procs[i], *generic)) {
+                generic->m_procs[i] = import_generic_specific(
+                    generic->m_procs[i], generic->m_name, true);
+            }
+        }
+    }
+
     std::string import_all(const ASR::Module_t* m, bool to_submodule=false,
                            const std::set<std::string> &excluded_symbols = {},
                            std::set<std::string> submodule_proc_names = {},
@@ -41369,6 +41403,7 @@ public:
                 continue;
             }
             bool already_in_scope = (current_scope->get_symbol(item.first) != nullptr);
+            ASR::symbol_t *named_procedure = nullptr;
             if( already_in_scope ) {
                 // If the existing symbol and the incoming symbol are both
                 // generic interfaces (GenericProcedure) or user-defined
@@ -41395,7 +41430,22 @@ public:
                 bool is_co_merge = existing_past != nullptr && incoming_past != nullptr &&
                     ASR::is_a<ASR::CustomOperator_t>(*incoming_past) &&
                     ASR::is_a<ASR::CustomOperator_t>(*existing_past);
-                if (!is_gp_merge && !is_co_merge) {
+                // A generic interface may have the name of one of its specific
+                // procedures. If that procedure was imported first, the name
+                // now refers to the generic interface, which includes it.
+                bool is_generic_of_existing = is_generic_of(item.second, existing_past)
+                    && is_symbol_accessible_for_use(item.second);
+                if (is_generic_of(existing, incoming_past)
+                        && is_symbol_accessible_for_use(item.second)
+                        && !is_submodule_host_symbol(current_scope, item.first)) {
+                    import_procedure_of_generic(
+                        ASR::down_cast<ASR::GenericProcedure_t>(existing), incoming_past);
+                    continue;
+                }
+                if (is_generic_of_existing) {
+                    named_procedure = existing_past;
+                }
+                if (!is_gp_merge && !is_co_merge && !is_generic_of_existing) {
                     if (!to_submodule && is_submodule_host_symbol(current_scope, item.first)
                             && is_symbol_accessible_for_use(item.second)) {
                         // Per F2018 19.5.1.3/19.5.1.4, a USE-associated entity
@@ -41440,7 +41490,7 @@ public:
                 if (!to_submodule && gp->m_access == ASR::accessType::Private) {
                     continue;
                 }
-                import_generic(item.second, to_lower(gp->m_name));
+                import_generic(item.second, to_lower(gp->m_name), named_procedure);
             }  else if (ASR::is_a<ASR::CustomOperator_t>(*item.second)) {
                 ASR::CustomOperator_t *op = ASR::down_cast<
                     ASR::CustomOperator_t>(item.second);
@@ -41615,6 +41665,14 @@ public:
                 consume_submodule_host_symbol(current_scope, local_sym);
             }
         }
+        ASR::symbol_t *existing_sym = current_scope->get_symbol(local_sym);
+        if (existing_sym != nullptr && is_generic_of(existing_sym,
+                ASRUtils::symbol_get_past_external(t))) {
+            import_procedure_of_generic(
+                ASR::down_cast<ASR::GenericProcedure_t>(existing_sym),
+                ASRUtils::symbol_get_past_external(t));
+            return;
+        }
         if (ASR::is_a<ASR::Function_t>(*t) &&
             ASR::down_cast<ASR::Function_t>(t)->m_return_var == nullptr) {
             if (current_scope->get_symbol(local_sym) != nullptr) {
@@ -41654,15 +41712,14 @@ public:
                         diag::Label("", {loc})}));
                 throw SemanticAbort();
             }
-            import_generic(t, local_sym);
+            import_generic(t, local_sym, existing_sym
+                ? ASRUtils::symbol_get_past_external(existing_sym) : nullptr);
         } else if (ASR::is_a<ASR::Function_t>(*t)) {
             bool is_already_defined = false;
             ASR::symbol_t* imported_func_sym = current_scope->get_symbol(local_sym);
             if (imported_func_sym != nullptr) {
-                ASR::ExternalSymbol_t* ext_sym = ASR::down_cast<ASR::ExternalSymbol_t>(imported_func_sym);
-                if( ext_sym->m_external != t ) {
-                    is_already_defined = true;
-                }
+                is_already_defined = !ASR::is_a<ASR::ExternalSymbol_t>(*imported_func_sym)
+                    || ASR::down_cast<ASR::ExternalSymbol_t>(imported_func_sym)->m_external != t;
             }
             if( is_already_defined ) {
                 diag.add(Diagnostic(

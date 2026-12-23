@@ -3660,6 +3660,8 @@ RUN(NAME generic_name_17 LABELS gfortran llvm)
 RUN(NAME generic_name_18 LABELS gfortran llvm)
 RUN(NAME generic_name_19 LABELS gfortran llvm)
 RUN(NAME generic_name_20 LABELS gfortran llvm)
+RUN(NAME generic_name_21 LABELS gfortran llvm EXTRAFILES generic_name_21b.f90 generic_name_21c.f90) # a procedure and a generic interface with its name are use associated in any order
+RUN(NAME generic_name_22 LABELS gfortran llvm) # type-bound procedures with the name of a generic interface
 RUN(NAME generic_name_self_ext_01 LABELS gfortran llvm) # self-named generic with external specific and assumed-shape dummy (#17158)
 RUN(NAME generic_interface_dummy_procedure_01 LABELS gfortran llvm)
 RUN(NAME generic_interface_dummy_procedure_02 LABELS gfortran llvm)
@@ -5657,6 +5659,7 @@ RUN(NAME assign_goto_kind_01 LABELS gfortran llvm EXTRA_ARGS --implicit-typing -
 RUN(NAME conv_complex2real LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 
 RUN(NAME template_02 LABELS llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME template_generic_name_01 LABELS llvm)
 RUN(NAME template_03 LABELS llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME template_04 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME template_05 LABELS llvm llvm_wasm llvm_wasm_emcc wasm)
