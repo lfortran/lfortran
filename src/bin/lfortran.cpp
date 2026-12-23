@@ -3810,7 +3810,7 @@ int merge_monolithic_asr_units(
         CompilerOptions &compiler_options,
         LCompilers::FortranEvaluator &fe,
         LCompilers::LocationManager &lm,
-        LCompilers::diag::Diagnostics &diagnostics,
+        [[maybe_unused]] LCompilers::diag::Diagnostics &diagnostics,
         LCompilers::ASR::TranslationUnit_t *&merged_tu_out,
         int64_t *time_merge_out = nullptr) {
     auto t_merge1 = std::chrono::high_resolution_clock::now();
