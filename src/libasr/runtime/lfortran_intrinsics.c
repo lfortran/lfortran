@@ -18203,7 +18203,10 @@ static void store_formatted_read_int(void* ptr, int32_t type_code, int64_t value
 // Copy the numeric input field `field` to `out` (which may be `field` itself)
 // with its blanks processed, and return the new length. blank_mode: 0 = BN
 // (blank null - ignore blanks), 1 = BZ (blank zero - ignore the leading
-// blanks, treat the others as zeros, so "  -1 " reads as "-10").
+// blanks, treat the others as zeros, so "  -1 " reads as "-10"). As in
+// GFortran, BZ also ignores the blanks between an exponent letter and its sign
+// ("1.5E +3") and between a sign and an infinity or NaN
+// ("+ inf").
 static int process_numeric_field_blanks(const char* field, int field_len,
         char* out, int blank_mode)
 {
@@ -18212,7 +18215,14 @@ static int process_numeric_field_blanks(const char* field, int field_len,
         if (field[i] != ' ') {
             out[j++] = field[i];
         } else if (blank_mode == 1 && j > 0) {
-            out[j++] = '0';
+            int next = i + 1;
+            while (next < field_len && field[next] == ' ') next++;
+            char c = (next < field_len) ? field[next] : ' ';
+            bool before_exponent_sign = (c == '+' || c == '-')
+                && strchr("EeDdQq", out[j - 1]) != NULL;
+            bool after_sign = j == 1 && (out[0] == '+' || out[0] == '-')
+                && strchr("IiNn", c) != NULL;
+            if (!before_exponent_sign && !after_sign) out[j++] = '0';
         }
     }
     out[j] = '\0';
@@ -18314,7 +18324,36 @@ static void parse_boz_from_buffer(char* buffer, int field_len,
     internal_free(processed);
 }
 
-// Returns false if a real(16) field is too long to be a numeric token.
+// Whether `field`, a formatted input field after blank processing, has the form
+// of a real number (F2023 13.7.2.3.2): a significand with an optional exponent,
+// whose letter can be missing before a sign, or an IEEE infinity or NaN. As in
+// GFortran, a significand without digits is zero. A comma ends the field.
+static bool is_formatted_real_field(const char *field)
+{
+    const char *p = field + strspn(field, " \t");
+    if (*p == '+' || *p == '-') p++;
+    const char *special = lf_scan_f128_special(p);
+    if (special) {
+        p = special + strspn(special, "0"); // Blanks that BZ made zeros
+    } else {
+        p += strspn(p, "0123456789");
+        if (*p == '.') p++;
+        p += strspn(p, "0123456789");
+        bool has_letter = *p != '\0' && strchr("EeDdQq", *p) != NULL;
+        if (has_letter) p++;
+        if (has_letter || *p == '+' || *p == '-') {
+            if (*p == '+' || *p == '-') p++;
+            size_t n = strspn(p, "0123456789");
+            if (n == 0) return false;
+            p += n;
+        }
+    }
+    p += strspn(p, " \t\r\n");
+    return *p == '\0' || *p == ',';
+}
+
+// Returns false if the field is not a real number, or a real(16) field is too
+// long to be a numeric token.
 static bool parse_real_from_buffer(char* buffer, int field_len,
         void* real_ptr, int32_t type_code, int scale_factor, int decimal_places)
 {
@@ -18348,7 +18387,7 @@ static bool parse_real_from_buffer(char* buffer, int field_len,
         store_formatted_read_int(real_ptr, type_code, (int64_t)val);
         return true;
     }
-    if (starts_with_hex_prefix(buffer)) {
+    if (!is_formatted_real_field(buffer)) {
         return false;
     }
     // Replace D/d and Q/q with E for parsing, check for exponent/decimal point
@@ -19328,6 +19367,19 @@ static bool handle_read_L(InputSource *inputSource, va_list *args, int width, bo
     return true;
 }
 
+// Report the input field `field` that its data edit descriptor cannot read:
+// set IOSTAT= to `status`, or stop if the statement has no IOSTAT= or ERR=.
+static void report_bad_input_field(const char *field, const char *type,
+        int32_t *iostat, int32_t status)
+{
+    if (iostat) {
+        *iostat = status;
+        return;
+    }
+    fprintf(stderr, "Runtime Error: Bad %s value `%s` in formatted read\n", type, field);
+    error_exit();
+}
+
 // Read the next element of the integer array in `arr_cont` with an I edit
 static bool read_integer_array_component(InputSource *inputSource, int width,
         bool advance_no, int32_t *iostat, int32_t *chunk, bool *consumed_newline,
@@ -19343,8 +19395,9 @@ static bool read_integer_array_component(InputSource *inputSource, int width,
     bool parse_error = false;
     parse_integer_from_buffer(buffer, field_len, array_read_target(arr_cont),
         arr_cont->elem_tc, blank_mode, &parse_error);
+    if (parse_error) report_bad_input_field(buffer, "integer", iostat, 5010);
     internal_free(buffer);
-    if (parse_error) { if (iostat) *iostat = 5010; arr_cont->active = false; return false; }
+    if (parse_error) { arr_cont->active = false; return false; }
     advance_array_read(arr_cont);
     return true;
 }
@@ -19399,10 +19452,9 @@ static bool handle_read_I(InputSource *inputSource, va_list *args, int width, bo
     }
     bool parse_error = false;
     parse_integer_from_buffer(buffer, field_len, int_ptr, type_code, blank_mode, &parse_error);
-
+    if (parse_error) report_bad_input_field(buffer, "integer", iostat, 5010);
     internal_free(buffer);
-    if (parse_error) { if (iostat) *iostat = 5010; return false; }
-    return true;
+    return !parse_error;
 }
 
 // Read the next component of the array in `arr_cont` with a B/O/Z edit
@@ -19420,8 +19472,9 @@ static bool read_boz_array_component(InputSource *inputSource, int width,
     bool parse_error = false;
     parse_boz_from_buffer(buffer, field_len, array_read_target(arr_cont),
         arr_cont->elem_tc, base, blank_mode, &parse_error);
+    if (parse_error) report_bad_input_field(buffer, "B, O or Z", iostat, 5010);
     internal_free(buffer);
-    if (parse_error) { if (iostat) *iostat = 5010; arr_cont->active = false; return false; }
+    if (parse_error) { arr_cont->active = false; return false; }
     advance_array_read(arr_cont);
     return true;
 }
@@ -19479,10 +19532,9 @@ static bool handle_read_BOZ(InputSource *inputSource, va_list *args, int width, 
     }
     bool parse_error = false;
     parse_boz_from_buffer(buffer, field_len, int_ptr, type_code, base, blank_mode, &parse_error);
-
+    if (parse_error) report_bad_input_field(buffer, "B, O or Z", iostat, 5010);
     internal_free(buffer);
-    if (parse_error) { if (iostat) *iostat = 5010; return false; }
-    return true;
+    return !parse_error;
 }
 
 // The `.d` of a real descriptor. The exponent width `Ee` after it is skipped,
@@ -19527,9 +19579,9 @@ static bool read_and_parse_real_field(InputSource *inputSource, void* elem_ptr,
         }
     }
     bool ok = parse_real_from_buffer(buffer, field_len, elem_ptr, type_code, scale_factor, decimal_places);
+    if (!ok) report_bad_input_field(buffer, "real", iostat, 1);
     internal_free(buffer);
-    if (!ok) { if (iostat) *iostat = 1; return false; }
-    return true;
+    return ok;
 }
 
 // Read the next component of the array in `arr_cont` with an F/E/D/G edit
