@@ -11089,8 +11089,8 @@ struct UNIT_FILE {
     int64_t pos_nl_offset;
     int64_t pos_nl_count;
     bool may_have_trailing_data;
-    // Set by an unformatted READ, cleared by the next WRITE: C needs a file
-    // positioning call between the two.
+    // Set by get_file_pointer_from_unit for a READ, cleared by the next WRITE:
+    // C needs a file positioning call between the two.
     bool read_since_write;
 };
 
@@ -11124,19 +11124,14 @@ static inline bool unit_swaps_bytes(int32_t unit_num) {
 }
 
 // fread() for unformatted data: n elements of elem_size bytes, converted from
-// the byte order the unit was opened with. Character data uses an element size
-// of 1, which is not converted.
+// the byte order the unit was opened with. Character data must not use it.
 static size_t unf_fread(void *p, size_t elem_size, size_t n, FILE *filep,
         int32_t unit_num) {
     size_t got = input_read(p, elem_size, n, filep);
     // Never true; it lets GCC see that p holds at most n elements.
     if (got > n) got = n;
-    struct UNIT_FILE *uf = find_unit(unit_num);
-    if (uf) {
-        uf->read_since_write = true;
-        if (uf->swap_bytes && elem_size > 1) {
-            swap_element_bytes(p, elem_size, got);
-        }
+    if (elem_size > 1 && unit_swaps_bytes(unit_num)) {
+        swap_element_bytes(p, elem_size, got);
     }
     return got;
 }
@@ -11177,19 +11172,20 @@ static void terminate_pending_record(struct UNIT_FILE *uf, FILE *filep) {
 // keeps what follows.
 //
 // A READ can have left the stream in read mode with the following data in its
-// buffer, so position the stream first (see terminate_pending_record).
+// buffer, so position the stream first (see terminate_pending_record). This
+// writes out the buffer, so it is not done when no READ came since the last
+// WRITE and there is nothing to remove.
 static void begin_file_write(int32_t unit_num, FILE *filep, bool ends_file) {
     struct UNIT_FILE *uf = find_unit(unit_num);
     if (!uf || uf->filep != filep || uf->access_id == 2) return;
     if (filep == stdout || filep == stderr) return;
     bool unformatted_stream = uf->access_id == 1 && uf->unit_file_bin;
-    if (unformatted_stream ? !uf->read_since_write
-            : !uf->may_have_trailing_data) {
-        return;
-    }
+    bool truncate = ends_file && !unformatted_stream
+        && uf->may_have_trailing_data;
+    if (!truncate && !uf->read_since_write) return;
     fseek(filep, 0, SEEK_CUR);
     uf->read_since_write = false;
-    if (unformatted_stream || !ends_file) return;
+    if (!truncate) return;
     long pos = ftell(filep);
     if (pos >= 0) {
         (void)!ftruncate(lfortran_fileno(filep), pos);
@@ -11415,10 +11411,10 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
     _lfortran_init_standard_units();
     bool unit_file_bin;
     int access_id;
-    bool read_access, write_access;
+    bool write_access;
     int delim;
     FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin,
-        &access_id, &read_access, &write_access, &delim, NULL, NULL, NULL,
+        &access_id, NULL, &write_access, &delim, NULL, NULL, NULL,
         NULL, NULL, NULL, NULL);
     struct UNIT_FILE *uf = find_unit(unit_num);
     if (uf && uf->lf_child_io_mode > 0) {
@@ -11605,6 +11601,8 @@ static void use_stdin_char_mode(void)
 #endif
 }
 
+// The connection of a unit. Pass `read_access` for a READ, which must check it:
+// the unit then counts as read (see read_since_write). A WRITE passes NULL.
 static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode) {
     _lfortran_init_standard_units();
     // Initialize all output params to safe defaults for unconnected units
@@ -11624,7 +11622,10 @@ static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, i
         if( unit_to_file[i].unit == unit_num ) {
             if (unit_file_bin) *unit_file_bin = unit_to_file[i].unit_file_bin;
             if (access_id) *access_id = unit_to_file[i].access_id;
-            if (read_access) *read_access = unit_to_file[i].read_access;
+            if (read_access) {
+                *read_access = unit_to_file[i].read_access;
+                unit_to_file[i].read_since_write = true;
+            }
             if (write_access) *write_access = unit_to_file[i].write_access;
             if (delim) *delim =  unit_to_file[i].delim;
             if (blank_zero) *blank_zero = unit_to_file[i].blank_zero;
@@ -14615,14 +14616,14 @@ LFORTRAN_API void _lfortran_read_int8(int8_t *p, int32_t unit_num, int32_t *iost
                 fprintf(stderr, "Error: Record too short for int8_t.\n");
                 error_exit();
             }
-            if (unf_fread(p, sizeof(int8_t), 1, filep, unit_num) != 1) {
+            if (input_read(p, sizeof(int8_t), 1, filep) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 fprintf(stderr, "Error: Failed to read int8_t from sequential binary file.\n");
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(int8_t);
         } else {
-            if (unf_fread(p, sizeof(*p), 1, filep, unit_num) != 1) {
+            if (input_read(p, sizeof(*p), 1, filep) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 fprintf(stderr, "Error: Failed to read int8_t from binary file.\n");
                 error_exit();
@@ -15332,7 +15333,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
                 error_exit();
             }
             if (stride == 1) {
-                if (unf_fread(p, sizeof(int8_t), array_size, filep, unit_num) != (size_t)array_size) {
+                if (input_read(p, sizeof(int8_t), array_size, filep) != (size_t)array_size) {
                     if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                     fprintf(stderr, "Error: Failed to read int8_t array from binary file.\n");
                     error_exit();
@@ -15340,7 +15341,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
             } else {
                 for (int i = 0; i < array_size; i++) {
                     int8_t val;
-                    if (unf_fread(&val, sizeof(int8_t), 1, filep, unit_num) != 1) {
+                    if (input_read(&val, sizeof(int8_t), 1, filep) != 1) {
                         if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                         fprintf(stderr, "Error: Failed to read int8_t from binary file.\n");
                         error_exit();
@@ -15351,7 +15352,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
         } else {
             if (stride == 1) {
-                if (unf_fread(p, sizeof(int8_t), array_size, filep, unit_num) != (size_t)array_size) {
+                if (input_read(p, sizeof(int8_t), array_size, filep) != (size_t)array_size) {
                     if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                     fprintf(stderr, "Error: Failed to read int8_t array from binary file.\n");
                     error_exit();
@@ -15359,7 +15360,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
             } else {
                 for (int i = 0; i < array_size; i++) {
                     int8_t val;
-                    if (unf_fread(&val, sizeof(int8_t), 1, filep, unit_num) != 1) {
+                    if (input_read(&val, sizeof(int8_t), 1, filep) != 1) {
                         if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                         fprintf(stderr, "Error: Failed to read int8_t from binary file.\n");
                         error_exit();
@@ -16061,7 +16062,7 @@ LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num,
     if (unit_file_bin) {
         if (access_id == 2 || access_id == 1) {
             int32_t data_length = (int32_t)p_len;
-            if (unf_fread(*p, sizeof(char), data_length, filep, unit_num) != (size_t)data_length) {
+            if (input_read(*p, sizeof(char), data_length, filep) != (size_t)data_length) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 printf("Error reading data from file.\n");
                 error_exit();
@@ -16080,7 +16081,7 @@ LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num,
                 fprintf(stderr, "Error: Record too short for character.\n");
                 error_exit();
             }
-            if (unf_fread(*p, sizeof(char), (size_t)p_len, filep, unit_num) != (size_t)p_len) {
+            if (input_read(*p, sizeof(char), (size_t)p_len, filep) != (size_t)p_len) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 printf("Error reading data from file.\n");
                 error_exit();
@@ -17853,7 +17854,7 @@ LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_s
                 fprintf(stderr, "Error: Record too short for char array.\n");
                 error_exit();
             }
-            size_t got = unf_fread(p, sizeof(char), want, filep, unit_num);
+            size_t got = input_read(p, sizeof(char), want, filep);
             if (got != want) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; }
             }
@@ -17862,7 +17863,7 @@ LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_s
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)want;
         } else {
-            size_t got = unf_fread(p, sizeof(char), want, filep, unit_num);
+            size_t got = input_read(p, sizeof(char), want, filep);
             if (got != want) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; }
             }
@@ -20687,10 +20688,10 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
     dtio_report_formatted(-1, 0);
     bool unit_file_bin;
     int access_id;
-    bool read_access, write_access;
+    bool write_access;
     int delim;
     int32_t unit_recl = 0;
-    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, &read_access, &write_access, &delim, NULL, &unit_recl, NULL, NULL, NULL, NULL, NULL);
+    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, NULL, &write_access, &delim, NULL, &unit_recl, NULL, NULL, NULL, NULL, NULL);
 
     // Check if write is allowed (action='read' sets write_access=false)
     // Only check if unit was found in table (filep != NULL); unconnected units fall through to stdout
@@ -24485,10 +24486,10 @@ LFORTRAN_API void _lfortran_namelist_write(
 {
     bool unit_file_bin;
     int access_id;
-    bool read_access, write_access;
+    bool write_access;
     int unit_delim;
     int decimal_mode;
-    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, &read_access, &write_access, &unit_delim, NULL, NULL, NULL, &decimal_mode, NULL, NULL, NULL);
+    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, NULL, &write_access, &unit_delim, NULL, NULL, NULL, &decimal_mode, NULL, NULL, NULL);
 
     if (filep && !write_access) {
         if (iostat) {
