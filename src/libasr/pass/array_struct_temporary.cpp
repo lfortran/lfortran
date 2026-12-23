@@ -6426,13 +6426,17 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         };
         ASR::expr_t* matrix_a = matmul->m_args[0];
         ASR::expr_t* matrix_b = matmul->m_args[1];
-        // The operand and its dimension that give each extent of the result
+        // The operand and its dimension that give each extent of the result.
+        // overload_id: 3 = A*B, 4 = A*B^T, 5 = A^T*B, 6 = A^T*B^T.
+        int64_t oid = matmul->m_overload_id;
+        int64_t dim_a = (oid == 5 || oid == 6) ? 2 : 1;
+        int64_t dim_b = (oid == 4 || oid == 6) ? 1 : 2;
         std::vector<std::pair<ASR::expr_t*, int64_t>> result_extents;
         if( ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(matrix_a)) == 2 ) {
-            result_extents.push_back({matrix_a, 1});
+            result_extents.push_back({matrix_a, dim_a});
         }
         if( ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(matrix_b)) == 2 ) {
-            result_extents.push_back({matrix_b, 2});
+            result_extents.push_back({matrix_b, dim_b});
         }
         Vec<ASR::array_extent_check_t> checks;
         checks.reserve(al, result_extents.size());
