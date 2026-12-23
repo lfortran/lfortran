@@ -1,7 +1,7 @@
 ! A field that is not a real number is an error for F, E, D and G editing
 program read_real_field_01
 implicit none
-character(12) :: valid(21), invalid(17)
+character(12) :: valid(21), invalid(18)
 real(8) :: values(21), d
 real(4) :: r, a(3)
 complex(4) :: z
@@ -18,7 +18,7 @@ values = [0d0, 1.5d0, -1.5d0, 1d0, .5d0, -.5d0, 7d0, &
     15d0, 1.5d3, 123456d0, 0d0, 1d3, 12d0, -2.5d0]
 invalid = [character(12) :: "WQ_3", "=.2", "REF", "1.5x", "x1.5", "1..5", &
     "1.5.", "1.5E", "1.5E+", "1.5E3.", "1.5EE3", "1.5E+-3", "1.5+", &
-    "infin", "nanx", "nan(", "i"]
+    "infin", "nanx", "nan(", "i", "1.5E+10000"]
 
 do i = 1, size(valid)
     read(valid(i), fmts(mod(i, 4) + 1), iostat=ios) r
@@ -57,6 +57,10 @@ if (ios /= 0 .or. abs(r - 1.5) > 1e-6) error stop 16
 line = " 1.5D  -3"
 read(line, "(bz,d9.0)", iostat=ios) d
 if (ios /= 0 .or. abs(d - 1.5d-3) > 1d-12) error stop 17
+! Here the exponent is 300000
+line = "1.5E +3"
+read(line, "(bz,f12.0)", iostat=ios) r
+if (ios <= 0) error stop 19
 line = "- inf"
 read(line, "(bz,f5.0)", iostat=ios) r
 if (ios /= 0 .or. transfer(r, 1) /= ibset(int(z'7F800000'), 31)) error stop 18

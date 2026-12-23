@@ -18328,7 +18328,8 @@ static void parse_boz_from_buffer(char* buffer, int field_len,
 // Whether `field`, a formatted input field after blank processing, has the form
 // of a real number (F2023 13.7.2.3.2): a significand with an optional exponent,
 // whose letter can be missing before a sign, or an IEEE infinity or NaN. As in
-// GFortran, a significand without digits is zero. A comma ends the field.
+// GFortran, a significand without digits is zero, and an exponent above 9999 is
+// an error. A comma ends the field.
 static bool is_formatted_real_field(const char *field)
 {
     const char *p = field + strspn(field, " \t");
@@ -18345,7 +18346,7 @@ static bool is_formatted_real_field(const char *field)
         if (has_letter || *p == '+' || *p == '-') {
             if (*p == '+' || *p == '-') p++;
             size_t n = strspn(p, "0123456789");
-            if (n == 0) return false;
+            if (n == 0 || n > strspn(p, "0") + 4) return false;
             p += n;
         }
     }
@@ -19596,7 +19597,7 @@ static bool read_and_parse_real_field(InputSource *inputSource, void* elem_ptr,
         }
     }
     bool ok = parse_real_from_buffer(buffer, field_len, elem_ptr, type_code, scale_factor, decimal_places);
-    if (!ok) report_bad_input_field(buffer, "real", iostat, 1);
+    if (!ok) report_bad_input_field(buffer, "numeric", iostat, 1);
     internal_free(buffer);
     return ok;
 }
