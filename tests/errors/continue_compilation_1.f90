@@ -2226,7 +2226,7 @@ end subroutine common_object_allocatable_error
 
 subroutine common_object_coarray_error()
     implicit none
-    integer :: c[*]
+    integer, save :: c[*]
     common /cc1_coarray_blk/ c  ! {Error} coarray 'c' cannot be in a common block
 end subroutine common_object_coarray_error
 

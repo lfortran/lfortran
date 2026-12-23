@@ -14517,6 +14517,33 @@ public:
                             }
                         }
                     }
+                    // F2023 C826: a coarray shall be an associate name or a
+                    // dummy argument, or have the ALLOCATABLE or SAVE
+                    // attribute. A variable declared in a main program, a
+                    // module or a submodule has SAVE implicitly (F2023
+                    // 8.5.16), so only the variables of a procedure or of a
+                    // BLOCK construct can violate it. Diagnosing it here lets
+                    // the coarray pass assume it.
+                    if (!is_argument && !is_allocatable && !is_save
+                            && storage_type != ASR::storage_typeType::Save) {
+                        // The scope of a procedure has no owner yet while its
+                        // declarations are visited, so is_Function says it.
+                        bool in_block = current_scope->asr_owner
+                            && ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner)
+                            && ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(
+                                current_scope->asr_owner));
+                        if (is_Function || in_block) {
+                            diag.add(Diagnostic(
+                                "a coarray must be a dummy argument or have "
+                                "the allocatable or save attribute",
+                                Level::Error, Stage::Semantic, {
+                                    Label("`" + std::string(sym) + "` is a local "
+                                        "coarray that is neither allocatable "
+                                        "nor saved", {s.loc})
+                                }));
+                            throw SemanticAbort();
+                        }
+                    }
                     // C827: A coarray with the ALLOCATABLE attribute shall have
                     // a coarray-spec that is a deferred-coshape-spec-list (i.e.
                     // every codimension is a bare ':', no explicit bounds or '*').

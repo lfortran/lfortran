@@ -144,3 +144,20 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
     end team
 
 end program continue_compilation_coarrays
+
+module cc_coarray_local_m
+contains
+    subroutine cc_coarray_local_without_save()
+        ! a local coarray that is neither allocatable nor saved -> ERROR
+        integer :: c[*]
+        c = 1
+    end subroutine
+
+    subroutine cc_coarray_block_without_save()
+        block
+            ! the same inside a block construct -> ERROR
+            integer :: d[*]
+            d = 1
+        end block
+    end subroutine
+end module
