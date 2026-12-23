@@ -21425,7 +21425,7 @@ public:
                     ASRUtils::ASRBuilder b(al, loc);
                     string_tt = ASRUtils::TYPE(ASR::make_String_t(
                         al, loc, ASRUtils::extract_kind_from_ttype_t(root_v_type),
-                        b.Add(b.Sub(r, l), b.i_t(1, ASRUtils::expr_type(r))),
+                        b.SubstringLen(l, r),
                         ASR::ExpressionLength, 
                         ASR::DescriptorString));
                 }
@@ -21501,17 +21501,7 @@ public:
                     if (arr_ref_val) {
                         char_type = ASRUtils::expr_type(arr_ref_val);
                     } else {
-                        ASR::expr_t *a_len_expr = nullptr;
-                        int64_t r_val, l_val;
-                        // A deferred constant of a template is a parameter without a value
-                        if (ASRUtils::extract_value(ASRUtils::expr_value(r), r_val) &&
-                            ASRUtils::extract_value(ASRUtils::expr_value(l), l_val)) {
-                            int64_t a_len_value = std::max<int64_t>(0, r_val - l_val + 1);
-                            a_len_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, a_len_value, int_type));
-                        } else {
-                            ASRUtils::ASRBuilder b(al, loc);
-                            a_len_expr = b.Add(b.Sub(r, l), b.i_t(1, ASRUtils::expr_type(l)));
-                        }
+                        ASR::expr_t *a_len_expr = ASRUtils::ASRBuilder(al, loc).SubstringLen(l, r);
                         char_type = ASRUtils::TYPE(
                             ASR::make_String_t(al, loc, ASRUtils::extract_kind_from_ttype_t(v_type), a_len_expr, ASR::ExpressionLength, ASR::DescriptorString));
                     }
@@ -21642,16 +21632,7 @@ public:
                 // Create substring type: String(r - l + 1)
                 ASR::ttype_t *string_tt;
                 {
-                    ASR::expr_t* a_len_expr = nullptr;
-                    int64_t r_val, l_val;
-                    if (ASRUtils::extract_value(ASRUtils::expr_value(r), r_val) &&
-                        ASRUtils::extract_value(ASRUtils::expr_value(l), l_val)) {
-                        int64_t a_len_value = r_val - l_val + 1;
-                        a_len_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, a_len_value, sub_int_type));
-                    } else {
-                        ASRUtils::ASRBuilder b(al, loc);
-                        a_len_expr = b.Add(b.Sub(r, l), b.i_t(1, ASRUtils::expr_type(r)));
-                    }
+                    ASR::expr_t* a_len_expr = ASRUtils::ASRBuilder(al, loc).SubstringLen(l, r);
                     string_tt = ASRUtils::TYPE(ASR::make_String_t(
                         al, loc, ASRUtils::extract_kind_from_ttype_t(root_v_type),
                         a_len_expr,
@@ -35598,18 +35579,7 @@ public:
                 r = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                     al, loc, s_len, int_type));
             }
-            ASR::expr_t *a_len_expr = nullptr;
-            int64_t r_val, l_val;
-            if (ASRUtils::extract_value(ASRUtils::expr_value(r), r_val) &&
-                ASRUtils::extract_value(ASRUtils::expr_value(l), l_val)) {
-                int64_t a_len_value = r_val - l_val + 1;
-                a_len_expr = ASRUtils::EXPR(
-                    ASR::make_IntegerConstant_t(al, loc, a_len_value, int_type));
-            } else {
-                ASRUtils::ASRBuilder b(al, loc);
-                a_len_expr = b.Add(b.Sub(r, l),
-                    b.i_t(1, ASRUtils::expr_type(l)));
-            }
+            ASR::expr_t *a_len_expr = ASRUtils::ASRBuilder(al, loc).SubstringLen(l, r);
             ASR::ttype_t *char_type = ASRUtils::TYPE(
                 ASR::make_String_t(al, loc, 1, a_len_expr,
                     ASR::ExpressionLength, ASR::DescriptorString));

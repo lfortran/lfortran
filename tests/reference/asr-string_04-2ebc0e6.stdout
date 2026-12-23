@@ -393,20 +393,48 @@
                                         ()
                                     )
                                     (IntegerConstant 1 (Integer 4) Decimal)
-                                    (String 1 (IntegerBinOp
-                                        (IntegerBinOp
-                                            (StringLen
-                                                (Var 2 str)
+                                    (String 1 (IfExp
+                                        (IntegerCompare
+                                            (IntegerBinOp
+                                                (IntegerBinOp
+                                                    (StringLen
+                                                        (Var 2 str)
+                                                        (Integer 4)
+                                                        ()
+                                                    )
+                                                    Sub
+                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
                                                 (Integer 4)
                                                 ()
                                             )
-                                            Sub
-                                            (IntegerConstant 2 (Integer 4) Decimal)
+                                            Gt
+                                            (IntegerConstant 0 (Integer 4) Decimal)
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (StringLen
+                                                    (Var 2 str)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Sub
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
                                             (Integer 4)
                                             ()
                                         )
-                                        Add
-                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 0 (Integer 4) Decimal)
                                         (Integer 4)
                                         ()
                                     ) ExpressionLength DescriptorString)
