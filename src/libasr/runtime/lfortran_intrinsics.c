@@ -19306,6 +19306,8 @@ static bool handle_read_BOZ(InputSource *inputSource, va_list *args, int width, 
     return true;
 }
 
+// The `.d` of a real descriptor. The exponent width `Ee` after it is skipped,
+// but `F6.2E9.2` is two descriptors: `E9` is not a width if a `.` follows.
 static int parse_decimals(const fchar* fmt, int64_t fmt_len, int64_t *fmt_pos)
 {
     int decimals = 0;
@@ -19316,12 +19318,12 @@ static int parse_decimals(const fchar* fmt, int64_t fmt_len, int64_t *fmt_pos)
             (*fmt_pos)++;
         }
     }
-    // Skip optional exponent width specifier (Ee or En) in Ew.dEe / Gw.dEe
     if (*fmt_pos < fmt_len && (toupper(fmt[*fmt_pos]) == 'E' ||
                                 toupper(fmt[*fmt_pos]) == 'N')) {
-        (*fmt_pos)++;
-        while (*fmt_pos < fmt_len && isdigit((unsigned char)fmt[*fmt_pos])) {
-            (*fmt_pos)++;
+        int64_t end = *fmt_pos + 1;
+        while (end < fmt_len && isdigit((unsigned char)fmt[end])) end++;
+        if (end > *fmt_pos + 1 && !(end < fmt_len && fmt[end] == '.')) {
+            *fmt_pos = end;
         }
     }
     return decimals;
@@ -20025,8 +20027,9 @@ static void process_fmt_items_read(InputSource *inputSource,
             }
         }
         
+        // A number after a descriptor without a width belongs to the next one
         int width = 0;
-        if (spec != '/' && spec != ':') {
+        if (spec != '/' && spec != ':' && spec != 'X') {
             while (fmt_pos < fmt_len && isdigit((unsigned char)fmt[fmt_pos])) {
                 width = width * 10 + (fmt[fmt_pos] - '0');
                 fmt_pos++;

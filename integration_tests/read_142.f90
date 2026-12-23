@@ -56,5 +56,34 @@ program read_142
     if (abs(x - 1.25_8) > tol .or. abs(y - 2.5_8) > tol) error stop 12
     close(u)
 
+    ! The comma is often left out where the blank does not hide a width.
+    s = ' 12.34  56.78  91.23'
+    x = 0
+    y = 0
+    read(s, '(x 2f7.2)') x, y
+    if (abs(x - 12.34_8) > tol .or. abs(y - 56.78_8) > tol) error stop 13
+    read(s, '(1x 2f6.2)') x, y
+    if (abs(x - 12.34_8) > tol .or. abs(y - 56.78_8) > tol) error stop 14
+    read(s, '(2x 0p,f5.1)') x
+    if (abs(x - 2.34_8) > tol) error stop 15
+    read(s, '(s 2f7.2)') x, y
+    if (abs(x - 12.34_8) > tol .or. abs(y - 56.78_8) > tol) error stop 16
+    read(s, '(f7.2 e7.2)') x, y
+    if (abs(x - 12.34_8) > tol .or. abs(y - 56.78_8) > tol) error stop 17
+    read(s, '(d7.2 e7.2)') x, y
+    if (abs(x - 12.34_8) > tol .or. abs(y - 56.78_8) > tol) error stop 18
+    read(s, '(1x2f7.2)') x, y
+    if (abs(x - 12.34_8) > tol .or. abs(y - 56.78_8) > tol) error stop 19
+    s = '  1  2  3'
+    read(s, '(1x 2(i2, 1x))') i, j
+    if (i /= 1 .or. j /= 2) error stop 20
+    read(s, '(rn 2i3)') i, j
+    if (i /= 1 .or. j /= 2) error stop 21
+
+    ! The exponent width of an E descriptor has no effect in input.
+    s = ' 12.34  56.78  91.23'
+    read(s, '(e7.2 e3, f7.2)') x, y
+    if (abs(x - 12.34_8) > tol .or. abs(y - 56.78_8) > tol) error stop 22
+
     print *, 'ok'
 end program read_142
