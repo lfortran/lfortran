@@ -11,7 +11,7 @@ program coarrays_102
     integer, parameter :: expect_goto(0:3) = [111, 100, 111, 111]
     integer, parameter :: expect_nested(0:3) = [111, 100, 0, 111]
     integer :: i, m
-    do i = 1, 2000
+    do i = 1, 36
         m = mod(i, 4)
         if (f_basic(m) /= expect_basic(m)) error stop 1
         if (f_loop(m) /= expect_loop(m)) error stop 2

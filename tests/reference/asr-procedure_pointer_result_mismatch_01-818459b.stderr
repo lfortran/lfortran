@@ -1,3 +1,45 @@
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:113:40
+    |
+113 |     procedure(), pointer :: p_shape => sub_assumed_shape  ! {Error} `a` of the target is assumed-shape
+    |                                        ^^^^^^^^^^^^^^^^^ the pointer has an implicit interface, but the dummy argument 'a' of the target is assumed-shape, which requires an explicit interface
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:114:43
+    |
+114 |     procedure(real), pointer :: p_kind => fn_r8  ! {Error} result is real(8), not real(4)
+    |                                           ^^^^^ the result of the target is real(8), but the pointer is a function of type real(4)
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:115:45
+    |
+115 |     procedure(integer), pointer :: p_sub => sub_ok  ! {Error} target is a subroutine
+    |                                             ^^^^^^ the target is a subroutine, but the pointer is a function of type integer(4)
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:117:52
+    |
+117 |         procedure(), pointer, nopass :: c_shape => sub_assumed_shape  ! {Error} `a` of the target is assumed-shape
+    |                                                    ^^^^^^^^^^^^^^^^^ the pointer has an implicit interface, but the dummy argument 'a' of the target is assumed-shape, which requires an explicit interface
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:118:55
+    |
+118 |         procedure(real), pointer, nopass :: c_kind => fn_r8  ! {Error} result is real(8), not real(4)
+    |                                                       ^^^^^ the result of the target is real(8), but the pointer is a function of type real(4)
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:144:41
+    |
+144 |     procedure(int_fn), pointer :: p1 => untyped_ext  ! {Error} not a function
+    |                                         ^^^^^^^^^^^ 'untyped_ext' is not a function
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:145:41
+    |
+145 |     procedure(int_fn), pointer :: p2 => real_ext  ! {Error} result is real(4), not integer(4)
+    |                                         ^^^^^^^^ the result of the target is real(4), but the pointer is a function of type integer(4)
+
 semantic error: interface mismatch in procedure pointer assignment
  --> tests/errors/procedure_pointer_result_mismatch_01.f90:7:5
   |

@@ -1,0 +1,13 @@
+{
+    "basename": "asr-ignore_tkr_01-2a7bbac",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/ignore_tkr_01.f90",
+    "infile_hash": "6a5fa7d912a6418dceab5d9af05108cd43bf5f73beb1ceca39e3247c",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-ignore_tkr_01-2a7bbac.stdout",
+    "stdout_hash": "c3795ada99aab7b6d3f915e6d455dcde416e0455392ebfd038c1e595",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

@@ -1,4 +1,4 @@
-c     Fixed-form lines longer than 72 columns, -ffixed-line-length-132
+c     Fixed-form lines longer than 72 columns, --fixed-line-length=132
       program fixed_form_line_length_01
       integer i, j, k
       character(len=200) s

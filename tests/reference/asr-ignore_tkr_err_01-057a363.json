@@ -1,0 +1,13 @@
+{
+    "basename": "asr-ignore_tkr_err_01-057a363",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/ignore_tkr_err_01.f90",
+    "infile_hash": "c8a513f97060c49dc324e1bbe3df8b85e7efd0e0ffa3282d9097eadf",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-ignore_tkr_err_01-057a363.stderr",
+    "stderr_hash": "23bef3f59844cdb944d85fbb2b19ed2ef30275a51ba9334bec1996f9",
+    "returncode": 1
+}

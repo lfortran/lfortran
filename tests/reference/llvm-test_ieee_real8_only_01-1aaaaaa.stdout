@@ -130,7 +130,7 @@ FINALIZE_SYMTABLE__lcompilers_aint_f641:          ; preds = %return
   ret double %7
 }
 
-define weak_odr i32 @__module_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan(double* %x) {
+define weak_odr i32 @__module_34_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan(double* %x) {
 .entry:
   %r = alloca i32, align 4
   %0 = load double, double* %x, align 8
@@ -158,7 +158,7 @@ define i32 @main(i32 %0, i8** %1) {
   call void @_lpython_call_initial_functions(i32 %0, i8** %1)
   %x = alloca double, align 8
   store double 1.000000e+00, double* %x, align 8
-  %2 = call i32 @__module_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan(double* %x)
+  %2 = call i32 @__module_34_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan(double* %x)
   %3 = icmp ne i32 %2, 0
   br i1 %3, label %then, label %else
 

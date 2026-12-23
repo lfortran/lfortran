@@ -74,19 +74,18 @@ namespace LCompilers::CommandLineInterface {
         bool save_temps = false;
         bool print_c_include_dir = false;
         bool fixed_form_infer = false;
+        bool fixed_form_explicit = false;
         bool cpp = false;
         bool cpp_infer = false;
         bool no_cpp = false;
+        bool cpp_explicit = false;
+        bool explicit_bounds_checking = false;
+        bool explicit_realloc_lhs = false;
+        bool explicit_color = false;
 
         // LSP specific options
         bool show_errors = false;
         bool show_document_symbols = false;
-
-        //no flags
-        bool disable_implicit_typing = false;
-
-        // Style suggestions and warnings
-        bool disable_style_suggestions = false;
 
         std::string arg_fmt_file;
         int arg_fmt_indent = 4;
@@ -100,16 +99,22 @@ namespace LCompilers::CommandLineInterface {
 
         std::string arg_pywrap_file;
         std::string arg_pywrap_array_order="f";
-        std::vector<std::string> linker_flags;
         // The arguments of `--linker-arg` and `-Wl,` in command line order
         std::vector<std::string> linker_args;
         // The files, `-L`, `-l` and linker arguments in command line order
         std::vector<LinkInput> link_inputs;
         std::vector<std::string> emscripten_settings;
-        std::vector<std::string> f_flags;
         std::vector<std::string> O_flags;
+        // Warnings about the command line itself (such as the temporary
+        // spellings of options), already filtered by the warning options
+        std::vector<std::string> option_warnings;
 
         CompilerOptions compiler_options;
+
+        // Compute per-file CompilerOptions so mixed fixed/free form and
+        // preprocessed/non-preprocessed files in one invocation each get the
+        // right settings while explicit CLI flags still override inference.
+        CompilerOptions compiler_options_for_file(const std::string &source_file) const;
     }; // struct LFortranCommandLineOpts
 
     class LFortranCommandLineParser {

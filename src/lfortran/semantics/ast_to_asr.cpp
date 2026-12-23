@@ -278,9 +278,9 @@ public:
                 ASR::symbol_t *dsym = ASRUtils::symbol_get_past_external(
                     ASR::down_cast<ASR::Var_t>(callee->m_args[i])->m_v);
                 if (dsym && ASR::is_a<ASR::Variable_t>(*dsym)) {
-                    dummy_is_intent_in =
-                        ASR::down_cast<ASR::Variable_t>(dsym)->m_intent ==
-                        ASR::intentType::In;
+                    ASR::Variable_t *dv = ASR::down_cast<ASR::Variable_t>(dsym);
+                    dummy_is_intent_in = dv->m_intent == ASR::intentType::In
+                        && !ASRUtils::is_pointer(dv->m_type);
                 }
             }
             if (!dummy_is_intent_in) {
@@ -559,6 +559,8 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
         instantiate_symbols, entry_functions, entry_function_arguments_mapping, data_structure,
         getter_functions, lm,
         interactive_implicit_types);
+    // `--warnings-as-errors` can turn the warnings into errors
+    diagnostics.apply_warning_controls(compiler_options.warning_controls);
     if (res.ok) {
         unit = res.result;
     } else {
@@ -602,6 +604,7 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
             instantiate_symbols, entry_functions, entry_function_arguments_mapping,
             data_structure, getter_functions, lm
         );
+        diagnostics.apply_warning_controls(compiler_options.warning_controls);
         if (res.ok) {
             tu = res.result;
         } else {

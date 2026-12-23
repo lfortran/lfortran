@@ -48,6 +48,7 @@
 #include <llvm/Transforms/Scalar/InstSimplifyPass.h>
 #include <llvm/Transforms/IPO.h>
 #include <llvm/Transforms/IPO/AlwaysInliner.h>
+#include <llvm/Transforms/Utils/ModuleUtils.h>
 #if LLVM_VERSION_MAJOR >= 9
 #include <llvm/Transforms/Instrumentation/AddressSanitizer.h>
 #include <llvm/Transforms/Instrumentation/ThreadSanitizer.h>
@@ -97,7 +98,7 @@
 #        include <llvm/Support/AArch64TargetParser.h>
 #    endif
 #endif
-// `X86TargetParser.h` was only introduced in LLVM 11, so `--march` cannot be
+// `X86TargetParser.h` was only introduced in LLVM 11, so `--arch` cannot be
 // resolved for x86 targets when building against an older LLVM.
 #if defined(HAVE_TARGET_X86) && LLVM_VERSION_MAJOR >= 11
 #    define LFORTRAN_HAVE_X86_TARGET_PARSER 1
@@ -368,7 +369,7 @@ void validate_cpu(const llvm::Target &target, const llvm::Triple &triple,
     }
 }
 
-// Resolve `native` for `--mcpu` / `--mtune`. LLVM reports "generic" when it
+// Resolve `native` for `--cpu` / `--tune`. LLVM reports "generic" when it
 // cannot identify the host, and may name a CPU that this LLVM's code generator
 // does not accept; falling back to "generic" keeps `--fast` and
 // `<option>=native` working on such hosts instead of failing the compilation.
@@ -401,7 +402,7 @@ std::vector<std::string> get_aarch64_arch_features(
     llvm::SmallVector<llvm::StringRef, 8> parts;
     llvm::StringRef(march).split(parts, '+', -1, false);
     if (parts.empty()) {
-        throw LCompilersException("missing architecture in `--march`");
+        throw LCompilersException("missing architecture in `--arch`");
     }
 
 #if LLVM_VERSION_MAJOR >= 18
@@ -410,14 +411,14 @@ std::vector<std::string> get_aarch64_arch_features(
     if (!arch) {
         throw LCompilersException("unsupported architecture '" + march
             + "' for target '" + triple.str()
-            + "'; use `--mcpu` for processor names");
+            + "'; use `--cpu` for processor names");
     }
     llvm::AArch64::ExtensionSet extensions;
     extensions.addArchDefaults(*arch);
     for (size_t i = 1; i < parts.size(); i++) {
         if (!extensions.parseModifier(parts[i])) {
             throw LCompilersException("unsupported architecture extension '"
-                + parts[i].str() + "' in `--march=" + march + "`");
+                + parts[i].str() + "' in `--arch=" + march + "`");
         }
     }
     return get_aarch64_extension_features(extensions);
@@ -428,7 +429,7 @@ std::vector<std::string> get_aarch64_arch_features(
     if (!arch_info) {
         throw LCompilersException("unsupported architecture '" + march
             + "' for target '" + triple.str()
-            + "'; use `--mcpu` for processor names");
+            + "'; use `--cpu` for processor names");
     }
     std::vector<llvm::StringRef> parsed_features = {
         arch_info->ArchFeature
@@ -441,7 +442,7 @@ std::vector<std::string> get_aarch64_arch_features(
     if (arch.Name == "invalid") {
         throw LCompilersException("unsupported architecture '" + march
             + "' for target '" + triple.str()
-            + "'; use `--mcpu` for processor names");
+            + "'; use `--cpu` for processor names");
     }
     std::vector<llvm::StringRef> parsed_features = {
         arch.ArchFeature
@@ -453,7 +454,7 @@ std::vector<std::string> get_aarch64_arch_features(
     if (arch == llvm::AArch64::ArchKind::INVALID) {
         throw LCompilersException("unsupported architecture '" + march
             + "' for target '" + triple.str()
-            + "'; use `--mcpu` for processor names");
+            + "'; use `--cpu` for processor names");
     }
     std::vector<llvm::StringRef> parsed_features;
     llvm::AArch64::getArchFeatures(arch, parsed_features);
@@ -472,7 +473,7 @@ std::vector<std::string> get_aarch64_arch_features(
             = llvm::AArch64::getArchExtFeature(extension);
         if (feature.empty()) {
             throw LCompilersException("unsupported architecture extension '"
-                + parts[i].str() + "' in `--march=" + march + "`");
+                + parts[i].str() + "' in `--arch=" + march + "`");
         }
         std::string feature_string = feature.str();
         if (disable) {
@@ -488,7 +489,7 @@ std::vector<std::string> get_aarch64_arch_features(
 #endif
 #else
     (void)march;
-    throw LCompilersException("`--march` is not supported for target '"
+    throw LCompilersException("`--arch` is not supported for target '"
         + triple.str() + "' by this LFortran build");
 #endif
 }
@@ -521,7 +522,7 @@ std::vector<std::string> get_x86_arch_features(
     return features;
 #else
     (void)march;
-    throw LCompilersException("`--march` is not supported for target '"
+    throw LCompilersException("`--arch` is not supported for target '"
         + triple.str() + "' by this LFortran build");
 #endif
 }
@@ -531,7 +532,7 @@ std::vector<std::string> get_arch_features(
     const LLVMTargetConfig &config)
 {
     if (march == "native") {
-        std::string host_cpu = get_host_cpu("--march", config);
+        std::string host_cpu = get_host_cpu("--arch", config);
         std::vector<std::string> features;
         // LLVM reports "generic" when it cannot identify the host, and a CPU
         // newer than this LLVM release is not in its architecture tables
@@ -563,7 +564,7 @@ std::vector<std::string> get_arch_features(
             || triple.getArch() == llvm::Triple::x86_64) {
         return get_x86_arch_features(march, triple);
     }
-    throw LCompilersException("`--march` is not supported for target '"
+    throw LCompilersException("`--arch` is not supported for target '"
         + triple.str() + "'");
 }
 
@@ -580,18 +581,29 @@ bool is_wasm_triple(const llvm::Triple &triple)
 }
 
 // Machine code generation follows clang and flang: the default mode is -O0,
-// which selects the -O0 instruction selector and the fast register allocator,
-// and `--fast` is -O3. The default mode runs no IR optimizations.
+// which selects the -O0 instruction selector and the fast register allocator;
+// -O1 uses Less, -O2/-Os use Default, and -O3 / --fast use Aggressive.
 CodeGenOptLevel codegen_opt_level(const LLVMTargetConfig &config)
 {
     if (config.fast) {
         return CodeGenOptLevel::Aggressive;
     }
-    // At -O0 the WebAssembly backend skips register stackification and
-    // coloring, so every virtual register becomes a separate local, and large
-    // functions exceed the 50000 locals per function that engines accept.
-    if (is_wasm_triple(llvm::Triple(config.triple))) {
-        return CodeGenOptLevel::Default;
+    switch (config.opt_level) {
+        case OptLevel::O0:
+            // At -O0 the WebAssembly backend skips register stackification and
+            // coloring, so every virtual register becomes a separate local, and large
+            // functions exceed the 50000 locals per function that engines accept.
+            if (is_wasm_triple(llvm::Triple(config.triple))) {
+                return CodeGenOptLevel::Default;
+            }
+            return CodeGenOptLevel::None;
+        case OptLevel::O1:
+            return CodeGenOptLevel::Less;
+        case OptLevel::O2:
+        case OptLevel::Os:
+            return CodeGenOptLevel::Default;
+        case OptLevel::O3:
+            return CodeGenOptLevel::Aggressive;
     }
     return CodeGenOptLevel::None;
 }
@@ -777,6 +789,29 @@ void LLVMTargetConfig::apply_target_attributes(llvm::Module &module) const
         module.setLargeDataThreshold(x86_64_large_data_threshold);
     }
 #endif
+    // Native code uses the PIC relocation model in every case (WebAssembly
+    // stays static, see `create_target_machine`). Like clang's `-fPIC` and
+    // `-fPIE`, `--pic` and `--pie` record the PIC or PIE level, and `--pie`
+    // lets the code reach its own definitions directly instead of through
+    // the global offset table, because an executable cannot interpose them.
+    if (relocation != RelocationModel::Default
+            && !is_wasm_triple(llvm::Triple(triple))) {
+        if (!module.getModuleFlag("PIC Level")) {
+            module.setPICLevel(llvm::PICLevel::BigPIC);
+        }
+        if (relocation == RelocationModel::PIE) {
+            if (!module.getModuleFlag("PIE Level")) {
+                module.setPIELevel(llvm::PIELevel::Large);
+            }
+            for (llvm::GlobalValue &value : module.global_values()) {
+                if (!value.isDeclarationForLinker()
+                        && !value.isInterposable()
+                        && !value.hasExternalWeakLinkage()) {
+                    value.setDSOLocal(true);
+                }
+            }
+        }
+    }
     for (llvm::Function &function: module) {
         if (function.isDeclaration()) {
             continue;
@@ -897,9 +932,12 @@ LLVMTargetConfig resolve_llvm_target_config(
 
     LLVMTargetConfig config;
     config.fast = compiler_options.po.fast;
+    config.opt_level = compiler_options.po.fast
+        ? OptLevel::O3 : compiler_options.po.opt_level;
     config.fast_math = compiler_options.po.assume_no_runtime_errors()
         && !compiler_options.po.no_fast_math;
     config.code_model = compiler_options.code_model;
+    config.relocation = compiler_options.relocation_model;
     config.triple = compiler_options.target.empty()
         ? apply_macos_deployment_target(llvm::sys::getDefaultTargetTriple())
         : llvm::Triple::normalize(compiler_options.target);
@@ -924,9 +962,9 @@ LLVMTargetConfig resolve_llvm_target_config(
     std::string resolved_cpu;
     if (!mcpu.empty()) {
         resolved_cpu = mcpu == "native"
-            ? resolve_native_cpu(*target, triple, "--mcpu", config)
+            ? resolve_native_cpu(*target, triple, "--cpu", config)
             : mcpu;
-        validate_cpu(*target, triple, resolved_cpu, "--mcpu");
+        validate_cpu(*target, triple, resolved_cpu, "--cpu");
     }
 
     if (!march.empty()) {
@@ -944,9 +982,9 @@ LLVMTargetConfig resolve_llvm_target_config(
 
     if (!mtune.empty()) {
         config.tune_cpu = mtune == "native"
-            ? resolve_native_cpu(*target, triple, "--mtune", config)
+            ? resolve_native_cpu(*target, triple, "--tune", config)
             : mtune;
-        validate_cpu(*target, triple, config.tune_cpu, "--mtune");
+        validate_cpu(*target, triple, config.tune_cpu, "--tune");
     }
 
 #if LLVM_VERSION_MAJOR < 10
@@ -1473,6 +1511,50 @@ void LLVMEvaluator::create_empty_object_file(const std::string &filename) {
     save_object_file(*module, filename);
 }
 
+void LLVMEvaluator::create_asr_object_file(const std::string &filename,
+        const std::string &payload,
+        const ASRObjectEmbedConfig &embed_config) {
+    auto module = std::make_unique<llvm::Module>(embed_config.module_name, *context);
+    const llvm::Triple triple(TM->getTargetTriple());
+    const std::string *section_name = &embed_config.elf_section_name;
+    if (triple.isOSBinFormatMachO()) {
+        section_name = &embed_config.macho_section_name;
+    } else if (triple.isOSBinFormatCOFF()) {
+        section_name = &embed_config.coff_section_name;
+    }
+
+    llvm::Type *i8_ty = llvm::Type::getInt8Ty(*context);
+    llvm::ArrayType *payload_ty = llvm::ArrayType::get(i8_ty, payload.size());
+    llvm::Constant *payload_init = llvm::ConstantDataArray::getString(
+        *context, llvm::StringRef(payload.data(), payload.size()), false);
+    auto *payload_gv = new llvm::GlobalVariable(
+        *module, payload_ty, true, llvm::GlobalValue::InternalLinkage,
+        payload_init, embed_config.payload_symbol_name);
+    payload_gv->setSection(*section_name);
+#if LLVM_VERSION_MAJOR >= 10
+    payload_gv->setAlignment(llvm::Align(1));
+#else
+    payload_gv->setAlignment(1);
+#endif
+    llvm::appendToCompilerUsed(*module, {payload_gv});
+
+    // Emit an undefined reference to a descriptive guard symbol while defining
+    // zero global symbols. Passing this stub object directly to an external
+    // linker (gcc/clang/ld) fails with the guard name explaining how to link,
+    // while mixed native+ASR static archives never extract stub members into
+    // native-only links.
+    auto *guard_decl = new llvm::GlobalVariable(
+        *module, i8_ty, true, llvm::GlobalValue::ExternalLinkage, nullptr,
+        embed_config.guard_symbol_name);
+    llvm::Type *i8_ptr_ty = llvm::PointerType::getUnqual(i8_ty);
+    auto *guard_ref = new llvm::GlobalVariable(
+        *module, i8_ptr_ty, true, llvm::GlobalValue::InternalLinkage,
+        guard_decl, embed_config.guard_ref_name);
+    llvm::appendToUsed(*module, {payload_gv, guard_ref});
+
+    save_object_file(*module, filename);
+}
+
 #if LLVM_VERSION_MAJOR >= 13
 // Some x86 CPUs with AVX-512, such as AMD Zen 4 and Zen 5, prefer 512-bit
 // vectors. The loop vectorizer gains from them in loops over long arrays. The
@@ -1670,21 +1752,30 @@ static void add_glibc_libmvec(llvm::TargetLibraryInfoImpl &tlii,
 
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
+    // Direct callers of opt() on a default evaluator (O0) request full O3
+    // optimization; compilation pipelines skip calling opt() at O0.
+    OptLevel level = target_config.opt_level == OptLevel::O0
+        ? OptLevel::O3 : target_config.opt_level;
 #if LLVM_VERSION_MAJOR >= 13
     SLPVectorWidthLimit slp_vector_width_limit(m, *TM);
 #endif
 
 #if LLVM_VERSION_MAJOR >= 17
-    LoopUnswitchThresholdGuard unswitch_threshold_guard;
+    std::optional<LoopUnswitchThresholdGuard> unswitch_threshold_guard;
+    if (level == OptLevel::O3) {
+        unswitch_threshold_guard.emplace();
+    }
     llvm::LoopAnalysisManager LAM;
     llvm::FunctionAnalysisManager FAM;
     llvm::CGSCCAnalysisManager CGAM;
     llvm::ModuleAnalysisManager MAM;
-    // The default tuning options leave the SLP vectorizer off; clang and
-    // flang enable it at -O2 and -O3, as the legacy pipeline below does.
+    // Set loop/SLP tuning options explicitly for parity with the legacy
+    // PassManagerBuilder pipeline below (LLVM 17+ defaults LoopUnrolling and
+    // LoopVectorization to true and SLPVectorization to false).
     llvm::PipelineTuningOptions PTO;
-    PTO.LoopVectorization = true;
-    PTO.SLPVectorization = true;
+    PTO.LoopUnrolling = (level != OptLevel::O1);
+    PTO.LoopVectorization = (level == OptLevel::O2 || level == OptLevel::O3);
+    PTO.SLPVectorization = (level != OptLevel::O1);
     llvm::PassBuilder PB = llvm::PassBuilder(TM.get(), PTO);
 #if defined(__linux__) && defined(__GLIBC__)
     const llvm::Triple &triple = TM->getTargetTriple();
@@ -1747,13 +1838,36 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     PB.registerFunctionAnalyses(FAM);
     PB.registerLoopAnalyses(LAM);
     PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
-    llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
-    // Late simplifications expose invariant conditions guarding descriptor loads.
-    llvm::LoopPassManager LPM;
-    LPM.addPass(llvm::SimpleLoopUnswitchPass(/*NonTrivial=*/true));
-    LPM.addPass(llvm::LICMPass(llvm::LICMOptions()));
-    MPM.addPass(llvm::createModuleToFunctionPassAdaptor(
-        llvm::createFunctionToLoopPassAdaptor(std::move(LPM), /*UseMemorySSA=*/true)));
+    llvm::OptimizationLevel llvm_opt_level = llvm::OptimizationLevel::O3;
+    switch (level) {
+        case OptLevel::O1: llvm_opt_level = llvm::OptimizationLevel::O1; break;
+        case OptLevel::O2: llvm_opt_level = llvm::OptimizationLevel::O2; break;
+        case OptLevel::O3: llvm_opt_level = llvm::OptimizationLevel::O3; break;
+        case OptLevel::Os:
+#if LLVM_VERSION_MAJOR >= 23
+            // LLVM 23 removed OptimizationLevel::Os; optimize for size with
+            // the O2 pipeline and the optsize attribute, like Clang does.
+            llvm_opt_level = llvm::OptimizationLevel::O2;
+            for (llvm::Function &f : m) {
+                if (!f.isDeclaration()) {
+                    f.addFnAttr(llvm::Attribute::OptimizeForSize);
+                }
+            }
+#else
+            llvm_opt_level = llvm::OptimizationLevel::Os;
+#endif
+            break;
+        case OptLevel::O0: llvm_opt_level = llvm::OptimizationLevel::O3; break;
+    }
+    llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvm_opt_level);
+    if (level == OptLevel::O3) {
+        // Late simplifications expose invariant conditions guarding descriptor loads.
+        llvm::LoopPassManager LPM;
+        LPM.addPass(llvm::SimpleLoopUnswitchPass(/*NonTrivial=*/true));
+        LPM.addPass(llvm::LICMPass(llvm::LICMOptions()));
+        MPM.addPass(llvm::createModuleToFunctionPassAdaptor(
+            llvm::createFunctionToLoopPassAdaptor(std::move(LPM), /*UseMemorySSA=*/true)));
+    }
     MPM.run(m, MAM);
 
 #else
@@ -1767,14 +1881,40 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     fpm.add(llvm::createTargetTransformInfoWrapperPass(TM->getTargetIRAnalysis()));
     int optLevel = 3;
     int sizeLevel = 0;
+    bool disableUnroll = false;
+    bool loopVectorize = true;
+    bool slpVectorize = true;
+    switch (level) {
+        case OptLevel::O1:
+            optLevel = 1;
+            sizeLevel = 0;
+            disableUnroll = true;
+            loopVectorize = false;
+            slpVectorize = false;
+            break;
+        case OptLevel::O2:
+            optLevel = 2;
+            sizeLevel = 0;
+            break;
+        case OptLevel::Os:
+            optLevel = 2;
+            sizeLevel = 1;
+            loopVectorize = false;
+            break;
+        case OptLevel::O3:
+        case OptLevel::O0:
+            optLevel = 3;
+            sizeLevel = 0;
+            break;
+    }
     llvm::PassManagerBuilder builder;
     builder.OptLevel = optLevel;
     builder.SizeLevel = sizeLevel;
     builder.Inliner = llvm::createFunctionInliningPass(optLevel, sizeLevel,
         false);
-    builder.DisableUnrollLoops = false;
-    builder.LoopVectorize = true;
-    builder.SLPVectorize = true;
+    builder.DisableUnrollLoops = disableUnroll;
+    builder.LoopVectorize = loopVectorize;
+    builder.SLPVectorize = slpVectorize;
     builder.populateFunctionPassManager(fpm);
     builder.populateModulePassManager(mpm);
     fpm.doInitialization();

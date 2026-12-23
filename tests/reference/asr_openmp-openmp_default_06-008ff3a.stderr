@@ -1,0 +1,5 @@
+semantic error: the default clause is not supported for do
+ --> tests/errors/openmp_default_06.f90:5:1
+  |
+5 | !$omp do default(private)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^ 

@@ -2231,8 +2231,9 @@ namespace LCompilers {
             // all element types including characters (where internal el_type
             // is string_descriptor but CFI uses raw char*).
             llvm::Type* i8_ptr_type = llvm::Type::getInt8Ty(context)->getPointerTo();
+            llvm::Type* base_addr_type = internal_type->getStructElementType(FIELD_BASE_ADDR);
             llvm::Value* base_raw = llvm_utils->CreateLoad2(
-                el_type->getPointerTo(),
+                base_addr_type,
                 llvm_utils->create_gep2(internal_type, internal_desc, FIELD_BASE_ADDR));
             llvm::Value* base_i8 = builder->CreateBitCast(base_raw, i8_ptr_type);
             llvm::Value* offset = get_offset(internal_type, internal_desc, true);

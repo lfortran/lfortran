@@ -502,7 +502,17 @@ public:
                     }
 
                     if (len.length() == 0) {
-                        if ( start.length() != 0 ) {
+                        bool is_assumed_size_dim = (i + 1 == arr_type->n_dims) &&
+                            (arr_type->m_physical_type == ASR::array_physical_typeType::UnboundedPointerArray ||
+                             arr_type->m_physical_type == ASR::array_physical_typeType::PointerArray ||
+                             arr_type->m_physical_type == ASR::array_physical_typeType::StringArraySinglePointer);
+                        if (is_assumed_size_dim) {
+                            if (start.length() != 0 && start != "1") {
+                                bounds += start + ":*";
+                            } else {
+                                bounds += "*";
+                            }
+                        } else if ( start.length() != 0 ) {
                             bounds += start + ":";
                         } else {
                             bounds += ":";
@@ -912,9 +922,13 @@ public:
             strcmp(x.m_name, "lfortran_intrinsic_iso_fortran_env") == 0)) {
             return;
         }
+        std::string mod_name = x.m_name;
+        if (auto at = mod_name.rfind('@'); at != std::string::npos) {
+            mod_name = mod_name.substr(at + 1);
+        }
         r = "module";
         r += " ";
-        r.append(x.m_name);
+        r.append(mod_name);
         handle_line_truncation(r, 2);
         r += "\n";
         for (auto &item : x.m_symtab->get_scope()) {
@@ -991,7 +1005,7 @@ public:
         }
         r += "end module";
         r += " ";
-        r.append(x.m_name);
+        r.append(mod_name);
         r += "\n";
         src = r;
     }
@@ -1363,7 +1377,11 @@ public:
         if (!is_a<ASR::Struct_t>(*sym) && !is_a<ASR::Enum_t>(*sym)) {
             src = indent;
             src += "use ";
-            src.append(x.m_module_name);
+            std::string ext_mod_name = x.m_module_name;
+            if (auto at = ext_mod_name.rfind('@'); at != std::string::npos) {
+                ext_mod_name = ext_mod_name.substr(at + 1);
+            }
+            src.append(ext_mod_name);
             src += ", only: ";
             std::string import_name;
             append_import_name(import_name);
@@ -1596,6 +1614,15 @@ public:
         }
         handle_line_truncation(r, 2);
         r += "\n";
+        if (x.m_ignore_tkr != nullptr) {
+            std::string letters;
+            if (x.m_ignore_tkr->m_type) letters += 't';
+            if (x.m_ignore_tkr->m_kind) letters += 'k';
+            if (x.m_ignore_tkr->m_rank) letters += 'r';
+            if (x.m_ignore_tkr->m_device) letters += 'd';
+            if (x.m_ignore_tkr->m_contiguous) letters += 'c';
+            r += indent + "!dir$ ignore_tkr (" + letters + ") " + std::string(x.m_name) + "\n";
+        }
         src = r;
     }
 
@@ -3071,7 +3098,12 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(System, "system")
             SET_INTRINSIC_SUBROUTINE_NAME(Sleep, "sleep")
             SET_INTRINSIC_SUBROUTINE_NAME(Chdir, "chdir")
+            SET_INTRINSIC_SUBROUTINE_NAME(Rename, "rename")
             SET_INTRINSIC_SUBROUTINE_NAME(Etime, "etime")
+            SET_INTRINSIC_SUBROUTINE_NAME(GetLog, "getlog")
+            SET_INTRINSIC_SUBROUTINE_NAME(Itime, "itime")
+            SET_INTRINSIC_SUBROUTINE_NAME(FDate, "fdate")
+            SET_INTRINSIC_SUBROUTINE_NAME(HostNm, "hostnm")
             SET_INTRINSIC_SUBROUTINE_NAME(CoSum, "co_sum")
             SET_INTRINSIC_SUBROUTINE_NAME(CoBroadcast, "co_broadcast")
             SET_INTRINSIC_SUBROUTINE_NAME(CoMax, "co_max")
@@ -3279,7 +3311,45 @@ public:
             visit_expr(*x.m_args[0]);
             out += src;
         }
-        for (size_t i = 1; i < x.n_args; i++) {
+        size_t n_print_args = x.n_args;
+        switch (static_cast<ASRUtils::IntrinsicArrayFunctions>(x.m_arr_intrinsic_id)) {
+            case ASRUtils::IntrinsicArrayFunctions::Sum:
+            case ASRUtils::IntrinsicArrayFunctions::Product:
+            case ASRUtils::IntrinsicArrayFunctions::MaxVal:
+            case ASRUtils::IntrinsicArrayFunctions::MinVal:
+            case ASRUtils::IntrinsicArrayFunctions::Iany:
+            case ASRUtils::IntrinsicArrayFunctions::Iall:
+            case ASRUtils::IntrinsicArrayFunctions::Iparity: {
+                if ((x.m_overload_id == 2 && x.n_args == 3) ||
+                    (x.m_overload_id == 3 && x.n_args == 4)) {
+                    n_print_args = x.n_args - 1;
+                }
+                break;
+            }
+            case ASRUtils::IntrinsicArrayFunctions::Reduce: {
+                if ((x.m_overload_id == 2 && x.n_args == 4) ||
+                    (x.m_overload_id == 3 && x.n_args == 5)) {
+                    n_print_args = x.n_args - 1;
+                }
+                break;
+            }
+            case ASRUtils::IntrinsicArrayFunctions::MaxLoc:
+            case ASRUtils::IntrinsicArrayFunctions::MinLoc: {
+                if (x.n_args == 6) {
+                    n_print_args = 5;
+                }
+                break;
+            }
+            case ASRUtils::IntrinsicArrayFunctions::FindLoc: {
+                if (x.n_args == 7) {
+                    n_print_args = 6;
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        for (size_t i = 1; i < n_print_args; i++) {
             out += ", ";
             visit_expr(*x.m_args[i]);
             out += src;
@@ -3884,7 +3954,8 @@ public:
         if (x.m_kind == ASR::cast_kindType::IntegerToLogical ||
             x.m_kind == ASR::cast_kindType::ClassToStruct ||
             x.m_kind == ASR::cast_kindType::ClassToClass ||
-            x.m_kind == ASR::cast_kindType::ClassToIntrinsic) {
+            x.m_kind == ASR::cast_kindType::ClassToIntrinsic ||
+            x.m_kind == ASR::cast_kindType::StringToArray) {
             return;
         }
 
@@ -3940,6 +4011,10 @@ public:
     }
 
     void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t &x) {
+        this->visit_expr(*x.m_arg);
+    }
+
+    void visit_BufferCast(const ASR::BufferCast_t &x) {
         this->visit_expr(*x.m_arg);
     }
 

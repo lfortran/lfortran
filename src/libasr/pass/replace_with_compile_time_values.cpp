@@ -87,6 +87,12 @@ class CompileTimeValueReplacer: public ASR::BaseExprReplacer<CompileTimeValueRep
         replace_ExprMethod(x, &ASR::BaseExprReplacer<CompileTimeValueReplacer>::replace_ArrayItem);
     }
 
+    // The value of a named constant array is 1-based, so replacing the base
+    // of a non-constant section would lose the array's declared bounds.
+    void replace_ArraySection(ASR::ArraySection_t* x) {
+        replace_ExprMethod(x, &ASR::BaseExprReplacer<CompileTimeValueReplacer>::replace_ArraySection);
+    }
+
     void replace_StringSection(ASR::StringSection_t* x) {
         replace_ExprMethod(x, &ASR::BaseExprReplacer<CompileTimeValueReplacer>::replace_StringSection);
     }
@@ -167,6 +173,10 @@ class ExprVisitor: public ASR::CallReplacerOnExpressionsVisitor<ExprVisitor> {
 
     void visit_ArrayItem(const ASR::ArrayItem_t& x) {
         visit_ExprMethod(x, &ASR::CallReplacerOnExpressionsVisitor<ExprVisitor>::visit_ArrayItem);
+    }
+
+    void visit_ArraySection(const ASR::ArraySection_t& x) {
+        visit_ExprMethod(x, &ASR::CallReplacerOnExpressionsVisitor<ExprVisitor>::visit_ArraySection);
     }
 
     void visit_StringSection(const ASR::StringSection_t& x) {

@@ -1,10 +1,10 @@
 
-type :: __module_prif_prif_dummy_team_descriptor
-end type __module_prif_prif_dummy_team_descriptor
+type :: __module_4_prif_prif_dummy_team_descriptor
+end type __module_4_prif_prif_dummy_team_descriptor
 
-type :: __module_prif_prif_team_type
-    type(__module_prif_prif_dummy_team_descriptor), pointer :: info
-end type __module_prif_prif_team_type
+type :: __module_4_prif_prif_team_type
+    type(__module_4_prif_prif_dummy_team_descriptor), pointer :: info
+end type __module_4_prif_prif_team_type
 
 type, bind(c) :: prif_coarray_handle
     type(c_ptr) :: info
@@ -16,9 +16,8 @@ implicit none
 integer(8), pointer, save :: a
 integer(8) :: old
 integer(4) :: stat
-integer(4) :: stat1
-call __module_prif_prif_init(stat1)
-call __module_prif_prif_sync_all()
+call __module_4_prif_prif_init()
+call __module_4_prif_prif_sync_all()
 call lcompilers_prif_atomic_add(__cac_a__coarray_handle, [int(1, kind=8)], int(0, kind=8), int(2, kind=8))
 call lcompilers_prif_atomic_and_stat(__cac_a__coarray_handle, [int(1, kind=8)], int(0, kind=8), int(3, kind=8), stat)
 call lcompilers_prif_atomic_or_stat(__cac_a__coarray_handle, [int(lcompilers_prif_this_image(), kind=8)], int(0, kind=8),&
@@ -30,17 +29,16 @@ call lcompilers_prif_atomic_fetch_and_stat(__cac_a__coarray_handle, [int(1, kind
 call lcompilers_prif_atomic_fetch_or_stat(__cac_a__coarray_handle, [int(1, kind=8)], int(0, kind=8), int(4, kind=8), old,&
          stat)
 call lcompilers_prif_atomic_fetch_xor(__cac_a__coarray_handle, [int(1, kind=8)], int(0, kind=8), int(1, kind=8), old)
-call __module_prif_prif_stop(.false.)
+call __module_4_prif_prif_stop(.false.)
 
 contains
 
 subroutine __lfortran_global_init_coarray_atomic_02()
     logical(4), save :: __lfortran_global_init_done = .false.
-    integer(4) :: stat
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init(stat)
-        call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 8_8, null(), __cac_a__coarray_handle,&
+        call __module_4_prif_prif_init()
+        call __module_4_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 8_8, null(), __cac_a__coarray_handle,&
          __cac_a__coarray_data)
         call c_f_pointer(__cac_a__coarray_data, a)
         a = 0_8
@@ -48,7 +46,7 @@ subroutine __lfortran_global_init_coarray_atomic_02()
 end subroutine __lfortran_global_init_coarray_atomic_02
 
 interface
-    subroutine __module_prif_prif_allocate_coarray(lcobounds, ucobounds, size_in_bytes, final_proc, coarray_handle,&
+    subroutine __module_4_prif_prif_allocate_coarray(lcobounds, ucobounds, size_in_bytes, final_proc, coarray_handle,&
          allocated_memory, stat, errmsg, errmsg_alloc)
         type(c_ptr), intent(out) :: allocated_memory
         type(prif_coarray_handle), intent(out) :: coarray_handle
@@ -59,129 +57,129 @@ interface
         integer(8), intent(in) :: size_in_bytes
         integer(4), intent(out), optional :: stat
         integer(8), dimension(:), intent(in) :: ucobounds
-    end subroutine __module_prif_prif_allocate_coarray
+    end subroutine __module_4_prif_prif_allocate_coarray
 end interface
 
 interface
-    subroutine __module_prif_prif_atomic_add(image_num, coarray_handle, offset, value, stat)
+    subroutine __module_4_prif_prif_atomic_add(image_num, coarray_handle, offset, value, stat)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(4), intent(in) :: image_num
         integer(8), intent(in) :: offset
         integer(4), intent(out), optional :: stat
         integer(8), intent(in) :: value
-    end subroutine __module_prif_prif_atomic_add
+    end subroutine __module_4_prif_prif_atomic_add
 end interface
 
 interface
-    subroutine __module_prif_prif_atomic_and(image_num, coarray_handle, offset, value, stat)
+    subroutine __module_4_prif_prif_atomic_and(image_num, coarray_handle, offset, value, stat)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(4), intent(in) :: image_num
         integer(8), intent(in) :: offset
         integer(4), intent(out), optional :: stat
         integer(8), intent(in) :: value
-    end subroutine __module_prif_prif_atomic_and
+    end subroutine __module_4_prif_prif_atomic_and
 end interface
 
 interface
-    subroutine __module_prif_prif_atomic_fetch_add(image_num, coarray_handle, offset, value, old, stat)
-        type(prif_coarray_handle), intent(in) :: coarray_handle
-        integer(4), intent(in) :: image_num
-        integer(8), intent(in) :: offset
-        integer(8), intent(out) :: old
-        integer(4), intent(out), optional :: stat
-        integer(8), intent(in) :: value
-    end subroutine __module_prif_prif_atomic_fetch_add
-end interface
-
-interface
-    subroutine __module_prif_prif_atomic_fetch_and(image_num, coarray_handle, offset, value, old, stat)
+    subroutine __module_4_prif_prif_atomic_fetch_add(image_num, coarray_handle, offset, value, old, stat)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(4), intent(in) :: image_num
         integer(8), intent(in) :: offset
         integer(8), intent(out) :: old
         integer(4), intent(out), optional :: stat
         integer(8), intent(in) :: value
-    end subroutine __module_prif_prif_atomic_fetch_and
+    end subroutine __module_4_prif_prif_atomic_fetch_add
 end interface
 
 interface
-    subroutine __module_prif_prif_atomic_fetch_or(image_num, coarray_handle, offset, value, old, stat)
+    subroutine __module_4_prif_prif_atomic_fetch_and(image_num, coarray_handle, offset, value, old, stat)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(4), intent(in) :: image_num
         integer(8), intent(in) :: offset
         integer(8), intent(out) :: old
         integer(4), intent(out), optional :: stat
         integer(8), intent(in) :: value
-    end subroutine __module_prif_prif_atomic_fetch_or
+    end subroutine __module_4_prif_prif_atomic_fetch_and
 end interface
 
 interface
-    subroutine __module_prif_prif_atomic_fetch_xor(image_num, coarray_handle, offset, value, old, stat)
+    subroutine __module_4_prif_prif_atomic_fetch_or(image_num, coarray_handle, offset, value, old, stat)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(4), intent(in) :: image_num
         integer(8), intent(in) :: offset
         integer(8), intent(out) :: old
         integer(4), intent(out), optional :: stat
         integer(8), intent(in) :: value
-    end subroutine __module_prif_prif_atomic_fetch_xor
+    end subroutine __module_4_prif_prif_atomic_fetch_or
 end interface
 
 interface
-    subroutine __module_prif_prif_atomic_or(image_num, coarray_handle, offset, value, stat)
+    subroutine __module_4_prif_prif_atomic_fetch_xor(image_num, coarray_handle, offset, value, old, stat)
+        type(prif_coarray_handle), intent(in) :: coarray_handle
+        integer(4), intent(in) :: image_num
+        integer(8), intent(in) :: offset
+        integer(8), intent(out) :: old
+        integer(4), intent(out), optional :: stat
+        integer(8), intent(in) :: value
+    end subroutine __module_4_prif_prif_atomic_fetch_xor
+end interface
+
+interface
+    subroutine __module_4_prif_prif_atomic_or(image_num, coarray_handle, offset, value, stat)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(4), intent(in) :: image_num
         integer(8), intent(in) :: offset
         integer(4), intent(out), optional :: stat
         integer(8), intent(in) :: value
-    end subroutine __module_prif_prif_atomic_or
+    end subroutine __module_4_prif_prif_atomic_or
 end interface
 
 interface
-    subroutine __module_prif_prif_atomic_xor(image_num, coarray_handle, offset, value, stat)
+    subroutine __module_4_prif_prif_atomic_xor(image_num, coarray_handle, offset, value, stat)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(4), intent(in) :: image_num
         integer(8), intent(in) :: offset
         integer(4), intent(out), optional :: stat
         integer(8), intent(in) :: value
-    end subroutine __module_prif_prif_atomic_xor
+    end subroutine __module_4_prif_prif_atomic_xor
 end interface
 
 interface
-    subroutine __module_prif_prif_init(stat)
-        integer(4), intent(out) :: stat
-    end subroutine __module_prif_prif_init
+    subroutine __module_4_prif_prif_init(stat)
+        integer(4), intent(out), optional :: stat
+    end subroutine __module_4_prif_prif_init
 end interface
 
 interface
-    subroutine __module_prif_prif_initial_team_index(coarray_handle, sub, initial_team_index, stat)
+    subroutine __module_4_prif_prif_initial_team_index(coarray_handle, sub, initial_team_index, stat)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(4), intent(out) :: initial_team_index
         integer(4), intent(out), optional :: stat
         integer(8), dimension(:), intent(in) :: sub
-    end subroutine __module_prif_prif_initial_team_index
+    end subroutine __module_4_prif_prif_initial_team_index
 end interface
 
 interface
-    subroutine __module_prif_prif_stop(quiet, stop_code_int, stop_code_char)
+    subroutine __module_4_prif_prif_stop(quiet, stop_code_int, stop_code_char)
         logical(1), intent(in) :: quiet
         character(len=*, kind=1), intent(in), optional :: stop_code_char
         integer(4), intent(in), optional :: stop_code_int
-    end subroutine __module_prif_prif_stop
+    end subroutine __module_4_prif_prif_stop
 end interface
 
 interface
-    subroutine __module_prif_prif_sync_all(stat, errmsg, errmsg_alloc)
+    subroutine __module_4_prif_prif_sync_all(stat, errmsg, errmsg_alloc)
         character(len=*, kind=1), intent(inout), optional :: errmsg
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
-    end subroutine __module_prif_prif_sync_all
+    end subroutine __module_4_prif_prif_sync_all
 end interface
 
 interface
-    subroutine __module_prif_prif_this_image_no_coarray(team, this_image)
-        type(__module_prif_prif_team_type), intent(in), optional :: team
+    subroutine __module_4_prif_prif_this_image_no_coarray(team, this_image)
+        type(__module_4_prif_prif_team_type), intent(in), optional :: team
         integer(4), intent(out) :: this_image
-    end subroutine __module_prif_prif_this_image_no_coarray
+    end subroutine __module_4_prif_prif_this_image_no_coarray
 end interface
 
 subroutine lcompilers_prif_atomic_add(coarray_handle, sub, offset, value)
@@ -190,8 +188,8 @@ subroutine lcompilers_prif_atomic_add(coarray_handle, sub, offset, value)
     integer(8), intent(in), value :: offset
     integer(8), dimension(:), intent(in), value :: sub
     integer(8), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_atomic_add(image_num, coarray_handle, offset, value)
+    call __module_4_prif_prif_initial_team_index(coarray_handle, sub, image_num)
+    call __module_4_prif_prif_atomic_add(image_num, coarray_handle, offset, value)
 end subroutine lcompilers_prif_atomic_add
 
 subroutine lcompilers_prif_atomic_and_stat(coarray_handle, sub, offset, value, stat)
@@ -201,8 +199,8 @@ subroutine lcompilers_prif_atomic_and_stat(coarray_handle, sub, offset, value, s
     integer(4), intent(out) :: stat
     integer(8), dimension(:), intent(in), value :: sub
     integer(8), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_atomic_and(image_num, coarray_handle, offset, value, stat)
+    call __module_4_prif_prif_initial_team_index(coarray_handle, sub, image_num)
+    call __module_4_prif_prif_atomic_and(image_num, coarray_handle, offset, value, stat)
 end subroutine lcompilers_prif_atomic_and_stat
 
 subroutine lcompilers_prif_atomic_fetch_add(coarray_handle, sub, offset, value, old)
@@ -212,8 +210,8 @@ subroutine lcompilers_prif_atomic_fetch_add(coarray_handle, sub, offset, value, 
     integer(8), intent(out) :: old
     integer(8), dimension(:), intent(in), value :: sub
     integer(8), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_atomic_fetch_add(image_num, coarray_handle, offset, value, old)
+    call __module_4_prif_prif_initial_team_index(coarray_handle, sub, image_num)
+    call __module_4_prif_prif_atomic_fetch_add(image_num, coarray_handle, offset, value, old)
 end subroutine lcompilers_prif_atomic_fetch_add
 
 subroutine lcompilers_prif_atomic_fetch_and_stat(coarray_handle, sub, offset, value, old, stat)
@@ -224,8 +222,8 @@ subroutine lcompilers_prif_atomic_fetch_and_stat(coarray_handle, sub, offset, va
     integer(4), intent(out) :: stat
     integer(8), dimension(:), intent(in), value :: sub
     integer(8), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_atomic_fetch_and(image_num, coarray_handle, offset, value, old, stat)
+    call __module_4_prif_prif_initial_team_index(coarray_handle, sub, image_num)
+    call __module_4_prif_prif_atomic_fetch_and(image_num, coarray_handle, offset, value, old, stat)
 end subroutine lcompilers_prif_atomic_fetch_and_stat
 
 subroutine lcompilers_prif_atomic_fetch_or_stat(coarray_handle, sub, offset, value, old, stat)
@@ -236,8 +234,8 @@ subroutine lcompilers_prif_atomic_fetch_or_stat(coarray_handle, sub, offset, val
     integer(4), intent(out) :: stat
     integer(8), dimension(:), intent(in), value :: sub
     integer(8), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_atomic_fetch_or(image_num, coarray_handle, offset, value, old, stat)
+    call __module_4_prif_prif_initial_team_index(coarray_handle, sub, image_num)
+    call __module_4_prif_prif_atomic_fetch_or(image_num, coarray_handle, offset, value, old, stat)
 end subroutine lcompilers_prif_atomic_fetch_or_stat
 
 subroutine lcompilers_prif_atomic_fetch_xor(coarray_handle, sub, offset, value, old)
@@ -247,8 +245,8 @@ subroutine lcompilers_prif_atomic_fetch_xor(coarray_handle, sub, offset, value, 
     integer(8), intent(out) :: old
     integer(8), dimension(:), intent(in), value :: sub
     integer(8), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_atomic_fetch_xor(image_num, coarray_handle, offset, value, old)
+    call __module_4_prif_prif_initial_team_index(coarray_handle, sub, image_num)
+    call __module_4_prif_prif_atomic_fetch_xor(image_num, coarray_handle, offset, value, old)
 end subroutine lcompilers_prif_atomic_fetch_xor
 
 subroutine lcompilers_prif_atomic_or_stat(coarray_handle, sub, offset, value, stat)
@@ -258,8 +256,8 @@ subroutine lcompilers_prif_atomic_or_stat(coarray_handle, sub, offset, value, st
     integer(4), intent(out) :: stat
     integer(8), dimension(:), intent(in), value :: sub
     integer(8), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_atomic_or(image_num, coarray_handle, offset, value, stat)
+    call __module_4_prif_prif_initial_team_index(coarray_handle, sub, image_num)
+    call __module_4_prif_prif_atomic_or(image_num, coarray_handle, offset, value, stat)
 end subroutine lcompilers_prif_atomic_or_stat
 
 subroutine lcompilers_prif_atomic_xor(coarray_handle, sub, offset, value)
@@ -268,12 +266,12 @@ subroutine lcompilers_prif_atomic_xor(coarray_handle, sub, offset, value)
     integer(8), intent(in), value :: offset
     integer(8), dimension(:), intent(in), value :: sub
     integer(8), intent(in), value :: value
-    call __module_prif_prif_initial_team_index(coarray_handle, sub, image_num)
-    call __module_prif_prif_atomic_xor(image_num, coarray_handle, offset, value)
+    call __module_4_prif_prif_initial_team_index(coarray_handle, sub, image_num)
+    call __module_4_prif_prif_atomic_xor(image_num, coarray_handle, offset, value)
 end subroutine lcompilers_prif_atomic_xor
 
 integer(4) function lcompilers_prif_this_image()
-    call __module_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
+    call __module_4_prif_prif_this_image_no_coarray(this_image=lcompilers_prif_this_image)
 end function lcompilers_prif_this_image
 
 interface

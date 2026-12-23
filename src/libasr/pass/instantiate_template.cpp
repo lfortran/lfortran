@@ -77,7 +77,11 @@ public:
             current_scope, s2c(al, new_sym_name), x->m_dependencies,
             x->n_dependencies, x->m_intent, x->m_symbolic_value,
             x->m_value, x->m_storage, t, x->m_type_declaration,
-            x->m_abi, x->m_access, x->m_presence, x->m_value_attr));
+            x->m_abi, x->m_access, x->m_presence, x->m_value_attr,
+            x->m_target_attr, x->m_contiguous_attr, x->m_bindc_name,
+            x->m_is_volatile, x->m_is_asynchronous, x->m_is_protected,
+            x->m_pass_attr, x->m_self_argument, x->m_codims, x->n_codims,
+            nullptr, ASRUtils::duplicate_ignore_tkr(al, x->m_ignore_tkr)));
 
         current_scope->add_symbol(new_sym_name, new_v);
 
@@ -148,7 +152,11 @@ public:
             al, x->base.base.loc, current_scope, x->m_name, x->m_dependencies,
             x->n_dependencies, x->m_intent, x->m_symbolic_value,
             x->m_value, x->m_storage, t, x->m_type_declaration,
-            x->m_abi, x->m_access, x->m_presence, x->m_value_attr));
+            x->m_abi, x->m_access, x->m_presence, x->m_value_attr,
+            x->m_target_attr, x->m_contiguous_attr, x->m_bindc_name,
+            x->m_is_volatile, x->m_is_asynchronous, x->m_is_protected,
+            x->m_pass_attr, x->m_self_argument, x->m_codims, x->n_codims,
+            nullptr, ASRUtils::duplicate_ignore_tkr(al, x->m_ignore_tkr)));
 
         current_scope->add_symbol(x->m_name, new_v);
 
@@ -416,7 +424,11 @@ public:
         ASR::symbol_t* s = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al,
             x->base.base.loc, current_scope, s2c(al, x->m_name), variable_dependencies_vec.p,
             variable_dependencies_vec.size(), x->m_intent, nullptr, nullptr, x->m_storage,
-            new_type, type_decl, x->m_abi, x->m_access, x->m_presence, x->m_value_attr));
+            new_type, type_decl, x->m_abi, x->m_access, x->m_presence, x->m_value_attr,
+            x->m_target_attr, x->m_contiguous_attr, x->m_bindc_name,
+            x->m_is_volatile, x->m_is_asynchronous, x->m_is_protected,
+            x->m_pass_attr, x->m_self_argument, x->m_codims, x->n_codims,
+            nullptr, ASRUtils::duplicate_ignore_tkr(al, x->m_ignore_tkr)));
         current_scope->add_symbol(x->m_name, s);
 
         return s;
@@ -911,7 +923,11 @@ public:
             current_scope, s2c(al, new_sym_name), x->m_dependencies,
             x->n_dependencies, x->m_intent, x->m_symbolic_value,
             x->m_value, x->m_storage, t, x->m_type_declaration,
-            x->m_abi, x->m_access, x->m_presence, x->m_value_attr));
+            x->m_abi, x->m_access, x->m_presence, x->m_value_attr,
+            x->m_target_attr, x->m_contiguous_attr, x->m_bindc_name,
+            x->m_is_volatile, x->m_is_asynchronous, x->m_is_protected,
+            x->m_pass_attr, x->m_self_argument, x->m_codims, x->n_codims,
+            nullptr, ASRUtils::duplicate_ignore_tkr(al, x->m_ignore_tkr)));
 
         current_scope->add_symbol(new_sym_name, new_v);
 
@@ -977,7 +993,11 @@ public:
                 al, x->base.base.loc, current_scope, x->m_name, x->m_dependencies,
                 x->n_dependencies, x->m_intent, x->m_symbolic_value,
                 x->m_value, x->m_storage, t, x->m_type_declaration,
-                x->m_abi, x->m_access, x->m_presence, x->m_value_attr));
+                x->m_abi, x->m_access, x->m_presence, x->m_value_attr,
+                x->m_target_attr, x->m_contiguous_attr, x->m_bindc_name,
+                x->m_is_volatile, x->m_is_asynchronous, x->m_is_protected,
+                x->m_pass_attr, x->m_self_argument, x->m_codims, x->n_codims,
+                nullptr, ASRUtils::duplicate_ignore_tkr(al, x->m_ignore_tkr)));
             current_scope->add_symbol(x->m_name, v);
         }
         return v;
@@ -1200,6 +1220,31 @@ static ASR::asr_t* construct_local_type(Allocator& al, ASR::asr_t* result,
     if (ASR::is_a<ASR::StructType_t>(*c->m_type)) {
         c->m_type = ASRUtils::make_StructType_t_util(al, c->m_type->base.loc,
             local_type, ASR::down_cast<ASR::StructType_t>(c->m_type)->m_is_cstruct);
+    }
+    return result;
+}
+
+// Ensures the derived type symbol of a structure constructor or constant is
+// visible from `scope`, importing it as an ExternalSymbol when a template
+// defined in another module is instantiated where the type is not in scope.
+template <typename T>
+static ASR::asr_t* make_constructor_dt_visible(Allocator& al, ASR::asr_t* result,
+        SymbolTable* scope) {
+    T* copy = ASR::down_cast2<T>(result);
+    ASR::symbol_t* dt_sym = copy->m_dt_sym;
+    if (dt_sym == nullptr || ASRUtils::is_visible_from(dt_sym, scope)) {
+        return result;
+    }
+    ASR::symbol_t* definition = ASRUtils::symbol_get_past_external(dt_sym);
+    ASR::symbol_t* reference = ASRUtils::import_symbol(al, definition, scope,
+        ASR::accessType::Private, "1_");
+    if (reference != dt_sym) {
+        copy->m_dt_sym = reference;
+        if (copy->m_type != nullptr && ASR::is_a<ASR::StructType_t>(*copy->m_type)) {
+            copy->m_type = ASRUtils::make_StructType_t_util(al,
+                copy->base.base.loc, reference,
+                ASR::down_cast<ASR::StructType_t>(copy->m_type)->m_is_cstruct);
+        }
     }
     return result;
 }
@@ -1575,7 +1620,8 @@ public:
             x->m_intent, nullptr, nullptr, x->m_storage,
             new_type, type_decl, x->m_abi, x->m_access, x->m_presence, x->m_value_attr,
             x->m_target_attr, x->m_contiguous_attr, x->m_bindc_name, x->m_is_volatile,
-            x->m_is_asynchronous, x->m_is_protected, x->m_pass_attr, x->m_self_argument));
+            x->m_is_asynchronous, x->m_is_protected, x->m_pass_attr, x->m_self_argument,
+            nullptr, 0, nullptr, ASRUtils::duplicate_ignore_tkr(al, x->m_ignore_tkr)));
         target_scope->add_symbol(new_sym_name, s);
 
         // The initializer of a named constant may refer to the template's
@@ -2429,22 +2475,42 @@ public:
             && is_in_template(ASRUtils::symbol_parent_symtab(s));
     }
 
+    SymbolTable* import_host_scope() {
+        SymbolTable* host = target_scope;
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+        if (owner != nullptr && ASR::is_a<ASR::Struct_t>(*owner)
+                && host->parent != nullptr) {
+            host = host->parent;
+            SymbolTable* source_host = ASRUtils::symbol_parent_symtab(owner);
+            while (host->parent != nullptr && is_template_scope(
+                    host->asr_owner != nullptr ? host : source_host)) {
+                host = host->parent;
+                source_host = source_host != nullptr ? source_host->parent : nullptr;
+            }
+        }
+        return host;
+    }
+
     // A structure constructor of a procedure-local type, e.g. in the
     // initializer of a named constant, constructs the instantiated type.
     ASR::asr_t* duplicate_StructConstructor(ASR::StructConstructor_t* x) {
         ASR::asr_t* result = BaseExprStmtDuplicator<SymbolInstantiator>
             ::duplicate_StructConstructor(x);
         ASR::symbol_t* dt_sym = ASRUtils::symbol_get_past_external(x->m_dt_sym);
-        return construct_local_type<ASR::StructConstructor_t>(al, result,
+        result = construct_local_type<ASR::StructConstructor_t>(al, result,
             is_procedure_local_type(dt_sym) ? instantiate_local_type(dt_sym) : nullptr);
+        return make_constructor_dt_visible<ASR::StructConstructor_t>(
+            al, result, import_host_scope());
     }
 
     ASR::asr_t* duplicate_StructConstant(ASR::StructConstant_t* x) {
         ASR::asr_t* result = BaseExprStmtDuplicator<SymbolInstantiator>
             ::duplicate_StructConstant(x);
         ASR::symbol_t* dt_sym = ASRUtils::symbol_get_past_external(x->m_dt_sym);
-        return construct_local_type<ASR::StructConstant_t>(al, result,
+        result = construct_local_type<ASR::StructConstant_t>(al, result,
             is_procedure_local_type(dt_sym) ? instantiate_local_type(dt_sym) : nullptr);
+        return make_constructor_dt_visible<ASR::StructConstant_t>(
+            al, result, import_host_scope());
     }
 
     // The instance of the procedure-local type `struct_sym` in the
@@ -3547,7 +3613,8 @@ public:
             ::duplicate_StructConstructor(x);
         ASR::symbol_t* local_type = instantiated_local_type(
             ASRUtils::symbol_get_past_external(x->m_dt_sym));
-        return construct_local_type<ASR::StructConstructor_t>(al, result, local_type);
+        result = construct_local_type<ASR::StructConstructor_t>(al, result, local_type);
+        return make_constructor_dt_visible<ASR::StructConstructor_t>(al, result, new_scope);
     }
 
     ASR::asr_t* duplicate_StructConstant(ASR::StructConstant_t* x) {
@@ -3555,7 +3622,8 @@ public:
             ::duplicate_StructConstant(x);
         ASR::symbol_t* local_type = instantiated_local_type(
             ASRUtils::symbol_get_past_external(x->m_dt_sym));
-        return construct_local_type<ASR::StructConstant_t>(al, result, local_type);
+        result = construct_local_type<ASR::StructConstant_t>(al, result, local_type);
+        return make_constructor_dt_visible<ASR::StructConstant_t>(al, result, new_scope);
     }
 
     /* stmt */
@@ -3570,6 +3638,58 @@ public:
         ASR::symbol_t* m = new_scope->get_symbol(ASRUtils::symbol_name(x->m_m));
         LCOMPILERS_ASSERT(m != nullptr && ASR::is_a<ASR::Block_t>(*m));
         return ASR::make_BlockCall_t(al, x->base.base.loc, x->m_label, m);
+    }
+
+    ASR::symbol_t* make_symbol_visible(ASR::symbol_t* symbol) {
+        if (!symbol || ASRUtils::is_visible_from(symbol, new_scope)) return symbol;
+        ASR::symbol_t* definition = ASRUtils::symbol_get_past_external(symbol);
+        return ASRUtils::import_symbol(al, definition, new_scope,
+            ASR::accessType::Private, "1_");
+    }
+
+    ASR::asr_t* duplicate_Allocate(ASR::Allocate_t* x) {
+        auto* alloc = ASR::down_cast2<ASR::Allocate_t>(
+            BaseExprStmtDuplicator<BodyInstantiator>::duplicate_Allocate(x));
+        for (size_t i = 0; i < alloc->n_args; i++) {
+            auto& arg = alloc->m_args[i];
+            if (!arg.m_sym_subclass) continue;
+            ASR::symbol_t* sub = ASRUtils::symbol_get_past_external(arg.m_sym_subclass);
+            std::string name = ASRUtils::symbol_name(sub);
+            if (ASR::symbol_t* local_type = instantiated_local_type(sub)) {
+                arg.m_sym_subclass = local_type;
+            } else if (symbol_subs.find(name) != symbol_subs.end()) {
+                arg.m_sym_subclass = make_symbol_visible(symbol_subs[name]);
+            } else if (ASR::symbol_t* owner = ASRUtils::get_asr_owner(sub);
+                    owner && ASR::is_a<ASR::Template_t>(*owner)) {
+                SymbolTable* sub_scope = ASRUtils::symbol_parent_symtab(sub);
+                SymbolTable* o = old_scope;
+                SymbolTable* n = new_scope;
+                while (o != nullptr && n != nullptr && o != sub_scope) {
+                    o = o->parent;
+                    n = n->parent;
+                }
+                if (o == sub_scope && n != nullptr) {
+                    std::string new_name = n->get_unique_name("__asr_" + name, false);
+                    SymbolInstantiator t_i(al, template_scope, n,
+                        type_subs, symbol_subs, new_name, sub);
+                    ASR::symbol_t* inst_sub = t_i.instantiate();
+                    BodyInstantiator t_b(al, template_scope, type_subs, symbol_subs,
+                        inst_sub, sub, instantiated_bodies);
+                    t_b.instantiate();
+                    arg.m_sym_subclass = make_symbol_visible(inst_sub);
+                } else {
+                    arg.m_sym_subclass = make_symbol_visible(arg.m_sym_subclass);
+                }
+            } else {
+                arg.m_sym_subclass = make_symbol_visible(arg.m_sym_subclass);
+            }
+            if (arg.m_type && ASR::is_a<ASR::StructType_t>(*arg.m_type)) {
+                auto* s = ASR::down_cast<ASR::StructType_t>(arg.m_type);
+                arg.m_type = ASRUtils::make_StructType_t_util(
+                    al, s->base.base.loc, arg.m_sym_subclass, s->m_is_cstruct);
+            }
+        }
+        return &alloc->base.base;
     }
 
     ASR::asr_t* duplicate_Assignment(ASR::Assignment_t *x) {

@@ -207,10 +207,10 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_13gpu_
     __gpu_slot = (__flat_idx / 32);
     if ((__gpu_first_chunk != 0)) {
         if (((int)(((((blockIdx.x * blockDim.x) + threadIdx.x) - ((((blockIdx.x * blockDim.x) + threadIdx.x) / 32) * 32)) == 0) && (((blockIdx.x * blockDim.x) + threadIdx.x) < __gpu_stride)))) {
-            t[((int)((__gpu_slot + 1)) - (__lb_t_0))] =  -3.40282346999999984e+38f;
+            t[((int)((__gpu_slot + 1)) - (__lb_t_0))] =  -3.40282346638528860e+38f;
         }
     }
-    __gpu_accumulator =  -3.40282346999999984e+38f;
+    __gpu_accumulator =  -3.40282346638528860e+38f;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) < __gpu_stride)) {
         const int __lfortran_end_1 = (((__gpu_iterations - ((blockIdx.x * blockDim.x) + threadIdx.x)) / (4 * __gpu_stride)) - 1);
         for (__gpu_group = 0; __gpu_group <= __lfortran_end_1; __gpu_group++) {
