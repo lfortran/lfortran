@@ -15646,6 +15646,25 @@ ASR::asr_t* make_print_t_util(Allocator& al, const Location& loc,
     }
 }
 
+ASR::expr_t* get_sequence_dummy_string_length(ASR::ttype_t* arg_type,
+        ASR::ttype_t* dummy_type, ASR::array_physical_typeType cast_physical_type) {
+    if ((cast_physical_type != ASR::array_physical_typeType::PointerArray &&
+         cast_physical_type != ASR::array_physical_typeType::FixedSizeArray) ||
+        !is_character(*arg_type) || !is_character(*dummy_type) ||
+        !is_array(arg_type) || !is_array(dummy_type) ||
+        extract_physical_type(arg_type) ==
+            ASR::array_physical_typeType::StringArraySinglePointer) {
+        return nullptr;
+    }
+    ASR::String_t* arg_str = get_string_type(arg_type);
+    ASR::String_t* dummy_str = get_string_type(dummy_type);
+    if (arg_str->m_kind != 1 || dummy_str->m_kind != 1 ||
+        dummy_str->m_len_kind != ASR::string_length_kindType::ExpressionLength) {
+        return nullptr;
+    }
+    return dummy_str->m_len;
+}
+
 void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
     ASR::call_arg_t* a_args, size_t n_args, ASR::expr_t* a_dt, ASR::stmt_t** cast_stmt,
     bool implicit_argument_casting, SymbolTable* current_scope, std::optional<std::reference_wrapper<SetChar>> current_function_dependencies) {
@@ -15738,31 +15757,6 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 arg->base.loc, cast_target_type));
         }
         return cast_target_type;
-    };
-
-    // The declared length of an array dummy of default character kind that is
-    // passed as a pointer to its data. The actual argument is associated with
-    // such a dummy by the sequence of its characters, so its elements can have
-    // another length (F2023 15.5.2.12). A null pointer if the length is
-    // assumed, or if the arguments are not such character arrays.
-    auto get_sequence_dummy_string_length = [](ASR::ttype_t* arg_type,
-            ASR::ttype_t* dummy_type,
-            ASR::array_physical_typeType cast_physical_type) -> ASR::expr_t* {
-        if ((cast_physical_type != ASR::array_physical_typeType::PointerArray &&
-             cast_physical_type != ASR::array_physical_typeType::FixedSizeArray) ||
-            !ASRUtils::is_character(*arg_type) ||
-            !ASRUtils::is_character(*dummy_type) ||
-            ASRUtils::extract_physical_type(arg_type) ==
-                ASR::array_physical_typeType::StringArraySinglePointer) {
-            return nullptr;
-        }
-        ASR::String_t* arg_str = ASRUtils::get_string_type(arg_type);
-        ASR::String_t* dummy_str = ASRUtils::get_string_type(dummy_type);
-        if (arg_str->m_kind != 1 || dummy_str->m_kind != 1 ||
-            dummy_str->m_len_kind != ASR::string_length_kindType::ExpressionLength) {
-            return nullptr;
-        }
-        return dummy_str->m_len;
     };
 
     struct HasFunctionParam : public ASR::BaseWalkVisitor<HasFunctionParam> {
@@ -16339,7 +16333,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     dimensions = nullptr;
                 } else if (ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) {
                     dimensions = &dimension_;
-                    string_length = get_sequence_dummy_string_length(
+                    string_length = ASRUtils::get_sequence_dummy_string_length(
                         arg_type, orig_arg_type, cast_physical_type);
                     if (string_length != nullptr &&
                             !ASRUtils::is_value_constant(string_length)) {
@@ -16479,7 +16473,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     param_deps.visit_expr(*entry.orig_arg_array_t->m_dims[d].m_length);
                 }
             }
-            ASR::expr_t* string_length = get_sequence_dummy_string_length(
+            ASR::expr_t* string_length = ASRUtils::get_sequence_dummy_string_length(
                 ASRUtils::expr_type(entry.arg), entry.orig_arg_type,
                 entry.cast_physical_type);
             if (string_length != nullptr) {

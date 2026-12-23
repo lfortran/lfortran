@@ -329,6 +329,16 @@ ASR::ttype_t* rebind_prepared_array_shape(Allocator& al, ASR::ttype_t* type,
         ASRUtils::extract_physical_type(type), true) : type;
 }
 
+// The array type `type` with the character length of `array_type`
+ASR::ttype_t* with_string_length_of(Allocator& al, ASR::ttype_t* type,
+        ASR::ttype_t* array_type) {
+    ASR::String_t* array_str = ASRUtils::get_string_type(array_type);
+    return ASRUtils::with_changed<ASR::String_t>(al, type, [&](ASR::String_t &str) {
+        str.m_len = array_str->m_len;
+        str.m_len_kind = array_str->m_len_kind;
+    });
+}
+
 ASR::expr_t* rebuild_array_physical_cast(Allocator& al,
         ASR::ArrayPhysicalCast_t* cast, ASR::expr_t* prepared_arg=nullptr) {
     ASR::expr_t* arg = prepared_arg ? prepared_arg : cast->m_arg;
@@ -336,7 +346,14 @@ ASR::expr_t* rebuild_array_physical_cast(Allocator& al,
     // An assumed-rank conversion can intentionally change the rank.
     if (ASRUtils::extract_n_dims_from_ttype(type) ==
             ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(arg))) {
+        ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
         type = rebind_prepared_array_shape(al, type, arg);
+        if (type != cast->m_type && ASRUtils::is_character(*type) &&
+                ASRUtils::is_character(*arg_type)) {
+            // The extents count elements of the operand now, not those of a
+            // dummy argument, which can have another length.
+            type = with_string_length_of(al, type, arg_type);
+        }
     }
     return ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(al,
         cast->base.base.loc, arg,
@@ -6988,8 +7005,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             // sections or array expressions.
             if (func_type && i < func_type->n_arg_types &&
                 ASRUtils::is_array(func_type->m_arg_types[i]) &&
-                !ASRUtils::is_pointer(ASRUtils::type_get_past_allocatable(
-                    ASRUtils::expr_type(cast->m_arg)))) {
+                (!ASRUtils::is_pointer(ASRUtils::type_get_past_allocatable(
+                    ASRUtils::expr_type(cast->m_arg))) ||
+                 // rebuild_array_physical_cast keeps constant extents, so the
+                 // length of a character dummy has to be rebound here.
+                 ASRUtils::is_fixed_size_array(ASRUtils::type_get_past_allocatable_pointer(
+                    func_type->m_arg_types[i])))) {
                 ASR::ttype_t* orig_t = ASRUtils::type_get_past_allocatable_pointer(
                     func_type->m_arg_types[i]);
                 ASR::ttype_t* cast_t = ASRUtils::type_get_past_allocatable_pointer(
@@ -7000,8 +7021,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     ? ASR::down_cast<ASR::Array_t>(cast_t) : nullptr;
                 if (orig_arg_array_t && cast_array_t &&
                     orig_arg_array_t->n_dims == cast_array_t->n_dims &&
-                    orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::AssumedRankArray &&
-                    !ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) {
+                    orig_arg_array_t->m_physical_type != ASR::array_physical_typeType::AssumedRankArray) {
+                    // The declared length of a character dummy is rebound like
+                    // its extents.
+                    ASR::expr_t* string_length = ASRUtils::get_sequence_dummy_string_length(
+                        ASRUtils::expr_type(cast->m_arg), func_type->m_arg_types[i],
+                        cast->m_new);
                     class CheckFunctionParams: public ASR::BaseWalkVisitor<CheckFunctionParams> {
                     public:
                         ASR::call_arg_t* args;
@@ -7026,6 +7051,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                         if (orig_arg_array_t->m_dims[d].m_length) {
                             check_fp.visit_expr(*orig_arg_array_t->m_dims[d].m_length);
                         }
+                    }
+                    if (string_length != nullptr) {
+                        check_fp.visit_expr(*string_length);
                     }
                     if (check_fp.found && !check_fp.missing_arg) {
                         Vec<ASR::dimension_t> dims;
@@ -7076,10 +7104,26 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                                     !ASRUtils::has_unbounded_pointer_array_item(dims[d].m_start);
                             if (!valid) break;
                         }
+                        if (valid && string_length != nullptr) {
+                            ASR::expr_t* repl = r.replace_FunctionParam_with_arg(string_length);
+                            string_length = (repl == string_length)
+                                ? dup.duplicate_expr(repl) : repl;
+                            norm.current_expr = &string_length;
+                            norm.replace_expr(string_length);
+                            valid = c.check_and_update_symbols(string_length) &&
+                                    !ASRUtils::has_unbounded_pointer_array_item(string_length);
+                        }
                         if (valid) {
                             ASR::ttype_t* new_type = ASRUtils::duplicate_type_mutable(
                                 al, cast->m_type, &dims, cast->m_new, true);
                             cast->m_type = ASR::intern_ttype_tree(al, new_type);
+                            if (string_length != nullptr) {
+                                cast->m_type = ASRUtils::with_changed<ASR::String_t>(al,
+                                    cast->m_type, [&](ASR::String_t &str) {
+                                        str.m_len = string_length;
+                                        str.m_len_kind = ASR::string_length_kindType::ExpressionLength;
+                                    });
+                            }
                         } else {
                             // Dependent dims could not be rebound to the prepared
                             // actuals; fall back to the actual's own dimensions so
@@ -7112,6 +7156,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                                 cast->m_type = ASRUtils::duplicate_type(
                                     al, cast->m_type, &empty_dims, cast->m_new, true);
                             }
+                            if (string_length != nullptr) {
+                                cast->m_type = with_string_length_of(al,
+                                    cast->m_type, arg_t);
+                            }
                         }
                     }
                 }
@@ -7122,7 +7170,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             }
 
             // Simplify any non-constant expressions (e.g. array sections or
-            // reductions) remaining in cast->m_type dimensions, since
+            // reductions) remaining in cast->m_type dimensions, or in the
+            // length of a character dummy, since
             // visit_ttype is intentionally a no-op in ArgSimplifier.
             ASR::dimension_t* cast_dims = nullptr;
             size_t n_cast_dims = ASRUtils::extract_dimensions_from_ttype(cast->m_type, cast_dims);
@@ -7139,7 +7188,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     break;
                 }
             }
-            if (has_complex_dim) {
+            bool has_complex_length = func_type && i < func_type->n_arg_types &&
+                ASRUtils::get_sequence_dummy_string_length(
+                    ASRUtils::expr_type(cast->m_arg), func_type->m_arg_types[i],
+                    cast->m_new) != nullptr &&
+                is_complex_dim(ASRUtils::get_string_type(cast->m_type)->m_len);
+            if (has_complex_dim || has_complex_length) {
                 ASR::ttype_t* new_type = ASRUtils::duplicate_type_mutable(al, cast->m_type);
                 ASR::dimension_t* new_dims = nullptr;
                 size_t n_new_dims = ASRUtils::extract_dimensions_from_ttype(new_type, new_dims);
@@ -7154,6 +7208,11 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                         hoist_reductions_lowered_to_loop(&new_dims[d].m_length);
                         visit_expr(*new_dims[d].m_length);
                     }
+                }
+                if (has_complex_length) {
+                    ASR::String_t* str = ASRUtils::get_string_type(new_type);
+                    hoist_reductions_lowered_to_loop(&str->m_len);
+                    visit_expr(*str->m_len);
                 }
                 lhs_var = lhs_var_copy;
                 cast->m_type = ASR::intern_ttype_tree(al, new_type);

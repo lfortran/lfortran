@@ -5915,6 +5915,14 @@ inline bool is_stringToArray_cast_needed(ASR::ttype_t* const argument_ty, ASR::t
 
 ASR::Cast_t* cast_string_to_array(Allocator &al, ASR::expr_t* const string_expr, ASR::ttype_t* const array_type);
 
+// The declared length of an array dummy of default character kind that is passed
+// as a pointer to its data. The actual argument is associated with such a dummy
+// by the sequence of its characters, so its elements can have another length
+// (F2023 15.5.2.12). A null pointer if the length is assumed, or if the
+// arguments are not such character arrays.
+ASR::expr_t* get_sequence_dummy_string_length(ASR::ttype_t* arg_type,
+    ASR::ttype_t* dummy_type, ASR::array_physical_typeType cast_physical_type);
+
 void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
     ASR::call_arg_t* a_args, size_t n_args, ASR::expr_t* a_dt, ASR::stmt_t** cast_stmt,
     bool implicit_argument_casting, SymbolTable* current_scope = nullptr, std::optional<std::reference_wrapper<SetChar>> current_function_dependencies = std::nullopt);
