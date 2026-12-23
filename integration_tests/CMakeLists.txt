@@ -9788,6 +9788,7 @@ RUN(NAME intrinsics_nearest_inf_01 LABELS gfortran llvm NO_FAST_MATH)
 
 RUN(NAME pointer_component_array_section_01 LABELS gfortran llvm)
 RUN(NAME pointer_component_value_01 LABELS gfortran llvm)
+RUN(NAME pointer_component_value_02 LABELS gfortran llvm)
 
 RUN(NAME integer_kind_16_01 LABELS gfortran llvm)
 RUN(NAME integer_kind_16_02 LABELS gfortran llvm)
