@@ -11159,6 +11159,26 @@ static void terminate_pending_record(struct UNIT_FILE *uf, FILE *filep) {
     pos_nl_reset(uf);
 }
 
+// A WRITE to a sequential file makes its record the last one of the file
+// (F2018 12.3.4.3). Call this before the first byte of a record is written: if
+// the unit was positioned since the last WRITE, records can follow, and they
+// are removed. A READ can have left the stream in read mode with these records
+// in its buffer, so position the stream first (see terminate_pending_record).
+static void begin_record_write(int32_t unit_num, FILE *filep) {
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (!uf || uf->filep != filep || uf->access_id != 0
+            || !uf->may_have_trailing_data) {
+        return;
+    }
+    if (filep == stdout || filep == stderr) return;
+    fseek(filep, 0, SEEK_CUR);
+    long pos = ftell(filep);
+    if (pos >= 0) {
+        (void)!ftruncate(lfortran_fileno(filep), pos);
+    }
+    uf->may_have_trailing_data = false;
+}
+
 static void unf_write_pending_free(struct UNIT_FILE *uf) {
     internal_free(uf->unf_write_pending);
     uf->unf_write_pending = NULL;
@@ -11396,6 +11416,7 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
             if (swap) {
                 swap_element_bytes(&record_marker, sizeof(record_marker), 1);
             }
+            begin_record_write(unit_num, filep);
             fwrite(&record_marker, sizeof(record_marker), 1, filep);
             if (pending_len > 0) {
                 fwrite(uf->unf_write_pending, 1, pending_len, filep);
@@ -11414,6 +11435,7 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
         uf->pending_record = false;
         uf->pending_spaces = 0;
     }
+    begin_record_write(unit_num, filep);
     fprintf(filep, "\n");
 }
 
@@ -20802,6 +20824,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         if (swap) {
             swap_element_bytes(&record_marker, sizeof(record_marker), 1);
         }
+        begin_record_write(unit_num, filep);
         if (access_id == 0) {
             fwrite(&record_marker, sizeof(record_marker), 1, filep);
         }        
@@ -20946,6 +20969,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
             }
             bool has_data = (open_delim != '\0' || str_len > 0);
             bool starts_with_nl = (open_delim == '\0' && str_len > 0 && str[0] == '\n');
+            begin_record_write(unit_num, filep);
             flush_pending_spaces_before_write(unit_num, filep, has_data, starts_with_nl);
             if (end != NULL && !is_child) {
                 if(open_delim != '\0') {
@@ -20977,20 +21001,6 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         if(iostat != NULL) *iostat = dtio_iostat;
         internal_free(wide_encoded);
         va_end(args);
-    }
-    // Only truncate actual files, not stdout/stderr
-    // This removes stale data when overwriting a file with less content
-    // Do not truncate direct access or stream access files
-    if (filep != stdout && filep != stderr && access_id == 0) {
-        struct UNIT_FILE *uf_trunc = find_unit(unit_num);
-        if (!uf_trunc || uf_trunc->may_have_trailing_data) {
-            fflush(filep);
-            long pos = ftell(filep);
-            if (pos >= 0) {
-                (void)!ftruncate(lfortran_fileno(filep), pos);
-            }
-            if (uf_trunc) uf_trunc->may_have_trailing_data = false;
-        }
     }
 }
 
@@ -24496,6 +24506,7 @@ LFORTRAN_API void _lfortran_namelist_write(
     w.is_file = true;
     w.delim = delim_mode;
 
+    begin_record_write(unit_num, filep);
     namelist_write_impl(&w, group);
 
     if (iostat) *iostat = 0;
