@@ -21203,11 +21203,12 @@ static string_read_item_kind string_read_item(char *str, int64_t len,
     bool separator_due = offset[STRING_READ_SEPARATOR_DUE]
         || (*offset == 0 && pos >= record_len);
     while (separator_due && pos < len && str[pos] == lsep) {
-        // Like GFortran, take successive records with only a separator as one.
+        // Like GFortran, take successive records with only a separator as one,
+        // although F2018 13.10.3.2 has a null value between them.
         int64_t record = pos - pos % record_len;
         int64_t next = string_read_skip_blanks(str, len, pos + 1);
-        separator_due = string_read_skip_blanks(str, len, record) == pos
-            && next >= record + record_len;
+        separator_due = next >= record + record_len
+            && string_read_skip_blanks(str, len, record) == pos;
         pos = next;
     }
     if (pos >= len) {
