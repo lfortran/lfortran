@@ -183,11 +183,11 @@ contains
             deallocate(y)
         end associate
     end subroutine
-    subroutine cc_coarray_associate_component_section()
+    subroutine cc_coarray_associate_section_range()
         type(cc_coarray_associate_t) :: d
         allocate(d%v(3)[*])
         associate (n => d%v(1:2))
-            print *, n(1)[1]
+            print *, n(1:2)[1]
         end associate
     end subroutine
 end module

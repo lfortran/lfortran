@@ -388,8 +388,8 @@ semantic error: the associate name `y` is neither allocatable nor a pointer, so 
 183 |             deallocate(y)
     |                        ^ 
 
-semantic error: a coindexed reference to this associate name of a coarray is not supported yet
+semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
    --> tests/errors/continue_compilation_coarrays.f90:190:22
     |
-190 |             print *, n(1)[1]
-    |                      ^^^^^^^ `n` is associated with a section of a coarray component or of another associate name
+190 |             print *, n(1:2)[1]
+    |                      ^^^^^^^^^ 
