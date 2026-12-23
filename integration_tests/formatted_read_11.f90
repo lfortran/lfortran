@@ -6,7 +6,17 @@ implicit none
 character(1024) :: executable
 character(3) :: a
 integer :: u, i, n, ios
-if (command_argument_count() > 0) then
+character(20) :: arg
+arg = ""
+call get_command_argument(1, arg)
+if (arg == "unterminated") then
+    ! The last record has no newline
+    read(5, '()')
+    read(5, '(a3,/)', advance="no", iostat=ios) a
+    if (ios /= 0 .or. a /= "bbb") error stop 6
+    read(5, '(a3)', iostat=ios) a
+    if (.not. is_iostat_end(ios)) error stop 7
+else if (arg == "child") then
     read(*, '(//)')
     read '(a3)', a
     if (a /= "r04") error stop 1
@@ -27,6 +37,13 @@ else
     call execute_command_line('"' // trim(executable) // &
         '" child < formatted_read_11_in.txt', exitstat=ios)
     if (ios /= 0) error stop 5
+    open(newunit=u, file="formatted_read_11_in.txt", status="replace", &
+        access="stream", form="unformatted")
+    write(u) "aaa" // new_line("a") // "bbb"
+    close(u)
+    call execute_command_line('"' // trim(executable) // &
+        '" unterminated < formatted_read_11_in.txt', exitstat=ios)
+    if (ios /= 0) error stop 8
     open(newunit=u, file="formatted_read_11_in.txt", status="old")
     close(u, status="delete")
 end if

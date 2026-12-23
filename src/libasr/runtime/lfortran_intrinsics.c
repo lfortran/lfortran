@@ -19612,7 +19612,8 @@ static void handle_read_X(InputSource *inputSource, int width, bool advance_no,
                 && pads_unterminated_record(inputSource, pad_no));
         if (c == EOF && !record_ended) {
             // The end of the last record, if it has no newline
-            if (!items_left && in_unterminated_record(inputSource)) break;
+            if (!items_left && status == -1
+                    && in_unterminated_record(inputSource)) break;
             if (iostat) *iostat = status;
             break;
         }
@@ -20077,9 +20078,15 @@ static bool handle_read_slash_after_items(InputSource *inputSource,
         control->finished = true;
         return true;
     }
+    bool in_record = in_unterminated_record(inputSource);
     int32_t status = 0;
     handle_read_slash(inputSource, &status, consumed_newline);
-    if (status != 0) {
+    if (in_record && status == -1) {
+        // The slash ends that record. The next one does not exist, which is an
+        // end of file only if it is read.
+        inputSource->record_start_pos = record_start_position(inputSource);
+        init_record_state(inputSource);
+    } else if (status != 0) {
         if (!iostat) {
             fprintf(stderr, "Runtime Error: End of file\n");
             error_exit();

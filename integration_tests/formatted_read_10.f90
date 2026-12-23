@@ -132,6 +132,29 @@ if (a /= "bbb") error stop
 rewind(u)
 read(u, '(/,a3,/)', iostat=ios) a
 if (.not. is_iostat_end(ios) .or. a /= "bbb") error stop
+! The same for a slash, which ends that record
+rewind(u)
+read(u, '()')
+read(u, '(a3,/)', advance="no", iostat=ios) a
+if (ios /= 0 .or. a /= "bbb") error stop
+read(u, '(a3)', iostat=ios) a
+if (.not. is_iostat_end(ios)) error stop
+rewind(u)
+read(u, '()')
+a = " "
+read(u, '(a2,/)', advance="no", end=30) a
+if (a /= "bb") error stop
+rewind(u)
+read(u, '()')
+read(u, '(a3,//)', advance="no", iostat=ios) a
+if (.not. is_iostat_end(ios) .or. a /= "bbb") error stop
+! TL does not go back to the record that the slash ended
+rewind(u)
+read(u, '()')
+read(u, '(a3,/,tl2)', advance="no", iostat=ios) a
+if (ios /= 0 .or. a /= "bbb") error stop
+read(u, '(a3)', iostat=ios) a
+if (.not. is_iostat_end(ios)) error stop
 close(u, status="delete")
 goto 40
 30 error stop

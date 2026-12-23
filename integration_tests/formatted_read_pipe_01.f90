@@ -33,7 +33,8 @@ program formatted_read_pipe_01
         "PQRSTUV" // nl // &
         "xy" // nl // &
         "tabbed" // nl // &
-        "last" // nl
+        "last" // nl // &
+        "r4ghi"
     integer(c_int) :: fds(2)
     integer :: i(4), j, ios
     real :: x
@@ -78,6 +79,9 @@ program formatted_read_pipe_01
     if (a /= "tab" .or. b /= "abb") error stop 11
     read(5, "(a6,t4,a3)") s, a
     if (s /= "last" .or. a /= "t") error stop 8
+    ! A slash after the last item, in a last record without a newline
+    read(5, "(a5,/)", advance="no", iostat=ios) s
+    if (ios /= 0 .or. s /= "r4ghi") error stop 12
     read(5, "(a3,t1,a3)", iostat=ios) a, b
     if (ios >= 0) error stop 9
 end program
