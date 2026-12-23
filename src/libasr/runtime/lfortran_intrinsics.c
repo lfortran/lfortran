@@ -17980,6 +17980,12 @@ typedef struct {
     int32_t record_len;     // record length for direct access
     int encoding_mode;      // 0=unknown, 1=UTF-8, 2=default
     bool rereadable;        // see file_is_rereadable
+    // The text of the current record that the statement has read, with the
+    // newline that ends it. T and TL tab within it when the file cannot seek
+    // back. record_text_pos is the next character to read again.
+    bool keep_record_text;
+    char *record_text;
+    size_t record_text_len, record_text_cap, record_text_pos;
 } InputSource;
 
 // Record lengths are stored as long, which is 32-bit on Windows. Only
@@ -18379,11 +18385,29 @@ static void parse_character_from_buffer(char* buffer, int field_len,
     }
 }
 
+static void append_record_text(InputSource *inputSource, int c)
+{
+    if (inputSource->record_text_len == inputSource->record_text_cap) {
+        inputSource->record_text_cap = inputSource->record_text_cap
+            ? 2 * inputSource->record_text_cap : 128;
+        inputSource->record_text = (char*)internal_realloc(
+            inputSource->record_text, inputSource->record_text_cap);
+    }
+    inputSource->record_text[inputSource->record_text_len++] = (char)c;
+    inputSource->record_text_pos = inputSource->record_text_len;
+}
+
 static inline int read_character(InputSource *inputSource)
 {
     switch (inputSource->inputMethod) {
 
     case INPUT_FILE: {
+        if (inputSource->record_text_pos < inputSource->record_text_len) {
+            int c = (unsigned char)inputSource->record_text[
+                inputSource->record_text_pos++];
+            if (c != '\n') inputSource->pos_in_record++;
+            return c;
+        }
         int c = input_getc(inputSource->file);
 #if defined(__EMSCRIPTEN__)
         // Recover a spurious EOF on interactive stdin: a record
@@ -18406,6 +18430,9 @@ static inline int read_character(InputSource *inputSource)
         }
         if (c != EOF && c != '\n') {
             inputSource->pos_in_record++;
+        }
+        if (c != EOF && inputSource->keep_record_text) {
+            append_record_text(inputSource, c);
         }
         return c;
     }
@@ -18437,6 +18464,9 @@ static inline char* read_line(char *buf, int size, InputSource *inputSource)
             if (!inputSource->file) {
                 return NULL;
             }
+            if (inputSource->record_text_pos < inputSource->record_text_len) {
+                return buf;
+            }
             int c = input_getc(inputSource->file);
             if (c == EOF) {
                 return NULL;
@@ -18457,6 +18487,15 @@ static inline char* read_line(char *buf, int size, InputSource *inputSource)
 
     switch (inputSource->inputMethod) {
     case INPUT_FILE: {
+        if (inputSource->keep_record_text) {
+            int c;
+            while (i < size - 1 && (c = read_character(inputSource)) != EOF) {
+                buf[i++] = (char)c;
+                if (c == '\n') break;
+            }
+            buf[i] = '\0';
+            return i ? buf : NULL;
+        }
         char *ret = input_gets(buf, size, inputSource->file);
 #if defined(__EMSCRIPTEN__)
         // A failed first read here is not necessarily end of file: when
@@ -19435,6 +19474,7 @@ static long record_start_position(InputSource *inputSource)
 static void init_record_state(InputSource *inputSource)
 {
     inputSource->pos_in_record = 0;
+    inputSource->record_text_len = inputSource->record_text_pos = 0;
     
     if (inputSource->inputMethod == INPUT_FILE && inputSource->file) {
         // For sequential/stream access, scan from record_start_pos to find '\n'
@@ -19479,6 +19519,44 @@ static void init_record_state(InputSource *inputSource)
     }
 }
 
+// Move to the 0-based column `target` of a record whose text is kept, or to
+// the end of the record if it is shorter.
+static void tab_in_record_text(InputSource *inputSource, long target,
+        bool *consumed_newline)
+{
+    size_t len = inputSource->record_text_len;
+    bool ended = len > 0 && inputSource->record_text[len - 1] == '\n';
+    size_t columns = ended ? len - 1 : len;
+    if ((size_t)target <= columns) {
+        inputSource->record_text_pos = (size_t)target;
+    } else {
+        inputSource->record_text_pos = columns;
+        while (!ended && inputSource->record_text_pos < (size_t)target) {
+            int c = read_character(inputSource);
+            if (c == EOF) break;
+            if (c == '\n') {
+                inputSource->record_text_pos--;
+                ended = true;
+            }
+        }
+    }
+    inputSource->pos_in_record = (long)inputSource->record_text_pos;
+    *consumed_newline = false;
+}
+
+// End the use of the kept record text. The characters that a TL or T left
+// unread are the next ones that the following statement reads.
+static void release_record_text(InputSource *inputSource)
+{
+    while (inputSource->record_text_pos < inputSource->record_text_len) {
+        inputSource->record_text_len--;
+        if (input_ungetc((unsigned char)inputSource->record_text[
+                inputSource->record_text_len], inputSource->file) == EOF) break;
+    }
+    internal_free(inputSource->record_text);
+    inputSource->record_text = NULL;
+}
+
 static void handle_read_TL(InputSource *inputSource, int width, bool *consumed_newline)
 {
     int move_left = (width > 0) ? width : 1;
@@ -19509,6 +19587,10 @@ static void handle_read_TL(InputSource *inputSource, int width, bool *consumed_n
             // Move within current record, never crossing record boundary
             long new_pos = inputSource->pos_in_record - move_left;
             if (new_pos < 0) new_pos = 0;
+            if (inputSource->keep_record_text) {
+                tab_in_record_text(inputSource, new_pos, consumed_newline);
+                return;
+            }
             
             inputSource->pos_in_record = new_pos;
             if (inputSource->record_start_pos >= 0 && fseek(inputSource->file,
@@ -19552,6 +19634,10 @@ static void handle_read_T(InputSource *inputSource, int position, bool *consumed
             
             // Clamp to record boundaries
             if (target < 0) target = 0;
+            if (inputSource->keep_record_text) {
+                tab_in_record_text(inputSource, target, consumed_newline);
+                return;
+            }
             if (target > inputSource->record_length)
                 target = inputSource->record_length;
             
@@ -20059,6 +20145,9 @@ static void common_formatted_read(InputSource *inputSource,
     if (inputSource->inputMethod == INPUT_FILE && inputSource->file) {
         inputSource->record_start_pos = record_start_position(inputSource);
         init_record_state(inputSource);
+        inputSource->keep_record_text = inputSource->record_start_pos < 0
+            && !provided_stdin(inputSource->file) && fmt_len > 0
+            && (memchr(fmt, 'T', (size_t)fmt_len) || memchr(fmt, 't', (size_t)fmt_len));
     }
     if (chunk) *chunk = 0;
     if (iostat) *iostat = 0;
@@ -20188,7 +20277,7 @@ static void common_formatted_read(InputSource *inputSource,
             }
         }
     }
-
+    if (inputSource->keep_record_text) release_record_text(inputSource);
 }
 
 LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_t no_values) {
