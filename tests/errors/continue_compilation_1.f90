@@ -7967,3 +7967,14 @@ subroutine cc1_transfer_empty_mold(n, x)
     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
     print *, size(transfer(e, e)), size(transfer(x, e))
 end subroutine cc1_transfer_empty_mold
+! %VAL passes an actual argument by value through an implicit interface only.
+subroutine cc1_percent_val()
+    integer :: cc1_pv_i
+    cc1_pv_i = 1
+    call cc1_pv_target(%val(cc1_pv_i))  ! {Error}
+contains
+    subroutine cc1_pv_target(i)
+        integer :: i
+        i = 2
+    end subroutine
+end subroutine
