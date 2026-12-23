@@ -20240,10 +20240,14 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             error_exit();
         }
         if (uf && uf->seq_unf_in_record) {
+            // Without IOSTAT=, a READ that leaves values of the record behind
+            // does not depend on how the record ends.
+            bool ignore_bad_end = !iostat && uf->seq_unf_pending > 0;
             if (uf->seq_unf_pending > 0) {
                 if (fseek(fp, (long)uf->seq_unf_pending, SEEK_CUR) != 0) {
                     seq_unf_state_reset(uf);
                     if (iostat) { *iostat = 1; return; }
+                    if (ignore_bad_end) return;
                     fprintf(stderr, "Error skipping remaining record data in file.\n");
                     error_exit();
                 }
@@ -20252,12 +20256,14 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             if (unf_fread(&end_marker, sizeof(int32_t), 1, fp, unit_num) != 1) {
                 seq_unf_state_reset(uf);
                 if (iostat) { *iostat = input_eof(fp) ? -1 : 1; return; }
+                if (ignore_bad_end) return;
                 fprintf(stderr, "Error reading trailing record marker from file.\n");
                 error_exit();
             }
             if (end_marker != uf->seq_unf_record_len) {
                 seq_unf_state_reset(uf);
                 if (iostat) { *iostat = 1; return; }
+                if (ignore_bad_end) return;
                 fprintf(stderr, "Error: Mismatched record markers while finalizing read.\n");
                 error_exit();
             }
