@@ -2243,7 +2243,8 @@ public:
 class SymbolTableVisitor;
 
 // A variable of an EQUIVALENCE group that shares the storage of another
-// variable: its position there in bytes, and its type as declared.
+// variable: its position there in bytes, and its type as declared. The storage
+// is null when it is not planned in an EquivalenceGroup.
 struct EquivalenceAlias {
     ASR::Variable_t *storage;
     int64_t offset;
@@ -9084,6 +9085,15 @@ public:
                     continue;
                 }
                 const EquivalenceAlias &alias = it->second;
+                if (alias.storage == nullptr) {
+                    diag.semantic_error_label("a DATA statement for '"
+                        + std::string(v->m_name) + "' is not supported yet: the "
+                        "procedure has an ENTRY statement and the EQUIVALENCE of "
+                        "the variable has a character and another type, or "
+                        "a substring",
+                        {x.base.base.loc}, "unsupported initial value");
+                    throw SemanticAbort();
+                }
                 ensure_initial_storage_value(*alias.storage, x.base.base.loc);
                 std::vector<uint8_t> storage = initial_storage_bytes(*alias.storage);
                 size_t size = ASRUtils::get_type_byte_size(alias.type);
@@ -9553,13 +9563,7 @@ public:
         }
         std::vector<const AST::equi_t*> sets = equivalence_sets(items, n_items);
         place_common_equivalences(sets);
-        // The local variables of a procedure with ENTRY statements are copied
-        // to another procedure, which does not know the groups.
-        if (std::none_of(items, items + n_items, [](AST::decl_stmt_t *item) {
-                    return AST::is_a<AST::Entry_t>(*item);
-                })) {
-            plan_equivalence_groups(sets, data_statement_variables(items, n_items));
-        }
+        plan_equivalence_groups(sets, data_statement_variables(items, n_items));
     }
 
     // The variables that the DATA statements among `items` initialize. In a
@@ -9750,9 +9754,17 @@ public:
                 {loc}, "not allowed in EQUIVALENCE");
             throw SemanticAbort();
         }
-        if (ASR::down_cast<ASR::Variable_t>(sym)->m_storage ==
-                ASR::storage_typeType::Parameter) {
+        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+        if (v->m_storage == ASR::storage_typeType::Parameter) {
             diag.semantic_error_label("named constant '" + name
+                + "' cannot be an equivalence object",
+                {loc}, "not allowed in EQUIVALENCE");
+            throw SemanticAbort();
+        }
+        if (v->m_intent == ASR::intentType::Local && ASRUtils::is_array(v->m_type)
+                && !ASRUtils::is_pointer(v->m_type) && !ASRUtils::is_allocatable(v->m_type)
+                && !ASRUtils::is_fixed_size_array(v->m_type)) {
+            diag.semantic_error_label("automatic array '" + name
                 + "' cannot be an equivalence object",
                 {loc}, "not allowed in EQUIVALENCE");
             throw SemanticAbort();
@@ -14489,6 +14501,14 @@ public:
                                 }
 
                                 ASR::ttype_t* type = clone_type(loc, target_elem_type);
+                                if (!type && !(in_module && !in_Subroutine)) {
+                                    diag.semantic_error_label("EQUIVALENCE of an "
+                                        "element of the structure array '"
+                                        + std::string(target_variable->m_name)
+                                        + "' is not supported yet",
+                                        {x.base.base.loc}, "unsupported EQUIVALENCE");
+                                    throw SemanticAbort();
+                                }
                                 if (!type) {
                                     diag.semantic_warning_label(
                                         "This equivalence statement is not implemented yet, for now we will ignore it",

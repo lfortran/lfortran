@@ -7604,6 +7604,22 @@ subroutine cc1_late_statement_function_entry(n)
     w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
 end subroutine
 
+subroutine cc1_equivalence_structure_elements()
+    type :: t
+        sequence
+        integer :: i, j
+    end type
+    type(t) :: x(3), y(3)
+    equivalence (x(1), y(2))  ! {Error} EQUIVALENCE of an element of the structure array 'y' is not supported yet
+end subroutine
+
+subroutine cc1_equivalence_automatic_array(n)
+    integer, intent(in) :: n
+    integer :: a(n), b
+    equivalence (a(1), b)  ! {Error} automatic array 'a' cannot be an equivalence object
+    b = 1
+end subroutine
+
 ! A BLOCK DATA unit that is declared EXTERNAL is not a variable
 subroutine cc1_external_block_data()
     external :: cc1_block_data

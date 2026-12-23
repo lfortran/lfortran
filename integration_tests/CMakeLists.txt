@@ -6867,6 +6867,8 @@ RUN(NAME entry_print_leading_blank_01 LABELS gfortran llvm EXTRA_ARGS --leading-
 RUN(NAME entry_result_storage_01 LABELS gfortran llvm)
 RUN(NAME entry_result_storage_02 LABELS llvm) # wrong in GFortran (#16255)
 RUN(NAME entry_result_storage_03 LABELS llvm) # GFortran rejects the different lower bounds
+RUN(NAME entry_38 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # EQUIVALENCE in a procedure with ENTRY
+RUN(NAME entry_39 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # DATA and connected EQUIVALENCE sets in a procedure with ENTRY
 
 RUN(NAME character_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME character_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
