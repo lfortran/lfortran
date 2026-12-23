@@ -1401,6 +1401,15 @@ def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
             "b0.f90": block_data.format(name="b0", data=""),
             "b1.f90": block_data.format(name="b1", data="    data q /7/\n"),
             "b2.f90": block_data.format(name="b2", data="    data q /8/\n"),
+            # The same with a binding label for the common block
+            "main_l.f90": (
+                "external :: a\ncommon /cc/ q\ninteger :: q\n"
+                "bind(c, name='label') :: /cc/\ncall a()\nprint *, q\nend\n"
+            ),
+            "l1.f90": block_data.format(name="l1",
+                data="    bind(c, name='label') :: /cc/\n    data q /7/\n"),
+            "l2.f90": block_data.format(name="l2",
+                data="    bind(c, name='label') :: /cc/\n    data q /8/\n"),
             "m1.f90": module.format(value=1000),
             "m2.f90": module.format(value=2000),
             "main_m.f90": "use m\nexternal :: a\ncall a()\ncall s()\nend\n",
@@ -1413,7 +1422,7 @@ def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
                  "--implicit-typing", "-c", name],
                 cwd, f"compile {name}",
             )
-        for name in ["b1", "c1", "m1"]:
+        for name in ["b1", "c1", "l1", "m1"]:
             failures += expect_ok(
                 [lfortran, "--no-color", "--separate-compilation", "-c", f"{name}.f90",
                  "-o", f"{name}_native.o"], cwd, f"compile {name}.f90 to native code",
@@ -1435,6 +1444,8 @@ def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
             ("libb.a", ["b1.o"]),
             ("libb2.a", ["b2.o"]),
             ("libbn.a", ["b1_native.o"]),
+            ("libl2.a", ["l2.o"]),
+            ("libln.a", ["l1_native.o"]),
             ("libm2.a", ["m2.o"]),
             ("libmn.a", ["m1_native.o"]),
         ]:
@@ -1447,6 +1458,9 @@ def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
             (["main.o", "h2.o", "liba.a", "libh.a"], ["2"]),
             (["main_c.o", "h2.o", "liba.a", "libc1.a"], ["2", "10"]),
             (["main_c.o", "h2.o", "liba.a", "libc2.a", "-lm"], ["2", "20"]),
+            # Linker arguments that are not libraries do not matter
+            (["-Wl,-rpath,/unused", "main_c.o", "h2.o", "liba.a", "libc2.a"], ["2", "20"]),
+            (["main_l.o", "h2.o", "liba.a", "libl2.a", "libln.a"], ["2", "8"]),
             # The first library is used
             (["main_c.o", "h2.o", "liba.a", "libc2.a", "libcn.a"], ["2", "20"]),
             (["main_y.o", "y.o", "h2.o", "liba.a", "liby1.a"], ["2", "100"]),
@@ -1483,6 +1497,18 @@ def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
             # The symbols of this library are not known
             (["main_c.o", "h2.o", "liba.a", "-lunknown", "libc2.a"],
                 "'libc2.a(c2.o)' must come before '-lunknown'"),
+            (["main.o", "liba.a", "h2.o", "-lm"],
+                "'liba.a(a.o)' must come before '-lm'"),
+            (["main_c.o", "h2.o", "liba.a", "-L.", "-Wl,-lcs", "libc2.a"],
+                "'libc2.a(c2.o)' must come before '-lcs'"),
+            (["main_c.o", "h2.o", "liba.a", "-Wl,-rpath,/unused,-L.,-lcs", "libc2.a"],
+                "'libc2.a(c2.o)' must come before '-lcs'"),
+            (["main_c.o", "h2.o", "liba.a", f"-Wl,{shared}", "libc2.a"],
+                f"'libc2.a(c2.o)' must come before '{shared}'"),
+            (["main_c.o", "h2.o", "liba.a", "--linker-arg=libcn.a", "libc2.a"],
+                "'libc2.a(c2.o)' must come before 'libcn.a'"),
+            (["main_l.o", "h2.o", "liba.a", "libln.a", "libl2.a"],
+                "more than one definition of 'label'"),
             (["main_b.o", "h2.o", "liba.a", "libbn.a", "libb2.a"],
                 "more than one definition of 'cc_'"),
             (["main_m.o", "h2.o", "liba.a", "libmn.a", "libm2.a"],

@@ -97,7 +97,8 @@ namespace LCompilers {
         // `external:f` for an external procedure without a binding label,
         // `body:f` for a separate module procedure in a submodule,
         // `blockdata:b`, and `common:c` and `symbol:c_` for a common block and
-        // its symbol in a block data.
+        // its symbol in a block data. The symbol is not always the name plus an
+        // underscore: a binding label replaces it.
         std::vector<std::string> defined_globals;
         std::vector<std::string> needed_modules;
         std::vector<std::string> needed_intrinsic_modules;

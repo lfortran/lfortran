@@ -68,6 +68,7 @@
 #include <libasr/string_utils.h>
 #ifdef HAVE_LFORTRAN_LLVM
 #include <llvm/Config/llvm-config.h>
+#include <llvm/BinaryFormat/Magic.h>
 #include <llvm/Object/Archive.h>
 #include <llvm/Object/Binary.h>
 #include <llvm/Object/COFF.h>
@@ -3278,6 +3279,22 @@ void collect_foreign_object_symbols(const llvm::object::ObjectFile &object,
     }
 }
 
+// Whether an argument that is passed on to the linker adds a library or an
+// object file. Other files, such as a list of symbols, are not binary.
+bool is_library_linker_arg(const std::string &arg) {
+    if (arg == "-ld_classic" || arg == "-ld_new" || arg == "-ld64") return false;
+    for (const char *prefix : {"-l", "--library=", "-weak-l", "-needed-l",
+            "-reexport-l", "-hidden-l", "-upward-l"}) {
+        if (LCompilers::startswith(arg, prefix)) return true;
+    }
+    if (arg == "--library") return true;
+    std::error_code ec;
+    llvm::file_magic magic;
+    return std::filesystem::is_regular_file(arg, ec)
+        && !llvm::identify_magic(arg, magic)
+        && magic != llvm::file_magic::unknown;
+}
+
 int scan_monolithic_link_inputs(
         const LCompilers::CommandLineInterface::LFortranCommandLineOpts &opts,
         const CompilerOptions &compiler_options,
@@ -3390,6 +3407,9 @@ int scan_monolithic_link_inputs(
             }
             if (!is_read) scan.add_unread_input("-l" + input.value);
             scan.has_foreign_native_library = true;
+        } else if (input.kind == LCompilers::LinkInput::Kind::LinkerArg
+                && is_library_linker_arg(input.value)) {
+            scan.add_unread_input(input.value);
         }
     }
     return 0;
@@ -3420,7 +3440,7 @@ bool has_ambiguous_archive_definition(
         };
         if (!scan.unread_input.empty() && is_ambiguous(scan.unread_input_position)) {
             std::cerr << "error: '" << selected[i]->origin << "' must come before '"
-                << scan.unread_input << "', and after all object files, because '"
+                << scan.unread_input << "', and after all object and source files, because '"
                 << scan.unread_input << "' may have other definitions" << std::endl;
             return true;
         }
