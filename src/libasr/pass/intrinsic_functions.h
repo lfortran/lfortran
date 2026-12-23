@@ -9997,7 +9997,7 @@ namespace X {                                                                   
         double rv = -1;                                                                   \
         if( ASRUtils::extract_value(args[0], rv) ) {                                      \
             double val = std::stdeval(rv);                                                \
-            return ASRUtils::make_RealConstant_util(al, loc, val, t);             \
+            return ASRUtils::make_RealConstant_util(al, loc, val, t);                     \
         }                                                                                 \
         return nullptr;                                                                   \
     }                                                                                     \

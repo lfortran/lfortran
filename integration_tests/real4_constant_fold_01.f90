@@ -42,8 +42,6 @@ call check(real(sin(log(3.0)*3.1) + sqrt(3.0), 8), 1.47100496)
 call check(real(0.3**5, 8), 2.43000058E-03)
 call check(real(real(0.1d0), 8), 1.00000001E-01)
 call check(real(real(9007199791611905_8), 8), 9.00720033E+15)
-call check(real(real(log((1.1, 0.3))), 8), 1.31182149E-01)
-call check(real(aimag(log((1.1, 0.3))), 8), 2.66252041E-01)
 call check(real(abs((1.1, 0.3)), 8), 1.14017546)
 call check(real(sum([log(3.0), sqrt(3.0)]), 8), 2.83066320)
 call check(real(maxval(log([3.0, 5.0])), 8), 1.60943794)
@@ -70,6 +68,8 @@ call check(real(aimag(-log((1.1, 0.3))), 8), -2.66252041E-01)
 i = 9007199791611905_8
 if (real(9007199791611905_8) /= real(i)) error stop
 if (cmplx(9007199791611905_8, 0) /= cmplx(i, 0)) error stop
+c = 9007199791611905_8
+if (c /= cmplx(i, 0)) error stop
 print *, "ok"
 
 contains

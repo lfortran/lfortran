@@ -735,7 +735,7 @@ public:
                             _lfortran_f128_from_int64(i->m_n), _lfortran_f128_from_double(0.0), dest_type2);
                     } else {
                         value = (ASR::expr_t *)ASRUtils::make_ComplexConstant_util(al, a_loc,
-                          static_cast<double>(i->m_n), 0, dest_type2);
+                            ASRUtils::int64_to_kind_double(i->m_n, dest_kind), 0, dest_type2);
                     }
                 } else {
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::ArrayConstant_t>(*value));
