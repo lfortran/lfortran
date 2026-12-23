@@ -1418,6 +1418,10 @@ bool set_allocation_size(
             break;
         }
         case ASR::exprType::IntrinsicArrayFunction: {
+            // The size gets its own copy of the arguments: the later passes
+            // replace function calls in place, which would also change the
+            // call that computes the value.
+            value = ASRUtils::ExprStmtDuplicator(al).duplicate_expr(value);
             ASR::IntrinsicArrayFunction_t* intrinsic_array_function =
                 ASR::down_cast<ASR::IntrinsicArrayFunction_t>(value);
             len_allocte_expr = intrinsic_array_result_len(al, loc, value);
