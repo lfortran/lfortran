@@ -18094,6 +18094,7 @@ typedef struct {
     int encoding_mode;      // 0=unknown, 1=UTF-8, 2=default
     bool rereadable;        // see file_is_rereadable
     bool single_record;     // a scalar internal file
+    bool comma_ends_field;  // for the current data edit descriptor
     // The text of the current record that the statement has read, with the
     // newline that ends it. T and TL tab within it when the file cannot seek
     // back. record_text_pos is the next character to read again.
@@ -18746,6 +18747,20 @@ static bool pads_unterminated_record(const InputSource *inputSource, bool pad_no
     return !pad_no && inputSource->access_id != 1 && in_unterminated_record(inputSource);
 }
 
+// Read a field of at most `width` characters that a comma ends early. The comma
+// is skipped and not stored. Returns NULL at the end of the file.
+static char* read_field_to_comma(char *buf, int width, InputSource *inputSource)
+{
+    int n = 0;
+    int c = EOF;
+    while (n < width && (c = read_character(inputSource)) != EOF && c != ',') {
+        buf[n++] = (char)c;
+        if (c == '\n') break;
+    }
+    buf[n] = '\0';
+    return (n == 0 && c == EOF) ? NULL : buf;
+}
+
 static bool read_field(InputSource *inputSource, int read_width, bool advance_no,
         int32_t *iostat, int32_t *chunk, bool *consumed_newline,
         char **buffer, int *field_len, bool pad_no)
@@ -18770,7 +18785,9 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     const bool past_record = read_width > left;
     const int line_width = past_record ? (int)left : read_width;
     bool record_ended = *consumed_newline || (past_record && left <= 0);
-    if (!record_ended && read_line(*buffer, line_width + 1, inputSource) == NULL) {
+    if (!record_ended && (inputSource->comma_ends_field && read_width > 0
+            ? read_field_to_comma(*buffer, read_width, inputSource)
+            : read_line(*buffer, line_width + 1, inputSource)) == NULL) {
         int32_t status = input_end_status(inputSource->inputMethod == INPUT_FILE
             ? inputSource->file : NULL);
         // An earlier field may have taken the rest of a last record without a
@@ -20353,6 +20370,11 @@ static void process_fmt_items_read(InputSource *inputSource,
         bool is_data_descriptor = (spec == 'A' || spec == 'L' || spec == 'I' ||
             spec == 'O' || spec == 'Z' || spec == 'F' || spec == 'E' ||
             spec == 'D' || spec == 'G' || (spec == 'B' && width > 0));
+        // An extension of GFortran for sequential and stream files, which old
+        // input files use: a comma ends a numeric or logical field.
+        inputSource->comma_ends_field = is_data_descriptor && spec != 'A'
+            && *decimal_mode != 1 && inputSource->inputMethod == INPUT_FILE
+            && inputSource->access_id != 2;
         for (int rep = 0; rep < repeat_count; rep++)  {
             const bool items_left = read_items_left(args, no_of_args, arg_idx, arr_cont);
             if (is_data_descriptor) {
