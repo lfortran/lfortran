@@ -2878,6 +2878,7 @@ public:
     std::set<std::string> assgnd_target;
     std::set<std::string> assgnd_volatile;
     std::set<std::string> assgnd_asynchronous;
+    std::set<std::string> assgnd_value;
     std::map<std::string, ASR::intentType> assgnd_intent;
     std::vector<std::pair<std::string, Location>> assgnd_contiguous;
     std::vector<std::pair<std::string, Location>> assgnd_protected;
@@ -3062,7 +3063,7 @@ public:
         }
     }
     // A PARAMETER, POINTER, ALLOCATABLE, TARGET, VOLATILE, ASYNCHRONOUS,
-    // OPTIONAL, INTENT or CONTIGUOUS statement that names an entity not
+    // OPTIONAL, VALUE, INTENT or CONTIGUOUS statement that names an entity not
     // declared yet is recorded above and applied to the entity when it is
     // declared. A DIMENSION or COMMON statement that gives such an entity its
     // bounds records it in
@@ -3088,6 +3089,7 @@ public:
         std::set<std::string> allocatable_stmt;
         std::set<std::string> pointer_stmt;
         std::map<std::string, ASR::presenceType> presence;
+        std::set<std::string> value;
         std::map<std::string, ASR::intentType> intent;
 
         PendingAttributeScope(CommonVisitor &v_,
@@ -3105,6 +3107,7 @@ public:
             allocatable_stmt.swap(v.allocatable_stmt_names);
             pointer_stmt.swap(v.pointer_stmt_names);
             presence.swap(v.assgnd_presence);
+            value.swap(v.assgnd_value);
             intent.swap(v.assgnd_intent);
             collect_attribute_statement_names(items, n_items,
                 AST::simple_attributeType::AttrAllocatable,
@@ -3127,6 +3130,7 @@ public:
             v.allocatable_stmt_names.swap(allocatable_stmt);
             v.pointer_stmt_names.swap(pointer_stmt);
             v.assgnd_presence.swap(presence);
+            v.assgnd_value.swap(value);
             v.assgnd_intent.swap(intent);
         }
         PendingAttributeScope(const PendingAttributeScope &) = delete;
@@ -4132,10 +4136,12 @@ public:
         if (assgnd_target.count(name)) v->m_target_attr = true;
         if (assgnd_volatile.count(name)) v->m_is_volatile = true;
         if (assgnd_asynchronous.count(name)) v->m_is_asynchronous = true;
+        if (assgnd_value.count(name)) v->m_value_attr = true;
         auto presence = assgnd_presence.find(name);
         if (presence != assgnd_presence.end()) v->m_presence = presence->second;
         auto intent = assgnd_intent.find(name);
         if (intent != assgnd_intent.end()) v->m_intent = intent->second;
+        check_value_intent_conflict(v->m_value_attr, v->m_intent, loc);
     }
 
     ASR::symbol_t* declare_implicit_variable(const Location &loc,
@@ -12535,6 +12541,26 @@ public:
                                             throw SemanticAbort();
                                         }
                                     }
+                                } else if (sa->m_attr == AST::simple_attributeType
+                                        ::AttrValue) {
+                                    ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
+                                    if (!is_current_dummy_arg(sym)
+                                            || (sym_ && !ASR::is_a<ASR::Variable_t>(*sym_))) {
+                                        diag.add(Diagnostic(
+                                            "`value` attribute can only be applied to dummy variables",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {x.m_syms[i].loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
+                                    if (sym_) {
+                                        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym_);
+                                        check_value_intent_conflict(true, v->m_intent,
+                                            x.m_syms[i].loc);
+                                        v->m_value_attr = true;
+                                    } else {
+                                        assgnd_value.insert(sym);
+                                    }
                                 } else if(sa->m_attr == AST::simple_attributeType
                                         ::AttrIntrinsic) {
                                     if (!reject_non_fortran_intrinsic_attribute(
@@ -14047,6 +14073,9 @@ public:
                 }
                 if (assgnd_presence.count(sym)) {
                     s_presence = assgnd_presence[sym];
+                }
+                if (assgnd_value.count(sym)) {
+                    value_attr = true;
                 }
                 if (assgnd_storage.count(sym)) {
                     storage_type = assgnd_storage[sym].first;
