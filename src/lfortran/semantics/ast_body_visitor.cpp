@@ -15594,6 +15594,20 @@ public:
         return expr;
     }
 
+    ASR::symbol_t* resolve_omp_clause_variable(const Location &loc,
+            const std::string &var_name, bool allow_implicit) {
+        ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
+        if (sym && (is_inaccessible_external_procedure(sym, var_name)
+                || is_non_enclosing_module(sym))) {
+            sym = nullptr;
+        }
+        if (!sym && allow_implicit && is_valid_fortran_identifier(var_name)
+                && !check_is_explicit_intrinsic(var_name)) {
+            sym = try_declare_implicit_variable(loc, var_name);
+        }
+        return sym;
+    }
+
     Vec<ASR::omp_clause_t*> get_clauses(const AST::Pragma_t &x) {
         Location loc = x.base.base.loc;
         Vec<ASR::omp_clause_t*> clauses;
@@ -15744,7 +15758,8 @@ public:
                             throw SemanticAbort();
                         }
                     }
-                    ASR::symbol_t *sym = current_scope->resolve_symbol(to_lower(s));
+                    ASR::symbol_t *sym = resolve_omp_clause_variable(
+                        loc, to_lower(s), !is_array_section);
                     ASR::symbol_t *sym_target = sym ? ASRUtils::symbol_get_past_external(sym) : nullptr;
                     if (!sym_target || !ASR::is_a<ASR::Variable_t>(*sym_target)) {
                         diag.add(Diagnostic("The clause variable `" + s + "` is not declared or not a variable", Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -16733,7 +16748,8 @@ public:
                         if (item.size() > 2 && item.front() == '/' && item.back() == '/') {
                             continue;
                         }
-                        ASR::symbol_t *sym = current_scope->resolve_symbol(item);
+                        ASR::symbol_t *sym = resolve_omp_clause_variable(
+                            loc, item, /*allow_implicit=*/true);
                         if (!sym || !ASR::is_a<ASR::Variable_t>(
                                 *ASRUtils::symbol_get_past_external(sym))) {
                             diag.add(Diagnostic("the flush list item `" + item

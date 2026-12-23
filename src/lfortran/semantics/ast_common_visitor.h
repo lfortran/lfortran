@@ -4154,6 +4154,79 @@ public:
         return v;
     }
 
+    void refresh_implicit_dictionary() {
+        if (!compiler_options.implicit_typing || in_Subroutine
+                || implicit_mapping.empty()) {
+            return;
+        }
+        for (SymbolTable *st = current_scope; st != nullptr; st = st->parent) {
+            if (st->asr_owner == nullptr) continue;
+            auto it = implicit_mapping.find(get_hash(st->asr_owner));
+            if (it != implicit_mapping.end() && !it->second.empty()) {
+                implicit_dictionary = it->second;
+                return;
+            }
+        }
+    }
+
+    static bool is_valid_fortran_identifier(const std::string &name) {
+        if (name.empty()) return false;
+        if (!(name[0] >= 'a' && name[0] <= 'z')) return false;
+        for (size_t k = 1; k < name.size(); k++) {
+            char ch = name[k];
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+                    || ch == '_')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Declare `var_name` using the active implicit typing rules for the
+    // current scope when `--implicit-typing` is enabled and `implicit none`
+    // does not disable implicit typing for its leading letter. Returns
+    // nullptr when implicit typing does not apply.
+    ASR::symbol_t* try_declare_implicit_variable(const Location &loc,
+            const std::string &var_name) {
+        if (!compiler_options.implicit_typing || var_name.empty()) {
+            return nullptr;
+        }
+        if (is_body_visitor) {
+            refresh_implicit_dictionary();
+        }
+        std::string first_letter = std::string(1, var_name[0]);
+        auto it = implicit_dictionary.find(first_letter);
+        if (it != implicit_dictionary.end() && it->second == nullptr) {
+            return nullptr;
+        }
+        // If inside a statement function body, declare implicit
+        // variables in the parent (enclosing) scope so they are
+        // shared with the host scope, matching Fortran semantics.
+        SymbolTable* saved_scope = nullptr;
+        if (statement_function_parent_scope) {
+            saved_scope = current_scope;
+            current_scope = statement_function_parent_scope;
+        }
+        ASR::intentType intent;
+        if (std::find(current_procedure_args.begin(),
+                current_procedure_args.end(), var_name) !=
+                current_procedure_args.end()) {
+            intent = ASRUtils::intent_unspecified;
+        } else {
+            intent = ASRUtils::intent_local;
+        }
+        ASR::symbol_t *v = nullptr;
+        if (it != implicit_dictionary.end()) {
+            v = declare_implicit_variable2(loc, var_name, intent, it->second);
+        } else {
+            v = declare_implicit_variable(loc, var_name, intent);
+        }
+        if (saved_scope) {
+            current_scope = saved_scope;
+        }
+        return v;
+    }
+
 
     // F2018 8.9: a namelist group object typed by the implicit typing rules
     // at the NAMELIST statement may appear in a later type declaration only
@@ -4484,68 +4557,28 @@ public:
                     return ASR::make_Var_t(al, loc, v);
                 }
             }
-            bool implicit_typing_active = compiler_options.implicit_typing;
-            if (implicit_typing_active) {
-                std::string first_letter = std::string(1, var_name[0]);
-                auto it = implicit_dictionary.find(first_letter);
-                if (it != implicit_dictionary.end() && it->second == nullptr) {
-                    implicit_typing_active = false;
-                }
-            }
-            if (implicit_typing_active) {
-                // If inside a statement function body, declare implicit
-                // variables in the parent (enclosing) scope so they are
-                // shared with the host scope, matching Fortran semantics.
-                SymbolTable* saved_scope = nullptr;
-                if (statement_function_parent_scope) {
-                    saved_scope = current_scope;
-                    current_scope = statement_function_parent_scope;
-                }
-                std::string first_letter = std::string(1,var_name[0]);
-                if (implicit_dictionary.find(first_letter) != implicit_dictionary.end()) {
-                    ASR::ttype_t *t = implicit_dictionary[first_letter];
-                    ASR::intentType intent;
-                    if (std::find(current_procedure_args.begin(),
-                            current_procedure_args.end(), var_name) !=
-                            current_procedure_args.end()) {
-                        intent = ASRUtils::intent_unspecified;
-                    } else {
-                        intent = ASRUtils::intent_local;
-                    }
-                    v = declare_implicit_variable2(loc, var_name, intent, t);
+            v = try_declare_implicit_variable(loc, var_name);
+            if (!v) {
+                if (_processing_dimensions && !compiler_options.std_f23_conformance) {
+                    // Declare an implicit variable with integer type
+                    ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
+                    SetChar variable_dependencies_vec;
+                    variable_dependencies_vec.reserve(al, 1);
+                    ASRUtils::collect_variable_dependencies(al, variable_dependencies_vec, type);
+                    v = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, loc,
+                        current_scope, s2c(al, var_name), variable_dependencies_vec.p,
+                        variable_dependencies_vec.size(), ASRUtils::intent_unspecified, nullptr, nullptr,
+                        ASR::storage_typeType::Default, type, nullptr,
+                        current_procedure_abi_type, ASR::Public,
+                        ASR::presenceType::Required, false));
+                    pre_declared_array_dims[var_name] = 1;
+                    current_scope->add_symbol(var_name, v);
                 } else {
-                    ASR::intentType intent;
-                    if (std::find(current_procedure_args.begin(),
-                            current_procedure_args.end(), var_name) !=
-                            current_procedure_args.end()) {
-                        intent = ASRUtils::intent_unspecified;
-                    } else {
-                        intent = ASRUtils::intent_local;
-                    }
-                    v = declare_implicit_variable(loc, var_name, intent);
+                    diag.semantic_error_label("Variable '" + var_name
+                        + "' is not declared", {loc},
+                        "'" + var_name + "' is undeclared");
+                    throw SemanticAbort();
                 }
-                if (saved_scope) {
-                    current_scope = saved_scope;
-                }
-            } else if (_processing_dimensions && !v && !compiler_options.std_f23_conformance) {
-                // Declare an implicit variable with integer type
-                ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
-                SetChar variable_dependencies_vec;
-                variable_dependencies_vec.reserve(al, 1);
-                ASRUtils::collect_variable_dependencies(al, variable_dependencies_vec, type);
-                v = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, loc,
-                    current_scope, s2c(al, var_name), variable_dependencies_vec.p,
-                    variable_dependencies_vec.size(), ASRUtils::intent_unspecified, nullptr, nullptr,
-                    ASR::storage_typeType::Default, type, nullptr,
-                    current_procedure_abi_type, ASR::Public,
-                    ASR::presenceType::Required, false));
-                pre_declared_array_dims[var_name] = 1;
-                current_scope->add_symbol(var_name, v);
-            } else {
-                diag.semantic_error_label("Variable '" + var_name
-                    + "' is not declared", {loc},
-                    "'" + var_name + "' is undeclared");
-                throw SemanticAbort();
             }
         }
 
