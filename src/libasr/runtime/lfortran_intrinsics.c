@@ -20171,14 +20171,17 @@ static void common_formatted_read(InputSource *inputSource,
         }
     }
 
-    if (!advance_no && !consumed_newline && (!iostat || *iostat == 0)) {
+    // An error ends the READ after the record in which it occurred, also
+    // with ADVANCE='NO'.
+    bool failed = iostat && *iostat > 0;
+    if (!consumed_newline && (failed || (!advance_no && (!iostat || *iostat == 0)))) {
         int c = 0;
         bool read_any = false;
         do {
             c = read_character(inputSource);
             read_any = read_any || (c != EOF);
         } while (c != '\n' && c != EOF);
-        if (c == EOF && !read_any && no_of_args == 0) {
+        if (c == EOF && !read_any && no_of_args == 0 && !failed) {
             if (iostat) {
                 *iostat = input_end_status(inputSource->inputMethod == INPUT_FILE
                     ? inputSource->file : NULL);
