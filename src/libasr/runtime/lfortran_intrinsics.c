@@ -20620,6 +20620,22 @@ static bool is_write_and_open_format_match(bool unit_file_bin, const char* forma
     return is_openFile_formatted == is_fileWrite_formatted;
 }
 
+// IOSTAT= of a WRITE that is longer than the record of a direct access file
+enum { LFORTRAN_IOSTAT_RECORD_OVERFLOW = 5031 };
+
+// Complete a direct access record, which always has the length RECL=. Without
+// the rest of the last record, a READ of it would find the end of the file.
+static bool write_zeros(FILE *filep, size_t n)
+{
+    static const char zeros[4096] = {0};
+    while (n > 0) {
+        size_t len = n < sizeof(zeros) ? n : sizeof(zeros);
+        if (fwrite(zeros, 1, len, filep) != len) return false;
+        n -= len;
+    }
+    return true;
+}
+
 LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const char* format_data, int64_t format_len, ...)
 {
     int32_t dtio_iostat = format_data[0] != '\0' ? dtio_take_error(iostat) : 0;
@@ -20797,6 +20813,17 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         }
         size_t pending_len = uf->unf_write_pending_len;
         total_size += pending_len;
+        if (access_id == 2 && total_size > (size_t)unit_recl) {
+            unf_write_pending_free(uf);
+            if (iostat) {
+                *iostat = LFORTRAN_IOSTAT_RECORD_OVERFLOW;
+                return;
+            }
+            fprintf(stderr, "Runtime Error: WRITE of %zu bytes exceeds the "
+                "record length %d of direct access UNIT %d.\n",
+                total_size, unit_recl, unit_num);
+            error_exit();
+        }
         // Write record marker
         int32_t record_marker = (int32_t)total_size;
         if (swap) {
@@ -20828,7 +20855,9 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         if (access_id == 0) {
             fwrite(&record_marker, sizeof(record_marker), 1, filep);
         }
-        if (written != total_size) {
+        bool completed = access_id != 2 || total_size >= (size_t)unit_recl
+            || write_zeros(filep, (size_t)unit_recl - total_size);
+        if (written != total_size || !completed) {
             printf("Error writing data to file.\n");
             // TODO: not sure what is the right value of "iostat" in this case
             // it should be a positive value unique from other predefined iostat values
