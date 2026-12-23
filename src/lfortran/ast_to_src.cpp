@@ -4170,9 +4170,9 @@ public:
         last_expr_precedence = 13;
     }
 
-    void visit_ArgumentByValue(const ArgumentByValue_t &x) {
+    void visit_ArgumentListFunction(const ArgumentListFunction_t &x) {
         this->visit_expr(*x.m_arg);
-        s = "%val(" + s + ")";
+        s = "%" + std::string(x.m_name) + "(" + s + ")";
         last_expr_precedence = 13;
     }
 

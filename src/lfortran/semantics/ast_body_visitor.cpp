@@ -13461,10 +13461,10 @@ public:
                     continue;
                 }
                 LCOMPILERS_ASSERT(x.m_args[i].m_end != nullptr);
-                by_value.push_back(pass_by_value
-                    && AST::is_a<AST::ArgumentByValue_t>(*x.m_args[i].m_end));
+                by_value.push_back(pass_by_value && is_by_value_actual(x.m_args[i].m_end));
                 ASR::expr_t *expr = nullptr;
                 if (by_value.back()) {
+                    warn_by_value_extension(x.m_args[i].m_end->base.loc);
                     expr = visit_by_value_actual(x.m_args[i].m_end);
                 } else {
                     this->visit_expr(*x.m_args[i].m_end);
@@ -13510,40 +13510,36 @@ public:
                 pass_by_value ? &by_value : nullptr);
         }
 
-        if (pass_by_value && f) {
-            // The dummies of the definition do not describe the actuals: a
-            // dummy array can receive its address by value.
-            if (!ASRUtils::is_bare_implicit_interface(*f)) {
-                validate_function_call_argument_count(x.base.base.loc, args, f);
-            }
-            f = nullptr;
-        }
-
         // checking for intent mismatch   
         if (f) { 
-            for (size_t i = 0; i < args.size() && i < f->n_args; i++) {
-                if (args[i].m_value == nullptr) continue;
+            // The declarations of the dummies do not describe `%VAL(arg)` actuals.
+            Vec<ASR::call_arg_t> checked_args;
+            Vec<ASR::expr_t*> checked_dummies;
+            ASR::Function_t checked_interface = without_by_value_dummies(f, args,
+                by_value, checked_args, checked_dummies);
+            for (size_t i = 0; i < checked_args.size() && i < checked_interface.n_args; i++) {
+                if (checked_args[i].m_value == nullptr) continue;
                 ASR::symbol_t* dummy_sym = ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::Var_t>(f->m_args[i])->m_v);
+                    ASR::down_cast<ASR::Var_t>(checked_interface.m_args[i])->m_v);
                 if (ASR::is_a<ASR::Variable_t>(*dummy_sym)) {
                     ASR::Variable_t* dummy_var = ASR::down_cast<ASR::Variable_t>(dummy_sym);
                     ASR::ttype_t* dummy_type = dummy_var->m_type;
-                    ASR::ttype_t* actual_type = ASRUtils::expr_type(args[i].m_value);
+                    ASR::ttype_t* actual_type = ASRUtils::expr_type(checked_args[i].m_value);
                     // TODO: Dump this check and depend on our param/arg mismatch mechanism below
                     if ((dummy_var->m_intent == ASR::intentType::Out ||
                          dummy_var->m_intent == ASR::intentType::InOut) &&
                         !ASR::is_a<ASR::FunctionType_t>(*dummy_type) &&
-                        args[i].m_value && ASR::is_a<ASR::Var_t>(*args[i].m_value)) {
+                        checked_args[i].m_value && ASR::is_a<ASR::Var_t>(*checked_args[i].m_value)) {
                         ASR::symbol_t* passed_sym_check = ASRUtils::symbol_get_past_external(
-                            ASR::down_cast<ASR::Var_t>(args[i].m_value)->m_v);
+                            ASR::down_cast<ASR::Var_t>(checked_args[i].m_value)->m_v);
                         if (!ASR::is_a<ASR::Variable_t>(*passed_sym_check)) {
                             std::string param_type_str = ASRUtils::type_to_str_with_kind(
-                                dummy_type, f->m_args[i]);
+                                dummy_type, checked_interface.m_args[i]);
                             diag.add(diag::Diagnostic(
                                 "Type mismatch: expected `" + param_type_str +
                                 "` but a procedure was passed",
                                 diag::Level::Error, diag::Stage::Semantic, {
-                                    diag::Label("", {args[i].m_value->base.loc})
+                                    diag::Label("", {checked_args[i].m_value->base.loc})
                                 }));
                             throw SemanticAbort();
                         }
@@ -13568,7 +13564,7 @@ public:
                         diag.semantic_error_label(
                             "actual argument for '" + std::string(dummy_var->m_name) +
                             "' cannot be an assumed-size array",
-                            {args[i].m_value->base.loc}, "");
+                            {checked_args[i].m_value->base.loc}, "");
                         throw SemanticAbort();
                     }
                     if (ASRUtils::is_allocatable(dummy_type)) {
@@ -13601,7 +13597,7 @@ public:
                                         dummy_name + "' has length " + std::to_string(dummy_len) + 
                                         " but actual argument has length " + std::to_string(actual_len) + ".";
                                     diag.semantic_error_label(
-                                        error_msg, {args[i].m_value->base.loc},
+                                        error_msg, {checked_args[i].m_value->base.loc},
                                         "dummy argument '" + dummy_name + "' declared here");
                                     throw SemanticAbort();
                                 }
@@ -13616,7 +13612,7 @@ public:
                                 // std::string dummy_name = dummy_var->m_name;
                                 std::string error_msg = "cannot pass unallocatable string to allocatable argument";
                                 diag.semantic_error_label(
-                                    error_msg, {args[i].m_value->base.loc},
+                                    error_msg, {checked_args[i].m_value->base.loc},
                                     "make this expression allocatable");
                                 throw SemanticAbort();
                             }
@@ -13624,7 +13620,7 @@ public:
                     }
                 }
             }
-            ASRUtils::check_simple_intent_mismatch<SemanticAbort>(this->diag, f, args);
+            ASRUtils::check_simple_intent_mismatch<SemanticAbort>(this->diag, &checked_interface, checked_args);
         }
 
         ASR::symbol_t *final_sym=nullptr;
