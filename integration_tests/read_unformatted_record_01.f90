@@ -150,5 +150,18 @@ if (any(abs(da - [1.5d0, 2.5d0]) > 1d-12)) error stop 25
 if (sa(1) /= 'ab' .or. sa(2) /= 'cd' .or. sa(3) /= 'ef') error stop 26
 if (m /= 99) error stop 27
 close(u)
+
+! A READ that does not use the whole record ignores its missing end
+open(newunit=u, file='read_unformatted_record_01_end.dat', form='unformatted', &
+    access='stream', status='replace')
+write(u) 8, 1, 2
+close(u)
+open(newunit=u, file='read_unformatted_record_01_end.dat', form='unformatted', status='old')
+m = 0
+read(u) m
+if (m /= 1) error stop 28
+rewind(u)
+read(u)
+close(u, status='delete')
 print *, 'ok'
 end program

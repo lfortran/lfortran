@@ -14106,11 +14106,8 @@ static void list_directed_input_init(list_directed_input *in, FILE *filep,
     in->lsep = in->decimal_mode == 1 ? ';' : ',';
 }
 
-// When an item fails, the end-of-statement processing (_lfortran_empty_read)
-// is skipped if no later item of the READ statement succeeds, so the values
-// of a pending repeat could reach the next READ on the unit. They are dropped
-// here as soon as an item fails; later items of the same statement then read
-// new values from the unit.
+// The values of a pending repeat must not reach the next READ on the unit, so
+// they are dropped here as soon as an item fails, which ends the statement.
 // Returns whether the item was read.
 static bool list_directed_item_end(const list_directed_input *in,
         int32_t *iostat) {
@@ -19897,10 +19894,14 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             error_exit();
         }
         if (uf && uf->seq_unf_in_record) {
+            // Without IOSTAT=, a READ that leaves values of the record behind
+            // does not depend on how the record ends.
+            bool ignore_bad_end = !iostat && uf->seq_unf_pending > 0;
             if (uf->seq_unf_pending > 0) {
                 if (fseek(fp, (long)uf->seq_unf_pending, SEEK_CUR) != 0) {
                     seq_unf_state_reset(uf);
                     if (iostat) { *iostat = 1; return; }
+                    if (ignore_bad_end) return;
                     fprintf(stderr, "Error skipping remaining record data in file.\n");
                     error_exit();
                 }
@@ -19909,12 +19910,14 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             if (unf_fread(&end_marker, sizeof(int32_t), 1, fp, unit_num) != 1) {
                 seq_unf_state_reset(uf);
                 if (iostat) { *iostat = input_eof(fp) ? -1 : 1; return; }
+                if (ignore_bad_end) return;
                 fprintf(stderr, "Error reading trailing record marker from file.\n");
                 error_exit();
             }
             if (end_marker != uf->seq_unf_record_len) {
                 seq_unf_state_reset(uf);
                 if (iostat) { *iostat = 1; return; }
+                if (ignore_bad_end) return;
                 fprintf(stderr, "Error: Mismatched record markers while finalizing read.\n");
                 error_exit();
             }
