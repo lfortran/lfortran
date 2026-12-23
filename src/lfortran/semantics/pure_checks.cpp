@@ -38,13 +38,7 @@ void PureChecks::check_definition(const ASR::Function_t &f,
             &implicit_interface_procedures) {
     if (!ASRUtils::get_FunctionType(f)->m_pure) return;
     bool ok = body_has_no_side_effects(f, diag, implicit_interface_procedures);
-    for (auto &item : f.m_symtab->get_scope()) {
-        if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
-        // The dummies are checked by check_declaration.
-        if (ASRUtils::is_dummy_argument(f, item.second)) continue;
-        const ASR::Variable_t &v = *ASR::down_cast<ASR::Variable_t>(item.second);
-        ok = local_not_saved(f, v, diag) && ok;
-    }
+    ok = locals_not_saved(f, *f.m_symtab, diag) && ok;
     if (!ok && !compiler_options.continue_compilation) {
         throw SemanticAbort();
     }
@@ -99,6 +93,30 @@ bool PureChecks::subroutine_dummy_intent_given(const ASR::Function_t &f,
         diag::Level::Error, diag::Stage::Semantic, {
             diag::Label("", {v.base.base.loc})}));
     return false;
+}
+
+bool PureChecks::locals_not_saved(const ASR::Function_t &f,
+        const SymbolTable &scope, diag::Diagnostics &diag) {
+    bool ok = true;
+    // An associate name takes the storage of its selector, it is not saved.
+    bool associate_names = scope.asr_owner != nullptr
+        && ASR::is_a<ASR::symbol_t>(*scope.asr_owner)
+        && ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(scope.asr_owner));
+    for (auto &item : scope.get_scope()) {
+        if (ASR::is_a<ASR::Block_t>(*item.second)) {
+            ok = locals_not_saved(f, *ASR::down_cast<ASR::Block_t>(
+                item.second)->m_symtab, diag) && ok;
+        } else if (ASR::is_a<ASR::AssociateBlock_t>(*item.second)) {
+            ok = locals_not_saved(f, *ASR::down_cast<ASR::AssociateBlock_t>(
+                item.second)->m_symtab, diag) && ok;
+        } else if (!associate_names && ASR::is_a<ASR::Variable_t>(*item.second)) {
+            // The dummies are checked by check_declaration.
+            if (ASRUtils::is_dummy_argument(f, item.second)) continue;
+            ok = local_not_saved(f, *ASR::down_cast<ASR::Variable_t>(
+                item.second), diag) && ok;
+        }
+    }
+    return ok;
 }
 
 bool PureChecks::local_not_saved(const ASR::Function_t &f,

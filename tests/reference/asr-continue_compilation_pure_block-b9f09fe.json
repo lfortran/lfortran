@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_pure_block-b9f09fe",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_pure_block.f90",
+    "infile_hash": "01caf5f9e607a3316e2a5e6c9620530e1e1ad0b617767d31c2c95d41",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_pure_block-b9f09fe.stderr",
+    "stderr_hash": "7da36e913592de059bb1427dda55022389ff02c1995ab7435c89ec87",
+    "returncode": 1
+}
