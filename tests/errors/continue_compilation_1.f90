@@ -7144,3 +7144,10 @@ subroutine cc1_elemental_concat()
     s = a // s  ! {Error} an array cannot be assigned to a scalar
     s = s // a  ! {Error} an array cannot be assigned to a scalar
 end subroutine
+
+! RECL= is for direct and sequential access only.
+subroutine cc1_open_recl()
+    integer :: cc1_or_u
+    open(newunit=cc1_or_u, file='cc1.dat', access='stream', recl=80)  ! {Error} `recl` is not permitted with access='stream'
+    open(newunit=cc1_or_u, file='cc1.dat', access='sequential', recl=80)
+end subroutine cc1_open_recl

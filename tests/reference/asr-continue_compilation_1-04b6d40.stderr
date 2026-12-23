@@ -8677,6 +8677,12 @@ semantic error: Type mismatch in assignment, the types must be compatible
 7145 |     s = s // a  ! {Error} an array cannot be assigned to a scalar
      |     ^   ^^^^^^ type mismatch (`cc1_str` and `cc1_str[:]`)
 
+semantic error: `recl` is not permitted with access='stream'
+    --> tests/errors/continue_compilation_1.f90:7151:5
+     |
+7151 |     open(newunit=cc1_or_u, file='cc1.dat', access='stream', recl=80)  ! {Error} `recl` is not permitted with access='stream'
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

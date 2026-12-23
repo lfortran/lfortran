@@ -2422,12 +2422,15 @@ public:
             a_access != nullptr &&
             ASR::is_a<ASR::StringConstant_t>(*a_access)) {
 
+            // RECL= is the record length for direct access, and the maximum
+            // record length for sequential access.
             std::string acc =
                 to_lower(ASR::down_cast<ASR::StringConstant_t>(a_access)->m_s);
+            rtrim(acc);
 
-            if (acc != "direct") {
+            if (acc == "stream") {
                 diag.add(Diagnostic(
-                    "`recl` is only permitted with access='direct'",
+                    "`recl` is not permitted with access='stream'",
                     Level::Error, Stage::Semantic,
                     { Label("", {x.base.base.loc}) }
                 ));
