@@ -117,7 +117,7 @@ contains
         if (present(x)) then
             call opt_leaf(x, size(x), out)
         else
-            call opt_leaf(x, 0, out)
+            call opt_leaf(n=0, out=out)
         end if
     end subroutine
 
