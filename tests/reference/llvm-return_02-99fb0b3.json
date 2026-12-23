@@ -6,7 +6,7 @@
     "outfile": null,
     "outfile_hash": null,
     "stdout": "llvm-return_02-99fb0b3.stdout",
-    "stdout_hash": "7e9374d61c7124a06faee9dcaa66847b4e20f2030f316662cea0892d",
+    "stdout_hash": "58e0e7486e914929526a21312ea8e79a40734ad5c4a8669788af569b",
     "stderr": "llvm-return_02-99fb0b3.stderr",
     "stderr_hash": "efcbccc2e2e71c4026b6ef48d5fa977b7432890f8fc2395640038aa4",
     "returncode": 0

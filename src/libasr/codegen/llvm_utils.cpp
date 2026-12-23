@@ -11097,7 +11097,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         std::string name = ASRUtils::symbol_name(struct_sym);
         for (ASR::symbol_t* owner = ASRUtils::get_asr_owner(struct_sym); owner;
                 owner = ASRUtils::get_asr_owner(owner)) {
-            name = std::string(ASRUtils::symbol_name(owner)) + "." + name;
+            std::string owner_name = ASR::is_a<ASR::Module_t>(*owner)
+                ? ASRUtils::mangle_module_name(ASRUtils::symbol_name(owner))
+                : std::string(ASRUtils::symbol_name(owner));
+            name = owner_name + "." + name;
         }
         return name;
     }
@@ -11432,7 +11435,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         std::string func_name = "_allocate_struct_";
         ASR::symbol_t *owner = ASRUtils::get_asr_owner(struct_sym);
         if (owner) {
-            func_name += ASRUtils::symbol_name(owner) + std::string("_");
+            std::string owner_name = ASR::is_a<ASR::Module_t>(*owner)
+                ? ASRUtils::mangle_module_name(ASRUtils::symbol_name(owner))
+                : std::string(ASRUtils::symbol_name(owner));
+            func_name += owner_name + "_";
         }
         func_name += ASRUtils::symbol_name(struct_sym);
         llvm::Function *func = llvm::Function::Create(
@@ -11513,7 +11519,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         std::string func_name = value_copy ? "_value_copy_" : "_copy_";
         ASR::symbol_t *owner = ASRUtils::get_asr_owner(struct_sym);
         if (owner) {
-            func_name += ASRUtils::symbol_name(owner) + std::string("_");
+            std::string owner_name = ASR::is_a<ASR::Module_t>(*owner)
+                ? ASRUtils::mangle_module_name(ASRUtils::symbol_name(owner))
+                : std::string(ASRUtils::symbol_name(owner));
+            func_name += owner_name + "_";
         }
         func_name += ASRUtils::symbol_name(struct_sym);
         llvm::Function *func = llvm::Function::Create(
@@ -11797,9 +11806,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 } else {
                     ASR::symbol_t* owner = ASRUtils::get_asr_owner(matching_func_sym);
                     if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
-                        func_name = "__module_"
-                            + ASRUtils::mangle_module_name(std::string(ASRUtils::symbol_name(owner)))
-                            + "_" + ASRUtils::symbol_name(matching_func_sym);
+                        func_name = ASRUtils::cell_prefix(ASRUtils::symbol_symtab(owner))
+                            + ASRUtils::mangle_module_symbol(
+                                std::string(ASRUtils::symbol_name(owner)),
+                                std::string(ASRUtils::symbol_name(matching_func_sym)));
                     } else {
                         func_name = std::string(ASRUtils::symbol_name(matching_func_sym));
                     }

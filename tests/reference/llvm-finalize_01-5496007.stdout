@@ -24,7 +24,7 @@ target datalayout = "..."
 @13 = private unnamed_addr constant [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }] [{ i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 } { i8 1, i8* getelementptr inbounds ([38 x i8], [38 x i8]* @7, i32 0, i32 0), { i8*, i32, i32, i32, i32, i8*, i32 }* getelementptr inbounds ([1 x { i8*, i32, i32, i32, i32, i8*, i32 }], [1 x { i8*, i32, i32, i32, i32, i8*, i32 }]* @12, i32 0, i32 0), i32 1 }]
 @14 = private unnamed_addr constant { i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 } { i8* getelementptr inbounds ([47 x i8], [47 x i8]* @9, i32 0, i32 0), { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }* getelementptr inbounds ([1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }], [1 x { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }]* @13, i32 0, i32 0), i32 1 }
 
-define void @__module_finalize_01_mod_ss() {
+define void @__module_15_finalize_01_mod_ss() {
 .entry:
   %allocate_failure_size = alloca i64, align 8
   %arr_desc = alloca %array.1, align 8
@@ -251,7 +251,7 @@ ifcont2:                                          ; preds = %allocate.failed
   br label %allocate.end
 
 allocate.end:                                     ; preds = %ifcont2, %allocate.ok
-  call void @__module_finalize_01_mod_ss()
+  call void @__module_15_finalize_01_mod_ss()
   call void @finalize_01.internal_sub()
   br label %return
 

@@ -53,7 +53,7 @@ class ASRToLLVMVisitor;
         if(ASR::is_a<ASR::Struct_t>(*sym) || ASR::is_a<ASR::Union_t>(*sym)){
             ASR::Module_t* mod = ASRUtils::get_sym_module(sym);
             if(mod) {
-                name = ASRUtils::symbol_name(&mod->base) + 
+                name = ASRUtils::mangle_module_name(ASRUtils::symbol_name(&mod->base)) +
                         std::string(".") + name;
             }
             name += "." + ASRUtils::symbol_symtab(sym)->get_counter();
@@ -2684,7 +2684,7 @@ class ASRToLLVMVisitor;
                        struct_sym->m_name + "_" + struct_sym->m_symtab->get_counter();
                 if(auto module = ASRUtils::get_sym_module(&struct_sym->base)) {
                     key += "_of_";
-                    key += module->m_name;
+                    key += ASRUtils::mangle_module_name(module->m_name);
                 }
             } else {
                 key += ASRUtils::get_type_code(t_past, false, false, false);
