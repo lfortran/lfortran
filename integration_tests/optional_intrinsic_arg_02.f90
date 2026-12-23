@@ -104,5 +104,6 @@ call check_pointer(bp, np, rp, [5, 255, 2])
 call check_openmp(expected=[2, 4080, 0])
 call check_openmp(.true., 8_8, 2.0, [5, 255, 2])
 call check_openmp(.false., 32_8, 3.0, [2, 4080, 3])
+deallocate(bp, np, rp)
 print *, "ok"
 end program
