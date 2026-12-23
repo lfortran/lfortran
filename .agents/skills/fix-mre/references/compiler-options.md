@@ -83,17 +83,18 @@ verb-free noun phrase**:
 
 ## Word forms, order, namespaces, and singular vs. plural
 
-### Word forms (root nouns vs. `-ing` vs. `-ation`)
+### Word forms (gerund `-ing` vs. root nouns vs. `-ation`)
 
-1. **Prefer zero-derived root nouns over `-ing` and `-ation`:**
-   - `check` instead of `checking` (`--bounds-check`, `--strict-bounds-check`).
-   - `cast` instead of `casting` (`--implicit-arg-cast`, `--logical-cast`).
-   - `realloc` instead of `reallocation` (`--realloc-lhs-arrays`).
-2. **Keep `-ing` ONLY when the root word is purely a data noun that would
-   change meaning without `-ing`:** `--implicit-typing` (`--implicit-type`
-   sounds like setting one data type).
+1. **Use `-ing` for ongoing semantic policies/modes** where the compiler
+   permits a broad language behavior across the program (`--implicit-typing`,
+   `--implicit-arg-casting`, `--logical-casting`).
+2. **Use short root nouns (`check`, `realloc`, `init`) for discrete
+   codegen/runtime mechanisms** or established industry flag idioms
+   (`--bounds-check`, `--strict-bounds-check`, `--realloc-lhs-arrays`).
 3. **Keep `-ation` ONLY for established textbook compounds that fit `<= 24`
-   chars:** `--separate-compilation` (22 chars), `--continue-compilation` (22 chars).
+   chars:** `--separate-compilation` (22 chars), `--continue-compilation` (22
+   chars). Only trim `-ing` or `-ation` for length if a flag would otherwise
+   breach the 24-character cap.
 
 ### Word order, namespaces, limits, and paths
 
@@ -103,7 +104,7 @@ Follow the 3-slot template: `--<subsystem-or-verb>-<core-subject>[-<qualifier-or
    `coarray`, `wasm`, `error`, `implicit`, `fixed-form`) first so related
    options group together in `--help` (e.g., `--gpu`, `--gpu-compiler`,
    `--gpu-cpu-fallback`, `--gpu-arch`; `--implicit-typing`,
-   `--implicit-interface`, `--implicit-arg-cast`). Use the shortest clear name
+   `--implicit-interface`, `--implicit-arg-casting`). Use the shortest clear name
    for the main target (`--arch`, `--cpu`, `--tune`) and add a prefix when
    distinguishing another target (`--gpu-arch`).
    *(Exceptions: `--show-gpu-kernel` starts with `--show-` as a stop-early
@@ -126,7 +127,7 @@ Follow the 3-slot template: `--<subsystem-or-verb>-<core-subject>[-<qualifier-or
   `--verify-passes`, `--show-targets`, `--show-tokens`, `--member-names`.
 - **Value-taking options or mass concepts -> Singular:** `--pass`,
   `--skip-pass`, `--target`, `--backend`, `--std`, `--error-format`,
-  `--bounds-check`, `--implicit-arg-cast`.
+  `--bounds-check`, `--implicit-arg-casting`.
 
 ## Canonical vocabulary and abbreviations
 
@@ -135,7 +136,7 @@ Always abbreviate the tokens below, and **spell out all other words in full**:
 
 | Canonical token | Banned full/variant form | Example |
 |---|---|---|
-| `arg` | `argument` | `--implicit-arg-cast`, `--linker-arg` |
+| `arg` | `argument` | `--implicit-arg-casting`, `--linker-arg` |
 | `var` | `variable` | `--loop-var-after-loop` |
 | `proc` | `procedure` | `--max-proc-thunks` |
 | `mod` / `mods` | `module` / `modules` | `--intrinsic-mods`, `--mangle=mod` |
@@ -147,7 +148,7 @@ Always abbreviate the tokens below, and **spell out all other words in full**:
 | `lhs` / `rhs` | `left-hand-side` / `right-hand-side` | `--realloc-lhs-arrays` |
 | `ast`, `asr`, `ir`, `cfg`, `gpu`, `cpu`, `cpp`, `c`, `wat`, `wasm`, `llvm`, `mlir` | Spelled-out equivalents | `--show-asr`, `--gpu-cpu-fallback` |
 
-*(Spell out in full: `implicit`, `bounds`, `check`, `cast`, `infer`, `indent`,
+*(Spell out in full: `implicit`, `bounds`, `check`, `casting`, `infer`, `indent`,
 `color`, `target`, `pass`, `kernel`, `fallback`, `separate`, `legacy`, `array`,
 `stack`, `warnings`, `error`, `banner`, `style`, `member`, `names`, `leading`,
 `space`.)*
