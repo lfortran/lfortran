@@ -3307,10 +3307,16 @@ bool decode_data_designator(ASR::expr_t* e, std::vector<ASR::symbol_t*>& parts,
     std::vector<ASR::expr_t*>& indices);
 
 // Whether reading the input items `values` may define a value that a loop
-// bound, subscript or substring bound in the same list uses, so that the list
-// has to be processed in order: such an expression is evaluated only after the
-// items before it have been read. The answer is conservative: a variable
-// counts as a whole, and so does all storage it may share.
+// bound, subscript or substring bound in `items` uses. The answer is
+// conservative: a variable counts as a whole, and so does all storage it may
+// share.
+bool input_items_may_locate(ASR::expr_t** values, size_t n_values,
+    ASR::expr_t** items, size_t n_items);
+
+// Whether an input item of the list `values` may locate another one, see
+// input_items_may_locate(), so that the list has to be processed in order:
+// each bound and subscript is evaluated only after the items before it have
+// been read.
 bool input_items_depend_on_each_other(ASR::expr_t** values, size_t n_values);
 
 // How many loops of the perfect loop nest `loops`, from the outermost one,

@@ -3008,6 +3008,39 @@ public:
         return true;
     }
 
+    // Rewrites an array section in the input list of a formatted READ as
+    // implied-do loops over its elements if an item before it may define a
+    // value that its bounds or subscripts use, as in `n, a(1:n)`. The bounds
+    // of a loop are evaluated after the items before it have been read, but
+    // the descriptor of a section is set up before the statement.
+    void read_located_sections_as_implied_do_loops(Vec<ASR::expr_t*>& values) {
+        for (size_t i = 1; i < values.size(); i++) {
+            if (!ASR::is_a<ASR::ArraySection_t>(*values[i]) ||
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(
+                        ASRUtils::expr_type(values[i]))) ||
+                    !ASRUtils::input_items_may_locate(values.p, i, &values.p[i], 1)) {
+                continue;
+            }
+            ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(values[i]);
+            // The loops evaluate a subscript that is not a triplet for every
+            // element, so the section itself must not define it.
+            bool defines_subscript = false;
+            if (ASR::is_a<ASR::Var_t>(*section->m_v)) {
+                ASR::symbol_t* array = ASR::down_cast<ASR::Var_t>(section->m_v)->m_v;
+                for (size_t j = 0; j < section->n_args; j++) {
+                    defines_subscript = defines_subscript ||
+                        (!section->m_args[j].m_step && ASRUtils::expr_references_symbol(
+                            section->m_args[j].m_right, array));
+                }
+            }
+            ASR::expr_t* loop = defines_subscript ? nullptr :
+                read_section_as_implied_do_loop(section);
+            if (loop) {
+                values.p[i] = loop;
+            }
+        }
+    }
+
     // Expands the implied-do loops of a READ input list. The backend does a
     // formatted READ with a nested implied-do loop as one data transfer that
     // runs its loops. So such a READ keeps its list unexpanded if the
@@ -4453,6 +4486,9 @@ public:
                     read_sections_as_implied_do_loops(
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(a_values_vec[i]));
                 }
+            }
+            if (a_fmt) {
+                read_located_sections_as_implied_do_loops(a_values_vec);
             }
             expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
             if (a_nml) {
