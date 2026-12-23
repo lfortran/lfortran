@@ -6555,6 +6555,7 @@ RUN(NAME save_54 LABELS gfortran llvm) # SAVE statement without a list applies o
 RUN(NAME save_55 LABELS gfortran llvm) # SAVE statement without a list does not save a function result
 RUN(NAME save_56 LABELS gfortran llvm) # SAVE statement without a list does not save an ENTRY result
 RUN(NAME save_57 LABELS gfortran llvm EXTRA_ARGS --detect-leaks) # SAVE statement without a list before an interface body
+RUN(NAME save_58 LABELS gfortran llvm) # SAVE statement without a list in a module procedure body and in a BLOCK
 
 
 RUN(NAME entry_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)

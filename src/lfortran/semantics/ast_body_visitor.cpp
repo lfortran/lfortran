@@ -648,6 +648,7 @@ public:
                 }
             }
         }
+        handle_save();
         report_saved_without_declaration();
         try {
             report_untyped_attribute_symbols();

@@ -1917,49 +1917,6 @@ public:
         in_submodule = false;
     }
 
-    // Whether the array bounds or the character length of a variable of type
-    // `type` depend on a value that is only known at run time, so that its
-    // storage cannot be static (an automatic data object).
-    static bool has_runtime_size(ASR::ttype_t *type) {
-        if (ASRUtils::is_allocatable(type) || ASRUtils::is_pointer(type)) {
-            return false;
-        }
-        if (ASRUtils::is_array(type) && !ASRUtils::is_fixed_size_array(type)) {
-            return true;
-        }
-        ASR::ttype_t *element_type = ASRUtils::extract_type(type);
-        if (!ASR::is_a<ASR::String_t>(*element_type)) {
-            return false;
-        }
-        ASR::String_t *string = ASR::down_cast<ASR::String_t>(element_type);
-        return string->m_len != nullptr
-            && !ASRUtils::is_value_constant(ASRUtils::expr_value(string->m_len));
-    }
-
-    void handle_save() {
-        if (default_storage_save) {
-            /*
-                Iterate over all variables in the symbol table
-                and set the storageType to Save. A SAVE statement without a
-                list applies to the allowed items only (Fortran 2023 8.6.14),
-                which automatic data objects are not.
-            */
-            for (auto &it: current_scope->get_scope()) {
-                ASR::symbol_t* sym = it.second;
-                if (ASR::is_a<ASR::Variable_t>(*sym)) {
-                    ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
-                    // A dummy argument or a function result cannot be saved
-                    if (var->m_intent != ASRUtils::intent_local) continue;
-                    // A named constant (PARAMETER) must stay a constant
-                    if (var->m_storage == ASR::storage_typeType::Parameter) continue;
-                    if (has_runtime_size(var->m_type)) continue;
-                    var->m_storage = ASR::storage_typeType::Save;
-                }
-            }
-            default_storage_save = false;
-        }
-    }
-
     // C1610 (J3/26-007r1, 16.3): within a template or templated procedure, or a
     // scoping unit nested therein, an entity that is not accessed by host or
     // use association shall not have the SAVE attribute. Each instantiation of
@@ -2835,6 +2792,7 @@ public:
             implicit_stack.pop_back();
         }
 
+        handle_save();
         tmp = ASR::make_Function_t(al, x.base.base.loc, current_scope,
                                    proc_interface->m_name,
                                    new_func_signature,
