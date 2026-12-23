@@ -3010,14 +3010,26 @@ public:
 
     // Rewrites an array section in the input list of a formatted READ as
     // implied-do loops over its elements if an item before it may define a
-    // value that its bounds or subscripts use, as in `n, a(1:n)`. The bounds
-    // of a loop are evaluated after the items before it have been read, but
-    // the descriptor of a section is set up before the statement.
-    void read_located_sections_as_implied_do_loops(Vec<ASR::expr_t*>& values) {
+    // value that its bounds or subscripts use, as in `n, a(1:n)` or
+    // `(b(i), i=1,n), a(1:i)`. The bounds of a loop are evaluated after the
+    // items before it have been read, but the descriptor of a section is set up
+    // before the statement. Returns the loops.
+    std::set<ASR::expr_t*> read_located_sections_as_implied_do_loops(
+            Vec<ASR::expr_t*>& values) {
+        std::set<ASR::expr_t*> loops;
+        std::vector<ASR::symbol_t*> loop_vars;
         for (size_t i = 1; i < values.size(); i++) {
+            collect_implied_do_vars(values[i - 1], loop_vars);
             if (!ASR::is_a<ASR::ArraySection_t>(*values[i]) ||
                     ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(
-                        ASRUtils::expr_type(values[i]))) ||
+                        ASRUtils::expr_type(values[i])))) {
+                continue;
+            }
+            bool uses_loop_var = std::any_of(loop_vars.begin(), loop_vars.end(),
+                [&](ASR::symbol_t* v) {
+                    return ASRUtils::expr_references_symbol(values[i], v);
+                });
+            if (!uses_loop_var &&
                     !ASRUtils::input_items_may_locate(values.p, i, &values.p[i], 1)) {
                 continue;
             }
@@ -3037,22 +3049,27 @@ public:
                 read_section_as_implied_do_loop(section);
             if (loop) {
                 values.p[i] = loop;
+                loops.insert(loop);
             }
         }
+        return loops;
     }
 
     // Expands the implied-do loops of a READ input list. The backend does a
     // formatted READ with a nested implied-do loop as one data transfer that
     // runs its loops. So such a READ keeps its list unexpanded if the
     // expansion keeps a nested loop or a reference to a variable of an
-    // expanded loop.
+    // expanded loop. The loops in `section_loops` stand for one array section
+    // each and are not expanded, as they can have many elements.
     void expand_implied_do_loops_for_read(Vec<ASR::expr_t*>& values,
-            std::vector<ASR::stmt_t*>& post_stmts, bool formatted) {
+            std::vector<ASR::stmt_t*>& post_stmts, bool formatted,
+            const std::set<ASR::expr_t*>& section_loops) {
         Vec<ASR::expr_t*> expanded;
         expanded.reserve(al, values.size());
         std::vector<ASR::stmt_t*> expanded_post_stmts;
         for (size_t i = 0; i < values.size(); i++) {
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i]) &&
+                    section_loops.find(values[i]) == section_loops.end()) {
                 expand_implied_do_for_read(ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]),
                     expanded, expanded_post_stmts);
             } else {
@@ -4487,10 +4504,12 @@ public:
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(a_values_vec[i]));
                 }
             }
+            std::set<ASR::expr_t*> section_loops;
             if (a_fmt) {
-                read_located_sections_as_implied_do_loops(a_values_vec);
+                section_loops = read_located_sections_as_implied_do_loops(a_values_vec);
             }
-            expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
+            expand_implied_do_loops_for_read(a_values_vec, post_stmts,
+                a_fmt != nullptr, section_loops);
             if (a_nml) {
                 auto *group = ASR::down_cast<ASR::Namelist_t>(
                     ASRUtils::symbol_get_past_external(a_nml));
