@@ -30190,20 +30190,28 @@ public:
                                 llvm::Value* stride_val = llvm::ConstantInt::get(
                                     llvm::Type::getInt32Ty(context), 1);
                                 if (is_pointer_array) {
-                                    // Check if this is a dummy argument (passed by value as pointer)
-                                    // vs local variable (stored as pointer-to-pointer, needs load)
-                                    bool is_dummy_arg = false;
-                                    if (ASR::is_a<ASR::Var_t>(*arr_item->m_v)) {
-                                        ASR::Variable_t* arr_var = ASRUtils::EXPR2VAR(arr_item->m_v);
-                                        is_dummy_arg = is_arg_dummy(arr_var->m_intent);
-                                    }
-                                    if (is_dummy_arg || is_string_elem) {
-                                        // For dummy arguments, arr_ptr is already Type* (data pointer).
-                                        // For strings, it is the descriptor of all the elements.
-                                        data_ptr = arr_ptr;
+                                    // A PointerArray / UnboundedPointerArray expression visited
+                                    // with ptr_loads = 0 already evaluates to the data pointer
+                                    // `T*` (or `%string_descriptor*` for character arrays) for
+                                    // local automatic arrays, dummy arguments, host-associated
+                                    // arrays, casts of global fixed-size arrays (which fold to
+                                    // the GlobalVariable itself under LLVM 15+ opaque pointers),
+                                    // and local UnboundedPointerArray slots (which fetch_var
+                                    // loads). Only an allocatable/pointer slot, a bind(C)
+                                    // struct member, or a non-character GlobalVariable Var_t
+                                    // adds one extra level of indirection.
+                                    bool is_bindc_array = ASRUtils::expr_abi(arr_item->m_v) == ASR::abiType::BindC;
+                                    if (LLVM::is_llvm_pointer(*arr_type) ||
+                                        (is_bindc_array && ASR::is_a<ASR::StructInstanceMember_t>(*arr_item->m_v))) {
+                                        llvm::Type* load_type = ASRUtils::is_character(*past_alloc_type)
+                                            ? llvm_arr_type->getPointerTo() : llvm_arr_type;
+                                        data_ptr = llvm_utils->CreateLoad2(load_type, arr_ptr);
+                                    } else if (ASR::is_a<ASR::Var_t>(*arr_item->m_v) &&
+                                               !ASRUtils::is_character(*past_alloc_type) &&
+                                               llvm::isa<llvm::GlobalVariable>(arr_ptr)) {
+                                        data_ptr = llvm_utils->CreateLoad2(llvm_arr_type, arr_ptr);
                                     } else {
-                                        // For local pointer arrays, arr_ptr is Type**, load to get Type*
-                                        data_ptr = llvm_utils->CreateLoad2(llvm_elem_type->getPointerTo(), arr_ptr);
+                                        data_ptr = arr_ptr;
                                     }
                                 } else {
                                     if (ASRUtils::is_allocatable(arr_type) || ASRUtils::is_pointer(arr_type)) {
