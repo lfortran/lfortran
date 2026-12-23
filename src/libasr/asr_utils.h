@@ -769,11 +769,26 @@ static inline bool is_supported_kind(ASR::ttypeType type, int64_t kind) {
     return false;
 }
 
+// The double that a real(kind) or complex(kind) constant, kind 4 or 8, holds
+// for `v`: a real(4) constant holds the real(4) number nearest to `v`.
+static inline double round_to_kind_double(double v, int kind) {
+    return kind == 4 ? static_cast<double>(static_cast<float>(v)) : v;
+}
+
+// The integer `v` rounded once to real(kind), kind 4 or 8. Rounding through
+// double would round twice for real(4).
+static inline double int64_to_kind_double(int64_t v, int kind) {
+    return kind == 4 ? static_cast<double>(static_cast<float>(v))
+        : static_cast<double>(v);
+}
+
 // Kind-aware RealConstant constructor from a `double`. For kind 4/8 the value
-// is stored directly; for kind=16 the double is widened to binary128 and the
-// pointer-encoded payload is produced via make_RealConstant_r16. This is the
-// single supported way to build a real constant from a host double when the
-// kind may be 16 (e.g. intrinsic-generated literals such as 0.0, 1.0, pi).
+// is rounded to the kind and stored directly, so a result computed in double
+// becomes the real(4) value here; for kind=16 the double is widened to
+// binary128 and the pointer-encoded payload is produced via
+// make_RealConstant_r16. This is the single supported way to build a real
+// constant from a host double when the kind may be 4 or 16 (e.g. folded
+// intrinsics and intrinsic-generated literals such as 0.0, 1.0, pi).
 static inline ASR::expr_t* make_RealConstant_util(Allocator& al,
         const Location& loc, double value, ASR::ttype_t* type) {
     int k = extract_kind_from_ttype_t(type);
@@ -782,7 +797,8 @@ static inline ASR::expr_t* make_RealConstant_util(Allocator& al,
     } else if (k == 10) {
         return make_RealConstant_r10(al, loc, (long double)value, type);
     }
-    return ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(al, loc, value, type));
+    return ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(al, loc,
+        round_to_kind_double(value, k), type));
 }
 
 static inline ASR::expr_t* make_IntegerConstant_util(Allocator& al,
@@ -1308,15 +1324,18 @@ static inline ASR::expr_t* make_ComplexConstant_r10(Allocator& al,
 }
 
 // Kind-aware counterpart of `ASR::make_ComplexConstant_t` taking two doubles:
-// for kind=16 the values are widened to binary128. This is the single supported
-// way to build a complex constant from host doubles when the kind may be 16.
+// for kind=4 the values are rounded to real(4), and for kind=16 they are
+// widened to binary128. This is the single supported way to build a complex
+// constant from host doubles when the kind may be 4 or 16.
 static inline ASR::asr_t* make_ComplexConstant_util(Allocator& al,
         const Location& loc, double re, double im, ASR::ttype_t* type) {
-    if (extract_kind_from_ttype_t(type) == 16) {
+    int kind = extract_kind_from_ttype_t(type);
+    if (kind == 16) {
         return &make_ComplexConstant_r16(al, loc, _lfortran_f128_from_double(re),
             _lfortran_f128_from_double(im), type)->base;
     }
-    return ASR::make_ComplexConstant_t(al, loc, re, im, type);
+    return ASR::make_ComplexConstant_t(al, loc, round_to_kind_double(re, kind),
+        round_to_kind_double(im, kind), type);
 }
 
 // The type `type` with the kind of its element type replaced by `kind`.

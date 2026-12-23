@@ -315,7 +315,7 @@ class ASRBuilder {
     }
 
     inline ASR::expr_t* f32(double x) {
-        return EXPR(ASR::make_RealConstant_t(al, loc, x, real32));
+        return ASRUtils::make_RealConstant_util(al, loc, x, real32);
     }
 
     inline ASR::expr_t* f64(double x) {
@@ -335,7 +335,7 @@ class ASRBuilder {
     }
 
     inline ASR::expr_t* c32(double x, double y) {
-        return EXPR(ASR::make_ComplexConstant_t(al, loc, x, y, complex32));
+        return EXPR(ASRUtils::make_ComplexConstant_util(al, loc, x, y, complex32));
     }
 
     inline ASR::expr_t* c64(double x, double y) {
@@ -760,7 +760,7 @@ class ASRBuilder {
                     ASRUtils::extract_kind_from_ttype_t(type) != 16 &&
                     ASRUtils::extract_value(right, right_value) ) {
                     double mul_value = left_value * right_value;
-                    value = ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, mul_value, type));
+                    value = ASRUtils::make_RealConstant_util(al, loc, mul_value, type);
                 }
                 return EXPR(ASR::make_RealBinOp_t(al, loc, left,
                     ASR::binopType::Mul, right, type, value));

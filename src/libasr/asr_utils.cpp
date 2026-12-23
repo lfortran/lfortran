@@ -5602,7 +5602,8 @@ ASR::asr_t* make_Cast_t_value(Allocator &al, const Location &a_loc,
                     value = ASRUtils::make_RealConstant_r10(al, a_loc,
                         (long double)int_value, a_type);
                 } else if (dest_kind != 16) {
-                    value = ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(al, a_loc, (double)int_value, a_type));
+                    value = ASRUtils::make_RealConstant_util(al, a_loc,
+                        ASRUtils::int64_to_kind_double(int_value, dest_kind), a_type);
                 } else {
                     // int -> real(16) is always exact for int64; build the binary128
                     // bytes directly on the arena and pack them into m_r.
@@ -5637,7 +5638,7 @@ ASR::asr_t* make_Cast_t_value(Allocator &al, const Location &a_loc,
                     _lfortran_f128_from_int64(ic->m_n), _lfortran_f128_from_double(0.0), a_type);
             } else {
                 value = ASR::down_cast<ASR::expr_t>(ASRUtils::make_ComplexConstant_util(al, a_loc,
-                            (double)ic->m_n, 0, a_type));
+                            ASRUtils::int64_to_kind_double(ic->m_n, dest_kind), 0, a_type));
             }
         } else if (a_kind == ASR::cast_kindType::IntegerToInteger) {
             ASR::expr_t* arg_val = ASRUtils::expr_value(a_arg);
@@ -5889,11 +5890,8 @@ ASR::expr_t* fold_binop_constants(Allocator &al, ASR::expr_t* left,
         }
         double left_value = lc->m_r;
         double result = std::pow(left_value, right_value);
-        if (ASRUtils::extract_kind_from_ttype_t(dest_type) == 4) {
-            result = (float) result;
-        }
-        return ASRUtils::EXPR(ASR::make_RealConstant_t(al, left->base.loc,
-                result, dest_type));
+        return ASRUtils::make_RealConstant_util(al, left->base.loc,
+                result, dest_type);
     } else if (ASR::is_a<ASR::IntegerConstant_t>(*left) && ASR::is_a<ASR::IntegerConstant_t>(*right)) {
         if (ASRUtils::extract_kind_from_ttype_t(dest_type) == 16) {
             lf_int128 lv = ASRUtils::extract_int128_value(left);
@@ -11253,7 +11251,7 @@ ASR::expr_t* fold_wide_complex_cast(Allocator& al, const Location& loc,
             return ASRUtils::EXPR(ASR::make_ComplexConstructor_t(al, loc,
                 dest_re, dest_im, dest_type, nullptr));
         }
-        return ASRUtils::EXPR(ASR::make_ComplexConstant_t(al, loc,
+        return ASRUtils::EXPR(ASRUtils::make_ComplexConstant_util(al, loc,
             real_constant_as_double(ASR::down_cast<ASR::RealConstant_t>(re)),
             real_constant_as_double(ASR::down_cast<ASR::RealConstant_t>(im)),
             dest_type));
