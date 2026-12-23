@@ -14042,6 +14042,17 @@ public:
             }
             if (!already_targeted && x.n_body > 0) {
                 AST::decl_stmt_t *last_stmt = x.m_body[x.n_body - 1];
+                // A DO WHILE loop has the shared label on a statement at the
+                // end of its body
+                while (last_stmt->type == AST::decl_stmtType::WhileLoop) {
+                    AST::WhileLoop_t *inner_while = AST::down_cast<AST::WhileLoop_t>(last_stmt);
+                    if (inner_while->n_body == 0) break;
+                    last_stmt = inner_while->m_body[inner_while->n_body - 1];
+                    if (stmt_label(last_stmt) == x.m_do_label) {
+                        already_targeted = true;
+                        break;
+                    }
+                }
                 if (last_stmt->type == AST::decl_stmtType::DoLoop) {
                     AST::DoLoop_t *inner_do = AST::down_cast<AST::DoLoop_t>(last_stmt);
                     if (inner_do->m_do_label == x.m_do_label) {

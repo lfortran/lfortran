@@ -2422,6 +2422,9 @@ do_statement
             $$ = DO2_LABEL(INTEGER3($2), $4, $6, $8, TRIVIA_AFTER($9, @$), $10, $11, @$); }
     | KW_DO TK_INTEGER comma_opt id "=" expr "," expr "," expr sep statements enddo {
             $$ = DO3_LABEL(INTEGER3($2), $4, $6, $8, $10, TRIVIA_AFTER($11, @$), $12, $13, @$); }
+    | KW_DO TK_INTEGER comma_opt KW_WHILE "(" expr ")" sep statements enddo {
+            $$ = labeled_while_loop(p.m_a, p.diag, @$, INTEGER3($2), $6,
+                TRIVIA_AFTER($8, @$), $9, $10, @10); }
     | KW_DO comma_opt KW_CONCURRENT "(" concurrent_control_list ")"
         concurrent_locality_star sep statements enddo {
             $$ = DO_CONCURRENT1($5, $7, TRIVIA_AFTER($8, @$), $9, @$); }
