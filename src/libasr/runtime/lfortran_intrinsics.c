@@ -20242,7 +20242,8 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
         if (uf && uf->seq_unf_in_record) {
             // Without IOSTAT=, a READ that leaves values of the record behind,
             // or has no items, does not depend on how the record ends.
-            bool ignore_bad_end = !iostat && (uf->seq_unf_pending > 0 || no_values);
+            bool whole_record_read = uf->seq_unf_pending == 0 && !no_values;
+            bool ignore_bad_end = !iostat && !whole_record_read;
             if (uf->seq_unf_pending > 0) {
                 if (fseek(fp, (long)uf->seq_unf_pending, SEEK_CUR) != 0) {
                     seq_unf_state_reset(uf);
@@ -20255,7 +20256,11 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             int32_t end_marker = 0;
             if (unf_fread(&end_marker, sizeof(int32_t), 1, fp, unit_num) != 1) {
                 seq_unf_state_reset(uf);
-                if (iostat) { *iostat = input_eof(fp) ? -1 : 1; return; }
+                if (iostat) {
+                    // All the values were read, so this is not an end of file.
+                    *iostat = !whole_record_read && input_eof(fp) ? -1 : 1;
+                    return;
+                }
                 if (ignore_bad_end) return;
                 fprintf(stderr, "Error reading trailing record marker from file.\n");
                 error_exit();
