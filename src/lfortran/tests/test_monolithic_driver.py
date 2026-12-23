@@ -1335,6 +1335,106 @@ def test_monolithic_three_way_distinct_bindc_and_interface_orders(lfortran, work
     return failures
 
 
+def test_monolithic_first_archive_definition(lfortran, workdir):
+    # If several archives define a procedure, the first one is used. The link
+    # stops if a member is needed that defines the procedure again, or if a
+    # linker that reads each archive once would use another definition.
+    failures = []
+    ar = None if os.name == "nt" else shutil.which("ar")
+    if ar is None:
+        return failures
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        function = "integer function {name}()\n    {name} = {value}\nend function\n"
+        caller = (
+            "integer function {name}()\n"
+            "    integer, external :: {callee}\n"
+            "    {name} = {factor}*{callee}()\n"
+            "end function\n"
+        )
+        program = "integer, external :: {names}\nprint *, {calls}\nend\n"
+        block_data = (
+            "block data b{n}\n    common /cc/ q\n    integer :: q\n"
+            "    data q /{n}/\nend block data\n"
+        )
+        sources = {
+            "f1.f90": function.format(name="f", value=1)
+                + function.format(name="only1", value=10),
+            "f2.f90": function.format(name="f", value=2)
+                + function.format(name="only2", value=20),
+            "g.f90": caller.format(name="g", callee="f", factor=100),
+            "h.f90": caller.format(name="h", callee="only2", factor=1000),
+            "k1.f90": block_data.format(n=1) + function.format(name="f", value=1),
+            "k2.f90": block_data.format(n=2) + function.format(name="f", value=2),
+            "main_f.f90": program.format(names="f", calls="f()"),
+            "main_g.f90": program.format(names="g", calls="g()"),
+            "main_fg.f90": program.format(names="f, g", calls="f(), g()"),
+            "main_fh.f90": program.format(names="f, h", calls="f(), h()"),
+            "main_k.f90": "common /cc/ q\ninteger :: q\n"
+                + program.format(names="f", calls="f(), q"),
+        }
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+            failures += expect_ok(
+                [lfortran, "--no-color", "--implicit-interface",
+                 "--implicit-typing", "-c", name],
+                cwd, f"compile {name}",
+            )
+        for lib, members in [
+            ("lib1.a", ["f1.o"]),
+            ("lib2.a", ["f2.o"]),
+            ("lib12.a", ["f1.o", "f2.o"]),
+            ("lib1g.a", ["f1.o", "g.o"]),
+            ("libg.a", ["g.o"]),
+            ("libh.a", ["h.o"]),
+            ("libk1.a", ["k1.o"]),
+            ("libk2.a", ["k2.o"]),
+        ]:
+            failures += expect_ok([ar, "rcs", lib] + members, cwd, f"archive {lib}")
+        if failures:
+            return failures
+        for inputs, expected in [
+            (["main_f.o", "lib1.a", "lib2.a"], ["1"]),
+            (["main_f.o", "lib2.a", "lib1.a"], ["2"]),
+            (["main_f.o", "lib12.a"], ["1"]),
+            (["main_g.o", "libg.a", "lib1.a", "lib2.a"], ["100"]),
+            (["main_g.o", "libg.a", "lib2.a", "lib1.a"], ["200"]),
+            # `g` is in the same archive, or `f` is needed before
+            (["main_g.o", "lib1g.a", "lib2.a"], ["100"]),
+            (["main_fg.o", "lib2.a", "libg.a", "lib1.a"], ["2", "200"]),
+            (["main_fh.o", "libh.a", "lib2.a", "lib1.a"], ["2", "20000"]),
+            (["main_k.o", "libk1.a", "lib2.a"], ["1", "1"]),
+        ]:
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + inputs + ["-o", exe], cwd, "link"
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe], cwd)
+                if p.returncode != 0 or p.stdout.split() != expected:
+                    failures.append(
+                        f"{' '.join(inputs)}: expected {expected}, "
+                        f"got rc={p.returncode} out={p.stdout!r}"
+                    )
+        for inputs, message in [
+            (["main_fh.o", "libh.a", "lib1.a", "lib2.a"], "duplicate global procedure 'f'"),
+            # The block data of the second library is needed too
+            (["main_k.o", "lib1.a", "libk2.a"], "duplicate global procedure 'f'"),
+            (["main_k.o", "libk1.a", "libk2.a"], "duplicate global procedure 'f'"),
+            # GNU ld reads the first library before `f` is needed
+            (["main_g.o", "lib1.a", "libg.a", "lib2.a"], "more than one definition of 'f'"),
+            (["lib1.a", "main_f.o", "lib2.a"], "more than one definition of 'f'"),
+        ]:
+            p = run_cmd([lfortran, "--no-color"] + inputs + ["-o", "bad"], cwd)
+            if p.returncode == 0 or message not in p.stdout:
+                failures.append(
+                    f"{' '.join(inputs)}: expected {message!r}, "
+                    f"got rc={p.returncode}:\n{p.stdout}"
+                )
+    return failures
+
+
 def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
     # An archive member is not extracted for a procedure that an object file
     # defines. The link still stops if a definition is there twice, or if
@@ -1458,6 +1558,8 @@ def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
             (["main.o", "h2.o", "liba.a", "libh.a"], ["2"]),
             (["main_c.o", "h2.o", "liba.a", "libc1.a"], ["2", "10"]),
             (["main_c.o", "h2.o", "liba.a", "libc2.a", "-lm"], ["2", "20"]),
+            (["main_c.o", "h2.o", "liba.a", "libc1.a", "libc2.a"], ["2", "10"]),
+            (["main_c.o", "h2.o", "liba.a", "libc2.a", "libc1.a"], ["2", "20"]),
             # Linker arguments that are not libraries do not matter
             (["-Wl,-rpath,/unused", "main_c.o", "h2.o", "liba.a", "libc2.a"], ["2", "20"]),
             (["main_l.o", "h2.o", "liba.a", "libl2.a", "libln.a"], ["2", "8"]),
@@ -1481,10 +1583,6 @@ def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
         for inputs, message in [
             (["main.o", "h1.o", "h2.o", "liba.a"], "duplicate global procedure 'h'"),
             (["main.o", "h2.o", "libah.a"], "duplicate global procedure 'h'"),
-            (["main_c.o", "h2.o", "liba.a", "libc1.a", "libc2.a"],
-                "duplicate global procedure 'c'"),
-            (["main_c.o", "h2.o", "liba.a", "libc2.a", "libc1.a"],
-                "duplicate global procedure 'c'"),
             (["main_c.o", "h2.o", "liba.a", "libcn.a", "libc2.a"],
                 "more than one definition of 'c'"),
             # GNU ld searches `libc2.a` before `c` is needed
@@ -2567,6 +2665,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_three_way_distinct_bindc_and_interface_orders(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_first_archive_definition(
         args.lfortran, args.workdir
     )
     failures += test_monolithic_object_replaces_archive_procedure(

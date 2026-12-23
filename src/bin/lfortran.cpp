@@ -9,6 +9,7 @@
 #include <optional>
 #include <queue>
 #include <set>
+#include <map>
 #include <random>
 #include <type_traits>
 #include <unordered_map>
@@ -3171,6 +3172,8 @@ struct MonolithicNativeArchiveMember {
 struct MonolithicLinkScanResult {
     std::vector<MonolithicASRUnit> direct_units;
     std::vector<MonolithicASRUnit> archive_units;
+    // For each of `archive_units`, the number of units up to the end of its archive
+    std::vector<size_t> archive_ends;
     std::vector<MonolithicNativeArchiveMember> native_archive_members;
     std::unordered_set<std::string> foreign_defined_symbols;
     std::unordered_set<std::string> foreign_undefined_symbols;
@@ -3263,6 +3266,7 @@ int inspect_archive_for_asr(
             << "': " << llvm::toString(std::move(err)) << std::endl;
         return 1;
     }
+    scan.archive_ends.resize(scan.archive_units.size(), scan.archive_units.size());
     return 0;
 }
 
@@ -3420,14 +3424,40 @@ int scan_monolithic_link_inputs(
 // a native definition. The latter is safe only if it comes later, and if all
 // object files come before the archive member. An input that cannot be read may
 // have any definition.
+//
+// `contested` has the external procedures that several archives define, with the
+// index of the first definition, which is the selected one. A linker that reads
+// each archive once uses it only if it is needed by then. An interface that is
+// declared and not used counts as needed too.
 bool has_ambiguous_archive_definition(
         const MonolithicLinkScanResult &scan,
-        const std::vector<const MonolithicASRUnit *> &selected) {
+        const std::vector<const MonolithicASRUnit *> &selected,
+        const std::map<std::string, size_t> &contested) {
     auto report = [](const std::string &name) {
         std::cerr << "error: more than one definition of '" << name
             << "' in linked object files and archives" << std::endl;
         return true;
     };
+    for (const auto &[name, definition] : contested) {
+        bool is_needed_in_time = false;
+        for (size_t i = 0; i < selected.size() && !is_needed_in_time; i++) {
+            const MonolithicASRUnit *u = selected[i];
+            const std::vector<std::string> &needed = u->manifest.needed_globals;
+            if (std::find(needed.begin(), needed.end(), name) == needed.end()) continue;
+            if (i < scan.direct_units.size()) {
+                is_needed_in_time = definition >= scan.n_units_before_last_object;
+            } else {
+                // Any copy of a repeated member can be the one that a linker uses
+                is_needed_in_time = static_cast<size_t>(u - scan.archive_units.data())
+                        < scan.archive_ends[definition]
+                    && std::count_if(selected.begin(), selected.end(),
+                        [&](const MonolithicASRUnit *v) {
+                            return v->payload == u->payload;
+                        }) == 1;
+            }
+        }
+        if (!is_needed_in_time) return report(name);
+    }
     std::unordered_set<std::string> bodies;
     for (size_t i = 0; i < selected.size(); i++) {
         const LCompilers::ASRObjectManifest &m = selected[i]->manifest;
@@ -3548,16 +3578,32 @@ bool select_monolithic_units(
         object_definitions.insert(u.manifest.defined_globals.begin(),
             u.manifest.defined_globals.end());
     }
+    std::unordered_map<std::string, size_t> first_definitions;
+    for (size_t i = 0; i < scan.archive_units.size(); i++) {
+        for (const std::string &dg : scan.archive_units[i].manifest.defined_globals) {
+            if (LCompilers::startswith(dg, "external:")) first_definitions.emplace(dg, i);
+        }
+    }
     // Like a linker, do not extract a member for an external procedure that an
-    // object file defines. Two archive members that define the same procedure
-    // are still both extracted, and then reported as duplicates.
+    // object file or an earlier archive member defines. If the member is needed
+    // for something else too, the merge reports the duplicate. The same member of
+    // a repeated archive is not another definition.
     bool is_replaced = false;
-    auto is_defined_by_object = [&](const LCompilers::ASRObjectManifest &m,
-            const std::string &name) {
+    std::map<std::string, size_t> contested;
+    auto is_defined_before = [&](size_t i, const std::string &name) {
         const std::string external = "external:" + name;
-        return object_definitions.count(external)
-            && std::find(m.defined_globals.begin(), m.defined_globals.end(),
-                external) != m.defined_globals.end();
+        const std::vector<std::string> &defined =
+            scan.archive_units[i].manifest.defined_globals;
+        if (std::find(defined.begin(), defined.end(), external) == defined.end()) {
+            return false;
+        }
+        if (object_definitions.count(external)) return true;
+        const size_t first = first_definitions.at(external);
+        if (first == i || scan.archive_units[first].payload == scan.archive_units[i].payload) {
+            return false;
+        }
+        contested.emplace(name, first);
+        return true;
     };
     for (const std::string &undef : scan.foreign_undefined_symbols) {
         add_needed_foreign_symbol(undef);
@@ -3607,7 +3653,7 @@ bool select_monolithic_units(
             if (!pull) {
                 for (const std::string &dg : m.defined_globals) {
                     if (!needed_globals.count(dg)) continue;
-                    if (is_defined_by_object(m, dg)) {
+                    if (is_defined_before(i, dg)) {
                         is_replaced = true;
                         continue;
                     }
@@ -3631,7 +3677,8 @@ bool select_monolithic_units(
     }
     // These links used to stop with a duplicate procedure. Accept them only if
     // no other definition is a guess.
-    return !is_replaced || !has_ambiguous_archive_definition(scan, selected);
+    return !is_replaced || !has_ambiguous_archive_definition(
+        scan, selected, contested);
 }
 
 void merge_monolithic_compile_options(
