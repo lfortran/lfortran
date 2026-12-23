@@ -1,29 +1,131 @@
-semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface
-  --> tests/errors/percent_val_01.f90:12:23
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:21:23
    |
-12 |     call by_reference(%val(3))  ! {Error}
+21 |     call by_reference(%val(3))  ! {Error}
    |                       ^^^^^^^ 
 
-semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface
-  --> tests/errors/percent_val_01.f90:17:18
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:22:19
    |
-17 |     print *, abs(%val(i))  ! {Error}
+22 |     call by_value(%val(3.0))  ! Ok, a warning
+   |                   ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:23:18
+   |
+23 |     call generic(%val(3.0))  ! {Error}, not every specific has a VALUE dummy
+   |                  ^^^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:28:18
+   |
+28 |     print *, abs(%val(i))  ! {Error}
    |                  ^^^^^^^ 
 
-semantic error: the argument of `%val` must be an integer, real or logical scalar
-  --> tests/errors/percent_val_01.f90:23:17
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:34:12
    |
-23 |     call f(%val(a))  ! {Error}
-   |                 ^ 
+34 |     call f(%val(a))  ! {Error}
+   |            ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
 
 semantic error: the argument of `%val` must be an integer, real or logical scalar
-  --> tests/errors/percent_val_01.f90:28:17
+  --> tests/errors/percent_val_01.f90:34:17
    |
-28 |     call f(%val(c))  ! {Error}
+34 |     call f(%val(a))  ! {Error}
    |                 ^ 
 
-semantic error: the argument of `%val` must be an integer, real or logical scalar
-  --> tests/errors/percent_val_01.f90:33:17
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:39:12
    |
-33 |     call f(%val(z))  ! {Error}
+39 |     call f(%val(c))  ! {Error}
+   |            ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the argument of `%val` must be an integer, real or logical scalar
+  --> tests/errors/percent_val_01.f90:39:17
+   |
+39 |     call f(%val(c))  ! {Error}
    |                 ^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:44:12
+   |
+44 |     call f(%val(z))  ! {Error}
+   |            ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the argument of `%val` must be an integer, real or logical scalar
+  --> tests/errors/percent_val_01.f90:44:17
+   |
+44 |     call f(%val(z))  ! {Error}
+   |                 ^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:54:11
+   |
+54 |     n = a(%val(2))  ! {Error}
+   |           ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:55:7
+   |
+55 |     a(%val(2)) = 1  ! {Error}
+   |       ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:56:11
+   |
+56 |     a = a(%val(2)) + 1  ! {Error}
+   |           ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:57:16
+   |
+57 |     n = size(a(%val(1)))  ! {Error}
+   |                ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:58:13
+   |
+58 |     n = x%c(%val(1))  ! {Error}
+   |             ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:59:14
+   |
+59 |     call f(a(%val(2)))  ! {Error}
+   |              ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:60:16
+   |
+60 |     print *, a(%val(2))  ! {Error}
+   |                ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:65:16
+   |
+65 |     allocate(b(%val(3)))  ! {Error}
+   |                ^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:70:30
+   |
+70 |     call external_subroutine(%val(p), 1.0)  ! {Error}, the type of the second one
+   |                              ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: Type mismatch in argument `n`: expected `integer(4)` but got `real(4)`
+  --> tests/errors/percent_val_01.f90:70:39
+   |
+70 |     call external_subroutine(%val(p), 1.0)  ! {Error}, the type of the second one
+   |                                       ^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:71:30
+   |
+71 |     call external_subroutine(%val(p))  ! {Error}, the number
+   |                              ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: Missing actual argument for argument 'n'
+  --> tests/errors/percent_val_01.f90:71:5
+   |
+71 |     call external_subroutine(%val(p))  ! {Error}, the number
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
