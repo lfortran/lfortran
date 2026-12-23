@@ -161,3 +161,32 @@ contains
         end block
     end subroutine
 end module
+
+module cc_coarray_associate_m
+    implicit none
+    type :: cc_coarray_associate_t
+        integer, allocatable :: c[:]
+    end type
+contains
+    subroutine cc_coarray_associate_allocate()
+        integer, allocatable :: c(:)[:]
+        allocate(c(3)[*])
+        associate (y => c)
+            allocate(y(3))
+        end associate
+    end subroutine
+    subroutine cc_coarray_associate_deallocate()
+        integer, allocatable :: c(:)[:]
+        allocate(c(3)[*])
+        associate (y => c)
+            deallocate(y)
+        end associate
+    end subroutine
+    subroutine cc_coarray_associate_component()
+        type(cc_coarray_associate_t) :: d
+        allocate(d%c[*])
+        associate (n => d%c)
+            print *, n[1]
+        end associate
+    end subroutine
+end module
