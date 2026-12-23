@@ -6647,6 +6647,12 @@ public:
                     // target the pointer refers to instead of being assigned a
                     // copy of its value.
                     create_associate_stmt = !selector_is_constant;
+                } else if (ASR::is_a<ASR::Cast_t>(*tmp_expr) &&
+                           is_select_type_cast(*ASR::down_cast<ASR::Cast_t>(tmp_expr))) {
+                    // Inside a type guard block of SELECT TYPE, the selector
+                    // is represented as a cast of itself to the type of the
+                    // guard. It is a variable, not a value to be copied.
+                    create_associate_stmt = !selector_is_constant;
                 } else if (ASRUtils::is_finalizable_function_reference(tmp_expr)) {
                     // The associate name is associated with the function
                     // result itself, which is finalized after the ASSOCIATE
