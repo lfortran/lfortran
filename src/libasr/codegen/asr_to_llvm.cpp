@@ -6008,11 +6008,7 @@ public:
             this->visit_expr_wrapper(x.m_value, true);
             return;
         }
-        this->visit_expr(*x.m_arg);
-        if (tmp->getType()->isPointerTy()) {
-            llvm::Type* llvm_type = llvm_utils->get_type_from_ttype_t_util(x.m_arg, x.m_type, module.get());
-            tmp = llvm_utils->CreateLoad2(llvm_type, tmp);
-        }
+        this->visit_expr_load_wrapper(x.m_arg, 2, true);
         llvm::Value *c = tmp;
         int64_t kind_value = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x.m_arg));
         llvm::Type *type = llvm_utils->getFPType(checked_integer_cast<int>(kind_value));
@@ -7117,11 +7113,11 @@ public:
     void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t &x) {
         switch (static_cast<ASRUtils::IntrinsicImpureFunctions>(x.m_impure_intrinsic_id)) {
             case ASRUtils::IntrinsicImpureFunctions::IsIostatEnd : {
-                this->visit_expr(*x.m_args[0]);
+                this->visit_expr_load_wrapper(x.m_args[0], 2, true);
                 tmp = builder->CreateICmpEQ(tmp, llvm::ConstantInt::get(context, llvm::APInt(32, -1, true)));
                 break ;
             } case ASRUtils::IntrinsicImpureFunctions::IsIostatEor : {
-                this->visit_expr(*x.m_args[0]);
+                this->visit_expr_load_wrapper(x.m_args[0], 2, true);
                 tmp = builder->CreateICmpEQ(tmp, llvm::ConstantInt::get(context, llvm::APInt(32, -2, true)));
                 break ;
             } case ASRUtils::IntrinsicImpureFunctions::Allocated : {
@@ -39230,7 +39226,7 @@ public:
 
         llvm::Value* llvm_dim = nullptr;
         if( m_dim ) {
-            visit_expr_wrapper(m_dim, true);
+            visit_expr_load_wrapper(m_dim, 2, true);
             dim_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(m_dim));
             llvm_dim = tmp;
         }
@@ -39422,7 +39418,7 @@ public:
             tmp = llvm_utils->CreateLoad2(array_type->getPointerTo(), tmp);
         }
         llvm::Value* llvm_arg1 = tmp;
-        visit_expr_wrapper(x.m_dim, true);
+        visit_expr_load_wrapper(x.m_dim, 2, true);
         llvm::Value* dim_val = tmp;
 
         ASR::array_physical_typeType physical_type = ASRUtils::extract_physical_type(x_mv_type);
