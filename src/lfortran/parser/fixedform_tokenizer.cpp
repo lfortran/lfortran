@@ -1957,7 +1957,11 @@ struct FixedFormRecursiveDescent {
         push_token_advance(cur, "while");
         tokenize_line(cur); // tokenize rest of line where `do while` starts
         // Named ENDDO ("END DO L") prescans to "enddol", not "enddo\n".
-        while (!next_is(cur, "enddo")) {
+        while (true) {
+            eat_label(cur);
+            if (next_is(cur, "enddo")) {
+                break;
+            }
             // With --continue-compilation an unrecognized body statement is
             // tokenized as a plain line (and reported by the parser); the
             // error below is then only reached at end of file or at a

@@ -5031,6 +5031,10 @@ filename = "errors/intent1.f90"
 asr = true
 
 [[test]]
+filename = "errors/do_while_end_label_01.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/do_zero_increment.f90"
 asr = true
 
