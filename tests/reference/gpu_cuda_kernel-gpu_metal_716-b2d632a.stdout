@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct t {
-    long v;
+    long v[8];
 };
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_metal_716(

@@ -44,8 +44,13 @@ bool gpu_component_is_opaque(ASR::symbol_t *component) {
 size_t gpu_opaque_component_words(ASR::symbol_t *component) {
     ASR::ttype_t *type = ASRUtils::symbol_type(
         ASRUtils::symbol_get_past_external(component));
-    return !ASRUtils::is_array(type) && ASRUtils::is_character(*type)
-        ? 2 : 1;
+    if (!ASRUtils::is_array(type)) {
+        return ASRUtils::is_character(*type) ? 2 : 1;
+    }
+    // An array component is stored as its descriptor, which the host keeps
+    // inline in the struct.
+    int64_t size = ASRUtils::compute_struct_member_size_align(type).first;
+    return static_cast<size_t>((size + 7) / 8);
 }
 
 static void collect_decomposed_components(ASR::Struct_t *st,

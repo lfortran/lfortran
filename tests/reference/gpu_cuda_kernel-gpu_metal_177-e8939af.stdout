@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct data_t {
-    long v;
+    long v[8];
 };
 
 __device__ inline float f_gpu_16(float x) {

@@ -57,8 +57,8 @@ bool gpu_component_is_decomposed(ASR::symbol_t *component);
 bool gpu_component_is_opaque(ASR::symbol_t *component);
 
 // The number of 64-bit words the host representation of a component takes:
-// a character is a pointer and a length, any other allocatable component
-// is a pointer. This is what the device declares in place of a
+// an array is its inline descriptor, a character is a pointer and a length,
+// any other allocatable component is a pointer. This is what the device declares in place of a
 // component it does not interpret -- an opaque component or a decomposed
 // one, whose data is handed over in buffers of its own.
 size_t gpu_opaque_component_words(ASR::symbol_t *component);

@@ -1,8 +1,8 @@
 #include <stdint.h>
 
 struct pair_t {
-    long a_;
-    long b_;
+    long a_[8];
+    long b_[8];
 };
 
 // The lanes of an iteration are consecutive threads of a warp, or,
