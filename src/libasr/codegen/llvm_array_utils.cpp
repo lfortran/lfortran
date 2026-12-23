@@ -2586,9 +2586,9 @@ namespace LCompilers {
             if (stride->getType() != i32_type) {
                 stride = builder->CreateIntCast(stride, i32_type, true);
             }
-            llvm::Value* extents = builder->CreateAlloca(i32_type,
+            llvm::Value* extents = llvm_utils->CreateAlloca(i32_type,
                 llvm::ConstantInt::get(i32_type, 1), "formatted_read_extents");
-            llvm::Value* strides = builder->CreateAlloca(i32_type,
+            llvm::Value* strides = llvm_utils->CreateAlloca(i32_type,
                 llvm::ConstantInt::get(i32_type, 1), "formatted_read_strides");
             builder->CreateStore(n_elems, extents);
             builder->CreateStore(stride, strides);
@@ -2654,9 +2654,9 @@ namespace LCompilers {
             LCOMPILERS_ASSERT(dims_type != nullptr);
             uint64_t max_rank = dims_type->getNumElements();
             llvm::Type* i32_type = llvm::Type::getInt32Ty(context);
-            llvm::Value* extents = builder->CreateAlloca(i32_type,
+            llvm::Value* extents = llvm_utils->CreateAlloca(i32_type,
                 llvm::ConstantInt::get(i32_type, max_rank), "formatted_read_extents");
-            llvm::Value* strides = builder->CreateAlloca(i32_type,
+            llvm::Value* strides = llvm_utils->CreateAlloca(i32_type,
                 llvm::ConstantInt::get(i32_type, max_rank), "formatted_read_strides");
             for (uint64_t d = 0; d < max_rank; d++) {
                 llvm::Value* dim_idx = llvm::ConstantInt::get(i32_type, d);
