@@ -10423,8 +10423,7 @@ public:
     // EQUIVALENCE statements, are one group. A group is not planned, and its
     // sets are lowered one by one, when it has an object that is not a whole
     // variable or an array element of a variable that
-    // is_equivalence_group_variable accepts, or when it mixes characters with
-    // other types or has module variables of type character.
+    // is_equivalence_group_variable accepts.
     // `initialized` are the variables that DATA statements initialize.
     void plan_equivalence_groups(const std::vector<const AST::equi_t*> &sets,
             const std::set<ASR::Variable_t*> &initialized) {
@@ -10517,10 +10516,11 @@ public:
                 }
             }
         }
-        if (n_characters != 0 && (n_characters != variables.size()
-                || (in_module && !in_Subroutine))) {
-            return false;
-        }
+        // A character variable is a descriptor of its storage, which only a
+        // pointer to characters can share. The address of a module variable
+        // is a link-time constant, which the descriptor does not give.
+        bool character_storage = n_characters == variables.size()
+            && !(in_module && !in_Subroutine);
         // The initial values of all variables are kept in the initial value
         // of the storage. An integer or a character can have any bytes; a
         // variable of another type can only hold values of its own type.
@@ -10545,7 +10545,8 @@ public:
             int64_t size = ASRUtils::get_type_byte_size(s->m_type);
             int64_t element_size = ASRUtils::get_type_byte_size(
                 ASRUtils::type_get_past_array(s->m_type));
-            if (can_hold_initial_values(s)
+            if ((character_storage || !ASRUtils::is_character(*s->m_type))
+                    && can_hold_initial_values(s)
                     && std::all_of(variables.begin(), variables.end(),
                     [&](ASR::Variable_t *v) {
                         int64_t offset = positions[v] - positions[s];
@@ -10558,7 +10559,7 @@ public:
         int64_t first = 0;
         if (group.storage != nullptr) {
             first = positions[group.storage];
-        } else if (n_characters != 0) {
+        } else if (character_storage) {
             return false;
         } else {
             first = positions[variables[0]];

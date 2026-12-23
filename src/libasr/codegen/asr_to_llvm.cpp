@@ -10127,6 +10127,18 @@ public:
         }
     }
 
+    // Whether `v` is a string, or an array of strings, whose characters
+    // EQUIVALENCE associates with a variable of another type.
+    static bool is_global_string_view(const ASR::Variable_t &v) {
+        if (v.m_symbolic_value == nullptr || !ASRUtils::is_character(*v.m_type)
+                || !ASR::is_a<ASR::BitCast_t>(*v.m_symbolic_value)) {
+            return false;
+        }
+        ASR::expr_t* source = ASR::down_cast<ASR::BitCast_t>(v.m_symbolic_value)->m_source;
+        return ASR::is_a<ASR::GetPointer_t>(*source)
+            && !ASRUtils::is_character(*ASRUtils::expr_type(source));
+    }
+
     // The static initializer of a declaration pointer association: the
     // address of its target, which is a link-time constant. Nothing else is
     // emitted for such a variable -- in particular the `global_init` pass
@@ -10403,10 +10415,11 @@ public:
         llvm::Constant* init_value = get_static_pointer_association(x);
         llvm::Constant* alias_target = nullptr;
         bool pointer_null_array_init = has_pointer_null_array_initializer(&x);
+        bool is_string_view = is_global_string_view(x);
         if (init_value == nullptr &&
             x.m_symbolic_value != nullptr &&
             !pointer_null_array_init &&
-            !ASRUtils::is_string_only(x.m_type)){
+            (!ASRUtils::is_string_only(x.m_type) || is_string_view)){
             ASR::expr_t* alias_init = x.m_symbolic_value;
             if (ASR::is_a<ASR::BitCast_t>(*alias_init)) {
                 alias_init = ASR::down_cast<ASR::BitCast_t>(alias_init)->m_source;
@@ -10518,6 +10531,14 @@ public:
         } else {
             llvm_var_name = tu_symbol_prefix(x.m_parent_symtab, mangle_prefix, x.m_name)
                 + x.m_name;
+        }
+
+        if (alias_target && is_string_view) {
+            // Only the characters are shared: the descriptor points to them,
+            // so it can stay private to each translation unit.
+            llvm_symtab[h] = llvm_utils->declare_global_string_view(
+                ASRUtils::get_string_type(x.m_type), alias_target, llvm_var_name);
+            return;
         }
 
         if (alias_target) {
