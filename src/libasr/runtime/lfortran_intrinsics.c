@@ -14187,11 +14187,10 @@ static void list_directed_input_init(list_directed_input *in, FILE *filep,
     in->lsep = in->decimal_mode == 1 ? ';' : ',';
 }
 
-// When an item fails, the end-of-statement processing (_lfortran_empty_read)
-// is skipped if no later item of the READ statement succeeds, so the values
-// of a pending repeat could reach the next READ on the unit. They are dropped
-// here as soon as an item fails; later items of the same statement then read
-// new values from the unit.
+// At the end of the file the end-of-statement processing
+// (_lfortran_empty_read) is skipped, so the values of a pending repeat could
+// reach the next READ on the unit. They are dropped here as soon as an item
+// fails.
 // Returns whether the item was read.
 static bool list_directed_item_end(const list_directed_input *in,
         int32_t *iostat) {
@@ -14203,6 +14202,15 @@ static bool list_directed_item_end(const list_directed_input *in,
         return false;
     }
     return true;
+}
+
+// The compiler calls a _lfortran_read_* function for each item of a
+// list-directed or unformatted READ, with `*iostat` set to 0 before the first
+// one. An item that fails ends the statement: the functions called for the
+// items after it do nothing, so they keep the values of those items and the
+// status of the statement. Without `iostat` a failure stops the program.
+static bool read_already_failed(const int32_t *iostat) {
+    return iostat && *iostat != 0;
 }
 
 static void skip_trailing_comma(FILE *filep, char lsep);
@@ -14510,7 +14518,7 @@ static void read_list_directed_int8(int8_t *p, const list_directed_input *in,
 
 LFORTRAN_API void _lfortran_read_int8(int8_t *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     list_directed_input in;
     if (unit_num == -1) {
         list_directed_input_init(&in, stdin, -1);
@@ -14649,7 +14657,7 @@ static void read_list_directed_int16(int16_t *p, const list_directed_input *in,
 
 LFORTRAN_API void _lfortran_read_int16(int16_t *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     list_directed_input in;
     if (unit_num == -1) {
         list_directed_input_init(&in, stdin, -1);
@@ -14790,7 +14798,7 @@ static void read_list_directed_int32(int32_t *p, const list_directed_input *in,
 // - Prevents auto-casting of invalid inputs to integers
 LFORTRAN_API void _lfortran_read_int32(int32_t *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     list_directed_input in;
     if (unit_num == -1) {
         list_directed_input_init(&in, stdin, -1);
@@ -14926,7 +14934,7 @@ static void read_list_directed_int64(int64_t *p, const list_directed_input *in,
 
 LFORTRAN_API void _lfortran_read_int64(int64_t *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     list_directed_input in;
     if (unit_num == -1) {
         list_directed_input_init(&in, stdin, -1);
@@ -15039,7 +15047,7 @@ static void read_list_directed_int128(lf_int128 *p, const list_directed_input *i
 
 LFORTRAN_API void _lfortran_read_int128(uint8_t *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     lf_int128 *p128 = (lf_int128 *)p;
     list_directed_input in;
     if (unit_num == -1) {
@@ -15176,7 +15184,7 @@ static void read_list_directed_logical(bool *p, const list_directed_input *in,
 // Logical read API
 LFORTRAN_API void _lfortran_read_logical(bool *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     list_directed_input in;
     if (unit_num == -1) {
         list_directed_input_init(&in, stdin, -1);
@@ -15245,7 +15253,7 @@ LFORTRAN_API void _lfortran_read_logical(bool *p, int32_t unit_num, int32_t *ios
 
 LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in int8 array read.\n");
@@ -15349,7 +15357,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
 
 LFORTRAN_API void _lfortran_read_array_logical(void *p, int array_size, int kind, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in logical array read.\n");
@@ -15476,7 +15484,7 @@ LFORTRAN_API void _lfortran_read_array_logical(void *p, int array_size, int kind
 
 LFORTRAN_API void _lfortran_read_array_int16(int16_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in int16 array read.\n");
@@ -15580,7 +15588,7 @@ LFORTRAN_API void _lfortran_read_array_int16(int16_t *p, int array_size, int32_t
 
 LFORTRAN_API void _lfortran_read_array_int32(int32_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
 
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
@@ -15685,7 +15693,7 @@ LFORTRAN_API void _lfortran_read_array_int32(int32_t *p, int array_size, int32_t
 
 LFORTRAN_API void _lfortran_read_array_int64(int64_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in int64 array read.\n");
@@ -15789,7 +15797,7 @@ LFORTRAN_API void _lfortran_read_array_int64(int64_t *p, int array_size, int32_t
 
 LFORTRAN_API void _lfortran_read_array_int128(uint8_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in int128 array read.\n");
@@ -16023,7 +16031,7 @@ static void read_list_directed_char(char *dest, int64_t dest_len,
 
 LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
 
     bool unit_file_bin;
     int access_id = 0;
@@ -16542,7 +16550,7 @@ static void read_list_directed_float(float *p, const list_directed_input *in,
 // Improved input validation for float reading
 LFORTRAN_API void _lfortran_read_float(float *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     list_directed_input in;
     if (unit_num == -1) {
         list_directed_input_init(&in, stdin, -1);
@@ -16711,7 +16719,7 @@ static void read_list_directed_complex_float(struct _lfortran_complex_32 *p,
 
 LFORTRAN_API void _lfortran_read_complex_float(struct _lfortran_complex_32 *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
 
     bool unit_file_bin = false;
     int access_mode = 0;
@@ -16835,7 +16843,7 @@ static void read_list_directed_complex_double(struct _lfortran_complex_64 *p,
 
 LFORTRAN_API void _lfortran_read_complex_double(struct _lfortran_complex_64 *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
 
     bool unit_file_bin = false;
     int access_mode = 0;
@@ -16898,7 +16906,7 @@ LFORTRAN_API void _lfortran_read_complex_double(struct _lfortran_complex_64 *p, 
 
 LFORTRAN_API void _lfortran_read_array_complex_float(struct _lfortran_complex_32 *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in complex(float) array read.\n");
@@ -17003,7 +17011,7 @@ LFORTRAN_API void _lfortran_read_array_complex_float(struct _lfortran_complex_32
 
 LFORTRAN_API void _lfortran_read_array_complex_double(struct _lfortran_complex_64 *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in complex(double) array read.\n");
@@ -17256,7 +17264,7 @@ static void read_list_directed_float128(lf_float128 *p, const list_directed_inpu
 
 LFORTRAN_API void _lfortran_read_float128(lf_float128 *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     list_directed_input in;
     if (unit_num == -1) {
         list_directed_input_init(&in, stdin, -1);
@@ -17320,7 +17328,7 @@ LFORTRAN_API void _lfortran_read_float128(lf_float128 *p, int32_t unit_num, int3
 
 LFORTRAN_API void _lfortran_read_array_float128(lf_float128 *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in double array read.\n");
@@ -17483,7 +17491,7 @@ static void read_list_directed_complex_float128(struct _lfortran_complex_128 *p,
 
 LFORTRAN_API void _lfortran_read_complex_float128(struct _lfortran_complex_128 *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
 
     bool unit_file_bin = false;
     int access_mode = 0;
@@ -17546,7 +17554,7 @@ LFORTRAN_API void _lfortran_read_complex_float128(struct _lfortran_complex_128 *
 
 LFORTRAN_API void _lfortran_read_array_complex_float128(struct _lfortran_complex_128 *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in complex(double) array read.\n");
@@ -17651,7 +17659,7 @@ LFORTRAN_API void _lfortran_read_array_complex_float128(struct _lfortran_complex
 
 LFORTRAN_API void _lfortran_read_array_float(float *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in float array read.\n");
@@ -17758,7 +17766,7 @@ static void read_list_directed_double(double *p, const list_directed_input *in,
 
 LFORTRAN_API void _lfortran_read_array_double(double *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     if (stride == 0) {
         if (iostat) { *iostat = 1; return; }
         fprintf(stderr, "Error: Invalid zero stride in double array read.\n");
@@ -17862,7 +17870,7 @@ LFORTRAN_API void _lfortran_read_array_double(double *p, int array_size, int32_t
 
 LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_size, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
 
     if (p == NULL) {
         if (iostat) { *iostat = 1; return; }
@@ -17988,7 +17996,7 @@ static void read_list_directed_double(double *p, const list_directed_input *in,
 
 LFORTRAN_API void _lfortran_read_double(double *p, int32_t unit_num, int32_t *iostat)
 {
-    if (iostat) *iostat = 0;
+    if (read_already_failed(iostat)) return;
     list_directed_input in;
     if (unit_num == -1) {
         list_directed_input_init(&in, stdin, -1);
@@ -22789,6 +22797,7 @@ static void c128_to_c80(struct _lfortran_complex_80 *c, struct _lfortran_complex
 
 LFORTRAN_API void _lfortran_read_complex_float80(struct _lfortran_complex_80 *p, int32_t unit_num, int32_t *iostat)
 {
+    if (read_already_failed(iostat)) return;
     if (unit_is_unformatted(unit_num)) {
         if (sizeof(struct _lfortran_complex_80) != sizeof(struct _lfortran_complex_128)) {
             if (iostat) { *iostat = 1; return; }
@@ -22805,6 +22814,7 @@ LFORTRAN_API void _lfortran_read_complex_float80(struct _lfortran_complex_80 *p,
 
 LFORTRAN_API void _lfortran_read_array_complex_float80(struct _lfortran_complex_80 *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
+    if (read_already_failed(iostat)) return;
     if (unit_is_unformatted(unit_num)) {
         if (sizeof(struct _lfortran_complex_80) != sizeof(struct _lfortran_complex_128)) {
             if (iostat) { *iostat = 1; return; }
