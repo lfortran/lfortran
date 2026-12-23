@@ -1714,8 +1714,9 @@ R"(#include <stdio.h>
             sym_info[get_hash((ASR::asr_t*)&x)] = s;
         }
         bool has_typevar = false;
-        sub += get_function_declaration(x, has_typevar);
+        std::string func_decl = get_function_declaration(x, has_typevar);
         if (has_typevar) {
+            current_scope = current_scope_copy;
             src = "";
             return;
         }
@@ -1726,18 +1727,23 @@ R"(#include <stdio.h>
             if (f_type->m_abi == ASR::abiType::BindC) {
                 if (x.m_module_file) {
                     user_headers.insert(std::string(x.m_module_file));
+                    current_scope = current_scope_copy;
                     src = "";
                     return;
                 } else {
-                    sub += ";\n";
+                    sub += func_decl + ";\n";
                 }
             } else if (f_type->m_abi == ASR::abiType::BindPython) {
                 indentation_level += 1;
-                sub += "\n" + get_func_body_bind_python(x);
+                sub += func_decl + "\n" + get_func_body_bind_python(x);
                 indentation_level -= 1;
-            } else {
-                generate_body = true;
+            } else if (!is_c || f_type->m_abi != ASR::abiType::Source) {
+                // In C, get_function_declaration() already emitted the
+                // prototype into forward_decl_functions for Source ABI.
+                sub += func_decl + ";\n";
             }
+        } else {
+            sub += func_decl;
         }
         if( generate_body ) {
             sub += "\n";
@@ -1792,7 +1798,8 @@ R"(#include <stdio.h>
                     + ";\n";
             }
 
-            if (decl.size() > 0 || current_body.size() > 0) {
+            if (decl.size() > 0 || current_body.size() > 0
+                    || f_type->m_abi != ASR::abiType::ExternalUndefined) {
                 sub += "{\n" + decl + current_body + "}\n";
             } else {
                 sub[sub.size()-1] = ';';
@@ -1800,7 +1807,9 @@ R"(#include <stdio.h>
             }
             indentation_level -= 1;
         }
-        sub += "\n";
+        if (!sub.empty()) {
+            sub += "\n";
+        }
         src = sub;
         if (f_type->m_deftype == ASR::deftypeType::Implementation) {
             if (f_type->m_abi == ASR::abiType::BindC && x.m_module_file) {
