@@ -1762,6 +1762,7 @@ RUN(NAME namelist_56 LABELS gfortran llvm) # multiple namelist groups in the sam
 RUN(NAME namelist_57 LABELS llvm) # namelist group scan edge cases: quoted &group, bare $, internal EOF (GFortran matches &group inside quotes and returns iostat=0 on missing scalar internal group) (#18738)
 RUN(NAME namelist_58 LABELS gfortran llvm) # automatic (non-constant dimension) arrays and non-default lower bounds in namelist READ/WRITE
 RUN(NAME namelist_iomsg_01 LABELS gfortran llvm)
+RUN(NAME namelist_null_01 LABELS gfortran llvm) # null values in namelist READ (#16994, #18215)
 RUN(NAME namelist_repeat_01 LABELS gfortran llvm) # r*c repeat counts with character constants (#20605)
 RUN(NAME nested_namelist_01 LABELS gfortran llvm)
 RUN(NAME nested_namelist_02 LABELS gfortran llvm)
