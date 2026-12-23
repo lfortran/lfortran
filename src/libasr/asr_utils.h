@@ -4950,6 +4950,18 @@ class SymbolDuplicator {
             const_cast<ASR::ScopedVariableAttribute_t&>(x).m_variable =
                 remap(x.m_variable);
         }
+
+        void visit_GenericProcedure(const ASR::GenericProcedure_t &x) {
+            for (size_t i = 0; i < x.n_procs; i++) {
+                x.m_procs[i] = remap(x.m_procs[i]);
+            }
+        }
+
+        void visit_CustomOperator(const ASR::CustomOperator_t &x) {
+            for (size_t i = 0; i < x.n_procs; i++) {
+                x.m_procs[i] = remap(x.m_procs[i]);
+            }
+        }
     };
 
     // The second copying phase remaps only declarations from copied scopes.
@@ -5005,18 +5017,22 @@ class SymbolDuplicator {
     ASR::symbol_t* duplicate_Union(ASR::Union_t* union_t,
         SymbolTable* destination_symtab);
     ASR::symbol_t* duplicate_GenericProcedure(ASR::GenericProcedure_t* genericProcedure, SymbolTable* destination_symtab){
+        Vec<ASR::symbol_t*> procs;
+        procs.from_pointer_n_copy(al, genericProcedure->m_procs, genericProcedure->n_procs);
         return ASR::down_cast<ASR::symbol_t>(ASR::make_GenericProcedure_t(
             al, genericProcedure->base.base.loc, destination_symtab,
-            genericProcedure->m_name, genericProcedure->m_procs,
-            genericProcedure->n_procs, genericProcedure->m_access));
+            genericProcedure->m_name, procs.p,
+            procs.size(), genericProcedure->m_access));
     }
 
     ASR::symbol_t* duplicate_CustomOperator(ASR::CustomOperator_t* customOperator,
         SymbolTable* destination_symtab) {
+        Vec<ASR::symbol_t*> procs;
+        procs.from_pointer_n_copy(al, customOperator->m_procs, customOperator->n_procs);
         return ASR::down_cast<ASR::symbol_t>(ASR::make_CustomOperator_t(
             al, customOperator->base.base.loc, destination_symtab,
-            customOperator->m_name, customOperator->m_procs,
-            customOperator->n_procs, customOperator->m_access));
+            customOperator->m_name, procs.p,
+            procs.size(), customOperator->m_access));
     }
 
     ASR::symbol_t* duplicate_StructMethodDeclaration(
