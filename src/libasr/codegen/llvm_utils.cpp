@@ -4998,49 +4998,86 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     const bool class_elem = ASRUtils::is_class_type(
                         ASRUtils::extract_type(pointer_type->m_type));
                     llvm::Type* wrapper_type = nullptr;
-                    llvm::Value* dest_wrapper = nullptr;
                     if (class_elem) {
                         wrapper_type = get_el_type(src_expr,
                             ASRUtils::extract_type(pointer_type->m_type), module);
-                        dest_wrapper = CreateLoad2(wrapper_type->getPointerTo(),
-                            create_gep2(descr_type, dest_descr, 0));
                     }
                     // A character array keeps its own string descriptor too.
                     const bool char_elem = ASRUtils::is_character(*pointer_type->m_type);
                     llvm::Type* str_desc_type = nullptr;
-                    llvm::Value* dest_str_desc = nullptr;
                     if (char_elem) {
                         str_desc_type = get_type_from_ttype_t_util(src_expr,
                             ASRUtils::extract_type(pointer_type->m_type), module);
-                        dest_str_desc = CreateLoad2(str_desc_type->getPointerTo(),
-                            create_gep2(descr_type, dest_descr, 0));
                     }
-                    llvm::DataLayout data_layout(module->getDataLayout());
-                    uint64_t descr_size = data_layout.getTypeAllocSize(descr_type);
-                    llvm::Value* size_val = llvm::ConstantInt::get(
-                        context, llvm::APInt(64, descr_size));
-                    builder->CreateMemCpy(dest_descr, llvm::MaybeAlign(),
-                                          src_descr, llvm::MaybeAlign(), size_val);
-                    if (char_elem) {
-                        llvm::Value* dest_data = create_gep2(descr_type, dest_descr, 0);
-                        llvm::Value* src_str_desc = CreateLoad2(str_desc_type->getPointerTo(), dest_data);
-                        builder->CreateStore(dest_str_desc, dest_data);
-                        copy_to_own_string_descriptor(descr_type, dest_descr, str_desc_type, src_str_desc);
-                    }
-                    if (class_elem) {
-                        llvm::Value* dest_data = create_gep2(descr_type, dest_descr, 0);
-                        llvm::Value* src_wrapper = CreateLoad2(
-                            wrapper_type->getPointerTo(), dest_data);
-                        create_if_else(builder->CreateIsNull(src_wrapper), [&]() {
-                            lfortran_free_nocheck(dest_wrapper);
+                    // Guard against NULL src_descr (e.g. from zero-padded
+                    // BitCast / transfer of a shorter or zeroed buffer) or
+                    // NULL dest_descr.
+                    create_if_else(builder->CreateIsNotNull(dest_descr), [&]() {
+                        create_if_else(builder->CreateIsNull(src_descr), [&]() {
+                            llvm::Value* dest_data = create_gep2(descr_type, dest_descr, 0);
+                            if (char_elem) {
+                                llvm::Value* dest_str_desc = CreateLoad2(
+                                    str_desc_type->getPointerTo(), dest_data);
+                                create_if_else(builder->CreateIsNotNull(dest_str_desc), [&]() {
+                                    llvm::Value* char_data_ptr = create_gep2(
+                                        str_desc_type, dest_str_desc, 0);
+                                    builder->CreateStore(
+                                        llvm::ConstantPointerNull::get(i8_ptr),
+                                        char_data_ptr);
+                                }, []() {});
+                            } else if (class_elem) {
+                                llvm::Value* dest_wrapper = CreateLoad2(
+                                    wrapper_type->getPointerTo(), dest_data);
+                                lfortran_free_nocheck(dest_wrapper);
+                                builder->CreateStore(
+                                    llvm::ConstantPointerNull::get(wrapper_type->getPointerTo()),
+                                    dest_data);
+                            } else {
+                                llvm::Type* data_ptr_ty =
+                                    llvm::cast<llvm::StructType>(descr_type)->getElementType(0);
+                                builder->CreateStore(
+                                    llvm::Constant::getNullValue(data_ptr_ty),
+                                    dest_data);
+                            }
                         }, [&]() {
-                            llvm::Value* wrapper = reuse_or_alloc_class_array_wrapper(
-                                dest_wrapper, wrapper_type);
-                            builder->CreateStore(CreateLoad2(wrapper_type, src_wrapper),
-                                wrapper);
-                            builder->CreateStore(wrapper, dest_data);
+                            llvm::Value* dest_wrapper = nullptr;
+                            if (class_elem) {
+                                dest_wrapper = CreateLoad2(wrapper_type->getPointerTo(),
+                                    create_gep2(descr_type, dest_descr, 0));
+                            }
+                            llvm::Value* dest_str_desc = nullptr;
+                            if (char_elem) {
+                                dest_str_desc = CreateLoad2(str_desc_type->getPointerTo(),
+                                    create_gep2(descr_type, dest_descr, 0));
+                            }
+                            llvm::DataLayout data_layout(module->getDataLayout());
+                            uint64_t descr_size = data_layout.getTypeAllocSize(descr_type);
+                            llvm::Value* size_val = llvm::ConstantInt::get(
+                                context, llvm::APInt(64, descr_size));
+                            builder->CreateMemCpy(dest_descr, llvm::MaybeAlign(),
+                                                  src_descr, llvm::MaybeAlign(), size_val);
+                            if (char_elem) {
+                                llvm::Value* dest_data = create_gep2(descr_type, dest_descr, 0);
+                                llvm::Value* src_str_desc = CreateLoad2(str_desc_type->getPointerTo(), dest_data);
+                                builder->CreateStore(dest_str_desc, dest_data);
+                                copy_to_own_string_descriptor(descr_type, dest_descr, str_desc_type, src_str_desc);
+                            }
+                            if (class_elem) {
+                                llvm::Value* dest_data = create_gep2(descr_type, dest_descr, 0);
+                                llvm::Value* src_wrapper = CreateLoad2(
+                                    wrapper_type->getPointerTo(), dest_data);
+                                create_if_else(builder->CreateIsNull(src_wrapper), [&]() {
+                                    lfortran_free_nocheck(dest_wrapper);
+                                }, [&]() {
+                                    llvm::Value* wrapper = reuse_or_alloc_class_array_wrapper(
+                                        dest_wrapper, wrapper_type);
+                                    builder->CreateStore(CreateLoad2(wrapper_type, src_wrapper),
+                                        wrapper);
+                                    builder->CreateStore(wrapper, dest_data);
+                                });
+                            }
                         });
-                    }
+                    }, []() {});
                 } else if (ASRUtils::is_class_type(pointer_type->m_type) &&
                            !ASRUtils::is_array(pointer_type->m_type)) {
                     // dest gets the same target and dynamic type without
