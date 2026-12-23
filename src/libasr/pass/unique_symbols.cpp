@@ -188,11 +188,12 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
         ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
         bool should_mangle_copy = should_mangle;
         std::string mod_name_copy = module_name;
-        module_name = std::string(x.m_name) + "_";
+        std::string mangled_mod_name = ASRUtils::mangle_module_name(x.m_name);
+        module_name = mangled_mod_name + "_";
         if (all_symbols_mangling || module_name_mangling || should_mangle) {
-            sym_to_renamed[sym] = update_name(x.m_name);
+            sym_to_renamed[sym] = update_name(mangled_mod_name);
         } else if ( intrinsic_module_name_mangling && x.m_intrinsic ) {
-            sym_to_renamed[sym] = update_name(x.m_name, false, true);
+            sym_to_renamed[sym] = update_name(mangled_mod_name, false, true);
         }
         if ((global_symbols_mangling && startswith(x.m_name, "_global_symbols"))) {
             should_mangle = true;
@@ -237,7 +238,30 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
         if (bindc_mangling || f_type->m_abi != ASR::abiType::BindC) {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             if (all_symbols_mangling || should_mangle) {
+                std::string saved_module_name = module_name;
+                ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym);
+                if (owner && ASR::is_a<ASR::Module_t>(*owner) &&
+                        f_type->m_module &&
+                        f_type->m_deftype == ASR::deftypeType::Implementation) {
+                    ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(owner);
+                    if (mod->m_parent_module) {
+                        ASR::Function_t *declared = declared_module_interface(
+                            mod->m_symtab->parent, mod->m_parent_module, x.m_name);
+                        if (declared != nullptr) {
+                            ASR::Module_t *declaring_mod =
+                                ASRUtils::get_sym_module(&declared->base);
+                            if (declaring_mod != nullptr) {
+                                // Name a separate module procedure implementation
+                                // after the ancestor module/submodule that declared
+                                // its interface so callers and definition agree.
+                                module_name = ASRUtils::mangle_module_name(
+                                    declaring_mod->m_name) + "_";
+                            }
+                        }
+                    }
+                }
                 sym_to_renamed[sym] = update_name(x.m_name);
+                module_name = saved_module_name;
             }
             if ( fortran_mangling ) {
                 if ( sym_to_renamed.find(sym) != sym_to_renamed.end()
@@ -628,6 +652,16 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
     }
 
     void visit_Module(const ASR::Module_t &x) {
+        ASR::Module_t &xx = const_cast<ASR::Module_t&>(x);
+        if (xx.m_parent_module != nullptr && current_scope != nullptr) {
+            auto it = current_scope->find(xx.m_parent_module);
+            if (it != current_scope->end()) {
+                auto rep = sym_to_new_name.find(it->second);
+                if (rep != sym_to_new_name.end()) {
+                    xx.m_parent_module = s2c(al, rep->second);
+                }
+            }
+        }
         update_symbols_1(x);
     }
 

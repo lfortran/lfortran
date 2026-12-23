@@ -14953,3 +14953,161 @@ end program
     CHECK(ir.find("@_VTable___submodule_2_ma_4_impl.t =") != std::string::npos);
     CHECK(ir.find("ma@impl") == std::string::npos);
 }
+
+TEST_CASE("submodule mangling under all_symbols_mangling and mangle_underscore") {
+    const std::string source = R"(
+module ms
+    implicit none
+    interface
+        module subroutine sepm(k)
+            integer, intent(inout) :: k
+        end subroutine
+    end interface
+end module
+
+submodule (ms) ss
+    implicit none
+    integer :: lv = 2
+    interface
+        module subroutine sub2(k)
+            integer, intent(inout) :: k
+        end subroutine
+    end interface
+contains
+    subroutine helper(k)
+        integer, intent(inout) :: k
+        k = k + lv
+    end subroutine
+    module subroutine sepm(k)
+        integer, intent(inout) :: k
+        call helper(k)
+        call sub2(k)
+    end subroutine
+end submodule
+
+submodule (ms:ss) ss2
+    implicit none
+contains
+    module subroutine sub2(k)
+        integer, intent(inout) :: k
+        k = k + 1
+    end subroutine
+end submodule
+
+module ma
+    implicit none
+    interface
+        module integer function fa()
+        end function
+    end interface
+end module
+
+submodule (ma) impl
+    implicit none
+    integer :: x = 10
+contains
+    integer function local_fn()
+        local_fn = x
+    end function
+    module integer function fa()
+        fa = local_fn()
+    end function
+end submodule
+
+module mb
+    implicit none
+    interface
+        module integer function fb()
+        end function
+    end interface
+end module
+
+submodule (mb) impl
+    implicit none
+    integer :: x = 20
+contains
+    integer function local_fn()
+        local_fn = x
+    end function
+    module integer function fb()
+        fb = local_fn()
+    end function
+end submodule
+
+program main
+    use ms, only: sepm
+    use ma, only: fa
+    use mb, only: fb
+    implicit none
+    integer :: k
+    k = 0
+    call sepm(k)
+    print *, k, fa(), fb()
+end program
+)";
+    auto make_lm = [&]() {
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "submod_unique_mangling.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        return lm;
+    };
+
+    {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.po.all_symbols_mangling = true;
+        co.po.mangle_underscore = true;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        auto lm = make_lm();
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        const std::string &ir = llvm_res.result;
+        // Caller and definition agree on the separate module procedure name
+        CHECK(ir.find("define void @__module_6_ms_ms__ms_sepm_(") != std::string::npos);
+        CHECK(ir.find("call void @__module_6_ms_ms__ms_sepm_(") != std::string::npos);
+        // 2-level submodule procedure declared in ms@ss agrees between caller and definition
+        CHECK(ir.find("define void @__module_44___submodule_2_ms_2_ss___submodule_2_ms_2_ss____submodule_2_ms_2_ss_sub2_(") != std::string::npos);
+        CHECK(ir.find("call void @__module_44___submodule_2_ms_2_ss___submodule_2_ms_2_ss____submodule_2_ms_2_ss_sub2_(") != std::string::npos);
+        // Same-named submodules ma@impl and mb@impl remain distinct
+        CHECK(ir.find("__submodule_2_ma_4_impl_local_fn_") != std::string::npos);
+        CHECK(ir.find("__submodule_2_mb_4_impl_local_fn_") != std::string::npos);
+        // Zero raw '@' characters leaked from submodule names
+        CHECK(ir.find("ms@") == std::string::npos);
+        CHECK(ir.find("ma@") == std::string::npos);
+        CHECK(ir.find("mb@") == std::string::npos);
+
+        // C backend also produces valid C identifiers without raw '@'
+        LCompilers::FortranEvaluator e_c(co);
+        auto lm_c = make_lm();
+        LCompilers::diag::Diagnostics c_diag;
+        auto c_res = e_c.get_c(source, lm_c, c_diag, 1);
+        REQUIRE(c_res.ok);
+        CHECK(c_res.result.find("@") == std::string::npos);
+        CHECK(c_res.result.find("void ms_sepm_(") != std::string::npos);
+    }
+
+    {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.po.module_name_mangling = true;
+        co.po.mangle_underscore = true;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        auto lm = make_lm();
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        const std::string &ir = llvm_res.result;
+        CHECK(ir.find("define void @__module_6_ms_ms__sepm(") != std::string::npos);
+        CHECK(ir.find("call void @__module_6_ms_ms__sepm(") != std::string::npos);
+        CHECK(ir.find("ms@") == std::string::npos);
+    }
+}
