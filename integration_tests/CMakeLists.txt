@@ -6265,6 +6265,7 @@ RUN(NAME read_formatted_dependent_02 LABELS gfortran llvm) # ... with subscripts
 RUN(NAME read_formatted_dependent_03 LABELS gfortran llvm) # ... with IOSTAT=, END=, ERR=, SIZE= and ADVANCE='NO'
 RUN(NAME read_formatted_type_mismatch_01 LABELS gfortran llvm) # an edit descriptor that cannot read the type of the item
 RUN(NAME read_formatted_dependent_04 LABELS gfortran llvm) # ... with array sections located by earlier items
+RUN(NAME read_formatted_dependent_05 LABELS gfortran llvm) # a section after the implied-do loop whose variable it uses
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME write_direct_record_01 LABELS gfortran llvm) # REC= and record length of an unformatted direct access WRITE
 RUN(NAME write_direct_newline_01 LABELS gfortran llvm) # a newline character in the data of a formatted direct access WRITE
