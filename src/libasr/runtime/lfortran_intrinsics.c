@@ -24257,6 +24257,7 @@ static void namelist_write_impl(nml_writer_t *w,
             lfortran_nml_item_t flat = *item;
             flat.rank = level->rank;
             flat.shape = level->shape;
+            flat.lbound = level->lbound;
             flat.stride = level->stride;
             flat.n_levels = 0;
             flat.levels = NULL;
@@ -25118,7 +25119,7 @@ static int match_nml_designator(const lfortran_nml_group_t *group,
             }
             if (!applied && des->sub_pos[s] == full_len) {
                 if (!parse_nml_section(des->sub_str[s], it->rank,
-                                       it->shape, NULL, &m->leaf_sec)) {
+                                       it->shape, it->lbound, &m->leaf_sec)) {
                     return -1;
                 }
                 applied = true;

@@ -528,6 +528,7 @@ typedef struct {
     int64_t stride;            // byte stride between array elements
     void *data;                // scalar ptr or base address of array
     const int64_t *shape;      // rank-sized array of extents (Fortran order)
+    const int64_t *lbound;     // rank-sized array of lower bounds (NULL means all 1)
     // If n_levels > 0, the item is a component of the elements of the
     // enclosing derived-type arrays `levels` (outermost first): `name` is
     // the last name segment (e.g. "%a"), `data` addresses it in their first
