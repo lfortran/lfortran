@@ -637,7 +637,6 @@ namespace LCompilers::CommandLineInterface {
         bool alias_clean_temp = false;
         bool alias_with_intrinsic_mods = false;
         bool alias_print_leading_space = false;
-        bool alias_logical_casting = false;
         bool alias_gpu_allow_cpu_fallback = false;
         int64_t alias_internal_proc_thunks = 8;
         std::string alias_device_compiler;
@@ -729,8 +728,8 @@ namespace LCompilers::CommandLineInterface {
             ->allow_extra_args(false)->type_name("N")->group(group_language_options);
         CLI::Option *implicit_typing_opt = add_bool_flag("--implicit-typing", compiler_options.implicit_typing, "Allow implicit typing", group_language_options);
         CLI::Option *implicit_interface_opt = add_bool_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit procedure interfaces", group_language_options);
-        CLI::Option *implicit_arg_cast_opt = add_bool_flag("--implicit-arg-cast", compiler_options.implicit_argument_casting, "Allow implicit argument type casting", group_language_options);
-        CLI::Option *logical_cast_opt = add_bool_flag("--logical-cast", compiler_options.logical_casting, "Allow implicit logical/integer casting", group_language_options);
+        CLI::Option *implicit_arg_cast_opt = add_bool_flag("--implicit-arg-casting", compiler_options.implicit_argument_casting, "Allow implicit argument type casting", group_language_options);
+        CLI::Option *logical_cast_opt = add_bool_flag("--logical-casting", compiler_options.logical_casting, "Allow implicit logical/integer casting", group_language_options);
         add_bool_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit logical .and./.or. evaluation", group_language_options);
         CLI::Option *realloc_lhs_opt = add_bool_flag("--realloc-lhs-arrays", compiler_options.po.realloc_lhs_arrays, "Reallocate LHS arrays on assignment", group_language_options);
         CLI::Option *legacy_array_sections_opt = add_bool_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Allow passing array elements as sections", group_language_options);
@@ -876,9 +875,9 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *mtune_opt = app.add_option("--mtune", mtune_val, "Deprecated alias for --tune")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
         CLI::Option *mcmodel_opt = app.add_option("--mcmodel", mcmodel_val, "Unsupported spelling of --code-model")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
         CLI::Option *disable_implicit_typing_opt = app.add_flag("--disable-implicit-typing", alias_disable_implicit_typing, "Deprecated alias for --no-implicit-typing")->group(group_hidden);
-        CLI::Option *alias_implicit_arg_cast_opt = app.add_flag("--implicit-argument-casting", alias_implicit_arg_cast, "Deprecated alias for --implicit-arg-cast")->group(group_hidden);
-        CLI::Option *alias_no_implicit_arg_cast_opt = app.add_flag("--no-implicit-argument-casting", alias_no_implicit_arg_cast, "Deprecated alias for --no-implicit-arg-cast")->group(group_hidden);
-        CLI::Option *disable_implicit_arg_cast_opt = app.add_flag("--disable-implicit-argument-casting", alias_disable_implicit_arg_cast, "Deprecated alias for --no-implicit-arg-cast")->group(group_hidden);
+        CLI::Option *alias_implicit_arg_cast_opt = app.add_flag("--implicit-argument-casting", alias_implicit_arg_cast, "Deprecated alias for --implicit-arg-casting")->group(group_hidden);
+        CLI::Option *alias_no_implicit_arg_cast_opt = app.add_flag("--no-implicit-argument-casting", alias_no_implicit_arg_cast, "Deprecated alias for --no-implicit-arg-casting")->group(group_hidden);
+        CLI::Option *disable_implicit_arg_cast_opt = app.add_flag("--disable-implicit-argument-casting", alias_disable_implicit_arg_cast, "Deprecated alias for --no-implicit-arg-casting")->group(group_hidden);
         CLI::Option *disable_realloc_lhs_opt = app.add_flag("--disable-realloc-lhs-arrays", alias_disable_realloc_lhs, "Deprecated alias for --no-realloc-lhs-arrays")->group(group_hidden);
         CLI::Option *alias_bounds_check_opt = app.add_flag("--array-bounds-checking", alias_bounds_check, "Deprecated alias for --bounds-check")->group(group_hidden);
         CLI::Option *alias_no_bounds_check_opt = app.add_flag("--no-array-bounds-checking", alias_no_bounds_check, "Deprecated alias for --no-bounds-check")->group(group_hidden);
@@ -893,7 +892,6 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *alias_clean_temp_opt = app.add_flag("--clean-temp", alias_clean_temp, "Deprecated alias for --clean-temps")->group(group_hidden);
         CLI::Option *alias_with_intrinsic_mods_opt = app.add_flag("--with-intrinsic-mods", alias_with_intrinsic_mods, "Deprecated alias for --intrinsic-mods")->group(group_hidden);
         CLI::Option *alias_print_leading_space_opt = app.add_flag("--print-leading-space", alias_print_leading_space, "Deprecated alias for --leading-space")->group(group_hidden);
-        CLI::Option *alias_logical_casting_opt = app.add_flag("--logical-casting", alias_logical_casting, "Deprecated alias for --logical-cast")->group(group_hidden);
         CLI::Option *alias_gpu_allow_cpu_fallback_opt = app.add_flag("--gpu-allow-cpu-fallback", alias_gpu_allow_cpu_fallback, "Deprecated alias for --gpu-cpu-fallback")->group(group_hidden);
         CLI::Option *alias_internal_proc_thunks_opt = app.add_option("--internal-procedure-thunks", alias_internal_proc_thunks, "Deprecated alias for --max-proc-thunks")->check(CLI::Range(int64_t(1), int64_t(1000000)))->group(group_hidden);
         CLI::Option *alias_device_compiler_opt = app.add_option("--device-compiler", alias_device_compiler, "Deprecated alias for --gpu-compiler")->group(group_hidden);
@@ -1161,15 +1159,15 @@ namespace LCompilers::CommandLineInterface {
         }
         if (alias_implicit_arg_cast_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--implicit-argument-casting",
-                replacement_message("--implicit-argument-casting", "--implicit-arg-cast"), false);
+                replacement_message("--implicit-argument-casting", "--implicit-arg-casting"), false);
         }
         if (alias_no_implicit_arg_cast_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--no-implicit-argument-casting",
-                replacement_message("--no-implicit-argument-casting", "--no-implicit-arg-cast"), false);
+                replacement_message("--no-implicit-argument-casting", "--no-implicit-arg-casting"), false);
         }
         if (disable_implicit_arg_cast_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--disable-implicit-argument-casting",
-                replacement_message("--disable-implicit-argument-casting", "--no-implicit-arg-cast"), true);
+                replacement_message("--disable-implicit-argument-casting", "--no-implicit-arg-casting"), true);
         }
         if (disable_realloc_lhs_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--disable-realloc-lhs-arrays",
@@ -1249,10 +1247,6 @@ namespace LCompilers::CommandLineInterface {
         if (alias_print_leading_space_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--print-leading-space",
                 replacement_message("--print-leading-space", "--leading-space"), false);
-        }
-        if (alias_logical_casting_opt->count() > 0) {
-            add_deprecated_use(deprecated_uses, "--logical-casting",
-                replacement_message("--logical-casting", "--logical-cast"), false);
         }
         if (alias_gpu_allow_cpu_fallback_opt->count() > 0) {
             add_deprecated_use(deprecated_uses, "--gpu-allow-cpu-fallback",
@@ -1476,10 +1470,6 @@ namespace LCompilers::CommandLineInterface {
         if (alias_print_leading_space_opt->count() > 0
                 && last_seen({leading_space_opt, alias_print_leading_space_opt}) == alias_print_leading_space_opt) {
             compiler_options.print_leading_space = alias_print_leading_space;
-        }
-        if (alias_logical_casting_opt->count() > 0
-                && last_seen({logical_cast_opt, alias_logical_casting_opt}) == alias_logical_casting_opt) {
-            compiler_options.logical_casting = alias_logical_casting;
         }
 
         // Resolve -O levels and --fast/--no-fast in command-line order.

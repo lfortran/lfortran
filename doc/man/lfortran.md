@@ -67,8 +67,8 @@ Boolean and warning flags accept `--no-<flag>` to negate. Run
 - `--fixed-line-length N`: Fixed-form line length (>=7 or none; default: 72)
 - `--implicit-typing`: Allow implicit typing
 - `--implicit-interface`: Allow implicit procedure interfaces
-- `--implicit-arg-cast`: Allow implicit argument type casting
-- `--logical-cast`: Allow implicit logical/integer casting
+- `--implicit-arg-casting`: Allow implicit argument type casting
+- `--logical-casting`: Allow implicit logical/integer casting
 - `--logical-short-circuit`: Short-circuit logical .and./.or. evaluation
 - `--realloc-lhs-arrays`: Reallocate LHS arrays on assignment
 - `--legacy-array-sections`: Allow passing array elements as sections
@@ -203,7 +203,7 @@ Warn by default:
 - `--march=VALUE`: --arch=VALUE
 - `--mcpu=VALUE`: --cpu=VALUE
 - `--mtune=VALUE`: --tune=VALUE
-- `--disable-implicit-argument-casting`: --no-implicit-arg-cast
+- `--disable-implicit-argument-casting`: --no-implicit-arg-casting
 - `--disable-realloc-lhs-arrays`: --no-realloc-lhs-arrays
 - `-fdefault-real-8`: --default-real-kind=8
 - `-fdefault-double-8`: omit it; double precision already stays kind 8, even with --default-real-kind=8
@@ -230,8 +230,7 @@ Quiet by default (reported with `--warnings=deprecated-option`,
 - `--no-color`: --color=never
 - `--array-bounds-checking, --no-array-bounds-checking`: --bounds-check, --no-bounds-check
 - `--strict-array-bounds-checking`: --strict-bounds-check
-- `--implicit-argument-casting, --no-implicit-argument-casting`: --implicit-arg-cast, --no-implicit-arg-cast
-- `--logical-casting`: --logical-cast
+- `--implicit-argument-casting, --no-implicit-argument-casting`: --implicit-arg-casting, --no-implicit-arg-casting
 - `--print-targets`: --show-targets
 - `--print-c-include-dir`: --show-c-include-dir
 - `--show-gpu-kernel-source`: --show-gpu-kernel

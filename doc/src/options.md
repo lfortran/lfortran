@@ -425,8 +425,8 @@ Cannot be combined with `--infer`. Any explicit language option overrides the
 preset's default in either order.
 
 - `--std=f23`: enables stricter Fortran 2023 conformance checks and defaults
-  `--no-style-suggestions`, `--implicit-typing`, `--implicit-arg-cast`,
-  `--implicit-interface`, `--leading-space`, `--no-logical-cast`, and
+  `--no-style-suggestions`, `--implicit-typing`, `--implicit-arg-casting`,
+  `--implicit-interface`, `--leading-space`, `--no-logical-casting`, and
   `--realloc-lhs-arrays`.
 - `--std=legacy`: applies the same defaults as `f23` except it leaves
   `--realloc-lhs-arrays` off and strict F2023 checks off, and additionally
@@ -500,23 +500,23 @@ Allow calling external procedures without an explicit `interface` block
 `--implicit-interface` / `--no-implicit-interface` overrides `--std` in either
 order.
 
-### `--implicit-arg-cast`
+### `--implicit-arg-casting`
 
-**Allow implicit argument type casting.** *(Negation: `--no-implicit-arg-cast`)*
+**Allow implicit argument type casting.** *(Negation: `--no-implicit-arg-casting`)*
 
 Allow implicit type casting of actual arguments to match dummy argument types
 in procedure calls (default: off in `--std=lf`, on in `--std=f23` and
-`--std=legacy`). Explicit `--implicit-arg-cast` / `--no-implicit-arg-cast`
-overrides `--std` in either order.
+`--std=legacy`). Explicit `--implicit-arg-casting` /
+`--no-implicit-arg-casting` overrides `--std` in either order.
 
-### `--logical-cast`
+### `--logical-casting`
 
-**Allow implicit logical/integer casting.** *(Negation: `--no-logical-cast`)*
+**Allow implicit logical/integer casting.** *(Negation: `--no-logical-casting`)*
 
 Allow implicit conversions between `logical` and `integer` values in
 assignments and array initializers (default: off, including under `--std=f23`
-and `--std=legacy`). Explicit `--logical-cast` / `--no-logical-cast` overrides
-`--std` in either order.
+and `--std=legacy`). Explicit `--logical-casting` / `--no-logical-casting`
+overrides `--std` in either order.
 
 ### `--logical-short-circuit`
 
@@ -1558,7 +1558,7 @@ most once per invocation under the `deprecated-option` warning:
 | `--march=VALUE` | `--arch=VALUE` | Warns by default |
 | `--mcpu=VALUE` | `--cpu=VALUE` | Warns by default |
 | `--mtune=VALUE` | `--tune=VALUE` | Warns by default |
-| `--disable-implicit-argument-casting` | `--no-implicit-arg-cast` | Warns by default |
+| `--disable-implicit-argument-casting` | `--no-implicit-arg-casting` | Warns by default |
 | `--disable-realloc-lhs-arrays` | `--no-realloc-lhs-arrays` | Warns by default |
 | `-fdefault-real-8` | `--default-real-kind=8` | Warns by default |
 | `-fdefault-double-8` | `omit it; double precision already stays kind 8, even with --default-real-kind=8` | Warns by default |
@@ -1581,8 +1581,7 @@ most once per invocation under the `deprecated-option` warning:
 | `--no-color` | `--color=never` | Quiet by default |
 | `--array-bounds-checking, --no-array-bounds-checking` | `--bounds-check, --no-bounds-check` | Quiet by default |
 | `--strict-array-bounds-checking` | `--strict-bounds-check` | Quiet by default |
-| `--implicit-argument-casting, --no-implicit-argument-casting` | `--implicit-arg-cast, --no-implicit-arg-cast` | Quiet by default |
-| `--logical-casting` | `--logical-cast` | Quiet by default |
+| `--implicit-argument-casting, --no-implicit-argument-casting` | `--implicit-arg-casting, --no-implicit-arg-casting` | Quiet by default |
 | `--print-targets` | `--show-targets` | Quiet by default |
 | `--print-c-include-dir` | `--show-c-include-dir` | Quiet by default |
 | `--show-gpu-kernel-source` | `--show-gpu-kernel` | Quiet by default |

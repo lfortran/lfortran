@@ -1060,7 +1060,7 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
         {"--fixed-form", &Options::fixed_form, false, true},
         {"--implicit-interface", &Options::implicit_interface, true, true},
         {"--leading-space", &Options::print_leading_space, true, true},
-        {"--logical-cast", &Options::logical_casting, false, false},
+        {"--logical-casting", &Options::logical_casting, false, false},
         {"--legacy-array-sections", &Options::legacy_array_sections,
             false, true},
     };
@@ -1101,9 +1101,9 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
         .compiler_options.implicit_typing);
     CHECK(!parse_ok({"--implicit-typing", "--no-implicit-typing", "input.f90"})
         .compiler_options.implicit_typing);
-    CHECK(parse_ok({"--no-implicit-arg-cast", "--implicit-arg-cast", "input.f90"})
+    CHECK(parse_ok({"--no-implicit-arg-casting", "--implicit-arg-casting", "input.f90"})
         .compiler_options.implicit_argument_casting);
-    CHECK(!parse_ok({"--implicit-arg-cast", "--no-implicit-arg-cast", "input.f90"})
+    CHECK(!parse_ok({"--implicit-arg-casting", "--no-implicit-arg-casting", "input.f90"})
         .compiler_options.implicit_argument_casting);
 }
 
@@ -1174,7 +1174,8 @@ TEST_CASE("CLI options comply with naming, length, and 80-column --help policy")
     CHECK(help_text.find("--style-suggestions") != std::string::npos);
     CHECK(help_text.find("--continue-compilation") != std::string::npos);
     CHECK(help_text.find("--no-color") == std::string::npos);
-    CHECK(help_text.find("--implicit-arg-cast") != std::string::npos);
+    CHECK(help_text.find("--implicit-arg-casting") != std::string::npos);
+    CHECK(help_text.find("--logical-casting") != std::string::npos);
     CHECK(help_text.find("--show-targets") != std::string::npos);
     CHECK(help_text.find("--mangle LIST") != std::string::npos);
     CHECK(help_text.find("--max-proc-thunks INT") != std::string::npos);
@@ -1188,7 +1189,7 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
             "--show-targets", "--show-c-include-dir", "--show-gpu-kernel",
             "--dump-passes", "--dump-passes-f90", "--verify-passes",
             "--clean-temps", "--intrinsic-mods", "--leading-space",
-            "--realloc-lhs-arrays", "--implicit-arg-cast", "--logical-cast",
+            "--realloc-lhs-arrays", "--implicit-arg-casting", "--logical-casting",
             "--no-bounds-check", "--strict-bounds-check",
             "--max-proc-thunks=16", "--gpu-compiler=clang++",
             "--gpu-cpu-fallback", "--gpu-loop-opts=fuse,swap",
@@ -1323,7 +1324,7 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
         });
         REQUIRE(audited.option_warnings.size() == 3);
         CHECK(has_warning(audited.option_warnings, "--bounds-check"));
-        CHECK(has_warning(audited.option_warnings, "--implicit-arg-cast"));
+        CHECK(has_warning(audited.option_warnings, "--implicit-arg-casting"));
         CHECK(has_warning(audited.option_warnings, "--color=never"));
     }
 

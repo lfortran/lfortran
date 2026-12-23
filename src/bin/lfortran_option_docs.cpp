@@ -362,7 +362,7 @@ namespace LCompilers::CommandLineInterface {
             {"--march=VALUE", "--arch=VALUE", true},
             {"--mcpu=VALUE", "--cpu=VALUE", true},
             {"--mtune=VALUE", "--tune=VALUE", true},
-            {"--disable-implicit-argument-casting", "--no-implicit-arg-cast", true},
+            {"--disable-implicit-argument-casting", "--no-implicit-arg-casting", true},
             {"--disable-realloc-lhs-arrays", "--no-realloc-lhs-arrays", true},
             {"-fdefault-real-8", "--default-real-kind=8", true},
             {"-fdefault-double-8", "omit it; double precision already stays kind 8, even with --default-real-kind=8", true},
@@ -386,8 +386,7 @@ namespace LCompilers::CommandLineInterface {
             {"--no-color", "--color=never", false},
             {"--array-bounds-checking, --no-array-bounds-checking", "--bounds-check, --no-bounds-check", false},
             {"--strict-array-bounds-checking", "--strict-bounds-check", false},
-            {"--implicit-argument-casting, --no-implicit-argument-casting", "--implicit-arg-cast, --no-implicit-arg-cast", false},
-            {"--logical-casting", "--logical-cast", false},
+            {"--implicit-argument-casting, --no-implicit-argument-casting", "--implicit-arg-casting, --no-implicit-arg-casting", false},
             {"--print-targets", "--show-targets", false},
             {"--print-c-include-dir", "--show-c-include-dir", false},
             {"--show-gpu-kernel-source", "--show-gpu-kernel", false},
@@ -733,8 +732,8 @@ Cannot be combined with `--infer`. Any explicit language option overrides the
 preset's default in either order.
 
 - `--std=f23`: enables stricter Fortran 2023 conformance checks and defaults
-  `--no-style-suggestions`, `--implicit-typing`, `--implicit-arg-cast`,
-  `--implicit-interface`, `--leading-space`, `--no-logical-cast`, and
+  `--no-style-suggestions`, `--implicit-typing`, `--implicit-arg-casting`,
+  `--implicit-interface`, `--leading-space`, `--no-logical-casting`, and
   `--realloc-lhs-arrays`.
 - `--std=legacy`: applies the same defaults as `f23` except it leaves
   `--realloc-lhs-arrays` off and strict F2023 checks off, and additionally
@@ -790,17 +789,17 @@ R"(Allow calling external procedures without an explicit `interface` block
 `--implicit-interface` / `--no-implicit-interface` overrides `--std` in either
 order.)"},
 
-            {"--implicit-arg-cast",
+            {"--implicit-arg-casting",
 R"(Allow implicit type casting of actual arguments to match dummy argument types
 in procedure calls (default: off in `--std=lf`, on in `--std=f23` and
-`--std=legacy`). Explicit `--implicit-arg-cast` / `--no-implicit-arg-cast`
-overrides `--std` in either order.)"},
+`--std=legacy`). Explicit `--implicit-arg-casting` /
+`--no-implicit-arg-casting` overrides `--std` in either order.)"},
 
-            {"--logical-cast",
+            {"--logical-casting",
 R"(Allow implicit conversions between `logical` and `integer` values in
 assignments and array initializers (default: off, including under `--std=f23`
-and `--std=legacy`). Explicit `--logical-cast` / `--no-logical-cast` overrides
-`--std` in either order.)"},
+and `--std=legacy`). Explicit `--logical-casting` / `--no-logical-casting`
+overrides `--std` in either order.)"},
 
             {"--logical-short-circuit",
 R"(Short-circuit evaluation of logical `.and.` and `.or.` expressions so the
