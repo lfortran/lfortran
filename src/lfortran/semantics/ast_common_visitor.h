@@ -14340,6 +14340,17 @@ public:
                     }
                 }
                 ASR::symbol_t *declared = current_scope->get_symbol(sym);
+                // `real, pointer :: f` before `procedure() :: f` declares a
+                // procedure pointer, not an external procedure.
+                if (!declares_type && declared != nullptr
+                        && ASR::is_a<ASR::Variable_t>(*declared)) {
+                    ASR::ttype_t *type = ASR::down_cast<ASR::Variable_t>(
+                        declared)->m_type;
+                    if (type != nullptr && ASRUtils::is_pointer(type)
+                            && !ASRUtils::is_array(type)) {
+                        declares_implicit_interface_procedure = false;
+                    }
+                }
                 auto procedure_external =
                     procedure_statement_externals.find(declared);
                 bool is_procedure_external = declared != nullptr
