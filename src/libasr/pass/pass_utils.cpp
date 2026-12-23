@@ -344,6 +344,11 @@ namespace LCompilers {
                 if( ASR::is_a<ASR::Array_t>(*new_type) ) {
                     new_type = ASR::down_cast<ASR::Array_t>(new_type)->m_type;
                 }
+            } else if( ASR::is_a<ASR::Array_t>(*ASRUtils::symbol_type(member->m_m)) ) {
+                // In `v(k)%u(2)%n` the type of `v(k)%u` has the shape of the
+                // vector subscript `k`; one element has that of `u`.
+                new_type = ASRUtils::duplicate_type(al,
+                    ASRUtils::symbol_type(member->m_m));
             }
             return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al,
                 member->base.base.loc, new_v, member->m_m, new_type,

@@ -38,7 +38,7 @@ type(point), allocatable, target :: b(:)
 type(point), pointer :: q(:)
 type(point) :: c(-1:1)
 character(40) :: s
-integer :: i, j, ios, k(3)
+integer :: i, j, ios, k(3), k3(3)
 
 allocate(a(3, 0:1), b(0:3))
 
@@ -99,6 +99,19 @@ read(s, *) b%one%r(2)
 do i = 0, 3
     if (abs(b(i)%one%r(2) - (i + 1)) > 1e-12_8 .or. abs(b(i)%one%r(1)) > 1e-12_8) error stop 16
 end do
+
+! A vector subscript below an element of an array component. The vector and the
+! component have different shapes
+k3 = [3, 0, 2]
+j = 2
+s = "31 1 21"
+read(s, *) b(k3)%in(2)%n
+if (any([(b(i)%in(2)%n, i = 0, 3)] /= [1, 2, 21, 31])) error stop 24
+if (any([(b(i)%in(1)%n, i = 0, 3)] /= 0)) error stop 25
+s = "32 2 22"
+read(s, *) b(k3)%in(j)%r(1)
+if (any(abs([(b(i)%in(2)%r(1), i = 0, 3)] - [2, 0, 22, 32]) > 1e-12_8)) error stop 26
+
 s = "8 9"
 read(s, *) b(2)%in%r(1)
 if (abs(b(2)%in(1)%r(1) - 8) > 1e-12_8 .or. abs(b(2)%in(2)%r(1) - 9) > 1e-12_8) error stop 17
