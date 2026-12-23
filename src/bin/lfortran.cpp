@@ -3915,7 +3915,7 @@ int merge_monolithic_asr_units(
             const LCompilers::ASR::FunctionType_t *ft) {
         return ft->m_deftype == LCompilers::ASR::deftypeType::Interface
             && LCompilers::LFortran::is_generated_symbol_name(name)
-            && !endswith(name, "~genericprocedure");
+            && !endswith(name, LCompilers::ASRUtils::genericprocedure_suffix);
     };
 
     std::unordered_map<std::string, LCompilers::ASR::Function_t *> global_proc_by_link_name;
