@@ -15786,7 +15786,8 @@ public:
             } else if (clause_name == "if") {
                 std::string construct = to_lower(x.m_construct_name);
                 if (construct != "parallel" && construct != "parallel do"
-                        && construct != "parallel sections") {
+                        && construct != "parallel sections"
+                        && construct != "task") {
                     diag.add(Diagnostic(
                         "the if clause is not supported for " + construct,
                         Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -15836,7 +15837,9 @@ public:
                         modifier.erase(0, m_start);
                         LCompilers::rtrim(modifier);
                     }
-                    if (modifier != "parallel") {
+                    std::string expected_modifier =
+                        (construct == "task") ? "task" : "parallel";
+                    if (modifier != expected_modifier) {
                         diag.add(Diagnostic(
                             "the if clause modifier `" + modifier + "` is not supported for " + construct,
                             Level::Error, Stage::Semantic, {Label("", {loc})}));
