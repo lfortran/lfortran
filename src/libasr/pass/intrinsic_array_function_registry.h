@@ -1225,19 +1225,20 @@ static inline ASR::expr_t* optional_arg_presence(Allocator& al, ASR::expr_t* arg
     return is_present ? is_present : is_status_present;
 }
 
-// An absent optional dummy passed as a scalar logical intrinsic argument
-// (such as scalar `mask` or `back`) becomes `present(arg) ? arg : default_val`.
-static inline ASR::expr_t* scalar_logical_or_default_if_absent(Allocator& al,
-        ASR::expr_t* arg, bool default_val) {
-    if (arg == nullptr) {
-        return nullptr;
-    }
+// An absent optional dummy passed as a scalar argument of an intrinsic function
+// that has a default value counts as absent there (F2023 15.5.2.13), so it
+// becomes `present(arg) ? arg : default_val`. Any other `arg` is returned as is.
+static inline ASR::expr_t* scalar_or_default_if_absent(Allocator& al,
+        ASR::expr_t* arg, double default_val) {
     ASR::Variable_t* var = ASRUtils::expr_to_variable_or_null(arg);
     if (!var || var->m_presence != ASR::presenceType::Optional) {
         return arg;
     }
-    ASR::ttype_t* raw_type = ASRUtils::expr_type(arg);
-    if (ASRUtils::is_allocatable(raw_type) || ASRUtils::is_pointer(raw_type)) {
+    ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable_pointer(
+        ASRUtils::expr_type(arg));
+    // The type of an invalid argument is reported later.
+    if (!ASR::is_a<ASR::Integer_t>(*arg_type) && !ASR::is_a<ASR::Real_t>(*arg_type) &&
+            !ASR::is_a<ASR::Logical_t>(*arg_type)) {
         return arg;
     }
     const Location& loc = arg->base.loc;
@@ -1247,10 +1248,23 @@ static inline ASR::expr_t* scalar_logical_or_default_if_absent(Allocator& al,
     ASR::expr_t* is_present = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
         al, loc, static_cast<int64_t>(IntrinsicElementalFunctions::Present),
         present_args.p, present_args.n, 0, log4, nullptr));
-    ASR::ttype_t* arg_type = ASRUtils::type_get_past_allocatable_pointer(raw_type);
     ASRBuilder b(al, loc);
     return ASRUtils::EXPR(ASR::make_IfExp_t(al, loc, is_present, arg,
-        b.bool_t(default_val, arg_type), arg_type, nullptr));
+        b.constant_t(default_val, arg_type), arg_type, nullptr));
+}
+
+// An absent optional dummy passed as a scalar logical intrinsic argument
+// (such as scalar `mask` or `back`) becomes `present(arg) ? arg : default_val`.
+static inline ASR::expr_t* scalar_logical_or_default_if_absent(Allocator& al,
+        ASR::expr_t* arg, bool default_val) {
+    if (arg == nullptr) {
+        return nullptr;
+    }
+    ASR::ttype_t* raw_type = ASRUtils::expr_type(arg);
+    if (ASRUtils::is_allocatable(raw_type) || ASRUtils::is_pointer(raw_type)) {
+        return arg;
+    }
+    return scalar_or_default_if_absent(al, arg, default_val);
 }
 
 static inline ASR::asr_t* create_ArrIntrinsic(
@@ -3249,22 +3263,7 @@ namespace Cshift {
     // `dim`, so it becomes `present(dim) ? dim : 1`.
     static inline ASR::expr_t* dim_or_one_if_absent(Allocator &al,
             ASR::expr_t* dim) {
-        ASR::Variable_t* dim_var = ASRUtils::expr_to_variable_or_null(dim);
-        if (!dim_var || dim_var->m_presence != ASR::presenceType::Optional) {
-            return dim;
-        }
-        const Location &loc = dim->base.loc;
-        ASR::ttype_t* dim_type = ASRUtils::type_get_past_allocatable_pointer(
-            ASRUtils::expr_type(dim));
-        Vec<ASR::expr_t*> present_args; present_args.reserve(al, 1);
-        present_args.push_back(al, dim);
-        ASR::expr_t* is_present = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
-            al, loc, static_cast<int64_t>(IntrinsicElementalFunctions::Present),
-            present_args.p, present_args.n, 0,
-            ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
-        ASRBuilder b(al, loc);
-        return ASRUtils::EXPR(ASR::make_IfExp_t(al, loc, is_present, dim,
-            b.i_t(1, dim_type), dim_type, nullptr));
+        return ArrIntrinsic::scalar_or_default_if_absent(al, dim, 1);
     }
 
     static inline int get_cshift_actual_dim(int rank, int curr_idx,

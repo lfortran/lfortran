@@ -27821,6 +27821,12 @@ public:
     }
 
     void fill_optional_args(std::string intrinsic_name, Vec<ASR::expr_t*> &args, const Location &loc) {
+        // An argument that is present here can still be an optional dummy that
+        // is absent at run time; it then has the same default value.
+        auto default_if_absent = [&](size_t i, double default_val) {
+            args.p[i] = ASRUtils::ArrIntrinsic::scalar_or_default_if_absent(
+                al, args[i], default_val);
+        };
         ASR::ttype_t *int_type = ASRUtils::TYPE(
                     ASR::make_Integer_t(al, loc, 4));
         ASR::ttype_t *bool_type = ASRUtils::TYPE(
@@ -27840,12 +27846,18 @@ public:
                                                 int_type));
             if (args[0] == nullptr) {
                 args.p[0] = zero;
+            } else {
+                default_if_absent(0, 0);
             }
             if (args[1] == nullptr) {
                 args.p[1] = zero;
+            } else {
+                default_if_absent(1, 0);
             }
             if (args[2] == nullptr) {
                 args.p[2] = two;
+            } else {
+                default_if_absent(2, 2);
             }
         } else if (intrinsic_name == "verify" || intrinsic_name == "index" || intrinsic_name == "scan") {
             ASR::ttype_t *bool_type = ASRUtils::TYPE(
@@ -27858,6 +27870,8 @@ public:
                 ASR::make_IntegerConstant_t(al, loc, compiler_options.po.default_integer_kind, default_int_type));
             if (args[2] == nullptr) {
                 args.p[2] = f;
+            } else {
+                default_if_absent(2, false);
             }
             if (args[3] == nullptr) {
                 args.p[3] = default_int_kind;
@@ -27877,6 +27891,8 @@ public:
                 ASR::expr_t* zero = ASRUtils::EXPR(
                     ASR::make_RealConstant_t(al, loc, 0.0, real_type));
                 args.p[1] = zero;
+            } else if (args[1] != nullptr) {
+                default_if_absent(1, 0);
             }
             if (args[2] == nullptr) {
                 int kind = compiler_options.po.default_real_kind;
@@ -27906,13 +27922,14 @@ public:
                 args.p[1] = val;
             }
         } else if (intrinsic_name == "ishftc"){
+            int kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[0]));
+            int value = kind*8;
             if(args[2] == nullptr){
-                int value;
-                int kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[0]));
-                value = kind*8;
                 ASR::expr_t* val = ASRUtils::EXPR(
                     ASR::make_IntegerConstant_t(al, loc, value, int_type));
                 args.p[2] = val;
+            } else {
+                default_if_absent(2, value);
             }
         } else if (intrinsic_name == "out_of_range"){
             if(args[2] == nullptr){
@@ -27920,6 +27937,8 @@ public:
                 ASR::expr_t* val = ASRUtils::EXPR(
                     ASR::make_LogicalConstant_t(al, loc, value, bool_type));
                 args.p[2] = val;
+            } else {
+                default_if_absent(2, false);
             }
         }
     }
