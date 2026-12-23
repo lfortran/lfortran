@@ -32111,9 +32111,11 @@ public:
 
     // Visit the actual arguments of a reference through an implicit interface
     // in the caller's scope. An alternate return label is represented by an
-    // integer placeholder.
+    // integer placeholder. `by_value` receives, for each actual argument,
+    // whether it is `%VAL(arg)`.
     template <class Call>
-    Vec<ASR::call_arg_t> visit_implicit_call_actuals(const Call &x) {
+    Vec<ASR::call_arg_t> visit_implicit_call_actuals(const Call &x,
+            std::vector<bool> &by_value) {
         Vec<ASR::call_arg_t> c_args;
         c_args.reserve(al, x.n_args + 1);
         bool has_alt_returns = false;
@@ -32124,8 +32126,14 @@ public:
                 has_alt_returns = true;
                 continue;
             }
-            this->visit_expr(*x.m_args[i].m_end);
-            ASR::expr_t *expr = ASRUtils::EXPR(tmp);
+            by_value.push_back(AST::is_a<AST::ArgumentByValue_t>(*x.m_args[i].m_end));
+            ASR::expr_t *expr = nullptr;
+            if (by_value.back()) {
+                expr = visit_by_value_actual(x.m_args[i].m_end);
+            } else {
+                this->visit_expr(*x.m_args[i].m_end);
+                expr = ASRUtils::EXPR(tmp);
+            }
             c_args.push_back(al, {expr->base.loc, expr});
         }
         current_function_dependencies = current_function_dependencies_copy;
@@ -32258,9 +32266,13 @@ public:
     // `return_type_declaration` (e.g. its derived type). It is filed in the
     // enclosing procedure's scope as `name~fpcast`, and a reference with the
     // same argument types, declarations and result reuses it.
+    // The dummies of the actuals marked in `by_value` (`%VAL(arg)`) have the
+    // VALUE attribute; an empty `by_value` marks none.
     ASR::symbol_t* get_callsite_interface(const Location &loc, const std::string &name,
             Vec<ASR::call_arg_t> &args, ASR::ttype_t* return_type,
-            ASR::symbol_t* return_type_declaration) {
+            ASR::symbol_t* return_type_declaration,
+            const std::vector<bool> &by_value) {
+        auto is_by_value = [&](size_t i) { return i < by_value.size() && by_value[i]; };
         SymbolTable* sym_scope = implicit_interface_scope();
         std::string sym_name = to_lower(name);
 
@@ -32302,7 +32314,10 @@ public:
         arg_decls.reserve(al, args.size());
         for (size_t i = 0; i < args.size(); i++) {
             ASR::expr_t* actual = args[i].m_value;
-            ASR::ttype_t* t = callsite_dummy_type(actual, impl_func, i);
+            // A value is passed as it is, whatever the definition declares.
+            ASR::ttype_t* t = is_by_value(i)
+                ? ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(actual))
+                : callsite_dummy_type(actual, impl_func, i);
             arg_types.push_back(al, t);
             arg_decls.push_back(al, callsite_dummy_type_declaration(actual, t));
         }
@@ -32332,7 +32347,10 @@ public:
                 ASR::symbol_t* dummy_decl = ASR::is_a<ASR::Variable_t>(*dummy_sym)
                     ? ASR::down_cast<ASR::Variable_t>(dummy_sym)->m_type_declaration
                     : dummy_sym;
-                same = ASRUtils::types_equal(ct->m_arg_types[i], arg_types[i],
+                bool dummy_by_value = ASR::is_a<ASR::Variable_t>(*dummy_sym)
+                    && ASR::down_cast<ASR::Variable_t>(dummy_sym)->m_value_attr;
+                same = dummy_by_value == is_by_value(i)
+                    && ASRUtils::types_equal(ct->m_arg_types[i], arg_types[i],
                         nullptr, nullptr, true)
                     && ASRUtils::symbol_get_past_external(dummy_decl)
                         == ASRUtils::symbol_get_past_external(arg_decls[i]);
@@ -32395,7 +32413,7 @@ public:
                 variable_dependencies_vec.size(), ASRUtils::intent_unspecified,
                 nullptr, nullptr, ASR::storage_typeType::Default, var_type, type_decl,
                 ASR::abiType::Source, ASR::Public, ASR::presenceType::Required,
-                false));
+                is_by_value(i)));
             fn_scope->add_or_overwrite_symbol(arg_name, v);
             dummies.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, v)));
         }
@@ -32467,15 +32485,16 @@ public:
     // The interface of a reference to `name` through an implicit interface,
     // built from this reference's actuals, of `source` (an opaque procedure,
     // procedure variable or procedure pointer component).
-    // `return_type_declaration` is as in get_callsite_interface.
+    // `return_type_declaration` and `by_value` are as in
+    // get_callsite_interface.
     ASR::symbol_t* implicit_call_interface(const Location &loc, const std::string &name,
             ASR::symbol_t* source, Vec<ASR::call_arg_t> &args, ASR::ttype_t* return_type,
-            ASR::symbol_t* return_type_declaration) {
+            ASR::symbol_t* return_type_declaration, const std::vector<bool> &by_value) {
         check_implicit_procedure_kind(loc, name, source, return_type != nullptr);
         check_actuals_against_external_definition(loc, source, args,
-            return_type != nullptr);
+            return_type != nullptr, by_value);
         ASR::symbol_t* iface = get_callsite_interface(loc, name, args, return_type,
-            return_type_declaration);
+            return_type_declaration, by_value);
         // Nothing is known about the called procedure.
         current_function_deterministic = false;
         current_function_side_effect_free = false;
@@ -32487,12 +32506,14 @@ public:
     // the interface built from this reference's actuals. For a procedure
     // pointer component (`through_component`), that interface itself, see
     // component_call_procedure.
-    // `return_type_declaration` is as in get_callsite_interface.
+    // `return_type_declaration` and `by_value` are as in
+    // get_callsite_interface.
     ASR::symbol_t* implicit_call_target(const Location &loc, const std::string &name,
             ASR::symbol_t* source, Vec<ASR::call_arg_t> &args, ASR::ttype_t* return_type,
-            ASR::symbol_t* return_type_declaration, bool through_component = false) {
+            ASR::symbol_t* return_type_declaration, const std::vector<bool> &by_value,
+            bool through_component = false) {
         ASR::symbol_t* iface = implicit_call_interface(loc, name, source, args,
-            return_type, return_type_declaration);
+            return_type, return_type_declaration, by_value);
         if (through_component) {
             return iface;
         }
@@ -33576,9 +33597,11 @@ public:
     // an opaque procedure `source` (see external_procedure_reference). The
     // definition is in this file, though, so the actuals `args` of a
     // reference to `source` are checked against it, as those of a reference
-    // to the definition or to a copy of its interface are.
+    // to the definition or to a copy of its interface are. An actual marked
+    // in `by_value` (`%VAL(arg)`) can be an address, so its type is not checked.
     void check_actuals_against_external_definition(const Location &loc,
-            ASR::symbol_t* source, Vec<ASR::call_arg_t> &args, bool is_function) {
+            ASR::symbol_t* source, Vec<ASR::call_arg_t> &args, bool is_function,
+            const std::vector<bool> &by_value) {
         if (!ASRUtils::is_bare_implicit_interface(source)) {
             return;
         }
@@ -33602,16 +33625,58 @@ public:
                 throw SemanticAbort();
             }
         }
-        if (is_function) {
-            validate_create_function_arguments(args, definition->second);
-            return;
-        }
-        for (size_t i = 0; i < args.size(); i++) {
-            if (args[i].m_value != nullptr && ASR::is_a<ASR::Variable_t>(
-                    *ASR::down_cast<ASR::Var_t>(fn->m_args[i])->m_v)) {
-                check_call_actual_type(args[i].m_value, fn->m_args[i], false);
+        Vec<ASR::call_arg_t> checked_args;
+        checked_args.from_pointer_n_copy(al, args.p, args.size());
+        for (size_t i = 0; i < by_value.size(); i++) {
+            if (by_value[i]) {
+                checked_args.p[i].m_value = nullptr;
             }
         }
+        if (is_function) {
+            validate_create_function_arguments(checked_args, definition->second);
+            return;
+        }
+        for (size_t i = 0; i < checked_args.size(); i++) {
+            if (checked_args[i].m_value != nullptr && ASR::is_a<ASR::Variable_t>(
+                    *ASR::down_cast<ASR::Var_t>(fn->m_args[i])->m_v)) {
+                check_call_actual_type(checked_args[i].m_value, fn->m_args[i], false);
+            }
+        }
+    }
+
+    // True if `proc` is an external procedure defined in this file, or a
+    // reference to one that a module makes (see external_procedure_reference).
+    bool is_external_procedure_definition(ASR::symbol_t* proc) {
+        if (external_procedure_definitions.count(proc)) {
+            return true;
+        }
+        if (!ASR::is_a<ASR::Function_t>(*proc)
+                || ASRUtils::symbol_parent_symtab(proc)->parent != nullptr) {
+            return false;
+        }
+        ASR::FunctionType_t* type = ASRUtils::get_FunctionType(proc);
+        return type->m_abi == ASR::abiType::Source
+            && type->m_deftype == ASR::deftypeType::Implementation;
+    }
+
+    // True if a reference to `proc` can have `%VAL(arg)` actual arguments:
+    // its interface is implicit, so that this compiler builds one from the
+    // actuals. An external procedure defined in this file has an implicit
+    // interface too, even though its definition is known.
+    bool can_pass_by_value(ASR::symbol_t* proc) {
+        if (!compiler_options.implicit_interface) {
+            return false;
+        }
+        if (is_external_procedure_definition(proc)) {
+            return true;
+        }
+        ASR::symbol_t* target = ASRUtils::symbol_get_past_external(proc);
+        if (ASR::is_a<ASR::Function_t>(*target)) {
+            return ASRUtils::is_bare_implicit_interface(target);
+        }
+        return ASR::is_a<ASR::Variable_t>(*target)
+            && (!ASRUtils::is_symbol_procedure_variable(target)
+                || ASRUtils::is_opaque_procedure_type(ASRUtils::symbol_type(target)));
     }
 
     // True if `proc` is an external procedure defined in this file and,
@@ -33731,9 +33796,10 @@ public:
                 Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
             throw SemanticAbort();
         }
-        Vec<ASR::call_arg_t> c_args = visit_implicit_call_actuals(x);
+        std::vector<bool> by_value;
+        Vec<ASR::call_arg_t> c_args = visit_implicit_call_actuals(x, by_value);
         ASR::symbol_t* target = implicit_call_target(x.base.base.loc, name, source,
-            c_args, return_type, return_type_declaration, through_component);
+            c_args, return_type, return_type_declaration, by_value, through_component);
         implicit_call_result_types[target] = return_type;
         return target;
     }
@@ -33759,7 +33825,7 @@ public:
             return source;
         }
         ASR::symbol_t* target = implicit_call_target(loc, name, source, args,
-            return_type, nullptr);
+            return_type, nullptr, {});
         implicit_call_result_types[target] = return_type;
         return target;
     }
@@ -35439,6 +35505,10 @@ public:
             // this reference's actuals, returning the result of its definition.
             referenced = implicit_function_reference_target(x, var_name, referenced,
                 ASRUtils::symbol_type(v), symbol_type_declaration(v));
+        } else if (has_by_value_actual(x) && x.n_member == 0 && can_pass_by_value(referenced)) {
+            // The definition of an external procedure in this file.
+            referenced = implicit_function_reference_target(x, var_name, referenced,
+                ASRUtils::symbol_type(v), symbol_type_declaration(v));
         }
         v = referenced;
         ASR::symbol_t *f2 = ASRUtils::symbol_get_past_external(v);
@@ -35748,7 +35818,7 @@ public:
                     v = implicit_function_reference_target(x, var_name, canonical, old_type,
                         nullptr);
                     Vec<ASR::call_arg_t> call_args;
-                    visit_expr_list(x.m_args, x.n_args, call_args);
+                    visit_expr_list(x.m_args, x.n_args, call_args, v);
                     tmp = create_FunctionCallWithASTNode(x, v, call_args);
                     break;
                 }
@@ -38137,6 +38207,46 @@ public:
         throw SemanticAbort();
     }
 
+    // `%VAL(arg)` is an extension that is only an actual argument, see
+    // visit_expr_list. Every other position reaches this, and also an actual
+    // argument of a procedure that does not take it by value.
+    void visit_ArgumentByValue(const AST::ArgumentByValue_t &x) {
+        diag.add(Diagnostic(
+            "`%val` is only allowed for an actual argument of a procedure with "
+            "an implicit interface",
+            Level::Error, Stage::Semantic, {
+                Label("", {x.base.base.loc})}));
+        throw SemanticAbort();
+    }
+
+    // True if the procedure reference `x` has an actual argument `%VAL(arg)`.
+    template <class Call>
+    static bool has_by_value_actual(const Call &x) {
+        for (size_t i = 0; i < x.n_args; i++) {
+            if (x.m_args[i].m_end != nullptr
+                    && AST::is_a<AST::ArgumentByValue_t>(*x.m_args[i].m_end)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The value that `actual`, which is `%VAL(arg)`, passes.
+    ASR::expr_t* visit_by_value_actual(AST::expr_t* actual) {
+        this->visit_expr(*AST::down_cast<AST::ArgumentByValue_t>(actual)->m_arg);
+        ASR::expr_t* value = ASRUtils::EXPR(tmp);
+        ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(value));
+        if (!ASR::is_a<ASR::Integer_t>(*type) && !ASR::is_a<ASR::Real_t>(*type)
+                && !ASR::is_a<ASR::Logical_t>(*type)) {
+            diag.add(Diagnostic(
+                "the argument of `%val` must be an integer, real or logical scalar",
+                Level::Error, Stage::Semantic, {Label("", {value->base.loc})}));
+            throw SemanticAbort();
+        }
+        return value;
+    }
+
     void visit_Logical(const AST::Logical_t &x) {
         int64_t ikind = compiler_options.po.default_integer_kind;
         if (x.m_kind) {
@@ -39056,9 +39166,13 @@ public:
     // `proc` is the procedure being called (if already resolved) and
     // `has_receiver` indicates whether the call is invoked on an object
     // (for a passed-object type-bound procedure or procedure component).
-    // Both are only used to give a bare `NULL()` actual argument its meaning.
+    // Both are only used to give a bare `NULL()` actual argument its meaning
+    // and to accept `%VAL(arg)` for a dummy with the VALUE attribute.
+    // `by_value`, when given, accepts `%VAL(arg)` for any dummy, and receives
+    // for each actual argument whether it has that form.
     void visit_expr_list(AST::fnarg_t *ast_list, size_t n, Vec<ASR::call_arg_t>& call_args,
-            ASR::symbol_t* proc = nullptr, bool has_receiver = false) {
+            ASR::symbol_t* proc = nullptr, bool has_receiver = false,
+            std::vector<bool>* by_value = nullptr) {
         EvaluateBoundsFirstGuard bounds_guard(evaluate_bounds_first, false);
         call_args.reserve(al, n);
         for (size_t i = 0; i < n; i++) {
@@ -39074,7 +39188,15 @@ public:
                 continue;
             }
             ASR::Variable_t* dummy = get_dummy_argument(proc, i, has_receiver);
-            ASR::expr_t *expr = visit_call_arg_expr(ast_list[i].m_end, dummy);
+            bool is_by_value = AST::is_a<AST::ArgumentByValue_t>(*ast_list[i].m_end);
+            if (by_value != nullptr) {
+                by_value->resize(n, false);
+                (*by_value)[i] = is_by_value;
+            }
+            ASR::expr_t *expr = is_by_value && (by_value != nullptr
+                    || (dummy != nullptr && dummy->m_value_attr))
+                ? visit_by_value_actual(ast_list[i].m_end)
+                : visit_call_arg_expr(ast_list[i].m_end, dummy);
             if (expr == nullptr) {
                 ASR::call_arg_t call_arg;
                 call_arg.loc = ast_list[i].m_end->base.loc;

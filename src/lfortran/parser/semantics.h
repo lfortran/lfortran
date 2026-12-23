@@ -1310,6 +1310,22 @@ ast_t* parenthesis(Allocator &al, Location &loc, expr_t *op) {
 // `.NIL.` (R1527), a consequent that means the dummy argument is not present
 #define NIL(l) make_Nil_t(p.m_a, l)
 
+// `%name(arg)` in an argument list
+static inline ast_t* argument_list_function(Allocator &al, const Location &l,
+        ast_t *name, expr_t *arg, LCompilers::diag::Diagnostics &diag) {
+    std::string n = LCompilers::to_lower(name2char(name));
+    if (n != "val") {
+        diag.add(LCompilers::diag::Diagnostic(
+            "`%" + n + "` is not supported in an argument list, only `%val` is",
+            LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser,
+            {LCompilers::diag::Label("", {l})}));
+        throw LCompilers::LFortran::parser_local::ParserAbort();
+    }
+    return make_ArgumentByValue_t(al, l, arg);
+}
+#define ARGUMENT_LIST_FUNCTION(name, arg, l) \
+    argument_list_function(p.m_a, l, name, EXPR(arg), p.diag)
+
 #define STRCONCAT(x, y, l) make_StrOp_t(p.m_a, l, EXPR(x), stroperatorType::Concat, EXPR(y))
 
 #define EQ(x, y, l)  make_Compare_t(p.m_a, l, EXPR(x), cmpopType::Eq, EXPR(y))

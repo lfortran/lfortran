@@ -4170,6 +4170,12 @@ public:
         last_expr_precedence = 13;
     }
 
+    void visit_ArgumentByValue(const ArgumentByValue_t &x) {
+        this->visit_expr(*x.m_arg);
+        s = "%val(" + s + ")";
+        last_expr_precedence = 13;
+    }
+
     void visit_Real(const Real_t &x) {
         s = syn(gr::Real);
         s += x.m_n;

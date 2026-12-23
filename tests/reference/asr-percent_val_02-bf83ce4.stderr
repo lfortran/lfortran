@@ -1,0 +1,5 @@
+syntax error: `%ref` is not supported in an argument list, only `%val` is
+ --> tests/errors/percent_val_02.f90:3:12
+  |
+3 |     call f(%ref(x))
+  |            ^^^^^^^ 

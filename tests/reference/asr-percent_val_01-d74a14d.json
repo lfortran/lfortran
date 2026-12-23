@@ -1,0 +1,13 @@
+{
+    "basename": "asr-percent_val_01-d74a14d",
+    "cmd": "lfortran --show-asr --implicit-interface --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/percent_val_01.f90",
+    "infile_hash": "e6dd0bb1ea20d1e965d675706ad4c7b6bcd3f6ef47f2650a5fd1aab0",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-percent_val_01-d74a14d.stderr",
+    "stderr_hash": "80aad7a5fa78a578210fa6243226b84f1851197f0288846fa28cb368",
+    "returncode": 1
+}
