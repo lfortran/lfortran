@@ -29386,7 +29386,9 @@ public:
                 { character_type /*src_data*/, i64_type /*src_length*/,
                   character_type /*format*/, character_type /*first element*/,
                   i64_type /*elem_len*/, i64_type /*array_size*/,
-                  i64_type /*stride*/, i64_type->getPointerTo() /*offset*/ },
+                  i64_type /*stride*/,
+                  llvm::Type::getInt32Ty(context)->getPointerTo() /*iostat*/,
+                  i64_type->getPointerTo() /*offset*/ },
                 false);
         }
         llvm::Type* el_type = llvm_utils->get_el_type(item,
@@ -29548,7 +29550,7 @@ public:
                     llvm::Type::getInt8Ty(context), data,
                     builder->CreateMul(offset, elem_len));
                 builder->CreateCall(fn, { str_src_data, str_src_len, fmt, first,
-                    elem_len, n_elems, stride, str_offset });
+                    elem_len, n_elems, stride, iostat, str_offset });
             } else {
                 llvm::Value* first = builder->CreateBitCast(
                     llvm_utils->create_ptr_gep2(el_type, data, offset),
@@ -29751,13 +29753,14 @@ public:
                           llvm_utils->i64,
                           character_type,
                           llvm_utils->i64,
+                          llvm_utils->i32->getPointerTo(),
                           llvm_utils->i64->getPointerTo()
                         });
                     llvm::Value* dest_data, *dest_len;
                     std::tie(dest_data, dest_len) = llvm_utils->get_string_length_data(
                         ASRUtils::get_string_type(elem_type), elem_ptr);
                     builder->CreateCall(str_fn, {str_src_data, str_src_len,
-                        dest_data, dest_len, str_offset});
+                        dest_data, dest_len, iostat, str_offset});
                 } else if (is_string) {
                     llvm::Type* llvm_elem_type = llvm_utils->get_type_from_ttype_t_util(
                         idl->m_values[vi], elem_type, module.get());
@@ -30097,10 +30100,17 @@ public:
             emit_connect_unit_for_read(unit_val, !x.m_is_formatted, iostat);
         }
 
+        // The items of a list-directed internal read share a state that also
+        // holds the decimal edit mode.
+        bool is_string_list_read = is_string && !x.m_fmt;
+        llvm::Value* decimal_mode = nullptr;
         if (x.m_decimal) {
             // A DECIMAL= specifier on the statement selects the decimal edit
             // mode for this transfer only.
-            emit_set_transfer_decimal_mode(emit_decimal_mode_from_specifier(x.m_decimal));
+            decimal_mode = emit_decimal_mode_from_specifier(x.m_decimal);
+            if (!is_string_list_read) {
+                emit_set_transfer_decimal_mode(decimal_mode);
+            }
         }
 
         llvm::Value *iomsg_data = llvm::Constant::getNullValue(character_type);
@@ -30177,41 +30187,44 @@ public:
             emit_formatted_read(x, unit_val, iostat, read_size, advance, advance_length, is_string);
         } else {
             llvm::Value* var_to_read_into = nullptr; // Var expression that we'll read into.
-            // For multi-value list-directed internal reads, track position
+            // The state of a list-directed internal read, which its items
+            // share: the position in the internal file, the length of a
+            // record, whether a separator is due, the pending repeat, and the
+            // decimal edit mode (see string_read_item in the runtime).
             llvm::Value *str_offset = nullptr;
             llvm::Value *str_src_data = nullptr, *str_src_len = nullptr;
-            bool is_string_array_unit = false;
-            llvm::Value *str_src_elem_len = nullptr;
-            llvm::Function *array_next_record = nullptr;
             if (is_string) {
-                str_offset = llvm_utils->CreateAlloca(
-                    llvm::Type::getInt64Ty(context), nullptr, "str_read_offset");
-                builder->CreateStore(
-                    llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), 0),
-                    str_offset);
+                llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+                llvm::Value* record_len;
                 ASR::ttype_t* unit_type = ASRUtils::expr_type(x.m_unit);
                 if (ASRUtils::is_array(unit_type)) {
                     // The string_format_array_args pass makes an internal
                     // file that is an array a PointerArray, which is its
                     // contiguous records.
-                    is_string_array_unit = true;
                     str_src_data = llvm_utils->get_stringArray_data(unit_type, unit_val);
                     llvm::Value* elem_len = llvm_utils->get_stringArray_length(unit_type, unit_val);
                     llvm::Value* n_elems = contiguous_array_size(x.m_unit);
-                    str_src_elem_len = elem_len;
+                    record_len = elem_len;
                     str_src_len = builder->CreateMul(elem_len, n_elems);
-                    array_next_record = LLVM::get_or_declare_function(*module,
-                        "_lfortran_string_array_next_record",
-                        llvm_utils->void_type, {
-                            character_type,
-                            llvm_utils->i64,
-                            llvm_utils->i64,
-                            llvm_utils->i64->getPointerTo()
-                        });
                 } else {
                     std::tie(str_src_data, str_src_len) = llvm_utils->get_string_length_data(
                         ASRUtils::get_string_type(x.m_unit), unit_val);
+                    record_len = str_src_len;
                 }
+                str_offset = llvm_utils->CreateAlloca(i64_type,
+                    llvm::ConstantInt::get(i64_type, 7), "str_read_offset");
+                llvm::Value* zero = llvm::ConstantInt::get(i64_type, 0);
+                builder->CreateStore(zero, str_offset);
+                builder->CreateStore(builder->CreateSExtOrTrunc(record_len, i64_type),
+                    llvm_utils->create_ptr_gep2(i64_type, str_offset, 1));
+                // No separator is due and no repeat is pending.
+                for (int i = 2; i <= 3; i++) {
+                    builder->CreateStore(zero,
+                        llvm_utils->create_ptr_gep2(i64_type, str_offset, i));
+                }
+                builder->CreateStore(decimal_mode
+                    ? builder->CreateSExt(decimal_mode, i64_type) : zero,
+                    llvm_utils->create_ptr_gep2(i64_type, str_offset, 6));
             }
             for (size_t i=0; i<x.n_values; i++) {
                 // Handle ImpliedDoLoop: read(10,*) (vals(j), j=1,n)
@@ -30486,6 +30499,7 @@ public:
                                 llvm_utils->i64 /*src_length*/,
                                 character_type /*dest_data*/,
                                 llvm_utils->i64 /*dest_length*/,
+                                llvm_utils->i32->getPointerTo() /*iostat*/,
                                 llvm_utils->i64->getPointerTo() /*offset*/
                             },
                             false);
@@ -30543,23 +30557,8 @@ public:
                         llvm::Value* dest_data, *dest_len;
                         std::tie(dest_data, dest_len) = llvm_utils->get_string_length_data(
                             ASRUtils::get_string_type(x.m_values[i]), dest);
-                        builder->CreateCall(fn, { str_src_data, str_src_len, dest_data, dest_len, str_offset });
+                        builder->CreateCall(fn, { str_src_data, str_src_len, dest_data, dest_len, iostat, str_offset });
                     } else if (ASRUtils::is_array(type)) {
-                        if (x.m_iostat && ASRUtils::is_array_of_strings(type)) {
-                            // String array runtime does not return iostat; assume success.
-                            int64_t ptr_copy = ptr_loads;
-                            ptr_loads = 0;
-
-                            this->visit_expr_wrapper(x.m_iostat);
-                            llvm::Value* ios_ptr = tmp;
-
-                            ptr_loads = ptr_copy;
-
-                            builder->CreateStore(
-                                llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
-                                ios_ptr
-                            );
-                        }
                         emit_string_read_array(x.m_values[i], var_to_read_into, fn, fmt,
                             str_src_data, str_src_len, iostat, str_offset);
                     } else {
@@ -30571,38 +30570,7 @@ public:
                                 module.get())->getPointerTo();
                             var_to_read_into = llvm_utils->CreateLoad2(t, var_to_read_into);
                         }
-                        if (is_string_array_unit) {
-                            // One array element is one record. Read from the
-                            // current position through the end of that record
-                            // only, after skipping a record with no value left.
-                            builder->CreateCall(array_next_record, {str_src_data,
-                                str_src_len, str_src_elem_len, str_offset});
-                            llvm::Value* saved_offset = llvm_utils->CreateLoad2(
-                                llvm::Type::getInt64Ty(context), str_offset);
-                            llvm::Value* elem_offset = builder->CreateURem(
-                                saved_offset, str_src_elem_len);
-                            llvm::Value* remain_in_record = builder->CreateSub(
-                                str_src_elem_len, elem_offset);
-                            llvm::Value* remain_total = builder->CreateSub(
-                                str_src_len, saved_offset);
-                            llvm::Value* record_len = builder->CreateSelect(
-                                builder->CreateICmpULT(remain_total, remain_in_record),
-                                remain_total, remain_in_record);
-                            llvm::Value* record_data = llvm_utils->create_ptr_gep2(
-                                llvm::Type::getInt8Ty(context), str_src_data, saved_offset);
-                            llvm::Value* record_offset = llvm_utils->CreateAlloca(
-                                llvm::Type::getInt64Ty(context), nullptr, "str_record_offset");
-                            builder->CreateStore(llvm::ConstantInt::get(
-                                llvm::Type::getInt64Ty(context), 0), record_offset);
-                            builder->CreateCall(fn, {record_data, record_len, fmt,
-                                var_to_read_into, iostat, record_offset});
-                            llvm::Value* consumed = llvm_utils->CreateLoad2(
-                                llvm::Type::getInt64Ty(context), record_offset);
-                            builder->CreateStore(builder->CreateAdd(saved_offset, consumed),
-                                str_offset);
-                        } else {
-                            builder->CreateCall(fn, { str_src_data, str_src_len, fmt, var_to_read_into, iostat, str_offset });
-                        }
+                        builder->CreateCall(fn, { str_src_data, str_src_len, fmt, var_to_read_into, iostat, str_offset });
                     }
                     // Copy temporary i32 iostat back to user's variable
                     if (iostat_user && iostat_kind != 4) {
@@ -30789,7 +30757,7 @@ public:
                 llvm::Type::getIntNTy(context, iostat_kind * 8), true);
             builder->CreateStore(extended, iostat_user);
         }
-        if (x.m_decimal) {
+        if (x.m_decimal && !is_string_list_read) {
             emit_set_transfer_decimal_mode(llvm::ConstantInt::get(
                 llvm::Type::getInt32Ty(context), llvm::APInt(32, -1, true)));
         }
