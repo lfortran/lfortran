@@ -1948,6 +1948,8 @@ public:
                 ASR::symbol_t* sym = it.second;
                 if (ASR::is_a<ASR::Variable_t>(*sym)) {
                     ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+                    // A dummy argument or a function result cannot be saved
+                    if (var->m_intent != ASRUtils::intent_local) continue;
                     // A named constant (PARAMETER) must stay a constant
                     if (var->m_storage == ASR::storage_typeType::Parameter) continue;
                     if (has_runtime_size(var->m_type)) continue;
@@ -4638,6 +4640,10 @@ public:
                         ASRUtils::duplicate_type(al, result->m_type), result->m_type_declaration,
                         ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false)));
                 }
+                // An entry result is a function result, which a SAVE statement
+                // without a list does not save.
+                ASR::down_cast<ASR::Variable_t>(current_scope->get_symbol(name))->m_storage
+                    = ASR::storage_typeType::Default;
             }
             for (auto &entry_function: entry_functions[sym_name]) {
                 create_template_entry_function(x.base.base.loc, entry_function.first, entry_function_args[entry_function.first],
