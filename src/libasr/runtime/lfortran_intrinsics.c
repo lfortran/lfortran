@@ -20172,9 +20172,10 @@ static void common_formatted_read(InputSource *inputSource,
     }
 
     // An error ends the READ after the record in which it occurred, also
-    // with ADVANCE='NO'.
+    // with ADVANCE='NO'. The next READ of a direct access file has a REC=.
     bool failed = iostat && *iostat > 0;
-    if (!consumed_newline && (failed || (!advance_no && (!iostat || *iostat == 0)))) {
+    if (!consumed_newline && (failed ? inputSource->access_id != 2
+            : (!advance_no && (!iostat || *iostat == 0)))) {
         int c = 0;
         bool read_any = false;
         do {

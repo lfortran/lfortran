@@ -1,9 +1,9 @@
 program read_error_record_02
-! A formatted READ that fails with an error leaves the file positioned after
-! the record in which the error occurred.
+! After a formatted READ that fails because of an invalid value, the next READ
+! starts at the next record, as in GFortran.
 implicit none
 integer :: n, m, a(4), i, ios
-integer(8) :: i8
+integer(8) :: i8, ios8
 character(10) :: key
 character(2) :: c
 
@@ -93,6 +93,24 @@ read(10,'(i2)',advance='no') n
 read(10,'(3i2)',iostat=ios) a(1:2)
 call check(ios)
 
+call put(' 3 1xx 3 4 5')
+read(10,'(6i2)',advance='no',iostat=ios) n, (a(i), i = 1, n)
+call check(ios)
+
+! IOSTAT= of another kind
+call put(' 3 1xx 3 4 5')
+read(10,'(6i2)',iostat=ios8) n, (a(i), i = 1, n)
+call check(int(ios8))
+call put(' 1xx 3 4')
+read(10,'(4i2)',iostat=ios8) n, m
+call check(int(ios8))
+
+! The field that fails is before one that was read
+call put(' 1xx 3 4')
+read(10,'(t7,i2,t3,2i2)',iostat=ios) n, m
+call check(ios)
+if (n /= 4) error stop 18
+
 ! The end of the record is not an error: the record is read to its end
 call put(' 1 2')
 read(10,'(i2)',advance='no',iostat=ios) n
@@ -121,6 +139,19 @@ read(10,'(2i2)',iostat=ios) n
 if (ios <= 0) error stop 12
 read(10,'(2i2)',iostat=ios) n
 if (.not. is_iostat_end(ios)) error stop 13
+close(10)
+
+! Direct access: the next record is the one after the record of the error
+open(10, status='scratch', form='formatted', access='direct', recl=8)
+write(10,'(a)',rec=1) ' 1xx 3 4'
+write(10,'(a)',rec=2) ' 5 6 7 8'
+write(10,'(a)',rec=3) ' 1 2 3 4'
+read(10,'(4i2)',rec=1,iostat=ios) n, m
+if (ios <= 0) error stop 19
+inquire(10,nextrec=i)
+if (i /= 2) error stop 20
+read(10,'(4i2)',rec=2,iostat=ios) a
+if (ios /= 0 .or. any(a /= [5, 6, 7, 8])) error stop 21
 close(10)
 print *, "ok"
 
