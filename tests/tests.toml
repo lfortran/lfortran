@@ -7262,10 +7262,6 @@ pass = "openmp"
 options = "--openmp"
 
 [[test]]
-filename = "errors/openmp_default_02.f90"
-asr_openmp = true
-
-[[test]]
 filename = "errors/openmp_default_03.f90"
 asr_openmp = true
 

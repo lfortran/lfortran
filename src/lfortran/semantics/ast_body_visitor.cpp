@@ -15446,13 +15446,32 @@ public:
         return false;
     }
 
+    static bool omp_region_is_nested_data_env(ASR::omp_region_typeType r) {
+        switch (r) {
+            case ASR::omp_region_typeType::Parallel:
+            case ASR::omp_region_typeType::ParallelDo:
+            case ASR::omp_region_typeType::ParallelSections:
+            case ASR::omp_region_typeType::Task:
+            case ASR::omp_region_typeType::Taskloop:
+            case ASR::omp_region_typeType::Teams:
+            case ASR::omp_region_typeType::TeamsDistribute:
+            case ASR::omp_region_typeType::DistributeParallelDo:
+            case ASR::omp_region_typeType::Target:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     class OMPDefaultVarCollector :
         public ASRUtils::BlockBodyWalkVisitor<OMPDefaultVarCollector>
     {
     public:
         SymbolTable *region_scope;
         const ASR::OMPRegion_t *root_region = nullptr;
+        bool in_nested_data_env = false;
         std::set<ASR::symbol_t*> excluded_targets;
+        std::set<ASR::symbol_t*> predetermined_private_targets;
         std::set<ASR::symbol_t*> seen_targets;
         std::vector<ASR::symbol_t*> collected_vars;
 
@@ -15466,6 +15485,26 @@ public:
         // are not themselves referenced in the OpenMP region body.
         void visit_ttype(const ASR::ttype_t &/*x*/) {}
 
+        void record_predetermined_private(const ASR::expr_t *expr) {
+            if (in_nested_data_env || expr == nullptr
+                    || !ASR::is_a<ASR::Var_t>(*expr)) {
+                return;
+            }
+            ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
+            if (!sym || !is_symbol_in_enclosing_scope(
+                    region_scope, ASRUtils::symbol_parent_symtab(sym))) {
+                return;
+            }
+            ASR::symbol_t *target = ASRUtils::symbol_get_past_external(sym);
+            if (!target || !ASR::is_a<ASR::Variable_t>(*target)) {
+                return;
+            }
+            if (excluded_targets.count(target)) {
+                return;
+            }
+            predetermined_private_targets.insert(target);
+        }
+
         void visit_OMPRegion(const ASR::OMPRegion_t &x) {
             if (root_region == nullptr) {
                 root_region = &x;
@@ -15473,8 +15512,23 @@ public:
                     visit_stmt(*x.m_body[i]);
                 }
             } else {
+                bool saved = in_nested_data_env;
+                if (omp_region_is_nested_data_env(x.m_region)) {
+                    in_nested_data_env = true;
+                }
                 ASRUtils::BlockBodyWalkVisitor<OMPDefaultVarCollector>::visit_OMPRegion(x);
+                in_nested_data_env = saved;
             }
+        }
+
+        void visit_do_loop_head(const ASR::do_loop_head_t &x) {
+            record_predetermined_private(x.m_v);
+            ASRUtils::BlockBodyWalkVisitor<OMPDefaultVarCollector>::visit_do_loop_head(x);
+        }
+
+        void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+            record_predetermined_private(x.m_var);
+            ASRUtils::BlockBodyWalkVisitor<OMPDefaultVarCollector>::visit_ImpliedDoLoop(x);
         }
 
         void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
@@ -15534,7 +15588,7 @@ public:
         }
         OMPDefaultKind kind = it->second;
         omp_region_defaults.erase(it);
-        if (kind != OMPDefaultKind::Private) {
+        if (kind != OMPDefaultKind::Private && kind != OMPDefaultKind::FirstPrivate) {
             return;
         }
         OMPDefaultVarCollector collector(current_scope);
@@ -15590,16 +15644,36 @@ public:
         Location loc = region->base.base.loc;
         Vec<ASR::expr_t*> priv_vars;
         priv_vars.reserve(al, collector.collected_vars.size());
+        Vec<ASR::expr_t*> firstpriv_vars;
+        firstpriv_vars.reserve(al, collector.collected_vars.size());
         for (ASR::symbol_t *sym : collector.collected_vars) {
-            priv_vars.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym)));
+            ASR::symbol_t *target = ASRUtils::symbol_get_past_external(sym);
+            ASR::expr_t *var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+            if (kind == OMPDefaultKind::Private
+                    || collector.predetermined_private_targets.count(target)) {
+                priv_vars.push_back(al, var);
+            } else {
+                firstpriv_vars.push_back(al, var);
+            }
+        }
+        size_t extra_clauses = (priv_vars.size() > 0 ? 1 : 0)
+            + (firstpriv_vars.size() > 0 ? 1 : 0);
+        if (extra_clauses == 0) {
+            return;
         }
         Vec<ASR::omp_clause_t*> new_clauses;
-        new_clauses.reserve(al, region->n_clauses + 1);
+        new_clauses.reserve(al, region->n_clauses + extra_clauses);
         for (size_t i = 0; i < region->n_clauses; i++) {
             new_clauses.push_back(al, region->m_clauses[i]);
         }
-        new_clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
-            ASR::make_OMPPrivate_t(al, loc, priv_vars.p, priv_vars.n)));
+        if (priv_vars.size() > 0) {
+            new_clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPPrivate_t(al, loc, priv_vars.p, priv_vars.n)));
+        }
+        if (firstpriv_vars.size() > 0) {
+            new_clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPFirstPrivate_t(al, loc, firstpriv_vars.p, firstpriv_vars.n)));
+        }
         region->m_clauses = new_clauses.p;
         region->n_clauses = new_clauses.size();
     }
@@ -16199,8 +16273,10 @@ public:
                     }
                     continue;
                 } else if (kind == "firstprivate") {
-                    diag.add(Diagnostic("the default(" + kind + ") clause is not supported yet", Level::Error, Stage::Semantic, {Label("", {loc})}));
-                    throw SemanticAbort();
+                    if (default_kind != nullptr) {
+                        *default_kind = OMPDefaultKind::FirstPrivate;
+                    }
+                    continue;
                 } else {
                     diag.add(Diagnostic("the default clause expects one of shared, none, private or firstprivate", Level::Error, Stage::Semantic, {Label("", {loc})}));
                     throw SemanticAbort();
