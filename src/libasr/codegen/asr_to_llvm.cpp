@@ -31726,15 +31726,15 @@ public:
             ASRUtils::input_items_depend_on_each_other(&idl_expr, 1);
         llvm::Type* var_type = llvm_utils->get_type_from_ttype_t_util(
             idl->m_var, ASRUtils::expr_type(idl->m_var), module.get());
-        this->visit_expr_wrapper(idl->m_start, true);
-        llvm::Value* start = llvm_utils->convert_kind(tmp, var_type);
-        this->visit_expr_wrapper(idl->m_end, true);
-        llvm::Value* end = llvm_utils->convert_kind(tmp, var_type);
-        llvm::Value* step = llvm::ConstantInt::get(var_type, 1);
-        if (idl->m_increment) {
-            this->visit_expr_wrapper(idl->m_increment, true);
-            step = llvm_utils->convert_kind(tmp, var_type);
-        }
+        auto loop_parameter = [&](ASR::expr_t* e) {
+            this->visit_expr_wrapper(e, true);
+            load_non_array_non_character_pointers(e, ASRUtils::expr_type(e), tmp);
+            return llvm_utils->convert_kind(tmp, var_type);
+        };
+        llvm::Value* start = loop_parameter(idl->m_start);
+        llvm::Value* end = loop_parameter(idl->m_end);
+        llvm::Value* step = idl->m_increment ? loop_parameter(idl->m_increment)
+            : llvm::ConstantInt::get(var_type, 1);
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
         this->visit_expr_wrapper(idl->m_var, false);

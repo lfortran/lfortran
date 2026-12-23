@@ -16,6 +16,7 @@ program read_formatted_dependent_02
         integer :: n
         integer, allocatable :: a(:)
         integer, pointer :: p => null()
+        integer, allocatable :: c
     end type
     type(t) :: o, q(2)
     integer :: i, j, k, m, n, u, a(3,3), l(3), v(5), w(4)
@@ -125,5 +126,35 @@ program read_formatted_dependent_02
     nm = 0
     read(s, '(3i2)') nm, v(twice_nm()), v(twice_nm()+1)
     if (any(v /= [0, 4, 5, 0, 0])) error stop 19
+
+    ! Allocatable and pointer components as start, end and increment, also of
+    ! a loop that does not depend on another item
+    allocate(o%c, q(2)%c)
+    o%c = 2
+    q(2)%c = 5
+    s = ' 7 8'
+    v = 0
+    read(s, '(2i2)') (v(i), i=1,o%c)
+    if (any(v /= [7, 8, 0, 0, 0])) error stop 22
+    tn = 2
+    v = 0
+    read(s, '(2i2)') (v(i), i=o%p,q(2)%c,o%c)
+    if (any(v /= [0, 7, 0, 8, 0]) .or. i /= 6) error stop 23
+    open(newunit=u, status='scratch')
+    write(u, '(a)') ' 7 8 9 6'
+    write(u, '(a)') ' 3 4 5 6'
+    write(u, '(a)') ' 2 1 2 3 4'
+    rewind(u)
+    a = 0
+    read(u, '(4i2)') ((a(i,j), i=1,o%c), j=1,o%p)
+    if (any(a(:2,:2) /= reshape([7, 8, 9, 6], [2, 2]))) error stop 24
+    v = 0
+    read(u, '(4i2)') o%c, (v(i), i=1,o%c)
+    if (any(v /= [4, 5, 6, 0, 0])) error stop 25
+    o%c = 0
+    a = 0
+    read(u, '(5i2)') o%p, ((a(i,j), i=1,tn), j=1,o%p)
+    if (any(a(:2,:2) /= reshape([1, 2, 3, 4], [2, 2]))) error stop 26
+    close(u)
     print *, "ok"
 end program
