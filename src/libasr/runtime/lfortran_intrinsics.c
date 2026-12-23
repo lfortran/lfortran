@@ -21142,30 +21142,24 @@ typedef enum {
     STRING_READ_END     // No value is left: the end of the file.
 } string_read_item_kind;
 
-// The repeat r*c or r* that the items of the current internal list-directed
-// READ are taking, one value per item. It can continue over several items,
-// arrays and records. A transfer starts at offset 0, which drops what is
-// left of a repeat of the previous transfer.
-static struct {
-    // Address in the internal file just after the r*c or r*.
-    const char *resume;
-    // Values of the repeat that are still to be transferred.
-    int64_t remaining;
-    // The constant c of an r*c, or NULL for the null values of an r*.
-    char *text;
-    int64_t text_len;
-} lf_string_repeat = { NULL, 0, NULL, 0 };
-
 // The state of an internal list-directed READ, which its items get as `offset`:
 // the position in the internal file, which is 0 at the start of the statement,
-// followed by these elements.
+// followed by these elements. All of the state is local to the statement, so that
+// threads can read at the same time.
 enum {
     // Length of a record: an element of a character array, or the whole file.
     STRING_READ_RECORD_LEN = 1,
     // Whether a separator that comes next ends the previous value. It is 0 at
     // the start and after a null value, whose separator is already consumed:
     // there is then another null value before a separator that comes next.
-    STRING_READ_SEPARATOR_DUE = 2
+    STRING_READ_SEPARATOR_DUE = 2,
+    // The repeat r*c or r* that the items are taking, one value per item. It can
+    // continue over several items, arrays and records, and the position stays
+    // just after it. These are the number of values still to be transferred, and
+    // the position and the length of the constant c, which is 0 for an r*.
+    STRING_READ_REPEAT_REMAINING = 3,
+    STRING_READ_REPEAT_POS = 4,
+    STRING_READ_REPEAT_LEN = 5
 };
 
 static int64_t string_read_skip_blanks(const char *str, int64_t len, int64_t pos) {
@@ -21185,15 +21179,9 @@ static int64_t string_read_skip_blanks(const char *str, int64_t len, int64_t pos
 static string_read_item_kind string_read_item(char *str, int64_t len,
         bool is_complex, int64_t *offset, int64_t *value_end) {
     int64_t pos = *offset;
-    if (pos == 0) {
-        lf_string_repeat.remaining = 0;
-    }
-    if (lf_string_repeat.remaining > 0) {
-        if (str + pos == lf_string_repeat.resume) {
-            lf_string_repeat.remaining--;
-            return lf_string_repeat.text ? STRING_READ_REPEAT : STRING_READ_NULL;
-        }
-        lf_string_repeat.remaining = 0;
+    if (offset[STRING_READ_REPEAT_REMAINING] > 0) {
+        offset[STRING_READ_REPEAT_REMAINING]--;
+        return offset[STRING_READ_REPEAT_LEN] > 0 ? STRING_READ_REPEAT : STRING_READ_NULL;
     }
     char lsep = list_directed_separator(-1);
     int64_t record_len = offset[STRING_READ_RECORD_LEN];
@@ -21237,12 +21225,10 @@ static string_read_item_kind string_read_item(char *str, int64_t len,
         *value_end = pos + value_len;
         return STRING_READ_VALUE;
     }
-    lf_string_repeat.text = value_len > 0 ? str + pos : NULL;
-    lf_string_repeat.text_len = value_len;
-    pos += value_len;
-    lf_string_repeat.resume = str + pos;
-    lf_string_repeat.remaining = count - 1;
-    *offset = pos;
+    offset[STRING_READ_REPEAT_REMAINING] = count - 1;
+    offset[STRING_READ_REPEAT_POS] = pos;
+    offset[STRING_READ_REPEAT_LEN] = value_len;
+    *offset = pos + value_len;
     return value_len > 0 ? STRING_READ_REPEAT : STRING_READ_NULL;
 }
 
@@ -21268,8 +21254,8 @@ static bool string_read_scalar_item(char **str, int64_t *len,
             *iostat = -1;
             return true;
         case STRING_READ_REPEAT:
-            *str = lf_string_repeat.text;
-            *len = lf_string_repeat.text_len;
+            *str += (*offset)[STRING_READ_REPEAT_POS];
+            *len = (*offset)[STRING_READ_REPEAT_LEN];
             *value_offset = 0;
             *offset = value_offset;
             return false;

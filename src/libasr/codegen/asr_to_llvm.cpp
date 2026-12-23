@@ -29539,8 +29539,8 @@ public:
             llvm::Value* var_to_read_into = nullptr; // Var expression that we'll read into.
             // The state of a list-directed internal read, which its items
             // share: the position in the internal file, the length of a
-            // record, and whether a separator is due (see string_read_item
-            // in the runtime).
+            // record, whether a separator is due, and the pending repeat
+            // (see string_read_item in the runtime).
             llvm::Value *str_offset = nullptr;
             llvm::Value *str_src_data = nullptr, *str_src_len = nullptr;
             if (is_string) {
@@ -29562,13 +29562,16 @@ public:
                     record_len = str_src_len;
                 }
                 str_offset = llvm_utils->CreateAlloca(i64_type,
-                    llvm::ConstantInt::get(i64_type, 3), "str_read_offset");
+                    llvm::ConstantInt::get(i64_type, 6), "str_read_offset");
                 llvm::Value* zero = llvm::ConstantInt::get(i64_type, 0);
                 builder->CreateStore(zero, str_offset);
                 builder->CreateStore(builder->CreateSExtOrTrunc(record_len, i64_type),
                     llvm_utils->create_ptr_gep2(i64_type, str_offset, 1));
-                builder->CreateStore(zero,
-                    llvm_utils->create_ptr_gep2(i64_type, str_offset, 2));
+                // No separator is due and no repeat is pending.
+                for (int i = 2; i <= 3; i++) {
+                    builder->CreateStore(zero,
+                        llvm_utils->create_ptr_gep2(i64_type, str_offset, i));
+                }
             }
             for (size_t i=0; i<x.n_values; i++) {
                 // Handle ImpliedDoLoop: read(10,*) (vals(j), j=1,n)

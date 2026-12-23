@@ -7734,6 +7734,7 @@ RUN(NAME openmp_proc_ptr_component_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARG
 RUN(NAME openmp_external_runtime_01 LABELS gfortran llvm_omp
     EXTRA_ARGS --implicit-interface --mangle-underscore-external
     GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_internal_read_repeat_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_implicit_typing_01 LABELS gfortran llvm_omp
     EXTRA_ARGS --implicit-typing
     GFORTRAN_ARGS -fopenmp)
