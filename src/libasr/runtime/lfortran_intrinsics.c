@@ -25595,12 +25595,16 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
     bool in_group = false;
     char group_delim = '\0';
     char in_quote = '\0';
-    // Only blanks since the start of the record or the end of a group
+    // Only blanks since the start of the record or the end of a group. The
+    // end can also be that of a group that was not skipped: '/' or &end.
     bool header_allowed = false;
 
     while ((*read_len = nml_getline(reader, line_buf, line_len)) != -1) {
         char *p = *line_buf;
         header_allowed = true;
+        if (strncmp(p, "\xEF\xBB\xBF", 3) == 0) {
+            p += 3;  // UTF-8 byte order mark
+        }
         while (*p) {
             if (in_quote) {
                 if (*p == in_quote) {
@@ -25677,6 +25681,10 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
                         *line_ptr = p;
                         return true;
                     }
+                    if (name_len == 3 && nml_ieq_n(name_start, "end", 3)) {
+                        header_allowed = true;
+                        continue;
+                    }
                     in_group = header_allowed;
                     group_delim = delim;
                 }
@@ -25685,7 +25693,7 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
             }
 
             if (!isspace((unsigned char)*p)) {
-                header_allowed = false;
+                header_allowed = *p == '/';
             }
             p++;
         }

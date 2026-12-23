@@ -1,7 +1,8 @@
 program namelist_60
     ! Free text between namelist groups. A '$' or '&' inside the text, such as
     ! "m$s" or "AT&T", does not start a namelist group, so the groups that
-    ! follow the text are still found.
+    ! follow the text are still found. The end of a group that was not skipped
+    ! does not start a group either.
     implicit none
 
     integer :: a, b, c, ios, u
@@ -59,6 +60,50 @@ program namelist_60
     if (ios /= 0 .or. b /= 8) error stop 6
     read(arr, nml=k, iostat=ios)
     if (ios /= 0 .or. c /= 9) error stop 7
+
+    ! 4. The &end of a group that has text before it in the same record
+    open(newunit=u, status='scratch', action='readwrite')
+    write(u, '(a)') 'title &g'
+    write(u, '(a)') '   a = 10'
+    write(u, '(a)') ' &end'
+    write(u, '(a)') '&h'
+    write(u, '(a)') '   b = 11'
+    write(u, '(a)') ' &END'
+    write(u, '(a)') 'run 1: $g a = 12'
+    write(u, '(a)') ' $end'
+    write(u, '(a)') ' $k c = 13 $end'
+    rewind(u)
+    read(u, nml=h, iostat=ios)
+    if (ios /= 0 .or. b /= 11) error stop 8
+    read(u, nml=k, iostat=ios)
+    if (ios /= 0 .or. c /= 13) error stop 9
+
+    ! 5. A UTF-8 byte order mark before the first group
+    rewind(u)
+    write(u, '(a)') achar(239) // achar(187) // achar(191) // '&g'
+    write(u, '(a)') '   a = 14'
+    write(u, '(a)') '&end'
+    write(u, '(a)') '&h b = 15 &end'
+    rewind(u)
+    read(u, nml=h, iostat=ios)
+    if (ios /= 0 .or. b /= 15) error stop 10
+    rewind(u)
+    read(u, nml=g, iostat=ios)
+    if (ios /= 0 .or. a /= 14) error stop 11
+
+    ! 6. The second READ starts inside a group: the first one uses up the
+    !    record in which that group starts
+    rewind(u)
+    write(u, '(a)') '&h b = 16 / &g'
+    write(u, '(a)') '   a = 17 / &k c = 18'
+    write(u, '(a)') ' &end'
+    write(u, '(a)') '&h b = 19 /'
+    rewind(u)
+    read(u, nml=h, iostat=ios)
+    if (ios /= 0 .or. b /= 16) error stop 12
+    read(u, nml=h, iostat=ios)
+    if (ios /= 0 .or. b /= 19) error stop 13
+    close(u)
 
     print *, "ok"
 end program namelist_60
