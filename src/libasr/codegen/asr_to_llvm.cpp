@@ -26133,15 +26133,19 @@ public:
                                         llvm::ConstantPointerNull::get(ptr_ty),
                                         field_ptr);
                                 };
+                                auto emit_clone_descriptor = [&](llvm::Value* src_ptr, llvm::Value* sz) {
+                                    llvm::Function* clone_fn = LLVM::get_or_declare_function(
+                                        *module, "_lfortran_transfer_clone_descriptor",
+                                        llvm_utils->i8_ptr, {llvm_utils->i8_ptr, i64_ty});
+                                    return builder->CreateCall(
+                                        clone_fn,
+                                        {builder->CreateBitCast(src_ptr, llvm_utils->i8_ptr), sz});
+                                };
                                 auto emit_clone_wrapper = [&](llvm::Value* inner_clone) {
                                     llvm::Value* wrapper_sz = llvm::ConstantInt::get(
                                         i64_ty, dl.getTypeAllocSize(wrapper_ty));
-                                    llvm::Value* clone_i8 = LLVMArrUtils::lfortran_malloc(
-                                        context, *module, *builder, wrapper_sz);
-                                    builder->CreateMemCpy(
-                                        clone_i8, llvm::MaybeAlign(),
-                                        builder->CreateBitCast(wrapper_ptr, llvm_utils->i8_ptr),
-                                        llvm::MaybeAlign(), wrapper_sz);
+                                    llvm::Value* clone_i8 = emit_clone_descriptor(
+                                        wrapper_ptr, wrapper_sz);
                                     if (inner_clone != nullptr) {
                                         llvm::Value* clone_typed = builder->CreateBitCast(
                                             clone_i8, wrapper_ty->getPointerTo());
@@ -26179,12 +26183,8 @@ public:
                                                 llvm_utils->create_if_else(inner_not_null, [&]() {
                                                     llvm::Value* cls_sz = llvm::ConstantInt::get(
                                                         i64_ty, dl.getTypeAllocSize(class_ty));
-                                                    llvm::Value* cls_i8 = LLVMArrUtils::lfortran_malloc(
-                                                        context, *module, *builder, cls_sz);
-                                                    builder->CreateMemCpy(
-                                                        cls_i8, llvm::MaybeAlign(),
-                                                        builder->CreateBitCast(data_ptr, llvm_utils->i8_ptr),
-                                                        llvm::MaybeAlign(), cls_sz);
+                                                    llvm::Value* cls_i8 = emit_clone_descriptor(
+                                                        data_ptr, cls_sz);
                                                     emit_clone_wrapper(builder->CreateBitCast(
                                                         cls_i8, data_ptr_ty));
                                                 }, store_null);
@@ -26206,12 +26206,8 @@ public:
                                             llvm_utils->create_if_else(str_not_null, [&]() {
                                                 llvm::Value* str_sz = llvm::ConstantInt::get(
                                                     i64_ty, dl.getTypeAllocSize(str_desc_ty));
-                                                llvm::Value* str_i8 = LLVMArrUtils::lfortran_malloc(
-                                                    context, *module, *builder, str_sz);
-                                                builder->CreateMemCpy(
-                                                    str_i8, llvm::MaybeAlign(),
-                                                    builder->CreateBitCast(data_ptr, llvm_utils->i8_ptr),
-                                                    llvm::MaybeAlign(), str_sz);
+                                                llvm::Value* str_i8 = emit_clone_descriptor(
+                                                    data_ptr, str_sz);
                                                 emit_clone_wrapper(builder->CreateBitCast(
                                                     str_i8, data_ptr_ty));
                                             }, store_null);

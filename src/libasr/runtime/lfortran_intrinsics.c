@@ -1064,11 +1064,13 @@ static bool is_scratch_filename(const char *filename) {
 
 static void _lfortran_close_all_units(void);
 static void lfortran_arena_cleanup_current_thread(void);
+static void lfortran_transfer_cleanup_cloned_descriptors(void);
 
 LFORTRAN_API void _lfortran_internal_alloc_finalize(void)
 {
     _lfortran_close_all_units();
     lfortran_arena_cleanup_current_thread();
+    lfortran_transfer_cleanup_cloned_descriptors();
 #ifdef LFORTRAN_INTERNAL_ALLOC_CHECK
     // A defined output procedure can end the program (STOP, ERROR STOP,
     // EXIT) while its parent output statement is still executing. The
@@ -10238,6 +10240,42 @@ LFORTRAN_API char* _lfortran_str_chr_alloc(lfortran_allocator_t* al, uint8_t val
     dest_char[0] = extended_ascii;
     dest_char[1] = '\0';
     return dest_char;
+}
+
+static void **transfer_cloned_descriptors = NULL;
+static size_t transfer_cloned_descriptors_count = 0;
+static size_t transfer_cloned_descriptors_cap = 0;
+
+static void lfortran_transfer_cleanup_cloned_descriptors(void) {
+    for (size_t i = 0; i < transfer_cloned_descriptors_count; i++) {
+        internal_free(transfer_cloned_descriptors[i]);
+    }
+    internal_free(transfer_cloned_descriptors);
+    transfer_cloned_descriptors = NULL;
+    transfer_cloned_descriptors_count = 0;
+    transfer_cloned_descriptors_cap = 0;
+}
+
+LFORTRAN_API void* _lfortran_transfer_clone_descriptor(const void *src, int64_t size) {
+    if (!src || size <= 0) return NULL;
+    void *clone = internal_malloc((size_t)size);
+    if (!clone) {
+        lfortran_error("Memory allocation failed in _lfortran_transfer_clone_descriptor");
+    }
+    memcpy(clone, src, (size_t)size);
+    if (transfer_cloned_descriptors_count == transfer_cloned_descriptors_cap) {
+        size_t new_cap = transfer_cloned_descriptors_cap == 0 ? 16 : transfer_cloned_descriptors_cap * 2;
+        void **new_arr = (void **)internal_realloc(
+            transfer_cloned_descriptors, new_cap * sizeof(void *));
+        if (!new_arr) {
+            internal_free(clone);
+            lfortran_error("Memory allocation failed in _lfortran_transfer_clone_descriptor");
+        }
+        transfer_cloned_descriptors = new_arr;
+        transfer_cloned_descriptors_cap = new_cap;
+    }
+    transfer_cloned_descriptors[transfer_cloned_descriptors_count++] = clone;
+    return clone;
 }
 
 LFORTRAN_API void _lfortran_memset(void* s, int32_t c, int32_t size) {

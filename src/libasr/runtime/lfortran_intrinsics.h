@@ -98,6 +98,7 @@ LFORTRAN_API void _lfortran_dbg_report(void);
 
 LFORTRAN_API void _lfortran_enable_fpe_traps(int32_t trap_mask);
 LFORTRAN_API void _lfortran_internal_alloc_finalize(void);
+LFORTRAN_API void* _lfortran_transfer_clone_descriptor(const void *src, int64_t size);
 
 /*
  * Per-thread chunked bump-pointer arena for automatic and large local arrays.
