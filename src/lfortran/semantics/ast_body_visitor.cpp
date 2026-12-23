@@ -6397,7 +6397,6 @@ public:
             // with the result itself rather than with a copy of it.
             bool selector_is_function_result = ASR::is_a<ASR::FunctionCall_t>(*tmp_expr) &&
                 !ASRUtils::is_pointer(tmp_type);
-            ASR::storage_typeType tmp_storage = ASR::storage_typeType::Default;
             bool create_associate_stmt = false;
             bool copy_back = false;
             bool selector_is_constant = ASRUtils::is_value_constant(tmp_expr) ||
@@ -6418,7 +6417,6 @@ public:
                     ASR::Variable_t* variable = ASRUtils::EXPR2VAR(tmp_expr);
                     if (variable->m_storage != ASR::storage_typeType::Parameter) {
                         create_associate_stmt = true;
-                        tmp_storage = variable->m_storage;
                         tmp_type = variable->m_type;
                     }
                 } else if (ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr)) {
@@ -6450,9 +6448,6 @@ public:
                     ASR::ttype_t* base_type = nullptr;
                     if (ASR::is_a<ASR::Var_t>(*tmp_array_section->m_v)) {
                         ASR::Variable_t* variable = ASRUtils::EXPR2VAR(tmp_array_section->m_v);
-                        if (!selector_is_constant) {
-                            tmp_storage = variable->m_storage;
-                        }
                         base_type = variable->m_type;
                     } else {
                         base_type = ASRUtils::expr_type(tmp_array_section->m_v);
@@ -6599,9 +6594,11 @@ public:
                 is_valid_pointer_target(tmp_expr);
             bool contiguous = create_associate_stmt && ASRUtils::is_array(tmp_type) &&
                 ASRUtils::is_simply_contiguous(tmp_expr);
+            // The associate name is a local entity of the construct also if its
+            // selector is saved: each execution of the construct has its own.
             ASR::asr_t *v = ASRUtils::make_Variable_t_util(al, x.base.base.loc, new_scope,
                                                  name_c, variable_dependencies_vec.p, variable_dependencies_vec.size(),
-                                                 ASR::intentType::Local, nullptr, nullptr, tmp_storage, tmp_type, struct_sym,
+                                                 ASR::intentType::Local, nullptr, nullptr, ASR::storage_typeType::Default, tmp_type, struct_sym,
                                                  ASR::abiType::Source, ASR::accessType::Private, ASR::presenceType::Required,
                                                  false, selector_has_target, contiguous);
             new_scope->add_symbol(name, ASR::down_cast<ASR::symbol_t>(v));
