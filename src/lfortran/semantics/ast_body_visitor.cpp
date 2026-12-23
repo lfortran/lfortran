@@ -6607,16 +6607,38 @@ public:
             new_scope->add_symbol(name, ASR::down_cast<ASR::symbol_t>(v));
             ASR::symbol_t* associate_sym = ASR::down_cast<ASR::symbol_t>(v);
             associate_variables.insert(associate_sym);
-            // The associate name of a whole scalar coarray stands for that
-            // coarray in a coindexed reference.
-            if (ASR::is_a<ASR::Var_t>(*tmp_expr) && !ASRUtils::is_array(tmp_type)) {
+            // The associate name of a whole coarray stands for that coarray in
+            // a coindexed reference. The lower bounds of an associate name are
+            // 1, so an array selector needs lower bounds of 1 itself for y(i)
+            // to be the element x(i). Any other array is left alone.
+            if (ASR::is_a<ASR::Var_t>(*tmp_expr)) {
                 ASR::symbol_t *selector_sym = ASRUtils::symbol_get_past_external(
                     ASR::down_cast<ASR::Var_t>(tmp_expr)->m_v);
                 auto outer = associate_coarray_selector.find(selector_sym);
                 if (outer != associate_coarray_selector.end()) {
                     associate_coarray_selector[associate_sym] = outer->second;
                 } else if (ASRUtils::is_coarray(selector_sym)) {
-                    associate_coarray_selector[associate_sym] = selector_sym;
+                    ASR::ttype_t *selector_type = ASRUtils::symbol_type(selector_sym);
+                    bool lower_bounds_are_1 = !ASRUtils::is_allocatable(selector_type)
+                        && !ASRUtils::is_pointer(selector_type);
+                    if (lower_bounds_are_1 && ASRUtils::is_array(selector_type)) {
+                        ASR::dimension_t *selector_dims = nullptr;
+                        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                            selector_type, selector_dims);
+                        for (size_t d = 0; d < n_dims; d++) {
+                            ASR::expr_t *start = selector_dims[d].m_start;
+                            if (start && !ASR::is_a<ASR::IntegerConstant_t>(*start)) {
+                                start = ASRUtils::expr_value(start);
+                            }
+                            if (!start || !ASR::is_a<ASR::IntegerConstant_t>(*start)
+                                    || ASR::down_cast<ASR::IntegerConstant_t>(start)->m_n != 1) {
+                                lower_bounds_are_1 = false;
+                            }
+                        }
+                    }
+                    if (lower_bounds_are_1) {
+                        associate_coarray_selector[associate_sym] = selector_sym;
+                    }
                 }
             }
             if (selector_is_constant) {
