@@ -377,19 +377,19 @@ semantic error: Variable 'd' is not declared
     |             ^ 'd' is undeclared
 
 semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be allocated
-   --> tests/errors/continue_compilation_coarrays.f90:175:22
+   --> tests/errors/continue_compilation_coarrays.f90:176:22
     |
-175 |             allocate(y(3))
+176 |             allocate(y(3))
     |                      ^^^^ 
 
 semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be deallocated
-   --> tests/errors/continue_compilation_coarrays.f90:182:24
+   --> tests/errors/continue_compilation_coarrays.f90:183:24
     |
-182 |             deallocate(y)
+183 |             deallocate(y)
     |                        ^ 
 
-semantic error: a coindexed reference to an associate name of a coarray component or of a section of an associate name is not supported yet
-   --> tests/errors/continue_compilation_coarrays.f90:189:22
+semantic error: a coindexed reference to this associate name of a coarray is not supported yet
+   --> tests/errors/continue_compilation_coarrays.f90:190:22
     |
-189 |             print *, n[1]
-    |                      ^^^^ `n` is associated with such a selector
+190 |             print *, n(1)[1]
+    |                      ^^^^^^^ `n` is associated with a section of a coarray component or of another associate name

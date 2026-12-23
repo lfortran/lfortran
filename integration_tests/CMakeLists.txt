@@ -8422,6 +8422,7 @@ RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max a
 RUN(NAME coarrays_116 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # associate names of coarrays
 RUN(NAME coarrays_122 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # coindexed reference to an associate name of a coarray
 RUN(NAME coarrays_126 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # coindexed reference to an associate name of a whole coarray or a section of one
+RUN(NAME coarrays_130 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # coindexed reference to an associate name of a coarray component
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

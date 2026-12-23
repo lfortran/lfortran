@@ -166,6 +166,7 @@ module cc_coarray_associate_m
     implicit none
     type :: cc_coarray_associate_t
         integer, allocatable :: c[:]
+        integer, allocatable :: v(:)[:]
     end type
 contains
     subroutine cc_coarray_associate_allocate()
@@ -182,11 +183,11 @@ contains
             deallocate(y)
         end associate
     end subroutine
-    subroutine cc_coarray_associate_component()
+    subroutine cc_coarray_associate_component_section()
         type(cc_coarray_associate_t) :: d
-        allocate(d%c[*])
-        associate (n => d%c)
-            print *, n[1]
+        allocate(d%v(3)[*])
+        associate (n => d%v(1:2))
+            print *, n(1)[1]
         end associate
     end subroutine
 end module
