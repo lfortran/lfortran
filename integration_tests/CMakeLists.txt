@@ -1407,6 +1407,36 @@ RUN(NAME arrays_141 LABELS gfortran llvm) # explicit-shape dummy bound with redu
 RUN(NAME arrays_142 LABELS gfortran llvm) # explicit-shape dummy bound depending on array section/expr actual (#20116)
 RUN(NAME arrays_143 LABELS gfortran llvm) # stack-allocated small fixed-size array constructors and temporaries
 RUN(NAME arrays_144 LABELS gfortran llvm EXTRAFILES arrays_144_mod.f90) # explicit-shape dummy bound referencing assumed-size or later dummy actual (e.g. shape(a))
+# A module compiled against one version of the module arrays_145_spec and linked
+# with another one, which has everything that the module uses, but not
+# everything that a USE of the first version makes accessible.
+list(APPEND LFORTRAN_REGISTERED_TESTS arrays_145)
+if (LFORTRAN_BACKEND MATCHES "^(llvm|gfortran)$" AND NOT LFORTRAN_SMOKE
+        AND NOT "arrays_145" IN_LIST LFORTRAN_EXCLUDE_TESTS)
+    set(modules_dir ${CMAKE_CURRENT_BINARY_DIR}/modules/arrays_145)
+    add_library(arrays_145_defs OBJECT arrays_145_defs.f90)
+    add_library(arrays_145_spec_a OBJECT arrays_145_spec_a.f90)
+    add_library(arrays_145_spec_b OBJECT arrays_145_spec_b.f90)
+    add_library(arrays_145_user OBJECT arrays_145_user.f90)
+    set_target_properties(arrays_145_defs arrays_145_user PROPERTIES
+        Fortran_MODULE_DIRECTORY ${modules_dir})
+    set_target_properties(arrays_145_spec_a PROPERTIES
+        Fortran_MODULE_DIRECTORY ${modules_dir}/a)
+    set_target_properties(arrays_145_spec_b PROPERTIES
+        Fortran_MODULE_DIRECTORY ${modules_dir}/b)
+    target_link_libraries(arrays_145_spec_a PRIVATE arrays_145_defs)
+    target_link_libraries(arrays_145_spec_b PRIVATE arrays_145_defs)
+    target_link_libraries(arrays_145_user PRIVATE arrays_145_spec_b arrays_145_defs)
+    target_include_directories(arrays_145_spec_a PRIVATE ${modules_dir})
+    target_include_directories(arrays_145_spec_b PRIVATE ${modules_dir})
+    target_include_directories(arrays_145_user PRIVATE ${modules_dir} ${modules_dir}/b)
+    add_executable(arrays_145 arrays_145.f90 $<TARGET_OBJECTS:arrays_145_user>
+        $<TARGET_OBJECTS:arrays_145_spec_a> $<TARGET_OBJECTS:arrays_145_defs>)
+    add_dependencies(arrays_145 arrays_145_user arrays_145_spec_a arrays_145_spec_b)
+    target_include_directories(arrays_145 PRIVATE ${modules_dir} ${modules_dir}/b)
+    add_test(arrays_145 ${CURRENT_BINARY_DIR}/arrays_145)
+    set_tests_properties(arrays_145 PROPERTIES LABELS "gfortran;llvm")
+endif()
 RUN(NAME arrays_large_broadcast_init_01 LABELS gfortran llvm) # large scalar-broadcast array declaration initializers (#19350)
 RUN(NAME arrays_large_broadcast_init_02 LABELS gfortran llvm c wasm) # >256-element scalar-broadcast array initializers across backends (#19350)
 

@@ -4447,6 +4447,7 @@ int merge_monolithic_asr_units(
         }
     }
     LCompilers::ASR::fix_symbol_table_parents(*merged_tu);
+    LCompilers::drop_unused_missing_externals(*merged_tu);
     try {
         LCompilers::fix_external_symbols(*merged_tu, *merged_symtab);
     } catch (const LCompilers::LCompilersException &e) {
