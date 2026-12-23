@@ -25197,6 +25197,26 @@ static bool parse_nml_section(const char *subscripts, int32_t rank,
     return n == rank;
 }
 
+// True if the subscript list (up to its closing parenthesis) has no ':'
+static bool nml_is_element_subscript(const char *subscripts) {
+    size_t len = strcspn(subscripts, ":)");
+    return subscripts[len] == ')';
+}
+
+// Extension (GNU, DEC): the values after an array element designator, as in
+// `v(3) = 1, 2, 3`, continue with the following elements of the same array.
+// Extends the one-element section `sec` as far as compilers agree on the
+// order: up to the end of the array if only the last subscript is not at its
+// lower bound, and otherwise to the end of the first dimension whose subscript
+// is not. Beyond that they continue in array element order (DEC, g77) or with
+// the remaining rectangle (GFortran), so more values are an error.
+static void nml_extend_element(const int64_t *shape, nml_section_t *sec) {
+    for (int32_t d = 0; d < sec->rank; d++) {
+        sec->count[d] = shape[d] - sec->start[d];
+        if (sec->start[d] != 0) break;
+    }
+}
+
 typedef struct {
     lfortran_nml_item_t *item;
     nml_section_t level_sec[16];
@@ -25252,6 +25272,7 @@ static int match_nml_designator(const lfortran_nml_group_t *group,
             nml_full_section(it->levels[l].rank, it->levels[l].shape, &m->level_sec[l]);
         }
         nml_full_section(it->rank, it->shape, &m->leaf_sec);
+        bool leaf_is_element = false;
 
         for (int s = 0; s < des->n_subs; s++) {
             bool applied = false;
@@ -25271,10 +25292,20 @@ static int match_nml_designator(const lfortran_nml_group_t *group,
                                        it->shape, it->lbound, &m->leaf_sec)) {
                     return -1;
                 }
+                leaf_is_element = nml_is_element_subscript(des->sub_str[s]);
                 applied = true;
             }
             if (!applied) {
                 return -1;
+            }
+        }
+        if (leaf_is_element) {
+            bool one_parent = true;
+            for (int32_t l = 0; l < it->n_levels; l++) {
+                one_parent = one_parent && nml_section_size(&m->level_sec[l]) == 1;
+            }
+            if (one_parent) {
+                nml_extend_element(it->shape, &m->leaf_sec);
             }
         }
         count++;
