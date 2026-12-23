@@ -1823,6 +1823,7 @@ public:
         bool defined_here; // This translation unit defines the module variable.
     };
     std::vector<struct_array_global> struct_array_global_members_details;
+    llvm::Function* global_struct_members_setup_fn = nullptr;
     struct threadprivate_setup { /* A threadprivate variable that each thread sets up before it uses its copy */
         ASR::Variable_t* v;
         llvm::GlobalVariable* storage;
@@ -3831,6 +3832,25 @@ public:
             emit_interactive_global_setup();
         }
 
+        bool has_program = false;
+        for (auto &item : x.m_symtab->get_scope()) {
+            if (is_a<ASR::Program_t>(*item.second)) {
+                has_program = true;
+                break;
+            }
+        }
+
+        // Under separate compilation, another object file's startup
+        // constructor can invoke a locally defined module initializer before
+        // `main()` starts, even when this translation unit also defines a
+        // `Program_t`. Emit the run-once guarded setup helper and prepend
+        // calls to it on every locally defined initializer before emitting
+        // `Program_t`, so `main()` calls the same guarded helper instead of
+        // re-running setup unguarded and overwriting initialized members.
+        if (!compiler_options.interactive && compiler_options.separate_compilation) {
+            emit_global_struct_members_ctor(x, has_program);
+        }
+
         // Then the main program
         for (auto &item : x.m_symtab->get_scope()) {
             if (is_a<ASR::Program_t>(*item.second)) {
@@ -3840,8 +3860,8 @@ public:
 
         // A program has set the derived type globals up already; without one
         // the target's startup does (see emit_global_struct_members_setup).
-        if (!compiler_options.interactive) {
-            emit_global_struct_members_ctor(x);
+        if (!compiler_options.interactive && !compiler_options.separate_compilation) {
+            emit_global_struct_members_ctor(x, has_program);
         }
 
         // An initializer this translation unit owns belongs to no program
@@ -3898,21 +3918,34 @@ public:
         struct_array_global_members_details.clear();
     }
 
-    // A translation unit without a program -- a module compiled on its own,
-    // or a library that a C or C++ program calls -- sets the members of the
-    // derived type globals it defines up in a static constructor, as there is
-    // no program to do it. It runs before the translation unit's own
-    // initializer, which may assign to those members.
-    void emit_global_struct_members_ctor(const ASR::TranslationUnit_t &x) {
+    // Build the run-once guarded setup helper for derived type globals this
+    // translation unit defines and prepend calls to it at the entry of every
+    // locally defined initializer so member setup always precedes
+    // initialization without running twice. When the translation unit has no
+    // `Program_t`, also register the helper as a static constructor (running
+    // before the translation unit's own initializer at priority 65535); when a
+    // `Program_t` is present under separate compilation, `main()` calls the
+    // same guarded helper directly.
+    void emit_global_struct_members_ctor(const ASR::TranslationUnit_t &x,
+            bool has_program) {
+        global_struct_members_setup_fn = nullptr;
         // Only a global whose members executable code has to set up needs
-        // it; the static initializer already describes the others.
+        // it; the static initializer already describes the others. When a
+        // program is present in this translation unit, its exit finalizer
+        // releases all locally defined module struct globals under
+        // `--detect-leaks`, so include every locally defined queued struct
+        // global to match `emit_global_struct_members_setup`.
         bool any = false;
         for (const struct_global& st : struct_global_members_details) {
-            std::set<ASR::Struct_t*> visited;
-            ASR::Struct_t* s = ASR::down_cast<ASR::Struct_t>(st.type_declaration);
-            any = any || (st.defined_here && (st.init_sc
-                ? ASRUtils::struct_needs_member_init(s, visited)
-                : default_struct_needs_member_setup(s, visited)));
+            if (has_program) {
+                any = any || st.defined_here;
+            } else {
+                std::set<ASR::Struct_t*> visited;
+                ASR::Struct_t* s = ASR::down_cast<ASR::Struct_t>(st.type_declaration);
+                any = any || (st.defined_here && (st.init_sc
+                    ? ASRUtils::struct_needs_member_init(s, visited)
+                    : default_struct_needs_member_setup(s, visited)));
+            }
         }
         for (const struct_array_global& st : struct_array_global_members_details) {
             any = any || st.defined_here;
@@ -3932,6 +3965,7 @@ public:
         llvm::Function *F = llvm::Function::Create(function_type,
             llvm::Function::InternalLinkage, "_lfortran_global_struct_members_setup",
             module.get());
+        global_struct_members_setup_fn = F;
         llvm::BasicBlock *entry_bb = llvm::BasicBlock::Create(context, ".entry", F);
         llvm::BasicBlock *init_bb = llvm::BasicBlock::Create(context, ".init", F);
         llvm::BasicBlock *done_bb = llvm::BasicBlock::Create(context, ".done", F);
@@ -3946,7 +3980,9 @@ public:
         builder->SetInsertPoint(done_bb);
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
-        llvm::appendToGlobalCtors(*module, F, 65534);
+        if (!has_program) {
+            llvm::appendToGlobalCtors(*module, F, 65534);
+        }
 
         // Make every locally defined initializer in this translation unit
         // self-contained: another object file's startup constructor may call a
@@ -11363,7 +11399,11 @@ public:
         if (!compiler_options.interactive) {
             emit_allocatable_global_array_setup();
         }
-        emit_global_struct_members_setup();
+        if (global_struct_members_setup_fn != nullptr) {
+            builder->CreateCall(global_struct_members_setup_fn);
+        } else {
+            emit_global_struct_members_setup();
+        }
         emit_threadprivate_setup_calls(x);
         declare_vars(x);
         for(variable_inital_value var_to_initalize : variable_inital_value_vec){
