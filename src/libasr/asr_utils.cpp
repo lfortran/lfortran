@@ -3487,25 +3487,12 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                     intrinsic_op_name);
                             }
                             matched_func_name = ASRUtils::symbol_name(a_name);
-                            ASR::ttype_t *return_type = nullptr;
-                            // The passed object of a type-bound operator is not
-                            // in a_args, so the shape comes from both operands.
-                            Vec<ASR::call_arg_t> operands;
-                            operands.reserve(al, 2);
-                            operands.push_back(al, ASR::call_arg_t{ left->base.loc, left });
-                            operands.push_back(al, ASR::call_arg_t{ right->base.loc, right });
-                            ASR::expr_t* first_array_arg =
-                                ASRUtils::find_first_array_arg_if_elemental(func, operands);
-                            if( first_array_arg != nullptr ) {
-                                ASR::dimension_t* array_dims;
-                                size_t array_n_dims = ASRUtils::extract_dimensions_from_ttype(
-                                ASRUtils::expr_type(first_array_arg), array_dims);
-                                Vec<ASR::dimension_t> new_dims;
-                                new_dims.from_pointer_n_copy(al, array_dims, array_n_dims);
-                                return_type = ASRUtils::duplicate_type(al,
-                                                ASRUtils::get_FunctionType(func)->m_return_var_type,
-                                                &new_dims);
-                            } else {
+                            ASR::ttype_t *return_type =
+                                ASRUtils::elemental_operation_type(al, func,
+                                    ASRUtils::get_FunctionType(func)->m_return_var_type,
+                                    left, right);
+                            bool is_elemental_array = return_type != nullptr;
+                            if( !is_elemental_array ) {
                                 return_type = ASRUtils::expr_type(func->m_return_var);
                             }
                             if (ASRUtils::symbol_parent_symtab(a_name)->get_counter() != curr_scope->get_counter()) {
@@ -3520,7 +3507,7 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                 ASR::FunctionType_t* ftype = ASRUtils::get_FunctionType(func);
                                 // An elemental reference with an array argument
                                 // has the shape of the argument, set above.
-                                if (ftype->m_return_var_type && first_array_arg == nullptr) {
+                                if (ftype->m_return_var_type && !is_elemental_array) {
                                     // The bounds of the copy are set below.
                                     return_type = ASRUtils::duplicate_type_mutable(al, ftype->m_return_var_type);
                                     ASR::dimension_t* ret_dims = nullptr;
@@ -4823,25 +4810,10 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                     intrinsic_op_name);
                             }
                             matched_func_name = ASRUtils::symbol_name(a_name);
-                            ASR::ttype_t *return_type = nullptr;
-                            // The passed object of a type-bound operator is not
-                            // in a_args, so the shape comes from both operands.
-                            Vec<ASR::call_arg_t> operands;
-                            operands.reserve(al, 2);
-                            operands.push_back(al, ASR::call_arg_t{ left->base.loc, left });
-                            operands.push_back(al, ASR::call_arg_t{ right->base.loc, right });
-                            ASR::expr_t* first_array_arg =
-                                ASRUtils::find_first_array_arg_if_elemental(func, operands);
-                            if( first_array_arg != nullptr ) {
-                                ASR::dimension_t* array_dims;
-                                size_t array_n_dims = ASRUtils::extract_dimensions_from_ttype(
-                                ASRUtils::expr_type(first_array_arg), array_dims);
-                                Vec<ASR::dimension_t> new_dims;
-                                new_dims.from_pointer_n_copy(al, array_dims, array_n_dims);
-                                return_type = ASRUtils::duplicate_type(al,
-                                                ASRUtils::get_FunctionType(func)->m_return_var_type,
-                                                &new_dims);
-                            }
+                            ASR::ttype_t *return_type =
+                                ASRUtils::elemental_operation_type(al, func,
+                                    ASRUtils::get_FunctionType(func)->m_return_var_type,
+                                    left, right);
                             if (ASRUtils::symbol_parent_symtab(a_name)->get_counter() != curr_scope->get_counter()) {
                                 ADD_ASR_DEPENDENCIES_WITH_NAME(curr_scope, a_name, current_function_dependencies, s2c(al, matched_func_name));
                             }
@@ -16729,6 +16701,24 @@ ASR::expr_t* find_first_array_arg_if_elemental(
         }
     }
     return first_array_argument;
+}
+
+ASR::ttype_t* elemental_operation_type(Allocator& al, const ASR::Function_t* f,
+        ASR::ttype_t* type, ASR::expr_t* left, ASR::expr_t* right) {
+    Vec<ASR::call_arg_t> operands;
+    operands.reserve(al, 2);
+    operands.push_back(al, ASR::call_arg_t{ left->base.loc, left });
+    operands.push_back(al, ASR::call_arg_t{ right->base.loc, right });
+    ASR::expr_t* first_array_arg = find_first_array_arg_if_elemental(f, operands);
+    if (first_array_arg == nullptr) {
+        return nullptr;
+    }
+    ASR::dimension_t* array_dims = nullptr;
+    size_t array_n_dims = extract_dimensions_from_ttype(
+        expr_type(first_array_arg), array_dims);
+    Vec<ASR::dimension_t> new_dims;
+    new_dims.from_pointer_n_copy(al, array_dims, array_n_dims);
+    return duplicate_type(al, type, &new_dims);
 }
 
 ASR::asr_t* make_StringFormat_t_util(Allocator &al, const Location &a_loc,
