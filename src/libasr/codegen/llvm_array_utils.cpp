@@ -484,7 +484,9 @@ namespace LCompilers {
             ASR::ttype_t* alloc_type,
             std::function<llvm::Value*(llvm::Value*)> custom_alloc) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
-            arr = llvm_utils->CreateLoad2(arr_type->getPointerTo(), arr);
+            if (LLVM::is_llvm_pointer(*asr_type)) {
+                arr = llvm_utils->CreateLoad2(arr_type->getPointerTo(), arr);
+            }
             llvm::Value* offset_val = llvm_utils->create_gep2(arr_type, arr, FIELD_OFFSET);
             builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0)),
                                     offset_val);
@@ -1370,16 +1372,24 @@ namespace LCompilers {
                 } 
             }();
 
-            llvm::BasicBlock *wrapperNullBB = nullptr;  // Only used for polymorphic types
+            llvm::BasicBlock *wrapperNullBB = nullptr;  // Used for polymorphic and character descriptor null checks
             if(ASRUtils::is_character(*array_type)){
                 llvm::Type* load_type = llvm_utils->get_type_from_ttype_t_util(
                     array_exp,
                     ASRUtils::extract_type(array_type), llvm_utils->module)->getPointerTo();
                 ASR::String_t* str = ASRUtils::get_string_type(array_type);
-
-                memory_holder = llvm_utils->get_string_data(
-                        str,
-                        builder->CreateLoad(load_type, get_pointer_to_data(array_exp, array_type, array, llvm_utils->module)), true);
+                llvm::Value* str_desc_ptr = builder->CreateLoad(
+                    load_type, get_pointer_to_data(array_exp, array_type, array, llvm_utils->module));
+                llvm::Value* is_str_desc_null = builder->CreateICmpEQ(
+                    builder->CreatePtrToInt(str_desc_ptr, llvm::Type::getInt64Ty(context)),
+                    llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), 0));
+                llvm::BasicBlock *checkStrDataBB = llvm::BasicBlock::Create(context, "check_str_data", fn);
+                wrapperNullBB = llvm::BasicBlock::Create(context, "str_desc_null", fn);
+                builder->CreateCondBr(is_str_desc_null, wrapperNullBB, checkStrDataBB);
+                builder->SetInsertPoint(wrapperNullBB);
+                builder->CreateBr(mergeBB);
+                builder->SetInsertPoint(checkStrDataBB);
+                memory_holder = llvm_utils->get_string_data(str, str_desc_ptr, true);
             } else if(ASRUtils::non_unlimited_polymorphic_class(array_type)){
                 auto const struct_sym = ASR::down_cast<ASR::Struct_t>( ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(array_exp)));
                 llvm::Type* const class_type = llvm_utils->getClassType(struct_sym);
@@ -2576,9 +2586,9 @@ namespace LCompilers {
             if (stride->getType() != i32_type) {
                 stride = builder->CreateIntCast(stride, i32_type, true);
             }
-            llvm::Value* extents = builder->CreateAlloca(i32_type,
+            llvm::Value* extents = llvm_utils->CreateAlloca(i32_type,
                 llvm::ConstantInt::get(i32_type, 1), "formatted_read_extents");
-            llvm::Value* strides = builder->CreateAlloca(i32_type,
+            llvm::Value* strides = llvm_utils->CreateAlloca(i32_type,
                 llvm::ConstantInt::get(i32_type, 1), "formatted_read_strides");
             builder->CreateStore(n_elems, extents);
             builder->CreateStore(stride, strides);
@@ -2610,7 +2620,7 @@ namespace LCompilers {
             llvm::Type* llvm_elem_type = llvm_utils->get_type_from_ttype_t_util(
                         val_expr, val_type, module);
             llvm::Value* desc_ptr = var_ptr;
-            if (ASRUtils::is_allocatable_or_pointer(expr_type_full)) {
+            if (LLVM::is_llvm_pointer(*expr_type_full)) {
                 desc_ptr = llvm_utils->CreateLoad2(llvm_desc_type->getPointerTo(), var_ptr);
             }
             llvm::Value* data_field = get_pointer_to_data(llvm_desc_type, desc_ptr);
@@ -2644,9 +2654,9 @@ namespace LCompilers {
             LCOMPILERS_ASSERT(dims_type != nullptr);
             uint64_t max_rank = dims_type->getNumElements();
             llvm::Type* i32_type = llvm::Type::getInt32Ty(context);
-            llvm::Value* extents = builder->CreateAlloca(i32_type,
+            llvm::Value* extents = llvm_utils->CreateAlloca(i32_type,
                 llvm::ConstantInt::get(i32_type, max_rank), "formatted_read_extents");
-            llvm::Value* strides = builder->CreateAlloca(i32_type,
+            llvm::Value* strides = llvm_utils->CreateAlloca(i32_type,
                 llvm::ConstantInt::get(i32_type, max_rank), "formatted_read_strides");
             for (uint64_t d = 0; d < max_rank; d++) {
                 llvm::Value* dim_idx = llvm::ConstantInt::get(i32_type, d);
