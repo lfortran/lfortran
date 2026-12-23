@@ -1550,6 +1550,10 @@ class InvolvedSymbolsCollector:
         std::set<std::string> reference_allocatables;
         // Variables explicitly listed in a private clause (not firstprivate/intent(in))
         std::set<std::string> explicit_private_vars;
+        // True when the outlined region may execute after the enclosing scope
+        // continues (e.g. an OpenMP task), so firstprivate data cannot alias
+        // outer mutable storage. Set by create_thread_data_module_omp.
+        bool deferred_execution = false;
         // Optional dummy variables captured by the region
         std::set<std::string> optional_vars;
         // Optional dummy variables passed as genuine Optional dummy arguments
@@ -3647,6 +3651,7 @@ class ParallelRegionVisitor :
             A deferred task can run later; its data is copied, so it gets address and bounds.
         */
         std::pair<std::string, ASR::symbol_t*> create_thread_data_module_omp(InvolvedSymbolsCollector* c, const Location& loc, std::string data_struct_name = "thread_data", bool share_descriptors = true, bool allow_shared_descriptor_arrays = false) {
+            c->deferred_execution = !share_descriptors;
             
             SymbolTable* current_scope_copy = current_scope;
             while (current_scope->parent != nullptr) {
@@ -4195,7 +4200,19 @@ class ParallelRegionVisitor :
                         body.push_back(al, b.If(is_associated, allocate_copy, {}));
                     }
                 } else if (!is_shared && is_polymorphic_struct_pointer(sym_type)) {
-                    if (!c->explicit_private_vars.count(it.first)) {
+                    if (c->explicit_private_vars.count(it.first)) {
+                        // Explicit private polymorphic pointer starts disassociated;
+                        // each thread allocates its own heap wrapper on first association.
+                    } else if (c->deferred_execution) {
+                        // Deferred tasks own the per-task snapshot heap wrapper
+                        // created at pack time; bind it directly so the task's
+                        // local finalizer frees it once on exit.
+                        body.push_back(al, b.CPtrToPointer(
+                            ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
+                                sym, ASRUtils::symbol_type(sym), nullptr)),
+                            b.Var(current_scope->get_symbol(it.first)),
+                            nullptr));
+                    } else {
                         // A local polymorphic pointer owns its heap {vptr, data}
                         // wrapper, so aliasing tdata%<sym> directly via c_f_pointer
                         // would make threads race on and double-free the outer
@@ -4514,6 +4531,31 @@ class ParallelRegionVisitor :
                             make_data_member(sym),
                             ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
                                 al, loc, ASRUtils::symbol_type(sym), nullptr))));
+                    } else if (!is_shared && is_polymorphic_struct_pointer(sym_type)
+                            && c->deferred_execution) {
+                        // A deferred task may run after the parent thread
+                        // re-associates or nullifies the outer polymorphic
+                        // pointer. Snapshot its {vptr, data} wrapper into a
+                        // fresh heap wrapper owned by the task, then clear the
+                        // temporary without freeing so the task frees it once.
+                        ASR::symbol_t* snapshot_decl = outline_type_declaration(
+                            var_sym->m_type_declaration, current_scope);
+                        if (failed()) return;
+                        ASR::expr_t* snapshot = b.Variable(current_scope,
+                            current_scope->get_unique_name("snapshot_" + it.first),
+                            ASRUtils::duplicate_type(al, sym_type),
+                            ASR::intentType::Local, snapshot_decl, ASR::abiType::BindC);
+                        ASR::symbol_t* snapshot_sym = ASR::down_cast<ASR::Var_t>(snapshot)->m_v;
+                        nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_Associate_t(
+                            al, loc, b.Var(snapshot_sym), b.Var(orig_sym),
+                            ASR::pointer_bounds_formType::NoPointerBounds)));
+                        nested_lowered_body.push_back(b.Assignment(
+                            make_data_member(sym),
+                            b.PointerToCPtr(b.Var(snapshot_sym), ASRUtils::symbol_type(sym))));
+                        nested_lowered_body.push_back(b.CPtrToPointer(
+                            ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                                al, loc, b.CPtr(), nullptr)),
+                            b.Var(snapshot_sym), nullptr));
                     } else {
                         ASR::expr_t* var = b.Var(orig_sym);
                         if (!ASRUtils::is_pointer(ASRUtils::expr_type(var))) {

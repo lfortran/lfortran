@@ -91,6 +91,131 @@ contains
          if (e%x /= 3.0) error stop 32
       end if
    end subroutine test_private_preserves_outer
+
+   subroutine test_task_firstprivate(is_omp)
+      logical, intent(in) :: is_omp
+      type(elem_t), target :: elems(8)
+      type(sub_elem_t), target :: sub_obj
+      class(elem_t), pointer :: e
+      integer, target :: vals(4)
+      class(*), pointer :: up
+      real :: results(8), sub_res
+      integer :: up_results(4), sub_tag, priv_ok, i
+      logical :: null_seen, up_null_seen
+
+      do i = 1, 8
+         elems(i)%x = real(i * 10)
+      end do
+      do i = 1, 4
+         vals(i) = i * 100
+      end do
+      sub_obj%x = 99.0
+      sub_obj%tag = 777
+      results = -1.0
+      up_results = -1
+      sub_res = -1.0
+      sub_tag = -1
+      priv_ok = 0
+      null_seen = .false.
+      up_null_seen = .false.
+
+!$omp parallel private(e, up, i) shared(elems, sub_obj, vals, results, up_results, sub_res, sub_tag, priv_ok, null_seen, up_null_seen) num_threads(4)
+!$omp single
+      ! 1. Parent re-associates e on every loop iteration before tasks run.
+      do i = 1, 8
+         e => elems(i)
+!$omp task firstprivate(e, i) shared(results)
+         if (.not. associated(e)) error stop 50
+         results(i) = e%x
+!$omp end task
+      end do
+
+      ! 2. Parent nullifies e before taskwait (must not use-after-free).
+      e => sub_obj
+!$omp task firstprivate(e) shared(sub_res, sub_tag, elems)
+      if (.not. associated(e)) error stop 51
+      sub_res = e%x
+      select type (e)
+      type is (sub_elem_t)
+         sub_tag = e%tag
+      class default
+         error stop 52
+      end select
+      e => elems(1)
+      if (e%x /= 10.0) error stop 53
+!$omp end task
+      nullify(e)
+
+      ! 3. Disassociated firstprivate pointer; parent re-associates before taskwait.
+!$omp task firstprivate(e) shared(null_seen, elems)
+      if (associated(e)) error stop 54
+      null_seen = .true.
+      e => elems(2)
+      if (e%x /= 20.0) error stop 55
+!$omp end task
+      e => sub_obj
+
+      ! 4. Explicit private polymorphic pointer in a task.
+!$omp task private(e) shared(elems, priv_ok)
+      e => elems(3)
+      if (e%x /= 30.0) error stop 56
+!$omp atomic
+      priv_ok = priv_ok + 1
+!$omp end task
+
+      ! 5. Unlimited polymorphic pointer in deferred tasks (re-association + nullify).
+      do i = 1, 4
+         up => vals(i)
+!$omp task firstprivate(up, i) shared(up_results)
+         if (.not. associated(up)) error stop 57
+         select type (up)
+         type is (integer)
+            up_results(i) = up
+         class default
+            error stop 58
+         end select
+!$omp end task
+      end do
+      nullify(up)
+!$omp task firstprivate(up) shared(up_null_seen, vals)
+      if (associated(up)) error stop 59
+      up_null_seen = .true.
+      up => vals(1)
+!$omp end task
+      up => vals(4)
+
+!$omp taskwait
+      if (is_omp) then
+         if (.not. associated(e)) error stop 60
+         if (e%x /= 99.0) error stop 61
+         select type (e)
+         type is (sub_elem_t)
+            if (e%tag /= 777) error stop 62
+         class default
+            error stop 63
+         end select
+         if (.not. associated(up)) error stop 64
+         select type (up)
+         type is (integer)
+            if (up /= 400) error stop 65
+         class default
+            error stop 66
+         end select
+      end if
+!$omp end single
+!$omp end parallel
+
+      do i = 1, 8
+         if (results(i) /= real(i * 10)) error stop 67
+      end do
+      if (sub_res /= 99.0 .or. sub_tag /= 777) error stop 68
+      if (.not. null_seen) error stop 69
+      if (priv_ok /= 1) error stop 70
+      do i = 1, 4
+         if (up_results(i) /= i * 100) error stop 71
+      end do
+      if (.not. up_null_seen) error stop 72
+   end subroutine test_task_firstprivate
 end module openmp_private_class_pointer_01_mod
 
 program openmp_private_class_pointer_01
@@ -176,4 +301,7 @@ program openmp_private_class_pointer_01
          error stop 49
       end select
    end if
+
+   ! 6. Deferred OpenMP task firstprivate/private polymorphic pointers
+   call test_task_firstprivate(is_omp)
 end program openmp_private_class_pointer_01
