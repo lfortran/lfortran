@@ -1954,6 +1954,7 @@ RUN(NAME format_z_real16_leak_01 LABELS gfortran llvm) # Z editing of real(16) m
 RUN(NAME format_leading_zero LABELS llvm)
 RUN(NAME format_sp_g_01 LABELS gfortran llvm)
 RUN(NAME format_decimal_comma_01 LABELS gfortran llvm) # DC/DP decimal edit descriptors in FORMAT statements (#19351)
+RUN(NAME format_exponent_form_01 LABELS gfortran llvm) # three-digit exponents and Ee in EN and G editing (#20274, #15301)
 RUN(NAME submodule_01 LABELS gfortran)
 RUN(NAME submodule_02 LABELS gfortran fortran)
 RUN(NAME submodule_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

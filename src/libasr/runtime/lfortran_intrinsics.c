@@ -2020,6 +2020,11 @@ static void parse_decimal_or_en_format(char* format, int* width_digits, int* dec
     }
 }
 
+// The number of decimal digits in the exponent, without its sign
+static int fmt_exponent_digits(int exponent) {
+    return snprintf(NULL, 0, "%+d", exponent) - 1;
+}
+
 /*
 `handle_en` - Formats a floating-point number using a Fortran-style "EN" format.
 
@@ -2133,9 +2138,15 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
                 exp_digits = 2;
             }
         }
+        if (original_exp_digits > 0 &&
+                fmt_exponent_digits(exponent) > original_exp_digits) {
+            exponent_overflow = true;
+        }
+        // Without Ee the exponent letter is dropped before three digits
+        bool drop_letter = width > 0 && original_exp_digits < 0 && exp_digits == 3;
 
         snprintf(formatted_value, sizeof(formatted_value),
-                "%s%s%+0*d", val_str, c, exp_digits + 1, exponent);
+                "%s%s%+0*d", val_str, drop_letter ? "" : c, exp_digits + 1, exponent);
     }
 
     // Width == 0, no padding
@@ -2677,6 +2688,7 @@ static void handle_f128_en(char *format, lf_float128 val, char **result,
     int n = 0;
     int i;
     int nkeep;
+    int drop_e;
     char *expbuf;
     char *core;
     parse_decimal_or_en_format(format, &width, &d, &exp_digits);
@@ -2776,7 +2788,9 @@ static void handle_f128_en(char *format, lf_float128 val, char **result,
         int idx = before + i;
         core[n++] = (idx < o.nd) ? o.digits[idx] : '0';
     }
-    if (letter != NULL && letter[0] != '\0') {
+    /* Without Ee the exponent letter is dropped before three digits. */
+    drop_e = exp_digits < 0 && width > 0 && (expv <= -100 || expv >= 100);
+    if (!drop_e && letter != NULL && letter[0] != '\0') {
         core[n++] = letter[0];
     }
     memcpy(core + n, expbuf, strlen(expbuf) + 1);
@@ -7156,8 +7170,11 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         precision = atoi(dot + 1); // get digits after '.'
                     }
                     const char *exp_pos = strpbrk(value + 1, "eE");
+                    // The width e in Ee; zero (E0) stands for the least width needed
+                    int exp_digits_limit = 0;
                     if (exp_pos != NULL) {
                         exp_digits = atoi(exp_pos + 1);
+                        exp_digits_limit = exp_digits;
                         if (exp_digits < 1) exp_digits = 1;
                         if (exp_digits > 8) exp_digits = 8;
                     }
@@ -7288,8 +7305,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                 if (exp_width < 2) exp_width = 2;
                                 if (exp_width > 9) exp_width = 9;
                                 snprintf(exponent, sizeof(exponent), "E%+0*d", exp_width, exp);
-                            } else if (leading_zero != LEADING_ZERO_PROCESSOR_DEFINED &&
-                                    width > 0 && (exp >= 100 || exp <= -100)) {
+                            } else if (width > 0 && (exp >= 100 || exp <= -100)) {
                                 snprintf(exponent, sizeof(exponent), "%+04d", exp);
                             } else if (width > 0) {
                                 snprintf(exponent, sizeof(exponent), "E%+03d", exp);
@@ -7303,9 +7319,11 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                 memmove(formatted + 1, formatted, strlen(formatted) + 1);
                                 formatted[0] = '+';
                             }
-                            if (exp_digits <= 0 && width > 0 && (exp >= 1000 || exp <= -1000)) {
-                                // Without Ee the exponent has at most three digits;
-                                // only a real(10) value can need more.
+                            int max_exp_digits = exp_digits > 0 ? exp_digits_limit : 3;
+                            if (width > 0 && max_exp_digits > 0 &&
+                                    fmt_exponent_digits(exp) > max_exp_digits) {
+                                // The exponent does not fit. Without Ee it has at most
+                                // three digits; only a real(10) value can need more.
                                 int stars = width < (int)sizeof(formatted) ? width : (int)sizeof(formatted) - 1;
                                 memset(formatted, '*', stars);
                                 formatted[stars] = '\0';
@@ -7332,8 +7350,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         // For G format F-mode, reduce effective width by n blanks
                         // n = e+2 if explicit Ee, otherwise n = 4
                         bool is_f_mode = (strchr(formatted, 'E') == NULL && strchr(formatted, 'e') == NULL) &&
-                            (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED || real_val == 0.0 ||
-                             (rounded_exp >= 0 && rounded_exp <= precision));
+                            (real_val == 0.0 || (rounded_exp >= 0 && rounded_exp <= precision));
                         if (is_f_mode && width > 0) {
                             int n_blanks = (exp_digits > 0) ? exp_digits + 2 : 4;
                             if (width > n_blanks) {
