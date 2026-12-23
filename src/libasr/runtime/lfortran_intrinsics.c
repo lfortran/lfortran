@@ -7338,8 +7338,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                     memmove(formatted + 1, formatted + 2, strlen(formatted) - 1);
                                 }
                             }
-                            if (leading_zero != LEADING_ZERO_PROCESSOR_DEFINED &&
-                                    width > 0 && (int)strlen(formatted) > width) {
+                            if (width > 0 && (int)strlen(formatted) > width) {
                                 int stars = width < (int)sizeof(formatted) ? width : (int)sizeof(formatted) - 1;
                                 memset(formatted, '*', stars);
                                 formatted[stars] = '\0';
