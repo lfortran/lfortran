@@ -7761,6 +7761,7 @@ RUN(NAME openmp_fixed_form_01 LABELS gfortran llvm_omp
 RUN(NAME openmp_fixed_form_02 LABELS gfortran llvm_omp
     EXTRA_ARGS --cpp --fixed-form
     GFORTRAN_ARGS -cpp -ffixed-form -fopenmp)
+RUN(NAME openmp_private_class_pointer_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME nullify_01 LABELS gfortran fortran llvm)
 RUN(NAME nullify_02 LABELS gfortran fortran llvm)
