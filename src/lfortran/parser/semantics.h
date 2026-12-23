@@ -1920,7 +1920,16 @@ StmtEnd STMT_END(ast_t *stmt, int64_t end_label, const Location &end_loc) {
     return {stmt, end_label, end_loc};
 }
 
-SelectBodyEnd* SELECT_BODY_END_EMPTY(Allocator &al, int64_t end_label,
+#define STMT_END_STMT(s) ((s).stmt)
+#define STMT_END_LABEL(s) ((s).end_label)
+#define STMT_END_LOC(s) ((s).end_loc)
+
+#define LIST_ADD_STMT_END(l, s) do { \
+        LIST_ADD(l, STMT_END_STMT(s)); \
+        append_labeled_end(p.m_a, l, STMT_END_LABEL(s), STMT_END_LOC(s)); \
+    } while (0)
+
+SelectBodyEnd* select_body_end_empty(Allocator &al, int64_t end_label,
         const Location &end_loc) {
     SelectBodyEnd *result = al.make_new<SelectBodyEnd>();
     result->stmts.reserve(al, 0);
@@ -1929,14 +1938,23 @@ SelectBodyEnd* SELECT_BODY_END_EMPTY(Allocator &al, int64_t end_label,
     return result;
 }
 
-SelectBodyEnd* SELECT_BODY_END(Allocator &al, Vec<ast_t*> stmts,
-        int64_t end_label, const Location &end_loc) {
+SelectBodyEnd* select_body_end(Allocator &al, Vec<ast_t*> stmts,
+        ast_t *last_stmt, int64_t end_label, const Location &end_loc) {
+    stmts.push_back(al, last_stmt);
     SelectBodyEnd *result = al.make_new<SelectBodyEnd>();
     result->stmts = stmts;
     result->end_label = end_label;
     result->end_loc = end_loc;
     return result;
 }
+
+#define SELECT_BODY_END_EMPTY(end_label, end_loc) \
+    select_body_end_empty(p.m_a, end_label, end_loc)
+#define SELECT_BODY_END(stmts, last_stmt, end_label, end_loc) \
+    select_body_end(p.m_a, stmts, last_stmt, end_label, end_loc)
+#define SBE_STMTS(sbe) ((sbe)->stmts)
+#define SBE_END_LABEL(sbe) ((sbe)->end_label)
+#define SBE_END_LOC(sbe) ((sbe)->end_loc)
 
 // A program unit's contains block together with its END statement. The two
 // are parsed as one symbol so that a label on the END does not have to be
@@ -2187,14 +2205,19 @@ return make_Program_t(al, a_loc,
 #define LABELED_END(label, end_kw, l) \
     (RESULT(make_Continue_t(p.m_a, l, label, nullptr)), SYMBOL(end_kw, l))
 
-#define STMT_NAME(id_first, id_last, stmt) \
-        stmt; \
-        set_stmt_name(*(decl_stmt_t*)(stmt), name2char(id_first)); \
-        std::string first = name2char(id_first), \
-                    last  = name2char(id_last); \
-        if (LCompilers::to_lower(first) != LCompilers::to_lower(last)) { \
-            throw LCompilers::LCompilersException("statement name is inconsistent"); \
-        }
+static inline StmtEnd stmt_end_name(ast_t *id_first, ast_t *id_last,
+        StmtEnd stmt_end) {
+    set_stmt_name(*(decl_stmt_t*)(stmt_end.stmt), name2char(id_first));
+    std::string first = name2char(id_first),
+                last  = name2char(id_last);
+    if (LCompilers::to_lower(first) != LCompilers::to_lower(last)) {
+        throw LCompilers::LCompilersException("statement name is inconsistent");
+    }
+    return stmt_end;
+}
+
+#define STMT_NAME(id_first, id_last, stmt_end) \
+    stmt_end_name(id_first, id_last, stmt_end)
 
 #define LABEL(stmt, label) ((Print_t*)stmt)->m_label = label
 
@@ -2228,27 +2251,33 @@ ast_t* BLOCK2(Allocator &al, const Location &l, trivia_t* a_trivia,
         /*eq_label*/ eq_label, \
         /*gt_label*/ gt_label, nullptr)
 
-#define IF1(cond, trivia, body, l) make_If_t(p.m_a, l, 0, nullptr, \
+#define IF1(cond, trivia, body, end_label, end_loc, l) \
+    STMT_END(make_If_t(p.m_a, l, 0, nullptr, \
         /*test*/ EXPR(cond), \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), \
         /*a_orelse*/ nullptr, \
-        /*n_orelse*/ 0, /*single*/ false, trivia_cast(trivia), nullptr, nullptr)
+        /*n_orelse*/ 0, /*single*/ false, trivia_cast(trivia), nullptr, nullptr), \
+        end_label, end_loc)
 
-#define IF2(cond, trivia, body, orelse, l) make_If_t(p.m_a, l, 0, nullptr, \
+#define IF2(cond, trivia, body, orelse, end_label, end_loc, l) \
+    STMT_END(make_If_t(p.m_a, l, 0, nullptr, \
         /*test*/ EXPR(cond), \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), \
         /*a_orelse*/ STMTS(orelse), \
         /*n_orelse*/ orelse.size(), /*single*/ false, nullptr, \
-        trivia_cast(trivia), nullptr)
+        trivia_cast(trivia), nullptr), \
+        end_label, end_loc)
 
-#define IF3(cond, trivia, body, ifblock, l) make_If_t(p.m_a, l, 0, nullptr, \
+#define IF3(cond, trivia, body, ifblock, l) \
+    STMT_END(make_If_t(p.m_a, l, 0, nullptr, \
         /*test*/ EXPR(cond), \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), \
-        /*a_orelse*/ IFSTMTS(p.m_a, ifblock), \
-        /*n_orelse*/ 1, /*single*/ false, trivia_cast(trivia), nullptr, nullptr)
+        /*a_orelse*/ IFSTMTS(p.m_a, STMT_END_STMT(ifblock)), \
+        /*n_orelse*/ 1, /*single*/ false, trivia_cast(trivia), nullptr, nullptr), \
+        STMT_END_LABEL(ifblock), STMT_END_LOC(ifblock))
 
 #define WHERESINGLE(cond, body, l) make_Where_t(p.m_a, l, 0, nullptr, \
         /*test*/ EXPR(cond), \
@@ -2904,9 +2933,12 @@ ast_t* COARRAY(Allocator &al, const ast_t *id,
 #define COARRAY4(mem, id, args, coargs, l) COARRAY(p.m_a, id, \
         mem, args, coargs, l)
 
-#define SELECT(cond, trivia, body, l) make_Select_t(p.m_a, l, 0, nullptr, \
+#define SELECT(cond, trivia, body_end, l) \
+    STMT_END(make_Select_t(p.m_a, l, 0, nullptr, \
         EXPR(cond), \
-        CASE_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
+        CASE_STMTS(SBE_STMTS(body_end)), SBE_STMTS(body_end).size(), \
+        trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
 
 #define CASE_STMT(cond, trivia, body, l) make_CaseStmt_t(p.m_a, l, \
         VEC_CAST(cond, case_cond), cond.size(), \
@@ -2920,11 +2952,17 @@ ast_t* COARRAY(Allocator &al, const ast_t *id,
 #define CASE_RANGE3(cond1, cond2, l) make_CaseCondRange_t(p.m_a, l, \
         EXPR(cond1), EXPR(cond2))
 
-#define SELECT_RANK1(sel, trivia, body, l) make_SelectRank_t(p.m_a, l, 0, nullptr, \
-        nullptr, EXPR(sel), RANK_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
-#define SELECT_RANK2(assoc, sel, trivia, body, l) make_SelectRank_t(p.m_a, l, \
+#define SELECT_RANK1(sel, trivia, body_end, l) \
+    STMT_END(make_SelectRank_t(p.m_a, l, 0, nullptr, \
+        nullptr, EXPR(sel), RANK_STMTS(SBE_STMTS(body_end)), \
+        SBE_STMTS(body_end).size(), trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
+#define SELECT_RANK2(assoc, sel, trivia, body_end, l) \
+    STMT_END(make_SelectRank_t(p.m_a, l, \
         0, nullptr, name2char(assoc), EXPR(sel), \
-        RANK_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
+        RANK_STMTS(SBE_STMTS(body_end)), SBE_STMTS(body_end).size(), \
+        trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
 
 #define RANK_EXPR(e, trivia, body, l) make_RankExpr_t(p.m_a, l, \
         EXPR(e), trivia_cast(trivia), STMTS(body), body.size())
@@ -2933,11 +2971,17 @@ ast_t* COARRAY(Allocator &al, const ast_t *id,
 #define RANK_DEFAULT(trivia, body, l) make_RankDefault_t(p.m_a, l, trivia_cast(trivia), \
         STMTS(body), body.size())
 
-#define SELECT_TYPE1(sel, trivia, body, l) make_SelectType_t(p.m_a, l, 0, nullptr, \
-        nullptr, EXPR(sel), TYPE_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
-#define SELECT_TYPE2(id, sel, trivia, body, l) make_SelectType_t(p.m_a, l, 0, nullptr, \
+#define SELECT_TYPE1(sel, trivia, body_end, l) \
+    STMT_END(make_SelectType_t(p.m_a, l, 0, nullptr, \
+        nullptr, EXPR(sel), TYPE_STMTS(SBE_STMTS(body_end)), \
+        SBE_STMTS(body_end).size(), trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
+#define SELECT_TYPE2(id, sel, trivia, body_end, l) \
+    STMT_END(make_SelectType_t(p.m_a, l, 0, nullptr, \
         name2char(id), EXPR(sel), \
-        TYPE_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
+        TYPE_STMTS(SBE_STMTS(body_end)), SBE_STMTS(body_end).size(), \
+        trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
 
 #define TYPE_STMTNAME(x, trivia, body, l) make_TypeStmtName_t(p.m_a, l, \
         x.c_str(p.m_a), trivia_cast(trivia), STMTS(body), body.size())
@@ -3469,7 +3513,7 @@ void set_m_trivia(decl_stmt_t *s, trivia_t *trivia) {
     }
 }
 
-ast_t* set_trivia(Allocator &al, Location &l,
+ast_t* set_trivia(Allocator &al, const Location &l,
         trivia_node_t** m_t1, size_t n_t1,
         trivia_node_t** m_t2, size_t n_t2) {
     if(m_t1 == nullptr || (n_t1 == 1 && is_a<EndOfLine_t>(*m_t1[0]))) {

@@ -1846,10 +1846,7 @@ coarray_comp_decl
 // Control flow
 
 statements
-    : statements statement {
-        $$ = $1;
-        LIST_ADD($$, $2.stmt);
-        append_labeled_end(p.m_a, $$, $2.end_label, $2.end_loc); }
+    : statements statement { $$ = $1; LIST_ADD_STMT_END($$, $2); }
     | %empty { LIST_NEW($$); }
     ;
 
@@ -1867,10 +1864,7 @@ sep_one
 
 decl_statements
     : decl_statements decl_statement { $$ = $1; LIST_ADD($$, $2); }
-    | decl_statements statement {
-        $$ = $1;
-        LIST_ADD($$, $2.stmt);
-        append_labeled_end(p.m_a, $$, $2.end_label, $2.end_loc); }
+    | decl_statements statement { $$ = $1; LIST_ADD_STMT_END($$, $2); }
     | decl_statements deferred_type_decl { $$ = LIST_EXTEND(p.m_a, $1, $2); }
     | decl_statements instantiate { $$ = LIST_EXTEND(p.m_a, $1, $2); }
     | %empty { LIST_NEW($$); }
@@ -1894,9 +1888,9 @@ decl_statement
     ;
 
 statement
-    : statement1 sep { $$ = $1; TRIVIA_($$.stmt, TRIVIA_AFTER($2, @$)); }
+    : statement1 sep { $$ = $1; TRIVIA_(STMT_END_STMT($$), TRIVIA_AFTER($2, @$)); }
     | TK_LABEL statement1 sep { $$ = $2;
-            LABEL($$.stmt, $1); TRIVIA_($$.stmt, TRIVIA_AFTER($3, @$)); }
+            LABEL(STMT_END_STMT($$), $1); TRIVIA_(STMT_END_STMT($$), TRIVIA_AFTER($3, @$)); }
     ;
 
 statement1
@@ -1910,13 +1904,13 @@ statement1
 // statement is unchanged: a label cannot be an expression.
 interactive_statement
     : interactive_statement1 sep { $$ = $1; TRIVIA_($$, TRIVIA_AFTER($2, @$)); }
-    | TK_LABEL statement1 sep { $$ = $2.stmt;
+    | TK_LABEL statement1 sep { $$ = STMT_END_STMT($2);
             LABEL($$, $1); TRIVIA_($$, TRIVIA_AFTER($3, @$)); }
     ;
 
 interactive_statement1
     : other_single_line_statement { $$ = $1; }
-    | multi_line_statement { $$ = $1.stmt; }
+    | multi_line_statement { $$ = STMT_END_STMT($1); }
     ;
 
 // Moved out of other_single_line_statement so that an interactive cell cannot
@@ -1971,9 +1965,7 @@ other_single_line_statement
 
 multi_line_statement
     : multi_line_statement0 { $$ = $1; }
-    | id ":" multi_line_statement0 id {
-        $$ = $3;
-        $$.stmt = STMT_NAME($1, $4, $3.stmt); }
+    | id ":" multi_line_statement0 id { $$ = STMT_NAME($1, $4, $3); }
     ;
 
 multi_line_statement0
@@ -2181,16 +2173,14 @@ end_file
 
 if_statement
     : KW_IF "(" expr ")" KW_THEN id_opt sep statements endif {
-            $$ = STMT_END(IF1($3, TRIVIA_AFTER($7, @$), $8, @$), $9, @9); }
+            $$ = IF1($3, TRIVIA_AFTER($7, @$), $8, $9, @9, @$); }
     | KW_IF "(" expr ")" KW_THEN id_opt sep statements
         KW_ELSE id_opt sep statements endif {
-            $$ = STMT_END(IF2($3, TRIVIA($7, $11, @$), $8, $12, @$), $13, @13); }
+            $$ = IF2($3, TRIVIA($7, $11, @$), $8, $12, $13, @13, @$); }
     | KW_IF "(" expr ")" KW_THEN id_opt sep statements KW_ELSE if_statement {
-            $$ = STMT_END(IF3($3, TRIVIA_AFTER($7, @$), $8, $10.stmt, @$),
-                $10.end_label, $10.end_loc); }
+            $$ = IF3($3, TRIVIA_AFTER($7, @$), $8, $10, @$); }
     | KW_IF "(" expr ")" KW_THEN id_opt sep statements elseif_block {
-            $$ = STMT_END(IF3($3, TRIVIA_AFTER($7, @$), $8, $9.stmt, @$),
-                $9.end_label, $9.end_loc); }
+            $$ = IF3($3, TRIVIA_AFTER($7, @$), $8, $9, @$); }
     ;
 
 if_statement_single
@@ -2202,16 +2192,14 @@ if_statement_single
 
 elseif_block
     : KW_ELSEIF "(" expr ")" KW_THEN id_opt sep statements endif {
-            $$ = STMT_END(IF1($3, TRIVIA_AFTER($7, @$), $8, @$), $9, @9); }
+            $$ = IF1($3, TRIVIA_AFTER($7, @$), $8, $9, @9, @$); }
     | KW_ELSEIF "(" expr ")" KW_THEN id_opt sep statements
         KW_ELSE id_opt sep statements endif {
-            $$ = STMT_END(IF2($3, TRIVIA($7, $11, @$), $8, $12, @$), $13, @13); }
+            $$ = IF2($3, TRIVIA($7, $11, @$), $8, $12, $13, @13, @$); }
     | KW_ELSEIF "(" expr ")" KW_THEN id_opt sep statements KW_ELSE if_statement {
-            $$ = STMT_END(IF3($3, TRIVIA_AFTER($7, @$), $8, $10.stmt, @$),
-                $10.end_label, $10.end_loc); }
+            $$ = IF3($3, TRIVIA_AFTER($7, @$), $8, $10, @$); }
     | KW_ELSEIF "(" expr ")" KW_THEN id_opt sep statements elseif_block {
-            $$ = STMT_END(IF3($3, TRIVIA_AFTER($7, @$), $8, $9.stmt, @$),
-                $9.end_label, $9.end_loc); }
+            $$ = IF3($3, TRIVIA_AFTER($7, @$), $8, $9, @$); }
     ;
 
 where_statement
@@ -2256,28 +2244,24 @@ elsewhere_block
 
 select_statement
     : KW_SELECT KW_CASE "(" expr ")" sep case_statements_end {
-            $$ = STMT_END(SELECT($4, TRIVIA_AFTER($6, @$), $7->stmts, @$),
-                $7->end_label, $7->end_loc); }
+            $$ = SELECT($4, TRIVIA_AFTER($6, @$), $7, @$); }
     | KW_SELECT_CASE "(" expr ")" sep case_statements_end {
-            $$ = STMT_END(SELECT($3, TRIVIA_AFTER($5, @$), $6->stmts, @$),
-                $6->end_label, $6->end_loc); }
+            $$ = SELECT($3, TRIVIA_AFTER($5, @$), $6, @$); }
     ;
 
 case_statements_end
     : end_select_stmt {
-            $$ = SELECT_BODY_END_EMPTY(p.m_a, $1, @1); }
+            $$ = SELECT_BODY_END_EMPTY($1, @1); }
     | case_statements KW_CASE "(" case_conditions ")" id_opt sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @8);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, CASE_STMT($4, TRIVIA_AFTER($7, loc), $8, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $9, @9); }
+            $$ = SELECT_BODY_END($1,
+                CASE_STMT($4, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
     | case_statements KW_CASE KW_DEFAULT id_opt sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @6);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, CASE_STMT_DEFAULT(TRIVIA_AFTER($5, loc), $6, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $7, @7); }
+            $$ = SELECT_BODY_END($1,
+                CASE_STMT_DEFAULT(TRIVIA_AFTER($5, SPAN(@2, @6)), $6, SPAN(@2, @6)),
+                $7, @7); }
     ;
 
 case_statements
@@ -2305,11 +2289,9 @@ case_condition
 
 select_rank_statement
     : select_rank "(" expr ")" sep select_rank_case_stmts_end {
-            $$ = STMT_END(SELECT_RANK1($3, TRIVIA_AFTER($5, @$), $6->stmts, @$),
-                $6->end_label, $6->end_loc); }
+            $$ = SELECT_RANK1($3, TRIVIA_AFTER($5, @$), $6, @$); }
     | select_rank "(" id "=>" expr ")" sep select_rank_case_stmts_end {
-            $$ = STMT_END(SELECT_RANK2($3, $5, TRIVIA_AFTER($7, @$), $8->stmts, @$),
-                $8->end_label, $8->end_loc); }
+            $$ = SELECT_RANK2($3, $5, TRIVIA_AFTER($7, @$), $8, @$); }
     ;
 
 select_rank
@@ -2319,25 +2301,22 @@ select_rank
 
 select_rank_case_stmts_end
     : end_select_stmt {
-            $$ = SELECT_BODY_END_EMPTY(p.m_a, $1, @1); }
+            $$ = SELECT_BODY_END_EMPTY($1, @1); }
     | select_rank_case_stmts KW_RANK "(" expr ")" id_opt sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @8);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, RANK_EXPR($4, TRIVIA_AFTER($7, loc), $8, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $9, @9); }
+            $$ = SELECT_BODY_END($1,
+                RANK_EXPR($4, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
     | select_rank_case_stmts KW_RANK "(" "*" ")" id_opt sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @8);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, RANK_STAR(TRIVIA_AFTER($7, loc), $8, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $9, @9); }
+            $$ = SELECT_BODY_END($1,
+                RANK_STAR(TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
     | select_rank_case_stmts KW_RANK KW_DEFAULT id_opt sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @6);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, RANK_DEFAULT(TRIVIA_AFTER($5, loc), $6, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $7, @7); }
+            $$ = SELECT_BODY_END($1,
+                RANK_DEFAULT(TRIVIA_AFTER($5, SPAN(@2, @6)), $6, SPAN(@2, @6)),
+                $7, @7); }
     ;
 
 select_rank_case_stmts
@@ -2353,11 +2332,9 @@ select_rank_case_stmt
 
 select_type_statement
     : select_type "(" expr ")" sep select_type_body_statements_end {
-            $$ = STMT_END(SELECT_TYPE1($3, TRIVIA_AFTER($5, @$), $6->stmts, @$),
-                $6->end_label, $6->end_loc); }
+            $$ = SELECT_TYPE1($3, TRIVIA_AFTER($5, @$), $6, @$); }
     | select_type "(" id "=>" expr ")" sep select_type_body_statements_end {
-            $$ = STMT_END(SELECT_TYPE2($3, $5, TRIVIA_AFTER($7, @$), $8->stmts, @$),
-                $8->end_label, $8->end_loc); }
+            $$ = SELECT_TYPE2($3, $5, TRIVIA_AFTER($7, @$), $8, @$); }
     ;
 
 select_type
@@ -2367,45 +2344,39 @@ select_type
 
 select_type_body_statements_end
     : end_select_stmt {
-            $$ = SELECT_BODY_END_EMPTY(p.m_a, $1, @1); }
+            $$ = SELECT_BODY_END_EMPTY($1, @1); }
     | select_type_body_statements KW_TYPE KW_IS "(" TK_NAME ")" sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @8);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, TYPE_STMTNAME($5, TRIVIA_AFTER($7, loc), $8, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $9, @9); }
+            $$ = SELECT_BODY_END($1,
+                TYPE_STMTNAME($5, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
     | select_type_body_statements KW_TYPE KW_IS "(" TK_NAME "(" kind_arg_list ")" ")" sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @11);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Type, SYMBOL($5, @5), $7, loc),
-                TRIVIA_AFTER($10, loc), $11, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $12, @12); }
+            $$ = SELECT_BODY_END($1,
+                TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Type, SYMBOL($5, @5), $7, SPAN(@2, @11)),
+                    TRIVIA_AFTER($10, SPAN(@2, @11)), $11, SPAN(@2, @11)),
+                $12, @12); }
     | select_type_body_statements KW_TYPE KW_IS "(" var_type ")" sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @8);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, TYPE_STMTVAR($5, TRIVIA_AFTER($7, loc), $8, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $9, @9); }
+            $$ = SELECT_BODY_END($1,
+                TYPE_STMTVAR($5, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
     | select_type_body_statements KW_CLASS KW_IS "(" id ")" sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @8);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, CLASS_STMT($5, TRIVIA_AFTER($7, loc), $8, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $9, @9); }
+            $$ = SELECT_BODY_END($1,
+                CLASS_STMT($5, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
     | select_type_body_statements KW_CLASS KW_IS "(" id "(" kind_arg_list ")" ")" sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @11);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Class, $5, $7, SPAN(@5, @8)),
-                TRIVIA_AFTER($10, loc), $11, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $12, @12); }
+            $$ = SELECT_BODY_END($1,
+                TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Class, $5, $7, SPAN(@5, @8)),
+                    TRIVIA_AFTER($10, SPAN(@2, @11)), $11, SPAN(@2, @11)),
+                $12, @12); }
     | select_type_body_statements KW_CLASS KW_DEFAULT sep statements
         end_select_stmt {
-            Location loc = SPAN(@2, @5);
-            Vec<ast_t*> stmts = $1;
-            LIST_ADD(stmts, CLASS_DEFAULT(TRIVIA_AFTER($4, loc), $5, loc));
-            $$ = SELECT_BODY_END(p.m_a, stmts, $6, @6); }
+            $$ = SELECT_BODY_END($1,
+                CLASS_DEFAULT(TRIVIA_AFTER($4, SPAN(@2, @5)), $5, SPAN(@2, @5)),
+                $6, @6); }
     ;
 
 select_type_body_statements
