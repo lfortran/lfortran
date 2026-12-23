@@ -13,25 +13,22 @@ end type prif_coarray_handle
 program coarray_events_01
 use, intrinsic :: iso_fortran_env, only: event_type
 implicit none
-integer(8), dimension(1) :: __caf_cosubscripts
 integer(4) :: __caf_image
 integer(4) :: __caf_image1
-integer(4) :: __caf_image2
 type(event_type), pointer :: ev
 type(event_type), dimension(:), pointer :: evs
 character(len=64, kind=1) :: msg
 integer(4) :: stat
 integer(4) :: stat1
 call __module_prif_prif_init(stat1)
+call __module_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_prif_prif_sync_all()
-call __module_prif_prif_this_image_with_coarray(__cac_ev__coarray_handle, cosubscripts=__caf_cosubscripts)
-call __module_prif_prif_initial_team_index(__cac_ev__coarray_handle, __caf_cosubscripts, __caf_image)
-call __module_prif_prif_event_post(__caf_image, __cac_ev__coarray_handle, 0_8)
-call __module_prif_prif_initial_team_index(__cac_ev__coarray_handle, [int(2, kind=8)], __caf_image1)
-call __module_prif_prif_event_post(__caf_image1, __cac_ev__coarray_handle, 0_8, stat, msg)
-call __module_prif_prif_initial_team_index(__cac_evs__coarray_handle, [int(1, kind=8)], __caf_image2)
-call __module_prif_prif_event_post(__caf_image2, __cac_evs__coarray_handle, 0_8 + (int(2, kind=8) - int(lbound(evs, 1),&
-         kind=8))*1_8*8_8)
+call __module_prif_prif_event_post(__lfortran_caf_initial_image_index, __cac_ev__coarray_handle, 0_8)
+call __module_prif_prif_initial_team_index(__cac_ev__coarray_handle, [int(2, kind=8)], __caf_image)
+call __module_prif_prif_event_post(__caf_image, __cac_ev__coarray_handle, 0_8, stat, msg)
+call __module_prif_prif_initial_team_index(__cac_evs__coarray_handle, [int(1, kind=8)], __caf_image1)
+call __module_prif_prif_event_post(__caf_image1, __cac_evs__coarray_handle, 0_8 + (int(2, kind=8) - int(lbound(evs, 1),&
+         kind=8))*1_8*64_8)
 call __module_prif_prif_event_wait(c_loc(ev))
 call __module_prif_prif_event_wait(c_loc(evs(3)), int(2, kind=8), stat)
 call __module_prif_prif_stop(.false.)
@@ -45,15 +42,29 @@ subroutine __lfortran_global_init_coarray_events_01()
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
         call __module_prif_prif_init(stat)
-        call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 8_8, null(), __cac_ev__coarray_handle,&
+        call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 64_8, null(), __cac_ev__coarray_handle,&
          __cac_ev__coarray_data)
         call c_f_pointer(__cac_ev__coarray_data, ev)
-        ev%count = 0_8
-        call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 8_8*int(3, kind=8), null(),&
+        ev%__m1 = 0_8
+        ev%__m2 = 0_8
+        ev%__m3 = 0_8
+        ev%__m4 = 0_8
+        ev%__m5 = 0_8
+        ev%__m6 = 0_8
+        ev%__m7 = 0_8
+        ev%__m8 = 0_8
+        call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 64_8*int(3, kind=8), null(),&
          __cac_evs__coarray_handle, __cac_evs__coarray_data)
         call c_f_pointer(__cac_evs__coarray_data, evs, [3], [1])
         do __1_intent_out_init_idx_ = lbound(evs, 1), ubound(evs, 1)
-            evs(__1_intent_out_init_idx_)%count = 0_8
+            evs(__1_intent_out_init_idx_)%__m1 = 0_8
+            evs(__1_intent_out_init_idx_)%__m2 = 0_8
+            evs(__1_intent_out_init_idx_)%__m3 = 0_8
+            evs(__1_intent_out_init_idx_)%__m4 = 0_8
+            evs(__1_intent_out_init_idx_)%__m5 = 0_8
+            evs(__1_intent_out_init_idx_)%__m6 = 0_8
+            evs(__1_intent_out_init_idx_)%__m7 = 0_8
+            evs(__1_intent_out_init_idx_)%__m8 = 0_8
         end do
         call __module_prif_prif_sync_all()
     end if
@@ -127,11 +138,10 @@ interface
 end interface
 
 interface
-    subroutine __module_prif_prif_this_image_with_coarray(coarray_handle, team, cosubscripts)
-        type(prif_coarray_handle), intent(in) :: coarray_handle
-        integer(8), dimension(:), intent(out) :: cosubscripts
+    subroutine __module_prif_prif_this_image_no_coarray(team, this_image)
         type(__module_prif_prif_team_type), intent(in), optional :: team
-    end subroutine __module_prif_prif_this_image_with_coarray
+        integer(4), intent(out) :: this_image
+    end subroutine __module_prif_prif_this_image_no_coarray
 end interface
 
 interface

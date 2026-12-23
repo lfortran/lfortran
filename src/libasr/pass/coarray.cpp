@@ -837,6 +837,12 @@ class PRIFInterface {
         // the left one does not determine the result (--logical-short-circuit).
         bool logical_short_circuit = false;
 
+        // Whether the program has to set the global of
+        // get_initial_image_index_var at startup: a non-coindexed EVENT POST
+        // in this translation unit reads it. Under separate compilation one
+        // in another translation unit can, so the program always sets it.
+        bool needs_initial_image_index = false;
+
         PRIFInterface(Allocator &al_, ASR::TranslationUnit_t &unit_,
                 bool separate_compilation_)
             : al(al_), unit(unit_),
@@ -2496,49 +2502,40 @@ class PRIFInterface {
             return ASR::down_cast<ASR::symbol_t>(fn);
         }
 
-        // The index, in the initial team, of the executing image, computed
-        // into a new local of `scope` from its cosubscripts for the coarray
-        // of `handle`, whose corank is `corank`.
-        ASR::expr_t* emit_this_image_num(const Location &loc, ASR::expr_t *handle,
-                int64_t corank, SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
-            ASRUtils::ASRBuilder b(al, loc);
-            Vec<ASR::dimension_t> dims; dims.reserve(al, 1);
-            ASR::dimension_t d; d.loc = loc;
-            d.m_start = b.i32(1);
-            d.m_length = b.i32(corank);
-            dims.push_back(al, d);
-            ASR::symbol_t *cosub_sym = declare_variable(scope, loc, "__caf_cosubscripts",
-                ASRUtils::make_Array_t_util(al, loc, int64, dims.p, dims.n),
-                ASR::intentType::Local, nullptr, ASR::abiType::Source,
-                ASR::accessType::Public, ASR::presenceType::Required, false);
-            ASR::expr_t *cosubs = ASRUtils::EXPR(ASR::make_Var_t(al, loc, cosub_sym));
-            ASR::symbol_t *img_sym = declare_variable(scope, loc, "__caf_image", int32,
-                ASR::intentType::Local, nullptr, ASR::abiType::Source,
-                ASR::accessType::Public, ASR::presenceType::Required, false);
-            ASR::expr_t *img = ASRUtils::EXPR(ASR::make_Var_t(al, loc, img_sym));
+        // The index, in the initial team, of the executing image. It does not
+        // change while the program runs, so the program queries it once at
+        // startup and every use reads this hidden global. Being bind(C) and
+        // without an initializer, it has common linkage: every translation
+        // unit names the same storage under separate compilation too.
+        ASR::expr_t* get_initial_image_index_var(const Location &loc) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string name = "__lfortran_caf_initial_image_index";
+            ASR::symbol_t *sym = global_scope->get_symbol(name);
+            if (sym == nullptr) {
+                sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
+                    al, loc, global_scope, s2c(al, name), nullptr, 0,
+                    ASR::intentType::Local, nullptr, nullptr,
+                    ASR::storage_typeType::Default, int32, nullptr,
+                    ASR::abiType::BindC, ASR::accessType::Public,
+                    ASR::presenceType::Required, false, false, false,
+                    s2c(al, name)));
+                global_scope->add_symbol(name, sym);
+            }
+            return ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+        }
 
-            ASRUtils::ExprStmtDuplicator dup(al);
-            Vec<ASR::call_arg_t> args; args.reserve(al, 3);
+        // Set the global of get_initial_image_index_var. At program startup,
+        // before any CHANGE TEAM, the current team is the initial team, so
+        // THIS_IMAGE() without a team is the index in the initial team.
+        void emit_initial_image_index_init(const Location &loc,
+                Vec<ASR::stmt_t*> &body) {
+            Vec<ASR::call_arg_t> args; args.reserve(al, 2);
             ASR::call_arg_t a; a.loc = loc;
-            a.m_value = handle; args.push_back(al, a);
             a.m_value = nullptr; args.push_back(al, a);
-            // `cosubscripts` and `sub` are assumed-shape dummies.
-            a.m_value = ASRUtils::cast_to_descriptor(al, cosubs); args.push_back(al, a);
-            out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                get_or_create_prif_this_image_with_coarray_sub(loc), nullptr,
+            a.m_value = get_initial_image_index_var(loc); args.push_back(al, a);
+            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                get_or_create_prif_this_image_no_coarray_sub(loc), nullptr,
                 args.p, args.n, nullptr, false)));
-
-            Vec<ASR::call_arg_t> idx_args; idx_args.reserve(al, 4);
-            a.m_value = dup.duplicate_expr(handle); idx_args.push_back(al, a);
-            a.m_value = ASRUtils::cast_to_descriptor(al,
-                ASRUtils::EXPR(ASR::make_Var_t(al, loc, cosub_sym)));
-            idx_args.push_back(al, a);
-            a.m_value = img; idx_args.push_back(al, a);
-            a.m_value = nullptr; idx_args.push_back(al, a);
-            out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                get_or_create_prif_initial_team_index_subroutine(loc), nullptr,
-                idx_args.p, idx_args.n, nullptr, false)));
-            return ASRUtils::EXPR(ASR::make_Var_t(al, loc, img_sym));
         }
 
         // EVENT POST (event_var [, STAT=stat] [, ERRMSG=errmsg]), lowered to
@@ -2555,8 +2552,7 @@ class PRIFInterface {
             ASR::expr_t *img = cref
                 ? emit_image_num(loc, r.handle, cref->m_coindices,
                     cref->n_coindices, scope, out)
-                : emit_this_image_num(loc, r.handle, ASRUtils::expr_corank(designator),
-                    scope, out);
+                : get_initial_image_index_var(loc);
             ASR::expr_t *errmsg_alloc = nullptr;
             select_errmsg_arg(errmsg, errmsg_alloc);
             Vec<ASR::call_arg_t> args; args.reserve(al, 6);
@@ -6824,6 +6820,19 @@ class CoarrayComponentRetypeVisitor : public ASR::BaseWalkVisitor<CoarrayCompone
         }
 };
 
+// Whether the translation unit has an EVENT POST whose event variable is not
+// coindexed, which posts to the executing image.
+class LocalEventPostFinder : public ASR::BaseWalkVisitor<LocalEventPostFinder> {
+    public:
+        bool found = false;
+
+        void visit_EventPost(const ASR::EventPost_t &x) {
+            if (!ASR::is_a<ASR::CoarrayRef_t>(*x.m_event_var)) {
+                found = true;
+            }
+        }
+};
+
 // CoarrayInitVisitor traverses the AST and inserts initialization
 // code for coarrays in each scope (Program, Function, Module).
 // It emits a call to prif_allocate_coarray. It also ensures the
@@ -6863,6 +6872,9 @@ class CoarrayInitVisitor : public ASR::BaseWalkVisitor<CoarrayInitVisitor> {
 
             // Insert prif_init() call first
             prif.emit_prif_init_call(xx.m_symtab, loc, new_body);
+            if (prif.needs_initial_image_index) {
+                prif.emit_initial_image_index_init(loc, new_body);
+            }
 
             // Allocate coarrays for all used modules first
             for (auto &item : prif.get_global_scope()->get_scope()) {
@@ -6938,6 +6950,15 @@ void pass_replace_coarray(Allocator &al, ASR::TranslationUnit_t &unit,
 
         CoarrayComponentRetypeVisitor retype_v(prif);
         retype_v.visit_TranslationUnit(unit);
+
+        // Before Phase 2, which writes the program's startup
+        if (po.separate_compilation) {
+            prif.needs_initial_image_index = true;
+        } else {
+            LocalEventPostFinder finder;
+            finder.visit_TranslationUnit(unit);
+            prif.needs_initial_image_index = finder.found;
+        }
 
         // Phase 2: Create allocation calls for coarrays
         CoarrayInitVisitor init_v(al, prif);

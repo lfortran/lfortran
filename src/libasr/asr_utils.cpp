@@ -982,6 +982,17 @@ bool is_iso_c_funptr_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
 
 bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
 {
+    return is_iso_fortran_env_type_symbol(scope, sym, "team_type");
+}
+
+bool is_iso_fortran_env_event_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
+{
+    return is_iso_fortran_env_type_symbol(scope, sym, "event_type");
+}
+
+bool is_iso_fortran_env_type_symbol(SymbolTable* scope, ASR::symbol_t *sym,
+        const std::string &type_name)
+{
     if (sym == nullptr) {
         return false;
     }
@@ -999,10 +1010,10 @@ bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
         }
     }
     if (iso_fortran_env == nullptr) {
-        // iso_fortran_env is not loaded, so team_type cannot be in use
+        // iso_fortran_env is not loaded, so its types cannot be in use
         return false;
     }
-    ASR::symbol_t *expected = iso_fortran_env->m_symtab->resolve_symbol("team_type");
+    ASR::symbol_t *expected = iso_fortran_env->m_symtab->resolve_symbol(type_name);
     LCOMPILERS_ASSERT(expected != nullptr);
     return ASRUtils::symbol_get_past_external(sym)
         == ASRUtils::symbol_get_past_external(expected);

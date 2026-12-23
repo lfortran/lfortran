@@ -6883,6 +6883,9 @@ public:
             node + "::m_event_var must be a scalar", loc);
         require_with_loc(ASR::is_a<ASR::StructType_t>(*event_type),
             node + "::m_event_var must be of a derived type", loc);
+        require_with_loc(ASRUtils::is_iso_fortran_env_event_type_symbol(current_symtab,
+                ASRUtils::get_struct_sym_from_struct_expr(event_var)),
+            node + "::m_event_var must be of type event_type from iso_fortran_env", loc);
     }
 
     void visit_EventPost(const EventPost_t &x) {
