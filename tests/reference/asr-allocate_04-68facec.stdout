@@ -245,13 +245,25 @@
                                 ()
                             )
                             (IntegerConstant 1 (Integer 4) Decimal)
-                            (String 1 (IntegerBinOp
-                                (IntegerBinOp
+                            (String 1 (IfExp
+                                (IntegerCompare
                                     (IntegerBinOp
-                                        (IntrinsicElementalFunction
-                                            StringLenTrim
-                                            [(Var 2 num)]
-                                            0
+                                        (IntegerBinOp
+                                            (IntegerBinOp
+                                                (IntrinsicElementalFunction
+                                                    StringLenTrim
+                                                    [(Var 2 num)]
+                                                    0
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Sub
+                                            (IntegerConstant 1 (Integer 4) Decimal)
                                             (Integer 4)
                                             ()
                                         )
@@ -260,13 +272,37 @@
                                         (Integer 4)
                                         ()
                                     )
-                                    Sub
+                                    Gt
+                                    (IntegerConstant 0 (Integer 4) Decimal)
+                                    (Logical 4)
+                                    ()
+                                )
+                                (IntegerBinOp
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                StringLenTrim
+                                                [(Var 2 num)]
+                                                0
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            Add
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    Add
                                     (IntegerConstant 1 (Integer 4) Decimal)
                                     (Integer 4)
                                     ()
                                 )
-                                Add
-                                (IntegerConstant 1 (Integer 4) Decimal)
+                                (IntegerConstant 0 (Integer 4) Decimal)
                                 (Integer 4)
                                 ()
                             ) ExpressionLength DescriptorString)
