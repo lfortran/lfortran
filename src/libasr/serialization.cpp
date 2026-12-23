@@ -1305,10 +1305,19 @@ public:
             return s != nullptr && ASR::is_a<Module_t>(*s)
                 && down_cast<Module_t>(s)->m_intrinsic;
         };
+        std::string runtime_alias_prefix(ASRUtils::runtime_module_alias_prefix);
         if (startswith(module_name, "lfortran_intrinsic_iso") &&
                 global_symtab->get_symbol(module_name) == nullptr &&
                 external_symtab->get_symbol(module_name) == nullptr) {
             std::string short_name = module_name.substr(19);
+            if (is_intrinsic_mod_sym(global_symtab->get_symbol(short_name)) ||
+                    is_intrinsic_mod_sym(external_symtab->get_symbol(short_name))) {
+                module_name = short_name;
+            }
+        } else if (startswith(module_name, runtime_alias_prefix) &&
+                global_symtab->get_symbol(module_name) == nullptr &&
+                external_symtab->get_symbol(module_name) == nullptr) {
+            std::string short_name = module_name.substr(runtime_alias_prefix.size());
             if (is_intrinsic_mod_sym(global_symtab->get_symbol(short_name)) ||
                     is_intrinsic_mod_sym(external_symtab->get_symbol(short_name))) {
                 module_name = short_name;
@@ -1319,6 +1328,12 @@ public:
                 (global_symtab->get_symbol("lfortran_intrinsic_" + module_name) != nullptr ||
                  external_symtab->get_symbol("lfortran_intrinsic_" + module_name) != nullptr)) {
             module_name = "lfortran_intrinsic_" + module_name;
+        } else if (!startswith(module_name, runtime_alias_prefix) &&
+                global_symtab->get_symbol(module_name) == nullptr &&
+                external_symtab->get_symbol(module_name) == nullptr &&
+                (is_intrinsic_mod_sym(global_symtab->get_symbol(runtime_alias_prefix + module_name)) ||
+                 is_intrinsic_mod_sym(external_symtab->get_symbol(runtime_alias_prefix + module_name)))) {
+            module_name = runtime_alias_prefix + module_name;
         }
 
         if (global_symtab->get_symbol(module_name) != nullptr

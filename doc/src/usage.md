@@ -277,236 +277,24 @@ waits for the aborted cell to become idle waits with it. See
 
 ## Invoking LFortran
 
-The LFortran compiler supports numerous command-line flags to select
-compilation options, output options, link options and so on.
-
-### Compiler information
-
-* `--show-targets`, Show the registered CPU targets
-* `--show-c-include-dir`, Show the directory containing `ISO_Fortran_binding.h`
-* `--version`, Show the current version
-
-### Source code format
-
-* `--fixed-form`, Parse the file assuming Fortran 66 format (6 spaces)
-* `--fixed-form-infer`, Use heuristics to infer if a file is in fixed form
-* `--fixed-line-length=<n>`, Ignore text after column `<n>` (at least 7, default 72) of fixed-form lines; `--fixed-line-length=none` (or `--fixed-line-length=0`) uses the whole line. It does not select fixed form
-
-### Source code processing
-
-* `--cpp`, Enable C preprocessing
-* `-E`, Preprocess only; do not compile, assemble or link
-
-With `--cpp`, `#line <number> ["filename"]` and numeric line markers
-(`# <number> ["filename"]`) set the logical location used by `__LINE__` and
-`__FILE__`. Numeric markers can also have flags after the filename. The number
-applies to the following source line; omitting the filename keeps the current
-logical name. Filename operands are C string literals: escapes such as `\056`
-and `\x2E` are decoded before updating the logical name. A decoded NUL terminates
-the logical filename. Whitespace between
-the line number and the opening filename quote is optional. C block comments
-separate directive tokens, but remain literal inside quoted filenames.
-Standard `#line` operands support macro expansion using C string-literal
-quoting, including escaped quotes; numeric-marker operands are not expanded.
-Builtins in continued directives retain their operand locations, including
-lines crossed by block comments.
-Newlines in logical filenames are re-escaped when emitting `__FILE__`.
-Generated filename strings remain single tokens during macro rescanning;
-macro-like text inside them is not expanded.
-These locations also apply inside macro expansions. An included file has its
-own logical location, and returning from it restores the including file's
-location. Logical filenames do not change include search paths. This controls
-builtin macro values, not parser diagnostic remapping.
-
-### Other inputs
-
-* `-D <macro>=<value>` Define a macro (or 1 if <value> omitted)
-* `-U <macro>` Undefine a macro, including a predefined one such as
-  `__LFORTRAN__`; `-D` and `-U` options apply in command line order, so
-  `-DX -UX` leaves `X` undefined and `-UX -DX` defines it
-* `-I <value>`, Include path for `include` statements
-* `-L <value>`, Library path for shared libraries
-* `-l <value>`, Link library naming a linkable shared library
-* `--linker-arg=<arg>`, Pass `<arg>` to the linker. Repeat it for each argument, for example `--linker-arg=-rpath --linker-arg=/opt/lib`. The files, `-L`, `-l` and `--linker-arg` reach the linker in command line order, so `--linker-arg=--whole-archive -lfoo --linker-arg=--no-whole-archive` applies to `foo` only. A file after `--` stays a file for the linker even if its name starts with `-`
-
-### Compiler feature selections
-
 LFortran is meant to be used with no options at all: the default build is a
 debug configuration with runtime checks (including array bounds checking) on.
-For a release build, pass `--fast`; add `--no-fast-math` if the code does not
-work with fast math (it then keeps IEEE `NaN`/`Inf` semantics); use
-`--fast-safe` for `--fast`-style optimizations with every runtime check kept
-on. The `-O<level>` option exists mainly because many build tools (CMake and
-others) pass it; it is accepted and wired to the corresponding LLVM settings,
-but the options above are the recommended ones.
+For a release build, pass `--fast` (add `--no-fast-math` to preserve strict
+IEEE `NaN`/`Inf` semantics, or use `--fast-safe` to keep every runtime check
+enabled).
 
-* `--fast`, Optimize for best performance on the host CPU (disable strict standard compliance; alias: `-Ofast`). Runs LLVM `-O3` plus ASR fast passes and implies native CPU selection (`--cpu=native`) unless `--arch`, `--cpu`, `--tune`, or `--target` is specified. Runtime checks are off (`--bounds-check` to enable), and LLVM is told that the corresponding errors cannot happen (`nsw`, `noalias`, TBAA, and fast-math `nnan`/`ninf`; pass `--no-fast-math` to preserve IEEE `NaN`/`Inf` semantics).
-* `--fast-safe`, The optimizations of `--fast`, with every runtime check still on. LLVM is not told that a runtime error cannot happen, so a failing check is reported instead of becoming undefined behavior. It selects the native CPU the same way `--fast` does. It cannot be combined with `--fast` or `-Ofast`. `--bounds-check` and `--no-bounds-check` override the check either mode would select.
-* `--fast-math`, `--no-fast-math`, Allow or disable fast-math optimizations (preserve IEEE `NaN`/`Inf` semantics with `--no-fast-math`) when using `--fast` or `-Ofast`.
-* `--bounds-check`, `--no-bounds-check`, Enable (default) or disable runtime array bounds checking. `--strict-bounds-check` additionally requires exact array sizes in procedure calls.
-* `-O<level>`, Optimization level: `0` (default), `1`, `2`, `3`, `s` (optimize for size), or `fast` (alias for `--fast`). Accepted mainly for compatibility with build tools that pass it (CMake, for example, often passes `-O2`); prefer `--fast` for release builds. Without `-O` or with `-O0`, the LLVM backend runs no IR optimizations (WebAssembly targets keep LLVM's default code generation level so the number of locals per function stays within engine limits). Levels `-O1`, `-O2`, `-O3`, and `-Os` wire directly to LLVM optimization levels while keeping runtime array bounds checking on (`--no-bounds-check` to disable), preserving IEEE floating-point semantics (no fast-math), and targeting a portable CPU (no `--cpu=native`). When repeated, the last `-O` flag wins.
-* `--implicit-arg-cast`, Allow implicit argument casting; `--no-implicit-arg-cast` disables it
-* `--default-integer-kind=<kind>`, Kind of the default integer type (`4` or `8`). Kind 8 also selects `--descriptor-index-64`
-* `--default-real-kind=<kind>`, Kind of the default real type (`4` or `8`). Double precision stays kind 8
-* `--max-proc-thunks <K>`, The number of instances of a procedure that can be active at the same time while holding procedure values of its internal procedures (default 8); see [Procedure values of internal procedures](#procedure-values-of-internal-procedures)
-* `--implicit-interface`, Allow implicit interface
-* `--implicit-typing`, Allow implicit typing; `--no-implicit-typing` disables it
-* `--openmp`, Enable OpenMP
-* `--leading-space`, Print leading white space if format is unspecified
-* `--realloc-lhs-arrays`, `--no-realloc-lhs-arrays`, Reallocate (or do not reallocate) left hand side arrays automatically on assignment
-* `--mangle=<list>`, Comma-separated symbol mangling options (`mod`, `intrinsic-mod`, `global`, `intrinsic`, `bindc`, `fortran`, `underscore`, `underscore-ext`, `all`)
-* `--target <value>`, Generate code for the given target
-* `-sSETTING[=VALUE]` or `-s SETTING[=VALUE]`, Forward a setting to the Emscripten driver when linking with an LLVM-based backend and `--target=wasm32-unknown-emscripten`. Repeat for multiple settings, for example `-sMODULARIZE -sEXPORT_ES6`. User settings follow the default stack and memory settings, so they can override them. Quote list or string values as single shell arguments, for example `"-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"`. These settings are not host linker arguments; `--linker-arg` forwarding is unchanged.
-* `--arch <value>`, Select the instruction-set architecture. Use `native` for the host ISA.
-* `--cpu <value>`, Select both the CPU instruction set and scheduling model. Use `native` for the host CPU. An explicit `--arch` or `--tune` overrides the corresponding part, in either order.
-* `--tune <value>`, Select the CPU scheduling model without changing the instruction set. Use `native` for the host CPU.
-* `--code-model <model>`, Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`; target-dependent, e.g. `--code-model=medium` on x86-64 for programs with more than 2 GB of static data). Every value given is validated; the last one is used.
-* `--pic`, Generate position independent code, as for a shared library.
-* `--pie`, Generate position independent code for an executable. It does not select a position independent executable link; add `--linker-arg=-pie` for that. WebAssembly targets keep their static relocation model.
-* `--backend` flag is used to specify the target backend for code generation in LFortran. The supported backends are:
-  
-  - `llvm`: The most advanced and default backend, used for generating LLVM IR or machine code through LLVM.
-  - `wasm`: For generating `Webassembly` via our custom `wasm` backend.
-  - `c`: For generating C code.
-  - `cpp`: For generating C++ code (requires the Kokkos library).
-  - `x86`: For generating x86 machine code directly (without LLVM).
-  - `fortran`: For generating Fortran code.
-  - `julia`: For generating Julia code.
+For the complete reference of all command-line options (organized by category,
+with detailed descriptions, examples, warning controls, and the deprecated
+options migration table), see the
+[Command-Line Options Reference](options.md).
 
-### Compiler text outputs
+You can also inspect options directly in your terminal:
 
-* `--error-format <value>`, Control how errors are produced (human, short)
-* `--error-banner`, `--no-error-banner`, Show (default) or turn off error banner
-* `--warnings[=<selector>]`, `--no-warnings[=<selector>]`, Report or hide the selected warning or group of warnings; see [Warnings](#warnings)
-* `--warnings-as-errors[=<selector>]`, `--no-warnings-as-errors[=<selector>]`, Make the selected reported warnings errors, or keep them warnings
-* `--style-suggestions`, `--no-style-suggestions`, Enable (default) or turn off style suggestions
-* `-S`, Emit assembly, do not assemble or link
-* `--time-report`, Show compilation time report
-* `-v`, Be more verbose
-
-### Compiler binary outputs
-
-* `-c`, Compile and assemble, do not link
-* `--separate-compilation`, Generate object code into .o files
-* `-J <value>`, Where to save mod files
-* `-o <value>`, Specify the file to place the compiler's output into
-* `--static`, Create a static executable
-* `--save-temps`, Keep the temporary directory of the intermediate files and print its path; see [Temporary files](#temporary-files)
-* `--clean-temps`, Remove the temporary directories of compiler runs that were killed and exit; see [Temporary files](#temporary-files)
-
-### Compiler debugging
-
-A number of command-line options select various text outputs useful
-for debugging the compiler.  See `lfortran --help` for a list.
-
-### Warnings
-
-`lfortran --help=warnings` lists every warning, its group and its default.
-A selector is a warning name or a group:
-
-* `implicit-save`, a variable is initialized in its declaration and therefore
-  has the `save` attribute implicitly (on by default)
-* `deprecated-option`, a temporary compatibility spelling of a command line
-  option is used (on by default, except for the quiet spellings that are
-  reported only on request; see
-  [Migrating from older options](#migrating-from-older-options))
-* `all`, every warning, including the ones that are off by default
-* `extra`, the warnings that are off by default in some cases
-
-Without a selector, `--warnings` restores the default of every warning and
-the other options apply to every warning. A warning name takes precedence over
-a group, and a group over the global options; among options of the same
-precedence, the last one wins. A hidden warning is never made an error. For
-example, `--no-warnings --warnings=implicit-save` reports only that warning,
-and `--warnings-as-errors --no-warnings-as-errors=deprecated-option` makes
-every reported warning an error except the deprecated options. Each
-diagnostic names the option that selects it:
-
-```text
-warning: '--mcpu=native' is deprecated; use '--cpu=native' instead [--warnings=deprecated-option]
+```console
+lfortran --help               # concise single-line summary of all options
+lfortran --help=warnings      # warning selectors, groups, and precedence
+lfortran --help=fast          # full documentation for a specific option
 ```
-
-Style suggestions are controlled separately by `--style-suggestions` and
-`--no-style-suggestions`, and are never made errors.
-
-### Migrating from older options
-
-The following spellings are deprecated and hidden from `--help`. They remain
-functional as compatibility aliases so existing build scripts continue to work,
-selecting the same setting as their canonical replacements with identical
-validation. Each one is diagnosed at most once per invocation under the
-`deprecated-option` warning:
-
-| Deprecated option | Canonical replacement | Warning behavior |
-|---|---|---|
-| `--march=VALUE` | `--arch=VALUE` | Warns by default |
-| `--mcpu=VALUE` | `--cpu=VALUE` | Warns by default |
-| `--mtune=VALUE` | `--tune=VALUE` | Warns by default |
-| `--disable-implicit-argument-casting` | `--no-implicit-arg-cast` | Warns by default |
-| `--disable-realloc-lhs-arrays` | `--no-realloc-lhs-arrays` | Warns by default |
-| `-fdefault-real-8` | `--default-real-kind=8` | Warns by default |
-| `-fdefault-double-8` | omit it; double precision already stays kind 8, even with `--default-real-kind=8` | Warns by default |
-| `--generate-object-code` | `--separate-compilation` (not `-c`) | Warns by default |
-| `--dump-all-passes` | `--dump-passes` | Warns by default |
-| `--dump-all-passes-fortran` | `--dump-passes-f90` | Warns by default |
-| `--clean-temp` | `--clean-temps` | Warns by default |
-| `--module-mangling` | `--mangle=mod` | Warns by default |
-| `--intrinsic-module-mangling` | `--mangle=intrinsic-mod` | Warns by default |
-| `--global-mangling` | `--mangle=global` | Warns by default |
-| `--intrinsic-mangling` | `--mangle=intrinsic` | Warns by default |
-| `--all-mangling` | `--mangle=all` | Warns by default |
-| `--bindc-mangling` | `--mangle=bindc` | Warns by default |
-| `--apply-fortran-mangling` | `--mangle=fortran` | Warns by default |
-| `-fPIC` | `--pic` | Quiet by default |
-| `-fPIE` | `--pie` | Quiet by default |
-| `-Wl,ARG1,ARG2` | `--linker-arg=ARG1 --linker-arg=ARG2`, one per argument, in order | Quiet by default |
-| `-fdefault-integer-8` | `--default-integer-kind=8` | Quiet by default |
-| `--disable-implicit-typing` | `--no-implicit-typing` | Quiet by default |
-| `--no-color` | `--color=never` | Quiet by default |
-| `--array-bounds-checking`, `--no-array-bounds-checking` | `--bounds-check`, `--no-bounds-check` | Quiet by default |
-| `--strict-array-bounds-checking` | `--strict-bounds-check` | Quiet by default |
-| `--implicit-argument-casting`, `--no-implicit-argument-casting` | `--implicit-arg-cast`, `--no-implicit-arg-cast` | Quiet by default |
-| `--logical-casting` | `--logical-cast` | Quiet by default |
-| `--print-targets` | `--show-targets` | Quiet by default |
-| `--print-c-include-dir` | `--show-c-include-dir` | Quiet by default |
-| `--show-gpu-kernel-source` | `--show-gpu-kernel` | Quiet by default |
-| `--verify-all-passes` | `--verify-passes` | Quiet by default |
-| `--with-intrinsic-mods` | `--intrinsic-mods` | Quiet by default |
-| `--print-leading-space` | `--leading-space` | Quiet by default |
-| `--internal-procedure-thunks=N` | `--max-proc-thunks=N` | Quiet by default |
-| `--device-compiler=CMD` | `--gpu-compiler=CMD` | Quiet by default |
-| `--gpu-allow-cpu-fallback` | `--gpu-cpu-fallback` | Quiet by default |
-| `--gpu-loop-transforms=LIST` | `--gpu-loop-opts=LIST` | Quiet by default |
-| `--gpu-split-min-iterations=N` | `--gpu-split-min=N` | Quiet by default |
-| `--mangle-underscore` | `--mangle=underscore` | Quiet by default |
-| `--mangle-underscore-external` | `--mangle=underscore-ext` | Quiet by default |
-
-The quiet spellings are still widely used by build tools, wrappers, and user
-scripts (CMake, fpm, Spack, LAPACK ILP64 builds, the Fortran Playground, and
-existing CI scripts), so they do not emit a warning unless explicitly
-requested with `--warnings=deprecated-option`, `--warnings=extra`, or
-`--warnings=all`. Each one will begin warning by default once the tools that
-generate it have migrated; the schedule is tracked in
-[#21043](https://github.com/lfortran/lfortran/issues/21043) and
-[#21213](https://github.com/lfortran/lfortran/issues/21213).
-
-Control deprecation diagnostics with the `deprecated-option` selector:
-
-* `--no-warnings=deprecated-option` suppresses all deprecated-option warnings.
-* `--warnings=deprecated-option` (or `--warnings=extra` / `--warnings=all`)
-  enables reporting for all deprecated options, including the five quiet ones.
-* `--warnings-as-errors=deprecated-option` (or `--warnings-as-errors`) turns
-  reported deprecated-option warnings into errors; combine with
-  `--warnings=deprecated-option` to make the quiet spellings errors too.
-
-`--mcmodel=VALUE` is now `--code-model=VALUE`, and
-`-ffixed-line-length-N` is now `--fixed-line-length=N`
-(`-ffixed-line-length-none` and `-ffixed-line-length-0` are
-`--fixed-line-length=none`). The old spellings of these two options are
-already retired and rejected with a hint naming the replacement. Other `-f`,
-`-m` and `-W` options, such as `-Wall` or `-Werror`, are rejected; use the
-warning options above and `--linker-arg`. An empty linker argument, as in
-`-Wl,-rpath,,`, `-Wl,a,,b` or `--linker-arg=`, is rejected.
 
 ## Examples
 

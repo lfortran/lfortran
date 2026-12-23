@@ -46,7 +46,10 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Chdir,
     Rename,
     Etime,
+    GetLog,
     Itime,
+    FDate,
+    HostNm,
     Tokenize,
     AtomicDefine,
     AtomicRef,
@@ -127,6 +130,158 @@ namespace GetCwd {
     }
 
 } // namespace GetCwd
+
+namespace FDate {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1,
+            "fdate requires one argument", x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(GetCwd::valid_output(x.m_args[0]),
+                "fdate requires a scalar default-kind character output variable", x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_FDateSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (!GetCwd::valid_output(args[0])) {
+            append_error(diag, "fdate requires a scalar default-kind character output variable", loc);
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 1);
+        actuals.push_back(al, args[0]);
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::FDate), actuals.p, actuals.n, 0);
+    }
+
+    static inline ASR::stmt_t* instantiate_FDateSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& /*arg_types*/,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_fdate_subroutine");
+        fill_func_arg_sub("date", b.String(nullptr, ASR::AssumedLength), Out);
+        body.push_back(al, runtime_call(al, loc, fn_symtab, args[0], dep));
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace FDate
+
+namespace HostNm {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1 || x.n_args == 2,
+            "hostnm requires one or two arguments", x.base.base.loc, diagnostics);
+        if (x.n_args > 0) {
+            require_impl(GetCwd::valid_output(x.m_args[0]),
+                "hostnm requires a scalar default-kind character output variable", x.base.base.loc, diagnostics);
+        }
+        if (x.n_args == 2) {
+            ASR::ttype_t* type = expr_type(x.m_args[1]);
+            require_impl(is_integer(*type) && !is_array(type) && GetCwd::definable_output(x.m_args[1]),
+                "hostnm status must be a scalar integer output variable", x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_HostNmSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (!GetCwd::valid_output(args[0])) {
+            append_error(diag, "hostnm requires a scalar default-kind character output variable", loc);
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, args[0]);
+        if (args[1]) {
+            ASR::ttype_t* type = expr_type(args[1]);
+            if (!is_integer(*type) || is_array(type) || !GetCwd::definable_output(args[1])) {
+                append_error(diag, "hostnm status must be a scalar integer output variable", loc);
+                return nullptr;
+            }
+            actuals.push_back(al, args[1]);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::HostNm), actuals.p, actuals.n, 0);
+    }
+
+    static inline ASR::stmt_t* instantiate_HostNmSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_hostnm_subroutine");
+        fill_func_arg_sub("buffer", b.String(nullptr, ASR::AssumedLength), Out);
+        ASR::expr_t* status = runtime_call(al, loc, fn_symtab, args[0], dep);
+        if (arg_types.n == 2) {
+            fill_func_arg_sub("status", arg_types[1], Out);
+            status = CastingUtil::perform_casting(status, arg_types[1], al, loc);
+            body.push_back(al, b.Assignment(args[1], status));
+        } else {
+            ASR::expr_t* ignored = declare("status", int32, Local);
+            body.push_back(al, b.Assignment(ignored, status));
+        }
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace HostNm
+
+namespace GetLog {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1,
+            "getlog requires one argument", x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(GetCwd::valid_output(x.m_args[0]),
+                "getlog requires a scalar default-kind character output variable", x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_GetLog(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !GetCwd::valid_output(args[0])) {
+            append_error(diag, "getlog requires a scalar default-kind character output variable", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::GetLog), args.p, args.n, 0);
+    }
+
+    static inline ASR::stmt_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* buffer, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_getlog";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1));
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_subroutine_interface(
+            name, scope, types, {"buffer", "length"}, {false, true});
+        ASR::Variable_t* output = EXPR2VAR(ASR::down_cast<ASR::Function_t>(interface)->m_args[0]);
+        output->m_intent = ASR::intentType::Out;
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::call_arg_t> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, {loc, create_string_physical_cast(al, buffer, ASR::CChar)});
+        actuals.push_back(al, {loc, EXPR(ASR::make_StringLen_t(al, loc, buffer, int64, nullptr))});
+        return b.SubroutineCall(interface, actuals);
+    }
+
+    static inline ASR::stmt_t* instantiate_GetLog(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& /*arg_types*/,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_getlog_subroutine");
+        fill_func_arg_sub("buffer", b.String(nullptr, ASR::AssumedLength), Out);
+        body.push_back(al, runtime_call(al, loc, fn_symtab, args[0], dep));
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace GetLog
 
 namespace Etime {
 

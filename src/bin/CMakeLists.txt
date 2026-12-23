@@ -1,5 +1,6 @@
 set(LFORTRAN_SRC
     lfortran_command_line_parser.cpp
+    lfortran_option_docs.cpp
     lfortran.cpp
 )
 set(LFORTRAN_LINK_LIBRARIES

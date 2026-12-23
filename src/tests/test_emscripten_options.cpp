@@ -1,9 +1,12 @@
 #include <tests/doctest.h>
 #include <bin/lfortran_command_line_parser.h>
+#include <bin/lfortran_option_docs.h>
 #include <bin/emscripten_link_options.h>
 #include <libasr/diagnostics.h>
 
 #include <cstdio>
+#include <set>
+#include <sstream>
 
 using LCompilers::CommandLineInterface::LFortranCommandLineParser;
 using LCompilers::CommandLineInterface::emscripten_link_options;
@@ -1057,7 +1060,7 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
         {"--fixed-form", &Options::fixed_form, false, true},
         {"--implicit-interface", &Options::implicit_interface, true, true},
         {"--leading-space", &Options::print_leading_space, true, true},
-        {"--logical-cast", &Options::logical_casting, false, false},
+        {"--logical-casting", &Options::logical_casting, false, false},
         {"--legacy-array-sections", &Options::legacy_array_sections,
             false, true},
     };
@@ -1098,9 +1101,9 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
         .compiler_options.implicit_typing);
     CHECK(!parse_ok({"--implicit-typing", "--no-implicit-typing", "input.f90"})
         .compiler_options.implicit_typing);
-    CHECK(parse_ok({"--no-implicit-arg-cast", "--implicit-arg-cast", "input.f90"})
+    CHECK(parse_ok({"--no-implicit-arg-casting", "--implicit-arg-casting", "input.f90"})
         .compiler_options.implicit_argument_casting);
-    CHECK(!parse_ok({"--implicit-arg-cast", "--no-implicit-arg-cast", "input.f90"})
+    CHECK(!parse_ok({"--implicit-arg-casting", "--no-implicit-arg-casting", "input.f90"})
         .compiler_options.implicit_argument_casting);
 }
 
@@ -1171,7 +1174,8 @@ TEST_CASE("CLI options comply with naming, length, and 80-column --help policy")
     CHECK(help_text.find("--style-suggestions") != std::string::npos);
     CHECK(help_text.find("--continue-compilation") != std::string::npos);
     CHECK(help_text.find("--no-color") == std::string::npos);
-    CHECK(help_text.find("--implicit-arg-cast") != std::string::npos);
+    CHECK(help_text.find("--implicit-arg-casting") != std::string::npos);
+    CHECK(help_text.find("--logical-casting") != std::string::npos);
     CHECK(help_text.find("--show-targets") != std::string::npos);
     CHECK(help_text.find("--mangle LIST") != std::string::npos);
     CHECK(help_text.find("--max-proc-thunks INT") != std::string::npos);
@@ -1185,7 +1189,7 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
             "--show-targets", "--show-c-include-dir", "--show-gpu-kernel",
             "--dump-passes", "--dump-passes-f90", "--verify-passes",
             "--clean-temps", "--intrinsic-mods", "--leading-space",
-            "--realloc-lhs-arrays", "--implicit-arg-cast", "--logical-cast",
+            "--realloc-lhs-arrays", "--implicit-arg-casting", "--logical-casting",
             "--no-bounds-check", "--strict-bounds-check",
             "--max-proc-thunks=16", "--gpu-compiler=clang++",
             "--gpu-cpu-fallback", "--gpu-loop-opts=fuse,swap",
@@ -1320,7 +1324,7 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
         });
         REQUIRE(audited.option_warnings.size() == 3);
         CHECK(has_warning(audited.option_warnings, "--bounds-check"));
-        CHECK(has_warning(audited.option_warnings, "--implicit-arg-cast"));
+        CHECK(has_warning(audited.option_warnings, "--implicit-arg-casting"));
         CHECK(has_warning(audited.option_warnings, "--color=never"));
     }
 
@@ -1350,4 +1354,71 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
         });
         CHECK(silenced.option_warnings.empty());
     }
+}
+
+TEST_CASE("Every visible CLI option has a long description and --help=<option> formats cleanly")
+{
+    using namespace LCompilers::CommandLineInterface;
+    const char *argv[] = {"lfortran", "input.f90"};
+    LFortranCommandLineParser parser(2, argv);
+    REQUIRE_NOTHROW(parser.parse());
+
+    std::set<std::string> visible_keys;
+    for (const CLI::Option *opt : parser.app.get_options()) {
+        if (opt->get_group().empty() || opt->get_positional()) {
+            continue;
+        }
+        std::string key = canonical_option_key(opt);
+        visible_keys.insert(key);
+        const char *doc = get_option_long_doc(key);
+        CAPTURE(key);
+        REQUIRE(doc != nullptr);
+        CHECK(std::string(doc).size() >= 60);
+    }
+
+    // No orphaned long descriptions for removed/renamed options
+    for (const std::string &doc_key : get_all_documented_option_keys()) {
+        CAPTURE(doc_key);
+        CHECK(visible_keys.count(doc_key) == 1);
+    }
+
+    // Lookup by bare name, dashed name, single-letter name, or negated name
+    CHECK(find_option_for_help(parser.app, "fast") != nullptr);
+    CHECK(find_option_for_help(parser.app, "--fast") != nullptr);
+    CHECK(find_option_for_help(parser.app, "-O") != nullptr);
+    CHECK(find_option_for_help(parser.app, "O") != nullptr);
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "o")) == "-o");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "O")) == "-O");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "l")) == "-l");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "L")) == "-L");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "s")) == "-s");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "S")) == "-S");
+    CHECK(find_option_for_help(parser.app, "bounds-check") != nullptr);
+    CHECK(find_option_for_help(parser.app, "no-bounds-check") != nullptr);
+    CHECK(find_option_for_help(parser.app, "no-warnings") != nullptr);
+    CHECK(find_option_for_help(parser.app, "--pass") != nullptr);
+    CHECK(find_option_for_help(parser.app, "does-not-exist") == nullptr);
+
+    // Terminal rendering includes short + long description and wraps prose <= 80 cols
+    const CLI::Option *fast_opt = find_option_for_help(parser.app, "fast");
+    REQUIRE(fast_opt != nullptr);
+    std::string rendered = format_option_help_terminal(parser.app, fast_opt, 80);
+    CHECK(rendered.find("--fast") != std::string::npos);
+    CHECK(rendered.find("Negation: --no-fast") != std::string::npos);
+    CHECK(rendered.find("Recommended release mode") != std::string::npos);
+    std::istringstream lines(rendered);
+    std::string line;
+    while (std::getline(lines, line)) {
+        CAPTURE(line);
+        CHECK(line.size() <= 80);
+    }
+
+    // JSON dump produces structured output
+    std::ostringstream json_out;
+    dump_cli_docs_json(parser.app, json_out);
+    std::string json_str = json_out.str();
+    CHECK(json_str.find("\"groups\"") != std::string::npos);
+    CHECK(json_str.find("\"deprecated\"") != std::string::npos);
+    CHECK(json_str.find("\"warnings\"") != std::string::npos);
+    CHECK(json_str.find("\"--fast\"") != std::string::npos);
 }

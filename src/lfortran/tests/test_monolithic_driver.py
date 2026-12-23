@@ -16,6 +16,7 @@ def run_cmd(cmd, cwd):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         universal_newlines=True,
+        errors="replace",
     )
 
 
@@ -78,17 +79,18 @@ def test_multi_file_c_rejects_output_flag(lfortran, workdir):
         with open(os.path.join(cwd, "b.f90"), "w") as f:
             f.write("module b_mod\nend module\n")
 
-        p = run_cmd(
-            [lfortran, "--no-color", "-c", "a.f90", "b.f90", "-o", "out.o"],
-            cwd,
-        )
-        if p.returncode == 0:
-            failures.append("expected -c with multiple files and -o to fail")
-        elif "cannot specify -o with -c, -S or -E with multiple files" not in p.stdout:
-            failures.append(
-                "unexpected diagnostic for -c with multiple files and -o:\n"
-                + p.stdout
+        for flag, out_name in (("-c", "out.o"), ("-S", "out.s"), ("-E", "out.f90")):
+            p = run_cmd(
+                [lfortran, "--no-color", flag, "a.f90", "b.f90", "-o", out_name],
+                cwd,
             )
+            if p.returncode == 0:
+                failures.append(f"expected {flag} with multiple files and -o to fail")
+            elif "cannot specify -o with -c, -S or -E with multiple files" not in p.stdout:
+                failures.append(
+                    f"unexpected diagnostic for {flag} with multiple files and -o:\n"
+                    + p.stdout
+                )
     return failures
 
 
@@ -293,6 +295,42 @@ def test_monolithic_c_preserves_compile_options(lfortran, workdir):
         )
         if not failures:
             failures += expect_ok([exe], cwd, "run app with preserved -c options")
+    return failures
+
+
+def test_monolithic_underscore_external_duplicates(lfortran, workdir):
+    failures = []
+    sources = {
+        "main_ue.f90": "program main_ue\n    call ue_f()\nend program\n",
+        "ext1.f90": "subroutine ue_f()\nend subroutine\n",
+        "ext2.f90": "subroutine ue_f()\nend subroutine\n",
+        "label_f.f90": "subroutine ue_c() bind(c, name='ue_f')\nend subroutine\n",
+        "label_f_.f90": "subroutine ue_d() bind(c, name='ue_f_')\nend subroutine\n",
+    }
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+        base = [lfortran, "--no-color", "--implicit-interface", "--mangle=underscore-ext"]
+        failures += expect_ok(base + ["-c"] + list(sources), cwd, "compile objects")
+        if failures:
+            return failures
+        suffix = ".exe" if os.name == "nt" else ""
+        # The external procedure `ue_f` is named `ue_f_`: only the label
+        # "ue_f" differs from it.
+        for other, is_duplicate in [
+            ("ext2.o", True), ("label_f_.o", True), ("label_f.o", False),
+        ]:
+            exe = os.path.join(cwd, "app_" + other[:-2] + suffix)
+            p = run_cmd(base + ["main_ue.o", "ext1.o", other, "-o", exe], cwd)
+            if not is_duplicate and p.returncode != 0:
+                failures.append(f"linking ue_f with {other} failed:\n{p.stdout}")
+            elif is_duplicate and (p.returncode == 0
+                    or "duplicate global procedure 'ue_f_'" not in p.stdout):
+                failures.append(
+                    f"expected a duplicate procedure error for {other}, "
+                    f"got rc={p.returncode}:\n{p.stdout}"
+                )
     return failures
 
 
@@ -1589,6 +1627,706 @@ def test_monolithic_external_proc_uses_module_unreferenced_by_main(lfortran, wor
     return failures
 
 
+def test_multi_file_show_gpu_kernel(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "a.f90"), "w") as f:
+            f.write(
+                "module ma\n"
+                "implicit none\n"
+                "contains\n"
+                "subroutine scale_a(n, x)\n"
+                "integer, intent(in) :: n\n"
+                "real, intent(inout) :: x(n)\n"
+                "integer :: i\n"
+                "do concurrent (i = 1:n)\n"
+                "    x(i) = 2*x(i)\n"
+                "end do\n"
+                "end subroutine\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "b.f90"), "w") as f:
+            f.write(
+                "module mb\n"
+                "implicit none\n"
+                "contains\n"
+                "subroutine shift_b(n, x)\n"
+                "integer, intent(in) :: n\n"
+                "real, intent(inout) :: x(n)\n"
+                "integer :: i\n"
+                "do concurrent (i = 1:n)\n"
+                "    x(i) = x(i) + 1\n"
+                "end do\n"
+                "end subroutine\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "use_ma.f90"), "w") as f:
+            f.write(
+                "program use_ma\n"
+                "use ma, only: scale_a\n"
+                "implicit none\n"
+                "real :: x(16)\n"
+                "integer :: i\n"
+                "do concurrent (i = 1:16)\n"
+                "    x(i) = real(i)\n"
+                "end do\n"
+                "call scale_a(16, x)\n"
+                "end program\n"
+            )
+
+        for label, files in [("a_then_b", ["a.f90", "b.f90"]), ("b_then_a", ["b.f90", "a.f90"])]:
+            p = run_cmd(
+                [lfortran, "--no-color", "--gpu=cuda", "--show-gpu-kernel"] + files,
+                cwd,
+            )
+            if p.returncode != 0:
+                failures.append(f"--gpu=cuda --show-gpu-kernel ({label}) failed: {p.stdout}")
+            else:
+                if "scale_a" not in p.stdout or "shift_b" not in p.stdout:
+                    failures.append(
+                        f"--gpu=cuda --show-gpu-kernel ({label}) missing a kernel:\n{p.stdout}"
+                    )
+
+        # Deprecated quiet alias --show-gpu-kernel-source works identically
+        p_alias = run_cmd(
+            [lfortran, "--no-color", "--gpu=cuda", "--show-gpu-kernel-source", "a.f90", "b.f90"],
+            cwd,
+        )
+        if p_alias.returncode != 0:
+            failures.append(f"--gpu=cuda --show-gpu-kernel-source alias failed: {p_alias.stdout}")
+        elif "scale_a" not in p_alias.stdout or "shift_b" not in p_alias.stdout:
+            failures.append(
+                f"--gpu=cuda --show-gpu-kernel-source alias missing a kernel:\n{p_alias.stdout}"
+            )
+
+        p_metal = run_cmd(
+            [lfortran, "--no-color", "--gpu=metal", "--show-gpu-kernel", "a.f90", "b.f90"],
+            cwd,
+        )
+        if p_metal.returncode != 0:
+            failures.append(f"--gpu=metal --show-gpu-kernel failed: {p_metal.stdout}")
+        elif "scale_a" not in p_metal.stdout or "shift_b" not in p_metal.stdout:
+            failures.append(
+                f"--gpu=metal --show-gpu-kernel missing a kernel:\n{p_metal.stdout}"
+            )
+
+        p_use = run_cmd(
+            [lfortran, "--no-color", "--gpu=cuda", "--show-gpu-kernel", "use_ma.f90", "a.f90"],
+            cwd,
+        )
+        if p_use.returncode != 0:
+            failures.append(
+                f"--gpu=cuda --show-gpu-kernel with cross-file USE failed: {p_use.stdout}"
+            )
+        elif "scale_a" not in p_use.stdout or "use_ma" not in p_use.stdout:
+            failures.append(
+                f"--gpu=cuda --show-gpu-kernel with cross-file USE missing kernels:\n{p_use.stdout}"
+            )
+        if os.path.exists(os.path.join(cwd, "ma.mod")):
+            failures.append("--show-gpu-kernel should not write ma.mod to disk")
+
+        # Monolithic `.o` files passed to --show-gpu-kernel
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "a.f90", "b.f90"],
+            cwd,
+            "compile monolithic objects for --show-gpu-kernel",
+        )
+        p_obj = run_cmd(
+            [lfortran, "--no-color", "--gpu=cuda", "--show-gpu-kernel", "a.o", "b.o"],
+            cwd,
+        )
+        if p_obj.returncode != 0:
+            failures.append(
+                f"--gpu=cuda --show-gpu-kernel on .o files failed: {p_obj.stdout}"
+            )
+        elif "scale_a" not in p_obj.stdout or "shift_b" not in p_obj.stdout:
+            failures.append(
+                f"--gpu=cuda --show-gpu-kernel on .o files missing kernels:\n{p_obj.stdout}"
+            )
+    return failures
+
+
+def test_multi_file_show_llvm_and_cross_file_use(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "a.f90"), "w") as f:
+            f.write(
+                "module ma\n"
+                "implicit none\n"
+                "contains\n"
+                "integer function fn_a(x)\n"
+                "integer, intent(in) :: x\n"
+                "fn_a = x + 1\n"
+                "end function\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "b.f90"), "w") as f:
+            f.write(
+                "module mb\n"
+                "implicit none\n"
+                "contains\n"
+                "integer function fn_b(x)\n"
+                "integer, intent(in) :: x\n"
+                "fn_b = x + 2\n"
+                "end function\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "use_a.f90"), "w") as f:
+            f.write(
+                "program use_a\n"
+                "use ma, only: fn_a\n"
+                "implicit none\n"
+                "print *, fn_a(41)\n"
+                "end program\n"
+            )
+
+        p_llvm = run_cmd([lfortran, "--no-color", "--show-llvm", "a.f90", "b.f90"], cwd)
+        if p_llvm.returncode != 0:
+            failures.append(f"--show-llvm a.f90 b.f90 failed: {p_llvm.stdout}")
+        elif "__module_2_ma_fn_a" not in p_llvm.stdout or "__module_2_mb_fn_b" not in p_llvm.stdout:
+            failures.append(f"--show-llvm a.f90 b.f90 missing function:\n{p_llvm.stdout}")
+
+        # Consumer listed BEFORE provider, with no ma.mod on disk
+        p_rev = run_cmd([lfortran, "--no-color", "--show-llvm", "use_a.f90", "a.f90"], cwd)
+        if p_rev.returncode != 0:
+            failures.append(f"--show-llvm use_a.f90 a.f90 failed: {p_rev.stdout}")
+        elif "__module_2_ma_fn_a" not in p_rev.stdout or "define i32 @main(" not in p_rev.stdout:
+            failures.append(f"--show-llvm use_a.f90 a.f90 missing main or fn_a:\n{p_rev.stdout}")
+        if os.path.exists(os.path.join(cwd, "ma.mod")):
+            failures.append("--show-llvm should not write ma.mod to disk")
+
+        # --show-asm across multiple files
+        p_asm = run_cmd([lfortran, "--no-color", "--show-asm", "a.f90", "b.f90"], cwd)
+        if p_asm.returncode != 0:
+            failures.append(f"--show-asm a.f90 b.f90 failed: {p_asm.stdout}")
+        elif "__module_2_ma_fn_a" not in p_asm.stdout or "__module_2_mb_fn_b" not in p_asm.stdout:
+            failures.append(f"--show-asm a.f90 b.f90 missing symbol:\n{p_asm.stdout}")
+
+        # --separate-compilation --show-llvm emits both files sequentially
+        p_sep = run_cmd(
+            [lfortran, "--no-color", "--separate-compilation", "--show-llvm", "a.f90", "b.f90"],
+            cwd,
+        )
+        if p_sep.returncode != 0:
+            failures.append(f"--separate-compilation --show-llvm failed: {p_sep.stdout}")
+        elif "__module_2_ma_fn_a" not in p_sep.stdout or "__module_2_mb_fn_b" not in p_sep.stdout:
+            failures.append(
+                f"--separate-compilation --show-llvm missing function:\n{p_sep.stdout}"
+            )
+
+        # Monolithic `.o` files passed to --show-llvm and --show-asr
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "a.f90", "b.f90"],
+            cwd,
+            "compile monolithic objects for --show-llvm",
+        )
+        p_obj_llvm = run_cmd([lfortran, "--no-color", "--show-llvm", "a.o", "b.o"], cwd)
+        if p_obj_llvm.returncode != 0:
+            failures.append(f"--show-llvm a.o b.o failed: {p_obj_llvm.stdout}")
+        elif "__module_2_ma_fn_a" not in p_obj_llvm.stdout or "__module_2_mb_fn_b" not in p_obj_llvm.stdout:
+            failures.append(f"--show-llvm a.o b.o missing function:\n{p_obj_llvm.stdout}")
+    return failures
+
+
+def test_multi_file_show_asr_and_backends(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "a.f90"), "w") as f:
+            f.write(
+                "module ma\n"
+                "implicit none\n"
+                "contains\n"
+                "integer function add_a(x)\n"
+                "integer, intent(in) :: x\n"
+                "add_a = x + 1\n"
+                "end function\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "b.f90"), "w") as f:
+            f.write(
+                "module mb\n"
+                "implicit none\n"
+                "contains\n"
+                "integer function sub_b(x)\n"
+                "integer, intent(in) :: x\n"
+                "sub_b = x - 1\n"
+                "end function\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "use_a.f90"), "w") as f:
+            f.write(
+                "program main_use\n"
+                "use ma, only: add_a\n"
+                "use mb, only: sub_b\n"
+                "implicit none\n"
+                "print *, add_a(10) + sub_b(20)\n"
+                "end program\n"
+            )
+
+        for flag in ("--show-asr", "--show-c", "--show-cpp", "--show-fortran", "--show-wat"):
+            p = run_cmd([lfortran, "--no-color", flag, "use_a.f90", "a.f90", "b.f90"], cwd)
+            if p.returncode != 0:
+                failures.append(f"{flag} use_a.f90 a.f90 b.f90 failed: {p.stdout}")
+            elif "add_a" not in p.stdout or "sub_b" not in p.stdout:
+                failures.append(f"{flag} use_a.f90 a.f90 b.f90 missing symbol:\n{p.stdout}")
+
+        for flag in ("--show-asr", "--show-c", "--show-fortran"):
+            p = run_cmd([lfortran, "--no-color", flag, "a.f90", "b.f90"], cwd)
+            if p.returncode != 0:
+                failures.append(f"{flag} a.f90 b.f90 failed: {p.stdout}")
+            elif "add_a" not in p.stdout or "sub_b" not in p.stdout:
+                failures.append(f"{flag} a.f90 b.f90 missing symbol:\n{p.stdout}")
+
+        failures += expect_ok(
+            [lfortran, "--no-color", "--semantics-only", "use_a.f90", "a.f90", "b.f90"],
+            cwd,
+            "--semantics-only with reverse-order cross-file USE",
+        )
+
+        # -S with multiple files emits one .s file per input
+        s_dir = os.path.join(cwd, "asm_files")
+        os.makedirs(s_dir, exist_ok=True)
+        failures += expect_ok(
+            [lfortran, "--no-color", "-S", os.path.join(cwd, "a.f90"), os.path.join(cwd, "b.f90")],
+            s_dir,
+            "multi-file -S emits assembly for each input",
+        )
+        for expected_s in ("a.s", "b.s"):
+            if not os.path.isfile(os.path.join(s_dir, expected_s)):
+                failures.append(f"multi-file -S did not create {expected_s}")
+
+        # --dump-passes across multiple files in monolithic mode
+        dump_dir = os.path.join(cwd, "dump_passes")
+        os.makedirs(dump_dir, exist_ok=True)
+        p_dump = run_cmd(
+            [
+                lfortran, "--no-color", "--dump-passes", "--show-asr",
+                os.path.join(cwd, "a.f90"), os.path.join(cwd, "b.f90"),
+            ],
+            dump_dir,
+        )
+        if p_dump.returncode != 0:
+            failures.append(f"--dump-passes a.f90 b.f90 failed: {p_dump.stdout}")
+        else:
+            pass_files = sorted(
+                fn for fn in os.listdir(dump_dir) if fn.startswith("pass_") and fn.endswith(".clj")
+            )
+            if not pass_files:
+                failures.append("--dump-passes did not create any pass_*.clj files")
+            else:
+                with open(os.path.join(dump_dir, pass_files[0])) as pf:
+                    content = pf.read()
+                if "add_a" not in content or "sub_b" not in content:
+                    failures.append(
+                        f"--dump-passes {pass_files[0]} missing symbols from both files"
+                    )
+    return failures
+
+
+def test_multi_file_show_pre_asr_and_diagnostics(lfortran, workdir):
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "a.f90"), "w") as f:
+            f.write(
+                "module ma\n"
+                "    integer, parameter :: val_a = 1\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "b.f90"), "w") as f:
+            f.write(
+                "module mb\n"
+                "    integer, parameter :: val_b = 2\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "fixed_c.f"), "w") as f:
+            f.write(
+                "C     Fixed form file\n"
+                "      SUBROUTINE SUB_FIXED(X)\n"
+                "      INTEGER X\n"
+                "      X = X + 1\n"
+                "      END\n"
+            )
+        with open(os.path.join(cwd, "helper.c"), "w") as f:
+            f.write("int c_helper(void) { return 0; }\n")
+        with open(os.path.join(cwd, "bad_b.f90"), "w") as f:
+            f.write(
+                "module bad_mb\n"
+                "    implicit none\n"
+                "    integer :: x = 'not_an_int'\n"
+                "end module\n"
+            )
+
+        for flag in ("--show-ast", "--show-ast-f90", "--show-tokens", "--show-prescan", "-E"):
+            p = run_cmd([lfortran, "--no-color", flag, "a.f90", "b.f90"], cwd)
+            if p.returncode != 0:
+                failures.append(f"{flag} a.f90 b.f90 failed: {p.stdout}")
+            elif "val_a" not in p.stdout or "val_b" not in p.stdout:
+                failures.append(f"{flag} a.f90 b.f90 missing content from both files:\n{p.stdout}")
+
+        p_mix = run_cmd(
+            [lfortran, "--no-color", "--fixed-form-infer", "--show-ast", "a.f90", "fixed_c.f"],
+            cwd,
+        )
+        if p_mix.returncode != 0:
+            failures.append(f"--fixed-form-infer --show-ast mixed failed: {p_mix.stdout}")
+        elif "val_a" not in p_mix.stdout or "sub_fixed" not in p_mix.stdout.lower():
+            failures.append(f"--fixed-form-infer --show-ast mixed missing units:\n{p_mix.stdout}")
+
+        # Non-Fortran input with --show-* produces clear lowercase diagnostic
+        for flag_args in (
+            ["--show-llvm"],
+            ["--gpu=cuda", "--show-gpu-kernel"],
+            ["--show-ast"],
+        ):
+            p_nonf = run_cmd([lfortran, "--no-color"] + flag_args + ["a.f90", "helper.c"], cwd)
+            if p_nonf.returncode == 0:
+                failures.append(f"expected {' '.join(flag_args)} a.f90 helper.c to fail")
+            elif "helper.c" not in p_nonf.stdout or "error:" not in p_nonf.stdout:
+                failures.append(
+                    f"expected clear lowercase diagnostic for {' '.join(flag_args)} helper.c:\n{p_nonf.stdout}"
+                )
+
+        # Single-document / position-based LSP CLI options reject >1 file cleanly
+        for flag_args in (
+            ["--lookup-name", "--line=1", "--column=1"],
+            ["--rename-symbol", "--line=1", "--column=1"],
+            ["--show-document-symbols"],
+            ["--show-errors"],
+        ):
+            p_lsp = run_cmd([lfortran, "--no-color"] + flag_args + ["a.f90", "b.f90"], cwd)
+            if p_lsp.returncode == 0:
+                failures.append(f"expected {' '.join(flag_args)} with 2 files to fail")
+            elif "single input file" not in p_lsp.stdout:
+                failures.append(
+                    f"expected 'single input file' diagnostic for {' '.join(flag_args)}:\n{p_lsp.stdout}"
+                )
+
+        # Multi-file diagnostic reports the second file's name and line accurately
+        p_err = run_cmd([lfortran, "--no-color", "--show-llvm", "a.f90", "bad_b.f90"], cwd)
+        if p_err.returncode == 0:
+            failures.append("expected --show-llvm a.f90 bad_b.f90 to fail on semantic error")
+        elif "bad_b.f90:3" not in p_err.stdout:
+            failures.append(f"expected bad_b.f90:3 in multi-file diagnostic:\n{p_err.stdout}")
+
+        # Single-file --separate-compilation --show-* rejects non-Fortran inputs cleanly
+        # while preserving direct .asr input support
+        failures += expect_ok(
+            [lfortran, "--no-color", "--separate-compilation", "-c", "a.f90", "-o", "sep_a.o"],
+            cwd,
+            "compile separate-compilation native object sep_a.o",
+        )
+        for bad_file in ("helper.c", "sep_a.o"):
+            for flag_args in (
+                ["--separate-compilation", "--show-llvm"],
+                ["--separate-compilation", "--dump-passes"],
+            ):
+                p_sep_bad = run_cmd([lfortran, "--no-color"] + flag_args + [bad_file], cwd)
+                if p_sep_bad.returncode == 0:
+                    failures.append(f"expected {' '.join(flag_args)} {bad_file} to fail")
+                elif (
+                    "does not support non-Fortran input file" not in p_sep_bad.stdout
+                    or bad_file not in p_sep_bad.stdout
+                ):
+                    failures.append(
+                        f"expected clean non-Fortran diagnostic for {' '.join(flag_args)} "
+                        f"{bad_file}:\n{p_sep_bad.stdout}"
+                    )
+
+        # Native object without monolithic ASR gets a clear diagnostic in monolithic --show-*
+        p_nat_obj = run_cmd([lfortran, "--no-color", "--show-llvm", "sep_a.o"], cwd)
+        if p_nat_obj.returncode == 0:
+            failures.append("expected --show-llvm sep_a.o (native object) to fail")
+        elif (
+            "native object file 'sep_a.o' without monolithic ASR" not in p_nat_obj.stdout
+        ):
+            failures.append(
+                f"expected native object diagnostic for --show-llvm sep_a.o:\n{p_nat_obj.stdout}"
+            )
+
+        # Direct .asr input still works with --separate-compilation --show-asr/--show-llvm
+        asr_path = os.path.join(cwd, "prog.asr")
+        with open(asr_path, "w") as f:
+            f.write(
+                "(TranslationUnit\n"
+                "  (SymbolTable\n"
+                "    0\n"
+                "    {\n"
+                "      \"prog_asr\" (Program\n"
+                "        (SymbolTable 1 {})\n"
+                "        \"prog_asr\"\n"
+                "        []\n"
+                "        []\n"
+                "        nil\n"
+                "      )\n"
+                "    }\n"
+                "  )\n"
+                "  []\n"
+                "  nil\n"
+                ")\n"
+            )
+        p_from_asr = run_cmd(
+            [lfortran, "--no-color", "--separate-compilation", "--show-asr", "prog.asr"],
+            cwd,
+        )
+        if p_from_asr.returncode != 0 or "prog_asr" not in p_from_asr.stdout:
+            failures.append(
+                f"--separate-compilation --show-asr prog.asr failed:\n{p_from_asr.stdout}"
+            )
+        p_from_asr_llvm = run_cmd(
+            [lfortran, "--no-color", "--separate-compilation", "--show-llvm", "prog.asr"],
+            cwd,
+        )
+        if p_from_asr_llvm.returncode != 0 or "define i32 @main(" not in p_from_asr_llvm.stdout:
+            failures.append(
+                f"--separate-compilation --show-llvm prog.asr failed:\n{p_from_asr_llvm.stdout}"
+            )
+    return failures
+
+
+def test_dump_passes_with_mixed_fortran_and_c_link(lfortran, workdir):
+    if os.name == "nt":
+        return []
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    if not cc:
+        return []
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "a.f90"), "w") as f:
+            f.write(
+                "module ma_dump\n"
+                "implicit none\n"
+                "contains\n"
+                "integer function fn_a(x)\n"
+                "integer, intent(in) :: x\n"
+                "fn_a = x + 1\n"
+                "end function\n"
+                "end module\n"
+            )
+        with open(os.path.join(cwd, "use_a.f90"), "w") as f:
+            f.write(
+                "program use_a\n"
+                "use ma_dump, only: fn_a\n"
+                "use iso_c_binding, only: c_int\n"
+                "implicit none\n"
+                "interface\n"
+                "    integer(c_int) function c_add(x) bind(c, name='c_add')\n"
+                "        import :: c_int\n"
+                "        integer(c_int), value :: x\n"
+                "    end function\n"
+                "end interface\n"
+                "if (fn_a(40) + c_add(1) /= 42) error stop 1\n"
+                "print *, fn_a(40) + c_add(1)\n"
+                "end program\n"
+            )
+        with open(os.path.join(cwd, "single.f90"), "w") as f:
+            f.write(
+                "program single_dump\n"
+                "use iso_c_binding, only: c_int\n"
+                "implicit none\n"
+                "interface\n"
+                "    integer(c_int) function c_add(x) bind(c, name='c_add')\n"
+                "        import :: c_int\n"
+                "        integer(c_int), value :: x\n"
+                "    end function\n"
+                "end interface\n"
+                "if (c_add(42) /= 42) error stop 1\n"
+                "print *, c_add(42)\n"
+                "end program\n"
+            )
+        with open(os.path.join(cwd, "helper.c"), "w") as f:
+            f.write("int c_add(int x) { return x; }\n")
+
+        failures += expect_ok(
+            [cc, "-c", "helper.c", "-o", "helper.o"],
+            cwd,
+            "compile helper.c for --dump-passes mixed link test",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "a.f90", "use_a.f90"],
+            cwd,
+            "compile monolithic a.o and use_a.o for --dump-passes mixed link test",
+        )
+
+        # 1. Multi-file Fortran + helper.c
+        d1 = os.path.join(cwd, "d_multi_c")
+        os.makedirs(d1, exist_ok=True)
+        exe1 = os.path.join(d1, "app")
+        p1 = run_cmd(
+            [
+                lfortran, "--no-color", "--dump-passes",
+                os.path.join(cwd, "use_a.f90"),
+                os.path.join(cwd, "a.f90"),
+                os.path.join(cwd, "helper.c"),
+                "-o", exe1,
+            ],
+            d1,
+        )
+        if p1.returncode != 0:
+            failures.append(f"--dump-passes use_a.f90 a.f90 helper.c -o app failed:\n{p1.stdout}")
+        else:
+            pass_files = sorted(
+                fn for fn in os.listdir(d1) if fn.startswith("pass_") and fn.endswith(".clj")
+            )
+            if not pass_files:
+                failures.append("--dump-passes use_a.f90 a.f90 helper.c did not dump pass_*.clj")
+            else:
+                with open(os.path.join(d1, pass_files[0])) as pf:
+                    txt = pf.read()
+                if "fn_a" not in txt or "use_a" not in txt:
+                    failures.append(f"{pass_files[0]} missing symbols from merged Fortran units")
+            r1 = run_cmd([exe1], d1)
+            if r1.returncode != 0 or r1.stdout.strip() != "42":
+                failures.append(f"app from --dump-passes + helper.c failed: rc={r1.returncode} out={r1.stdout!r}")
+
+        # 2. Multi-file Fortran + native helper.o
+        d2 = os.path.join(cwd, "d_multi_o")
+        os.makedirs(d2, exist_ok=True)
+        exe2 = os.path.join(d2, "app")
+        p2 = run_cmd(
+            [
+                lfortran, "--no-color", "--dump-passes",
+                os.path.join(cwd, "use_a.f90"),
+                os.path.join(cwd, "a.f90"),
+                os.path.join(cwd, "helper.o"),
+                "-o", exe2,
+            ],
+            d2,
+        )
+        if p2.returncode != 0:
+            failures.append(f"--dump-passes use_a.f90 a.f90 helper.o -o app failed:\n{p2.stdout}")
+        else:
+            r2 = run_cmd([exe2], d2)
+            if r2.returncode != 0 or r2.stdout.strip() != "42":
+                failures.append(f"app from --dump-passes + helper.o failed: rc={r2.returncode} out={r2.stdout!r}")
+
+        # 3. Single Fortran + helper.c with --dump-passes-f90
+        d3 = os.path.join(cwd, "d_single_f90")
+        os.makedirs(d3, exist_ok=True)
+        exe3 = os.path.join(d3, "app")
+        p3 = run_cmd(
+            [
+                lfortran, "--no-color", "--dump-passes-f90",
+                os.path.join(cwd, "single.f90"),
+                os.path.join(cwd, "helper.c"),
+                "-o", exe3,
+            ],
+            d3,
+        )
+        if p3.returncode != 0:
+            failures.append(f"--dump-passes-f90 single.f90 helper.c -o app failed:\n{p3.stdout}")
+        else:
+            f_dumps = sorted(
+                fn for fn in os.listdir(d3) if fn.startswith("pass_fortran_") and fn.endswith(".f90")
+            )
+            if not f_dumps:
+                failures.append("--dump-passes-f90 did not create pass_fortran_*.f90")
+            r3 = run_cmd([exe3], d3)
+            if r3.returncode != 0 or r3.stdout.strip() != "42":
+                failures.append(f"app from --dump-passes-f90 failed: rc={r3.returncode} out={r3.stdout!r}")
+
+        # 4. Monolithic .o + native helper.o with --dump-passes
+        d4 = os.path.join(cwd, "d_mono_o")
+        os.makedirs(d4, exist_ok=True)
+        exe4 = os.path.join(d4, "app")
+        p4 = run_cmd(
+            [
+                lfortran, "--no-color", "--dump-passes",
+                os.path.join(cwd, "use_a.o"),
+                os.path.join(cwd, "a.o"),
+                os.path.join(cwd, "helper.o"),
+                "-o", exe4,
+            ],
+            d4,
+        )
+        if p4.returncode != 0:
+            failures.append(f"--dump-passes use_a.o a.o helper.o -o app failed:\n{p4.stdout}")
+        else:
+            r4 = run_cmd([exe4], d4)
+            if r4.returncode != 0 or r4.stdout.strip() != "42":
+                failures.append(f"app from --dump-passes on monolithic .o + helper.o failed: rc={r4.returncode} out={r4.stdout!r}")
+
+        # 5. --separate-compilation --dump-passes with single Fortran + helper.c
+        d5 = os.path.join(cwd, "d_sep_c")
+        os.makedirs(d5, exist_ok=True)
+        exe5 = os.path.join(d5, "app")
+        p5 = run_cmd(
+            [
+                lfortran, "--no-color", "--separate-compilation", "--dump-passes",
+                os.path.join(cwd, "single.f90"),
+                os.path.join(cwd, "helper.c"),
+                "-o", exe5,
+            ],
+            d5,
+        )
+        if p5.returncode != 0:
+            failures.append(f"--separate-compilation --dump-passes single.f90 helper.c failed:\n{p5.stdout}")
+        else:
+            r5 = run_cmd([exe5], d5)
+            if r5.returncode != 0 or r5.stdout.strip() != "42":
+                failures.append(f"app from --separate-compilation --dump-passes failed: rc={r5.returncode} out={r5.stdout!r}")
+
+        # 6. Multi-file --dump-passes -c preserves merged pass_00_initial_asr_02.clj
+        # without being overwritten by per-file -c fall-through
+        d6 = os.path.join(cwd, "d_multi_c_obj")
+        os.makedirs(d6, exist_ok=True)
+        p6 = run_cmd(
+            [
+                lfortran, "--no-color", "--dump-passes", "-c",
+                os.path.join(cwd, "a.f90"),
+                os.path.join(cwd, "use_a.f90"),
+            ],
+            d6,
+        )
+        if p6.returncode != 0:
+            failures.append(f"--dump-passes -c a.f90 use_a.f90 failed:\n{p6.stdout}")
+        else:
+            p00 = os.path.join(d6, "pass_00_initial_asr_02.clj")
+            if not os.path.isfile(p00):
+                failures.append("--dump-passes -c did not create pass_00_initial_asr_02.clj")
+            else:
+                with open(p00) as pf:
+                    txt00 = pf.read()
+                if "fn_a" not in txt00 or "use_a" not in txt00:
+                    failures.append(
+                        "--dump-passes -c pass_00_initial_asr_02.clj missing symbols from both files"
+                    )
+
+        # 7. Deprecated aliases --dump-all-passes / --dump-all-passes-fortran still work identically
+        d7 = os.path.join(cwd, "d_alias")
+        os.makedirs(d7, exist_ok=True)
+        exe7 = os.path.join(d7, "app")
+        p7 = run_cmd(
+            [
+                lfortran, "--no-color", "--dump-all-passes",
+                os.path.join(cwd, "use_a.f90"),
+                os.path.join(cwd, "a.f90"),
+                os.path.join(cwd, "helper.c"),
+                "-o", exe7,
+            ],
+            d7,
+        )
+        if p7.returncode != 0:
+            failures.append(f"--dump-all-passes alias failed:\n{p7.stdout}")
+        else:
+            r7 = run_cmd([exe7], d7)
+            if r7.returncode != 0 or r7.stdout.strip() != "42":
+                failures.append(f"app from --dump-all-passes alias failed: rc={r7.returncode} out={r7.stdout!r}")
+
+        # 8. Non-Fortran-only inputs with --dump-passes / --dump-passes-f90 fail cleanly
+        # naming the canonical active flag
+        for flag, target, expected_substr in (
+            ("--dump-passes", "helper.c", "'--dump-passes' does not support non-Fortran input file 'helper.c'"),
+            ("--dump-passes-f90", "helper.o", "'--dump-passes-f90' does not support native object file 'helper.o' without monolithic ASR"),
+            ("--dump-all-passes", "helper.c", "'--dump-passes' does not support non-Fortran input file 'helper.c'"),
+        ):
+            p_bad = run_cmd([lfortran, "--no-color", flag, target], cwd)
+            if p_bad.returncode == 0:
+                failures.append(f"expected {flag} {target} to fail")
+            elif expected_substr not in p_bad.stdout:
+                failures.append(f"unexpected diagnostic for {flag} {target}:\n{p_bad.stdout}")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -1608,6 +2346,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_c_preserves_compile_options(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_underscore_external_duplicates(
         args.lfortran, args.workdir
     )
     failures += test_monolithic_c_gpu_offload_diagnostics(
@@ -1642,6 +2383,13 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_external_proc_uses_module_unreferenced_by_main(
+        args.lfortran, args.workdir
+    )
+    failures += test_multi_file_show_gpu_kernel(args.lfortran, args.workdir)
+    failures += test_multi_file_show_llvm_and_cross_file_use(args.lfortran, args.workdir)
+    failures += test_multi_file_show_asr_and_backends(args.lfortran, args.workdir)
+    failures += test_multi_file_show_pre_asr_and_diagnostics(args.lfortran, args.workdir)
+    failures += test_dump_passes_with_mixed_fortran_and_c_link(
         args.lfortran, args.workdir
     )
 

@@ -5,12 +5,12 @@ end type prif_coarray_handle
 program coshape_01
 implicit none
 integer(4), pointer :: x
-call __module_prif_prif_init()
-call __module_prif_prif_sync_all()
+call __module_4_prif_prif_init()
+call __module_4_prif_prif_sync_all()
 if (Any(lcompilers_prif_coshape_corank1_k8(__cac_x__coarray_handle) /= [2_8])) then
-    call __module_prif_prif_error_stop(.false.)
+    call __module_4_prif_prif_error_stop(.false.)
 end if
-call __module_prif_prif_stop(.false.)
+call __module_4_prif_prif_stop(.false.)
 
 contains
 
@@ -18,15 +18,15 @@ subroutine __lfortran_global_init_coshape_01()
     logical(4), save :: __lfortran_global_init_done = .false.
     if (.not. __lfortran_global_init_done) then
         __lfortran_global_init_done = .true.
-        call __module_prif_prif_init()
-        call __module_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(), __cac_x__coarray_handle,&
+        call __module_4_prif_prif_init()
+        call __module_4_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(), __cac_x__coarray_handle,&
          __cac_x__coarray_data)
         call c_f_pointer(__cac_x__coarray_data, x)
     end if
 end subroutine __lfortran_global_init_coshape_01
 
 interface
-    subroutine __module_prif_prif_allocate_coarray(lcobounds, ucobounds, size_in_bytes, final_proc, coarray_handle,&
+    subroutine __module_4_prif_prif_allocate_coarray(lcobounds, ucobounds, size_in_bytes, final_proc, coarray_handle,&
          allocated_memory, stat, errmsg, errmsg_alloc)
         type(c_ptr), intent(out) :: allocated_memory
         type(prif_coarray_handle), intent(out) :: coarray_handle
@@ -37,51 +37,51 @@ interface
         integer(8), intent(in) :: size_in_bytes
         integer(4), intent(out), optional :: stat
         integer(8), dimension(:), intent(in) :: ucobounds
-    end subroutine __module_prif_prif_allocate_coarray
+    end subroutine __module_4_prif_prif_allocate_coarray
 end interface
 
 interface
-    subroutine __module_prif_prif_coshape(coarray_handle, sizes)
+    subroutine __module_4_prif_prif_coshape(coarray_handle, sizes)
         type(prif_coarray_handle), intent(in) :: coarray_handle
         integer(8), dimension(:), intent(out) :: sizes
-    end subroutine __module_prif_prif_coshape
+    end subroutine __module_4_prif_prif_coshape
 end interface
 
 interface
-    subroutine __module_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
+    subroutine __module_4_prif_prif_error_stop(quiet, stop_code_int, stop_code_char)
         logical(1), intent(in) :: quiet
         character(len=*, kind=1), intent(in), optional :: stop_code_char
         integer(4), intent(in), optional :: stop_code_int
-    end subroutine __module_prif_prif_error_stop
+    end subroutine __module_4_prif_prif_error_stop
 end interface
 
 interface
-    subroutine __module_prif_prif_init(stat)
+    subroutine __module_4_prif_prif_init(stat)
         integer(4), intent(out), optional :: stat
-    end subroutine __module_prif_prif_init
+    end subroutine __module_4_prif_prif_init
 end interface
 
 interface
-    subroutine __module_prif_prif_stop(quiet, stop_code_int, stop_code_char)
+    subroutine __module_4_prif_prif_stop(quiet, stop_code_int, stop_code_char)
         logical(1), intent(in) :: quiet
         character(len=*, kind=1), intent(in), optional :: stop_code_char
         integer(4), intent(in), optional :: stop_code_int
-    end subroutine __module_prif_prif_stop
+    end subroutine __module_4_prif_prif_stop
 end interface
 
 interface
-    subroutine __module_prif_prif_sync_all(stat, errmsg, errmsg_alloc)
+    subroutine __module_4_prif_prif_sync_all(stat, errmsg, errmsg_alloc)
         character(len=*, kind=1), intent(inout), optional :: errmsg
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
-    end subroutine __module_prif_prif_sync_all
+    end subroutine __module_4_prif_prif_sync_all
 end interface
 
 function lcompilers_prif_coshape_corank1_k8(coarray_handle) result(result)
     type(prif_coarray_handle), intent(in) :: coarray_handle
     integer(8), dimension(1), value :: result
     integer(8), dimension(int(1, kind=8):(int(1, kind=8))+(int(1, kind=8))-1) :: sizes
-    call __module_prif_prif_coshape(coarray_handle, sizes)
+    call __module_4_prif_prif_coshape(coarray_handle, sizes)
     result = int(sizes, kind=8)
 end function lcompilers_prif_coshape_corank1_k8
 

@@ -1,0 +1,5 @@
+semantic error: duplicate default clause in openmp directive
+ --> tests/errors/openmp_default_07.f90:4:1
+  |
+4 | !$omp parallel do default(private) default(shared) shared(a)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

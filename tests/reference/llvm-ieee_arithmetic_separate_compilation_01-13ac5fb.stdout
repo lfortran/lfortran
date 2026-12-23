@@ -4,7 +4,7 @@ target datalayout = "..."
 
 @ieee_sc_cb_ = global <{ i32 }> <{ i32 1 }>, align 4
 
-define weak_odr i32 @__module_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x) {
+define weak_odr i32 @__module_70_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x) {
 .entry:
   %r = alloca i32, align 4
   %0 = load double, double* %x, align 8
@@ -21,10 +21,10 @@ FINALIZE_SYMTABLE_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_: ; preds = %
   ret i32 %3
 }
 
-define i32 @__module_ieee_arithmetic_separate_compilation_01_is_nan_8(double* %x) {
+define i32 @__module_39_ieee_arithmetic_separate_compilation_01_is_nan_8(double* %x) {
 .entry:
   %is_nan_8 = alloca i32, align 4
-  %0 = call i32 @__module_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
+  %0 = call i32 @__module_70_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
   store i32 %0, i32* %is_nan_8, align 4
   br label %return
 
@@ -36,13 +36,13 @@ FINALIZE_SYMTABLE_is_nan_8:                       ; preds = %return
   ret i32 %1
 }
 
-define i32 @__module_ieee_arithmetic_separate_compilation_01_is_nan_block(double* %x) {
+define i32 @__module_39_ieee_arithmetic_separate_compilation_01_is_nan_block(double* %x) {
 .entry:
   %is_nan_block = alloca i32, align 4
   br label %blk.start
 
 blk.start:                                        ; preds = %.entry
-  %0 = call i32 @__module_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
+  %0 = call i32 @__module_70_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
   store i32 %0, i32* %is_nan_block, align 4
   br label %blk.end
 
@@ -60,10 +60,10 @@ FINALIZE_SYMTABLE_is_nan_block:                   ; preds = %return
   ret i32 %1
 }
 
-define i32 @__module_ieee_arithmetic_separate_compilation_01_is_nan_subm(double* %x) {
+define i32 @__module_39_ieee_arithmetic_separate_compilation_01_is_nan_subm(double* %x) {
 .entry:
   %is_nan_subm = alloca i32, align 4
-  %0 = call i32 @__module_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
+  %0 = call i32 @__module_70_lfortran_intrinsic_ieee_arithmetic_lfortran_intrinsic_ieee_arithmetic__lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan_(double* %x)
   store i32 %0, i32* %is_nan_subm, align 4
   br label %return
 

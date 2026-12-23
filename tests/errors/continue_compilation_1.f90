@@ -1749,10 +1749,10 @@ end subroutine
 
 ! `w%u(2)` with `w` an array takes one element of the component out of every
 ! element of the base, so what it denotes is strided by the size of an element
-! of `w`. Passing it would hand the callee the elements that follow the first
-! one in memory instead, and an `intent(inout)` or `intent(out)` dummy would
-! write them back. It is rejected until the argument is built by gathering the
-! elements it names.
+! of `w`. Passing it to a procedure is now supported via copy-in/copy-out in
+! `array_struct_temporary`, so these calls must not produce semantic errors.
+! Keep this fixture intact so line numbers below do not shift.
+!
 subroutine element_of_array_component_as_argument_in_continue_compilation_1()
     implicit none
     type :: eac_t
@@ -1763,8 +1763,8 @@ subroutine element_of_array_component_as_argument_in_continue_compilation_1()
     w(2)%u = [4, 5, 6]
     print *, w%u(2)
     print *, size(w%u(2))
-    call eac_inout(w%u(2))  ! {Error} Passing an element of an array component of an array as an argument is not supported yet
-    call eac_in(w%u(2))  ! {Error} Passing an element of an array component of an array as an argument is not supported yet
+    call eac_inout(w%u(2))
+    call eac_in(w%u(2))
 contains
     subroutine eac_inout(a)
         integer, intent(inout) :: a(:)
@@ -2226,7 +2226,7 @@ end subroutine common_object_allocatable_error
 
 subroutine common_object_coarray_error()
     implicit none
-    integer :: c[*]
+    integer, save :: c[*]
     common /cc1_coarray_blk/ c  ! {Error} coarray 'c' cannot be in a common block
 end subroutine common_object_coarray_error
 
@@ -6931,17 +6931,131 @@ contains
     end subroutine
 end module
 
-module cc1_coarray_local_m
+! Private module-level `assignment(=)` cannot be imported by USE ONLY.
+module cc1_priv_assign_default_m
+    implicit none
+    private
+    public :: t
+    type :: t
+        integer :: n
+    end type
+    interface assignment(=)
+        module procedure copy
+    end interface
 contains
-    subroutine cc1_coarray_local_without_save()
-        integer :: c[*]  ! {Error} a coarray must be a dummy argument or have the allocatable or save attribute
-        c = 1
-    end subroutine
-
-    subroutine cc1_coarray_block_without_save()
-        block
-            integer :: d[*]  ! {Error} a coarray must be a dummy argument or have the allocatable or save attribute
-            d = 1
-        end block
+    subroutine copy(left, right)
+        type(t), intent(out) :: left
+        type(t), intent(in) :: right
+        left%n = -right%n
     end subroutine
 end module
+
+module cc1_priv_assign_explicit_m
+    implicit none
+    private :: assignment(=)
+    type :: t
+        integer :: n
+    end type
+    interface assignment(=)
+        module procedure copy
+    end interface
+contains
+    subroutine copy(left, right)
+        type(t), intent(out) :: left
+        type(t), intent(in) :: right
+        left%n = -right%n
+    end subroutine
+end module
+
+subroutine cc1_priv_assign_use_default()
+    use cc1_priv_assign_default_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_default_m`
+end subroutine
+
+subroutine cc1_priv_assign_use_explicit()
+    use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
+end subroutine
+
+! Pointer components in structure constructors follow F2018 7.5.10 / 10.2.2.3
+! type compatibility rules for derived and polymorphic types.
+subroutine cc1_struct_ctor_poly_ptr_mismatch(cb, cc, tb, tc, to, up)
+    implicit none
+    type :: base_t
+        integer :: id = 10
+    end type
+    type, extends(base_t) :: child_t
+        integer :: extra = 20
+    end type
+    type :: other_t
+        integer :: id = 30
+    end type
+    type :: box_type_base
+        type(base_t), pointer :: p => null()
+    end type
+    type :: box_class_base
+        class(base_t), pointer :: p => null()
+    end type
+    type :: box_class_child
+        class(child_t), pointer :: p => null()
+    end type
+    type :: box_int
+        integer, pointer :: p => null()
+    end type
+    class(base_t), intent(in), target :: cb
+    class(child_t), intent(in), target :: cc
+    type(base_t), intent(in), target :: tb
+    type(child_t), intent(in), target :: tc
+    type(other_t), intent(in), target :: to
+    class(*), intent(in), target :: up
+    type(box_type_base) :: b
+    type(box_class_base) :: c
+    type(box_class_child) :: cch
+    type(box_int) :: bi
+
+    ! Valid: same declared type or extension for polymorphic pointer.
+    b = box_type_base(p=cb)
+    b = box_type_base(p=tb)
+    c = box_class_base(p=cb)
+    c = box_class_base(p=cc)
+    c = box_class_base(p=tb)
+    c = box_class_base(p=tc)
+
+    ! Invalid: mismatched derived or polymorphic types.
+    b = box_type_base(p=tc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=cc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type type(base_t)
+    c = box_class_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type class(base_t)
+    cch = box_class_child(p=cb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    cch = box_class_child(p=tb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    bi = box_int(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
+end subroutine
+
+! GNU GETLOG needs a definable scalar default character output, warns as a GNU
+! extension, and is impure. A user procedure named getlog shadows it.
+subroutine cc1_getlog_errors(cc1_gl_in)
+    character(*), intent(in) :: cc1_gl_in
+    character(100) :: cc1_gl_c, cc1_gl_arr(2)
+    integer :: cc1_gl_i
+    call getlog(cc1_gl_i)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog(cc1_gl_arr)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog('xxx')  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog(cc1_gl_in)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog()  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+    call getlog(cc1_gl_c, cc1_gl_i)  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+    call getlog(cc1_gl_c)
+end subroutine cc1_getlog_errors
+
+pure subroutine cc1_getlog_pure(cc1_gl_c)
+    character(*), intent(out) :: cc1_gl_c
+    call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+end subroutine cc1_getlog_pure
+
+subroutine cc1_getlog_shadow()
+    integer :: cc1_gl_n
+    call getlog(cc1_gl_n)
+contains
+    subroutine getlog(cc1_gl_n)
+        integer, intent(out) :: cc1_gl_n
+        cc1_gl_n = 1
+    end subroutine getlog
+end subroutine cc1_getlog_shadow

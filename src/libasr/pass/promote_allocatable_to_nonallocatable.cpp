@@ -742,7 +742,35 @@ class FixArrayPhysicalCast: public ASR::BaseExprReplacer<FixArrayPhysicalCast> {
                 (ASR::is_a<ASR::Allocatable_t>(*ASRUtils::expr_type(x->m_arg)) ||
                 ASR::is_a<ASR::Pointer_t>(*ASRUtils::expr_type(x->m_arg))) ) ) {
                 *current_expr = x->m_arg;
+            } else if( x->m_new == ASR::array_physical_typeType::DescriptorArray &&
+                x->m_old != ASR::array_physical_typeType::AssumedRankArray ) {
+                ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(
+                    ASRUtils::type_get_past_allocatable_pointer(x->m_type));
+                ASR::Array_t* src_arr = ASR::down_cast<ASR::Array_t>(
+                    ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x->m_arg)));
+                if( ASRUtils::is_dimension_empty(arr->m_dims, arr->n_dims) &&
+                    arr->n_dims <= src_arr->n_dims &&
+                    !ASRUtils::is_dimension_empty(src_arr->m_dims, src_arr->n_dims) ) {
+                    ASR::dimension_t* dims = ASRUtils::duplicate_dimensions(
+                        al, src_arr->m_dims, src_arr->n_dims);
+                    size_t n_dims = src_arr->n_dims;
+                    x->m_type = ASRUtils::with_changed<ASR::Array_t>(al,
+                        x->m_type, [&](ASR::Array_t &a) {
+                            a.m_dims = dims;
+                            a.n_dims = n_dims;
+                        });
+                }
             }
+        }
+
+        void replace_ComplexRe(ASR::ComplexRe_t* x) {
+            ASR::BaseExprReplacer<FixArrayPhysicalCast>::replace_ComplexRe(x);
+            PassUtils::restore_complex_part_array_descriptor(al, x);
+        }
+
+        void replace_ComplexIm(ASR::ComplexIm_t* x) {
+            ASR::BaseExprReplacer<FixArrayPhysicalCast>::replace_ComplexIm(x);
+            PassUtils::restore_complex_part_array_descriptor(al, x);
         }
 
         void replace_FunctionCall(ASR::FunctionCall_t* x) {

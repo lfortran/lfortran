@@ -980,17 +980,11 @@ semantic error: allocatable variable 'a' cannot be in a common block
 2224 |     common /cc1_allocatable_blk/ a  ! {Error} allocatable variable 'a' cannot be in a common block
      |                                  ^ 
 
-semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
-    --> tests/errors/continue_compilation_1.f90:2229:16
-     |
-2229 |     integer :: c[*]
-     |                ^^^^ `c` is a local coarray that is neither allocatable nor saved
-
-semantic error: Variable 'c' is not declared
+semantic error: coarray 'c' cannot be in a common block
     --> tests/errors/continue_compilation_1.f90:2230:30
      |
 2230 |     common /cc1_coarray_blk/ c  ! {Error} coarray 'c' cannot be in a common block
-     |                              ^ 'c' is undeclared
+     |                              ^ 
 
 semantic error: variable 'b' with the BIND attribute cannot be in a common block
     --> tests/errors/continue_compilation_1.f90:2237:28
@@ -2676,11 +2670,17 @@ semantic error: Dummy argument 'x' not defined
 6766 |        end subroutine
      | ...^^^^^^^^^^^^^^^^^^ 
 
-semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
-    --> tests/errors/continue_compilation_1.f90:6937:20
+semantic error: private `assignment(=)` cannot be imported from module `cc1_priv_assign_default_m`
+    --> tests/errors/continue_compilation_1.f90:6971:45
      |
-6937 |         integer :: c[*]  ! {Error} a coarray must be a dummy argument or have the allocatable or save attribute
-     |                    ^^^^ `c` is a local coarray that is neither allocatable nor saved
+6971 |     use cc1_priv_assign_default_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_default_m`
+     |                                             ^^^^^^^^^^^^^ 
+
+semantic error: private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
+    --> tests/errors/continue_compilation_1.f90:6975:46
+     |
+6975 |     use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
+     |                                              ^^^^^^^^^^^^^ 
 
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
@@ -4734,18 +4734,6 @@ semantic error: NULL() is not permitted as the TARGET= argument to 'associated'
      |
 1715 |     if (associated(a, null())) print *, "bad"  ! {Error} NULL() is not permitted as the TARGET= argument to 'associated'
      |         ^^^^^^^^^^^^^^^^^^^^^ 
-
-semantic error: Passing an element of an array component of an array as an argument is not supported yet
-    --> tests/errors/continue_compilation_1.f90:1766:20
-     |
-1766 |     call eac_inout(w%u(2))  ! {Error} Passing an element of an array component of an array as an argument is not supported yet
-     |                    ^^^^^^ 
-
-semantic error: Passing an element of an array component of an array as an argument is not supported yet
-    --> tests/errors/continue_compilation_1.f90:1767:17
-     |
-1767 |     call eac_in(w%u(2))  ! {Error} Passing an element of an array component of an array as an argument is not supported yet
-     |                 ^^^^^^ 
 
 semantic error: Required argument `p` is missing in procedure call
     --> tests/errors/continue_compilation_1.f90:1804:5
@@ -8521,23 +8509,107 @@ semantic error: 'target' argument of 'associated' intrinsic must be a pointer or
 6929 |             ok = associated(ip, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
      |                  ^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Variable 'c' is not declared
-    --> tests/errors/continue_compilation_1.f90:6938:9
+semantic error: type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    --> tests/errors/continue_compilation_1.f90:7023:25
      |
-6938 |         c = 1
-     |         ^ 'c' is undeclared
+7023 |     b = box_type_base(p=tc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+     |                         ^^ 
 
-semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
-    --> tests/errors/continue_compilation_1.f90:6943:24
+semantic error: type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    --> tests/errors/continue_compilation_1.f90:7024:25
      |
-6943 |             integer :: d[*]  ! {Error} a coarray must be a dummy argument or have the allocatable or save attribute
-     |                        ^^^^ `d` is a local coarray that is neither allocatable nor saved
+7024 |     b = box_type_base(p=cc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+     |                         ^^ 
 
-semantic error: Variable 'd' is not declared
-    --> tests/errors/continue_compilation_1.f90:6944:13
+semantic error: type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type type(base_t)
+    --> tests/errors/continue_compilation_1.f90:7025:25
      |
-6944 |             d = 1
-     |             ^ 'd' is undeclared
+7025 |     b = box_type_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type type(base_t)
+     |                         ^^ 
+
+semantic error: type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type type(base_t)
+    --> tests/errors/continue_compilation_1.f90:7026:25
+     |
+7026 |     b = box_type_base(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type type(base_t)
+     |                         ^^ 
+
+semantic error: type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type class(base_t)
+    --> tests/errors/continue_compilation_1.f90:7027:26
+     |
+7027 |     c = box_class_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type class(base_t)
+     |                          ^^ 
+
+semantic error: type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    --> tests/errors/continue_compilation_1.f90:7028:29
+     |
+7028 |     cch = box_class_child(p=cb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+     |                             ^^ 
+
+semantic error: type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    --> tests/errors/continue_compilation_1.f90:7029:29
+     |
+7029 |     cch = box_class_child(p=tb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+     |                             ^^ 
+
+semantic error: type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
+    --> tests/errors/continue_compilation_1.f90:7030:20
+     |
+7030 |     bi = box_int(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
+     |                    ^^ 
+
+semantic error: getlog requires a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:7039:5
+     |
+7039 |     call getlog(cc1_gl_i)  ! {Error} getlog requires a scalar default-kind character output variable
+     |     ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: getlog requires a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:7040:5
+     |
+7040 |     call getlog(cc1_gl_arr)  ! {Error} getlog requires a scalar default-kind character output variable
+     |     ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: getlog requires a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:7041:5
+     |
+7041 |     call getlog('xxx')  ! {Error} getlog requires a scalar default-kind character output variable
+     |     ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: getlog requires a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:7042:5
+     |
+7042 |     call getlog(cc1_gl_in)  ! {Error} getlog requires a scalar default-kind character output variable
+     |     ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'getlog' intrinsic. It accepts exactly 1 arguments.
+    --> tests/errors/continue_compilation_1.f90:7043:5
+     |
+7043 |     call getlog()  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+     |     ^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'getlog' intrinsic. It accepts exactly 1 arguments.
+    --> tests/errors/continue_compilation_1.f90:7044:5
+     |
+7044 |     call getlog(cc1_gl_c, cc1_gl_i)  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `getlog` is a GNU extension
+    --> tests/errors/continue_compilation_1.f90:7045:5
+     |
+7045 |     call getlog(cc1_gl_c)
+     |     ^^^^^^^^^^^^^^^^^^^^^ standard Fortran has no getlog intrinsic; call the platform function through a bind(c) interface
+
+warning: `getlog` is a GNU extension
+    --> tests/errors/continue_compilation_1.f90:7050:5
+     |
+7050 |     call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^^^^^^^ standard Fortran has no getlog intrinsic; call the platform function through a bind(c) interface
+
+semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:7050:5
+     |
+7050 |     call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

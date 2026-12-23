@@ -859,7 +859,7 @@ class PRIFInterface {
         }
 
         std::string get_mangled_name(const std::string& module_name, const std::string& symbol_name) {
-            return "__module_" + module_name + "_" + symbol_name;
+            return ASRUtils::mangle_module_symbol(module_name, symbol_name);
         }
 
         // Create the prif_coarray_cleanup_interface Function symbol.

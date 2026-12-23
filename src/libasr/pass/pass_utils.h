@@ -19,6 +19,46 @@ namespace LCompilers {
     // Restore casts after replacements change the physical types of shared operands.
     void normalize_string_physical_casts(Allocator &al, ASR::TranslationUnit_t &unit);
 
+    // Restores the array ComplexRe/ComplexIm invariant after a pass changes
+    // the physical type or dimensions of an array variable: the operand must
+    // be a DescriptorArray, and when the operand now has explicit dimensions
+    // while the result type still has empty ones, fill in the result type's
+    // dimensions with lower bounds of 1.
+    template <typename T>
+    static inline void restore_complex_part_array_descriptor(Allocator &al, T *x) {
+        if (!ASRUtils::is_array(x->m_type) ||
+                !ASRUtils::is_array(ASRUtils::expr_type(x->m_arg))) {
+            return;
+        }
+        x->m_arg = ASRUtils::cast_to_descriptor(al, x->m_arg);
+        ASR::dimension_t* m_dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(x->m_type, m_dims);
+        ASR::dimension_t* arg_dims = nullptr;
+        size_t arg_n_dims = ASRUtils::extract_dimensions_from_ttype(
+            ASRUtils::expr_type(x->m_arg), arg_dims);
+        if (ASRUtils::is_dimension_empty(m_dims, n_dims) &&
+                arg_n_dims == n_dims &&
+                !ASRUtils::is_dimension_empty(arg_dims, arg_n_dims)) {
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            duplicator.allow_procedure_calls = true;
+            Vec<ASR::dimension_t> dim_vec;
+            dim_vec.reserve(al, arg_n_dims);
+            ASR::ttype_t* int_type = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, x->base.base.loc, 4));
+            for (size_t i = 0; i < arg_n_dims; i++) {
+                ASR::dimension_t dim;
+                dim.loc = x->base.base.loc;
+                dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, x->base.base.loc, 1, int_type));
+                dim.m_length = arg_dims[i].m_length
+                    ? duplicator.duplicate_expr(arg_dims[i].m_length) : nullptr;
+                dim_vec.push_back(al, dim);
+            }
+            x->m_type = ASRUtils::duplicate_type(al, x->m_type, &dim_vec,
+                ASR::array_physical_typeType::DescriptorArray, true);
+        }
+    }
+
     // Verifies the invariant that `verify_options` selects, which the pass
     // `pass_name` has just established, whenever the passes are verified.
     // The verification after each pass does not know which passes have run,

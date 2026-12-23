@@ -390,7 +390,8 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym);
             if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
-                std::string module_name = ASRUtils::symbol_name(owner);
+                std::string module_name = ASRUtils::mangle_module_name(
+                    ASRUtils::symbol_name(owner));
                 // Stable across translation units; the module-name length
                 // disambiguates underscore-separated module/member pairs.
                 sym_to_renamed[sym] = "_lfortran_c_module_" +

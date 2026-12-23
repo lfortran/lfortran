@@ -162,13 +162,14 @@ ASR::ttype_t* make_cptr_type(Allocator& al, const Location& loc,
         SymbolTable* scope, ASR::symbol_t* type_decl);
 ASR::expr_t* make_iso_c_null_constant(Allocator& al, const Location& loc,
         SymbolTable* scope, ASR::symbol_t* null_sym);
-void anchor_cptr_null_constant_to_type_declaration(Allocator& al,
+ASR::expr_t* anchor_cptr_null_constant_to_type_declaration(Allocator& al,
         ASR::expr_t* expr, ASR::Variable_t* var);
 // A parameter array of a use-associated derived type stores each element as a
 // StructConstant whose type symbol lives in the module that defined the type.
 // That symbol table is not part of this module's file. Copy such constants
 // (the originals belong to the defining module) and name the type with a
 // symbol `scope` can reach, so the module file can be loaded again.
+bool expr_symbols_visible_from(ASR::expr_t* expr, SymbolTable* scope);
 ASR::expr_t* anchor_struct_constants(Allocator& al, ASR::expr_t* expr,
         SymbolTable* scope);
 ASR::Variable_t* get_variable_from_symbol(ASR::symbol_t* sym);
@@ -768,11 +769,26 @@ static inline bool is_supported_kind(ASR::ttypeType type, int64_t kind) {
     return false;
 }
 
+// The double that a real(kind) or complex(kind) constant, kind 4 or 8, holds
+// for `v`: a real(4) constant holds the real(4) number nearest to `v`.
+static inline double round_to_kind_double(double v, int kind) {
+    return kind == 4 ? static_cast<double>(static_cast<float>(v)) : v;
+}
+
+// The integer `v` rounded once to real(kind), kind 4 or 8. Rounding through
+// double would round twice for real(4).
+static inline double int64_to_kind_double(int64_t v, int kind) {
+    return kind == 4 ? static_cast<double>(static_cast<float>(v))
+        : static_cast<double>(v);
+}
+
 // Kind-aware RealConstant constructor from a `double`. For kind 4/8 the value
-// is stored directly; for kind=16 the double is widened to binary128 and the
-// pointer-encoded payload is produced via make_RealConstant_r16. This is the
-// single supported way to build a real constant from a host double when the
-// kind may be 16 (e.g. intrinsic-generated literals such as 0.0, 1.0, pi).
+// is rounded to the kind and stored directly, so a result computed in double
+// becomes the real(4) value here; for kind=16 the double is widened to
+// binary128 and the pointer-encoded payload is produced via
+// make_RealConstant_r16. This is the single supported way to build a real
+// constant from a host double when the kind may be 4 or 16 (e.g. folded
+// intrinsics and intrinsic-generated literals such as 0.0, 1.0, pi).
 static inline ASR::expr_t* make_RealConstant_util(Allocator& al,
         const Location& loc, double value, ASR::ttype_t* type) {
     int k = extract_kind_from_ttype_t(type);
@@ -781,7 +797,8 @@ static inline ASR::expr_t* make_RealConstant_util(Allocator& al,
     } else if (k == 10) {
         return make_RealConstant_r10(al, loc, (long double)value, type);
     }
-    return ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(al, loc, value, type));
+    return ASR::down_cast<ASR::expr_t>(ASR::make_RealConstant_t(al, loc,
+        round_to_kind_double(value, k), type));
 }
 
 static inline ASR::expr_t* make_IntegerConstant_util(Allocator& al,
@@ -1307,15 +1324,18 @@ static inline ASR::expr_t* make_ComplexConstant_r10(Allocator& al,
 }
 
 // Kind-aware counterpart of `ASR::make_ComplexConstant_t` taking two doubles:
-// for kind=16 the values are widened to binary128. This is the single supported
-// way to build a complex constant from host doubles when the kind may be 16.
+// for kind=4 the values are rounded to real(4), and for kind=16 they are
+// widened to binary128. This is the single supported way to build a complex
+// constant from host doubles when the kind may be 4 or 16.
 static inline ASR::asr_t* make_ComplexConstant_util(Allocator& al,
         const Location& loc, double re, double im, ASR::ttype_t* type) {
-    if (extract_kind_from_ttype_t(type) == 16) {
+    int kind = extract_kind_from_ttype_t(type);
+    if (kind == 16) {
         return &make_ComplexConstant_r16(al, loc, _lfortran_f128_from_double(re),
             _lfortran_f128_from_double(im), type)->base;
     }
-    return ASR::make_ComplexConstant_t(al, loc, re, im, type);
+    return ASR::make_ComplexConstant_t(al, loc, round_to_kind_double(re, kind),
+        round_to_kind_double(im, kind), type);
 }
 
 // The type `type` with the kind of its element type replaced by `kind`.
@@ -2543,17 +2563,52 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
                                                 LCompilers::LocationManager &lm,
-                                                bool prefer_runtime_dir = false);
+                                                bool prefer_runtime_dir = false,
+                                                bool runtime_dir_only = false);
 
 // Whether find_and_load_module finds a modfile of the module `msym`.
-bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options);
+bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options,
+                    bool include_runtime_dir = true);
+
+// Whether a modfile of the module `msym` exists in `runtime_library_dir`.
+bool runtime_modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options);
 
 // Convert an ASR module or submodule name (e.g. "m1@sub") into a linker-safe
-// identifier fragment for symbol mangling.
+// identifier fragment using only [A-Za-z0-9_]. Regular module names stay
+// unchanged; ancestor-qualified submodule names encode each component with
+// its decimal byte length so submodules cannot collide with regular modules
+// or with each other.
 inline std::string mangle_module_name(const std::string &name) {
     size_t pos = name.find('@');
     if (pos == std::string::npos) return name;
-    return name.substr(0, pos) + "__submod_" + name.substr(pos + 1);
+    std::string anc = name.substr(0, pos);
+    std::string sub = name.substr(pos + 1);
+    return "__submodule_" + std::to_string(anc.size()) + "_" + anc
+        + "_" + std::to_string(sub.size()) + "_" + sub;
+}
+
+// Encode an ASR module or submodule name into an injective, linker-safe prefix
+// for module-scoped entities:
+//   regular module M  -> "__module_<len(M)>_<M>_"
+//   submodule A@B     -> "__submodule_<len(A)>_<A>_<len(B)>_<B>_"
+// Length-prefixing each component ensures that (module, entity) pairs such as
+// ("a", "b_c") and ("a_b", "c") never collide, even with underscores,
+// compiler-generated leading underscores, or case-sensitive names.
+inline std::string mangle_module_prefix(const std::string &name) {
+    size_t pos = name.find('@');
+    if (pos == std::string::npos) {
+        return "__module_" + std::to_string(name.size()) + "_" + name + "_";
+    }
+    return mangle_module_name(name) + "_";
+}
+
+inline std::string mangle_module_symbol(const std::string &module_name,
+        const std::string &symbol_name) {
+    return mangle_module_prefix(module_name) + symbol_name;
+}
+
+inline bool is_mangled_module_symbol(const std::string &name) {
+    return startswith(name, "__module_") || startswith(name, "__submodule_");
 }
 
 Result<std::vector<ASR::TranslationUnit_t*>, ErrorMessage> find_and_load_submodules(Allocator &al, const std::string &msym,
@@ -3205,9 +3260,11 @@ struct ImpliedDoExpansion {
 // Otherwise returns what keeps it from being expanded, and `result` is
 // incomplete. The `implied_do_loops` pass expands loops with values of
 // different types this way; the semantic checks use it to reject the loops
-// over derived types that cannot be expanded.
+// over derived types that cannot be expanded. The expansion stops with
+// `TooManyValues` once it would exceed `max_values`.
 ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
-    ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result);
+    ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result,
+    uint64_t max_values = std::numeric_limits<uint64_t>::max());
 
 // Flattens one iteration's values of `idl` (expanding any constant-bound
 // nested implied-do loops that do not reuse an enclosing loop variable) into
@@ -3497,6 +3554,11 @@ public:
 
     void replace_Var(ASR::Var_t* x) {
         x->m_v = named(x->m_v);
+    }
+
+    void replace_StructInstanceMember(ASR::StructInstanceMember_t* x) {
+        ASR::BaseExprReplacer<ProcedureTypeImporter>::replace_StructInstanceMember(x);
+        x->m_m = named(x->m_m);
     }
 
     // The member types of a derived type belong to its Struct.
@@ -4888,6 +4950,18 @@ class SymbolDuplicator {
             const_cast<ASR::ScopedVariableAttribute_t&>(x).m_variable =
                 remap(x.m_variable);
         }
+
+        void visit_GenericProcedure(const ASR::GenericProcedure_t &x) {
+            for (size_t i = 0; i < x.n_procs; i++) {
+                x.m_procs[i] = remap(x.m_procs[i]);
+            }
+        }
+
+        void visit_CustomOperator(const ASR::CustomOperator_t &x) {
+            for (size_t i = 0; i < x.n_procs; i++) {
+                x.m_procs[i] = remap(x.m_procs[i]);
+            }
+        }
     };
 
     // The second copying phase remaps only declarations from copied scopes.
@@ -4943,18 +5017,22 @@ class SymbolDuplicator {
     ASR::symbol_t* duplicate_Union(ASR::Union_t* union_t,
         SymbolTable* destination_symtab);
     ASR::symbol_t* duplicate_GenericProcedure(ASR::GenericProcedure_t* genericProcedure, SymbolTable* destination_symtab){
+        Vec<ASR::symbol_t*> procs;
+        procs.from_pointer_n_copy(al, genericProcedure->m_procs, genericProcedure->n_procs);
         return ASR::down_cast<ASR::symbol_t>(ASR::make_GenericProcedure_t(
             al, genericProcedure->base.base.loc, destination_symtab,
-            genericProcedure->m_name, genericProcedure->m_procs,
-            genericProcedure->n_procs, genericProcedure->m_access));
+            genericProcedure->m_name, procs.p,
+            procs.size(), genericProcedure->m_access));
     }
 
     ASR::symbol_t* duplicate_CustomOperator(ASR::CustomOperator_t* customOperator,
         SymbolTable* destination_symtab) {
+        Vec<ASR::symbol_t*> procs;
+        procs.from_pointer_n_copy(al, customOperator->m_procs, customOperator->n_procs);
         return ASR::down_cast<ASR::symbol_t>(ASR::make_CustomOperator_t(
             al, customOperator->base.base.loc, destination_symtab,
-            customOperator->m_name, customOperator->m_procs,
-            customOperator->n_procs, customOperator->m_access));
+            customOperator->m_name, procs.p,
+            procs.size(), customOperator->m_access));
     }
 
     ASR::symbol_t* duplicate_StructMethodDeclaration(

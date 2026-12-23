@@ -1397,14 +1397,13 @@ public:
                   for (size_t j=0;j<spec->n_specs;j++) {
                     //cast x.m_specs[j] to AST::LetterSpec_t
                     AST::LetterSpec_t* letter_spec = AST::down_cast<AST::LetterSpec_t>(spec->m_specs[j]);
-                    char *start=letter_spec->m_start;
-                    char *end=letter_spec->m_end;
-                    if (!start) {
-                        implicit_dictionary[to_lower(std::string(1, *end))] = type;
-                    } else {
-                        for(char ch=*start; ch<=*end; ch++){
-                            implicit_dictionary[to_lower(std::string(1, ch))] = type;
-                      }
+                    // Letters are case insensitive, also when the two ends
+                    // of a range differ in case, as in `(a-H)`.
+                    char end = to_lower(letter_spec->m_end)[0];
+                    char start = letter_spec->m_start
+                        ? to_lower(letter_spec->m_start)[0] : end;
+                    for (char ch = start; ch <= end; ch++) {
+                        implicit_dictionary[std::string(1, ch)] = type;
                     }
                   }
                 }
@@ -5751,7 +5750,9 @@ public:
             std::pair<const std::string, std::vector<std::pair<std::string, Location>>>
                 proc = {"~assign", assgn_proc_names};
 
-            add_custom_operator(proc, assgn[current_scope]);
+            ASR::accessType access = assgn.count(current_scope)
+                ? assgn[current_scope] : dflt_access;
+            add_custom_operator(proc, access);
         }
         assgn_proc_names_locations.clear();
     }

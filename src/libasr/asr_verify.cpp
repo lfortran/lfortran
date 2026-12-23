@@ -3474,6 +3474,9 @@ public:
                     "The variable in ArrayItem must be an array, not a scalar");
             }
         }
+        if (x.m_value) {
+            visit_expr(*x.m_value);
+        }
     }
 
     void visit_ArrayItem(const ArrayItem_t &x) {
@@ -5394,6 +5397,19 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_IntegerConstant(x);
     }
 
+    // Whether `v` is the value of a real(4) number, as the constants of kind 4
+    // hold: a result computed in double must be rounded before it is stored.
+    static bool is_real4_value(double v) {
+        return std::isnan(v) || ASRUtils::round_to_kind_double(v, 4) == v;
+    }
+
+    void visit_RealConstant(const RealConstant_t& x) {
+        require(ASRUtils::extract_kind_from_ttype_t(x.m_type) != 4 ||
+                is_real4_value(x.m_r),
+            "the value of a real(4) RealConstant must be rounded to real(4)");
+        BaseWalkVisitor<VerifyVisitor>::visit_RealConstant(x);
+    }
+
     void visit_ComplexConstant(const ComplexConstant_t& x) {
         require(ASRUtils::is_complex(*x.m_type),
             "ComplexConstant::m_type must be a complex type");
@@ -5405,6 +5421,10 @@ public:
                 "the parts of a complex(16) ComplexConstant must point to "
                 "binary128 values");
         }
+        require(ASRUtils::extract_kind_from_ttype_t(x.m_type) != 4 ||
+                (is_real4_value(x.m_re) && is_real4_value(x.m_im)),
+            "the parts of a complex(4) ComplexConstant must be rounded to "
+            "real(4)");
         BaseWalkVisitor<VerifyVisitor>::visit_ComplexConstant(x);
     }
 
@@ -6303,6 +6323,36 @@ public:
     void visit_ComplexUnaryMinus(const ComplexUnaryMinus_t &x) {
         verify_unary_operand("ComplexUnaryMinus", x.m_arg, x.base.base.loc);
         BaseWalkVisitor<VerifyVisitor>::visit_ComplexUnaryMinus(x);
+    }
+
+    template <typename T>
+    void verify_complex_part(const T &x, const std::string &node_name) {
+        if (ASRUtils::is_array(x.m_type)) {
+            ASR::ttype_t* arg_type = ASRUtils::expr_type(x.m_arg);
+            require_with_loc(ASRUtils::is_array(arg_type),
+                node_name + " with array result type must have an array argument",
+                x.base.base.loc);
+            require_with_loc(
+                ASRUtils::extract_physical_type(x.m_type) ==
+                    ASR::array_physical_typeType::DescriptorArray,
+                node_name + " with array result type must have DescriptorArray physical type",
+                x.base.base.loc);
+            require_with_loc(
+                ASRUtils::extract_physical_type(arg_type) ==
+                    ASR::array_physical_typeType::DescriptorArray,
+                node_name + " with array result type must have a DescriptorArray argument",
+                x.base.base.loc);
+        }
+    }
+
+    void visit_ComplexRe(const ComplexRe_t &x) {
+        verify_complex_part(x, "ComplexRe");
+        BaseWalkVisitor<VerifyVisitor>::visit_ComplexRe(x);
+    }
+
+    void visit_ComplexIm(const ComplexIm_t &x) {
+        verify_complex_part(x, "ComplexIm");
+        BaseWalkVisitor<VerifyVisitor>::visit_ComplexIm(x);
     }
 
     // A StructConstructor's arguments fill the type's members in
