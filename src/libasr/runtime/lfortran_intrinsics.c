@@ -3186,7 +3186,7 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
         exp = 3;
     }
     // exp = 2;
-    if (exp != -1 && exponent_value >= (pow(10, exp))) {
+    if (width > 0 && fmt_exponent_digits(exponent_value) > exp) {
         goto overflow;
     }
 

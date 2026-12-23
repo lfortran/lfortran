@@ -1,7 +1,7 @@
 program format_exponent_form_01
-! The exponent in EN and G editing has the same forms as in E editing: without
-! Ee a three-digit exponent has no letter, and with Ee an exponent of more than
-! e digits fills the field with asterisks.
+! The exponent has the same forms in E, EN, ES, D and G editing: without Ee a
+! three-digit exponent has no letter, and with Ee an exponent of more than e
+! digits, positive or negative, fills the field with asterisks.
 implicit none
 integer, parameter :: sp = kind(1.0), dp = kind(1.0d0)
 integer, parameter :: qp = selected_real_kind(33)
@@ -49,6 +49,14 @@ call check('(G12.3E3)', 1.0e300_dp, '  0.100E+301')
 call check('(G12.3E2)', 1.0e300_dp, '************')
 call check('(G12.3E1)', 1.0e8_dp, '    0.100E+9')
 call check('(G12.3E1)', 1.0e9_dp, '************')
+call check('(E12.3E2)', 1.0e-300_dp, '************')
+call check('(ES12.3E2)', 1.0e-300_dp, '************')
+call check('(D12.3)', 1.0e-300_dp, '   0.100-299')
+call check('(E12.3E1)', 1.0e-10_dp, '    0.100E-9')
+call check('(ES12.3E1)', 1.0e-10_dp, '************')
+call check('(ES12.3E3)', 1.0e-300_dp, '  1.000E-300')
+call check('(EN12.3E2)', 1.0e-300_dp, '************')
+call check('(G12.3E2)', 1.0e-300_dp, '************')
 
 ! real(16)
 write(s, '(EN12.3)') -1.0e200_qp
