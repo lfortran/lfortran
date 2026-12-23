@@ -1335,6 +1335,170 @@ def test_monolithic_three_way_distinct_bindc_and_interface_orders(lfortran, work
     return failures
 
 
+def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
+    # An archive member is not extracted for a procedure that an object file
+    # defines. The link still stops if a definition is there twice, or if
+    # another definition would be a guess.
+    failures = []
+    ar = None if os.name == "nt" else shutil.which("ar")
+    if ar is None:
+        return failures
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        printer = "subroutine {name}()\n    print *, {value}\nend subroutine\n"
+        caller = (
+            "subroutine {name}()\n"
+            "    external :: {callee}\n"
+            "    call {callee}()\n"
+            "end subroutine\n"
+        )
+        submodule = (
+            "submodule (y) {name}\n"
+            "contains\n"
+            "    module procedure f\n"
+            "        f = {value}\n"
+            "    end procedure\n"
+            "end submodule\n"
+        )
+        block_data = (
+            "block data {name}\n"
+            "    integer :: q\n"
+            "    common /cc/ q\n"
+            "{data}"
+            "end block data\n"
+        )
+        module = (
+            "module m\ncontains\n"
+            + printer.format(name="s", value="{value}")
+            + "end module\n"
+        )
+        sources = {
+            "main.f90": "external :: a\ncall a()\nend\n",
+            "a.f90": caller.format(name="a", callee="h"),
+            "h1.f90": printer.format(name="h", value=1),
+            "h2.f90": printer.format(name="h", value=2),
+            # Needed for `a`, and defines `h` too
+            "ah.f90": caller.format(name="a", callee="h")
+                + printer.format(name="h", value=3),
+            "main_c.f90": "external :: a, c\ncall a()\ncall c()\nend\n",
+            "c1.f90": printer.format(name="c", value=10),
+            "c2.f90": printer.format(name="c", value=20),
+            "y.f90": (
+                "module y\n"
+                "    interface\n"
+                "        module integer function f()\n"
+                "        end function\n"
+                "    end interface\n"
+                "end module\n"
+            ),
+            "y1.f90": submodule.format(name="y1", value=100),
+            "y2.f90": submodule.format(name="y2", value=200),
+            "main_y.f90": "use y\nexternal :: a\ncall a()\nprint *, f()\nend\n",
+            # A block data that only declares a common block does not define it
+            "main_b.f90": (
+                "external :: a\ncommon /cc/ q\ninteger :: q\n"
+                "call a()\nprint *, q\nend\n"
+            ),
+            "b0.f90": block_data.format(name="b0", data=""),
+            "b1.f90": block_data.format(name="b1", data="    data q /7/\n"),
+            "b2.f90": block_data.format(name="b2", data="    data q /8/\n"),
+            "m1.f90": module.format(value=1000),
+            "m2.f90": module.format(value=2000),
+            "main_m.f90": "use m\nexternal :: a\ncall a()\ncall s()\nend\n",
+        }
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+            failures += expect_ok(
+                [lfortran, "--no-color", "--implicit-interface",
+                 "--implicit-typing", "-c", name],
+                cwd, f"compile {name}",
+            )
+        for name in ["b1", "c1", "m1"]:
+            failures += expect_ok(
+                [lfortran, "--no-color", "--separate-compilation", "-c", f"{name}.f90",
+                 "-o", f"{name}_native.o"], cwd, f"compile {name}.f90 to native code",
+            )
+        shared = "libcs.dylib" if sys.platform == "darwin" else "libcs.so"
+        failures += expect_ok(
+            [lfortran, "--no-color", "--separate-compilation", "--shared",
+             "c1_native.o", "-o", shared], cwd, f"link {shared}",
+        )
+        for lib, members in [
+            ("liba.a", ["a.o", "h1.o"]),
+            ("libh.a", ["h1.o"]),
+            ("libah.a", ["ah.o"]),
+            ("libc1.a", ["c1.o"]),
+            ("libc2.a", ["c2.o"]),
+            ("libcn.a", ["c1_native.o"]),
+            ("liby1.a", ["y1.o"]),
+            ("liby2.a", ["y2.o"]),
+            ("libb.a", ["b1.o"]),
+            ("libb2.a", ["b2.o"]),
+            ("libbn.a", ["b1_native.o"]),
+            ("libm2.a", ["m2.o"]),
+            ("libmn.a", ["m1_native.o"]),
+        ]:
+            failures += expect_ok([ar, "rcs", lib] + members, cwd, f"archive {lib}")
+        if failures:
+            return failures
+        for inputs, expected in [
+            (["main.o", "h2.o", "liba.a"], ["2"]),
+            (["liba.a", "main.o", "h2.o"], ["2"]),
+            (["main.o", "h2.o", "liba.a", "libh.a"], ["2"]),
+            (["main_c.o", "h2.o", "liba.a", "libc1.a"], ["2", "10"]),
+            (["main_c.o", "h2.o", "liba.a", "libc2.a", "-lm"], ["2", "20"]),
+            # The first library is used
+            (["main_c.o", "h2.o", "liba.a", "libc2.a", "libcn.a"], ["2", "20"]),
+            (["main_y.o", "y.o", "h2.o", "liba.a", "liby1.a"], ["2", "100"]),
+            (["main_b.o", "b0.o", "h2.o", "liba.a", "libb.a"], ["2", "7"]),
+        ]:
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + inputs + ["-o", exe], cwd, "link"
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe], cwd)
+                if p.returncode != 0 or p.stdout.split() != expected:
+                    failures.append(
+                        f"{' '.join(inputs)}: expected {expected}, "
+                        f"got rc={p.returncode} out={p.stdout!r}"
+                    )
+        for inputs, message in [
+            (["main.o", "h1.o", "h2.o", "liba.a"], "duplicate global procedure 'h'"),
+            (["main.o", "h2.o", "libah.a"], "duplicate global procedure 'h'"),
+            (["main_c.o", "h2.o", "liba.a", "libc1.a", "libc2.a"],
+                "duplicate global procedure 'c'"),
+            (["main_c.o", "h2.o", "liba.a", "libc2.a", "libc1.a"],
+                "duplicate global procedure 'c'"),
+            (["main_c.o", "h2.o", "liba.a", "libcn.a", "libc2.a"],
+                "more than one definition of 'c'"),
+            # GNU ld searches `libc2.a` before `c` is needed
+            (["libc2.a", "main_c.o", "h2.o", "liba.a", "libcn.a"],
+                "more than one definition of 'c'"),
+            (["main_c.o", "h2.o", "liba.a", shared, "libc2.a"],
+                "more than one definition of 'c'"),
+            (["main_c.o", "h2.o", "liba.a", "-L.", "-lcs", "libc2.a"],
+                "more than one definition of 'c'"),
+            # The symbols of this library are not known
+            (["main_c.o", "h2.o", "liba.a", "-lunknown", "libc2.a"],
+                "'libc2.a(c2.o)' must come before '-lunknown'"),
+            (["main_b.o", "h2.o", "liba.a", "libbn.a", "libb2.a"],
+                "more than one definition of 'cc_'"),
+            (["main_m.o", "h2.o", "liba.a", "libmn.a", "libm2.a"],
+                "more than one definition of 'm'"),
+            (["main_y.o", "y.o", "h2.o", "liba.a", "liby1.a", "liby2.a"],
+                "more than one definition of '__module_1_y_f'"),
+        ]:
+            p = run_cmd([lfortran, "--no-color"] + inputs + ["-o", "bad"], cwd)
+            if p.returncode == 0 or message not in p.stdout:
+                failures.append(
+                    f"{' '.join(inputs)}: expected {message!r}, "
+                    f"got rc={p.returncode}:\n{p.stdout}"
+                )
+    return failures
+
+
 def test_monolithic_submodule_compiled_after_program_and_archive(lfortran, workdir):
     # Regression test for #14167:
     # Compiling m.f90, then p.f90 (before any .smod exists), then s.f90 and
@@ -2377,6 +2541,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_three_way_distinct_bindc_and_interface_orders(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_object_replaces_archive_procedure(
         args.lfortran, args.workdir
     )
     failures += test_monolithic_submodule_compiled_after_program_and_archive(

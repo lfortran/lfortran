@@ -467,6 +467,16 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
                 std::string root_name = resolve_root_module_name(*m, *tu.m_symtab);
                 manifest.defined_submodules.push_back(
                     {root_name, parent_name, std::string(m->m_name)});
+                for (const auto &mkv : m->m_symtab->get_scope()) {
+                    if (!ASR::is_a<ASR::Function_t>(*mkv.second)) continue;
+                    const ASR::FunctionType_t *mft = ASRUtils::get_FunctionType(
+                        ASR::down_cast<ASR::Function_t>(mkv.second));
+                    if (mft->m_module
+                            && mft->m_deftype == ASR::deftypeType::Implementation) {
+                        defined_globals.insert("body:"
+                            + ASRUtils::mangle_module_prefix(root_name) + mkv.first);
+                    }
+                }
                 needed_modules.insert(root_name);
                 needed_modules.insert(parent_name);
             } else {
@@ -511,6 +521,9 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
             ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(f);
             if (ft->m_deftype == ASR::deftypeType::Implementation) {
                 defined_globals.insert(to_lower(f->m_name));
+                if (ft->m_abi != ASR::abiType::BindC) {
+                    defined_globals.insert("external:" + to_lower(f->m_name));
+                }
                 if (ft->m_abi == ASR::abiType::BindC
                         && ft->m_bindc_name != nullptr
                         && ft->m_bindc_name[0] != '\0') {
@@ -533,6 +546,7 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
                 if (ASR::is_a<ASR::CommonBlock_t>(*bkv.second)) {
                     ASR::CommonBlock_t *cb = ASR::down_cast<ASR::CommonBlock_t>(bkv.second);
                     defined_globals.insert("common:" + to_lower(cb->m_name));
+                    defined_globals.insert("symbol:" + std::string(cb->m_link_name));
                 }
             }
             refs.visit_BlockData(*bd);

@@ -9791,6 +9791,12 @@ RUN(NAME monolithic_multi_file_05 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES monolithic_multi_file_05_mod.f90 monolithic_multi_file_05_real.f90 monolithic_multi_file_05_complex.f90)
 RUN(NAME monolithic_static_lib_01 LABELS gfortran llvm
     STATIC_LIBRARY_FILES monolithic_static_lib_01_mod.f90 monolithic_static_lib_01_sub.f90 monolithic_static_lib_01_unused.f90)
+RUN(NAME monolithic_static_lib_02 LABELS gfortran llvm
+    EXTRAFILES monolithic_static_lib_02_override.f90
+    STATIC_LIBRARY_FILES monolithic_static_lib_02_driver.f90 monolithic_static_lib_02_handler.f90)
+RUN(NAME monolithic_static_lib_03 LABELS gfortran llvm
+    EXTRAFILES monolithic_static_lib_03_wrap.f90
+    STATIC_LIBRARY_FILES monolithic_static_lib_03_handler.f90)
 
 RUN(NAME opt_level_01_o0 FILE opt_level_01 LABELS gfortran llvm EXTRA_ARGS -O0 GFORTRAN_ARGS -O0)
 RUN(NAME opt_level_01_o1 FILE opt_level_01 LABELS gfortran llvm EXTRA_ARGS -O1 GFORTRAN_ARGS -O1)

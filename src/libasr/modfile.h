@@ -93,6 +93,11 @@ namespace LCompilers {
         std::vector<std::string> defined_modules;
         std::vector<ASRObjectSubmoduleEntry> defined_submodules;
         std::vector<std::string> defined_programs;
+        // Link names, and what kind of definition some of them are:
+        // `external:f` for an external procedure without a binding label,
+        // `body:f` for a separate module procedure in a submodule,
+        // `blockdata:b`, and `common:c` and `symbol:c_` for a common block and
+        // its symbol in a block data.
         std::vector<std::string> defined_globals;
         std::vector<std::string> needed_modules;
         std::vector<std::string> needed_intrinsic_modules;
