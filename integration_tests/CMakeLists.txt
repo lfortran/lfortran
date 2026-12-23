@@ -6103,12 +6103,21 @@ RUN(NAME read_137 LABELS gfortran llvm) # list-directed implied-do READ into arr
 RUN(NAME read_138 LABELS gfortran llvm) # integer overflow and boundary checks on internal READ
 RUN(NAME read_139 LABELS gfortran llvm) # formatted READ and WRITE with A/Aw edit descriptors on numeric items
 RUN(NAME read_140 LABELS gfortran llvm) # list-directed READ with vector-subscripted arrays
+RUN(NAME read_error_01 LABELS gfortran llvm) # an error in an item ends the READ, and the next READ starts at the next record
+RUN(NAME read_error_02 FAIL LABELS gfortran llvm) # an error in an unformatted READ with only END= ends the program
+RUN(NAME read_error_record_01 LABELS gfortran llvm) # a failed READ leaves the file after the record of the error
+RUN(NAME read_error_items_01 LABELS gfortran llvm) # the items after the one that fails keep their values
+RUN(NAME read_error_end_label_01 FAIL LABELS gfortran llvm)
 RUN(NAME read_nonadvance_eor_01 LABELS gfortran llvm) # non-advancing READ branches to EOR= (#17302)
 RUN(NAME read_nonadvance_eor_02 LABELS gfortran llvm) # EOR= with a FORMAT statement after the READ
 RUN(NAME read_nonadvance_eor_03 FAIL LABELS gfortran llvm) # end of file with EOR= only and a FORMAT statement after the READ
 RUN(NAME iomsg_deferred_char_01 LABELS gfortran llvm)
 RUN(NAME read_crlf_01 LABELS gfortran llvm)
 RUN(NAME read_real_hex_01 LABELS gfortran llvm) # reject C99 hexadecimal floating-point literals in real READ (#21238)
+RUN(NAME read_unformatted_record_01 LABELS gfortran llvm) # an unformatted sequential READ reads from exactly one record
+RUN(NAME read_unformatted_record_02 LABELS gfortran llvm) # WRITE, ENDFILE and BACKSPACE after a failed unformatted READ
+RUN(NAME read_unformatted_record_03 FAIL LABELS gfortran llvm) # END= does not handle a record that is too short
+RUN(NAME read_unformatted_record_04 LABELS gfortran llvm) # a missing trailing record marker is not the end of the file
 RUN(NAME read_implied_do_stride_1 LABELS gfortran llvm) # implied-do READ with a runtime non-unit or negative increment (#17309)
 RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose loop variable kind differs from its bounds
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)

@@ -29017,6 +29017,20 @@ public:
         }
     }
 
+    // Leaves a loop over the input items of a READ, by a branch to `loop_end`,
+    // when an item has failed. Without `iostat` the runtime has already ended
+    // the program.
+    void stop_read_loop_on_error(llvm::Value* iostat, llvm::BasicBlock* loop_end) {
+        if (llvm::isa<llvm::ConstantPointerNull>(iostat)) return;
+        llvm::Type* i32_type = llvm::Type::getInt32Ty(context);
+        llvm::BasicBlock* next = llvm::BasicBlock::Create(context,
+            "read_elem.next", builder->GetInsertBlock()->getParent());
+        builder->CreateCondBr(builder->CreateICmpEQ(
+            builder->CreateLoad(i32_type, iostat),
+            llvm::ConstantInt::get(i32_type, 0)), next, loop_end);
+        builder->SetInsertPoint(next);
+    }
+
     // Unformatted or list-directed READ from `unit_val` into the array input
     // item `item`, which is not contiguous by construction, in place through
     // its descriptor, in array element order. `ptr` is its value visited
@@ -29032,16 +29046,6 @@ public:
         llvm::Type* desc_type;
         llvm::Value* desc;
         std::tie(desc_type, desc) = input_item_descriptor(item, ptr);
-        bool has_iostat = !llvm::isa<llvm::ConstantPointerNull>(iostat);
-        auto stop_on_error = [&](llvm::BasicBlock* loop_end) {
-            if (!has_iostat) return;
-            llvm::BasicBlock* next = llvm::BasicBlock::Create(context,
-                "read_elem.next", builder->GetInsertBlock()->getParent());
-            builder->CreateCondBr(builder->CreateICmpEQ(
-                builder->CreateLoad(i32_type, iostat),
-                llvm::ConstantInt::get(i32_type, 0)), next, loop_end);
-            builder->SetInsertPoint(next);
-        };
         if (ASR::is_a<ASR::String_t>(*elem_type)) {
             llvm::Value* data = llvm_utils->get_stringArray_data(type, desc);
             llvm::Value* len = builder->CreateSExtOrTrunc(
@@ -29055,7 +29059,7 @@ public:
                         llvm::Type::getInt8Ty(context), data,
                         builder->CreateMul(offset, len)), elem_data);
                     builder->CreateCall(read_fn, {elem_data, len, unit_val, iostat});
-                    stop_on_error(loop_end);
+                    stop_read_loop_on_error(iostat, loop_end);
                 });
             return;
         }
@@ -29090,7 +29094,7 @@ public:
                 builder->CreateStore(is_logical ? builder->CreateICmpNE(value,
                     llvm::Constant::getNullValue(el_type)) : value, elem_tmp);
                 builder->CreateCall(read_fn, {elem_tmp, unit_val, iostat});
-                stop_on_error(loop_end);
+                stop_read_loop_on_error(iostat, loop_end);
                 value = llvm_utils->CreateLoad2(read_type, elem_tmp);
                 builder->CreateStore(is_logical ? builder->CreateZExt(value, el_type)
                     : value, elem_ptr);
@@ -29169,6 +29173,7 @@ public:
         builder->SetInsertPoint(loop_body);
 
         for (size_t vi = 0; vi < idl->n_values; vi++) {
+            stop_read_loop_on_error(iostat, loop_end);
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[vi])) {
                 ASR::ImpliedDoLoop_t* inner_idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[vi]);
                 generate_read_implied_do_loop(inner_idl, unit_val, iostat,
@@ -29208,10 +29213,14 @@ public:
                 } else {
                     llvm::Function* read_fn = get_read_function(elem_type);
                     if (ASRUtils::is_logical(*elem_type)) {
+                        // The item keeps its value when nothing is read into it.
+                        int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
                         llvm::Value* tmp_bool = llvm_utils->CreateAlloca(
                             llvm::Type::getInt1Ty(context));
+                        builder->CreateStore(builder->CreateTrunc(
+                            llvm_utils->CreateLoad2(llvm_utils->getIntType(kind), elem_ptr),
+                            llvm::Type::getInt1Ty(context)), tmp_bool);
                         builder->CreateCall(read_fn, {tmp_bool, unit_val, iostat});
-                        int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
                         llvm::Value* loaded = llvm_utils->CreateLoad2(
                             llvm::Type::getInt1Ty(context), tmp_bool);
                         llvm::Value* widened = builder->CreateZExt(loaded,
@@ -30136,6 +30145,11 @@ public:
             // no_values flag: 1 if no values were read, 0 otherwise
             llvm::Value* no_values_flag = llvm::ConstantInt::get(
                 llvm::Type::getInt32Ty(context), x.n_values == 0 ? 1 : 0);
+            // The end of an unformatted READ detects a missing or an invalid
+            // record, which ends the program without IOSTAT=. `read *` is not
+            // marked as formatted, but has no unit.
+            llvm::Value* drain_iostat = x.m_is_formatted || !x.m_unit
+                ? iostat_for_empty_read : iostat;
             // An empty formatted READ with ADVANCE='no' must leave the
             // record open, so it must not drain to the next record.
             // List-directed and internal reads never carry a conforming
@@ -30171,6 +30185,8 @@ public:
             auto emit_drain = [&]() {
             // When x.m_iostat is provided and values were read (n_values > 0),
             // only call empty_read if no error occurred during value reads.
+            // After an error (not an end-of-file condition) only the position
+            // of the unit is advanced past the record.
             // When n_values == 0, no reads happened yet so call unconditionally.
             if (x.m_iostat && x.n_values > 0) {
                 llvm::Value* iostat_val = builder->CreateLoad(
@@ -30178,10 +30194,19 @@ public:
                 llvm::Value* iostat_is_zero = builder->CreateICmpEQ(
                     iostat_val, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
                 llvm_utils->create_if_else(iostat_is_zero, [&]() {
-                    builder->CreateCall(fn, {unit_val, iostat_for_empty_read, no_values_flag});
-                }, [](){});
+                    builder->CreateCall(fn, {unit_val, drain_iostat, no_values_flag});
+                }, [&]() {
+                    llvm::Value* is_error = builder->CreateICmpSGT(
+                        iostat_val, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
+                    llvm_utils->create_if_else(is_error, [&]() {
+                        llvm::Function *finish_fn = LLVM::get_or_declare_function(
+                            *module, "_lfortran_finish_failed_read",
+                            llvm_utils->void_type, {llvm_utils->i32});
+                        builder->CreateCall(finish_fn, {unit_val});
+                    }, [](){});
+                });
             } else {
-                builder->CreateCall(fn, {unit_val, iostat_for_empty_read, no_values_flag});
+                builder->CreateCall(fn, {unit_val, drain_iostat, no_values_flag});
             }
             };
             if (has_advance_guard) {
