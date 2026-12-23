@@ -30375,6 +30375,12 @@ public:
             });
     }
 
+    // The READ and WRITE statements lower the loops that they support.
+    void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+        throw CodeGenError("this implied-do loop in an input or output list "
+            "is not yet supported", x.base.base.loc);
+    }
+
     // The address and the LLVM type of the variable of an implied DO loop,
     // which may be a pointer, or belong to a module or to the host.
     std::pair<llvm::Value*, llvm::Type*> implied_do_variable(ASR::ImpliedDoLoop_t* idl) {
@@ -31187,7 +31193,8 @@ public:
                         for (size_t vi = 0; vi < idl->n_values && can_handle; vi++) {
                             ASR::ttype_t* item_type = ASRUtils::expr_type(idl->m_values[vi]);
                             can_handle =
-                                ASR::is_a<ASR::ArrayItem_t>(*idl->m_values[vi]) ||
+                                (ASR::is_a<ASR::ArrayItem_t>(*idl->m_values[vi]) &&
+                                    !ASRUtils::is_array(item_type)) ||
                                 ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[vi]) ||
                                 ASR::is_a<ASR::StructInstanceMember_t>(*idl->m_values[vi]) ||
                                 ASR::is_a<ASR::StringSection_t>(*idl->m_values[vi]) ||
@@ -31757,6 +31764,10 @@ public:
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
                     push_formatted_read_targets(
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(item), list, read_list);
+                } else if (ASR::is_a<ASR::ArrayItem_t>(*item) &&
+                        ASRUtils::is_array(ASRUtils::expr_type(item))) {
+                    // A section with a vector subscript
+                    visit_ImpliedDoLoop(*idl);
                 } else {
                     push_formatted_read_item(item, list);
                 }

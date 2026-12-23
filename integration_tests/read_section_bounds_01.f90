@@ -31,6 +31,7 @@ call failed_items()
 call loop_variable()
 call shared_storage()
 call parts()
+call item_before_loop()
 contains
 
     subroutine unformatted()
@@ -245,5 +246,21 @@ contains
         read(u) n, m(rows, 1:n)
         if (any(m /= reshape([2, 0, 1, 4, 0, 3, 0, 0, 0], [3, 3]))) error stop
         close(u)
+    end subroutine
+
+    ! An item before a loop uses the old value of the loop variable
+    subroutine item_before_loop()
+        integer :: u, i, a(4)
+        character(4) :: s(2), line
+        open(newunit=u, status="scratch", form="unformatted")
+        write(u) 7, "ab", "cd"
+        rewind(u)
+        i = 2; a = 0; s = "----"
+        read(u) a(i), (s(i)(1:2), i=1,2)
+        if (any(a /= [0, 7, 0, 0]) .or. any(s /= ["ab--", "cd--"]) .or. i /= 3) error stop
+        close(u)
+        i = 1; a = 0; line = "8 xy"; s = "----"
+        read(line, *) a(1:i), (s(i)(2:3), i=2,2)
+        if (any(a /= [8, 0, 0, 0]) .or. any(s /= ["----", "-xy-"]) .or. i /= 3) error stop
     end subroutine
 end program
