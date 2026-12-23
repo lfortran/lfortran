@@ -67,6 +67,21 @@ if (any(b /= a)) error stop 13
 write(10, rec=1, iostat=ios) (a, i = 1, 2)
 if (ios <= 0) error stop 14
 close(10)
+
+! There is no record 0 or -1: nothing is written (#18033)
+do i = -1, 0
+    open(10, file="write_direct_record_01.dat", access="direct", recl=16, &
+        form="unformatted", status="old")
+    read(10, rec=1) b
+    write(10, rec=i, iostat=ios) 7
+    if (ios <= 0) error stop 17
+    close(10)
+end do
+open(10, file="write_direct_record_01.dat", access="direct", recl=16, &
+    form="unformatted", status="old")
+read(10, rec=2) b
+if (any(b /= a)) error stop 18
+close(10)
 inquire(file="write_direct_record_01.dat", size=length)
 if (length /= 48) error stop 15
 open(10, file="write_direct_record_01.dat")
