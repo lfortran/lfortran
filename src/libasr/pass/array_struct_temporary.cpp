@@ -7324,6 +7324,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         ASR::ComplexRe_t& xx = const_cast<ASR::ComplexRe_t&>(x);
         if (!is_directly_addressable_expr(xx.m_arg)) {
             replace_expr_with_temporary_variable(xx.m_arg, x.m_arg, "_complex_re_");
+            PassUtils::restore_complex_part_array_descriptor(al, &xx);
         }
     }
 
@@ -7331,6 +7332,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         ASR::ComplexIm_t& xx = const_cast<ASR::ComplexIm_t&>(x);
         if (!is_directly_addressable_expr(xx.m_arg)) {
             replace_expr_with_temporary_variable(xx.m_arg, x.m_arg, "_complex_im_");
+            PassUtils::restore_complex_part_array_descriptor(al, &xx);
         }
     }
 

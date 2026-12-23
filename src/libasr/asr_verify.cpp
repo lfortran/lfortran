@@ -6308,6 +6308,36 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_ComplexUnaryMinus(x);
     }
 
+    template <typename T>
+    void verify_complex_part(const T &x, const std::string &node_name) {
+        if (ASRUtils::is_array(x.m_type)) {
+            ASR::ttype_t* arg_type = ASRUtils::expr_type(x.m_arg);
+            require_with_loc(ASRUtils::is_array(arg_type),
+                node_name + " with array result type must have an array argument",
+                x.base.base.loc);
+            require_with_loc(
+                ASRUtils::extract_physical_type(x.m_type) ==
+                    ASR::array_physical_typeType::DescriptorArray,
+                node_name + " with array result type must have DescriptorArray physical type",
+                x.base.base.loc);
+            require_with_loc(
+                ASRUtils::extract_physical_type(arg_type) ==
+                    ASR::array_physical_typeType::DescriptorArray,
+                node_name + " with array result type must have a DescriptorArray argument",
+                x.base.base.loc);
+        }
+    }
+
+    void visit_ComplexRe(const ComplexRe_t &x) {
+        verify_complex_part(x, "ComplexRe");
+        BaseWalkVisitor<VerifyVisitor>::visit_ComplexRe(x);
+    }
+
+    void visit_ComplexIm(const ComplexIm_t &x) {
+        verify_complex_part(x, "ComplexIm");
+        BaseWalkVisitor<VerifyVisitor>::visit_ComplexIm(x);
+    }
+
     // A StructConstructor's arguments fill the type's members in
     // declaration order, parent members first, and a later pass lowers it
     // into one assignment per member. A type that disagrees with its member
