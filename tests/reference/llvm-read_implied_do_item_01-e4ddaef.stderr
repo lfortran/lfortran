@@ -1,0 +1,5 @@
+ASR pass error: this formatted READ with nested implied-do loops is not yet supported
+ --> tests/errors/read_implied_do_item_01.f90:8:5
+  |
+8 |     read(s, '(4f2.0)') ((y(i,j), i=1,m), j=1,m)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an item has a type or kind it cannot read yet

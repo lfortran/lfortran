@@ -6260,6 +6260,9 @@ RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose lo
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
 RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into automatic arrays (#21229)
 RUN(NAME read_formatted_array_loop_01 LABELS gfortran llvm) # a formatted READ into an array in a loop does not use more stack on every iteration (#21414)
+RUN(NAME read_formatted_dependent_01 LABELS gfortran llvm) # formatted READ with loop bounds read by the same statement
+RUN(NAME read_formatted_dependent_02 LABELS gfortran llvm) # ... with subscripts, substring bounds and nested loops
+RUN(NAME read_formatted_dependent_03 LABELS gfortran llvm) # ... with IOSTAT=, END=, ERR=, SIZE= and ADVANCE='NO'
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME write_direct_record_01 LABELS gfortran llvm) # REC= and record length of an unformatted direct access WRITE
 RUN(NAME write_direct_newline_01 LABELS gfortran llvm) # a newline character in the data of a formatted direct access WRITE
