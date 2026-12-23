@@ -3070,9 +3070,12 @@ public:
     // enclosing unit's when it ends, also when a diagnostic aborts the visit. Otherwise
     // `parameter (m = 10)` in one subroutine would make a later `integer m` in
     // another one a constant, and `dimension x(1)` would give a later
-    // `real x(2)` in another one the entity and bounds of the first.
+    // `real x(2)` in another one the entity and bounds of the first. The same
+    // holds for a SAVE statement without a list (8.6.14), which is recorded in
+    // `default_storage_save`.
     struct PendingAttributeScope {
         CommonVisitor &v;
+        bool storage_save;
         std::map<std::string, std::pair<ASR::storage_typeType, AST::expr_t*>> storage;
         std::set<std::string> pointer;
         std::set<std::string> allocatable;
@@ -3086,7 +3089,9 @@ public:
         std::set<std::string> pointer_stmt;
 
         PendingAttributeScope(CommonVisitor &v_,
-                AST::decl_stmt_t **items=nullptr, size_t n_items=0) : v{v_} {
+                AST::decl_stmt_t **items=nullptr, size_t n_items=0) : v{v_},
+                storage_save{v_.default_storage_save} {
+            v.default_storage_save = false;
             storage.swap(v.assgnd_storage);
             pointer.swap(v.assgnd_pointer);
             allocatable.swap(v.assgnd_allocatable);
@@ -3107,6 +3112,7 @@ public:
                 v.pointer_stmt_names);
         }
         ~PendingAttributeScope() {
+            v.default_storage_save = storage_save;
             v.assgnd_storage.swap(storage);
             v.assgnd_pointer.swap(pointer);
             v.assgnd_allocatable.swap(allocatable);

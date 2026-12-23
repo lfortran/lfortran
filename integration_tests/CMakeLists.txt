@@ -6551,6 +6551,8 @@ RUN(NAME save_50 LABELS gfortran llvm)
 RUN(NAME save_51 LABELS gfortran llvm EXTRA_ARGS --detect-leaks)
 RUN(NAME save_52 LABELS gfortran llvm EXTRA_ARGS --fast)
 RUN(NAME save_53 LABELS gfortran llvm) # SAVE statement without a list and automatic objects
+RUN(NAME save_54 LABELS gfortran llvm) # SAVE statement without a list applies only to its own program unit
+RUN(NAME save_57 LABELS gfortran llvm EXTRA_ARGS --detect-leaks) # SAVE statement without a list before an interface body
 
 
 RUN(NAME entry_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
