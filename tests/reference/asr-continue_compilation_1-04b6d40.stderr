@@ -8557,6 +8557,60 @@ semantic error: type mismatch in structure constructor: value of type class(*) c
 7030 |     bi = box_int(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
      |                    ^^ 
 
+semantic error: getlog requires a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:7039:5
+     |
+7039 |     call getlog(cc1_gl_i)  ! {Error} getlog requires a scalar default-kind character output variable
+     |     ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: getlog requires a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:7040:5
+     |
+7040 |     call getlog(cc1_gl_arr)  ! {Error} getlog requires a scalar default-kind character output variable
+     |     ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: getlog requires a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:7041:5
+     |
+7041 |     call getlog('xxx')  ! {Error} getlog requires a scalar default-kind character output variable
+     |     ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: getlog requires a scalar default-kind character output variable
+    --> tests/errors/continue_compilation_1.f90:7042:5
+     |
+7042 |     call getlog(cc1_gl_in)  ! {Error} getlog requires a scalar default-kind character output variable
+     |     ^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'getlog' intrinsic. It accepts exactly 1 arguments.
+    --> tests/errors/continue_compilation_1.f90:7043:5
+     |
+7043 |     call getlog()  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+     |     ^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'getlog' intrinsic. It accepts exactly 1 arguments.
+    --> tests/errors/continue_compilation_1.f90:7044:5
+     |
+7044 |     call getlog(cc1_gl_c, cc1_gl_i)  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `getlog` is a GNU extension
+    --> tests/errors/continue_compilation_1.f90:7045:5
+     |
+7045 |     call getlog(cc1_gl_c)
+     |     ^^^^^^^^^^^^^^^^^^^^^ standard Fortran has no getlog intrinsic; call the platform function through a bind(c) interface
+
+warning: `getlog` is a GNU extension
+    --> tests/errors/continue_compilation_1.f90:7050:5
+     |
+7050 |     call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^^^^^^^ standard Fortran has no getlog intrinsic; call the platform function through a bind(c) interface
+
+semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:7050:5
+     |
+7050 |     call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

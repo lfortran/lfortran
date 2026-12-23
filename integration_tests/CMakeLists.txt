@@ -5320,6 +5320,8 @@ RUN(NAME cmd_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME cmd_02 LABELS gfortran llvm)
 RUN(NAME cmd_03 LABELS gfortran llvm) # get_command_argument loop until empty
 RUN(NAME getcwd_01 LABELS gfortran llvm) # GNU GETCWD subroutine
+RUN(NAME getlog_01 LABELS gfortran llvm) # GNU GETLOG subroutine
+RUN(NAME getlog_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # external GETLOG takes precedence over the GNU intrinsic
 RUN(NAME chdir_01 LABELS gfortran llvm) # GNU CHDIR subroutine
 RUN(NAME chdir_02 LABELS gfortran llvm)
 RUN(NAME rename_01 LABELS gfortran llvm) # GNU RENAME subroutine
