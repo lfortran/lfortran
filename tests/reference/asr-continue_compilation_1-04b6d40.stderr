@@ -3680,24 +3680,6 @@ semantic error: DO loop label 'q1' already defined
 550 |        end do q1
     | ...^^^^^^^^^^ 
 
-semantic error: Assigned format (using integer variable as format specifier) is not supported. Use character variables instead.
-   --> tests/errors/continue_compilation_1.f90:555:5
-    |
-555 |     WRITE (6, fmt_i1)
-    |     ^^^^^^^^^^^^^^^^^ 
-
-semantic error: Assigned format (using integer variable as format specifier) is not supported. Use character variables instead.
-   --> tests/errors/continue_compilation_1.f90:560:5
-    |
-560 |     print fmt_i2, "test"
-    |     ^^^^^^^^^^^^^^^^^^^^ 
-
-semantic error: Assigned format (using integer variable as format specifier) is not supported. Use character variables instead.
-   --> tests/errors/continue_compilation_1.f90:565:5
-    |
-565 |     read (5, fmt_i3)
-    |     ^^^^^^^^^^^^^^^^ 
-
 semantic error: Type mismatch in argument `p`: expected a procedure but got `integer`
    --> tests/errors/continue_compilation_1.f90:568:21
     |
@@ -8742,6 +8724,18 @@ semantic error: `new_index` is not a valid specifier of `sync all`
      |
 7176 |         sync all (new_index=1)  ! {Error} `new_index` is not a valid specifier of `sync all`
      |                   ^^^^^^^^^^^ 
+
+semantic error: no ASSIGN statement assigns the label of a FORMAT statement to `g`
+    --> tests/errors/continue_compilation_1.f90:7196:5
+     |
+7196 |     print g  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `g`
+     |     ^^^^^^^ used as a format here
+
+semantic error: no ASSIGN statement assigns the label of a FORMAT statement to `f`
+    --> tests/errors/continue_compilation_1.f90:7197:5
+     |
+7197 |     write(*, f) 1  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `f`
+     |     ^^^^^^^^^^^^^ used as a format here
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
