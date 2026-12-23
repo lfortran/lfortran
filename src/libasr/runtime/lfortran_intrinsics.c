@@ -11602,7 +11602,8 @@ static void use_stdin_char_mode(void)
 }
 
 // The connection of a unit. Pass `read_access` for a READ, which must check it:
-// the unit then counts as read (see read_since_write). A WRITE passes NULL.
+// the unit then counts as read (see read_since_write). A WRITE and an INQUIRE
+// pass NULL.
 static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode) {
     _lfortran_init_standard_units();
     // Initialize all output params to safe defaults for unconnected units
@@ -13245,7 +13246,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
     if (f_name_data != NULL) {
         bool unit_file_bin;
         int access_id = -1;
-        bool read_access;
+        bool read_access = true;
         bool write_access;
         int delim_mode;
         bool blank_zero;
@@ -13291,7 +13292,8 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             *number = u_num;
         }
         
-        fp = get_file_pointer_from_unit(u_num, &unit_file_bin, &access_id, &read_access, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        fp = get_file_pointer_from_unit(u_num, &unit_file_bin, &access_id, NULL, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        if (fp) read_access = find_unit(u_num)->read_access;
         bool is_connected = (u_num != -1 && fp != NULL);
         if (write != NULL) {
             if (!is_connected) {
@@ -13566,7 +13568,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
     if (unit_num != -1) {
         bool unit_file_bin;
         int access_id = -1;
-        bool read_access;
+        bool read_access = true;
         bool write_access;
         int delim_mode;
         bool blank_zero;
@@ -13576,7 +13578,8 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
         int round_mode_val;
         int pad_mode;
         int32_t unit_recl = 0;
-        FILE *fp = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, &read_access, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        FILE *fp = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, NULL, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        if (fp) read_access = find_unit(unit_num)->read_access;
         
         if (exists != NULL) {
             *exists = (unit_num >= 0 || fp != NULL);
