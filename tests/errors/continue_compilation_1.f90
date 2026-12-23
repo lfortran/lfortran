@@ -6930,3 +6930,18 @@ contains
         end select
     end subroutine
 end module
+
+module cc1_coarray_local_m
+contains
+    subroutine cc1_coarray_local_without_save()
+        integer :: c[*]  ! {Error} a coarray must be a dummy argument or have the allocatable or save attribute
+        c = 1
+    end subroutine
+
+    subroutine cc1_coarray_block_without_save()
+        block
+            integer :: d[*]  ! {Error} a coarray must be a dummy argument or have the allocatable or save attribute
+            d = 1
+        end block
+    end subroutine
+end module

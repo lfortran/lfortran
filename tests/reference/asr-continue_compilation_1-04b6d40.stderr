@@ -980,11 +980,17 @@ semantic error: allocatable variable 'a' cannot be in a common block
 2224 |     common /cc1_allocatable_blk/ a  ! {Error} allocatable variable 'a' cannot be in a common block
      |                                  ^ 
 
-semantic error: coarray 'c' cannot be in a common block
+semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
+    --> tests/errors/continue_compilation_1.f90:2229:16
+     |
+2229 |     integer :: c[*]
+     |                ^^^^ `c` is a local coarray that is neither allocatable nor saved
+
+semantic error: Variable 'c' is not declared
     --> tests/errors/continue_compilation_1.f90:2230:30
      |
 2230 |     common /cc1_coarray_blk/ c  ! {Error} coarray 'c' cannot be in a common block
-     |                              ^ 
+     |                              ^ 'c' is undeclared
 
 semantic error: variable 'b' with the BIND attribute cannot be in a common block
     --> tests/errors/continue_compilation_1.f90:2237:28
@@ -2669,6 +2675,12 @@ semantic error: Dummy argument 'x' not defined
      |
 6766 |        end subroutine
      | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
+    --> tests/errors/continue_compilation_1.f90:6937:20
+     |
+6937 |         integer :: c[*]  ! {Error} a coarray must be a dummy argument or have the allocatable or save attribute
+     |                    ^^^^ `c` is a local coarray that is neither allocatable nor saved
 
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
@@ -8508,6 +8520,24 @@ semantic error: 'target' argument of 'associated' intrinsic must be a pointer or
      |
 6929 |             ok = associated(ip, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
      |                  ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Variable 'c' is not declared
+    --> tests/errors/continue_compilation_1.f90:6938:9
+     |
+6938 |         c = 1
+     |         ^ 'c' is undeclared
+
+semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
+    --> tests/errors/continue_compilation_1.f90:6943:24
+     |
+6943 |             integer :: d[*]  ! {Error} a coarray must be a dummy argument or have the allocatable or save attribute
+     |                        ^^^^ `d` is a local coarray that is neither allocatable nor saved
+
+semantic error: Variable 'd' is not declared
+    --> tests/errors/continue_compilation_1.f90:6944:13
+     |
+6944 |             d = 1
+     |             ^ 'd' is undeclared
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
