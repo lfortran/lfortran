@@ -12067,10 +12067,15 @@ bool collect_input_items(ASR::expr_t** values, size_t n_values,
 
 } // anonymous namespace
 
-bool input_items_depend_on_each_other(ASR::expr_t** values, size_t n_values) {
-    std::vector<ASR::symbol_t*> defined;
-    UsedValues used;
-    if (!collect_input_items(values, n_values, defined, used)) return true;
+bool input_items_may_locate(ASR::expr_t** values, size_t n_values,
+        ASR::expr_t** items, size_t n_items) {
+    if (n_values == 0) return false;
+    std::vector<ASR::symbol_t*> defined, items_defined;
+    UsedValues used, values_used;
+    if (!collect_input_items(values, n_values, defined, values_used) ||
+            !collect_input_items(items, n_items, items_defined, used)) {
+        return true;
+    }
     if (used.calls_procedure) return true;
     for (ASR::symbol_t* d : defined) {
         for (ASR::symbol_t* u : used.symbols) {
@@ -12078,6 +12083,10 @@ bool input_items_depend_on_each_other(ASR::expr_t** values, size_t n_values) {
         }
     }
     return false;
+}
+
+bool input_items_depend_on_each_other(ASR::expr_t** values, size_t n_values) {
+    return input_items_may_locate(values, n_values, values, n_values);
 }
 
 size_t rectangular_loop_nest_depth(
