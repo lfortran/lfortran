@@ -31836,12 +31836,23 @@ public:
                     StructMember))->m_type_declaration, string_format));
             members_size.push_back(member_size);
             // An allocatable or pointer component is stored as a descriptor or
-            // a pointer but is serialized as the type it holds, and a bind(C)
+            // a pointer but is serialized as the type it holds, except for a
+            // non-bind(C) scalar DescriptorString which LLVMUtils lays out
+            // inline as a string descriptor (matching `walked_size`). A bind(C)
             // or SEQUENCE character component is stored inline as a byte blob
-            // but is serialized as a string descriptor. Neither advance
-            // describes the layout, so such a type is left unpadded.
-            if( ASRUtils::is_allocatable(member_type) ||
-                ASR::is_a<ASR::Pointer_t>(*member_type) ||
+            // but is serialized as a string descriptor. Any mismatch leaves the
+            // enclosing type unpadded.
+            ASR::ttype_t* inner_alloc_or_ptr = nullptr;
+            if( ASR::is_a<ASR::Allocatable_t>(*member_type) ) {
+                inner_alloc_or_ptr = ASR::down_cast<ASR::Allocatable_t>(member_type)->m_type;
+            } else if( ASR::is_a<ASR::Pointer_t>(*member_type) ) {
+                inner_alloc_or_ptr = ASR::down_cast<ASR::Pointer_t>(member_type)->m_type;
+            }
+            bool is_inline_string_descriptor = inner_alloc_or_ptr != nullptr &&
+                ASR::is_a<ASR::String_t>(*inner_alloc_or_ptr) &&
+                ASR::down_cast<ASR::String_t>(inner_alloc_or_ptr)->m_physical_type == ASR::DescriptorString &&
+                ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(StructMember))->m_abi != ASR::abiType::BindC;
+            if( (inner_alloc_or_ptr != nullptr && !is_inline_string_descriptor) ||
                 ASRUtils::is_inline_character_struct_member(StructSymbol, member_type) ) {
                 member_size_known = false;
             }

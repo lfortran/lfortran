@@ -1653,11 +1653,18 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 if (ASR::is_a<ASR::String_t>(*type)) {
                     ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
                     int64_t len = 0;
-                    ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len);
-                    type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
-                        ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
-                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
-                        ASR::ExpressionLength, ASR::DescriptorString));
+                    if (str->m_len != nullptr &&
+                            ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len)) {
+                        type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
+                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
+                                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+                            ASR::ExpressionLength, ASR::DescriptorString));
+                    } else {
+                        type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
+                            ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
+                                nullptr, ASR::DeferredLength,
+                                ASR::DescriptorString))));
+                    }
                 } else if (ASR::is_a<ASR::StructType_t>(*type)) {
                     type_decl = ASRUtils::get_struct_sym_from_struct_expr(value);
                     if (!ASRUtils::is_visible_from(type_decl, current_scope)) {

@@ -8368,14 +8368,8 @@ bool flatten_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
         }
         ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(value));
-        if (ASR::is_a<ASR::String_t>(*type)) {
-            ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
-            int64_t len = 0;
-            if (str->m_len == nullptr ||
-                    !ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len)) {
-                return false;
-            }
-        } else if (ASR::is_a<ASR::Integer_t>(*type) ||
+        if (ASR::is_a<ASR::String_t>(*type) ||
+                ASR::is_a<ASR::Integer_t>(*type) ||
                 ASR::is_a<ASR::Real_t>(*type) ||
                 ASR::is_a<ASR::Complex_t>(*type) ||
                 ASR::is_a<ASR::Logical_t>(*type)) {
