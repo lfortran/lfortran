@@ -9574,6 +9574,7 @@ RUN(NAME equivalence_52 LABELS gfortran llvm EXTRAFILES equivalence_52_mod.f90 E
 RUN(NAME equivalence_data_char_01 LABELS gfortran llvm)
 RUN(NAME equivalence_common_two_members_01 LABELS gfortran llvm)
 RUN(NAME equivalence_53 LABELS gfortran llvm c)
+RUN(NAME equivalence_54 LABELS gfortran llvm EXTRA_ARGS --implicit-typing)
 RUN(NAME get_environment_variable_01 LABELS gfortran llvm)
 RUN(NAME get_environment_variable_02 LABELS gfortran llvm)
 RUN(NAME allocatable_scalar_assign_01 LABELS gfortran llvm)
