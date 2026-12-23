@@ -12765,6 +12765,15 @@ public:
         return ASR::is_a<ASR::Function_t>(*target_sym);
     }
 
+    // Whether `v` is a SAVE pointer initialized with `null()`, which its
+    // zero-initialized global already represents.
+    static bool is_static_save_null_pointer_init(ASR::Variable_t* v) {
+        return v->m_storage == ASR::storage_typeType::Save
+            && ASR::is_a<ASR::Pointer_t>(*v->m_type)
+            && v->m_symbolic_value
+            && ASR::is_a<ASR::PointerNullConstant_t>(*v->m_symbolic_value);
+    }
+
     // Whether the global of the SAVE variable `v` is created with its initial
     // value as the static initializer.
     static bool save_value_in_global_initializer(ASR::Variable_t* v) {
@@ -12772,7 +12781,8 @@ public:
         // initialization: the SAVE global already contains this value.
         return v->m_storage == ASR::storage_typeType::Save
             && (is_static_save_initial_value(v)
-                || is_static_save_proc_ptr_init(v));
+                || is_static_save_proc_ptr_init(v)
+                || is_static_save_null_pointer_init(v));
     }
 
     void set_VariableInital_value(ASR::Variable_t* v, llvm::Value* target_var){
