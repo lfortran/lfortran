@@ -12596,7 +12596,7 @@ public:
         }
         ASR::symbol_t *declared_sym = original_sym;
         if (!original_sym || (original_sym && is_external)) {
-            if (to_lower(sub_name) == "flush") {
+            if (to_lower(sub_name) == "flush" && !is_external) {
                 // assigns 'tmp' to an ASR node
                 flush_subroutine_to_flush_statement(x);
                 return;
