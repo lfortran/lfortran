@@ -343,6 +343,7 @@ struct FixedFormRecursiveDescent {
     Allocator &m_a;
     unsigned char *string_start;
     uint32_t loc_offset = 0;
+    bool openmp_enabled = false;
     std::vector<YYSTYPE> stypes;
     std::vector<int> tokens;
     std::vector<Location> locations;
@@ -1168,7 +1169,7 @@ struct FixedFormRecursiveDescent {
     }
 
     bool try_lex_pragma_decl(unsigned char *&cur) {
-        if (*cur != '!') return false;
+        if (*cur != '!' || (openmp_enabled && next_is(cur, "!$omp"))) return false;
         unsigned char *start = cur;
         while (*cur != '\n' && *cur != '\0') cur++;
         unsigned char *end = cur;
@@ -1210,10 +1211,40 @@ struct FixedFormRecursiveDescent {
         }
     }
 
+    void lex_omp_directive(unsigned char *&cur) {
+        unsigned char *start = cur;
+        unsigned char *end = cur;
+        while (*end != '\n' && *end != '\0') end++;
+        yytokentype tok_type = yytokentype::TK_OMP;
+        unsigned char *p = start + 5;
+        if (p < end && (*p == ' ' || *p == '\t' || *p == '\v' || *p == '\r')) {
+            while (p < end && (*p == ' ' || *p == '\t' || *p == '\v' || *p == '\r')) {
+                p++;
+            }
+            if (p + 3 <= end
+                    && std::tolower(p[0]) == 'e'
+                    && std::tolower(p[1]) == 'n'
+                    && std::tolower(p[2]) == 'd') {
+                tok_type = yytokentype::TK_OMP_END;
+            }
+        }
+        push_token_no_advance_token(start, tostr(start, end), tok_type);
+        cur = end;
+        if (*cur == '\n') {
+            push_token_no_advance(cur, "\n");
+            cur++;
+        }
+        t.cur = cur;
+    }
+
     bool lex_body_statement(unsigned char *&cur, bool continue_compilation = false) {
         if (*cur == ';') {
             // Empty statement, e.g. the stray `;` in `;end do`
             tokenize_line(cur);
+            return true;
+        }
+        if (openmp_enabled && next_is(cur, "!$omp")) {
+            lex_omp_directive(cur);
             return true;
         }
         if (try_lex_pragma_decl(cur)) {
@@ -2509,12 +2540,14 @@ bool FixedFormTokenizer::tokenize_input(diag::Diagnostics &diagnostics, Allocato
         FixedFormRecursiveDescent f(diagnostics, al);
         f.string_start = string_start;
         f.loc_offset = loc_offset;
+        f.openmp_enabled = openmp_enabled;
         //f.t.set_string(lines[lines.size()-1]);
         f.t.cur = string_start;
         f.t.string_start = string_start;
         f.t.cur_line = string_start;
         f.t.line_num = 1;
         f.t.loc_offset = loc_offset;
+        f.t.openmp_enabled = openmp_enabled;
         f.lex_global_scope(cur, continue_compilation, diagnostics);
         tokens = std::move(f.tokens);
         stypes = std::move(f.stypes);
