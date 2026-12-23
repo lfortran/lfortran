@@ -3021,6 +3021,11 @@ static void handle_f128_g(char *format, lf_float128 val, int scale, char **resul
             n_blanks = (exp_digits > 0) ? exp_digits + 2 : 4;
         }
         core_width = width > 0 ? width - n_blanks : 0;
+        if (leading_zero == LEADING_ZERO_SUPPRESS ||
+                (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED &&
+                 width > 0 && (int)strlen(core) > core_width)) {
+            suppress_leading_zero(core);
+        }
         if (width > 0 && (core_width <= 0 || (int)strlen(core) > core_width)) {
             internal_free(core);
             f128_release(&o);
@@ -3029,9 +3034,6 @@ static void handle_f128_g(char *format, lf_float128 val, int scale, char **resul
         }
         field = (char*)internal_malloc((size_t)(width > 0 ? width : (int)strlen(core)) + 1);
         field[0] = '\0';
-        if (leading_zero == LEADING_ZERO_SUPPRESS) {
-            suppress_leading_zero(core);
-        }
         if (width > 0) {
             int clen = (int)strlen(core);
             int pad = core_width - clen;
@@ -7261,6 +7263,17 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             snprintf(formatted, sizeof(formatted), "%s%s",
                                 signbit(real_val) ? "-" : (is_SP_specifier ? "+" : ""), number);
                             internal_free(number);
+                            if (width > 0) {
+                                int field_width = width - (exp_digits > 0 ? exp_digits + 2 : 4);
+                                if ((int)strlen(formatted) > field_width) {
+                                    suppress_leading_zero(formatted);
+                                }
+                                if ((int)strlen(formatted) > field_width) {
+                                    int stars = width < (int)sizeof(formatted) ? width : (int)sizeof(formatted) - 1;
+                                    memset(formatted, '*', stars);
+                                    formatted[stars] = '\0';
+                                }
+                            }
                         } else {
                             int exp = 0;
                             fmt_real abs_val = fmt_fabs(real_val);
