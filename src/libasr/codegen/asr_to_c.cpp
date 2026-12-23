@@ -2245,6 +2245,15 @@ R"(    // Initialise Numpy
         }
         this->visit_expr(*x.m_arg);
         std::string arg = std::move(src);
+        ASR::ttype_t* type = ASRUtils::expr_type(x.m_arg);
+        if (ASRUtils::is_array(type) && ASRUtils::is_allocatable(type)) {
+            // An allocatable array that was never allocated can be NULL
+            src = "((" + ret_type + ")(" + arg + " == NULL ? 0 : _lfortran_str_array_len("
+                + arg + "->data, " + c_utils_functions->get_array_size() + "(" + arg
+                + "->dims, " + std::to_string(ASRUtils::extract_n_dims_from_ttype(type)) + "))))";
+            last_expr_precedence = 2;
+            return;
+        }
         src = "((" + ret_type + ")strlen(" + arg + "))";
         last_expr_precedence = 2;
     }

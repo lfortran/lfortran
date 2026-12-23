@@ -2738,6 +2738,8 @@ RUN(NAME intrinsics_atan_02 LABELS llvm) # two-argument atand(y, x), atanpi(y, x
 RUN(NAME intrinsics_atan_03 LABELS gfortran llvm) # atan(y, x) parameters of real(16) (#17816, #17824)
 RUN(NAME intrinsics_len_01 LABELS gfortran llvm)
 RUN(NAME intrinsics_len_02 LABELS gfortran llvm)
+RUN(NAME intrinsics_len_03 LABELS gfortran llvm) # len(a(i)) does not evaluate or check i (#21613)
+RUN(NAME intrinsics_len_04 LABELS gfortran llvm c) # len(a(i)) of deferred-length arrays, also in the C backend (#21613)
 RUN(NAME intrinsics_conjg_01 LABELS gfortran llvm)
 RUN(NAME intrinsics_tokenize_01 LABELS llvm llvm_wasm llvm_wasm_emcc) # Fortran 2023 tokenize intrinsic subroutine (#19471); gfortran does not support tokenize yet
 RUN(NAME storage_size_01 LABELS gfortran llvm) # storage_size of allocatable character

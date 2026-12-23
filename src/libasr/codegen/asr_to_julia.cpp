@@ -1710,6 +1710,9 @@ public:
     void visit_StringLen(const ASR::StringLen_t& x)
     {
         visit_expr(*x.m_arg);
+        if (ASRUtils::is_array(ASRUtils::expr_type(x.m_arg))) {
+            src = "first(" + src + ")";
+        }
         src = "length(" + src + ")";
     }
 
