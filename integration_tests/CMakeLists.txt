@@ -3672,6 +3672,7 @@ RUN(NAME custom_operator_19 LABELS gfortran llvm)
 RUN(NAME custom_operator_20 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME custom_operator_21 LABELS gfortran llvm)
 RUN(NAME custom_operator_22 LABELS gfortran llvm)
+RUN(NAME custom_operator_rank_01 LABELS gfortran llvm)
 
 RUN(NAME types_07 LABELS gfortran)
 RUN(NAME types_08 LABELS gfortran)

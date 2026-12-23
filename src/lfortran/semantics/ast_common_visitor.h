@@ -36500,11 +36500,16 @@ public:
             throw SemanticAbort();
         }
         ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(operator_sym);
-        ASR::ttype_t* left_type = ASRUtils::expr_type(first_operand);
-        ASR::ttype_t* right_type = nullptr;
-        if (is_binary)
-            right_type = ASRUtils::expr_type(second_operand);
         bool matched = false;
+        // The operand must have the type and the rank of the dummy argument.
+        auto operand_matches = [](const ASR::Function_t* func, ASR::expr_t* dummy,
+                ASR::expr_t* operand) {
+            ASR::ttype_t* dummy_type = ASRUtils::expr_type(dummy);
+            ASR::ttype_t* operand_type = ASRUtils::expr_type(operand);
+            return ASRUtils::operand_rank_matches_dummy(operand_type, dummy_type,
+                    ASRUtils::get_FunctionType(func)->m_elemental)
+                && ASRUtils::check_equal_type(dummy_type, operand_type, dummy, operand);
+        };
         // Resolve the specific procedure with the same priority as
         // ASRUtils::select_generic_procedure: try non-elemental procedures
         // first (matching rank exactly), and only fall back to elemental
@@ -36539,16 +36544,8 @@ public:
             ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(ASRUtils::symbol_get_past_external(proc));
             if ((is_binary && func->n_args != 2) || (!is_binary && func->n_args != 1))
                 continue;
-            // For non-elemental procedures the actual argument rank must match
-            // the dummy argument rank, so compare dimensions; elemental
-            // procedures broadcast, so dimensions are ignored.
-            bool check_dims = !ASRUtils::get_FunctionType(func)->m_elemental;
-            bool args_match = ASRUtils::check_equal_type(ASRUtils::expr_type(func->m_args[0]), left_type, func->m_args[0], first_operand, check_dims);
-            if (is_binary) {
-                args_match = args_match
-                             && ASRUtils::check_equal_type(ASRUtils::expr_type(func->m_args[1]),
-                                                           right_type, func->m_args[1], second_operand, check_dims);
-            }
+            bool args_match = operand_matches(func, func->m_args[0], first_operand)
+                && (!is_binary || operand_matches(func, func->m_args[1], second_operand));
             if (!args_match)
                 continue;
 
@@ -36625,10 +36622,8 @@ public:
                         continue;
                     ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(ASRUtils::symbol_get_past_external(proc));
                     if (func->n_args != 2) continue;
-                    bool args_match = ASRUtils::check_equal_type(
-                        ASRUtils::expr_type(func->m_args[0]), left_type, func->m_args[0], first_operand);
-                    args_match = args_match && ASRUtils::check_equal_type(
-                        ASRUtils::expr_type(func->m_args[1]), right_type, func->m_args[1], second_operand);
+                    bool args_match = operand_matches(func, func->m_args[0], first_operand)
+                        && operand_matches(func, func->m_args[1], second_operand);
                     if (!args_match) continue;
 
                     Vec<ASR::call_arg_t> a_args;

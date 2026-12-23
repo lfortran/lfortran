@@ -8891,6 +8891,60 @@ semantic error: an associate name with a nondefinable selector cannot appear in 
 7380 |             q%a = 3  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
      |             ^^^ 
 
+semantic error: No matching procedure found for defined operator `.scalararg.` with operand type real(4)[:] allocatable
+    --> tests/errors/continue_compilation_1.f90:7444:13
+     |
+7444 |         n = .scalararg. a  ! {Error} no matching procedure: rank 1 operand, scalar dummy
+     |             ^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.scalararg.` with operand type real(4)[:, :] pointer
+    --> tests/errors/continue_compilation_1.f90:7445:13
+     |
+7445 |         n = .scalararg. p  ! {Error} no matching procedure: rank 2 operand, scalar dummy
+     |             ^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.scalararg.` with operand type real(4)
+    --> tests/errors/continue_compilation_1.f90:7446:13
+     |
+7446 |         n = .scalararg. g  ! {Error} no matching procedure: assumed-rank operand, scalar dummy
+     |             ^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.scalararg.` with operand types real(4) and real(4)
+    --> tests/errors/continue_compilation_1.f90:7447:13
+     |
+7447 |         n = a(1) .scalararg. g  ! {Error} no matching procedure: assumed-rank operand, scalar dummy
+     |             ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.anyarg.` with operand type real(4)[:] allocatable
+    --> tests/errors/continue_compilation_1.f90:7448:13
+     |
+7448 |         n = .anyarg. a  ! {Error} no matching procedure: rank 1 operand, scalar class(*) dummy
+     |             ^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.anyarg.` with operand type real(4)
+    --> tests/errors/continue_compilation_1.f90:7449:13
+     |
+7449 |         n = .anyarg. g  ! {Error} no matching procedure: assumed-rank operand, scalar class(*) dummy
+     |             ^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.anyarg.` with operand types real(4) and real(4)[:, :] pointer
+    --> tests/errors/continue_compilation_1.f90:7450:13
+     |
+7450 |         n = a(1) .anyarg. p  ! {Error} no matching procedure: rank 2 operand, rank 1 class(*) dummy
+     |             ^^^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.anyarg.` with operand types real(4) and real(4)
+    --> tests/errors/continue_compilation_1.f90:7451:13
+     |
+7451 |         n = a(1) .anyarg. g  ! {Error} no matching procedure: assumed-rank operand, rank 1 class(*) dummy
+     |             ^^^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.bound.` with operand types cc1_left_t[:] and cc1_right_t
+    --> tests/errors/continue_compilation_1.f90:7452:13
+     |
+7452 |         n = l .bound. r  ! {Error} no matching procedure: rank 1 operand, scalar dummy
+     |             ^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

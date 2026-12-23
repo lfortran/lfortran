@@ -2699,6 +2699,12 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
 ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
     bool is_function);
 
+// Whether the rank of an operand of a defined operation agrees with the dummy
+// argument: the ranks are equal, unless the function is elemental or the dummy
+// is assumed-rank. The extents of explicit-shape dummies are not compared.
+bool operand_rank_matches_dummy(ASR::ttype_t* operand_type,
+    ASR::ttype_t* dummy_type, bool is_elemental);
+
 // The intrinsic operator `intrinsic_op_name` is looked up in `curr_scope`,
 // or is `generic` if given.
 bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,

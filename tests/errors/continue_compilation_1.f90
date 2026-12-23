@@ -7381,3 +7381,74 @@ subroutine cc1_select_type_guard_associate(w)
         end associate
     end select
 end subroutine
+
+! An operand of a user-defined operator has the rank of the dummy argument.
+module cc1_defop_rank_m
+    implicit none
+    type :: cc1_left_t
+        integer :: i = 0
+    contains
+        procedure :: cc1_left_int
+        generic :: operator(.bound.) => cc1_left_int
+    end type
+    type :: cc1_right_t
+        integer :: i = 0
+    contains
+        procedure, pass(y) :: cc1_right_left
+        generic :: operator(.bound.) => cc1_right_left
+    end type
+    interface operator(.scalararg.)
+        module procedure cc1_scalar, cc1_scalar_scalar
+    end interface
+    interface operator(.anyarg.)
+        module procedure cc1_any, cc1_any_any
+    end interface
+contains
+    integer function cc1_left_int(x, y)
+        class(cc1_left_t), intent(in) :: x
+        integer, intent(in) :: y
+        cc1_left_int = x%i + y
+    end function
+    integer function cc1_right_left(x, y)
+        class(cc1_left_t), intent(in) :: x
+        class(cc1_right_t), intent(in) :: y
+        cc1_right_left = x%i + y%i
+    end function
+    integer function cc1_scalar(x)
+        real, intent(in) :: x
+        cc1_scalar = int(x)
+    end function
+    integer function cc1_scalar_scalar(x, y)
+        real, intent(in) :: x, y
+        cc1_scalar_scalar = int(x + y)
+    end function
+    integer function cc1_any(x)
+        class(*), intent(in) :: x
+        cc1_any = 1
+    end function
+    integer function cc1_any_any(x, y)
+        class(*), intent(in) :: x, y(:)
+        cc1_any_any = size(y)
+    end function
+    subroutine cc1_defop_rank_use(a, p, g, l, r)
+        real, allocatable, intent(in) :: a(:)
+        real, pointer, intent(in) :: p(:, :)
+        real, intent(in) :: g(..)
+        type(cc1_left_t), intent(in) :: l(:)
+        type(cc1_right_t), intent(in) :: r
+        integer :: n
+        n = .scalararg. a(1)
+        n = .anyarg. a(1)
+        n = a(1) .anyarg. a
+        n = l(1) .bound. r
+        n = .scalararg. a  ! {Error} no matching procedure: rank 1 operand, scalar dummy
+        n = .scalararg. p  ! {Error} no matching procedure: rank 2 operand, scalar dummy
+        n = .scalararg. g  ! {Error} no matching procedure: assumed-rank operand, scalar dummy
+        n = a(1) .scalararg. g  ! {Error} no matching procedure: assumed-rank operand, scalar dummy
+        n = .anyarg. a  ! {Error} no matching procedure: rank 1 operand, scalar class(*) dummy
+        n = .anyarg. g  ! {Error} no matching procedure: assumed-rank operand, scalar class(*) dummy
+        n = a(1) .anyarg. p  ! {Error} no matching procedure: rank 2 operand, rank 1 class(*) dummy
+        n = a(1) .anyarg. g  ! {Error} no matching procedure: assumed-rank operand, rank 1 class(*) dummy
+        n = l .bound. r  ! {Error} no matching procedure: rank 1 operand, scalar dummy
+    end subroutine
+end module
