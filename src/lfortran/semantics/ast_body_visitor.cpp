@@ -11858,6 +11858,10 @@ public:
                         warn_etime_extension(x.base.base.loc);
                     } else if (var_name == "itime") {
                         warn_itime_extension(x.base.base.loc);
+                    } else if (var_name == "fdate") {
+                        warn_fdate_extension(x.base.base.loc);
+                    } else if (var_name == "hostnm") {
+                        warn_hostnm_extension(x.base.base.loc);
                     } else if (var_name == "getenv") {
                         warn_getenv_extension(x.base.base.loc);
                     }

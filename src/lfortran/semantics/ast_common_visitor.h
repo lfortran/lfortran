@@ -2539,6 +2539,8 @@ public:
         {"rename", IntrinsicSignature({"path1", "path2", "status"}, 2, 3)},
         {"etime", IntrinsicSignature({"values", "time"}, 2, 2)},
         {"itime", IntrinsicSignature({"values"}, 1, 1)},
+        {"fdate", IntrinsicSignature({"date"}, 1, 1)},
+        {"hostnm", IntrinsicSignature({"c", "status"}, 1, 2)},
         {"system_clock", IntrinsicSignature({"count", "count_rate", "count_max"}, 0, 3)},
         {"cpu_time", IntrinsicSignature({"time"}, 1, 1)},
         {"date_and_time", IntrinsicSignature({"date", "time", "zone", "values"}, 0, 4)},
@@ -28450,6 +28452,12 @@ public:
                 } else if (var_name == "etime") {
                     std::vector<std::string> kwarg_names = {"values"};
                     handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
+                } else if (var_name == "fdate") {
+                    std::vector<std::string> kwarg_names = {};
+                    handle_intrinsic_node_args(x, args, kwarg_names, 0, 0, var_name);
+                } else if (var_name == "hostnm") {
+                    std::vector<std::string> kwarg_names = {"c"};
+                    handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
                 } else {
                     args.reserve(al, 1);
                     for( size_t i = 0; i < x.n_args; i++ ) {
@@ -28461,7 +28469,7 @@ public:
                 ASRUtils::create_intrinsic_function create_func =
                     ASRUtils::IntrinsicImpureFunctionRegistry::get_create_function(var_name);
                 tmp = create_func(al, x.base.base.loc, args, diag);
-                if (var_name == "getcwd" || var_name == "chdir" || var_name == "rename" || var_name == "system" || var_name == "getpid") {
+                if (var_name == "getcwd" || var_name == "chdir" || var_name == "rename" || var_name == "system" || var_name == "getpid" || var_name == "fdate" || var_name == "hostnm") {
                     if (!tmp) throw SemanticAbort();
                     if (var_name == "getcwd") {
                         warn_getcwd_extension(x.base.base.loc);
@@ -28469,6 +28477,10 @@ public:
                         warn_chdir_extension(x.base.base.loc);
                     } else if (var_name == "rename") {
                         warn_rename_extension(x.base.base.loc);
+                    } else if (var_name == "fdate") {
+                        warn_fdate_extension(x.base.base.loc);
+                    } else if (var_name == "hostnm") {
+                        warn_hostnm_extension(x.base.base.loc);
                     } else if (var_name == "system") {
                         diag.semantic_warning_label(
                             "`system` is a non-standard extension for legacy codes",
@@ -28724,6 +28736,20 @@ public:
             "`itime` is a GNU extension",
             {loc},
             "standard Fortran has no itime intrinsic; use the standard `date_and_time` intrinsic instead");
+    }
+
+    void warn_fdate_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`fdate` is a GNU extension",
+            {loc},
+            "standard Fortran has no fdate intrinsic; use the standard `date_and_time` intrinsic instead");
+    }
+
+    void warn_hostnm_extension(const Location& loc) {
+        diag.semantic_warning_label(
+            "`hostnm` is a GNU extension",
+            {loc},
+            "standard Fortran has no hostnm intrinsic; call the platform function through a bind(c) interface");
     }
 
     void warn_getenv_extension(const Location& loc) {

@@ -267,6 +267,8 @@ LFORTRAN_API int32_t _lfortran_getcwd(char* buffer, int64_t length);
 LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length);
 LFORTRAN_API int32_t _lfortran_rename(char* path1, int64_t length1, char* path2, int64_t length2);
 LFORTRAN_API int32_t _lfortran_getpid(void);
+LFORTRAN_API void _lfortran_fdate(char* buffer, int64_t length);
+LFORTRAN_API int32_t _lfortran_hostnm(char* buffer, int64_t length);
 LFORTRAN_API void _lfortran_copy_str_and_pad(char* lhs, int64_t lhs_len, char* rhs, int64_t rhs_len, int32_t char_kind);
 LFORTRAN_API int64_t _lfortran_str_len(char* s);
 static inline int64_t _lfortran_str_len_clamp(int64_t len) {
