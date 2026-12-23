@@ -109,9 +109,9 @@ read(u, '(a3,/)', end=20) a
 error stop
 20 if (a /= "r08") error stop
 
-! End of record
+! End of record: characters are read from past the end
 rewind(u)
-read(u, '(a3,20x)', advance="no", iostat=ios) a
+read(u, '(a3,20x,a3)', advance="no", iostat=ios) a, b
 if (.not. is_iostat_eor(ios) .or. a /= "r01") error stop
 call expect("r02")
 close(u)

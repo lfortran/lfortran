@@ -18087,6 +18087,7 @@ typedef struct {
     };
     long record_start_pos;  // -1 when records cannot be read again
     long pos_in_record;     // 0-based column position within current record
+    long columns_past_end;  // how far X or TR moved past the end of the record
     long record_length;     // length of current record in characters
     int access_id;          // 0=sequential, 1=stream, 2=direct
     int32_t record_len;     // record length for direct access
@@ -18569,6 +18570,18 @@ static inline int read_character(InputSource *inputSource)
     return EOF;
 }
 
+// Put back the end of the record that read_character has just returned
+static void unread_record_end(InputSource *inputSource)
+{
+    if (inputSource->inputMethod == INPUT_STRING) {
+        inputSource->str.pos--;
+    } else if (inputSource->keep_record_text) {
+        inputSource->record_text_pos--;
+    } else {
+        input_ungetc('\n', inputSource->file);
+    }
+}
+
 static inline char* read_line(char *buf, int size, InputSource *inputSource)
 {
     if (size <= 0) {
@@ -18704,6 +18717,11 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
         error_exit();
     }
 
+    if (inputSource->columns_past_end > 0) {
+        // The field starts past the end of the record
+        *consumed_newline = read_character(inputSource) == '\n';
+        inputSource->columns_past_end = 0;
+    }
     bool record_ended = *consumed_newline;
     if (!record_ended && read_line(*buffer, read_width + 1, inputSource) == NULL) {
         int32_t status = input_end_status(inputSource->inputMethod == INPUT_FILE
@@ -19597,36 +19615,27 @@ static bool handle_read_real(InputSource *inputSource, va_list *args, int width,
     return true;
 }
 
-// Without items left, this only positions a nonadvancing READ in the record.
-static void handle_read_X(InputSource *inputSource, int width, bool advance_no,
+// The position may be moved past the end of the record. That is an end of
+// record only if characters are then read from there (F2018 13.8.1.1).
+static void handle_read_X(InputSource *inputSource, int width,
         int32_t *iostat, bool *consumed_newline, bool pad_no, bool items_left)
 {
     if (*consumed_newline) return;
     int skip = (width > 0) ? width : 1;
     for (int i = 0; i < skip; i++) {
         int c = read_character(inputSource);
-        int32_t status = (c == EOF) ? input_end_status(
-            inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL) : 0;
-        bool record_ended = c == '\n'
-            || (status == -1 && !advance_no
-                && pads_unterminated_record(inputSource, pad_no));
-        if (c == EOF && !record_ended) {
+        if (c == EOF) {
+            int32_t status = input_end_status(
+                inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL);
             // The end of the last record, if it has no newline
-            if (!items_left && status == -1
-                    && in_unterminated_record(inputSource)) break;
+            if (status == -1 && in_unterminated_record(inputSource) && (!items_left
+                    || pads_unterminated_record(inputSource, pad_no))) break;
             if (iostat) *iostat = status;
             break;
         }
-        if (record_ended) {
-            *consumed_newline = true;
-            if (advance_no) {
-                if (iostat) {
-                    *iostat = -2;
-                } else if (!items_left) {
-                    fprintf(stderr, "Runtime Error: End of record\n");
-                    error_exit();
-                }
-            }
+        if (c == '\n') {
+            unread_record_end(inputSource);
+            inputSource->columns_past_end += skip - i;
             break;
         }
     }
@@ -19643,6 +19652,7 @@ static long record_start_position(InputSource *inputSource)
 static void init_record_state(InputSource *inputSource)
 {
     inputSource->pos_in_record = 0;
+    inputSource->columns_past_end = 0;
     inputSource->record_text_len = inputSource->record_text_pos = 0;
     
     if (inputSource->inputMethod == INPUT_FILE && inputSource->file) {
@@ -19729,7 +19739,13 @@ static void release_record_text(InputSource *inputSource)
 static void handle_read_TL(InputSource *inputSource, int width, bool *consumed_newline)
 {
     int move_left = (width > 0) ? width : 1;
-    
+    if (inputSource->columns_past_end >= move_left) {
+        inputSource->columns_past_end -= move_left;
+        return;
+    }
+    move_left -= (int)inputSource->columns_past_end;
+    inputSource->columns_past_end = 0;
+
     if (inputSource->inputMethod == INPUT_STRING) {
         if (inputSource->str.pos >= move_left) {
             inputSource->str.pos -= move_left;
@@ -19774,6 +19790,7 @@ static void handle_read_TL(InputSource *inputSource, int width, bool *consumed_n
 static void handle_read_T(InputSource *inputSource, int position, bool *consumed_newline)
 {
     if (position < 1) position = 1;
+    inputSource->columns_past_end = 0;
     
     if (inputSource->inputMethod == INPUT_STRING) {
         int target_pos = position - 1;
@@ -20314,7 +20331,7 @@ static void process_fmt_items_read(InputSource *inputSource,
             case 'T':
                 if (is_tab_descriptor) {
                     if (tab_type == 'R') {
-                        handle_read_X(inputSource, width, advance_no, iostat,
+                        handle_read_X(inputSource, width, iostat,
                             consumed_newline, pad_no, items_left);
                     } else if (tab_type == 'L') {
                         handle_read_TL(inputSource, width, consumed_newline);
@@ -20356,7 +20373,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                 }
                 break;
             case 'X':
-                handle_read_X(inputSource, width, advance_no, iostat,
+                handle_read_X(inputSource, width, iostat,
                     consumed_newline, pad_no, items_left);
                 break;
             case '/':
