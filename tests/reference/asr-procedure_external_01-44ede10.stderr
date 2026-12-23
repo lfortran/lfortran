@@ -1,0 +1,44 @@
+semantic error: procedure 'f' already has the EXTERNAL attribute
+ --> tests/errors/procedure_external_01.f90:4:34
+  |
+4 |     procedure(real), external :: f
+  |                                  ^ 
+
+semantic error: procedure 'f' already has the EXTERNAL attribute
+ --> tests/errors/procedure_external_01.f90:9:17
+  |
+9 |     external :: f
+  |                 ^ 
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/procedure_external_01.f90:14:24
+   |
+14 |     procedure(real) :: f
+   |                        ^ redeclaration
+   |
+13 |     external :: f
+   |                 ~ original declaration
+
+semantic error: procedure 'f' is not a pointer and must not have the SAVE attribute
+  --> tests/errors/procedure_external_01.f90:18:30
+   |
+18 |     procedure(real), save :: f
+   |                              ^ 
+
+semantic error: procedure 'f' is not a pointer and cannot be initialized
+  --> tests/errors/procedure_external_01.f90:22:24
+   |
+22 |     procedure(real) :: f => null()
+   |                        ^^^^^^^^^^^ 
+
+semantic error: procedure 'f' with BIND(C) needs an interface name
+  --> tests/errors/procedure_external_01.f90:26:43
+   |
+26 |     procedure(real), bind(c, name="g") :: f
+   |                                           ^ 
+
+semantic error: procedure 'f' with BIND(C) needs an interface name
+  --> tests/errors/procedure_external_01.f90:30:29
+   |
+30 |     procedure(), bind(c) :: f
+   |                             ^ 
