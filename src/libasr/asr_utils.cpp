@@ -17622,7 +17622,9 @@ void SymbolDuplicator::fixup_declarations_in_scope(SymbolTable *new_scope,
         }
         ASR::symbol_t *orig_sym = orig_scope->get_symbol(item.first);
         if (!orig_sym || orig_sym->type != item.second->type) continue;
-        if (ASR::is_a<ASR::ScopedVariableAttribute_t>(*item.second)) {
+        if (ASR::is_a<ASR::ScopedVariableAttribute_t>(*item.second) ||
+                ASR::is_a<ASR::GenericProcedure_t>(*item.second) ||
+                ASR::is_a<ASR::CustomOperator_t>(*item.second)) {
             remapper.visit_symbol(*item.second);
             continue;
         }

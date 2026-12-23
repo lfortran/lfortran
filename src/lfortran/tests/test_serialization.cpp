@@ -1760,6 +1760,87 @@ end module
     CHECK(destination->get_symbol("host_n") != module->m_symtab->get_symbol("host_n"));
 }
 
+TEST_CASE("SymbolDuplicator remaps generic and operator specifics without aliasing") {
+    namespace ASR = LCompilers::ASR;
+    namespace ASRUtils = LCompilers::ASRUtils;
+    const std::string source = R"(
+module dup_generic_a
+    implicit none
+    type :: t
+        integer :: x = 0
+    end type t
+    interface g
+        module procedure g0
+    end interface g
+    interface operator(.op.)
+        module procedure op0
+    end interface operator(.op.)
+contains
+    subroutine g0()
+    end subroutine g0
+    function op0(lhs, rhs) result(res)
+        type(t), intent(in) :: lhs, rhs
+        type(t) :: res
+        res%x = lhs%x + rhs%x
+    end function op0
+end module dup_generic_a
+
+module dup_generic_b
+    implicit none
+    abstract interface
+        subroutine iface()
+            use dup_generic_a
+        end subroutine iface
+    end interface
+end module dup_generic_b
+)";
+    Allocator al(1024 * 1024);
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::CompilerOptions options;
+    auto parsed = LCompilers::LFortran::parse(al, source, diagnostics, options);
+    REQUIRE(parsed.ok);
+    LCompilers::LocationManager lm;
+    auto result = LCompilers::LFortran::ast_to_asr(
+        al, *parsed.result, diagnostics, nullptr, false, options, lm);
+    REQUIRE(result.ok);
+    auto *mod_b = ASR::down_cast<ASR::Module_t>(
+        result.result->m_symtab->get_symbol("dup_generic_b"));
+    auto *orig = ASR::down_cast<ASR::Function_t>(
+        mod_b->m_symtab->get_symbol("iface"));
+    ASRUtils::SymbolDuplicator duplicator(al);
+    auto *copy = ASR::down_cast<ASR::Function_t>(
+        duplicator.duplicate_Function(orig, mod_b->m_symtab));
+    REQUIRE(copy != nullptr);
+    copy->m_name = LCompilers::s2c(al, "iface_copy");
+    mod_b->m_symtab->add_symbol("iface_copy", &copy->base);
+
+    auto *orig_g_sym = orig->m_symtab->get_symbol("g");
+    auto *copy_g_sym = copy->m_symtab->get_symbol("g");
+    REQUIRE(orig_g_sym != nullptr);
+    REQUIRE(copy_g_sym != nullptr);
+    auto *orig_g = ASR::down_cast<ASR::GenericProcedure_t>(orig_g_sym);
+    auto *copy_g = ASR::down_cast<ASR::GenericProcedure_t>(copy_g_sym);
+    REQUIRE(orig_g->n_procs == 1);
+    REQUIRE(copy_g->n_procs == 1);
+    CHECK(orig_g->m_procs != copy_g->m_procs);
+    CHECK(ASRUtils::symbol_parent_symtab(orig_g->m_procs[0]) == orig->m_symtab);
+    CHECK(ASRUtils::symbol_parent_symtab(copy_g->m_procs[0]) == copy->m_symtab);
+
+    auto *orig_op_sym = orig->m_symtab->get_symbol("~~op");
+    auto *copy_op_sym = copy->m_symtab->get_symbol("~~op");
+    REQUIRE(orig_op_sym != nullptr);
+    REQUIRE(copy_op_sym != nullptr);
+    auto *orig_op = ASR::down_cast<ASR::CustomOperator_t>(orig_op_sym);
+    auto *copy_op = ASR::down_cast<ASR::CustomOperator_t>(copy_op_sym);
+    REQUIRE(orig_op->n_procs == 1);
+    REQUIRE(copy_op->n_procs == 1);
+    CHECK(orig_op->m_procs != copy_op->m_procs);
+    CHECK(ASRUtils::symbol_parent_symtab(orig_op->m_procs[0]) == orig->m_symtab);
+    CHECK(ASRUtils::symbol_parent_symtab(copy_op->m_procs[0]) == copy->m_symtab);
+
+    CHECK(LCompilers::asr_verify(*result.result, true, diagnostics));
+}
+
 TEST_CASE("ArrayConstant element expressions retain referenced symbols in collectors") {
     namespace ASR = LCompilers::ASR;
     namespace ASRUtils = LCompilers::ASRUtils;
