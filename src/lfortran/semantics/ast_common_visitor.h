@@ -10528,6 +10528,11 @@ public:
                 return dummy + "is polymorphic";
             }
         }
+        return explicit_interface_result_reason(f);
+    }
+
+    // The same for the result of `f` only.
+    static std::string explicit_interface_result_reason(ASR::Function_t* f) {
         if (f->m_return_var != nullptr) {
             ASR::ttype_t* result = ASRUtils::expr_type(f->m_return_var);
             if (ASRUtils::is_array(result)) {
@@ -30445,6 +30450,49 @@ public:
         }
     }
 
+    // True if `actual` and `dummy` are procedure pointers whose types differ
+    // only because one of them has an implicit interface. The dummy is
+    // associated with the pointer itself, so there is nothing to cast. When
+    // both sides declare what they return, it has to be the same, and it
+    // cannot be a result that requires an explicit interface (F2018 15.5.2.9).
+    static bool is_procedure_pointer_with_implicit_interface(
+            ASR::expr_t* actual, ASR::expr_t* dummy) {
+        ASR::ttype_t* actual_type = ASRUtils::expr_type(actual);
+        ASR::ttype_t* dummy_type = ASRUtils::expr_type(dummy);
+        if (!ASRUtils::is_pointer(actual_type) || !ASRUtils::is_pointer(dummy_type)) {
+            return false;
+        }
+        actual_type = ASRUtils::type_get_past_pointer(actual_type);
+        dummy_type = ASRUtils::type_get_past_pointer(dummy_type);
+        if (!ASR::is_a<ASR::FunctionType_t>(*actual_type) ||
+                !ASR::is_a<ASR::FunctionType_t>(*dummy_type)) {
+            return false;
+        }
+        ASR::FunctionType_t* a = ASR::down_cast<ASR::FunctionType_t>(actual_type);
+        ASR::FunctionType_t* d = ASR::down_cast<ASR::FunctionType_t>(dummy_type);
+        bool a_implicit = ASRUtils::is_bare_implicit_interface(*a);
+        bool d_implicit = ASRUtils::is_bare_implicit_interface(*d);
+        if (!a_implicit && !d_implicit) {
+            return false;
+        }
+        // `procedure()` can be a subroutine or a function of any type.
+        if ((a_implicit && a->m_return_var_type == nullptr) ||
+                (d_implicit && d->m_return_var_type == nullptr)) {
+            return true;
+        }
+        if (a->m_return_var_type == nullptr || d->m_return_var_type == nullptr ||
+                !same_function_result_type(a->m_return_var_type, d->m_return_var_type)) {
+            return false;
+        }
+        for (ASR::expr_t* procedure : {actual, dummy}) {
+            ASR::Function_t* f = designated_explicit_procedure(procedure);
+            if (f != nullptr && !explicit_interface_result_reason(f).empty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void check_call_actual_type(ASR::expr_t* passed_arg, ASR::expr_t* dummy,
             bool self_passing_call, bool is_elemental_call = false) {
         ASR::Variable_t* v = ASRUtils::EXPR2VAR(dummy);
@@ -30479,6 +30527,7 @@ public:
                             ASRUtils::is_class_type(ASRUtils::type_get_past_array(param_type));
         bool is_checkable_class_arg = !is_function_type_arg && has_class_type_side && !self_passing_call;
         bool skip_check = is_function_type_arg || (has_class_type_side && self_passing_call) ||
+                        is_procedure_pointer_with_implicit_interface(passed_arg, dummy) ||
                         (is_checkable_class_arg ? ASRUtils::can_pass_class_argument(dummy, passed_arg) : false);
         // For implicit_argument_casting, skip type checking for
         // compatible type families (e.g., numeric↔numeric, string↔string)
