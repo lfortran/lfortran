@@ -21,6 +21,7 @@
 #include <bin/CLI11.hpp>
 
 #include <bin/lfortran_command_line_parser.h>
+#include <bin/lfortran_option_docs.h>
 
 #ifdef _WIN32
 #include <io.h>
@@ -330,18 +331,33 @@ namespace LCompilers::CommandLineInterface {
     static void handle_help_category(const CLI::App &app, const std::string &help_arg) {
         std::string query = to_lower(help_arg);
         std::vector<std::string> groups = get_groups(app);
+        // 1. Exact category match (e.g., --help=warnings, --help=pass, --help=optimization)
         for (const auto &group_name : groups) {
             std::string key = group_key(group_name);
             if (query == "warnings" && key == "warning") {
                 print_warnings_help(app, group_name);
                 std::exit(0);
             }
-            if (key == query || (!query.empty() && key.rfind(query, 0) == 0)) {
+            if (key == query) {
                 print_group(app, group_name);
                 std::exit(0);
             }
         }
-        std::cerr << "Unknown help category: " << help_arg << "\n";
+        // 2. Option match (e.g., --help=fast, --help=-O, --help=O, --help=--pass)
+        if (const CLI::Option *opt = find_option_for_help(app, help_arg)) {
+            std::cout << format_option_help_terminal(app, opt);
+            std::exit(0);
+        }
+        // 3. Category prefix match (e.g., --help=opt, --help=lang)
+        for (const auto &group_name : groups) {
+            std::string key = group_key(group_name);
+            if (!query.empty() && key.rfind(query, 0) == 0) {
+                print_group(app, group_name);
+                std::exit(0);
+            }
+        }
+        std::cerr << "Unknown help topic: " << help_arg << "\n";
+        std::cerr << "Use --help=<option> (e.g., --help=fast) or --help=<category>.\n";
         std::cerr << "Available categories: ";
         bool first = true;
         for (const auto &group_name : groups) {
@@ -638,8 +654,12 @@ namespace LCompilers::CommandLineInterface {
         bool alias_mangle_underscore_external = false;
 
         app.formatter(std::make_shared<LFortranHelpFormatter>());
-        app.footer("Note: Boolean and warning flags accept --no-<flag> to negate\n"
-                   "(e.g., --no-bounds-check). Use --help=<category> for category help.");
+        app.footer("Note: Boolean and warning flags accept --no-<flag> to negate.\n"
+                   "Use --help=<option> or --help=<category> for detailed help.");
+
+        bool dump_cli_docs_json_flag = false;
+        app.add_flag("--dump-cli-docs-json", dump_cli_docs_json_flag,
+            "Dump CLI option documentation as JSON and exit")->group(group_hidden);
 
         auto add_bool_flag = [&](const std::string &name, bool &target,
                 const std::string &desc, const std::string &group) -> CLI::Option * {
@@ -654,12 +674,12 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("-S", opts.arg_S, "Emit assembly; do not assemble or link");
         app.add_flag("-c", opts.arg_c, "Compile and assemble; do not link");
         app.add_option("-o", compiler_options.arg_o, "Write output to FILE")->type_name("FILE");
-        app.add_flag("-v", opts.arg_v, "Enable verbose output");
+        app.add_flag("-v", opts.arg_v, "Print executed commands and verbose output");
         app.add_flag("-E", opts.arg_E, "Preprocess only; do not compile or link");
         CLI::Option *library_option = app.add_option("-l", opts.arg_l, "Link with library LIB")->allow_extra_args(false)->type_name("LIB");
         CLI::Option *library_dir_option = app.add_option("-L", opts.arg_L, "Add DIR to library search path")->allow_extra_args(false)->type_name("DIR");
-        app.add_option("-I", compiler_options.po.include_dirs, "Add DIR to include search path")->allow_extra_args(false)->type_name("DIR");
-        app.add_option("-J", compiler_options.po.mod_files_dir, "Save .mod files in DIR")->type_name("DIR");
+        app.add_option("-I", compiler_options.po.include_dirs, "Add DIR to include and .mod search path")->allow_extra_args(false)->type_name("DIR");
+        app.add_option("-J", compiler_options.po.mod_files_dir, "Directory to write and search .mod files")->type_name("DIR");
         app.add_flag("-g", compiler_options.emit_debug_info, "Emit debugging information");
         CLI::Option *define_option = app.add_option("-D", defines, "Define MACRO[=VALUE] (default: 1)")->allow_extra_args(false)->type_name("MACRO");
         CLI::Option *undefine_option = app.add_option("-U", undefines, "Undefine MACRO (ordered with -D)")->allow_extra_args(false)->type_name("MACRO");
@@ -700,17 +720,17 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--error-format", compiler_options.error_format, "Error output format: human, short (default: human)")->type_name("FMT")->group(group_warning_options);
 
         // Language Options
-        app.add_option("--std", opts.arg_standard, "Standard mode: lf, f23, legacy")->type_name("STD")->group(group_language_options);
+        app.add_option("--std", opts.arg_standard, "Standard mode: lf, f23, legacy (default: lf)")->type_name("STD")->group(group_language_options);
         add_bool_flag("--infer", opts.arg_infer, "Enable type inference mode", group_language_options);
         CLI::Option *fixed_form_opt = add_bool_flag("--fixed-form", compiler_options.fixed_form, "Parse source as fixed-form Fortran", group_language_options);
-        add_bool_flag("--fixed-form-infer", opts.fixed_form_infer, "Infer fixed form from file extension", group_language_options);
+        add_bool_flag("--fixed-form-infer", opts.fixed_form_infer, "Infer fixed form from .f/.F extension", group_language_options);
         CLI::Option *fixed_line_length_opt = app.add_option("--fixed-line-length", fixed_line_length_args,
             "Fixed-form line length (>=7 or none; default: 72)")
             ->allow_extra_args(false)->type_name("N")->group(group_language_options);
         CLI::Option *implicit_typing_opt = add_bool_flag("--implicit-typing", compiler_options.implicit_typing, "Allow implicit typing", group_language_options);
         CLI::Option *implicit_interface_opt = add_bool_flag("--implicit-interface", compiler_options.implicit_interface, "Allow implicit procedure interfaces", group_language_options);
         CLI::Option *implicit_arg_cast_opt = add_bool_flag("--implicit-arg-cast", compiler_options.implicit_argument_casting, "Allow implicit argument type casting", group_language_options);
-        CLI::Option *logical_cast_opt = add_bool_flag("--logical-cast", compiler_options.logical_casting, "Allow implicit logical type casting", group_language_options);
+        CLI::Option *logical_cast_opt = add_bool_flag("--logical-cast", compiler_options.logical_casting, "Allow implicit logical/integer casting", group_language_options);
         add_bool_flag("--logical-short-circuit", compiler_options.po.logical_short_circuit, "Short-circuit logical .and./.or. evaluation", group_language_options);
         CLI::Option *realloc_lhs_opt = add_bool_flag("--realloc-lhs-arrays", compiler_options.po.realloc_lhs_arrays, "Reallocate LHS arrays on assignment", group_language_options);
         CLI::Option *legacy_array_sections_opt = add_bool_flag("--legacy-array-sections", compiler_options.legacy_array_sections, "Allow passing array elements as sections", group_language_options);
@@ -748,7 +768,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_flag("--show-wat", opts.show_wat, "Show WebAssembly Text (WAT) and exit")->group(group_output_debugging_options);
         app.add_flag("--show-julia", opts.show_julia, "Show translated Julia source and exit")->group(group_output_debugging_options);
         app.add_flag("--show-lean", opts.show_lean, "Show translated Lean 4 source and exit")->group(group_output_debugging_options);
-        app.add_flag("--show-fortran", opts.show_fortran, "Show translated Fortran source and exit")->group(group_output_debugging_options);
+        app.add_flag("--show-fortran", opts.show_fortran, "Show Fortran generated from ASR and exit")->group(group_output_debugging_options);
         app.add_flag("--show-gpu-kernel", opts.show_gpu_kernel_source, "Show GPU kernel source for --gpu and exit")->group(group_output_debugging_options);
         app.add_flag("--show-targets", opts.print_targets, "Show registered LLVM targets and exit")->group(group_output_debugging_options);
         app.add_flag("--show-c-include-dir", opts.print_c_include_dir, "Show ISO_Fortran_binding.h directory and exit")->group(group_output_debugging_options);
@@ -768,14 +788,14 @@ namespace LCompilers::CommandLineInterface {
         add_bool_flag("--tree", compiler_options.po.tree, "Print AST/ASR as a tree", group_output_debugging_options);
         add_bool_flag("--json", compiler_options.po.json, "Print AST/ASR as JSON", group_output_debugging_options);
         add_bool_flag("--clojure", compiler_options.po.clojure, "Print lossless ASR in Clojure/EDN format", group_output_debugging_options);
-        add_bool_flag("--visualize", compiler_options.po.visualize, "Print AST/ASR visualization", group_output_debugging_options);
+        add_bool_flag("--visualize", compiler_options.po.visualize, "Generate interactive HTML AST/ASR visualization", group_output_debugging_options);
         add_bool_flag("--time-report", compiler_options.time_report, "Show compilation timing report", group_output_debugging_options);
         add_bool_flag("--save-temps", opts.save_temps, "Keep temporary build directory and print path", group_output_debugging_options);
         app.add_flag("--clean-temps", opts.clean_temp, "Remove stale temp directories and exit")->group(group_output_debugging_options);
 
         // Pass and Transformation Options
-        app.add_option("--pass", opts.arg_pass, "Run ASR pass and show ASR")->type_name("PASS")->group(group_pass_transformation_options);
-        app.add_option("--skip-pass", opts.skip_pass, "Skip an ASR pass in the default pipeline")->type_name("PASS")->group(group_pass_transformation_options);
+        app.add_option("--pass", opts.arg_pass, "Run only specified comma-separated ASR pass(es)")->type_name("PASS")->group(group_pass_transformation_options);
+        app.add_option("--skip-pass", opts.skip_pass, "Skip comma-separated ASR pass(es) in pipeline")->type_name("PASS")->group(group_pass_transformation_options);
         CLI::Option *verify_passes_opt = add_bool_flag("--verify-passes", compiler_options.po.verify_all_passes, "Verify ASR invariants after every pass", group_pass_transformation_options);
         CLI::Option *dump_passes_opt = add_bool_flag("--dump-passes", compiler_options.po.dump_all_passes, "Dump ASR after each pass to files", group_pass_transformation_options);
         CLI::Option *dump_passes_f90_opt = add_bool_flag("--dump-passes-f90", compiler_options.po.dump_fortran, "Dump Fortran after each pass to files", group_pass_transformation_options);
@@ -817,7 +837,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--emcc-embed", compiler_options.emcc_embed, "Embed file or directory in Emscripten output")->type_name("PATH")->group(group_backend_codegen_options);
         app.add_option("-s", opts.emscripten_settings, "Forward Emscripten -s SETTING[=VALUE]")->allow_extra_args(false)->type_name("SETTING")->group(group_backend_codegen_options);
         app.add_option("--gpu", compiler_options.gpu_backend, "GPU offload backend: metal, cuda, cuda_cpu, hip")->type_name("BACKEND")->group(group_backend_codegen_options);
-        CLI::Option *gpu_compiler_opt = app.add_option("--gpu-compiler", compiler_options.device_compiler, "GPU device compiler driver (default: nvcc)")->type_name("CMD")->group(group_backend_codegen_options);
+        CLI::Option *gpu_compiler_opt = app.add_option("--gpu-compiler", compiler_options.device_compiler, "GPU device compiler (nvcc, hipcc, or c++)")->type_name("CMD")->group(group_backend_codegen_options);
         app.add_option("--gpu-arch", compiler_options.gpu_arch, "Target GPU architecture (e.g. sm_120, gfx942)")->type_name("ARCH")->group(group_backend_codegen_options);
         add_bool_flag("--gpu-overlap", compiler_options.gpu_overlap, "Enable CUDA programmatic dependent launch", group_backend_codegen_options);
         add_bool_flag("--gpu-lazy-init", compiler_options.gpu_lazy_init, "Defer CUDA context creation until first call", group_backend_codegen_options);
@@ -825,23 +845,23 @@ namespace LCompilers::CommandLineInterface {
         CLI::Option *gpu_cpu_fallback_opt = add_bool_flag("--gpu-cpu-fallback", compiler_options.po.gpu_allow_cpu_fallback, "Fall back to CPU on unsupported GPU loops", group_backend_codegen_options);
         CLI::Option *gpu_loop_opts_opt = app.add_option("--gpu-loop-opts", compiler_options.po.gpu_loop_transforms, "GPU loop transforms: all, none, or fuse,swap,...")->type_name("LIST")->group(group_backend_codegen_options);
         app.add_option("--gpu-cache-bytes", compiler_options.po.gpu_cache_bytes, "Assumed GPU last-level cache size in bytes")->type_name("INT")->group(group_backend_codegen_options);
-        CLI::Option *gpu_split_min_opt = app.add_option("--gpu-split-min", compiler_options.po.gpu_split_min_iterations, "Min iterations for GPU loop splitting (default: 0)")->type_name("INT")->group(group_backend_codegen_options);
+        CLI::Option *gpu_split_min_opt = app.add_option("--gpu-split-min", compiler_options.po.gpu_split_min_iterations, "Min iterations for GPU loop split (default: 131072)")->type_name("INT")->group(group_backend_codegen_options);
         // For tests only, so it is not listed in --help.
         app.add_option("--gpu-chunk-limit", compiler_options.po.gpu_chunk_limit, "Max iterations per GPU kernel launch")->check(CLI::Range(int64_t(1), int64_t(2147483647)))->group(group_hidden);
 
         // Symbol and Lookup Options
-        app.add_flag("--lookup-name", compiler_options.lookup_name, "Look up symbol at --line and --column in ASR")->group(group_symbol_lookup_options);
+        app.add_flag("--lookup-name", compiler_options.lookup_name, "Print JSON symbol definition at --line/--column")->group(group_symbol_lookup_options);
         app.add_flag("--rename-symbol", compiler_options.rename_symbol, "List locations of symbol at --line and --column")->group(group_symbol_lookup_options);
-        app.add_option("--line", compiler_options.line, "Line number for --lookup-name (default: 1)")->type_name("INT")->group(group_symbol_lookup_options);
-        app.add_option("--column", compiler_options.column, "Column number for --lookup-name (default: 1)")->type_name("INT")->group(group_symbol_lookup_options);
+        app.add_option("--line", compiler_options.line, "1-based line for --lookup-name/--rename-symbol")->type_name("INT")->group(group_symbol_lookup_options);
+        app.add_option("--column", compiler_options.column, "1-based column for --lookup-name/--rename-symbol")->type_name("INT")->group(group_symbol_lookup_options);
         add_bool_flag("--symtab-only", compiler_options.symtab_only, "Build ASR symbol tables only (skip body)", group_symbol_lookup_options);
 
         // Miscellaneous Options
-        add_bool_flag("--continue-compilation", compiler_options.continue_compilation, "Continue compilation after semantic errors", group_miscellaneous_options);
+        add_bool_flag("--continue-compilation", compiler_options.continue_compilation, "Continue compilation after syntax/semantic errors", group_miscellaneous_options);
         add_bool_flag("--semantics-only", compiler_options.semantics_only, "Run parsing and semantics only", group_miscellaneous_options);
         CLI::Option *leading_space_opt = add_bool_flag("--leading-space", compiler_options.print_leading_space, "Print leading space in list-directed output", group_miscellaneous_options);
         add_bool_flag("--interactive-parse", compiler_options.interactive, "Use interactive parser mode", group_miscellaneous_options);
-        add_bool_flag("--verbose", compiler_options.po.verbose, "Print compiler debugging statements", group_miscellaneous_options);
+        add_bool_flag("--verbose", compiler_options.po.verbose, "Print ASR pass start/end trace to stderr", group_miscellaneous_options);
         add_bool_flag("--ignore-pragma", compiler_options.ignore_pragma, "Ignore all compiler pragmas", group_miscellaneous_options);
         add_bool_flag("--detect-leaks", compiler_options.detect_leaks, "Print a runtime memory leak report", group_miscellaneous_options);
 
@@ -849,7 +869,7 @@ namespace LCompilers::CommandLineInterface {
         add_bool_flag("--show-errors", opts.show_errors, "Show errors for background LSP checks", group_lsp_options);
         add_bool_flag("--show-document-symbols", opts.show_document_symbols, "Show document symbols for LSP", group_lsp_options);
 
-        // Hidden backwards-compatibility aliases (not shown in --help; documented in doc/src/usage.md)
+        // Hidden backwards-compatibility aliases (not shown in --help; documented in doc/src/options.md)
         CLI::Option *generate_object_code_opt = app.add_flag("--generate-object-code", alias_generate_object_code, "Deprecated alias for --separate-compilation")->group(group_hidden);
         CLI::Option *march_opt = app.add_option("--march", march_val, "Deprecated alias for --arch")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
         CLI::Option *mcpu_opt = app.add_option("--mcpu", mcpu_val, "Deprecated alias for --cpu")->multi_option_policy(CLI::MultiOptionPolicy::TakeLast)->group(group_hidden);
@@ -910,6 +930,11 @@ namespace LCompilers::CommandLineInterface {
                 handle_help_category(app, help_values.back());
             }
             throw;
+        }
+
+        if (dump_cli_docs_json_flag) {
+            dump_cli_docs_json(app, std::cout);
+            std::exit(0);
         }
 
         if (mcmodel_opt->count() > 0) {

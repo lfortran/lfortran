@@ -265,15 +265,19 @@ When renaming an existing shipped option:
   CI scripts) so builds do not break abruptly; use `default_enabled = true`
   (warns by default) for internal, debugging, or rarely scripted options.
 - Document every deprecated alias—its canonical replacement and whether it
-  warns by default or is quiet—in [doc/src/usage.md](../../../../doc/src/usage.md)
-  and [doc/man/lfortran.md](../../../../doc/man/lfortran.md).
+  warns by default or is quiet—in `src/bin/lfortran_option_docs.cpp` (which
+  generates [doc/src/options.md](../../../../doc/src/options.md) and
+  [doc/man/lfortran.md](../../../../doc/man/lfortran.md)).
 
 ## Document and test the choice
 
-Give each setting one help entry (`<= 52` chars) on its positive base name.
-Keep the [manual](../../../../doc/man/lfortran.md),
-[usage guide](../../../../doc/src/usage.md), and
-[completion](../../../../share/lfortran/lfortran-completion.bash) consistent.
-Document the default, values, and interactions. Test the observable result,
-invalid input, operand boundaries, and relevant combinations in both orders.
-Successful parsing alone does not demonstrate support.
+Give each setting one help entry (`<= 52` chars) on its positive base name and
+a full long description (1+ paragraphs with defaults, interactions, and
+examples) in `src/bin/lfortran_option_docs.cpp`. Run
+`python3 ci/generate_cli_docs.py` to regenerate
+[doc/man/lfortran.md](../../../../doc/man/lfortran.md) and
+[doc/src/options.md](../../../../doc/src/options.md) from the C++ source of
+truth, and keep [completion](../../../../share/lfortran/lfortran-completion.bash)
+consistent. Verify with `python3 ci/generate_cli_docs.py --check`. Test the
+observable result, invalid input, operand boundaries, and relevant combinations
+in both orders. Successful parsing alone does not demonstrate support.
