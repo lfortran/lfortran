@@ -17401,8 +17401,7 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
                 }
                 case ASR::exprType::ArrayConstant: {
                     auto *x = ASR::down_cast<ASR::ArrayConstant_t>(expr);
-                    if (!ASR::is_a<ASR::StructType_t>(
-                            *ASRUtils::extract_type(x->m_type)) ||
+                    if (!ASRUtils::array_constant_stores_expr_ptrs(x->m_type) ||
                             x->m_data == nullptr || x->m_n_data == 0) {
                         return false;
                     }
@@ -17415,6 +17414,12 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
                         }
                     }
                     return false;
+                }
+                case ASR::exprType::PointerNullConstant: {
+                    auto *x = ASR::down_cast<ASR::PointerNullConstant_t>(expr);
+                    return x->m_var_expr != nullptr &&
+                        !ASRUtils::expr_symbols_visible_from(
+                            x->m_var_expr, scope);
                 }
                 default:
                     return false;
@@ -17439,6 +17444,16 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
         }
 
         void replace_ArrayConstant(ASR::ArrayConstant_t *x) {
+            ASR::expr_t *expr = ASRUtils::EXPR((ASR::asr_t *)x);
+            if (do_anchor) {
+                *current_expr = ASRUtils::anchor_struct_constants(
+                    al, expr, scope);
+            } else if (has_unanchored_struct_constant(expr, scope)) {
+                needed = true;
+            }
+        }
+
+        void replace_PointerNullConstant(ASR::PointerNullConstant_t *x) {
             ASR::expr_t *expr = ASRUtils::EXPR((ASR::asr_t *)x);
             if (do_anchor) {
                 *current_expr = ASRUtils::anchor_struct_constants(
@@ -17502,12 +17517,13 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
             if (expr == nullptr) {
                 return;
             }
-            SymbolTable *scope = anchoring_scope(current_scope);
             if (ASR::is_a<ASR::StructConstant_t>(*expr) ||
-                    ASR::is_a<ASR::ArrayConstant_t>(*expr)) {
-                *current_expr = ASRUtils::anchor_struct_constants(al, expr, scope);
+                    ASR::is_a<ASR::ArrayConstant_t>(*expr) ||
+                    ASR::is_a<ASR::PointerNullConstant_t>(*expr)) {
+                *current_expr = ASRUtils::anchor_struct_constants(al, expr, current_scope);
                 return;
             }
+            SymbolTable *scope = anchoring_scope(current_scope);
             if (ASR::ttype_t **type_field = ASR::expr_type_field(expr)) {
                 if (*type_field != nullptr) {
                     *type_field = anchor_ttype(*type_field, scope);
@@ -17554,6 +17570,7 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
         // are copied above and never changed in place.
         void visit_StructConstant(const ASR::StructConstant_t & /*x*/) {}
         void visit_ArrayConstant(const ASR::ArrayConstant_t & /*x*/) {}
+        void visit_PointerNullConstant(const ASR::PointerNullConstant_t & /*x*/) {}
 
         // Types can be shared across scopes/modules, so they are handled via
         // check-then-duplicate in `anchor_ttype` instead of in-place traversal.

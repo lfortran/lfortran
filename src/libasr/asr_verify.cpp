@@ -3474,6 +3474,9 @@ public:
                     "The variable in ArrayItem must be an array, not a scalar");
             }
         }
+        if (x.m_value) {
+            visit_expr(*x.m_value);
+        }
     }
 
     void visit_ArrayItem(const ArrayItem_t &x) {
