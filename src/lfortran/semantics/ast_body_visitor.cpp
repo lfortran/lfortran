@@ -3154,8 +3154,10 @@ public:
 
     // Appends the label branches that follow a READ with END=, ERR= or EOR=.
     // When the compiler inserted the IOSTAT= variable, an end-of-file or an
-    // error condition without its label runs the READ again without IOSTAT=,
-    // so that the runtime library ends the program as it would have.
+    // error condition without its label ends the program. At the end of the
+    // file the READ runs again without IOSTAT=, so that the runtime library
+    // does it. After an error the file is positioned after the bad record, and
+    // another READ would take the next one.
     void emit_read_label_branches(ASR::asr_t* read_stmt, int64_t end_label,
             int64_t err_label, int64_t eor_label, ASR::expr_t* a_iostat,
             bool inserted_iostat, const Location& loc,
@@ -3169,7 +3171,7 @@ public:
             al, loc, 0, iostat_type);
         ASR::ttype_t* cmp_type = ASRUtils::TYPE(ASR::make_Logical_t(
             al, loc, compiler_options.po.default_integer_kind));
-        // Each fallback READ gets its own copy of the expressions:
+        // The fallback READ gets its own copy of the expressions:
         // an ASR expression node must belong to one statement only. A READ
         // whose FORMAT statement comes later gets its format resolved later.
         ASR::stmt_t* first_read = ASRUtils::STMT(read_stmt);
@@ -3196,7 +3198,16 @@ public:
             ASR::expr_t* err_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                 al, loc, a_iostat, ASR::cmpopType::Gt, zero, cmp_type, nullptr));
             Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-            body.push_back(al, fallback_read());
+            const std::string message = "error in READ statement";
+            ASR::ttype_t* message_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1,
+                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                    (int64_t) message.size(),
+                    ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+                ASR::string_length_kindType::ExpressionLength,
+                ASR::string_physical_typeType::DescriptorString));
+            body.push_back(al, ASRUtils::STMT(ASR::make_ErrorStop_t(al, loc,
+                ASRUtils::EXPR(ASR::make_StringConstant_t(al, loc,
+                    s2c(al, message), message_type)))));
             tmp_vec.push_back(ASR::make_If_t(al, loc, nullptr, err_test,
                 body.p, body.size(), nullptr, 0));
         }

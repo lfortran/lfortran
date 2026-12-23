@@ -6103,6 +6103,7 @@ RUN(NAME read_139 LABELS gfortran llvm) # formatted READ and WRITE with A/Aw edi
 RUN(NAME read_140 LABELS gfortran llvm) # list-directed READ with vector-subscripted arrays
 RUN(NAME read_error_record_01 LABELS gfortran llvm) # a failed READ leaves the file after the record of the error
 RUN(NAME read_error_items_01 LABELS gfortran llvm) # the items after the one that fails keep their values
+RUN(NAME read_error_end_label_01 FAIL LABELS gfortran llvm)
 RUN(NAME read_nonadvance_eor_01 LABELS gfortran llvm) # non-advancing READ branches to EOR= (#17302)
 RUN(NAME read_nonadvance_eor_02 LABELS gfortran llvm) # EOR= with a FORMAT statement after the READ
 RUN(NAME read_nonadvance_eor_03 FAIL LABELS gfortran llvm) # end of file with EOR= only and a FORMAT statement after the READ
