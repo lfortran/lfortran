@@ -53,6 +53,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Tokenize,
     AtomicDefine,
     AtomicRef,
+    Dtime,
     // ...
 };
 
@@ -285,47 +286,48 @@ namespace GetLog {
 
 namespace Etime {
 
-    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
-            diag::Diagnostics& diagnostics) {
+    static inline void verify_subroutine_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics, const std::string& name) {
         require_impl(x.n_args == 2,
-            "etime requires two arguments", x.base.base.loc, diagnostics);
+            name + " requires two arguments", x.base.base.loc, diagnostics);
         if (x.n_args > 0) {
             require_impl(valid_values(x.m_args[0]),
-                "etime values argument must be a rank-1 real(4) output array of size at least 2",
+                name + " values argument must be a rank-1 real(4) output array of size at least 2",
                 x.base.base.loc, diagnostics);
         }
         if (x.n_args == 2) {
             require_impl(valid_time(x.m_args[1]),
-                "etime time argument must be a scalar real(4) output variable",
+                name + " time argument must be a scalar real(4) output variable",
                 x.base.base.loc, diagnostics);
         }
     }
 
-    static inline ASR::asr_t* create_EtimeSubroutine(Allocator& al, const Location& loc,
-            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+    static inline ASR::asr_t* create_subroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag,
+            IntrinsicImpureSubroutines id, const std::string& name) {
         if (args.n != 2 || !valid_values(args[0])) {
-            append_error(diag, "etime values argument must be a rank-1 real(4) output array of size at least 2", loc);
+            append_error(diag, name + " values argument must be a rank-1 real(4) output array of size at least 2", loc);
             return nullptr;
         }
         if (!valid_time(args[1])) {
-            append_error(diag, "etime time argument must be a scalar real(4) output variable", loc);
+            append_error(diag, name + " time argument must be a scalar real(4) output variable", loc);
             return nullptr;
         }
         return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::Etime), args.p, args.n, 0);
+            static_cast<int64_t>(id), args.p, args.n, 0);
     }
 
-    static inline ASR::stmt_t* instantiate_EtimeSubroutine(Allocator& al, const Location& loc,
+    static inline ASR::stmt_t* instantiate_subroutine(Allocator& al, const Location& loc,
             SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        declare_basic_variables("_lcompilers_etime_subroutine");
+            Vec<ASR::call_arg_t>& new_args, const std::string& name) {
+        declare_basic_variables("_lcompilers_" + name + "_subroutine");
         ASR::ttype_t* values_type = elementwise_array_dummy_type(al, loc, arg_types[0]);
         fill_func_arg_sub("values", values_type, Out);
         fill_func_arg_sub("time", real32, Out);
         ASR::expr_t* user_time = declare("user_time", real32, Local);
         ASR::expr_t* sys_time = declare("sys_time", real32, Local);
         body.push_back(al, b.Assignment(args[1],
-            runtime_call(al, loc, fn_symtab, user_time, sys_time, dep)));
+            runtime_call(al, loc, fn_symtab, user_time, sys_time, dep, name)));
         body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(1)}), user_time));
         body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(2)}), sys_time));
         ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
@@ -334,7 +336,43 @@ namespace Etime {
         return b.SubroutineCall(subroutine, new_args);
     }
 
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        verify_subroutine_args(x, diagnostics, "etime");
+    }
+
+    static inline ASR::asr_t* create_EtimeSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        return create_subroutine(al, loc, args, diag, IntrinsicImpureSubroutines::Etime, "etime");
+    }
+
+    static inline ASR::stmt_t* instantiate_EtimeSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        return instantiate_subroutine(al, loc, scope, arg_types, new_args, "etime");
+    }
+
 } // namespace Etime
+
+namespace Dtime {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        Etime::verify_subroutine_args(x, diagnostics, "dtime");
+    }
+
+    static inline ASR::asr_t* create_DtimeSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        return Etime::create_subroutine(al, loc, args, diag, IntrinsicImpureSubroutines::Dtime, "dtime");
+    }
+
+    static inline ASR::stmt_t* instantiate_DtimeSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        return Etime::instantiate_subroutine(al, loc, scope, arg_types, new_args, "dtime");
+    }
+
+} // namespace Dtime
 
 namespace Itime {
 

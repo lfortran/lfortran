@@ -46,6 +46,7 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(Rename)
         INTRINSIC_SUBROUTINE_NAME_CASE(Etime)
         INTRINSIC_SUBROUTINE_NAME_CASE(GetLog)
+        INTRINSIC_SUBROUTINE_NAME_CASE(Dtime)
         INTRINSIC_SUBROUTINE_NAME_CASE(Itime)
         INTRINSIC_SUBROUTINE_NAME_CASE(FDate)
         INTRINSIC_SUBROUTINE_NAME_CASE(HostNm)
@@ -122,6 +123,8 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&Etime::instantiate_EtimeSubroutine, &Etime::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::GetLog),
             {&GetLog::instantiate_GetLog, &GetLog::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::Dtime),
+            {&Dtime::instantiate_DtimeSubroutine, &Dtime::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Itime),
             {&Itime::instantiate_Itime, &Itime::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::FDate),
@@ -155,6 +158,7 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"rename", &Rename::create_Rename},
                 {"etime", &Etime::create_EtimeSubroutine},
                 {"getlog", &GetLog::create_GetLog},
+                {"dtime", &Dtime::create_DtimeSubroutine},
                 {"itime", &Itime::create_Itime},
                 {"fdate", &FDate::create_FDateSubroutine},
                 {"hostnm", &HostNm::create_HostNmSubroutine},

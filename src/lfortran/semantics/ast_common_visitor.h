@@ -2533,6 +2533,7 @@ public:
         {"rename", IntrinsicSignature({"path1", "path2", "status"}, 2, 3)},
         {"etime", IntrinsicSignature({"values", "time"}, 2, 2)},
         {"getlog", IntrinsicSignature({"c"}, 1, 1)},
+        {"dtime", IntrinsicSignature({"values", "time"}, 2, 2)},
         {"itime", IntrinsicSignature({"values"}, 1, 1)},
         {"fdate", IntrinsicSignature({"date"}, 1, 1)},
         {"hostnm", IntrinsicSignature({"c", "status"}, 1, 2)},
@@ -30413,7 +30414,7 @@ public:
                 } else if (var_name == "getpid") {
                     std::vector<std::string> kwarg_names = {};
                     handle_intrinsic_node_args(x, args, kwarg_names, 0, 0, var_name);
-                } else if (var_name == "etime") {
+                } else if (var_name == "etime" || var_name == "dtime") {
                     std::vector<std::string> kwarg_names = {"values"};
                     handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, var_name);
                 } else if (var_name == "fdate") {
@@ -30456,9 +30457,9 @@ public:
                     }
                     current_function_deterministic = false;
                     current_function_side_effect_free = false;
-                } else if (var_name == "etime") {
+                } else if (var_name == "etime" || var_name == "dtime") {
                     if (!tmp) throw SemanticAbort();
-                    warn_etime_extension(x.base.base.loc);
+                    warn_cpu_time_extension(var_name, x.base.base.loc);
                     current_function_deterministic = false;
                     current_function_side_effect_free = false;
                 }
@@ -30688,11 +30689,12 @@ public:
             "standard Fortran has no rename intrinsic; call the platform function through a bind(c) interface");
     }
 
-    void warn_etime_extension(const Location& loc) {
+    // For `etime` and `dtime`.
+    void warn_cpu_time_extension(const std::string& name, const Location& loc) {
         diag.semantic_warning_label(
-            "`etime` is a GNU extension",
+            "`" + name + "` is a GNU extension",
             {loc},
-            "standard Fortran has no etime intrinsic; use the standard `cpu_time` intrinsic instead");
+            "standard Fortran has no " + name + " intrinsic; use the standard `cpu_time` intrinsic instead");
     }
 
     void warn_itime_extension(const Location& loc) {

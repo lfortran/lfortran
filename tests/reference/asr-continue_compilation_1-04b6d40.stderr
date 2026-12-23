@@ -8791,6 +8791,42 @@ semantic error: Symbol 'cc1_gpn_third' must be a variable or a procedure
    1 | ! If you need a function, put it into the module below and remove the same
      |  ~ 'cc1_gpn_third' declared as a 'generic interface' here
 
+semantic error: dtime requires one rank-1 real(4) output array of size at least 2
+    --> tests/errors/continue_compilation_1.f90:7287:9
+     |
+7287 |     r = dtime(d)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+     |         ^^^^^^^^ 
+
+semantic error: dtime requires one rank-1 real(4) output array of size at least 2
+    --> tests/errors/continue_compilation_1.f90:7288:9
+     |
+7288 |     r = dtime(short)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+     |         ^^^^^^^^^^^^ 
+
+semantic error: dtime requires one rank-1 real(4) output array of size at least 2
+    --> tests/errors/continue_compilation_1.f90:7289:9
+     |
+7289 |     r = dtime(c)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+     |         ^^^^^^^^ 
+
+semantic error: dtime values argument must be a rank-1 real(4) output array of size at least 2
+    --> tests/errors/continue_compilation_1.f90:7290:5
+     |
+7290 |     call dtime(d, r)  ! {Error} dtime values argument must be a rank-1 real(4) output array of size at least 2
+     |     ^^^^^^^^^^^^^^^^ 
+
+semantic error: dtime time argument must be a scalar real(4) output variable
+    --> tests/errors/continue_compilation_1.f90:7291:5
+     |
+7291 |     call dtime(t, n)  ! {Error} dtime time argument must be a scalar real(4) output variable
+     |     ^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'dtime' intrinsic. It accepts exactly 2 arguments.
+    --> tests/errors/continue_compilation_1.f90:7292:5
+     |
+7292 |     call dtime(t)  ! {Error} Incorrect number of arguments passed to the 'dtime' intrinsic
+     |     ^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

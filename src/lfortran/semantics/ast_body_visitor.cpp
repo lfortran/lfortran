@@ -12216,8 +12216,8 @@ public:
                         warn_chdir_extension(x.base.base.loc);
                     } else if (var_name == "rename") {
                         warn_rename_extension(x.base.base.loc);
-                    } else if (var_name == "etime") {
-                        warn_etime_extension(x.base.base.loc);
+                    } else if (var_name == "etime" || var_name == "dtime") {
+                        warn_cpu_time_extension(var_name, x.base.base.loc);
                     } else if (var_name == "getlog") {
                         warn_getlog_extension(x.base.base.loc);
                     } else if (var_name == "itime") {
