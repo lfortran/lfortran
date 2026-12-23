@@ -2408,6 +2408,9 @@ while_statement
 do_statement
     : KW_DO sep statements enddo {
             $$ = DO1(TRIVIA_AFTER($2, @$), $3, $4, @$); }
+    | KW_DO TK_INTEGER sep statements enddo {
+            $$ = labeled_endless_loop(p.m_a, p.diag, @$, INTEGER3($2),
+                TRIVIA_AFTER($3, @$), $4); }
     | KW_DO comma_opt id "=" expr "," expr sep statements enddo {
             $$ = DO2($3, $5, $7, TRIVIA_AFTER($8, @$), $9, $10, @$); }
     | KW_DO comma_opt id "=" expr "," expr "," expr sep statements enddo {
