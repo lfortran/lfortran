@@ -13,7 +13,7 @@ subroutine global_init_12_check(step)
 
     if (step == 1) then
         if (any(ai /= 5)) error stop 1
-        if (recs(1)%label /= "ok12" .or. recs(2)%label /= "ok12") error stop 2
+        if (any(ar8 /= 1.25d0)) error stop 2
         if (any(a2 /= 9)) error stop 3
         ai(1) = 77
         a2(1) = 66

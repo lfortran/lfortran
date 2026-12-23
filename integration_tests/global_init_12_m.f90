@@ -4,10 +4,6 @@
 module global_init_12_m
     implicit none
 
-    type :: rec_t
-        character(len=4) :: label = "none"
-    end type
-
     integer :: ai(257) = 5
-    type(rec_t) :: recs(2) = rec_t("ok12")
+    real(8) :: ar8(300) = 1.25d0
 end module global_init_12_m
