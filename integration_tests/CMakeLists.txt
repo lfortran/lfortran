@@ -4153,6 +4153,7 @@ RUN(NAME program_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME program_04 LABELS gfortran llvm)
 RUN(NAME program_05 LABELS gfortran llvm)
 RUN(NAME program_06 LABELS gfortran llvm)
+RUN(NAME program_07 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface) # local variable named like the main program
 RUN(NAME llvm_target_options_cpu_01 FILE llvm_target_options_01 LABELS gfortran llvm EXTRA_ARGS --cpu=native)
 RUN(NAME llvm_target_options_arch_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --arch=native)
 RUN(NAME llvm_target_options_tune_01 FILE llvm_target_options_01 LABELS llvm EXTRA_ARGS --tune native)
