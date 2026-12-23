@@ -8509,6 +8509,54 @@ semantic error: 'target' argument of 'associated' intrinsic must be a pointer or
 6929 |             ok = associated(ip, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
      |                  ^^^^^^^^^^^^^^^^^^ 
 
+semantic error: type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    --> tests/errors/continue_compilation_1.f90:7023:25
+     |
+7023 |     b = box_type_base(p=tc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+     |                         ^^ 
+
+semantic error: type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    --> tests/errors/continue_compilation_1.f90:7024:25
+     |
+7024 |     b = box_type_base(p=cc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+     |                         ^^ 
+
+semantic error: type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type type(base_t)
+    --> tests/errors/continue_compilation_1.f90:7025:25
+     |
+7025 |     b = box_type_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type type(base_t)
+     |                         ^^ 
+
+semantic error: type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type type(base_t)
+    --> tests/errors/continue_compilation_1.f90:7026:25
+     |
+7026 |     b = box_type_base(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type type(base_t)
+     |                         ^^ 
+
+semantic error: type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type class(base_t)
+    --> tests/errors/continue_compilation_1.f90:7027:26
+     |
+7027 |     c = box_class_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type class(base_t)
+     |                          ^^ 
+
+semantic error: type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    --> tests/errors/continue_compilation_1.f90:7028:29
+     |
+7028 |     cch = box_class_child(p=cb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+     |                             ^^ 
+
+semantic error: type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    --> tests/errors/continue_compilation_1.f90:7029:29
+     |
+7029 |     cch = box_class_child(p=tb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+     |                             ^^ 
+
+semantic error: type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
+    --> tests/errors/continue_compilation_1.f90:7030:20
+     |
+7030 |     bi = box_int(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
+     |                    ^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

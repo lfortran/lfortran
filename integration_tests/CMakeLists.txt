@@ -5147,6 +5147,9 @@ RUN(NAME class_183 LABELS gfortran llvm c)
 RUN(NAME class_184 LABELS gfortran llvm)
 RUN(NAME class_185 LABELS gfortran llvm)
 RUN(NAME class_186 LABELS gfortran llvm)
+# GFortran PR103394 miscompiles type(T), pointer initialized from class(T) in a
+# structure constructor, and ICEs on class(T), pointer initialized from type(T).
+RUN(NAME class_187 LABELS llvm)
 RUN(NAME class_abstract_array_section_01 LABELS gfortran llvm)
 # GNU Fortran 15 on Linux emits invalid '@' assembler symbols for these BLOCK-local types.
 RUN(NAME class_181 LABELS llvm)
