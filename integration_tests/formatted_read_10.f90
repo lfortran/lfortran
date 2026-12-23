@@ -168,6 +168,10 @@ read(rec, '(a3,///)', iostat=ios) a
 if (.not. is_iostat_end(ios)) error stop
 read(rec(1), '(a3,30x)', iostat=ios) a
 if (ios /= 0 .or. a /= "xyz") error stop
+! X moves past the end of the record, and T goes back into it
+rec(1) = "r1abc"
+read(rec(1), '(a3,30x,t4,a1)', iostat=ios) a, b
+if (ios /= 0 .or. a /= "r1a" .or. b /= "b") error stop
 one = "xyz"
 read(one, '(a3,/)', iostat=ios) a
 if (.not. is_iostat_end(ios) .or. a /= "xyz") error stop
