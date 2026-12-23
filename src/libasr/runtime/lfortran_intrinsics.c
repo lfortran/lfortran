@@ -20240,9 +20240,9 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             error_exit();
         }
         if (uf && uf->seq_unf_in_record) {
-            // Without IOSTAT=, a READ that leaves values of the record behind
-            // does not depend on how the record ends.
-            bool ignore_bad_end = !iostat && uf->seq_unf_pending > 0;
+            // Without IOSTAT=, a READ that leaves values of the record behind,
+            // or has no items, does not depend on how the record ends.
+            bool ignore_bad_end = !iostat && (uf->seq_unf_pending > 0 || no_values);
             if (uf->seq_unf_pending > 0) {
                 if (fseek(fp, (long)uf->seq_unf_pending, SEEK_CUR) != 0) {
                     seq_unf_state_reset(uf);
@@ -20280,6 +20280,13 @@ LFORTRAN_API void _lfortran_finish_failed_read(int32_t unit_num) {
         bool read_access = true;
         FILE* fp = get_file_pointer_from_unit(unit_num, NULL, NULL, &read_access, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
         if (!fp || !read_access) return;
+    }
+    bool unit_file_bin = false;
+    if (get_file_pointer_from_unit(unit_num, &unit_file_bin, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)
+            && unit_file_bin && !find_unit(unit_num)->seq_unf_in_record) {
+        // The READ failed before it began a record, so there is none to
+        // finish, and _lfortran_empty_read would skip the next one.
+        return;
     }
     int32_t ignored_iostat = 0;
     _lfortran_empty_read(unit_num, &ignored_iostat, 0);

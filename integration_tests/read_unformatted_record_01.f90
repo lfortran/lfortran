@@ -163,5 +163,12 @@ if (m /= 1) error stop 28
 rewind(u)
 read(u)
 close(u, status='delete')
+open(newunit=u, file='read_unformatted_record_01_end.dat', form='unformatted', &
+    access='stream', status='replace')
+write(u) 0
+close(u)
+open(newunit=u, file='read_unformatted_record_01_end.dat', form='unformatted', status='old')
+read(u)
+close(u, status='delete')
 print *, 'ok'
 end program
