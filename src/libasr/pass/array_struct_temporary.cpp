@@ -7824,9 +7824,11 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
     bool inside_where = false;
     bool in_non_elemental_call = false;
 
-    // The elementwise operations of the WHERE assignment or nested mask
-    // being replaced that the loop of the construct evaluates element by
-    // element (see WhereArrayCallOrderer::is_evaluated_in_place)
+    // The elementwise operations that a loop evaluates element by element:
+    // those of the WHERE assignment or nested mask being replaced (see
+    // WhereArrayCallOrderer::is_evaluated_in_place), or of the value of an
+    // assignment that reads its target in place (see
+    // reads_target_only_in_place)
     std::set<ASR::expr_t*> operations_in_place;
 
     // Whether the scalar operand `x` of an array expression is evaluated
@@ -9806,6 +9808,11 @@ class ReplaceExprWithTemporaryVisitor:
                 where_assignments_in_place->count(
                     const_cast<ASR::stmt_t*>(&x.base)) > 0 ) {
             reads_target_in_place = true;
+        }
+        // The loop of such an assignment evaluates every elementwise operation
+        // of the value. An integer operation evaluated into a temporary before
+        // it would also copy the sections that ArgSimplifier left in place.
+        if( reads_target_in_place ) {
             add_elementwise_operations(x.m_value, replacer.operations_in_place);
         }
         current_expr = const_cast<ASR::expr_t**>(&(x.m_value));
