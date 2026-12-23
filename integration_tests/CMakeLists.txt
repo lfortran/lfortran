@@ -6117,6 +6117,7 @@ RUN(NAME read_135 LABELS gfortran llvm) # READ implied-do item with the loop var
 RUN(NAME read_136 LABELS gfortran llvm) # scalar then run-time implied-do in an external formatted READ (#19503)
 RUN(NAME read_137 LABELS gfortran llvm) # list-directed implied-do READ into arrays whose lower bound is not 1 (#18672)
 RUN(NAME read_138 LABELS gfortran llvm) # integer overflow and boundary checks on internal READ
+RUN(NAME read_143 LABELS gfortran llvm) # sign and rounding modes in the format of a READ
 RUN(NAME read_139 LABELS gfortran llvm) # formatted READ and WRITE with A/Aw edit descriptors on numeric items
 RUN(NAME read_140 LABELS gfortran llvm) # list-directed READ with vector-subscripted arrays
 RUN(NAME read_error_01 LABELS gfortran llvm) # an error in an item ends the READ, and the next READ starts at the next record

@@ -19969,6 +19969,17 @@ static void process_fmt_items_read(InputSource *inputSource,
             continue;
         }
         
+        // The sign modes S, SS, SP have no effect in input. The rounding modes
+        // RU, RD, RN, RZ, RC, RP are accepted and ignored.
+        if (spec == 'S' || spec == 'R') {
+            const char *second = spec == 'S' ? "SP" : "UDNZCP";
+            if (fmt_pos < fmt_len && fmt[fmt_pos] != '\0' &&
+                    strchr(second, toupper(fmt[fmt_pos]))) {
+                fmt_pos++;
+            }
+            continue;
+        }
+
         // DC / DP switch the decimal edit mode from this point in the format
         // item sequence until the end of the transfer.
         if (spec == 'D' && fmt_pos < fmt_len) {
