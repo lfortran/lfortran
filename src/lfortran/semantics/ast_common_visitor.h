@@ -12725,6 +12725,7 @@ public:
                                 ASR::symbol_t* sym_ = current_scope->resolve_symbol(sym);
                                 if (!sym_ && compiler_options.implicit_typing &&
                                     sa->m_attr != AST::simple_attributeType::AttrExternal &&
+                                    sa->m_attr != AST::simple_attributeType::AttrIntrinsic &&
                                     sa->m_attr != AST::simple_attributeType::AttrContiguous &&
                                     sa->m_attr != AST::simple_attributeType::AttrProtected
                                 ) {
