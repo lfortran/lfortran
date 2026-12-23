@@ -274,11 +274,10 @@ When renaming an existing shipped option:
 
 Give each setting one help entry (`<= 52` chars) on its positive base name and
 a full long description (1+ paragraphs with defaults, interactions, and
-examples) in `src/bin/lfortran_option_docs.cpp`. Run
-`python3 ci/generate_cli_docs.py` to regenerate
-[doc/man/lfortran.md](../../../../doc/man/lfortran.md) and
-[doc/src/options.md](../../../../doc/src/options.md) from the C++ source of
-truth, and keep [completion](../../../../share/lfortran/lfortran-completion.bash)
-consistent. Verify with `python3 ci/generate_cli_docs.py --check`. Test the
+examples) in `src/bin/lfortran_option_docs.cpp`. Run `python3 ci/generate_cli_docs.py` to regenerate
+[doc/man/lfortran.md](../../../../doc/man/lfortran.md),
+[doc/src/options.md](../../../../doc/src/options.md), and
+[completion](../../../../share/lfortran/lfortran-completion.bash) from the C++
+source of truth (enforced in `ctest` by `test_cli_docs_sync`). Test the
 observable result, invalid input, operand boundaries, and relevant combinations
 in both orders. Successful parsing alone does not demonstrate support.

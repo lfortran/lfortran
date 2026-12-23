@@ -308,8 +308,15 @@ namespace LCompilers::CommandLineInterface {
         }
         out << "  ],\n";
 
-        // Subcommands
-        auto subcommands = app.get_subcommands({});
+        // Subcommands (skip build-conditional `server` from #ifdef WITH_LSP
+        // so generated docs and completion are identical across build configs)
+        std::vector<const CLI::App *> subcommands;
+        for (const CLI::App *sc : app.get_subcommands({})) {
+            if (sc->get_name() == "server") {
+                continue;
+            }
+            subcommands.push_back(sc);
+        }
         out << "  \"subcommands\": [\n";
         for (std::size_t i = 0; i < subcommands.size(); ++i) {
             out << "    {\"name\": \"" << json_escape(subcommands[i]->get_name())

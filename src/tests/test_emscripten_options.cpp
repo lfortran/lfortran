@@ -1422,3 +1422,25 @@ TEST_CASE("Every visible CLI option has a long description and --help=<option> f
     CHECK(json_str.find("\"warnings\"") != std::string::npos);
     CHECK(json_str.find("\"--fast\"") != std::string::npos);
 }
+
+TEST_CASE("--error-format and --line/--column CLI validation")
+{
+    CHECK(parse_ok({"--error-format=human", "input.f90"}).compiler_options.error_format == "human");
+    CHECK(parse_ok({"--error-format=short", "input.f90"}).compiler_options.error_format == "short");
+    {
+        const char *argv[] = {"lfortran", "--error-format=xml", "input.f90"};
+        LFortranCommandLineParser parser(3, argv);
+        CHECK_THROWS_AS(parser.parse(), CLI::ParseError);
+    }
+
+    CHECK(parse_ok({"--lookup-name", "--line=5", "--column=12", "input.f90"})
+        .compiler_options.lookup_name);
+    CHECK(parse_error({"--lookup-name", "input.f90"}).find("--line is required")
+        != std::string::npos);
+    CHECK(parse_error({"--lookup-name", "--line=5", "input.f90"}).find("--column is required")
+        != std::string::npos);
+    CHECK(parse_error({"--rename-symbol", "--line=0", "--column=1", "input.f90"}).find("invalid value '0'")
+        != std::string::npos);
+    CHECK(parse_error({"--lookup-name", "--line=abc", "--column=1", "input.f90"}).find("invalid value 'abc'")
+        != std::string::npos);
+}
