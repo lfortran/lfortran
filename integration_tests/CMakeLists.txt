@@ -6139,6 +6139,14 @@ RUN(NAME read_implied_do_stride_1 LABELS gfortran llvm) # implied-do READ with a
 RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose loop variable kind differs from its bounds
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
 RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into automatic arrays (#21229)
+RUN(NAME read_formatted_dependent_01 LABELS gfortran llvm) # formatted READ with loop bounds read by the same statement
+RUN(NAME read_formatted_dependent_02 LABELS gfortran llvm) # ... with subscripts, substring bounds and nested loops
+RUN(NAME read_formatted_dependent_03 LABELS gfortran llvm) # ... with IOSTAT=, END=, ERR=, SIZE= and ADVANCE='NO'
+RUN(NAME read_formatted_type_mismatch_01 LABELS gfortran llvm) # an edit descriptor that cannot read the type of the item
+RUN(NAME read_formatted_dependent_04 LABELS gfortran llvm) # ... with array sections located by earlier items
+RUN(NAME read_formatted_dependent_05 LABELS gfortran llvm) # a section after the implied-do loop whose variable it uses
+RUN(NAME read_formatted_dependent_06 LABELS gfortran llvm) # ... with operands that are evaluated before the statement
+RUN(NAME openmp_read_formatted_01 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME read_complex_part_01 LABELS gfortran llvm) # READ into a complex part designator (#19484)
 RUN(NAME read_seq_char_component_01 LABELS gfortran llvm)
