@@ -3544,6 +3544,9 @@ public:
     // variable may not appear in another type declaration statement of the
     // same scoping unit, even when implicit typing is enabled.
     std::set<ASR::symbol_t*> explicitly_typed_variables;
+    // External procedures declared by a procedure declaration statement
+    // without an interface name, and whether their type is declared.
+    std::map<ASR::symbol_t*, bool> procedure_statement_externals;
     // Whether an IMPLICIT NONE statement is in effect in the scoping unit
     // whose specification part is being visited.
     bool implicit_none_in_effect = false;
@@ -4925,6 +4928,70 @@ public:
         return name == "real" || name == "integer" || name == "logical"
             || name == "complex" || name == "character"
             || name == "doubleprecision";
+    }
+
+    // The type-spec of the result in `procedure(type-spec)`, or nullptr for
+    // `procedure()`.
+    AST::decl_attribute_t* procedure_result_type_spec(const AST::AttrType_t &t) {
+        if (t.m_attr) {
+            return t.m_attr;
+        }
+        if (!t.m_name) {
+            return nullptr;
+        }
+        static const std::map<std::string, AST::decl_typeType> types = {
+            {"real", AST::decl_typeType::TypeReal},
+            {"integer", AST::decl_typeType::TypeInteger},
+            {"logical", AST::decl_typeType::TypeLogical},
+            {"complex", AST::decl_typeType::TypeComplex},
+            {"character", AST::decl_typeType::TypeCharacter},
+            {"doubleprecision", AST::decl_typeType::TypeDoublePrecision}};
+        return AST::down_cast<AST::decl_attribute_t>(AST::make_AttrType_t(al,
+            t.base.base.loc, types.at(to_lower(t.m_name)), nullptr, 0, nullptr,
+            nullptr, AST::symbolType::None));
+    }
+
+    // Whether `v` has no attribute that a function name cannot have.
+    static bool is_plain_scalar_variable(const ASR::Variable_t &v) {
+        return v.m_type != nullptr && !ASRUtils::is_array(v.m_type)
+            && !ASRUtils::is_pointer(v.m_type)
+            && !ASRUtils::is_allocatable(v.m_type)
+            && v.m_storage == ASR::storage_typeType::Default
+            && v.m_symbolic_value == nullptr && v.n_codims == 0
+            && v.m_common_block == nullptr && !v.m_target_attr;
+    }
+
+    // Declares `s` as an external procedure with an implicit interface, as
+    // `procedure(real) :: f` (the same as `real, external :: f`) and
+    // `procedure() :: f` (the same as `external :: f`) do for an entity that
+    // is not a pointer, a dummy argument or a component (F2018 15.4.3.6).
+    void declare_implicit_interface_procedure(const AST::var_sym_t &s,
+            const AST::AttrType_t &sym_type) {
+        std::string sym = to_lower(s.m_name);
+        ASR::ttype_t *result_type = nullptr;
+        ASR::symbol_t *result_type_declaration = nullptr;
+        AST::decl_attribute_t *type_spec = procedure_result_type_spec(sym_type);
+        if (type_spec) {
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, 0);
+            result_type = determine_type(s.loc, sym, type_spec, false, false,
+                dims, nullptr, result_type_declaration,
+                ASR::abiType::Source, true);
+        }
+        // `real :: f` before `procedure() :: f` gives the type of `f`.
+        ASR::symbol_t *declared = current_scope->get_symbol(sym);
+        bool is_typed = type_spec || (declared
+            && explicitly_typed_variables.count(declared) > 0);
+        create_external_function(sym, s.loc, result_type,
+            result_type_declaration);
+        ASR::symbol_t *proc = current_scope->get_symbol(sym);
+        if (proc) {
+            if (declared) {
+                // Messages point to the statement that gives the type.
+                proc->base.loc = declared->base.loc;
+            }
+            procedure_statement_externals[proc] = is_typed;
+        }
     }
 
     // Whether `v` is a local variable or a dummy argument whose only
@@ -12688,6 +12755,15 @@ public:
                                     }
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrExternal) {
+                                    ASR::symbol_t *declared =
+                                        current_scope->get_symbol(sym);
+                                    if (declared && procedure_statement_externals
+                                            .count(declared) > 0) {
+                                        diag.semantic_error_label("procedure '"
+                                            + sym + "' already has the EXTERNAL "
+                                            "attribute", {x.m_syms[i].loc}, "");
+                                        throw SemanticAbort();
+                                    }
                                     create_external_function(sym, x.m_syms[i].loc);
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrContiguous) {
@@ -14237,16 +14313,72 @@ public:
                 // statement may give the type of `f`, before or after it.
                 bool declares_type = !(sym_type->m_type == AST::decl_typeType::TypeProcedure
                     && sym_type->m_name == nullptr && sym_type->m_attr == nullptr);
+                bool declares_implicit_interface_procedure =
+                    sym_type->m_type == AST::decl_typeType::TypeProcedure
+                    && (!sym_type->m_name
+                        || procedure_names_intrinsic_type(*sym_type))
+                    && compiler_options.implicit_interface
+                    && !is_derived_type && !is_template && !is_requirement
+                    && !is_current_dummy_arg(sym)
+                    && !is_procedure_result(s.m_name) && !is_pointer;
+                // Whether all attributes may be given to a function name by the
+                // type declaration statement that gives its type.
+                bool only_access_attributes = true;
+                for (size_t a = 0; a < x.n_attributes; a++) {
+                    if (!AST::is_a<AST::SimpleAttribute_t>(*x.m_attributes[a])) {
+                        only_access_attributes = false;
+                        continue;
+                    }
+                    AST::simple_attributeType attr = AST::down_cast<
+                        AST::SimpleAttribute_t>(x.m_attributes[a])->m_attr;
+                    if (attr == AST::simple_attributeType::AttrPointer) {
+                        declares_implicit_interface_procedure = false;
+                    }
+                    if (attr != AST::simple_attributeType::AttrPublic
+                            && attr != AST::simple_attributeType::AttrPrivate) {
+                        only_access_attributes = false;
+                    }
+                }
+                ASR::symbol_t *declared = current_scope->get_symbol(sym);
+                auto procedure_external =
+                    procedure_statement_externals.find(declared);
+                bool is_procedure_external = declared != nullptr
+                    && procedure_external != procedure_statement_externals.end();
+                bool is_external_function = declared != nullptr && is_external
+                    && ASR::is_a<ASR::Function_t>(*declared);
+                if ((is_procedure_external && (procedure_external->second
+                            || sym_type->m_type == AST::decl_typeType::TypeProcedure
+                            || !only_access_attributes || s.n_dim > 0))
+                        || (declares_implicit_interface_procedure
+                            && is_external_function)) {
+                    diag.add(Diagnostic(
+                        "Symbol is already declared in the same scope",
+                        Level::Error, Stage::Semantic, {
+                            Label("redeclaration",{s.loc}),
+                            Label("original declaration",{declared->base.loc}, false)
+                        }));
+                    throw SemanticAbort();
+                }
+                if (is_procedure_external) {
+                    procedure_external->second = true;
+                }
+                // `real :: f` before `procedure() :: f` declares the type of
+                // the function `f`.
+                bool completes_typed_name = declares_implicit_interface_procedure
+                    && !declares_type && declared != nullptr
+                    && ASR::is_a<ASR::Variable_t>(*declared)
+                    && is_plain_scalar_variable(
+                        *ASR::down_cast<ASR::Variable_t>(declared));
                 if (current_scope->get_symbol(sym) !=
-                        nullptr) {
+                        nullptr && !completes_typed_name) {
                     if (consume_submodule_host_symbol(current_scope, sym)) {
                         // Per F2018 19.5.1.4, a local declaration in a
                         // submodule shadows a host-associated entity from its
                         // ancestor module or parent submodule.
                     } else if (current_scope->parent != nullptr && !is_external) {
-                        bool is_explicitly_typed = declares_type
-                            && explicitly_typed_variables.find(
-                                current_scope->get_symbol(sym)) != explicitly_typed_variables.end();
+                        bool is_explicitly_typed = declares_implicit_interface_procedure
+                            || (declares_type && explicitly_typed_variables.find(
+                                current_scope->get_symbol(sym)) != explicitly_typed_variables.end());
                         if ( !is_explicitly_typed && compiler_options.implicit_typing && implicit_dictionary[std::string(1, sym[0])]!=nullptr ) {
                             // sym is implicitly declared
                             is_implicitly_declared = true;
@@ -14801,6 +14933,27 @@ public:
                             throw SemanticAbort();
                         }
                     }
+                }
+                if (declares_implicit_interface_procedure) {
+                    std::string conflict;
+                    if (is_attr_external) {
+                        conflict = "already has the EXTERNAL attribute";
+                    } else if (s.m_initializer) {
+                        conflict = "is not a pointer and cannot be initialized";
+                    } else if (dims.size() > 0) {
+                        conflict = "must not have the DIMENSION attribute";
+                    } else if (is_save) {
+                        conflict = "is not a pointer and must not have the SAVE attribute";
+                    } else if (s_abi == ASR::abiType::BindC) {
+                        conflict = "with BIND(C) needs an interface name";
+                    }
+                    if (!conflict.empty()) {
+                        diag.semantic_error_label("procedure '" + sym + "' "
+                            + conflict, {s.loc}, "");
+                        throw SemanticAbort();
+                    }
+                    declare_implicit_interface_procedure(s, *sym_type);
+                    continue;
                 }
                 ASR::symbol_t *type_declaration = nullptr;
                 ASR::ttype_t *type = nullptr;
