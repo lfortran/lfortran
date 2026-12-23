@@ -29457,10 +29457,17 @@ public:
             emit_connect_unit_for_read(unit_val, !x.m_is_formatted, iostat);
         }
 
+        // The items of a list-directed internal read share a state that also
+        // holds the decimal edit mode.
+        bool is_string_list_read = is_string && !x.m_fmt;
+        llvm::Value* decimal_mode = nullptr;
         if (x.m_decimal) {
             // A DECIMAL= specifier on the statement selects the decimal edit
             // mode for this transfer only.
-            emit_set_transfer_decimal_mode(emit_decimal_mode_from_specifier(x.m_decimal));
+            decimal_mode = emit_decimal_mode_from_specifier(x.m_decimal);
+            if (!is_string_list_read) {
+                emit_set_transfer_decimal_mode(decimal_mode);
+            }
         }
 
         llvm::Value *iomsg_data = llvm::Constant::getNullValue(character_type);
@@ -29539,8 +29546,8 @@ public:
             llvm::Value* var_to_read_into = nullptr; // Var expression that we'll read into.
             // The state of a list-directed internal read, which its items
             // share: the position in the internal file, the length of a
-            // record, whether a separator is due, and the pending repeat
-            // (see string_read_item in the runtime).
+            // record, whether a separator is due, the pending repeat, and the
+            // decimal edit mode (see string_read_item in the runtime).
             llvm::Value *str_offset = nullptr;
             llvm::Value *str_src_data = nullptr, *str_src_len = nullptr;
             if (is_string) {
@@ -29562,7 +29569,7 @@ public:
                     record_len = str_src_len;
                 }
                 str_offset = llvm_utils->CreateAlloca(i64_type,
-                    llvm::ConstantInt::get(i64_type, 6), "str_read_offset");
+                    llvm::ConstantInt::get(i64_type, 7), "str_read_offset");
                 llvm::Value* zero = llvm::ConstantInt::get(i64_type, 0);
                 builder->CreateStore(zero, str_offset);
                 builder->CreateStore(builder->CreateSExtOrTrunc(record_len, i64_type),
@@ -29572,6 +29579,9 @@ public:
                     builder->CreateStore(zero,
                         llvm_utils->create_ptr_gep2(i64_type, str_offset, i));
                 }
+                builder->CreateStore(decimal_mode
+                    ? builder->CreateSExt(decimal_mode, i64_type) : zero,
+                    llvm_utils->create_ptr_gep2(i64_type, str_offset, 6));
             }
             for (size_t i=0; i<x.n_values; i++) {
                 // Handle ImpliedDoLoop: read(10,*) (vals(j), j=1,n)
@@ -30080,7 +30090,7 @@ public:
                 llvm::Type::getIntNTy(context, iostat_kind * 8), true);
             builder->CreateStore(extended, iostat_user);
         }
-        if (x.m_decimal) {
+        if (x.m_decimal && !is_string_list_read) {
             emit_set_transfer_decimal_mode(llvm::ConstantInt::get(
                 llvm::Type::getInt32Ty(context), llvm::APInt(32, -1, true)));
         }

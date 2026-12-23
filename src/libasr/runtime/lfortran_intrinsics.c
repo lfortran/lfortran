@@ -14106,8 +14106,8 @@ static void normalize_numeric_input(char* buf, int decimal_mode) {
 
 // The value separator of a list-directed record is a semicolon when the
 // decimal edit mode is COMMA and a comma otherwise (F2018 13.10.2).
-static char list_directed_separator(int32_t unit_num) {
-    return _lfortran_get_decimal_mode(unit_num) == 1 ? ';' : ',';
+static char list_directed_separator(int32_t decimal_mode) {
+    return decimal_mode == 1 ? ';' : ',';
 }
 
 static int64_t list_directed_repeat_prefix(const char *s, int64_t len,
@@ -21159,7 +21159,10 @@ enum {
     // the position and the length of the constant c, which is 0 for an r*.
     STRING_READ_REPEAT_REMAINING = 3,
     STRING_READ_REPEAT_POS = 4,
-    STRING_READ_REPEAT_LEN = 5
+    STRING_READ_REPEAT_LEN = 5,
+    // The decimal edit mode (1 = comma, 0 = point) from the DECIMAL= specifier
+    // of the statement. An internal file has no connection that sets another one.
+    STRING_READ_DECIMAL_MODE = 6
 };
 
 static int64_t string_read_skip_blanks(const char *str, int64_t len, int64_t pos) {
@@ -21183,7 +21186,7 @@ static string_read_item_kind string_read_item(char *str, int64_t len,
         offset[STRING_READ_REPEAT_REMAINING]--;
         return offset[STRING_READ_REPEAT_LEN] > 0 ? STRING_READ_REPEAT : STRING_READ_NULL;
     }
-    char lsep = list_directed_separator(-1);
+    char lsep = list_directed_separator((int32_t)offset[STRING_READ_DECIMAL_MODE]);
     int64_t record_len = offset[STRING_READ_RECORD_LEN];
     pos = string_read_skip_blanks(str, len, pos);
     // The first separator follows a null value only in the first record
@@ -21440,15 +21443,14 @@ LFORTRAN_API void _lfortran_string_read_i128(char *str, int64_t len, char *forma
 
 LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format, float *f, int32_t *iostat, int64_t *offset) {
     (void)format;
+    int32_t decimal_mode = (int32_t)offset[STRING_READ_DECIMAL_MODE];
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
     char *buf = to_c_string((const fchar*)(str + off), len - off);
-    // Internal files have no connection: only a DECIMAL= specifier on the
-    // statement can select the COMMA decimal edit mode here.
-    normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
+    normalize_numeric_input(buf, decimal_mode);
     int consumed = 0;
     float value;
     int rc = parse_fortran_float_token(buf, &value, &consumed);
@@ -21467,15 +21469,14 @@ LFORTRAN_API void _lfortran_string_read_f32(char *str, int64_t len, char *format
 
 LFORTRAN_API void _lfortran_string_read_f64(char *str, int64_t len, char *format, double *f, int32_t *iostat, int64_t *offset) {
     (void)format;
+    int32_t decimal_mode = (int32_t)offset[STRING_READ_DECIMAL_MODE];
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
     char *buf = to_c_string((const fchar*)(str + off), len - off);
-    // Internal files have no connection: only a DECIMAL= specifier on the
-    // statement can select the COMMA decimal edit mode here.
-    normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
+    normalize_numeric_input(buf, decimal_mode);
     int consumed = 0;
     double value;
     int rc = parse_fortran_double_token(buf, &value, &consumed);
@@ -21521,6 +21522,7 @@ static char* remove_whitespace(char* str, int64_t* len) {
 // 0 at the start of the statement, and is left as is otherwise, to keep the
 // error of an earlier item.
 LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, char *dest_data, int64_t dest_len, int32_t *iostat, int64_t *offset) {
+    char lsep = list_directed_separator((int32_t)offset[STRING_READ_DECIMAL_MODE]);
     int64_t value_offset;
     if (string_read_scalar_item(&src_data, &src_len, false, &offset, &value_offset, iostat)) {
         return;
@@ -21552,7 +21554,6 @@ LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, cha
     } else {
         // Multi-value read: read one token (until a separator or a slash,
         // which stays, so that it ends the input for the next item)
-        char lsep = list_directed_separator(-1);
         int64_t start = pos;
         while (pos < src_len && !isspace((unsigned char)src_data[pos]) &&
                src_data[pos] != lsep && src_data[pos] != '/') {
@@ -21597,15 +21598,14 @@ LFORTRAN_API void _lfortran_string_read_bool(char *str, int64_t len, char *forma
 
 LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format, struct _lfortran_complex_32 *c, int32_t *iostat, int64_t *offset) {
     (void)format;
+    int32_t decimal_mode = (int32_t)offset[STRING_READ_DECIMAL_MODE];
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, true, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
     char *buf = to_c_string((const fchar*)(str + off), len - off);
-    // Internal files have no connection: only a DECIMAL= specifier on the
-    // statement can select the COMMA decimal edit mode here.
-    normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
+    normalize_numeric_input(buf, decimal_mode);
     struct _lfortran_complex_32 value;
     int n = parse_fortran_complex_float_token(buf, &value);
     internal_free(buf);
@@ -21621,15 +21621,14 @@ LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format
 
 LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format, struct _lfortran_complex_64 *c, int32_t *iostat, int64_t *offset) {
     (void)format;
+    int32_t decimal_mode = (int32_t)offset[STRING_READ_DECIMAL_MODE];
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, true, &offset, &value_offset, iostat)) {
         return;
     }
     int64_t off = *offset;
     char *buf = to_c_string((const fchar*)(str + off), len - off);
-    // Internal files have no connection: only a DECIMAL= specifier on the
-    // statement can select the COMMA decimal edit mode here.
-    normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
+    normalize_numeric_input(buf, decimal_mode);
     struct _lfortran_complex_64 value;
     int n = parse_fortran_complex_double_token(buf, &value);
     internal_free(buf);
@@ -21738,6 +21737,7 @@ static bool string_read_f128_separator(char next)
 }
 
 LFORTRAN_API void _lfortran_string_read_f128(char *str, int64_t len, char *format, lf_float128 *f, int32_t *iostat, int64_t *offset) {
+    int32_t decimal_mode = (int32_t)offset[STRING_READ_DECIMAL_MODE];
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
@@ -21745,7 +21745,7 @@ LFORTRAN_API void _lfortran_string_read_f128(char *str, int64_t len, char *forma
     (void)format;
     int64_t off = *offset;
     char *buf = to_c_string((const fchar*)(str + off), len - off);
-    normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
+    normalize_numeric_input(buf, decimal_mode);
     int rc = 0;
     int consumed = 0;
     lf_float128 tmp;
@@ -21810,6 +21810,7 @@ static int string_read_f80_token(const char *s, long double *value, int *consume
 }
 
 LFORTRAN_API void _lfortran_string_read_f80(char *str, int64_t len, char *format, void *f, int32_t *iostat, int64_t *offset) {
+    int32_t decimal_mode = (int32_t)offset[STRING_READ_DECIMAL_MODE];
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, false, &offset, &value_offset, iostat)) {
         return;
@@ -21817,7 +21818,7 @@ LFORTRAN_API void _lfortran_string_read_f80(char *str, int64_t len, char *format
     (void)format;
     int64_t off = *offset;
     char *buf = to_c_string((const fchar*)(str + off), len - off);
-    normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
+    normalize_numeric_input(buf, decimal_mode);
     int rc = 0;
     int consumed = 0;
     long double tmp;
@@ -21871,6 +21872,7 @@ static int string_read_c128_value(const char *s, struct _lfortran_complex_128 *c
 }
 
 LFORTRAN_API void _lfortran_string_read_c128(char *str, int64_t len, char *format, struct _lfortran_complex_128 *c, int32_t *iostat, int64_t *offset) {
+    int32_t decimal_mode = (int32_t)offset[STRING_READ_DECIMAL_MODE];
     int64_t value_offset;
     if (string_read_scalar_item(&str, &len, true, &offset, &value_offset, iostat)) {
         return;
@@ -21878,7 +21880,7 @@ LFORTRAN_API void _lfortran_string_read_c128(char *str, int64_t len, char *forma
     (void)format;
     int64_t off = *offset;
     char *buf = to_c_string((const fchar*)(str + off), len - off);
-    normalize_numeric_input(buf, _lfortran_get_decimal_mode(-1));
+    normalize_numeric_input(buf, decimal_mode);
     int n = string_read_c128_value(buf, c);
     if (n > 0) *offset = off + n;
     internal_free(buf);
