@@ -7787,6 +7787,7 @@ RUN(NAME openmp_fixed_form_02 LABELS gfortran llvm_omp
     GFORTRAN_ARGS -cpp -ffixed-form -fopenmp)
 RUN(NAME openmp_private_class_pointer_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
+RUN(NAME pointer_null_init_01 LABELS gfortran llvm) # derived-type pointers with a null() initializer are saved
 RUN(NAME nullify_01 LABELS gfortran fortran llvm)
 RUN(NAME nullify_02 LABELS gfortran fortran llvm)
 RUN(NAME nullify_03 LABELS gfortran llvm)
