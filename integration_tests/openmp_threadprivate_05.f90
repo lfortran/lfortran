@@ -3,11 +3,19 @@
 module openmp_threadprivate_05_mod
     implicit none
     integer, allocatable :: mod_arr(:)
+    integer, allocatable :: mod_assigned(:)
     integer, pointer :: mod_ptr(:) => null()
     character(len=:), allocatable :: mod_str(:)
-    !$omp threadprivate(mod_arr, mod_ptr, mod_str)
+    !$omp threadprivate(mod_arr, mod_assigned, mod_ptr, mod_str)
 
 contains
+
+    function make_arr(n, val) result(r)
+        integer, intent(in) :: n, val
+        integer, allocatable :: r(:)
+        allocate(r(n))
+        r = val
+    end function make_arr
 
     subroutine alloc_dummy(x, n, val)
         integer, allocatable, intent(inout) :: x(:)
@@ -41,8 +49,8 @@ end module openmp_threadprivate_05_mod
 
 program openmp_threadprivate_05
     use omp_lib, only: omp_get_thread_num, omp_set_dynamic
-    use openmp_threadprivate_05_mod, only: mod_arr, mod_ptr, mod_str, &
-        alloc_dummy, check_saved_alloc
+    use openmp_threadprivate_05_mod, only: mod_arr, mod_assigned, mod_ptr, &
+        mod_str, make_arr, alloc_dummy, check_saved_alloc
     implicit none
     integer :: tid, n, s, nbad
     integer, target :: tgt(4)
@@ -115,7 +123,18 @@ program openmp_threadprivate_05
     !$omp barrier
     deallocate(mod_str)
 
-    ! 5. Saved local threadprivate allocatable array inside a procedure.
+    ! 5. Whole-array move assignment as first access to a threadprivate allocatable.
+    mod_assigned = make_arr(tid + 1, 300 + tid)
+    !$omp barrier
+    if (size(mod_assigned) /= tid + 1) then
+        nbad = nbad + 1
+    else if (any(mod_assigned /= 300 + tid)) then
+        nbad = nbad + 1
+    end if
+    !$omp barrier
+    deallocate(mod_assigned)
+
+    ! 6. Saved local threadprivate allocatable array inside a procedure.
     call check_saved_alloc(tid, .false., n, s)
     !$omp barrier
     if (n /= tid + 1 .or. s /= (tid + 1) * (100 + tid)) nbad = nbad + 1

@@ -5126,11 +5126,12 @@ public:
             } else if (ASR::is_a<ASR::Var_t>(*x.m_vars[i])) {
                 tmp_sym = ASR::down_cast<ASR::Var_t>(x.m_vars[i])->m_v;
                 tmp_sym = ASRUtils::symbol_get_past_external(tmp_sym);
-                std::uint64_t h = get_hash((ASR::asr_t*)tmp_sym);
-                target = llvm_symtab[h];
                 if (ASR::is_a<ASR::Variable_t>(*tmp_sym)) {
-                    target = ensure_threadprivate_array_descriptor(
-                        ASR::down_cast<ASR::Variable_t>(tmp_sym), target);
+                    target = lookup_variable_slot(
+                        ASR::down_cast<ASR::Variable_t>(tmp_sym));
+                } else {
+                    std::uint64_t h = get_hash((ASR::asr_t*)tmp_sym);
+                    target = llvm_symtab[h];
                 }
             } else {
                 throw CodeGenError("Only StructInstanceMember and Variable are supported Nullify type");
@@ -5294,8 +5295,7 @@ public:
                 if (!ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type))) {
                     fetch_var(v);
                 } else {
-                    uint64_t h = get_hash((ASR::asr_t*)v);
-                    tmp = ensure_threadprivate_array_descriptor(v, llvm_symtab[h]);
+                    tmp = lookup_variable_slot(v);
                 }
                 ptr_loads = ptr_loads_copy;
                 abt = v->m_abi;
@@ -7014,11 +7014,10 @@ public:
         if( ASR::is_a<ASR::Var_t>(*x.m_v) ) {
             v = ASRUtils::EXPR2VAR(x.m_v);
             array_name = v->m_name;
-            uint64_t v_h = get_hash((ASR::asr_t*)v);
             if (v->m_intent == ASRUtils::intent_in) {
                 is_intent_in = true;
             }
-            array = ensure_threadprivate_array_descriptor(v, llvm_symtab[v_h]);
+            array = lookup_variable_slot(v);
             if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(v->m_type))) {
                 ASR::Struct_t* der_symbol = ASR::down_cast<ASR::Struct_t>(
                     ASRUtils::symbol_get_past_external(v->m_type_declaration));
@@ -8592,6 +8591,14 @@ public:
         return slot;
     }
 
+    llvm::Value* lookup_variable_slot(const ASR::Variable_t *v) {
+        if (!v) return nullptr;
+        uint64_t h = get_hash((ASR::asr_t*)v);
+        auto it = llvm_symtab.find(h);
+        if (it == llvm_symtab.end()) return nullptr;
+        return ensure_threadprivate_array_descriptor(v, it->second);
+    }
+
     // The same, for a `null()` value of type `array_type` appearing inside a
     // static initializer, where no variable global exists to name it after.
     //
@@ -9888,6 +9895,7 @@ public:
         }
         llvm::Constant* init_value = get_static_pointer_association(x);
         llvm::Constant* alias_target = nullptr;
+        bool is_threadprivate_array = false;
         bool pointer_null_array_init = has_pointer_null_array_initializer(&x);
         if (init_value == nullptr &&
             x.m_symbolic_value != nullptr &&
@@ -10386,7 +10394,7 @@ public:
                     init_value = nullptr;
                 }
             }
-            bool is_threadprivate_array =
+            is_threadprivate_array =
                 is_threadprivate_descriptor_array_global(x) && !init_value;
             bool is_static_allocatable_array = ASRUtils::is_array(x.m_type) &&
                 ASRUtils::is_allocatable(x.m_type) &&
@@ -10586,7 +10594,7 @@ public:
             get_static_class_wrapper(const_cast<ASR::symbol_t*>(&x.base),
                 llvm_utils->get_type_from_ttype_t_util(ASRUtils::extract_type(x.m_type), x.m_type_declaration, module.get()));
         }
-        if (!external && is_threadprivate_descriptor_array_global(x)) {
+        if (!external && is_threadprivate_array) {
             // Define the thread-local companion descriptor with the variable so
             // translation units that only declare it can bind their thread slots.
             llvm::Type *desc_type = llvm_utils->get_type_from_ttype_t_util(
@@ -19122,12 +19130,11 @@ public:
         return llvm_utils->CreateLoad2(t, ptr, is_volatile);
     }
 
-    // The address the scalar variable `target_expr` is stored at: the
-    // variable itself, or what it points to if it is a pointer.
+    // The address the variable `target_expr` is stored at: the variable's
+    // slot, or what it points to if it is a scalar non-character pointer.
     llvm::Value* get_var_target_address(ASR::expr_t *target_expr) {
         ASR::Variable_t *asr_target = EXPR2VAR(target_expr);
-        uint64_t h = get_hash((ASR::asr_t*)asr_target);
-        llvm::Value *target = llvm_symtab[h];
+        llvm::Value *target = lookup_variable_slot(asr_target);
         if (ASR::is_a<ASR::Pointer_t>(*asr_target->m_type) &&
             !ASRUtils::is_character(*asr_target->m_type) &&
             !ASRUtils::is_array(ASRUtils::get_contained_type(asr_target->m_type))) {
@@ -25722,9 +25729,8 @@ public:
     }
 
     inline void fetch_ptr(ASR::Variable_t* x) {
-        uint64_t x_h = get_hash((ASR::asr_t*)x);
-        LCOMPILERS_ASSERT(llvm_symtab.find(x_h) != llvm_symtab.end());
-        llvm::Value* x_v = ensure_threadprivate_array_descriptor(x, llvm_symtab[x_h]);
+        llvm::Value* x_v = lookup_variable_slot(x);
+        LCOMPILERS_ASSERT(x_v != nullptr);
         int64_t ptr_loads_copy = ptr_loads;
         tmp = x_v;
         llvm::Type* type_req = nullptr;
@@ -27896,8 +27902,7 @@ public:
             // Get variable name (lowercase)
             std::string var_name = get_namelist_var_name(var_sym);
 
-            uint64_t var_hash = get_hash((ASR::asr_t*)var);
-            llvm::Value* data_ptr = ensure_threadprivate_array_descriptor(var, llvm_symtab[var_hash]);
+            llvm::Value* data_ptr = lookup_variable_slot(var);
             if (!data_ptr) {
                 throw CodeGenError("Variable " + var_name + " not found in symbol table");
             }
@@ -29245,9 +29250,7 @@ public:
                 llvm::Function *fn;
                 if (ASR::is_a<ASR::Var_t>(*x.m_values[i]) &&
                     ASR::is_a<ASR::ExternalSymbol_t>(*ASR::down_cast<ASR::Var_t>(x.m_values[i])->m_v)) {
-                    ASR::Variable_t *asr_target = EXPR2VAR(x.m_values[i]);
-                    uint64_t h = get_hash((ASR::asr_t*)asr_target);
-                    var_to_read_into = ensure_threadprivate_array_descriptor(asr_target, llvm_symtab[h]);
+                    var_to_read_into = lookup_variable_slot(EXPR2VAR(x.m_values[i]));
                 }
                 if (is_string) {
                     std::string runtime_func_name = "_lfortran_string_read_" +
@@ -32484,9 +32487,7 @@ public:
         };
         llvm::Value* target_ptr;
         if (x.m_target->type == ASR::exprType::Var) {
-            ASR::Variable_t* target_var = ASRUtils::EXPR2VAR(x.m_target);
-            uint64_t h = get_hash((ASR::asr_t*)target_var);
-            target_ptr = ensure_threadprivate_array_descriptor(target_var, llvm_symtab[h]);
+            target_ptr = lookup_variable_slot(ASRUtils::EXPR2VAR(x.m_target));
             if (ASRUtils::is_allocatable(target_type) || ASRUtils::is_pointer(target_type)) {
                 llvm::Type* target_llvm_type = llvm_utils->get_type_from_ttype_t_util(x.m_target,
                     ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(target_type)), module.get());
@@ -33182,7 +33183,7 @@ public:
                             tmp = llvm_symtab_deep_copy[{h, current_scope}];
                             using_deep_copy = true;
                         } else {
-                            tmp = ensure_threadprivate_array_descriptor(arg, llvm_symtab[h]);
+                            tmp = lookup_variable_slot(arg);
                         }
                         if( !ASRUtils::is_array(arg->m_type) ) {
 
@@ -34358,9 +34359,8 @@ public:
                             ASRUtils::is_pointer(actual_type) &&
                             ASRUtils::is_assumed_rank_array(actual_type) &&
                             ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)) {
-                        ASR::Variable_t* arg = EXPR2VAR(x.m_args[i].m_value);
-                        llvm::Value* slot = ensure_threadprivate_array_descriptor(
-                            arg, llvm_symtab[get_hash((ASR::asr_t*)arg)]);
+                        llvm::Value* slot = lookup_variable_slot(
+                            EXPR2VAR(x.m_args[i].m_value));
                         llvm::Value* actual_desc = llvm_utils->CreateLoad2(
                             desc_type->getPointerTo(), slot);
                         absent_optional_pointer = builder->CreateIsNull(actual_desc);
@@ -34390,9 +34390,8 @@ public:
                             && !already_has_assumed_rank_desc
                             && absent_optional_pointer == nullptr) {
                         if (ASR::is_a<ASR::Var_t>(*x.m_args[i].m_value)) {
-                            ASR::Variable_t *arg = EXPR2VAR(x.m_args[i].m_value);
-                            desc_ptr_ptr = ensure_threadprivate_array_descriptor(
-                                arg, llvm_symtab[get_hash((ASR::asr_t*)arg)]);
+                            desc_ptr_ptr = lookup_variable_slot(
+                                EXPR2VAR(x.m_args[i].m_value));
                         } else if (ASR::is_a<ASR::StructInstanceMember_t>(
                                     *x.m_args[i].m_value) &&
                                 LLVM::is_llvm_pointer(*orig_arg->m_type)) {
