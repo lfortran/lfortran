@@ -16348,6 +16348,23 @@ static int parse_fortran_complex_double_token(const char *s,
     return consumed;
 }
 
+// Whether `ch` can follow in a parenthesized complex constant, of which `*last`
+// is the last character that is not a blank. The record can end only next to
+// the separator (or the parentheses); after any other end of record,
+// `*record_ended`, the next value is not a part of the constant.
+static bool complex_constant_continues(int ch, int *last, bool *record_ended) {
+    if (ch == '\n') {
+        *record_ended = true;
+    } else if (!isspace(ch)) {
+        if (*record_ended && !strchr("(,;", *last) && !strchr(",;)", ch)) {
+            return false;
+        }
+        *record_ended = false;
+        *last = ch;
+    }
+    return true;
+}
+
 // Read a complete complex number expression from file, handling whitespace
 // within parentheses. Fortran list-directed format allows arbitrary whitespace
 // inside (real, imag) format, e.g., "( 0.1000E+01, 0.2000E+01)".
@@ -16358,6 +16375,8 @@ static int read_complex_expr(FILE *filep, char *buffer, size_t bufsize,
         int *end) {
     int ch;
     size_t i = 0;
+    int last = '(';
+    bool record_ended = false;
     *end = EOF;
     while ((ch = input_getc(filep)) != EOF && isspace(ch));
     if (ch == EOF) return 0;
@@ -16375,6 +16394,10 @@ static int read_complex_expr(FILE *filep, char *buffer, size_t bufsize,
     if (ch == '(') {
         buffer[i++] = (char)ch;
         while (i < bufsize - 1 && (ch = input_getc(filep)) != EOF) {
+            if (!complex_constant_continues(ch, &last, &record_ended)) {
+                input_ungetc(ch, filep);
+                return 0;
+            }
             buffer[i++] = (char)ch;
             if (ch == ')') break;
         }
@@ -16386,6 +16409,11 @@ static int read_complex_expr(FILE *filep, char *buffer, size_t bufsize,
         while (i < bufsize - 1 && (ch = input_getc(filep)) != EOF) {
             if (paren_depth == 0 && (isspace(ch) || ch == ',' || ch == '/')) {
                 break;
+            }
+            if (paren_depth > 0 && !complex_constant_continues(ch, &last,
+                    &record_ended)) {
+                input_ungetc(ch, filep);
+                return 0;
             }
             buffer[i++] = (char)ch;
             if (ch == '(') {
@@ -16402,6 +16430,15 @@ static int read_complex_expr(FILE *filep, char *buffer, size_t bufsize,
         }
         return 1;
     }
+}
+
+// Whether the record goes on after the real part of a complex value without
+// parentheses, so that its imaginary part is not taken from the next record.
+static bool complex_imaginary_follows(FILE *filep) {
+    int ch;
+    while ((ch = input_getc(filep)) == ' ' || ch == '\t') {}
+    if (ch != EOF) input_ungetc(ch, filep);
+    return ch != '\n' && ch != '\r';
 }
 
 // Reads the next list-directed complex value of the unit into `buffer`: the
@@ -16575,6 +16612,11 @@ static bool read_list_directed_imag_token(const list_directed_input *in,
         const char *err_msg, int32_t *iostat)
 {
     *delim_consumed = false;
+    if (!complex_imaginary_follows(in->filep)) {
+        if (iostat) { *iostat = 1; return false; }
+        fprintf(stderr, "%s\n", err_msg);
+        error_exit();
+    }
     if (in->unit_num == -1) {
         list_directed_token_status status = read_stdin_list_directed_token(
             in, buffer, bufsize, iostat);
@@ -17428,7 +17470,7 @@ static void read_list_directed_complex_float128(struct _lfortran_complex_128 *p,
             fprintf(stderr, "Error: Invalid input from file.\n");
             error_exit();
         }
-        if (lf_scan_f128(filep, &p->im) != 1) {
+        if (!complex_imaginary_follows(filep) || lf_scan_f128(filep, &p->im) != 1) {
             if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
             fprintf(stderr, "Error: Failed to read imaginary part of complex double.\n");
             error_exit();
@@ -20367,6 +20409,19 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
             seq_unf_state_reset(uf);
         }
     }
+}
+
+// Finish the record of a list-directed or unformatted READ in which an error
+// occurred, so that the next READ starts after it. An error can also be that
+// the unit cannot be read at all; it has no record to finish then.
+LFORTRAN_API void _lfortran_finish_failed_read(int32_t unit_num) {
+    if (unit_num != -1) {
+        bool read_access = true;
+        FILE* fp = get_file_pointer_from_unit(unit_num, NULL, NULL, &read_access, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+        if (!fp || !read_access) return;
+    }
+    int32_t ignored_iostat = 0;
+    _lfortran_empty_read(unit_num, &ignored_iostat, 0);
 }
 
 LFORTRAN_API void _lfortran_dtio_unformatted_read_begin(int32_t* unit) {

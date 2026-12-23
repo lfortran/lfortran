@@ -29729,6 +29729,8 @@ public:
             auto emit_drain = [&]() {
             // When x.m_iostat is provided and values were read (n_values > 0),
             // only call empty_read if no error occurred during value reads.
+            // After an error (not an end-of-file condition) only the position
+            // of the unit is advanced past the record.
             // When n_values == 0, no reads happened yet so call unconditionally.
             if (x.m_iostat && x.n_values > 0) {
                 llvm::Value* iostat_val = builder->CreateLoad(
@@ -29737,7 +29739,16 @@ public:
                     iostat_val, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
                 llvm_utils->create_if_else(iostat_is_zero, [&]() {
                     builder->CreateCall(fn, {unit_val, iostat_for_empty_read, no_values_flag});
-                }, [](){});
+                }, [&]() {
+                    llvm::Value* is_error = builder->CreateICmpSGT(
+                        iostat_val, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0));
+                    llvm_utils->create_if_else(is_error, [&]() {
+                        llvm::Function *finish_fn = LLVM::get_or_declare_function(
+                            *module, "_lfortran_finish_failed_read",
+                            llvm_utils->void_type, {llvm_utils->i32});
+                        builder->CreateCall(finish_fn, {unit_val});
+                    }, [](){});
+                });
             } else {
                 builder->CreateCall(fn, {unit_val, iostat_for_empty_read, no_values_flag});
             }
