@@ -9792,6 +9792,11 @@ RUN(NAME monolithic_repeated_lib_01 LABELS gfortran llvm
 if (TARGET ${RUN_NAME}_staticlib)
     target_link_options(${RUN_NAME} PRIVATE $<TARGET_FILE:${RUN_NAME}_staticlib>)
 endif()
+RUN(NAME monolithic_repeated_lib_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface
+    STATIC_LIBRARY_FILES monolithic_repeated_lib_02_mod.f90 monolithic_repeated_lib_02_first.f90 monolithic_repeated_lib_02_second.f90 monolithic_repeated_lib_02_data.f90)
+if (TARGET ${RUN_NAME}_staticlib)
+    target_link_options(${RUN_NAME} PRIVATE $<TARGET_FILE:${RUN_NAME}_staticlib>)
+endif()
 RUN(NAME monolithic_multi_file_04 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES monolithic_multi_file_04_mod.f90 monolithic_multi_file_04_sub.f90)
 RUN(NAME monolithic_multi_file_05 LABELS gfortran llvm llvm_single_invocation
