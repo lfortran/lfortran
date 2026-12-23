@@ -10197,6 +10197,7 @@ public:
     void visit_Procedure(const AST::Procedure_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
+        SubprogramSaveScope subprogram_save_scope(*this, x.m_items, x.n_items);
         SymbolTable* old_scope = current_scope;
         ASR::symbol_t* t = current_scope->get_symbol(to_lower(x.m_name));
         if (t == nullptr) {
@@ -10278,6 +10279,7 @@ public:
     void visit_Subroutine(const AST::Subroutine_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
+        SubprogramSaveScope subprogram_save_scope(*this, x.m_items, x.n_items);
     // TODO: add SymbolTable::lookup_symbol(), which will automatically return
     // an error
     // TODO: add SymbolTable::get_symbol(), which will only check in Debug mode
@@ -10400,6 +10402,7 @@ public:
     void visit_Function(const AST::Function_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
+        SubprogramSaveScope subprogram_save_scope(*this, x.m_items, x.n_items);
         starting_m_body = x.m_items;
         starting_n_body = x.n_items;
         collect_labels();

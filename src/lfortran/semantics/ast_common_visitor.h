@@ -3161,6 +3161,58 @@ public:
         ImplicitNoneExternalScope &operator=(const ImplicitNoneExternalScope &) = delete;
     };
 
+    static bool has_save_attribute(const AST::Declaration_t &decl) {
+        for (size_t i = 0; i < decl.n_attributes; i++) {
+            if (AST::is_a<AST::SimpleAttribute_t>(*decl.m_attributes[i])
+                    && AST::down_cast<AST::SimpleAttribute_t>(decl.m_attributes[i])->m_attr
+                        == AST::simple_attributeType::AttrSave) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the subprogram being visited in the body visitor has a SAVE
+    // statement without a list, which also applies to the variables that the
+    // implicit typing rules declare in its execution part (F2023 8.6.14).
+    bool subprogram_saves_all = false;
+
+    struct SubprogramSaveScope {
+        CommonVisitor &v;
+        bool old;
+        SubprogramSaveScope(CommonVisitor &v_, AST::decl_stmt_t **items,
+                size_t n_items) : v{v_}, old{v_.subprogram_saves_all} {
+            v.subprogram_saves_all = false;
+            for (size_t i = 0; i < n_items; i++) {
+                if (AST::is_a<AST::Declaration_t>(*items[i])) {
+                    AST::Declaration_t *decl = AST::down_cast<AST::Declaration_t>(items[i]);
+                    if (decl->n_syms == 0 && has_save_attribute(*decl)) {
+                        v.subprogram_saves_all = true;
+                        break;
+                    }
+                }
+            }
+        }
+        ~SubprogramSaveScope() {
+            v.subprogram_saves_all = old;
+        }
+        SubprogramSaveScope(const SubprogramSaveScope &) = delete;
+        SubprogramSaveScope &operator=(const SubprogramSaveScope &) = delete;
+    };
+
+    // The storage of a variable that the implicit typing rules declare in the
+    // current scope. A BLOCK is a scoping unit of its own.
+    ASR::storage_typeType implicit_variable_storage(ASR::intentType intent) {
+        if (subprogram_saves_all && intent == ASRUtils::intent_local
+                && current_scope->asr_owner != nullptr
+                && ASR::is_a<ASR::symbol_t>(*current_scope->asr_owner)
+                && ASR::is_a<ASR::Function_t>(
+                    *ASR::down_cast<ASR::symbol_t>(current_scope->asr_owner))) {
+            return ASR::storage_typeType::Save;
+        }
+        return ASR::storage_typeType::Default;
+    }
+
     // Reports a reference to the procedure `name` that is not explicitly
     // declared where `implicit none (external)` applies: `sym` is what `name`
     // resolves to, null if nothing. A procedure is explicitly declared when it
@@ -4099,7 +4151,8 @@ public:
     }
 
     ASR::symbol_t* declare_implicit_variable(const Location &loc,
-            const std::string &var_name, ASR::intentType intent, ASR::expr_t* value = nullptr) {
+            const std::string &var_name, ASR::intentType intent, ASR::expr_t* value = nullptr,
+            ASR::storage_typeType storage = ASR::storage_typeType::Default) {
         ASR::ttype_t *type = nullptr;
         char first_letter = var_name[0];
         // The default implicit typing is:
@@ -4125,7 +4178,7 @@ public:
         ASR::symbol_t *v = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, loc,
             current_scope, s2c(al, var_name), variable_dependencies_vec.p,
             variable_dependencies_vec.size(), intent, value, value != nullptr ? ASRUtils::expr_value(value) : value,
-            ASR::storage_typeType::Default, type, type_decl,
+            storage, type, type_decl,
             current_procedure_abi_type, ASR::Public,
             ASR::presenceType::Required, false));
         current_scope->add_symbol(var_name, v);
@@ -4134,7 +4187,8 @@ public:
 
     ASR::symbol_t* declare_implicit_variable2(const Location &loc,
             const std::string &var_name, ASR::intentType intent,
-            ASR::ttype_t *type, ASR::expr_t* value = nullptr) {
+            ASR::ttype_t *type, ASR::expr_t* value = nullptr,
+            ASR::storage_typeType storage = ASR::storage_typeType::Default) {
         ASR::symbol_t* type_decl = nullptr;
         if ( value != nullptr ) {
             ASRUtils::ASRBuilder b(al, loc);
@@ -4148,7 +4202,7 @@ public:
         ASR::symbol_t *v = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, loc,
             current_scope, s2c(al, var_name), variable_dependencies_vec.p,
             variable_dependencies_vec.size(), intent, value, value != nullptr ? ASRUtils::expr_value(value) : value,
-            ASR::storage_typeType::Default, type, type_decl,
+            storage, type, type_decl,
             current_procedure_abi_type, ASR::Public,
             ASR::presenceType::Required, false));
         current_scope->add_symbol(var_name, v);
@@ -4218,9 +4272,11 @@ public:
         }
         ASR::symbol_t *v = nullptr;
         if (it != implicit_dictionary.end()) {
-            v = declare_implicit_variable2(loc, var_name, intent, it->second);
+            v = declare_implicit_variable2(loc, var_name, intent, it->second,
+                nullptr, implicit_variable_storage(intent));
         } else {
-            v = declare_implicit_variable(loc, var_name, intent);
+            v = declare_implicit_variable(loc, var_name, intent, nullptr,
+                implicit_variable_storage(intent));
         }
         if (saved_scope) {
             current_scope = saved_scope;
@@ -9720,17 +9776,7 @@ public:
         for ( size_t i = 0; i < x.n_items; i++ ) {
             if ( AST::is_a<AST::Declaration_t>(*x.m_items[i]) ) {
                 AST::Declaration_t* decl = AST::down_cast<AST::Declaration_t>(x.m_items[i]);
-                bool has_save = false;
-                for (size_t a = 0; a < decl->n_attributes; a++) {
-                    if (AST::is_a<AST::SimpleAttribute_t>(*decl->m_attributes[a])) {
-                        AST::SimpleAttribute_t* attr = AST::down_cast<AST::SimpleAttribute_t>(decl->m_attributes[a]);
-                        if (attr->m_attr == AST::simple_attributeType::AttrSave) {
-                            has_save = true;
-                            break;
-                        }
-                    }
-                }
-                if (has_save) {
+                if (has_save_attribute(*decl)) {
                     if (decl->n_syms == 0) {
                         is_global_save_enabled = true;
                         break;
@@ -31546,9 +31592,11 @@ public:
                             "'" + var_name + "' is undeclared");
                         throw SemanticAbort();
                     }
-                    a_sym = declare_implicit_variable2(x.base.base.loc, var_name, ASRUtils::intent_local, t);
+                    a_sym = declare_implicit_variable2(x.base.base.loc, var_name, ASRUtils::intent_local, t,
+                        nullptr, implicit_variable_storage(ASRUtils::intent_local));
                 } else {
-                    a_sym = declare_implicit_variable(x.base.base.loc, var_name, ASRUtils::intent_local);
+                    a_sym = declare_implicit_variable(x.base.base.loc, var_name, ASRUtils::intent_local,
+                        nullptr, implicit_variable_storage(ASRUtils::intent_local));
                 }
             } else {
                 diag.add(Diagnostic("The implied do loop variable '" +
@@ -32054,9 +32102,11 @@ public:
                             "'" + var_name + "' is undeclared");
                         throw SemanticAbort();
                     }
-                    a_sym = declare_implicit_variable2(x.base.base.loc, var_name, ASRUtils::intent_local, t);
+                    a_sym = declare_implicit_variable2(x.base.base.loc, var_name, ASRUtils::intent_local, t,
+                        nullptr, implicit_variable_storage(ASRUtils::intent_local));
                 } else {
-                    a_sym = declare_implicit_variable(x.base.base.loc, var_name, ASRUtils::intent_local);
+                    a_sym = declare_implicit_variable(x.base.base.loc, var_name, ASRUtils::intent_local,
+                        nullptr, implicit_variable_storage(ASRUtils::intent_local));
                 }
             } else {
                 diag.add(Diagnostic("The implied do loop variable '" +
