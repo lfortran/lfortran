@@ -1972,16 +1972,18 @@ namespace CpuTime {
         } else {
             c_func_name = "_lfortran_d_cpu_time";
         }
-        std::string new_name = "_lcompilers_cpu_time_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value);
+        // TIME is neither a pointer nor allocatable, even if the actual argument is.
+        ASR::ttype_t* time_type = ASRUtils::type_get_past_allocatable_pointer(arg_types[0]);
+        std::string new_name = "_lcompilers_cpu_time_" + type_to_str_python_expr(time_type, new_args[0].m_value);
         declare_basic_variables(new_name);
-        fill_func_arg_sub("time", arg_types[0], Out);
+        fill_func_arg_sub("time", time_type, Out);
 
-        ASR::symbol_t *s = b.create_c_func_subroutines(c_func_name, fn_symtab, 0, arg_types[0]);
+        ASR::symbol_t *s = b.create_c_func_subroutines(c_func_name, fn_symtab, 0, time_type);
         fn_symtab->add_symbol(c_func_name, s);
         dep.push_back(al, s2c(al, c_func_name));
 
         Vec<ASR::expr_t*> call_args; call_args.reserve(al, 0);
-        body.push_back(al, b.Assignment(args[0], b.Call(s, call_args, arg_types[0])));
+        body.push_back(al, b.Assignment(args[0], b.Call(s, call_args, time_type)));
         ASR::symbol_t *new_symbol = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
         scope->add_symbol(fn_name, new_symbol);
@@ -2284,8 +2286,15 @@ namespace Mvbits {
     }
 
     static inline ASR::stmt_t* instantiate_Mvbits(Allocator &al, const Location &loc,
-            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
+            SymbolTable *scope, Vec<ASR::ttype_t*>& actual_types,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        // The dummy arguments are neither pointers nor allocatable, even if
+        // the actual arguments are.
+        Vec<ASR::ttype_t*> arg_types; arg_types.reserve(al, actual_types.size());
+        for (size_t i = 0; i < actual_types.size(); i++) {
+            arg_types.push_back(al,
+                ASRUtils::type_get_past_allocatable_pointer(actual_types[i]));
+        }
         std::string c_func_name;
         if (ASRUtils::extract_kind_from_ttype_t(arg_types[0]) == 4) {
             c_func_name = "_lfortran_mvbits32";
