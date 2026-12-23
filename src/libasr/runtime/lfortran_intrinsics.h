@@ -521,6 +521,7 @@ typedef struct {
     int64_t stride;            // byte stride between its elements
     const int64_t *shape;      // rank-sized array of extents (Fortran order)
     const int64_t *lbound;     // rank-sized array of lower bounds
+    const int64_t *dim_stride; // rank-sized array of strides in elements (NULL means contiguous)
 } lfortran_nml_level_t;
 
 typedef struct {
@@ -539,6 +540,7 @@ typedef struct {
     // both READ and WRITE.
     int32_t n_levels;
     const lfortran_nml_level_t *levels;
+    const int64_t *dim_stride; // rank-sized array of strides in elements (NULL means contiguous)
 } lfortran_nml_item_t;
 
 typedef struct {

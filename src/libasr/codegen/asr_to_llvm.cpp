@@ -28426,7 +28426,8 @@ public:
             llvm::Type::getInt32Ty(context),             // rank
             llvm::Type::getInt64Ty(context),             // stride
             llvm::Type::getInt64Ty(context)->getPointerTo(), // shape
-            llvm::Type::getInt64Ty(context)->getPointerTo()  // lbound
+            llvm::Type::getInt64Ty(context)->getPointerTo(), // lbound
+            llvm::Type::getInt64Ty(context)->getPointerTo()  // dim_stride
         );
     }
 
@@ -28442,7 +28443,8 @@ public:
             llvm::Type::getInt64Ty(context)->getPointerTo(), // shape
             llvm::Type::getInt64Ty(context)->getPointerTo(), // lbound
             llvm::Type::getInt32Ty(context),             // n_levels
-            get_namelist_level_type()->getPointerTo()     // levels
+            get_namelist_level_type()->getPointerTo(),    // levels
+            llvm::Type::getInt64Ty(context)->getPointerTo()  // dim_stride
         );
     }
 
@@ -28475,6 +28477,7 @@ public:
             llvm::Constant* stride;
             llvm::Value* shape;
             llvm::Value* lbound;
+            llvm::Value* dim_stride;
         };
         std::vector<NmlLevel> levels;
 
@@ -28624,7 +28627,8 @@ public:
                     std::vector<llvm::Value*> fields = {
                         LCompilers::create_global_string_ptr(context, *module, *builder, levels[l].name),
                         llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), levels[l].rank),
-                        levels[l].stride, levels[l].shape, levels[l].lbound};
+                        levels[l].stride, levels[l].shape, levels[l].lbound,
+                        levels[l].dim_stride};
                     for (size_t f = 0; f < fields.size(); f++) {
                         builder->CreateStore(fields[f], builder->CreateStructGEP(
                             level_type, level_ptr, checked_integer_cast<unsigned>(f)));
@@ -28640,11 +28644,11 @@ public:
         };
 
         // The address of the first element of the descriptor array that
-        // `data_ptr` refers to, and pointers to its extents and (if
-        // `lbound_ptr` is given) lower bounds, read at run time
+        // `data_ptr` refers to, and pointers to its extents, lower bounds
+        // and strides, read at run time
         auto descriptor_array_data = [&](ASR::ttype_t* array_type_asr,
                 llvm::Value* data_ptr, llvm::Value*& shape_ptr,
-                llvm::Value** lbound_ptr = nullptr) -> llvm::Value* {
+                llvm::Value*& lbound_ptr, llvm::Value*& dim_stride_ptr) -> llvm::Value* {
             ASR::ttype_t* past_alloc = ASRUtils::type_get_past_allocatable_pointer(array_type_asr);
             ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(past_alloc);
             llvm::Type* arr_type = llvm_utils->get_type_from_ttype_t_util(nullptr, past_alloc, module.get());
@@ -28660,29 +28664,40 @@ public:
                 builder->CreateStore(dim_size, shape_elem_ptr);
             }
             shape_ptr = builder->CreateConstGEP2_32(shape_arr_type, shape_arr, 0, 0);
-            if (lbound_ptr) {
-                llvm::Value* lbound_arr = llvm_utils->CreateAlloca(shape_arr_type);
-                llvm::Value* dim_des_arr = arr_descr->get_pointer_to_dimension_descriptor_array(
-                    arr_type, arr_desc_loaded);
-                for (size_t d = 0; d < n_dims; d++) {
-                    llvm::Value* dim_des = arr_descr->get_pointer_to_dimension_descriptor(dim_des_arr,
-                        llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), d));
-                    llvm::Value* lbound = builder->CreateSExtOrTrunc(
-                        arr_descr->get_lower_bound(dim_des), llvm::Type::getInt64Ty(context));
-                    builder->CreateStore(lbound, builder->CreateConstGEP2_32(
-                        shape_arr_type, lbound_arr, 0, checked_integer_cast<unsigned>(d)));
-                }
-                *lbound_ptr = builder->CreateConstGEP2_32(shape_arr_type, lbound_arr, 0, 0);
+            llvm::Value* lbound_arr = llvm_utils->CreateAlloca(shape_arr_type);
+            llvm::Value* dim_stride_arr = llvm_utils->CreateAlloca(shape_arr_type);
+            llvm::Value* dim_des_arr = arr_descr->get_pointer_to_dimension_descriptor_array(
+                arr_type, arr_desc_loaded);
+            for (size_t d = 0; d < n_dims; d++) {
+                llvm::Value* dim_des = arr_descr->get_pointer_to_dimension_descriptor(dim_des_arr,
+                    llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), d));
+                llvm::Value* lbound = builder->CreateSExtOrTrunc(
+                    arr_descr->get_lower_bound(dim_des), llvm::Type::getInt64Ty(context));
+                builder->CreateStore(lbound, builder->CreateConstGEP2_32(
+                    shape_arr_type, lbound_arr, 0, checked_integer_cast<unsigned>(d)));
+                llvm::Value* dim_stride = builder->CreateSExtOrTrunc(
+                    arr_descr->get_stride(dim_des), llvm::Type::getInt64Ty(context));
+                builder->CreateStore(dim_stride, builder->CreateConstGEP2_32(
+                    shape_arr_type, dim_stride_arr, 0, checked_integer_cast<unsigned>(d)));
             }
+            lbound_ptr = builder->CreateConstGEP2_32(shape_arr_type, lbound_arr, 0, 0);
+            dim_stride_ptr = builder->CreateConstGEP2_32(shape_arr_type, dim_stride_arr, 0, 0);
+            llvm::Value* offset = arr_descr->get_offset(arr_type, arr_desc_loaded);
             llvm::Value* data_ptr_field = arr_descr->get_pointer_to_data(arr_type, arr_desc_loaded);
             if (ASR::is_a<ASR::String_t>(*elem_type)) {
                 ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(elem_type);
                 llvm::Value* str_desc = llvm_utils->CreateLoad2(
                     llvm_utils->get_StringType(elem_type)->getPointerTo(), data_ptr_field);
-                return llvm_utils->get_string_data(str_type, str_desc);
+                llvm::Value* str_len = builder->CreateSExtOrTrunc(
+                    llvm_utils->get_string_length(str_type, str_desc),
+                    llvm::Type::getInt64Ty(context));
+                return llvm_utils->create_ptr_gep2(llvm::Type::getInt8Ty(context),
+                    llvm_utils->get_string_data(str_type, str_desc),
+                    builder->CreateMul(offset, str_len));
             }
             llvm::Type* llvm_elem_type = llvm_utils->get_type_from_ttype_t_util(nullptr, elem_type, module.get());
-            return llvm_utils->CreateLoad2(llvm_elem_type->getPointerTo(), data_ptr_field);
+            return llvm_utils->create_ptr_gep2(llvm_elem_type,
+                llvm_utils->CreateLoad2(llvm_elem_type->getPointerTo(), data_ptr_field), offset);
         };
 
         add_namelist_item = [&](const std::string &item_name, ASR::ttype_t* item_type_asr,
@@ -28731,9 +28746,10 @@ public:
                 llvm::Value* struct_ptr = nullptr;
                 llvm::Value* shape_ptr = nullptr;
                 llvm::Value* lbound_ptr = nullptr;
+                llvm::Value* dim_stride_ptr = llvm::ConstantPointerNull::get(i64_ptr);
                 if (arr_t->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
                     struct_ptr = descriptor_array_data(item_type_asr, data_ptr, shape_ptr,
-                                                       &lbound_ptr);
+                                                       lbound_ptr, dim_stride_ptr);
                 } else if (arr_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                     ASR::dimension_t* dims = nullptr;
                     ASRUtils::extract_dimensions_from_ttype(item_type_asr, dims);
@@ -28758,7 +28774,7 @@ public:
                 levels.push_back({LCompilers::to_lower(item_name), (int32_t)n_dims,
                     llvm::ConstantInt::get(llvm::Type::getInt64Ty(context),
                         module->getDataLayout().getTypeAllocSize(struct_llvm_type)),
-                    shape_ptr, lbound_ptr});
+                    shape_ptr, lbound_ptr, dim_stride_ptr});
                 add_struct_members("", struct_sym, struct_ptr);
                 levels.pop_back();
                 return;
@@ -28805,6 +28821,7 @@ public:
             int32_t rank = 0;
             llvm::Value* shape_ptr = llvm::ConstantPointerNull::get(i64_ptr);
             llvm::Value* lbound_ptr = llvm::ConstantPointerNull::get(i64_ptr);
+            llvm::Value* dim_stride_ptr = llvm::ConstantPointerNull::get(i64_ptr);
 
             if (ASRUtils::is_array(item_type_asr)) {
                 ASR::dimension_t* dims = nullptr;
@@ -28857,7 +28874,8 @@ public:
                             llvm::Type::getInt64Ty(context));
                     }
                     if (arr_t->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
-                        data_ptr = descriptor_array_data(item_type_asr, data_ptr, shape_ptr, &lbound_ptr);
+                        data_ptr = descriptor_array_data(item_type_asr, data_ptr, shape_ptr,
+                                                         lbound_ptr, dim_stride_ptr);
                     } else if (arr_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
                         // For FixedSizeArray, data_ptr points to [N x Type]*, we need Type*
                         // Use GEP with indices [0, 0] to get pointer to first element
@@ -28906,6 +28924,7 @@ public:
                                  builder->CreateStructGEP(item_type, item, 8));
             builder->CreateStore(llvm::ConstantPointerNull::get(level_type->getPointerTo()),
                                  builder->CreateStructGEP(item_type, item, 9));
+            builder->CreateStore(dim_stride_ptr, builder->CreateStructGEP(item_type, item, 10));
 
             nml_items.push_back(item);
         };
