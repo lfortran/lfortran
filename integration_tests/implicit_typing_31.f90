@@ -28,6 +28,22 @@ contains
         if (mine /= n) error stop
     end subroutine
 end subroutine
+
+recursive function plain(k) result(r)
+    integer, intent(in) :: k
+    integer :: r
+    r = k
+    if (k > 0) r = in_constructor(k)
+end function
+
+recursive function in_constructor(k) result(r)
+    ! The variable mq has the implied DO as its scope: it is not saved, and
+    ! each instance has its own.
+    integer, intent(in) :: k
+    integer :: r
+    save
+    r = sum([(plain(k - 1) + mq, mq = 1, 3)])
+end function
 end module
 
 program implicit_typing_31
@@ -50,6 +66,9 @@ program implicit_typing_31
         call recursive_host(i)
         call clobber(i)
     end do
+    if (plain(1) /= 6) error stop
+    if (plain(2) /= 24) error stop
+    if (plain(3) /= 78) error stop
     print *, "ok"
 end program
 

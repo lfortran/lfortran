@@ -32148,6 +32148,8 @@ public:
             current_scope->erase_symbol(idl_var_name_lower);
             ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(implicit_sym);
             var->m_name = s2c(al, unique_name);
+            // Not a variable of the enclosing scope, so SAVE does not apply
+            var->m_storage = ASR::storage_typeType::Default;
             current_scope->add_symbol(unique_name, implicit_sym);
         };
         // The body visitor also processes the declarations of a BLOCK, whose
