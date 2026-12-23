@@ -1241,10 +1241,10 @@ public:
     struct AssumedTypePackWriteback {
         int depth;
         llvm::Value* packed;
-        llvm::Value* raw_data;
-        llvm::Value* elem_len;
-        llvm::Value* rank;
-        llvm::Value* dims_i64;
+        llvm::Value* raw_data_slot;
+        llvm::Value* elem_len_slot;
+        llvm::Value* rank_slot;
+        llvm::Value* dims_slot;
         llvm::Value* is_packed_slot;
         bool copy_out;
     };
@@ -15548,52 +15548,98 @@ public:
             inner, ASRUtils::extract_type(inner_type), module.get());
         llvm::Type* i64 = llvm::Type::getInt64Ty(context);
         llvm::Type* i32 = llvm::Type::getInt32Ty(context);
+        llvm::Type* i64_ptr = i64->getPointerTo();
 
-        llvm::Value* box_ptr = llvm_utils->CreateLoad2(
-            box_type->getPointerTo(),
-            arr_descr->get_pointer_to_data(desc_type, desc_ptr));
-        llvm::Value* raw_data = unwrap_nullable_polymorphic_box_data(
-            box_type, box_ptr);
-        llvm::Value* elem_len = llvm_utils->CreateLoad2(
-            i64,
-            llvm_utils->create_gep2(desc_type, desc_ptr,
-                LLVMArrUtils::SimpleCMODescriptor::FIELD_ELEM_LEN));
-        llvm::Value* elem_offset = builder->CreateSExtOrTrunc(
-            arr_descr->get_offset(desc_type, desc_ptr), i64);
-        llvm::Value* offset_bytes = builder->CreateMul(elem_offset, elem_len);
-        raw_data = builder->CreateSelect(
-            builder->CreateIsNull(raw_data),
-            raw_data,
-            builder->CreateGEP(llvm::Type::getInt8Ty(context),
-                raw_data, offset_bytes));
-
-        llvm::Value* rank = nullptr;
-        if (ASRUtils::is_assumed_rank_array(inner_type)) {
-            rank = arr_descr->get_rank(desc_type, desc_ptr);
-        } else {
-            int n_dims = checked_integer_cast<int>(
-                ASRUtils::extract_n_dims_from_ttype(inner_type));
-            rank = llvm::ConstantInt::get(i32, n_dims);
-        }
-        llvm::Value* dims_ptr =
-            arr_descr->get_pointer_to_dimension_descriptor_array(desc_type, desc_ptr);
-        llvm::Value* dims_i64 = builder->CreateBitCast(
-            dims_ptr, i64->getPointerTo());
-
+        llvm::Value* packed_slot = llvm_utils->CreateAlloca(
+            llvm_utils->i8_ptr, nullptr, "assumed_type_packed");
+        llvm::Value* raw_data_slot = llvm_utils->CreateAlloca(
+            llvm_utils->i8_ptr, nullptr, "assumed_type_raw_data");
+        llvm::Value* elem_len_slot = llvm_utils->CreateAlloca(
+            i64, nullptr, "assumed_type_elem_len");
+        llvm::Value* rank_slot = llvm_utils->CreateAlloca(
+            i32, nullptr, "assumed_type_rank");
+        llvm::Value* dims_slot = llvm_utils->CreateAlloca(
+            i64_ptr, nullptr, "assumed_type_dims");
         llvm::Value* is_packed_slot = llvm_utils->CreateAlloca(
             i32, nullptr, "assumed_type_is_packed");
-        llvm::Function* pack_fn = LLVM::get_or_declare_function(
-            *module, "_lfortran_assumed_type_pack",
-            llvm_utils->i8_ptr, {
-                llvm_utils->i8_ptr,
-                i64,
-                i32,
-                i64->getPointerTo(),
-                i32->getPointerTo()
-            });
-        llvm::Value* packed = builder->CreateCall(pack_fn, {
-            raw_data, elem_len, rank, dims_i64, is_packed_slot
-        });
+
+        llvm::Constant* null_i8_ptr = llvm::ConstantPointerNull::get(
+            llvm_utils->i8_ptr);
+        llvm::Constant* null_i64_ptr = llvm::ConstantPointerNull::get(
+            llvm::cast<llvm::PointerType>(i64_ptr));
+        llvm::Constant* zero_i64 = llvm::ConstantInt::get(i64, 0);
+        llvm::Constant* zero_i32 = llvm::ConstantInt::get(i32, 0);
+
+        builder->CreateStore(null_i8_ptr, packed_slot);
+        builder->CreateStore(null_i8_ptr, raw_data_slot);
+        builder->CreateStore(zero_i64, elem_len_slot);
+        builder->CreateStore(zero_i32, rank_slot);
+        builder->CreateStore(null_i64_ptr, dims_slot);
+        builder->CreateStore(zero_i32, is_packed_slot);
+
+        // Absent optional descriptors may be NULL (e.g., AssumedRankArray) or
+        // have only field 0 (`base_addr`) initialized to NULL (DescriptorArray
+        // in `define_function_entry`'s `opt_absent` branch). Guard descriptor
+        // metadata reads and runtime packing on non-null descriptor, box, and
+        // raw data pointers so no null dereference or uninitialized stack read
+        // occurs.
+        llvm_utils->create_if_else(builder->CreateIsNotNull(desc_ptr), [&]() {
+            llvm::Value* box_ptr = llvm_utils->CreateLoad2(
+                box_type->getPointerTo(),
+                arr_descr->get_pointer_to_data(desc_type, desc_ptr));
+            llvm_utils->create_if_else(builder->CreateIsNotNull(box_ptr), [&]() {
+                llvm::Value* raw_data = unwrap_polymorphic_box_data(
+                    box_type, box_ptr);
+                llvm_utils->create_if_else(builder->CreateIsNotNull(raw_data), [&]() {
+                    llvm::Value* elem_len = llvm_utils->CreateLoad2(
+                        i64,
+                        llvm_utils->create_gep2(desc_type, desc_ptr,
+                            LLVMArrUtils::SimpleCMODescriptor::FIELD_ELEM_LEN));
+                    llvm::Value* elem_offset = builder->CreateSExtOrTrunc(
+                        arr_descr->get_offset(desc_type, desc_ptr), i64);
+                    llvm::Value* offset_bytes = builder->CreateMul(
+                        elem_offset, elem_len);
+                    llvm::Value* shifted_raw_data = builder->CreateGEP(
+                        llvm::Type::getInt8Ty(context), raw_data, offset_bytes);
+
+                    llvm::Value* rank = nullptr;
+                    if (ASRUtils::is_assumed_rank_array(inner_type)) {
+                        rank = arr_descr->get_rank(desc_type, desc_ptr);
+                    } else {
+                        int n_dims = checked_integer_cast<int>(
+                            ASRUtils::extract_n_dims_from_ttype(inner_type));
+                        rank = llvm::ConstantInt::get(i32, n_dims);
+                    }
+                    llvm::Value* dims_ptr =
+                        arr_descr->get_pointer_to_dimension_descriptor_array(
+                            desc_type, desc_ptr);
+                    llvm::Value* dims_i64 = builder->CreateBitCast(
+                        dims_ptr, i64_ptr);
+
+                    llvm::Function* pack_fn = LLVM::get_or_declare_function(
+                        *module, "_lfortran_assumed_type_pack",
+                        llvm_utils->i8_ptr, {
+                            llvm_utils->i8_ptr,
+                            i64,
+                            i32,
+                            i64_ptr,
+                            i32->getPointerTo()
+                        });
+                    llvm::Value* packed_val = builder->CreateCall(pack_fn, {
+                        shifted_raw_data, elem_len, rank, dims_i64, is_packed_slot
+                    });
+
+                    builder->CreateStore(packed_val, packed_slot);
+                    builder->CreateStore(shifted_raw_data, raw_data_slot);
+                    builder->CreateStore(elem_len, elem_len_slot);
+                    builder->CreateStore(rank, rank_slot);
+                    builder->CreateStore(dims_i64, dims_slot);
+                }, []() {});
+            }, []() {});
+        }, []() {});
+
+        llvm::Value* packed = llvm_utils->CreateLoad2(
+            llvm_utils->i8_ptr, packed_slot);
 
         bool actual_is_intent_in = false;
         if (ASR::is_a<ASR::Var_t>(*inner)) {
@@ -15611,10 +15657,10 @@ public:
         pending_assumed_type_pack_writebacks.push_back({
             convert_call_args_depth,
             packed,
-            raw_data,
-            elem_len,
-            rank,
-            dims_i64,
+            raw_data_slot,
+            elem_len_slot,
+            rank_slot,
+            dims_slot,
             is_packed_slot,
             copy_out
         });
@@ -37967,31 +38013,44 @@ public:
         int target_depth = convert_call_args_depth + 1;
         llvm::Type* i64 = llvm::Type::getInt64Ty(context);
         llvm::Type* i32 = llvm::Type::getInt32Ty(context);
+        llvm::Type* i64_ptr = i64->getPointerTo();
         while (!pending_assumed_type_pack_writebacks.empty() &&
                pending_assumed_type_pack_writebacks.back().depth == target_depth) {
             AssumedTypePackWriteback wb = pending_assumed_type_pack_writebacks.back();
             pending_assumed_type_pack_writebacks.pop_back();
             llvm::Value* is_packed = llvm_utils->CreateLoad2(i32, wb.is_packed_slot);
-            llvm::Function* unpack_fn = LLVM::get_or_declare_function(
-                *module, "_lfortran_assumed_type_unpack_and_free",
-                llvm_utils->void_type, {
-                    llvm_utils->i8_ptr,
-                    llvm_utils->i8_ptr,
-                    i64,
-                    i32,
-                    i64->getPointerTo(),
-                    i32,
-                    i32
+            llvm::Value* needs_unpack = builder->CreateICmpNE(
+                is_packed, llvm::ConstantInt::get(i32, 0));
+            llvm_utils->create_if_else(needs_unpack, [&]() {
+                llvm::Value* raw_data = llvm_utils->CreateLoad2(
+                    llvm_utils->i8_ptr, wb.raw_data_slot);
+                llvm::Value* elem_len = llvm_utils->CreateLoad2(
+                    i64, wb.elem_len_slot);
+                llvm::Value* rank = llvm_utils->CreateLoad2(
+                    i32, wb.rank_slot);
+                llvm::Value* dims_i64 = llvm_utils->CreateLoad2(
+                    i64_ptr, wb.dims_slot);
+                llvm::Function* unpack_fn = LLVM::get_or_declare_function(
+                    *module, "_lfortran_assumed_type_unpack_and_free",
+                    llvm_utils->void_type, {
+                        llvm_utils->i8_ptr,
+                        llvm_utils->i8_ptr,
+                        i64,
+                        i32,
+                        i64_ptr,
+                        i32,
+                        i32
+                    });
+                builder->CreateCall(unpack_fn, {
+                    wb.packed,
+                    raw_data,
+                    elem_len,
+                    rank,
+                    dims_i64,
+                    is_packed,
+                    llvm::ConstantInt::get(i32, wb.copy_out ? 1 : 0)
                 });
-            builder->CreateCall(unpack_fn, {
-                wb.packed,
-                wb.raw_data,
-                wb.elem_len,
-                wb.rank,
-                wb.dims_i64,
-                is_packed,
-                llvm::ConstantInt::get(i32, wb.copy_out ? 1 : 0)
-            });
+            }, []() {});
         }
     }
 

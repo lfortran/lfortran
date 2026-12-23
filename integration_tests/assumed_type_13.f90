@@ -219,6 +219,16 @@ contains
         end if
     end subroutine
 
+    subroutine opt_fwd_shape_bindc(x, out) bind(c)
+        type(*), intent(in), target, optional :: x(:)
+        integer(c_int), intent(out) :: out
+        if (present(x)) then
+            call opt_leaf(x, int(size(x)), out)
+        else
+            call opt_leaf(x, 0, out)
+        end if
+    end subroutine
+
 end module assumed_type_13_mod
 
 program assumed_type_13
@@ -290,15 +300,21 @@ program assumed_type_13
     call fwd_two_hops_sum(w(2:6:2), tag_int, is)
     if (is /= 12) error stop 13
 
-    ! Zero-sized slice
+    ! Zero-sized slices (1D and 2D with non-zero earlier extent)
     call sum_shape(w(4:2), tag_int, is)
     if (is /= 0) error stop 14
+    call sum_shape_2d(m(1:3:2, 3:1), tag_int, is)
+    if (is /= 0) error stop 25
 
-    ! Optional present (strided) and absent
+    ! Optional present (strided) and absent (non-bind(c) and bind(c))
     call opt_fwd_shape(w(1:6:2), is)
     if (is /= 9) error stop 15
     call opt_fwd_shape(out=is)
     if (is /= -1) error stop 16
+    call opt_fwd_shape_bindc(w(1:6:2), is)
+    if (is /= 9) error stop 26
+    call opt_fwd_shape_bindc(out=is)
+    if (is /= -1) error stop 27
 
     ! Copy-out: mutating strided 1D integer via intent(inout) and unspecified intent
     call scale_shape_int(w(1:6:2), 10_c_int)

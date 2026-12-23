@@ -26006,16 +26006,22 @@ LFORTRAN_API void* _lfortran_assumed_type_pack(
     if (raw_data == NULL || elem_len <= 0 || rank <= 0 || rank > 15 || dims == NULL) {
         return raw_data;
     }
+    for (int32_t d = 0; d < rank; d++) {
+        if (dims[3 * d + 1] <= 0) {
+            return raw_data;
+        }
+    }
     int64_t expected_stride = 1;
     int contiguous = 1;
     for (int32_t d = 0; d < rank; d++) {
         int64_t ext = dims[3 * d + 1];
         int64_t stride = dims[3 * d + 2];
-        if (ext <= 0) {
-            return raw_data;
-        }
         if (ext > 1 && stride != expected_stride) {
             contiguous = 0;
+        }
+        if (expected_stride > INT64_MAX / ext) {
+            lfortran_error("Out of memory in _lfortran_assumed_type_pack");
+            return NULL;
         }
         expected_stride *= ext;
     }
@@ -26023,10 +26029,15 @@ LFORTRAN_API void* _lfortran_assumed_type_pack(
         return raw_data;
     }
     int64_t total_elems = expected_stride;
+    if (total_elems > INT64_MAX / elem_len) {
+        lfortran_error("Out of memory in _lfortran_assumed_type_pack");
+        return NULL;
+    }
     char* packed = (char*)_lfortran_malloc_alloc(
         _lfortran_get_default_allocator(), total_elems * elem_len);
     if (packed == NULL) {
-        return raw_data;
+        lfortran_error("Out of memory in _lfortran_assumed_type_pack");
+        return NULL;
     }
     int64_t idx[15];
     for (int32_t d = 0; d < rank; d++) idx[d] = 0;
@@ -26058,12 +26069,15 @@ LFORTRAN_API void _lfortran_assumed_type_unpack_and_free(
             rank > 0 && rank <= 15 && dims != NULL) {
         int64_t total_elems = 1;
         for (int32_t d = 0; d < rank; d++) {
-            int64_t ext = dims[3 * d + 1];
-            if (ext <= 0) {
+            if (dims[3 * d + 1] <= 0) {
                 total_elems = 0;
                 break;
             }
-            total_elems *= ext;
+        }
+        if (total_elems > 0) {
+            for (int32_t d = 0; d < rank; d++) {
+                total_elems *= dims[3 * d + 1];
+            }
         }
         int64_t idx[15];
         for (int32_t d = 0; d < rank; d++) idx[d] = 0;
