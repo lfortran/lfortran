@@ -161,6 +161,11 @@ public:
                 *ASRUtils::type_get_past_allocatable(type));
     }
 
+    bool c_scalar_passed_by_ref(ASR::ttype_t* type) const {
+        return !ASRUtils::is_aggregate_type(type) ||
+            ASR::is_a<ASR::CPtr_t>(*type);
+    }
+
     std::string c_scalar_allocatable_storage(ASR::expr_t* expr) {
         LCOMPILERS_ASSERT(c_scalar_allocatable(ASRUtils::expr_type(expr)));
         bool saved = c_scalar_allocatable_as_storage;
@@ -2065,7 +2070,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 ASR::Variable_t* param = ASRUtils::EXPR2VAR(f->m_args[i]);
                 if( (is_c && (param->m_intent == ASRUtils::intent_inout
                     || param->m_intent == ASRUtils::intent_out)
-                    && !ASRUtils::is_aggregate_type(param->m_type))) {
+                    && c_scalar_passed_by_ref(param->m_type))) {
                     args += "&" + src;
                 } else if (param->m_intent == ASRUtils::intent_out) {
                     if (ASR::is_a<ASR::List_t>(*param->m_type) || 
@@ -3101,8 +3106,11 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             src = condition;
         } else if (x.m_tgt) {
             std::string tgt_val;
-            if (ASR::is_a<ASR::CPtr_t>(*type) &&
-                    ASR::is_a<ASR::CPtr_t>(*ASRUtils::expr_type(x.m_tgt))) {
+            ASR::ttype_t* ptr_base = ASRUtils::type_get_past_allocatable(type);
+            ASR::ttype_t* tgt_base = ASRUtils::type_get_past_allocatable(
+                ASRUtils::expr_type(x.m_tgt));
+            if (ASR::is_a<ASR::CPtr_t>(*ptr_base) &&
+                    ASR::is_a<ASR::CPtr_t>(*tgt_base)) {
                 self().visit_expr(*x.m_tgt);
                 tgt_val = std::move(src);
             } else {
@@ -3544,7 +3552,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 }
             } else if ((sv->m_intent == ASRUtils::intent_inout
                 || sv->m_intent == ASRUtils::intent_out)
-                && !ASRUtils::is_aggregate_type(sv->m_type)) {
+                && c_scalar_passed_by_ref(sv->m_type)) {
                 src = "(*" + std::string(ASR::down_cast<ASR::Variable_t>(s)->m_name) + ")";
             } else {
                 src = std::string(ASR::down_cast<ASR::Variable_t>(s)->m_name);

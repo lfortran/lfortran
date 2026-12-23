@@ -2022,7 +2022,7 @@ R"(    // Initialise Numpy
                     std::string current_index = "(" + src;
                     if (m_dims[i].m_start) {
                         this->visit_expr(*m_dims[i].m_start);
-                        current_index += " - " + src;
+                        current_index += " - (" + src + ")";
                     }
                     current_index += ")";
                     for( size_t j = 0; j < i; j++ ) {
