@@ -7274,6 +7274,14 @@ filename = "errors/openmp_default_05.f90"
 asr_openmp = true
 
 [[test]]
+filename = "errors/openmp_default_06.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_default_07.f90"
+asr_openmp = true
+
+[[test]]
 filename = "errors/openmp_critical_01.f90"
 asr_openmp = true
 
