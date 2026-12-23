@@ -739,6 +739,7 @@ RUN(NAME fixed_form_nullify_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFOR
 RUN(NAME fixed_form_include_var_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME fixed_form_empty_01 LABELS gfortran llvm EXTRA_ARGS --cpp --fixed-form GFORTRAN_ARGS -cpp -ffixed-form
     EXTRAFILES fixed_form_empty_01b.f90 fixed_form_empty_01c.f90)
+RUN(NAME fixed_form_labeled_end_01 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form)
 RUN(NAME print_arr_07 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc c fortran mlir)
 RUN(NAME print_arr_08 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
@@ -981,6 +982,7 @@ RUN(NAME goto_08 LABELS gfortran llvm c cpp)
 RUN(NAME goto_09 LABELS gfortran llvm)
 RUN(NAME goto_10 LABELS gfortran llvm) # labels in a function inlined more than once (#17807)
 RUN(NAME goto_11 LABELS gfortran llvm c cpp)
+RUN(NAME goto_12 LABELS gfortran llvm)
 
 RUN(NAME subroutines_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc cpp x86 wasm mlir fortran)
 RUN(NAME subroutines_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc cpp x86 wasm fortran)

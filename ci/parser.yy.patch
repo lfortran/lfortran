@@ -1,8 +1,8 @@
 diff --git a/src/lfortran/parser/parser.yy b/src/lfortran/parser/parser.yy
-index 4aba8c225d..20cce70b73 100644
+index 2dafc86cc0..18385e8377 100644
 --- a/src/lfortran/parser/parser.yy
 +++ b/src/lfortran/parser/parser.yy
-@@ -2680,180 +2680,4 @@ id_opt
+@@ -2983,180 +2983,4 @@ id_opt
  
  id
      : TK_NAME { $$ = SYMBOL($1, @$); }

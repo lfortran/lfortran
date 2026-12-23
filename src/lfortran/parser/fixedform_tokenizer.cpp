@@ -1950,7 +1950,11 @@ struct FixedFormRecursiveDescent {
         push_token_advance(cur, "select");
         push_token_advance(cur, "rank");
         tokenize_line(cur); // tokenize rest of line where `select rank` starts
-        while (!is_construct_stmt(cur, "endselect")) {
+        while (true) {
+            eat_label(cur);
+            if (is_construct_stmt(cur, "endselect")) {
+                break;
+            }
             if (next_is(cur, "rankdefault")) {
                 push_token_advance(cur, "rank");
                 push_token_advance(cur, "default");
@@ -1971,7 +1975,11 @@ struct FixedFormRecursiveDescent {
         push_token_advance(cur, "select");
         push_token_advance(cur, "case");
         tokenize_line(cur);
-        while (!is_construct_stmt(cur, "endselect")) {
+        while (true) {
+            eat_label(cur);
+            if (is_construct_stmt(cur, "endselect")) {
+                break;
+            }
             if (next_is(cur, "casedefault")) {
                 push_token_advance(cur, "case");
                 push_token_advance(cur, "default");
@@ -2117,10 +2125,7 @@ struct FixedFormRecursiveDescent {
         }
         // TODO: check for other if terminals
         if (next_is(cur, "endif")) {
-            if (l != -1) {
-                push_token_no_advance(cur, "continue");
-                push_token_no_advance(cur, "\n");
-            }
+            (void)l;
             push_token_advance(cur, "endif");
             tokenize_line(cur);
             return false;
