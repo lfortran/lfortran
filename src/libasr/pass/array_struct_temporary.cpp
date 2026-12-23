@@ -2701,9 +2701,14 @@ bool is_strided_struct_designator(ASR::expr_t* value) {
         return false;
     }
     value = ASRUtils::get_past_array_physical_cast(value);
-    return ASR::is_a<ASR::ArrayItem_t>(*value) &&
+    if( !ASR::is_a<ASR::ArrayItem_t>(*value) ||
         ASRUtils::struct_base_lending_shape(
-            ASR::down_cast<ASR::ArrayItem_t>(value)) != nullptr;
+            ASR::down_cast<ASR::ArrayItem_t>(value)) == nullptr ) {
+        return false;
+    }
+    ASR::Variable_t* root = designator_root_variable(value);
+    return root != nullptr &&
+        root->m_storage != ASR::storage_typeType::Parameter;
 }
 
 bool reads_elementwise_operands_in_place(ASR::exprType op) {
@@ -5398,6 +5403,18 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 designator->base.loc, base, member->m_m,
                 member->m_type, nullptr));
         }
+        if( ASR::is_a<ASR::ArrayItem_t>(*member->m_v) &&
+            ASRUtils::struct_base_lending_shape(
+                ASR::down_cast<ASR::ArrayItem_t>(member->m_v)) != nullptr ) {
+            ASR::expr_t* base = bind_designator_base_to_pointer(
+                member->m_v, name_hint);
+            if( base == member->m_v ) {
+                return designator;
+            }
+            return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al,
+                designator->base.loc, base, member->m_m,
+                member->m_type, nullptr));
+        }
         if( !ASR::is_a<ASR::ArraySection_t>(*member->m_v) ||
             ASRUtils::is_array_indexed_with_array_indices(
                 ASR::down_cast<ASR::ArraySection_t>(member->m_v)) ) {
@@ -5456,6 +5473,20 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg) ) {
             ASR::ArrayPhysicalCast_t* cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg);
             passed = rebuild_array_physical_cast(al, cast, array_var_temporary);
+        } else if( ASRUtils::is_array(ASRUtils::expr_type(arg)) &&
+                   ASRUtils::is_array(ASRUtils::expr_type(array_var_temporary)) ) {
+            ASR::array_physical_typeType orig_ptype = ASRUtils::extract_physical_type(
+                ASRUtils::expr_type(arg));
+            ASR::array_physical_typeType temp_ptype = ASRUtils::extract_physical_type(
+                ASRUtils::expr_type(array_var_temporary));
+            if( temp_ptype != orig_ptype ) {
+                ASR::ttype_t* cast_type = ASRUtils::duplicate_type(
+                    al, ASRUtils::expr_type(array_var_temporary),
+                    nullptr, orig_ptype, true);
+                passed = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                    al, arg->base.loc, array_var_temporary,
+                    temp_ptype, orig_ptype, cast_type, nullptr));
+            }
         }
         if( copy_out ) {
             body_after_curr_stmt->push_back(al, ASRUtils::STMT(make_Assignment_t_util(
@@ -5468,9 +5499,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     void copy_in_copy_out_argument(Vec<ASR::call_arg_t>& x_m_args_vec,
         ASR::call_arg_t& arg, ASR::Variable_t* dummy, const std::string& name_hint) {
         // A `value` dummy is the callee's own copy, so nothing it does to the
-        // dummy reaches the actual argument.
-        bool copy_out = dummy == nullptr ||
-            (dummy->m_intent != ASRUtils::intent_in && !dummy->m_value_attr);
+        // dummy reaches the actual argument. A vector-subscripted actual is
+        // not definable (F2018 15.5.2.4), so it is never copied back out.
+        bool is_definable = ASRUtils::get_vector_subscripted_struct_base(
+            ASRUtils::get_past_array_physical_cast(arg.m_value)) == nullptr;
+        bool copy_out = is_definable && (dummy == nullptr ||
+            (dummy->m_intent != ASRUtils::intent_in && !dummy->m_value_attr));
         ASR::call_arg_t call_arg;
         call_arg.m_value = copy_in_copy_out_expr(arg.m_value, copy_out, name_hint);
         call_arg.loc = call_arg.m_value->base.loc;
@@ -5511,7 +5545,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             // instead of after the call.
             bool copy_in_copy_out = is_call && body_after_curr_stmt != nullptr &&
                 !inside_where &&
-                is_array_struct_member_designator(arg_item.m_value) &&
+                is_strided_struct_designator(arg_item.m_value) &&
                 !(dummy && ASRUtils::is_pointer(dummy->m_type));
             if( copy_in_copy_out ) {
                 copy_in_copy_out_argument(x_m_args_vec, arg_item, dummy, name_hint);
