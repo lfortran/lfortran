@@ -20199,6 +20199,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                     return;
                 }
                 edits->failed++;
+                if (edits->size) *chunk = 0;
             }
             switch (spec) {
             case 'B':
@@ -20435,6 +20436,7 @@ static void formatted_read_items(FormattedRead *st, int32_t no_of_args,
     if (list != NULL && arg_idx < no_of_args && (!iostat || *iostat == 0)) {
         // The format has no data edit descriptor for the remaining targets
         if (iostat) *iostat = 5010;
+        *st->chunk = 0;
         st->edits.failed++;
     }
 }
@@ -20447,6 +20449,10 @@ static void formatted_read_finish(FormattedRead *st)
     // An error ends the READ after the record in which it occurred, also
     // with ADVANCE='NO'. The next READ of a direct access file has a REC=.
     bool failed = iostat && *iostat > 0;
+    if (failed && st->edits.failed > 0 && st->edits.size) {
+        // SIZE= includes the field that is not valid
+        *st->edits.size += *st->chunk;
+    }
     if (!st->consumed_newline && (failed ? inputSource->access_id != 2
             : (!st->advance_no && (!iostat || *iostat == 0)))) {
         int c = 0;

@@ -65,6 +65,17 @@ program read_formatted_dependent_03
     backspace(u)
     read(u, '(i2,2i5)', advance='no', size=sz, iostat=ios) n, (a(i), i=1,n-1)
     if (.not. is_iostat_eor(ios) .or. sz /= 10) error stop 14
+    ! An error: SIZE= includes the field, and the next record follows
+    rewind(u)
+    write(u, '(a)') ' 2 1xx 5', ' x 2 3', ' 4 5'
+    rewind(u)
+    n = 0
+    read(u, '(4i2)', advance='no', size=sz, iostat=ios) n, (a(i), i=1,n)
+    if (ios <= 0 .or. sz /= 6 .or. n /= 2) error stop 18
+    read(u, '(4i2)', advance='no', size=sz, iostat=ios) n, (a(i), i=1,n)
+    if (ios <= 0 .or. sz /= 2) error stop 19
+    read(u, '(2i2)') n, k
+    if (n /= 4 .or. k /= 5) error stop 20
     close(u)
 
     ! Internal unit
