@@ -151,6 +151,7 @@ public:
             ASR::is_a<ASR::Real_t>(*type) ||
             ASR::is_a<ASR::Complex_t>(*type) ||
             ASR::is_a<ASR::Logical_t>(*type) ||
+            ASR::is_a<ASR::CPtr_t>(*type) ||
             ASR::is_a<ASR::StructType_t>(*type);
     }
 
@@ -708,7 +709,7 @@ public:
             CommonPlacement &placement = common_placement[v];
             ASR::ttype_t *type = ASRUtils::type_get_past_array(v->m_type);
             std::string element = CUtils::get_c_type_from_ttype_t(type);
-            std::string encoded_type = ASRUtils::get_type_code(type);
+            std::string encoded_type = CUtils::get_c_array_type_code(type);
             c_ds_api->get_array_type(element, encoded_type, array_types_decls);
             std::string descriptor_type = c_ds_api->get_array_type(element,
                 encoded_type, array_types_decls, false);
@@ -1412,8 +1413,13 @@ R"(#include <stdio.h>
                     }
                 }
             }
-        } else if (ASR::is_a<ASR::CPtr_t>(*return_var->m_type)) {
-            sub = "void* ";
+        } else if (ASR::is_a<ASR::CPtr_t>(*ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_allocatable(return_var->m_type)))) {
+            if (is_array) {
+                sub = c_ds_api->get_array_type("void*", "CPtr", array_types_decls) + " ";
+            } else {
+                sub = "void* ";
+            }
         } else if (ASR::is_a<ASR::List_t>(*return_var->m_type)) {
             ASR::List_t* list_type = ASR::down_cast<ASR::List_t>(return_var->m_type);
             sub = c_ds_api->get_list_type(list_type) + " ";
@@ -3094,8 +3100,15 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             }
             src = condition;
         } else if (x.m_tgt) {
-            src = "(" + ptr + " != NULL && " + ptr + " == " +
-                c_pointer_association_value(x.m_tgt) + ")";
+            std::string tgt_val;
+            if (ASR::is_a<ASR::CPtr_t>(*type) &&
+                    ASR::is_a<ASR::CPtr_t>(*ASRUtils::expr_type(x.m_tgt))) {
+                self().visit_expr(*x.m_tgt);
+                tgt_val = std::move(src);
+            } else {
+                tgt_val = c_pointer_association_value(x.m_tgt);
+            }
+            src = "(" + ptr + " != NULL && " + ptr + " == " + tgt_val + ")";
         } else {
             src = "(" + ptr + " != NULL)";
         }
