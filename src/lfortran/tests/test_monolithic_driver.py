@@ -1747,14 +1747,14 @@ def test_multi_file_show_llvm_and_cross_file_use(lfortran, workdir):
         p_llvm = run_cmd([lfortran, "--no-color", "--show-llvm", "a.f90", "b.f90"], cwd)
         if p_llvm.returncode != 0:
             failures.append(f"--show-llvm a.f90 b.f90 failed: {p_llvm.stdout}")
-        elif "__module_ma_fn_a" not in p_llvm.stdout or "__module_mb_fn_b" not in p_llvm.stdout:
+        elif "__module_2_ma_fn_a" not in p_llvm.stdout or "__module_2_mb_fn_b" not in p_llvm.stdout:
             failures.append(f"--show-llvm a.f90 b.f90 missing function:\n{p_llvm.stdout}")
 
         # Consumer listed BEFORE provider, with no ma.mod on disk
         p_rev = run_cmd([lfortran, "--no-color", "--show-llvm", "use_a.f90", "a.f90"], cwd)
         if p_rev.returncode != 0:
             failures.append(f"--show-llvm use_a.f90 a.f90 failed: {p_rev.stdout}")
-        elif "__module_ma_fn_a" not in p_rev.stdout or "define i32 @main(" not in p_rev.stdout:
+        elif "__module_2_ma_fn_a" not in p_rev.stdout or "define i32 @main(" not in p_rev.stdout:
             failures.append(f"--show-llvm use_a.f90 a.f90 missing main or fn_a:\n{p_rev.stdout}")
         if os.path.exists(os.path.join(cwd, "ma.mod")):
             failures.append("--show-llvm should not write ma.mod to disk")
@@ -1763,7 +1763,7 @@ def test_multi_file_show_llvm_and_cross_file_use(lfortran, workdir):
         p_asm = run_cmd([lfortran, "--no-color", "--show-asm", "a.f90", "b.f90"], cwd)
         if p_asm.returncode != 0:
             failures.append(f"--show-asm a.f90 b.f90 failed: {p_asm.stdout}")
-        elif "__module_ma_fn_a" not in p_asm.stdout or "__module_mb_fn_b" not in p_asm.stdout:
+        elif "__module_2_ma_fn_a" not in p_asm.stdout or "__module_2_mb_fn_b" not in p_asm.stdout:
             failures.append(f"--show-asm a.f90 b.f90 missing symbol:\n{p_asm.stdout}")
 
         # --separate-compilation --show-llvm emits both files sequentially
@@ -1773,7 +1773,7 @@ def test_multi_file_show_llvm_and_cross_file_use(lfortran, workdir):
         )
         if p_sep.returncode != 0:
             failures.append(f"--separate-compilation --show-llvm failed: {p_sep.stdout}")
-        elif "__module_ma_fn_a" not in p_sep.stdout or "__module_mb_fn_b" not in p_sep.stdout:
+        elif "__module_2_ma_fn_a" not in p_sep.stdout or "__module_2_mb_fn_b" not in p_sep.stdout:
             failures.append(
                 f"--separate-compilation --show-llvm missing function:\n{p_sep.stdout}"
             )
@@ -1787,7 +1787,7 @@ def test_multi_file_show_llvm_and_cross_file_use(lfortran, workdir):
         p_obj_llvm = run_cmd([lfortran, "--no-color", "--show-llvm", "a.o", "b.o"], cwd)
         if p_obj_llvm.returncode != 0:
             failures.append(f"--show-llvm a.o b.o failed: {p_obj_llvm.stdout}")
-        elif "__module_ma_fn_a" not in p_obj_llvm.stdout or "__module_mb_fn_b" not in p_obj_llvm.stdout:
+        elif "__module_2_ma_fn_a" not in p_obj_llvm.stdout or "__module_2_mb_fn_b" not in p_obj_llvm.stdout:
             failures.append(f"--show-llvm a.o b.o missing function:\n{p_obj_llvm.stdout}")
     return failures
 
