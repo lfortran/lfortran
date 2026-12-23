@@ -2186,8 +2186,7 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
         strcpy(final_result + padding + sign_plus_exist, formatted_value);
     } else {
         if (sign_plus_exist) final_result[0] = '+';
-        strncpy(final_result + is_signed_plus, formatted_value, width);
-        final_result[width] = '\0';
+        strcpy(final_result + sign_plus_exist, formatted_value);
     }
 
     *result = append_to_string(*result, final_result);

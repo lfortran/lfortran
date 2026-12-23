@@ -1955,6 +1955,7 @@ RUN(NAME format_leading_zero LABELS llvm)
 RUN(NAME format_sp_g_01 LABELS gfortran llvm)
 RUN(NAME format_decimal_comma_01 LABELS gfortran llvm) # DC/DP decimal edit descriptors in FORMAT statements (#19351)
 RUN(NAME format_exponent_form_01 LABELS gfortran llvm) # three-digit exponents and Ee in EN and G editing (#20274, #15301)
+RUN(NAME format_sp_en_01 LABELS gfortran llvm) # SP and a negative number that fills the EN field
 RUN(NAME format_g_overflow_01 LABELS gfortran llvm) # G editing with an exponent wider than the field
 RUN(NAME submodule_01 LABELS gfortran)
 RUN(NAME submodule_02 LABELS gfortran fortran)
