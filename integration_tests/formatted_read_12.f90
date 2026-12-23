@@ -28,7 +28,8 @@ interface
     end function
 end interface
 character(*), parameter :: nl = new_line("a")
-character(*), parameter :: text = repeat("r1abc" // nl, 9) // "r2def" // nl
+character(*), parameter :: text = repeat("r1abc" // nl, 9) // &
+    "r2def" // nl // "r2def"
 character(*), parameter :: name = "formatted_read_12_in.txt"
 character(1024) :: executable
 integer(c_int) :: fds(2)
@@ -96,6 +97,13 @@ contains
     ! End of record once a character is read there
     read(unit, '(a3,9x,a1)', advance="no", iostat=ios) a, b
     if (.not. is_iostat_eor(ios)) error stop 16
+
+    ! The last record has no newline
+    read(unit, '(a3,9x,tl9,a1)', advance="no", iostat=ios) a, b
+    if (ios /= 0 .or. a /= "r2d" .or. b /= "e") error stop 17
+    read(unit, '(9x,tl9)', advance="no", iostat=ios)
+    if (ios /= 0) error stop 18
+    call expect_rest(unit, "f")
     end subroutine
 
     subroutine expect_rest(unit, rest)

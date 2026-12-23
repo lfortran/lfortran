@@ -18718,7 +18718,7 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     }
 
     if (inputSource->columns_past_end > 0) {
-        // The field starts past the end of the record
+        // X or TR moved the start of the field past the end of the record
         *consumed_newline = read_character(inputSource) == '\n';
         inputSource->columns_past_end = 0;
     }
@@ -19618,7 +19618,7 @@ static bool handle_read_real(InputSource *inputSource, va_list *args, int width,
 // The position may be moved past the end of the record. That is an end of
 // record only if characters are then read from there (F2018 13.8.1.1).
 static void handle_read_X(InputSource *inputSource, int width,
-        int32_t *iostat, bool *consumed_newline, bool pad_no, bool items_left)
+        int32_t *iostat, bool *consumed_newline)
 {
     if (*consumed_newline) return;
     int skip = (width > 0) ? width : 1;
@@ -19627,10 +19627,18 @@ static void handle_read_X(InputSource *inputSource, int width,
         if (c == EOF) {
             int32_t status = input_end_status(
                 inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL);
-            // The end of the last record, if it has no newline
-            if (status == -1 && in_unterminated_record(inputSource) && (!items_left
-                    || pads_unterminated_record(inputSource, pad_no))) break;
-            if (iostat) *iostat = status;
+            // The last record of a file may end without a newline, and a scalar
+            // internal file has none. If a part of it was read, the end of the
+            // record was reached and not the end of the file. This also holds for
+            // the last record of a direct access file.
+            bool in_record = inputSource->inputMethod == INPUT_FILE
+                ? inputSource->pos_in_record > 0
+                : inputSource->single_record && inputSource->str.pos > 0;
+            if (status == -1 && in_record) {
+                inputSource->columns_past_end += skip - i;
+            } else if (iostat) {
+                *iostat = status;
+            }
             break;
         }
         if (c == '\n') {
@@ -20332,7 +20340,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                 if (is_tab_descriptor) {
                     if (tab_type == 'R') {
                         handle_read_X(inputSource, width, iostat,
-                            consumed_newline, pad_no, items_left);
+                            consumed_newline);
                     } else if (tab_type == 'L') {
                         handle_read_TL(inputSource, width, consumed_newline);
                     }
@@ -20374,7 +20382,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                 break;
             case 'X':
                 handle_read_X(inputSource, width, iostat,
-                    consumed_newline, pad_no, items_left);
+                    consumed_newline);
                 break;
             case '/':
                 if (items_left) {
