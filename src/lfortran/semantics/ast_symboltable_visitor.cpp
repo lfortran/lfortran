@@ -6031,6 +6031,27 @@ public:
         return specifics;
     }
 
+    // The generic interface `name` with the specific procedures `specifics` is
+    // about to replace the symbol `name` of this scope. If that is a use
+    // associated procedure, one of `specifics`, rename it, as if it was
+    // declared here: other symbols may refer to it already.
+    void keep_replaced_specific(const std::string &name,
+            const Vec<ASR::symbol_t*> &specifics) {
+        ASR::symbol_t *sym = current_scope->get_symbol(name);
+        if (sym == nullptr || !ASR::is_a<ASR::ExternalSymbol_t>(*sym)
+                || std::find(specifics.p, specifics.p + specifics.size(), sym)
+                    == specifics.p + specifics.size()) {
+            return;
+        }
+        std::string new_name = name + ASRUtils::genericprocedure_suffix;
+        ASR::ExternalSymbol_t *procedure = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
+        procedure->m_name = s2c(al, new_name);
+        // A module that uses this one imports it with the generic interface
+        procedure->m_access = ASR::accessType::Private;
+        current_scope->erase_symbol(name);
+        current_scope->add_symbol(new_name, sym);
+    }
+
     void add_generic_procedures() {
         // Interface blocks of the same name in different scopes declare
         // different generic interfaces: build one in each of those scopes.
@@ -6108,9 +6129,12 @@ public:
             if( current_scope->get_symbol(proc.first) != nullptr ) {
                 ASR::symbol_t* der_type_name = current_scope->get_symbol(proc.first);
                 // A use-associated derived type keeps its name as well: the
-                // generic interface extends its structure constructor.
+                // generic interface extends its structure constructor. The
+                // placeholder of a procedure interface does not: it stands
+                // for the specific procedure of that name.
                 if( der_type_name->type == ASR::symbolType::Struct ||
-                    der_type_name->type == ASR::symbolType::Function ||
+                    (der_type_name->type == ASR::symbolType::Function &&
+                        !is_pending_proc_placeholder(der_type_name)) ||
                     ASR::is_a<ASR::Struct_t>(
                         *ASRUtils::symbol_get_past_external(der_type_name)) ) {
                     sym_name_str = "~" + proc.first;
@@ -6138,6 +6162,7 @@ public:
             ASR::asr_t *v = ASR::make_GenericProcedure_t(al, loc,
                 current_scope, generic_name,
                 symbols.p, symbols.size(), ASR::Public);
+            keep_replaced_specific(sym_name_str, symbols);
             current_scope->add_or_overwrite_symbol(sym_name_str, ASR::down_cast<ASR::symbol_t>(v));
         }
         current_scope = current_scope_copy;
@@ -7081,7 +7106,13 @@ public:
     // placeholders hide it until they are replaced.
     ASR::symbol_t *proc_placeholder_target(const ProcPlaceholder &pending) {
         for (SymbolTable *s = pending.scope; s; s = s->parent) {
-            ASR::symbol_t *sym = s->get_symbol(pending.name);
+            // A procedure named like a generic interface of its scope
+            ASR::symbol_t *sym = s->get_symbol(
+                pending.name + ASRUtils::genericprocedure_suffix);
+            if (sym) {
+                return sym;
+            }
+            sym = s->get_symbol(pending.name);
             if (sym && !is_pending_proc_placeholder(sym)) {
                 if ((is_fortran_intrinsic_function(pending.name)
                         || is_intrinsic_registry_subroutine(pending.name))
@@ -7213,6 +7244,8 @@ public:
                     "'" + item.proc_name + "' is undeclared");
                 throw SemanticAbort();
             }
+            proc_sym = designated_procedure(item.loc, item.proc_name, proc_sym,
+                item.resolve_scope);
             ASR::symbol_t *proc_past = ASRUtils::symbol_get_past_external(proc_sym);
             if (!ASR::is_a<ASR::Function_t>(*proc_past)
                     && !ASR::is_a<ASR::Variable_t>(*proc_past)) {

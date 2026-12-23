@@ -7196,3 +7196,54 @@ subroutine cc1_assigned_format_not_format()
     print g  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `g`
     write(*, f) 1  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `f`
 end subroutine
+
+! The name of a generic interface is the name of a procedure only if exactly
+! one specific procedure of the interface has that name.
+module cc1_generic_proc_name_a
+    interface cc1_gpn
+        module procedure cc1_gpn
+    end interface
+    interface cc1_gpn_other
+        module procedure cc1_gpn_specific
+    end interface
+    interface cc1_gpn_third  ! its specific procedure is the name of another generic interface
+        module procedure cc1_gpn
+    end interface
+contains
+    integer function cc1_gpn(x)
+        integer, intent(in) :: x
+        cc1_gpn = x
+    end function cc1_gpn
+    integer function cc1_gpn_specific(x)
+        integer, intent(in) :: x
+        cc1_gpn_specific = x
+    end function cc1_gpn_specific
+    subroutine cc1_gpn_apply(cc1_gpn_f)
+        interface
+            integer function cc1_gpn_f(x)
+                integer, intent(in) :: x
+            end function cc1_gpn_f
+        end interface
+        print *, cc1_gpn_f(1)
+    end subroutine cc1_gpn_apply
+end module cc1_generic_proc_name_a
+
+module cc1_generic_proc_name_b
+    interface cc1_gpn
+        module procedure cc1_gpn
+    end interface
+contains
+    integer function cc1_gpn(x)
+        real, intent(in) :: x
+        cc1_gpn = int(x)
+    end function cc1_gpn
+end module cc1_generic_proc_name_b
+
+subroutine cc1_generic_proc_name_errors()
+    use cc1_generic_proc_name_a
+    use cc1_generic_proc_name_b
+    call cc1_gpn_apply(cc1_gpn)  ! {Error} the name 'cc1_gpn' is ambiguous: more than one specific procedure of the generic interface 'cc1_gpn' has this name
+    call cc1_gpn_apply(cc1_gpn_other)  ! {Error} Symbol 'cc1_gpn_other' must be a variable or a procedure
+    call cc1_gpn_apply(cc1_gpn_third)  ! {Error} Symbol 'cc1_gpn_third' must be a variable or a procedure
+    print *, cc1_gpn(1), cc1_gpn(1.0)
+end subroutine cc1_generic_proc_name_errors

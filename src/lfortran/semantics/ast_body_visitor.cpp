@@ -7886,7 +7886,7 @@ public:
                 bool sym_is_variable = sym_past_external && ASR::is_a<ASR::Variable_t>(*sym_past_external);
                 ASR::ttype_t* sym_type = sym_is_variable ? ASRUtils::symbol_type(sym) : nullptr;
                 if (!sym_is_variable || !sym_type || (!ASRUtils::is_allocatable(sym_type) && !ASRUtils::is_pointer(sym_type))) {
-                    std::string var_name = sym ? ASRUtils::symbol_name(sym) : "variable";
+                    std::string var_name = sym ? source_name(sym) : "variable";
                     std::string type_str = sym_is_variable ?
                         ASRUtils::type_to_str_fortran_expr(alloc_type, alloc_expr) :
                         std::string("`") + var_name + "`";
@@ -13615,6 +13615,13 @@ public:
             nullptr, nullptr, args.p, args.size(), nullptr, empty_string, nullptr, true, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
     }
 
+    // The name in the source code of `sym`, which may be a specific procedure
+    // with the name of its generic interface, see has_name_of_generic.
+    static std::string source_name(ASR::symbol_t *sym) {
+        std::string name = ASRUtils::symbol_name(sym);
+        return name.substr(0, name.find(ASRUtils::genericprocedure_suffix));
+    }
+
     void check_io_item_not_function(ASR::expr_t *expr) {
         ASR::ttype_t *t = ASRUtils::type_get_past_pointer(ASRUtils::expr_type(expr));
         if (!ASR::is_a<ASR::FunctionType_t>(*t)) {
@@ -13622,8 +13629,7 @@ public:
         }
         std::string name;
         if (ASR::is_a<ASR::Var_t>(*expr)) {
-            name = " '" + std::string(ASRUtils::symbol_name(
-                ASR::down_cast<ASR::Var_t>(expr)->m_v)) + "'";
+            name = " '" + source_name(ASR::down_cast<ASR::Var_t>(expr)->m_v) + "'";
         }
         diag.add(Diagnostic("Procedure" + name + " requires an argument list",
             Level::Error, Stage::Semantic, {

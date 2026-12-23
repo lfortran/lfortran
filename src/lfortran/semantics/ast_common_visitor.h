@@ -4543,7 +4543,79 @@ public:
         }
     }
 
-    ASR::asr_t* resolve_variable(const Location &loc, const std::string &var_name) {
+    // Whether the name of the generic interface `generic` also is the name of
+    // `specific`, one of its specific procedures, in the scope of `generic`:
+    //  - "f" if the procedure is use or host associated under that name,
+    //  - "f~genericprocedure" if the scope declares both,
+    //  - "f~genericprocedure@f" (with a number added if needed) if the scope
+    //    imports the generic interface, see import_generic.
+    bool has_name_of_generic(ASR::symbol_t *specific,
+            const ASR::GenericProcedure_t &generic) {
+        std::string name = ASRUtils::symbol_name(specific);
+        std::string generic_name = generic.m_name;
+        if (name == generic_name
+                || name == generic_name + ASRUtils::genericprocedure_suffix) {
+            return true;
+        }
+        std::string imported = imported_name_of_generic(generic_name);
+        return startswith(name, imported) && name.find_first_not_of(
+            "0123456789", imported.size()) == std::string::npos;
+    }
+
+    // The name of this scope's import of the specific procedure that has the
+    // name of the generic interface imported as `generic_name`.
+    static std::string imported_name_of_generic(const std::string &generic_name) {
+        return generic_name + ASRUtils::genericprocedure_suffix + "@" + generic_name;
+    }
+
+    // What the name `name`, which refers to `sym` in the scope `scope`,
+    // designates where a procedure is needed: an actual argument, a procedure
+    // pointer target or the interface of a procedure declaration statement.
+    // The name of a generic interface designates its specific procedure of
+    // the same name there (F2018 10.2.2.4, 15.5.2.9). Returns `sym` if it is
+    // not a generic interface or has no such specific procedure.
+    ASR::symbol_t* designated_procedure(const Location &loc,
+            const std::string &name, ASR::symbol_t *sym, SymbolTable *scope) {
+        ASR::symbol_t *generic = ASRUtils::symbol_get_past_external(sym);
+        if (generic == nullptr || !ASR::is_a<ASR::GenericProcedure_t>(*generic)) {
+            return sym;
+        }
+        // An internal procedure named like a generic interface of its host is
+        // stored with the suffix as well, and hides the generic interface.
+        SymbolTable *generic_scope = ASRUtils::symbol_parent_symtab(sym);
+        for (; scope != nullptr && scope != generic_scope; scope = scope->parent) {
+            ASR::symbol_t *local = scope->get_symbol(
+                name + ASRUtils::genericprocedure_suffix);
+            if (local != nullptr) {
+                return local;
+            }
+        }
+        ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(generic);
+        ASR::symbol_t *specific = nullptr;
+        for (size_t i = 0; i < gp->n_procs; i++) {
+            if (!has_name_of_generic(gp->m_procs[i], *gp)) {
+                continue;
+            }
+            if (specific != nullptr
+                    && ASRUtils::symbol_get_past_external(specific)
+                        != ASRUtils::symbol_get_past_external(gp->m_procs[i])) {
+                diag.add(Diagnostic("the name '" + name + "' is ambiguous: "
+                        "more than one specific procedure of the generic "
+                        "interface '" + name + "' has this name",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {loc})
+                    }));
+                throw SemanticAbort();
+            }
+            specific = gp->m_procs[i];
+        }
+        return specific != nullptr ? specific : sym;
+    }
+
+    // `may_be_procedure`: the name is where the name of a procedure is valid
+    // as well as that of a variable, see designated_procedure.
+    ASR::asr_t* resolve_variable(const Location &loc, const std::string &var_name,
+            bool may_be_procedure=false) {
         SymbolTable *scope = current_scope;
         ASR::symbol_t *v = scope->resolve_symbol(var_name);
         if (v && (is_hidden_host_entity(var_name)
@@ -4728,6 +4800,9 @@ public:
             }
         }
 
+        if (may_be_procedure) {
+            v = designated_procedure(loc, var_name, v, current_scope);
+        }
         // The symbol `v` must be a Variable
         ASR::symbol_t *vpast = ASRUtils::symbol_get_past_external(v);
         if (ASR::is_a<ASR::Variable_t>(*vpast) || ASR::is_a<ASR::Function_t>(*vpast)) {
@@ -11076,7 +11151,8 @@ public:
     // the symbol `sym` (past any external symbol), which is neither.
     void report_not_variable_or_procedure(const std::string &name,
             const Location &loc, ASR::symbol_t *sym) {
-        std::string sym_type = ASRUtils::symbol_type_name(*sym);
+        std::string sym_type = ASR::is_a<ASR::GenericProcedure_t>(*sym)
+            ? "generic interface" : ASRUtils::symbol_type_name(*sym);
         diag.add(Diagnostic(
             "Symbol '" + name + "' must be a variable or a procedure",
             Level::Error, Stage::Semantic, {
@@ -16120,6 +16196,11 @@ public:
                                 s.m_initializer->base.loc);
                             continue;
                         }
+                        if (init_sym) {
+                            init_sym = designated_procedure(
+                                s.m_initializer->base.loc, init_name, init_sym,
+                                current_scope);
+                        }
                         bool is_pending_placeholder = false;
                         if (init_sym) {
                             ASR::symbol_t *init_sym_underlying =
@@ -19721,6 +19802,8 @@ public:
                     pending_proc_placeholders.push_back({func_name, placeholder,
                         is_derived_type ? parent_scope : current_scope});
                 }
+                v = designated_procedure(sym_type->base.base.loc, func_name, v,
+                    current_scope);
                 type_declaration = v;
                 v = ASRUtils::symbol_get_past_external(v);
                 if (ASR::is_a<ASR::Variable_t>(*v)) {
@@ -38080,9 +38163,11 @@ public:
     }
 
     void visit_NameUtil(AST::struct_member_t* x_m_member, size_t x_n_member,
-                        char* x_m_id, const Location& loc, size_t x_member_count) {
+                        char* x_m_id, const Location& loc, size_t x_member_count,
+                        bool may_be_procedure=false) {
         if (x_n_member == 0) {
-            ASR::expr_t* expr = ASRUtils::EXPR(resolve_variable(loc, to_lower(x_m_id)));
+            ASR::expr_t* expr = ASRUtils::EXPR(resolve_variable(loc,
+                to_lower(x_m_id), may_be_procedure));
             do_variable_read(expr);
             if(x_m_member && x_m_member[0].m_args) {
                 expr = ASRUtils::EXPR(
@@ -38534,7 +38619,8 @@ public:
     }
 
     void visit_Name(const AST::Name_t &x) {
-        visit_NameUtil(x.m_member, x.n_member, x.m_id, x.base.base.loc, x.n_member);
+        visit_NameUtil(x.m_member, x.n_member, x.m_id, x.base.base.loc, x.n_member,
+            &x.base != assignment_target);
     }
 
     // Returns true if the kind expression names `c_char` from the intrinsic
@@ -38775,9 +38861,11 @@ public:
     // This scope's import of `specific`, a specific procedure of the generic
     // procedure or operator imported here as `generic_name`: a private
     // ExternalSymbol named `<specific>@<generic>`, with a number added if a
-    // different procedure has that name.
+    // different procedure has that name. If `named_like_generic`, the name of
+    // the generic designates `specific` too, and the import is named so that
+    // has_name_of_generic recognizes it, and no other one.
     ASR::symbol_t *import_generic_specific(ASR::symbol_t *specific,
-            const std::string &generic_name) {
+            const std::string &generic_name, bool named_like_generic=false) {
         ASR::symbol_t *target = ASRUtils::symbol_get_past_external(specific);
         if (!ASR::is_a<ASR::Function_t>(*target)) {
             return specific;
@@ -38787,6 +38875,11 @@ public:
             return specific;
         }
         std::string name = std::string(ASRUtils::symbol_name(target)) + "@" + generic_name;
+        if (named_like_generic) {
+            name = imported_name_of_generic(generic_name);
+        } else if (name == imported_name_of_generic(generic_name)) {
+            name = generic_name + "@" + generic_name;
+        }
         std::string local_name = name;
         for (int i = 1; current_scope->get_symbol(local_name) != nullptr; i++) {
             ASR::symbol_t *s = current_scope->get_symbol(local_name);
@@ -38828,13 +38921,22 @@ public:
             }
             for (size_t i = 0; i < n_g_procs; i++) {
                 ASR::symbol_t *target = ASRUtils::symbol_get_past_external(g_procs[i]);
-                bool present = false;
-                for (size_t j = 0; j < procs.size() && !present; j++) {
-                    present = ASRUtils::symbol_get_past_external(procs[j]) == target;
+                bool named_like_generic = is_gp && has_name_of_generic(g_procs[i],
+                    *ASR::down_cast<ASR::GenericProcedure_t>(g));
+                size_t j = 0;
+                while (j < procs.size()
+                        && ASRUtils::symbol_get_past_external(procs[j]) != target) {
+                    j++;
                 }
-                if (!present) {
-                    procs.push_back(al, in_scope
-                        ? g_procs[i] : import_generic_specific(g_procs[i], local_name));
+                if (j < procs.size() && !named_like_generic) {
+                    continue;
+                }
+                ASR::symbol_t *proc = in_scope ? g_procs[i]
+                    : import_generic_specific(g_procs[i], local_name, named_like_generic);
+                if (j < procs.size()) {
+                    procs.p[j] = proc;
+                } else {
+                    procs.push_back(al, proc);
                 }
             }
         };
