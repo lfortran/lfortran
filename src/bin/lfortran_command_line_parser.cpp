@@ -716,7 +716,9 @@ namespace LCompilers::CommandLineInterface {
             "Keep reported warning(s) as warnings")->group(group_hidden);
         CLI::Option *style_suggestions_opt = add_bool_flag("--style-suggestions", arg_style_suggestions, "Report style suggestions (default: on)", group_warning_options);
         add_bool_flag("--error-banner", arg_error_banner, "Show error banner (default: on)", group_warning_options);
-        app.add_option("--error-format", compiler_options.error_format, "Error output format: human, short (default: human)")->type_name("FMT")->group(group_warning_options);
+        app.add_option("--error-format", compiler_options.error_format, "Error output format: human, short (default: human)")
+            ->check(CLI::IsMember({"human", "short"}))
+            ->type_name("FMT")->group(group_warning_options);
 
         // Language Options
         app.add_option("--std", opts.arg_standard, "Standard mode: lf, f23, legacy (default: lf)")->type_name("STD")->group(group_language_options);
@@ -1397,6 +1399,36 @@ namespace LCompilers::CommandLineInterface {
         compiler_options.po.no_fast_math = !arg_fast_math;
         compiler_options.po.no_loc = !arg_loc;
         compiler_options.po.no_member_names = !arg_member_names;
+
+        if (compiler_options.lookup_name || compiler_options.rename_symbol) {
+            auto parse_positive_coord = [](const std::string &flag,
+                                           const std::string &val) {
+                if (val.empty()) {
+                    throw lc::LCompilersException(
+                        "error: " + flag + " is required with --lookup-name/--rename-symbol");
+                }
+                long long n = 0;
+                for (char c : val) {
+                    if (!std::isdigit(static_cast<unsigned char>(c))) {
+                        throw lc::LCompilersException(
+                            "error: invalid value '" + val + "' in '" + flag
+                            + "'; expected a positive integer");
+                    }
+                    n = n * 10 + (c - '0');
+                    if (n > std::numeric_limits<int>::max()) {
+                        throw lc::LCompilersException(
+                            "error: value '" + val + "' in '" + flag + "' is too large");
+                    }
+                }
+                if (n < 1) {
+                    throw lc::LCompilersException(
+                        "error: invalid value '" + val + "' in '" + flag
+                        + "'; expected a positive integer");
+                }
+            };
+            parse_positive_coord("--line", compiler_options.line);
+            parse_positive_coord("--column", compiler_options.column);
+        }
 
         if (opts.arg_infer && !opts.arg_standard.empty()) {
             throw lc::LCompilersException("Cannot use --infer and --std at the same time");

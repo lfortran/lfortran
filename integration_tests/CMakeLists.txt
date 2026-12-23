@@ -763,7 +763,7 @@ RUN(NAME value_attribute_01 LABELS gfortran llvm)
 RUN(NAME value_attribute_02 LABELS llvm)
 RUN(NAME value_attribute_03 LABELS llvm)
 RUN(NAME value_attribute_04 LABELS gfortran llvm)
-RUN(NAME value_attribute_05 LABELS gfortran llvm EXTRAFILES value_attribute_05c.c EXTRA_ARGS --mangle-underscore-external)
+RUN(NAME value_attribute_05 LABELS gfortran llvm EXTRAFILES value_attribute_05c.c EXTRA_ARGS --mangle=underscore-ext)
 RUN(NAME value_attribute_06 LABELS gfortran llvm)
 RUN(NAME value_attribute_07 LABELS llvm)
 RUN(NAME value_attribute_08 LABELS llvm)
@@ -2101,7 +2101,7 @@ RUN(NAME procedure_pointer_55 LABELS gfortran llvm) # module procedure pointer w
 RUN(NAME procedure_pointer_56 LABELS gfortran llvm) # local and component procedure pointers shadowing intrinsic procedures
 RUN(NAME procedure_pointer_57 LABELS gfortran llvm) # procedure pointer component function calls (nopass/pass, optional args, aggregate results)
 RUN(NAME procedure_pointer_58 LABELS gfortran llvm) # default initialization of procedure pointer components in structure constructors (#21267)
-RUN(NAME procedure_pointer_component_01 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
+RUN(NAME procedure_pointer_component_01 LABELS gfortran llvm EXTRA_ARGS --verify-passes)
 RUN(NAME procedure_pointer_component_02 LABELS gfortran llvm)
 RUN(NAME bindc_assumed_rank_01 LABELS gfortran llvm)
 RUN(NAME bindc_assumed_rank_02 LABELS gfortran llvm) # SIZE and SHAPE of an assumed-rank dummy of a bind(c) procedure
@@ -2932,7 +2932,7 @@ RUN(NAME modules_100 LABELS gfortran llvm EXTRAFILES modules_100_m1.f90 modules_
 RUN(NAME modules_101 LABELS gfortran llvm EXTRAFILES modules_101_m1.f90 modules_101_m2.f90 EXTRA_ARGS --separate-compilation) # a call to a used procedure whose local is declared with a call to another module's procedure (#19708)
 RUN(NAME modules_102 LABELS gfortran llvm c EXTRAFILES modules_102_mod.f90 ISOLATE_MODULES) # user module named omp_lib shadows built-in omp_lib (#18037)
 RUN(NAME modules_sepcomp_param_dt_01 LABELS gfortran llvm EXTRAFILES modules_sepcomp_param_dt_01_m1.f90 modules_sepcomp_param_dt_01_m2.f90 EXTRA_ARGS --separate-compilation) # unreferenced module subroutine locally uses derived type and parameter from another module (#17814)
-RUN(NAME modules_sepcomp_maxval_param_01 LABELS gfortran llvm EXTRAFILES modules_sepcomp_maxval_param_01_m1.f90 modules_sepcomp_maxval_param_01_m2.f90 EXTRA_ARGS --separate-compilation --verify-all-passes) # separate compilation of module using named constant defined with maxval on derived-type array slice (#21066)
+RUN(NAME modules_sepcomp_maxval_param_01 LABELS gfortran llvm EXTRAFILES modules_sepcomp_maxval_param_01_m1.f90 modules_sepcomp_maxval_param_01_m2.f90 EXTRA_ARGS --separate-compilation --verify-passes) # separate compilation of module using named constant defined with maxval on derived-type array slice (#21066)
 RUN(NAME modules_103 LABELS gfortran llvm) # multiple USE statements renaming different entities from the same module (#20126)
 RUN(NAME modules_104 LABELS gfortran llvm EXTRAFILES modules_104_m1.f90 modules_104_m2.f90 EXTRA_ARGS --separate-compilation) # multiple USE renames under separate compilation (#20126)
 RUN(NAME modules_105 LABELS gfortran llvm EXTRAFILES modules_105_m1.f90 modules_105_m2.f90 modules_105_m3.f90 EXTRA_ARGS --separate-compilation) # transitive module dependency in interface-only .mod files
@@ -2979,7 +2979,7 @@ RUN(NAME bindc_char_assumed_len_03 LABELS gfortran llvm EXTRAFILES bindc_char_as
 RUN(NAME bindc_char_optional_matrix_01 LABELS gfortran llvm EXTRA_ARGS --cpp GFORTRAN_ARGS -cpp) # present() of every kind of bind(c) optional character dummy, with omitted, disassociated and forwarded absent or present actuals
 RUN(NAME assumed_type_09 LABELS gfortran llvm EXTRAFILES assumed_type_09c.c) # non-bind(c) type(*) buf(*) dummy forwarded to a bind(c) type(*) buf(*) dummy
 RUN(NAME assumed_type_10 LABELS gfortran llvm EXTRAFILES assumed_type_10c.c) # a scalar type(*) dummy of a bind(c) procedure is the address of its actual
-RUN(NAME assumed_type_11 LABELS gfortran llvm EXTRAFILES assumed_type_11c.c EXTRA_ARGS --mangle-underscore-external) # a scalar type(*) dummy of a non-bind(c) procedure is the address of its actual
+RUN(NAME assumed_type_11 LABELS gfortran llvm EXTRAFILES assumed_type_11c.c EXTRA_ARGS --mangle=underscore-ext) # a scalar type(*) dummy of a non-bind(c) procedure is the address of its actual
 RUN(NAME assumed_type_12 LABELS gfortran llvm) # assumed-type x(:) and scalar x forwarded to type(*) buf(*) (#21233)
 RUN(NAME assumed_type_13 LABELS gfortran llvm) # non-contiguous assumed-type x(:) / x(:, :) copy-in/copy-out to type(*) buf(*) (#21233)
 RUN(NAME assumed_type_14 LABELS llvm) # not gfortran: GFortran 15.3 segfaults forwarding an absent optional type(*) x(:) to optional type(*) buf(*); passes on GFortran 16.2 (#21233)
@@ -3423,7 +3423,7 @@ RUN(NAME implicit_interface_125 LABELS gfortran llvm EXTRA_ARGS --implicit-inter
 RUN(NAME implicit_interface_126 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing) # implicitly typed external as a subroutine procedure pointer target
 RUN(NAME implicit_interface_127 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # procedure(), optional dummy and procedure(), pointer
 RUN(NAME implicit_interface_128 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # implicit-interface procedure pointer initialization (#12877)
-RUN(NAME implicit_interface_129 LABELS gfortran llvm EXTRAFILES implicit_interface_129_c.c EXTRA_ARGS --implicit-interface --mangle-underscore-external) # absent optional dummy passed as NULL to implicit-interface procedure
+RUN(NAME implicit_interface_129 LABELS gfortran llvm EXTRAFILES implicit_interface_129_c.c EXTRA_ARGS --implicit-interface --mangle=underscore-ext) # absent optional dummy passed as NULL to implicit-interface procedure
 RUN(NAME implicit_interface_130 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # external dummy and re-declared procedure matching use-associated external subroutine
 RUN(NAME implicit_interface_sizeof_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # sizeof and other non-struct expressions in implicit-interface calls (#19478)
 RUN(NAME implicit_none_external_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
@@ -4696,7 +4696,7 @@ RUN(NAME callback_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME callback_05 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME callback_06 LABELS gfortran llvm)
 RUN(NAME callback_07 LABELS gfortran llvm EXTRAFILES callback_07c.c
-    EXTRA_ARGS --implicit-interface --mangle-underscore --all-mangling) # C calls a non-bind(c) external with EXTERNAL dummies (#16400)
+    EXTRA_ARGS --implicit-interface --mangle=underscore --all-mangling) # C calls a non-bind(c) external with EXTERNAL dummies (#16400)
 RUN(NAME callback_08 LABELS gfortran llvm EXTRAFILES callback_08c.c
     EXTRA_ARGS --implicit-interface) # module and capturing internal procedures passed to C through implicit interfaces (#16400)
 RUN(NAME callback_09 LABELS gfortran llvm EXTRAFILES callback_09c.c) # c_funloc of a capturing internal procedure in a recursive host, called from C (#16400)
@@ -4736,10 +4736,10 @@ RUN(NAME host_assoc_18 LABELS gfortran llvm llvm_single_invocation
 RUN(NAME host_assoc_19 LABELS gfortran llvm)
 RUN(NAME host_assoc_20 LABELS gfortran llvm)
 RUN(NAME host_assoc_21 LABELS gfortran llvm)
-RUN(NAME host_assoc_22 LABELS gfortran llvm EXTRA_ARGS --internal-procedure-thunks=512)
+RUN(NAME host_assoc_22 LABELS gfortran llvm EXTRA_ARGS --max-proc-thunks=512)
 # With --fast, `host` passes `get` with its frame instead of a thunk (#16665),
 # so the thunks only run out without it.
-RUN(NAME host_assoc_23 FAIL LABELS llvm NO_FAST EXTRA_ARGS --internal-procedure-thunks=2)
+RUN(NAME host_assoc_23 FAIL LABELS llvm NO_FAST EXTRA_ARGS --max-proc-thunks=2)
 RUN(NAME host_assoc_26 LABELS gfortran llvm)
 RUN(NAME host_assoc_27 LABELS gfortran llvm)
 RUN(NAME host_assoc_28 LABELS gfortran llvm)
@@ -4748,7 +4748,7 @@ RUN(NAME procedure_argument_specialization_01 LABELS gfortran llvm)
 # Passes only with the copies that --fast makes: without them the recursive
 # host needs more than 2 thunks.
 RUN(NAME procedure_argument_specialization_02 LABELS gfortran llvm
-    EXTRA_ARGS --fast --internal-procedure-thunks=2)
+    EXTRA_ARGS --fast --max-proc-thunks=2)
 RUN(NAME procedure_argument_specialization_03 LABELS gfortran llvm)
 RUN(NAME procedure_argument_specialization_04 LABELS gfortran llvm)
 RUN(NAME procedure_argument_specialization_05 LABELS gfortran llvm)
@@ -4760,7 +4760,7 @@ RUN(NAME procedure_argument_specialization_08 LABELS gfortran llvm EXTRA_ARGS --
 RUN(NAME procedure_argument_specialization_09 LABELS gfortran llvm EXTRA_ARGS --fast)
 # With --fast, a dummy procedure that is only called or passed on is passed
 # with the frame of its host instead of a thunk: these recursive hosts need
-# more than the default --internal-procedure-thunks without it (#16665).
+# more than the default --max-proc-thunks without it (#16665).
 RUN(NAME frame_specialization_01 LABELS gfortran llvm EXTRA_ARGS --fast)
 RUN(NAME frame_specialization_02 LABELS gfortran llvm EXTRA_ARGS --fast)
 RUN(NAME frame_specialization_03 LABELS gfortran llvm EXTRA_ARGS --fast)
@@ -5197,11 +5197,11 @@ RUN(NAME class_optional_02 LABELS gfortran llvm)
 # passed to an optional class array dummy, so this test is llvm only
 RUN(NAME class_optional_03 LABELS llvm)
 RUN(NAME class_optional_04 LABELS gfortran llvm)
-RUN(NAME class_optional_05 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
-RUN(NAME class_optional_06 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
-RUN(NAME class_optional_07 LABELS llvm EXTRA_ARGS --verify-all-passes) # not gfortran: GFortran 15.3 builds a temporary from uninitialized bounds when passing an absent class array, which segfaults randomly
-RUN(NAME class_optional_08 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
-RUN(NAME class_optional_09 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
+RUN(NAME class_optional_05 LABELS gfortran llvm EXTRA_ARGS --verify-passes)
+RUN(NAME class_optional_06 LABELS gfortran llvm EXTRA_ARGS --verify-passes)
+RUN(NAME class_optional_07 LABELS llvm EXTRA_ARGS --verify-passes) # not gfortran: GFortran 15.3 builds a temporary from uninitialized bounds when passing an absent class array, which segfaults randomly
+RUN(NAME class_optional_08 LABELS gfortran llvm EXTRA_ARGS --verify-passes)
+RUN(NAME class_optional_09 LABELS gfortran llvm EXTRA_ARGS --verify-passes)
 RUN(NAME class_pointer_assoc_leak_01 LABELS gfortran llvm)
 RUN(NAME class_pointer_associated_01 LABELS gfortran llvm)
 RUN(NAME pointer_associated_component_array_01 LABELS gfortran llvm)
@@ -5219,7 +5219,7 @@ RUN(NAME intent_out_finalize_04 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-ar
 RUN(NAME intent_out_finalize_05 LABELS gfortran llvm)
 RUN(NAME intent_out_finalize_06 LABELS gfortran llvm)
 RUN(NAME intent_out_dynamic_type_01 LABELS gfortran llvm EXTRAFILES intent_out_dynamic_type_01_base.f90 intent_out_dynamic_type_01_ext.f90 EXTRA_ARGS --separate-compilation)
-RUN(NAME intent_out_dynamic_type_02 LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
+RUN(NAME intent_out_dynamic_type_02 LABELS gfortran llvm EXTRA_ARGS --verify-passes)
 RUN(NAME empty_array_01 LABELS gfortran llvm)
 RUN(NAME empty_array_02 LABELS lean gfortran llvm)
 
@@ -5337,7 +5337,7 @@ RUN(NAME string_pointer_null_02 LABELS gfortran llvm)
 RUN(NAME getenv_01 LABELS gfortran llvm) # GNU GETENV subroutine
 RUN(NAME getcwd_02 LABELS gfortran llvm) # GNU GETCWD function
 RUN(NAME getpid_02 LABELS gfortran llvm) # GNU GETPID intrinsic function
-RUN(NAME getpid_03 LABELS llvm EXTRA_ARGS --implicit-interface --mangle-underscore-external) # external GETPID with --mangle-underscore-external
+RUN(NAME getpid_03 LABELS llvm EXTRA_ARGS --implicit-interface --mangle=underscore-ext) # external GETPID with --mangle=underscore-ext
 RUN(NAME etime_01 LABELS gfortran llvm) # GNU ETIME function and subroutine
 RUN(NAME etime_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # GNU ETIME typed intrinsic with allocatable tarray (#19924)
 RUN(NAME etime_03 LABELS llvm) # GNU ETIME function with strided struct designator (gfortran omits copy-out)
@@ -5679,23 +5679,23 @@ RUN(NAME external_09 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_10 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_11 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_12 LABELS gfortran llvm EXTRAFILES external_12_module.f90)
-RUN(NAME external_13 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --mangle-underscore-external)
+RUN(NAME external_13 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --mangle=underscore-ext)
 RUN(NAME mangle_underscore_external_02 LABELS gfortran llvm EXTRAFILES mangle_underscore_external_02b.f90
-    EXTRA_ARGS --mangle-underscore-external) # global procedures defined in another object file link (#14164)
+    EXTRA_ARGS --mangle=underscore-ext) # global procedures defined in another object file link (#14164)
 RUN(NAME mangle_underscore_external_03 LABELS gfortran llvm EXTRAFILES mangle_underscore_external_03b.f90
-    EXTRA_ARGS --mangle-underscore-external) # `f` and `f_` stay distinct global procedures
+    EXTRA_ARGS --mangle=underscore-ext) # `f` and `f_` stay distinct global procedures
 RUN(NAME mangle_underscore_external_04 LABELS gfortran llvm
     EXTRAFILES mangle_underscore_external_04c.c
-    EXTRA_ARGS --mangle-underscore-external) # BIND(C) binding labels are not underscore-mangled (#18545)
+    EXTRA_ARGS --mangle=underscore-ext) # BIND(C) binding labels are not underscore-mangled (#18545)
 RUN(NAME mangle_underscore_external_05 LABELS gfortran llvm
     EXTRAFILES mangle_underscore_external_05_mod.f90 mangle_underscore_external_05b.f90
-    EXTRA_ARGS --mangle-underscore-external) # external specific sharing generic interface name (#16167)
+    EXTRA_ARGS --mangle=underscore-ext) # external specific sharing generic interface name (#16167)
 RUN(NAME mangle_underscore_external_06 LABELS gfortran llvm
     EXTRAFILES mangle_underscore_external_06c.c
-    EXTRA_ARGS --implicit-interface --mangle-underscore-external) # implicit/EXTERNAL underscore mangling vs explicit bind(C) (#9480)
+    EXTRA_ARGS --implicit-interface --mangle=underscore-ext) # implicit/EXTERNAL underscore mangling vs explicit bind(C) (#9480)
 RUN(NAME mangle_underscore_external_07 LABELS gfortran llvm
     EXTRAFILES mangle_underscore_external_07_mod.f90 mangle_underscore_external_07b.f90 mangle_underscore_external_07c.f90
-    EXTRA_ARGS --mangle-underscore-external) # external procedure `f` and a binding label "f" are different symbols
+    EXTRA_ARGS --mangle=underscore-ext) # external procedure `f` and a binding label "f" are different symbols
 RUN(NAME external_14 LABELS gfortran llvm EXTRAFILES external_14_module.f90)
 RUN(NAME external_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --implicit-interface)
 RUN(NAME external_16 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --implicit-interface)
@@ -5726,7 +5726,7 @@ RUN(NAME external_40 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # spe
 RUN(NAME external_41 LABELS gfortran llvm EXTRAFILES external_41b.f90 external_41c.c) # an interface body calls an external by its own name (#18197)
 RUN(NAME external_42 LABELS gfortran llvm EXTRAFILES external_42c.c) # an interface-declared external as pointer target and actual argument (#18387)
 RUN(NAME external_43 LABELS gfortran llvm) # external procedures named like intrinsics do not shadow intrinsics in other program units (#19472)
-RUN(NAME external_44 LABELS gfortran llvm EXTRA_ARGS --mangle-underscore-external) # external exp/sqrt/abs do not shadow intrinsics in other program units (#19472)
+RUN(NAME external_44 LABELS gfortran llvm EXTRA_ARGS --mangle=underscore-ext) # external exp/sqrt/abs do not shadow intrinsics in other program units (#19472)
 RUN(NAME external_45 LABELS gfortran llvm) # procedure interfaces, nested BLOCK, ENTRY name clash, and flush with same-file externals (#19472)
 RUN(NAME external_string_arg_01 LABELS gfortran llvm
     EXTRAFILES external_string_arg_01_stubs.c)
@@ -6484,7 +6484,7 @@ RUN(NAME common_62 LABELS llvm flang) # not gfortran: GFortran 16.2 misses the o
 RUN(NAME common_63 LABELS llvm flang) # not gfortran: GFortran 16.2 misses the overlap of two views of a common block (#16215)
 RUN(NAME common_64 LABELS gfortran llvm EXTRAFILES common_64c.c) # named and blank COMMON blocks use conventional external names (#18537)
 RUN(NAME common_65 LABELS gfortran llvm EXTRAFILES common_65_mod.f90 common_65c.c
-    EXTRA_ARGS --mangle-underscore-external --separate-compilation) # COMMON block shared with C under --mangle-underscore-external --separate-compilation (#18537)
+    EXTRA_ARGS --mangle=underscore-ext --separate-compilation) # COMMON block shared with C under --mangle=underscore-ext --separate-compilation (#18537)
 RUN(NAME common_array_section_01 LABELS gfortran llvm)
 RUN(NAME common_substring_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME common_substring_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -6607,7 +6607,7 @@ RUN(NAME entry_36 LABELS gfortran llvm) # ENTRY dispatch labels must not collide
 RUN(NAME entry_assumed_size_01 LABELS gfortran llvm) # assumed-size ENTRY-only dummies with explicit interfaces and modules (#17785)
 RUN(NAME entry_assumed_size_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # assumed-size ENTRY-only dummies with implicit interfaces (#17785)
 RUN(NAME entry_parameter_01 LABELS gfortran llvm)
-RUN(NAME entry_print_leading_blank_01 LABELS gfortran llvm EXTRA_ARGS --print-leading-space) # leading blank in list-directed output in procedure with ENTRY (#15027)
+RUN(NAME entry_print_leading_blank_01 LABELS gfortran llvm EXTRA_ARGS --leading-space) # leading blank in list-directed output in procedure with ENTRY (#15027)
 
 RUN(NAME character_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME character_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -6711,20 +6711,20 @@ RUN(NAME array_indices_array_item_assignment_4 LABELS gfortran llvm llvm_wasm ll
 RUN(NAME array_indices_array_item_assignment_5 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 
 RUN(NAME implicit_argument_casting_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
-    EXTRA_ARGS --implicit-argument-casting --legacy-array-sections
+    EXTRA_ARGS --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
 
 RUN(NAME implicit_argument_casting_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
-    EXTRA_ARGS --implicit-argument-casting --legacy-array-sections
+    EXTRA_ARGS --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
 
 RUN(NAME implicit_argument_casting_03 LABELS gfortran llvm
-    EXTRA_ARGS --implicit-interface --implicit-argument-casting
+    EXTRA_ARGS --implicit-interface --implicit-arg-casting
     GFORTRAN_ARGS -fallow-argument-mismatch)
 RUN(NAME implicit_argument_casting_04 LABELS gfortran llvm
-    EXTRA_ARGS --implicit-argument-casting)
+    EXTRA_ARGS --implicit-arg-casting)
 RUN(NAME implicit_argument_casting_05 LABELS gfortran llvm
-    EXTRA_ARGS --implicit-interface --implicit-argument-casting
+    EXTRA_ARGS --implicit-interface --implicit-arg-casting
     GFORTRAN_ARGS -fallow-argument-mismatch)
 
 RUN(NAME specfun_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
@@ -7119,20 +7119,20 @@ RUN(NAME optional_string_arg_02 LABELS gfortran llvm)
 RUN(NAME end_name_match LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME construct_name_01 LABELS gfortran llvm)
 
-RUN(NAME mangle_underscore_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --mangle-underscore --all-mangling NO_FAST_MATH)
-RUN(NAME mangle_underscore_02 LABELS gfortran llvm EXTRA_ARGS --mangle-underscore --all-mangling)
+RUN(NAME mangle_underscore_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --mangle=underscore --all-mangling NO_FAST_MATH)
+RUN(NAME mangle_underscore_02 LABELS gfortran llvm EXTRA_ARGS --mangle=underscore --all-mangling)
 RUN(NAME mangle_underscore_03 LABELS gfortran llvm EXTRAFILES mangle_underscore_03b.f90
-    EXTRA_ARGS --separate-compilation --implicit-interface --all-mangling --mangle-underscore) # external procedures called from module procedures (#16065)
+    EXTRA_ARGS --separate-compilation --implicit-interface --all-mangling --mangle=underscore) # external procedures called from module procedures (#16065)
 RUN(NAME mangle_underscore_04 LABELS gfortran llvm EXTRAFILES mangle_underscore_04_m.f90
-    EXTRA_ARGS --separate-compilation --implicit-interface --all-mangling --mangle-underscore) # module compiled separately agrees on the names of `t` and `x` (#16065)
-RUN(NAME mangle_underscore_05 LABELS gfortran llvm EXTRA_ARGS --mangle-underscore --all-mangling) # components used in a procedure copied by pass_array_by_data (#16091)
-RUN(NAME mangle_underscore_06 LABELS gfortran llvm EXTRA_ARGS --mangle-underscore --all-mangling) # components of a host type in a contained procedure of a pass_array_by_data copy (#16091)
-RUN(NAME mangle_underscore_07 LABELS gfortran llvm EXTRA_ARGS --mangle-underscore --all-mangling) # structure constructor of a local type in a pass_array_by_data copy (#16091)
-RUN(NAME mangle_underscore_08 LABELS gfortran llvm EXTRA_ARGS --mangle-underscore --all-mangling) # bindings of an extension type in another module override the parent's (#17305)
+    EXTRA_ARGS --separate-compilation --implicit-interface --all-mangling --mangle=underscore) # module compiled separately agrees on the names of `t` and `x` (#16065)
+RUN(NAME mangle_underscore_05 LABELS gfortran llvm EXTRA_ARGS --mangle=underscore --all-mangling) # components used in a procedure copied by pass_array_by_data (#16091)
+RUN(NAME mangle_underscore_06 LABELS gfortran llvm EXTRA_ARGS --mangle=underscore --all-mangling) # components of a host type in a contained procedure of a pass_array_by_data copy (#16091)
+RUN(NAME mangle_underscore_07 LABELS gfortran llvm EXTRA_ARGS --mangle=underscore --all-mangling) # structure constructor of a local type in a pass_array_by_data copy (#16091)
+RUN(NAME mangle_underscore_08 LABELS gfortran llvm EXTRA_ARGS --mangle=underscore --all-mangling) # bindings of an extension type in another module override the parent's (#17305)
 RUN(NAME mangle_underscore_09 LABELS gfortran llvm EXTRAFILES mangle_underscore_09_m.f90
-    EXTRA_ARGS --separate-compilation --all-mangling --mangle-underscore) # bindings override those of a parent type compiled separately (#17305)
-RUN(NAME mangle_underscore_10 LABELS gfortran llvm EXTRA_ARGS --mangle-underscore --all-mangling) # struct components and generic bindings do not collide with specific bindings (#17305)
-RUN(NAME mangle_underscore_scope_01 LABELS gfortran llvm EXTRA_ARGS --module-mangling --mangle-underscore) # ExternalSymbol scope_names and enclosing module updated under unique_symbols (#18132)
+    EXTRA_ARGS --separate-compilation --all-mangling --mangle=underscore) # bindings override those of a parent type compiled separately (#17305)
+RUN(NAME mangle_underscore_10 LABELS gfortran llvm EXTRA_ARGS --mangle=underscore --all-mangling) # struct components and generic bindings do not collide with specific bindings (#17305)
+RUN(NAME mangle_underscore_scope_01 LABELS gfortran llvm EXTRA_ARGS --module-mangling --mangle=underscore) # ExternalSymbol scope_names and enclosing module updated under unique_symbols (#18132)
 RUN(NAME mangle_underscore_scope_02 LABELS gfortran llvm EXTRAFILES mangle_underscore_scope_02a.f90 EXTRA_ARGS --separate-compilation --module-mangling) # module with derived type compiled separately with --module-mangling (#18132)
 
 RUN(NAME nan_handling_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -7520,7 +7520,7 @@ RUN(NAME openmp_bindc_03 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_bindc_04 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_host_assoc_01 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_host_assoc_02 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp) # #16382's part with orphaned barriers is left out until #16619 is fixed
-RUN(NAME openmp_host_assoc_03 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp EXTRA_ARGS --internal-procedure-thunks=16)
+RUN(NAME openmp_host_assoc_03 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp EXTRA_ARGS --max-proc-thunks=16)
 RUN(NAME openmp_host_assoc_04 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_host_assoc_05 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME frame_specialization_07 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp EXTRA_ARGS --fast)
@@ -7757,7 +7757,7 @@ RUN(NAME openmp_fast_alias_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopen
 RUN(NAME openmp_proc_ptr_component_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_proc_ptr_component_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_external_runtime_01 LABELS gfortran llvm_omp
-    EXTRA_ARGS --implicit-interface --mangle-underscore-external
+    EXTRA_ARGS --implicit-interface --mangle=underscore-ext
     GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_implicit_typing_01 LABELS gfortran llvm_omp
     EXTRA_ARGS --implicit-typing
@@ -7998,16 +7998,16 @@ RUN(NAME separate_compilation_67 LABELS gfortran llvm EXTRAFILES separate_compil
 RUN(NAME separate_compilation_68 LABELS gfortran llvm EXTRAFILES separate_compilation_68a.f90 EXTRA_ARGS --separate-compilation) # zero extent of an explicit-shape result and dummy of a module procedure called from another translation unit (#13475)
 RUN(NAME separate_compilation_69 LABELS gfortran llvm EXTRAFILES separate_compilation_69a.f90)
 RUN(NAME separate_compilation_70 LABELS gfortran llvm EXTRAFILES separate_compilation_70a.f90)
-RUN(NAME separate_compilation_71 LABELS gfortran llvm EXTRAFILES separate_compilation_71a.f90 separate_compilation_71b.f90 EXTRA_ARGS --separate-compilation --all-mangling --mangle-underscore) # intrinsic module procedures compiled into two object files link (#16082)
+RUN(NAME separate_compilation_71 LABELS gfortran llvm EXTRAFILES separate_compilation_71a.f90 separate_compilation_71b.f90 EXTRA_ARGS --separate-compilation --all-mangling --mangle=underscore) # intrinsic module procedures compiled into two object files link (#16082)
 RUN(NAME separate_compilation_72 LABELS gfortran llvm
     EXTRA_ARGS --separate-compilation --implicit-interface
     EXTRAFILES separate_compilation_72a.f90 separate_compilation_72b.f90)
 RUN(NAME separate_compilation_74 LABELS gfortran llvm EXTRAFILES separate_compilation_74a.f90) # ieee_value(x, ieee_quiet_nan) and ieee_is_nan in a module compiled to its own object file (#8714)
-RUN(NAME separate_compilation_75 LABELS gfortran llvm EXTRAFILES separate_compilation_75a.f90 separate_compilation_75b.f90 EXTRA_ARGS --separate-compilation --mangle-underscore) # ieee_arithmetic procedures compiled into two object files link (#16118)
+RUN(NAME separate_compilation_75 LABELS gfortran llvm EXTRAFILES separate_compilation_75a.f90 separate_compilation_75b.f90 EXTRA_ARGS --separate-compilation --mangle=underscore) # ieee_arithmetic procedures compiled into two object files link (#16118)
 RUN(NAME separate_compilation_76 LABELS gfortran llvm EXTRAFILES separate_compilation_76a.f90 EXTRA_ARGS --separate-compilation) # real(16) array initializer in a module procedure compiled to its own object file
 RUN(NAME separate_compilation_77 LABELS gfortran llvm STATIC_LIBRARY_FILES separate_compilation_77a.f90 SEPARATE_STATIC_LIBRARY) # module compiled with --separate-compilation linked from default-mode program (#19800)
 RUN(NAME separate_compilation_78 LABELS gfortran llvm EXTRAFILES separate_compilation_78a.f90) # reload modfile with substring of an imported character variable (#19983)
-RUN(NAME separate_compilation_79 LABELS gfortran llvm EXTRAFILES separate_compilation_79a.f90 separate_compilation_79b.f90 EXTRA_ARGS --separate-compilation --mangle-underscore) # helpers for the declarations of a used module's procedure in two object files link (#19708)
+RUN(NAME separate_compilation_79 LABELS gfortran llvm EXTRAFILES separate_compilation_79a.f90 separate_compilation_79b.f90 EXTRA_ARGS --separate-compilation --mangle=underscore) # helpers for the declarations of a used module's procedure in two object files link (#19708)
 RUN(NAME separate_compilation_80 LABELS gfortran llvm EXTRAFILES separate_compilation_80a.f90) # reload modfile with imported stat=/errmsg= in deallocate (#20002)
 RUN(NAME separate_compilation_81 LABELS gfortran llvm EXTRAFILES separate_compilation_81a.f90 EXTRA_ARGS --separate-compilation --fast) # local PARAMETER in .mod procedure under --separate-compilation --fast (#19964)
 RUN(NAME separate_compilation_82 LABELS gfortran llvm EXTRAFILES separate_compilation_82a.f90 EXTRA_ARGS --separate-compilation --module-mangling) # module names do not depend on the unit compiled with --module-mangling (#17306)
@@ -8207,14 +8207,14 @@ RUN(NAME ilp64_kind_arg_01 LABELS llvm EXTRA_ARGS --default-integer-kind=8 GFORT
 RUN(NAME ilp64_default_int_intrinsics_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 
 # Type inference with := syntax
-RUN(NAME infer_walrus_loop_01 LABELS llvm llvm_infer NO_STD_F23 EXTRA_ARGS --verify-all-passes)
-RUN(NAME infer_walrus_loop_01_oracle LABELS gfortran llvm EXTRA_ARGS --verify-all-passes)
-RUN(NAME infer_walrus_loop_02 LABELS llvm llvm_infer NO_STD_F23 EXTRA_ARGS --separate-compilation --verify-all-passes)
-RUN(NAME infer_walrus_loop_02_oracle LABELS gfortran llvm EXTRA_ARGS --separate-compilation --verify-all-passes)
+RUN(NAME infer_walrus_loop_01 LABELS llvm llvm_infer NO_STD_F23 EXTRA_ARGS --verify-passes)
+RUN(NAME infer_walrus_loop_01_oracle LABELS gfortran llvm EXTRA_ARGS --verify-passes)
+RUN(NAME infer_walrus_loop_02 LABELS llvm llvm_infer NO_STD_F23 EXTRA_ARGS --separate-compilation --verify-passes)
+RUN(NAME infer_walrus_loop_02_oracle LABELS gfortran llvm EXTRA_ARGS --separate-compilation --verify-passes)
 RUN(NAME infer_walrus_01 LABELS llvm_infer NO_STD_F23)
 RUN(NAME infer_walrus_02 LABELS llvm_infer NO_STD_F23)
 RUN(NAME infer_walrus_03 LABELS llvm_infer NO_STD_F23)
-RUN(NAME infer_walrus_string_01 LABELS llvm llvm_infer NO_STD_F23 EXTRA_ARGS --verify-all-passes)
+RUN(NAME infer_walrus_string_01 LABELS llvm llvm_infer NO_STD_F23 EXTRA_ARGS --verify-passes)
 
 # Type inference with := syntax (arrays)
 RUN(NAME infer_walrus_array_01 LABELS llvm_infer NO_STD_F23)
@@ -8406,7 +8406,7 @@ RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max a
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a
 # `real(8)` on Metal, a `real(10)` or `real(16)`, input/output, or a `stop` or
-# `error stop` on Metal -- is a compile error unless `--gpu-allow-cpu-fallback`
+# `error stop` on Metal -- is a compile error unless `--gpu-cpu-fallback`
 # is given, which runs it on the CPU with a warning; the tests below ask for
 # the flag on the backends whose list their loops hit. Any other loop that
 # cannot be offloaded is a lowering LFortran is missing and fails the
@@ -8417,7 +8417,7 @@ RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max a
 RUN(NAME gpu_metal_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_03 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_04 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_metal_04 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME gpu_metal_05 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_06 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_07 LABELS gfortran llvm metal cuda)
@@ -8676,7 +8676,7 @@ RUN(NAME gpu_separate_compilation_01 LABELS gfortran llvm metal cuda EXTRAFILES 
 # prints: the program that uses it compiles none of the module's loops.
 if (LFORTRAN_BACKEND MATCHES "^(metal|cuda|cuda_cpu|hip)$")
     set_source_files_properties(gpu_separate_compilation_01_mod.f90
-        PROPERTIES COMPILE_OPTIONS "--gpu-allow-cpu-fallback")
+        PROPERTIES COMPILE_OPTIONS "--gpu-cpu-fallback")
 endif()
 # The GPU backends link without `--openmp`: an OpenMP lowering of the
 # module's loops in the program's file would not link.
@@ -8735,8 +8735,8 @@ RUN(NAME gpu_metal_200 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_201 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_202 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_203 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_204 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-allow-cpu-fallback)
-RUN(NAME gpu_metal_205 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_metal_204 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu-fallback)
+RUN(NAME gpu_metal_205 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_metal_206 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_207 LABELS gfortran llvm)
 RUN(NAME gpu_metal_208 LABELS gfortran llvm metal cuda)
@@ -8751,13 +8751,13 @@ RUN(NAME gpu_metal_209 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_210 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_211 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_212 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_213 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
-RUN(NAME gpu_metal_214 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
-RUN(NAME gpu_metal_215 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
-RUN(NAME gpu_metal_216 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_metal_213 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
+RUN(NAME gpu_metal_214 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
+RUN(NAME gpu_metal_215 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
+RUN(NAME gpu_metal_216 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME gpu_metal_217 LABELS gfortran llvm)
-RUN(NAME gpu_metal_218 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
-RUN(NAME gpu_metal_219 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_metal_218 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
+RUN(NAME gpu_metal_219 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME gpu_metal_220 LABELS gfortran llvm)
 RUN(NAME gpu_metal_221 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_222 LABELS gfortran llvm metal cuda)
@@ -8829,7 +8829,7 @@ RUN(NAME gpu_metal_287 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-
 RUN(NAME gpu_metal_288 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_289 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_290 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_291 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-allow-cpu-fallback)
+RUN(NAME gpu_metal_291 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu-fallback)
 RUN(NAME gpu_metal_292 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_293 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_294 LABELS gfortran llvm metal cuda)
@@ -8869,7 +8869,7 @@ RUN(NAME gpu_metal_326 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_327 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_328 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_329 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_330 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_metal_330 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME gpu_metal_331 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_332 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_333 LABELS gfortran llvm metal cuda)
@@ -8883,14 +8883,14 @@ RUN(NAME gpu_metal_338 LABELS gfortran llvm metal cuda)
 # gpu_metal_21 above carries none. Checked by hand against gfortran 16,
 # which does accept it.
 RUN(NAME gpu_metal_339 LABELS llvm metal cuda)
-RUN(NAME gpu_metal_340 LABELS llvm metal cuda EXTRA_ARGS --separate-compilation --gpu-split-min-iterations=0) # `shared` locality is not accepted by every supported gfortran
+RUN(NAME gpu_metal_340 LABELS llvm metal cuda EXTRA_ARGS --separate-compilation --gpu-split-min=0) # `shared` locality is not accepted by every supported gfortran
 RUN(NAME gpu_metal_341 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_342 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_343 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_344 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
-RUN(NAME gpu_metal_345 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_metal_345 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME gpu_metal_346 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_347 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_metal_347 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME gpu_metal_348 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_349 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_350 LABELS gfortran llvm metal cuda)
@@ -8949,7 +8949,7 @@ RUN(NAME gpu_metal_376 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-
 # each iteration frees what it allocates, so the test is GPU-only.
 RUN(NAME gpu_metal_414 FAIL LABELS metal cuda)
 RUN(NAME gpu_metal_415 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
-RUN(NAME gpu_metal_416 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays --no-array-bounds-checking)
+RUN(NAME gpu_metal_416 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays --no-bounds-check)
 RUN(NAME gpu_metal_419 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_420 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_417 LABELS gfortran llvm metal cuda)
@@ -8960,14 +8960,14 @@ RUN(NAME gpu_metal_423 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_424 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_425 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_426 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_427 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_metal_427 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_metal_428 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_429 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_430 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_431 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_432 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_433 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_434 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_metal_434 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME gpu_metal_436 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_437 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_438 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
@@ -9000,7 +9000,7 @@ RUN(NAME gpu_metal_471 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-
 RUN(NAME gpu_metal_472 LABELS gfortran llvm metal cuda EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME gpu_metal_473 FAIL LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_474 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_475 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_metal_475 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_metal_476 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_477 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_478 LABELS gfortran llvm metal cuda)
@@ -9010,7 +9010,7 @@ RUN(NAME gpu_metal_481 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_488 LABELS gfortran llvm cuda)
 RUN(NAME gpu_metal_489 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_489_mod.f90 EXTRA_ARGS --separate-compilation)
 # GFortran 13 in Quick cannot compile the LOCAL locality of gpu_metal_505.
-RUN(NAME gpu_metal_505 LABELS llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_metal_505 LABELS llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_metal_506 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_507 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_discard_guard_extremes LABELS gfortran llvm metal cuda)
@@ -9018,17 +9018,17 @@ RUN(NAME gpu_discard_guard_extremes LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_482 LABELS llvm metal cuda)
 # GFortran 13 in Quick cannot compile these LOCAL locality fixtures.
 RUN(NAME gpu_metal_483 LABELS llvm metal cuda)
-RUN(NAME gpu_metal_510 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_metal_510 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_metal_512 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_515 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_metal_515 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_metal_516 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_517 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_518 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_519 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_520 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_521 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_522 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-transforms=none)
-RUN(NAME gpu_metal_523 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-transforms=swap)
+RUN(NAME gpu_metal_522 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=none)
+RUN(NAME gpu_metal_523 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=swap)
 RUN(NAME gpu_metal_540 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_541 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_542 LABELS gfortran llvm metal cuda)
@@ -9059,11 +9059,11 @@ RUN(NAME gpu_metal_566 LABELS gfortran llvm cuda)
 RUN(NAME gpu_metal_600 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64)
 RUN(NAME gpu_metal_601 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64)
 RUN(NAME gpu_metal_690 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64) # metal declines integer(8) loop indices
-RUN(NAME gpu_metal_691 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64 --gpu-split-min-iterations=0) # metal declines integer(8) loop indices
+RUN(NAME gpu_metal_691 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64 --gpu-split-min=0) # metal declines integer(8) loop indices
 RUN(NAME gpu_metal_692 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64) # metal declines integer(8) loop indices
 RUN(NAME gpu_metal_693 LABELS llvm cuda EXTRA_ARGS --descriptor-index-64) # no gfortran: GFortran 16 crashes on LOCAL of an automatic array
 RUN(NAME gpu_metal_694 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64) # metal declines integer(8) loop indices
-RUN(NAME gpu_metal_695 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64 --gpu-split-min-iterations=0) # metal declines integer(8) loop indices
+RUN(NAME gpu_metal_695 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64 --gpu-split-min=0) # metal declines integer(8) loop indices
 RUN(NAME gpu_metal_696 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64) # metal declines integer(8) loop indices
 RUN(NAME gpu_metal_602 LABELS llvm cuda EXTRA_ARGS --descriptor-index-64) # no gfortran: the GFortran in CI rejects reduce
 RUN(NAME gpu_metal_599 LABELS gfortran llvm cuda)
@@ -9120,9 +9120,9 @@ RUN(NAME gpu_metal_658 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_659 LABELS gfortran llvm metal)
 RUN(NAME gpu_reserved_names_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_identifiers_01 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_identifiers_02 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-all-passes)
-RUN(NAME gpu_identifiers_03 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-all-passes)
-RUN(NAME gpu_identifiers_04 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-all-passes)
+RUN(NAME gpu_identifiers_02 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
+RUN(NAME gpu_identifiers_03 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
+RUN(NAME gpu_identifiers_04 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
 RUN(NAME gpu_metal_645 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_646 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_647 LABELS gfortran llvm metal cuda)
@@ -9194,8 +9194,8 @@ RUN(NAME gpu_metal_704 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_704_chunked FILE gpu_metal_704 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-chunk-limit=7)
 RUN(NAME gpu_metal_706 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-chunk-limit=4000)
 RUN(NAME gpu_metal_707 LABELS gfortran llvm metal cuda) # empty tiled nest: no padded thread count
-RUN(NAME gpu_metal_713 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0) # split frame rows below -huge(0) - 1 and bounds at huge(0)
-RUN(NAME gpu_metal_714 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=1000000 --gpu-split-min-iterations=0) # jammed split near -huge(0)
+RUN(NAME gpu_metal_713 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0) # split frame rows below -huge(0) - 1 and bounds at huge(0)
+RUN(NAME gpu_metal_714 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=1000000 --gpu-split-min=0) # jammed split near -huge(0)
 # The allocatable components of an array of a derived type, packed end to end
 # for the kernel, with their offsets and extents in the kernel's offset kind
 # (#15929); without 64-bit offsets a launch whose components hold more than
@@ -9258,17 +9258,17 @@ RUN(NAME gpu_metal_617 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_719 LABELS gfortran llvm metal cuda) # lower bounds beyond huge(0) without --descriptor-index-64
 RUN(NAME gpu_metal_720 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64) # metal declines integer(8) loop indices
 RUN(NAME gpu_metal_721 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_511 LABELS llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0) # `local` locality is not accepted by every supported gfortran
-RUN(NAME gpu_metal_514 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_525 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min-iterations=0) # metal declines integer(8) loop indices
+RUN(NAME gpu_metal_511 LABELS llvm metal cuda EXTRA_ARGS --gpu-split-min=0) # `local` locality is not accepted by every supported gfortran
+RUN(NAME gpu_metal_514 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_525 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min=0) # metal declines integer(8) loop indices
 # Index-set splitting runs only for --gpu=cuda and cuda_cpu: the split nests
 # keep the write-discard of the arrays the loops overwrite, and only those.
 # The split tests run small domains, which only
-# --gpu-split-min-iterations=0 splits.
-RUN(NAME gpu_metal_527 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_528 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+# --gpu-split-min=0 splits.
+RUN(NAME gpu_metal_527 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min=0)
+RUN(NAME gpu_metal_528 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_metal_529 LABELS gfortran llvm cuda)
-RUN(NAME gpu_metal_524 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-allow-cpu-fallback)
+RUN(NAME gpu_metal_524 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cpu-fallback)
 # gpu_metal_526 reads a LOCAL_INIT scalar, which the GPU kernels leave
 # uninitialized (#14792), so in both CUDA modes its results depend on what
 # the device compiler makes of that; the CUDA kernel-source reference in
@@ -9277,19 +9277,19 @@ RUN(NAME gpu_metal_524 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-allow-cpu-fall
 RUN(NAME gpu_metal_526 LABELS llvm)
 # No metal or cuda label: a GPU kernel does not copy a LOCAL_INIT scalar in
 # (#14792), and the device compiler folds tests on it as undefined.
-RUN(NAME gpu_metal_513 LABELS llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=32768 --gpu-split-min-iterations=0) # `local` locality is not accepted by every supported gfortran
-RUN(NAME gpu_metal_530 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_531 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_532 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_533 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_534 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_535 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_536 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_537 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
-RUN(NAME gpu_metal_539 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0) # not checked on metal: a never-run loop over an allocatable component
-RUN(NAME gpu_metal_538 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0) # not checked on metal: a never-run loop over an allocatable component
+RUN(NAME gpu_metal_513 LABELS llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=32768 --gpu-split-min=0) # `local` locality is not accepted by every supported gfortran
+RUN(NAME gpu_metal_530 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_531 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_532 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_533 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_534 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_535 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_536 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_537 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_539 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
+RUN(NAME gpu_metal_538 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
 RUN(NAME gpu_metal_555 LABELS gfortran llvm cuda) # not checked on metal: a never-run loop over an allocatable component
-RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min-iterations=0)
+RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
 # GFortran 13 cannot compile this LOCAL fixture. Both CUDA modes use GPU lowering
 # and belongs here; ordinary LLVM is excluded for its pre-existing LOCAL
 # preservation gap (#14622).
@@ -9298,8 +9298,8 @@ RUN(NAME gpu_metal_484 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_485 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_490 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_491 LABELS gfortran llvm cuda) # metal declines integer(8) loop indices
-RUN(NAME gpu_tile_high_bounds_i4 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
-RUN(NAME gpu_tile_high_bounds_i8 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min-iterations=0) # metal declines integer(8) loop indices
+RUN(NAME gpu_tile_high_bounds_i4 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
+RUN(NAME gpu_tile_high_bounds_i8 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min=0) # metal declines integer(8) loop indices
 RUN(NAME gpu_pointer_bound_01 LABELS gfortran llvm metal cuda)
 # gfortran evaluates a `do concurrent` limit twice, so gpu_metal_369 has no
 # gfortran label. The llvm backend and gfortran evaluate the limits of an
@@ -9334,7 +9334,7 @@ RUN(NAME gpu_metal_604 FILE gpu_metal_405 LABELS llvm metal cuda
 RUN(NAME gpu_metal_605 LABELS gfortran llvm metal cuda EXTRA_ARGS --descriptor-index-64)
 RUN(NAME gpu_metal_606 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_413 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_413_mod.f90 EXTRA_ARGS --separate-compilation --realloc-lhs-arrays)
-RUN(NAME gpu_metal_435 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_435_mod.f90 EXTRA_ARGS --separate-compilation $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_metal_435 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_435_mod.f90 EXTRA_ARGS --separate-compilation $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME inline_scoped_01 LABELS gfortran llvm EXTRA_ARGS --fast)
 RUN(NAME inline_function_calls_01 LABELS gfortran llvm EXTRA_ARGS --fast)
 
@@ -9390,15 +9390,15 @@ RUN(NAME gpu_decline_52 LABELS gfortran llvm)
 RUN(NAME gpu_decline_53 LABELS gfortran llvm)
 
 # One program per entry of the GPU unsupported list. Each runs on the CPU with
-# --gpu-allow-cpu-fallback where its loop is on the list, and the error
+# --gpu-cpu-fallback where its loop is on the list, and the error
 # without the flag is kept by a reference test in tests/tests.toml.
-RUN(NAME gpu_unsupported_01 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
-RUN(NAME gpu_unsupported_02 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
-RUN(NAME gpu_unsupported_03 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
-RUN(NAME gpu_unsupported_04 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-allow-cpu-fallback>)
+RUN(NAME gpu_unsupported_01 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
+RUN(NAME gpu_unsupported_02 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
+RUN(NAME gpu_unsupported_03 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
+RUN(NAME gpu_unsupported_04 LABELS gfortran llvm metal cuda EXTRA_ARGS $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME gpu_unsupported_05 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_unsupported_06 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-allow-cpu-fallback)
-RUN(NAME gpu_unsupported_07 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-allow-cpu-fallback)
+RUN(NAME gpu_unsupported_06 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu-fallback)
+RUN(NAME gpu_unsupported_07 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu-fallback)
 RUN(NAME gpu_unsupported_08 LABELS gfortran llvm metal cuda)
 
 RUN(NAME gpu_kernel_source_01 LABELS gfortran llvm)
@@ -9421,28 +9421,28 @@ RUN(NAME gpu_kernel_source_16 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_15 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_30 LABELS gfortran llvm cuda)
 RUN(NAME gpu_kernel_source_20 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_kernel_source_21 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-transforms=fuse)
+RUN(NAME gpu_kernel_source_21 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=fuse)
 RUN(NAME gpu_kernel_source_22 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_kernel_source_17 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_kernel_source_17 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_18 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_kernel_source_23 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_kernel_source_23 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_24 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_25 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_kernel_source_19 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=32768 --gpu-split-min-iterations=0)
+RUN(NAME gpu_kernel_source_19 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=32768 --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_36 LABELS gfortran llvm cuda)
-RUN(NAME gpu_kernel_source_37 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
-RUN(NAME gpu_kernel_source_38 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
-RUN(NAME gpu_kernel_source_39 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
-RUN(NAME gpu_kernel_source_40 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min-iterations=0)
+RUN(NAME gpu_kernel_source_37 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
+RUN(NAME gpu_kernel_source_38 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
+RUN(NAME gpu_kernel_source_39 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
+RUN(NAME gpu_kernel_source_40 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_41 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_42 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-chunk-limit=50)
 RUN(NAME gpu_kernel_source_43 LABELS gfortran llvm) # not run on a GPU: the arrays defined in part stay shared, a race there (lfortran/lfortran#15910)
-RUN(NAME gpu_optional_launch_01 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-all-passes)
+RUN(NAME gpu_optional_launch_01 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
 RUN(NAME gpu_optional_launch_02 LABELS gfortran llvm metal cuda
-    EXTRAFILES gpu_optional_launch_02_mod.f90 EXTRA_ARGS --separate-compilation --verify-all-passes)
-RUN(NAME gpu_optional_launch_03 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-all-passes)
-RUN(NAME gpu_optional_launch_04 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-all-passes)
-RUN(NAME gpu_optional_launch_05 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-all-passes)
+    EXTRAFILES gpu_optional_launch_02_mod.f90 EXTRA_ARGS --separate-compilation --verify-passes)
+RUN(NAME gpu_optional_launch_03 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
+RUN(NAME gpu_optional_launch_04 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
+RUN(NAME gpu_optional_launch_05 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
 RUN(NAME gpu_liveout_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_03 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_derived_component_01 LABELS gfortran llvm metal cuda)
