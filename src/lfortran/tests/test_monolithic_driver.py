@@ -432,6 +432,372 @@ def test_monolithic_distinct_bindc_both_link_orders(lfortran, workdir):
     return failures
 
 
+def test_monolithic_archive_module_already_defined(lfortran, workdir):
+    # A library that is given more than once does not define anything again,
+    # but different definitions of the same module are duplicates.
+    failures = []
+    ar = None if os.name == "nt" else shutil.which("ar")
+    if ar is None:
+        return failures
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        module = (
+            "module m\n"
+            "    interface\n"
+            "        module integer function f()\n"
+            "        end function\n"
+            "    end interface\n"
+            "contains\n"
+            "    integer function g()\n"
+            "        g = {value}\n"
+            "    end function\n"
+            "end module\n"
+        )
+        submodule = (
+            "submodule ({parent}) {name}\n"
+            "contains\n"
+            "    module procedure {procedure}\n"
+            "        {procedure} = {value}\n"
+            "    end procedure\n"
+            "end submodule\n"
+        )
+        extra = "module extra\n    integer :: e = 5\nend module\n"
+        sources = {
+            "m.f90": module.format(value=1),
+            "s.f90": submodule.format(parent="m", name="s", procedure="f", value=10),
+            "n.f90": (
+                "module n\n"
+                "    use m\n"
+                "    interface\n"
+                "        module integer function p()\n"
+                "        end function\n"
+                "        module integer function q()\n"
+                "        end function\n"
+                "    end interface\n"
+                "contains\n"
+                "    integer function sum_n()\n"
+                "        sum_n = f() + g() + p() + q()\n"
+                "    end function\n"
+                "end module\n"
+            ),
+            "np.f90": submodule.format(parent="n", name="np", procedure="p", value=100),
+            "nq.f90": submodule.format(parent="n:np", name="nq", procedure="q", value=200),
+            "main_n.f90": "use n\nprint *, sum_n()\nend\n",
+            "main.f90": "use m\nprint *, f() + g()\nend\n",
+            "m2.f90": module.format(value=2),
+            "both.f90": module.format(value=3) + extra,
+            "main2.f90": "use m\nuse extra\nprint *, f() + g() + e\nend\n",
+            # A body that nothing uses is not needed
+            "t.f90": (
+                "module t\n"
+                "    interface\n"
+                "        module integer function f()\n"
+                "        end function\n"
+                "        module integer function h() bind(c)\n"
+                "        end function\n"
+                "    end interface\n"
+                "end module\n"
+            ),
+            "ta.f90": submodule.format(parent="t", name="ta", procedure="f", value=1),
+            "tb.f90": (
+                "submodule (t) tb\n"
+                "contains\n"
+                "    module procedure f\n"
+                "        f = 2\n"
+                "    end procedure\n"
+                "    module procedure h\n"
+                "        h = 3\n"
+                "    end procedure\n"
+                "end submodule\n"
+            ),
+            "main_t.f90": "use t\nprint *, f()\nend\n",
+            # A procedure that is only an interface is not used
+            "y.f90": (
+                "module y\n"
+                "    interface\n"
+                "        module integer function f()\n"
+                "        end function\n"
+                "        module integer function g()\n"
+                "        end function\n"
+                "        module integer function h()\n"
+                "        end function\n"
+                "    end interface\n"
+                "end module\n"
+            ),
+            "yf.f90": submodule.format(parent="y", name="yf", procedure="f", value="g()"),
+            "yg.f90": submodule.format(parent="y", name="yg", procedure="g", value=1),
+            "yhg.f90": (
+                "submodule (y) yhg\n"
+                "contains\n"
+                "    module procedure h\n"
+                "        h = 5\n"
+                "    end procedure\n"
+                "    module procedure g\n"
+                "        g = 2\n"
+                "    end procedure\n"
+                "end submodule\n"
+            ),
+            "main_y.f90": (
+                "module y_interfaces\n"
+                "    use y\n"
+                "    type, abstract :: base\n"
+                "    contains\n"
+                "        procedure(h), deferred, nopass :: b\n"
+                "    end type\n"
+                "    type, extends(base) :: child\n"
+                "        procedure(h), pointer, nopass :: c => null()\n"
+                "    contains\n"
+                "        procedure, nopass :: b => ten\n"
+                "    end type\n"
+                "contains\n"
+                "    integer function ten()\n"
+                "        ten = 10\n"
+                "    end function\n"
+                "    integer function total(d, o)\n"
+                "        procedure(h) :: d\n"
+                "        class(base), intent(in) :: o\n"
+                "        total = d() + o%b()\n"
+                "    end function\n"
+                "end module\n"
+                "program main\n"
+                "    use y_interfaces\n"
+                "    procedure(h), pointer :: q\n"
+                "    integer, parameter :: k = kind(h())\n"
+                "    type(child) :: o\n"
+                "    q => f\n"
+                "    o%c => f\n"
+                "    print *, q() + 100_k * o%c() + 1000 * total(f, o)\n"
+                "end program\n"
+            ),
+        }
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+        for name in sources:
+            failures += expect_ok(
+                [lfortran, "--no-color", "-c", name], cwd, f"compile {name}"
+            )
+        for lib, members in [
+            ("libms.a", ["m.o", "s.o"]),
+            ("libm2.a", ["m2.o"]),
+            ("libmsn.a", ["s.o", "m.o", "nq.o", "np.o", "n.o"]),
+            ("libn.a", ["nq.o", "np.o", "n.o"]),
+            ("libboth.a", ["both.o"]),
+            ("libt.a", ["t.o"]),
+            ("libta.a", ["ta.o"]),
+            ("libtb.a", ["tb.o"]),
+            ("libtab.a", ["ta.o", "tb.o"]),
+            ("libyf.a", ["yf.o"]),
+            ("libyg.a", ["yg.o"]),
+            ("libyhg.a", ["yhg.o"]),
+        ]:
+            failures += expect_ok([ar, "rcs", lib] + members, cwd, f"archive {lib}")
+        if failures:
+            return failures
+        for inputs, expected in [
+            (["main.o", "libms.a", "libms.a"], "11"),
+            (["main.o", "-L.", "-lms", "-lms"], "11"),
+            (["main.o", "m.o", "s.o", "libms.a"], "11"),
+            (["main.o", "s.o", "libms.a"], "11"),
+            (["main_n.o", "libmsn.a", "libmsn.a"], "311"),
+            (["main_n.o", "libms.a", "libn.a", "libms.a", "libn.a"], "311"),
+            # Bodies that compete or that nothing uses
+            (["main_t.o", "t.o", "ta.o", "libtb.a"], "1"),
+            (["main_t.o", "t.o", "libta.a", "libtb.a"], "1"),
+            (["main_t.o", "t.o", "libtab.a"], "1"),
+            (["main_t.o", "libt.a", "libta.a", "libtb.a"], "1"),
+            (["main_y.o", "y.o", "libyg.a", "libyhg.a", "libyf.a"], "11101"),
+            (["main_y.o", "y.o", "libyf.a", "libyg.a", "libyhg.a"], "11101"),
+        ]:
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + inputs + ["-o", exe], cwd, "link"
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe], cwd)
+                if p.returncode != 0 or p.stdout.strip() != expected:
+                    failures.append(
+                        f"{' '.join(inputs)}: expected {expected}, "
+                        f"got rc={p.returncode} out={p.stdout!r}"
+                    )
+        for inputs, message in [
+            (["main2.o", "m.o", "s.o", "libboth.a"], "duplicate module 'm'"),
+            (["main.o", "m.o", "m2.o", "s.o"], "duplicate module 'm'"),
+            (["main.o", "libms.a", "libm2.a"], "duplicate module 'm'"),
+            (["main.o", "m.o", "m.o", "s.o"], "duplicate module 'm'"),
+            # With a repeated library, the body to use is not certain
+            (["main_t.o", "t.o", "libtb.a", "libta.a", "libtb.a"],
+                "duplicate module procedure 't::f'"),
+            (["main_t.o", "t.o", "ta.o", "libta.a", "libtb.a"],
+                "duplicate module procedure 't::f'"),
+        ]:
+            p = run_cmd([lfortran, "--no-color"] + inputs + ["-o", "bad"], cwd)
+            if p.returncode == 0 or message not in p.stdout:
+                failures.append(
+                    f"{' '.join(inputs)}: expected {message!r}, "
+                    f"got rc={p.returncode}:\n{p.stdout}"
+                )
+    return failures
+
+
+def test_monolithic_archive_module_procedure_uses(lfortran, workdir):
+    # The archive member with the body of a separate module procedure is
+    # extracted however the procedure is used.
+    failures = []
+    ar = None if os.name == "nt" else shutil.which("ar")
+    if ar is None:
+        return failures
+    procedures = {
+        "called": "x = x + 1",
+        "generic": "x = x + 2",
+        "pointed": "x = x + 4",
+        "actual": "x = x + 8",
+        "nested": "x = x + 16",
+        "from_submodule": "x = x + 32",
+        "from_member": "x = x + 64\n        call nested(x)",
+        "in_constant": "x = x + 128",
+    }
+    module = (
+        "module k\n"
+        "    implicit none\n"
+        "    abstract interface\n"
+        "        subroutine s(x)\n"
+        "            integer, intent(inout) :: x\n"
+        "        end subroutine\n"
+        "    end interface\n"
+        "    type :: t\n"
+        "        integer :: n = 0\n"
+        "    contains\n"
+        "        procedure :: bound\n"
+        "        final :: finish\n"
+        "    end type\n"
+        "    type :: holder\n"
+        "        procedure(s), pointer, nopass :: p\n"
+        "    end type\n"
+        "    interface gen\n"
+        "        procedure generic\n"
+        "    end interface\n"
+        "    interface operator(.plus.)\n"
+        "        procedure plus\n"
+        "    end interface\n"
+        "    interface assignment(=)\n"
+        "        procedure assign\n"
+        "    end interface\n"
+        "    integer :: finished = 0\n"
+        "    interface\n"
+        + "".join(
+            f"        module subroutine {name}(x)\n"
+            "            integer, intent(inout) :: x\n"
+            "        end subroutine\n"
+            for name in list(procedures) + ["unused"]
+        )
+        + "        module function sized() result(r)\n"
+        "            integer :: r(3)\n"
+        "        end function\n"
+        "        module function text() result(r)\n"
+        "            character(5) :: r\n"
+        "        end function\n"
+        "        module integer function bound(self)\n"
+        "            class(t), intent(in) :: self\n"
+        "        end function\n"
+        "        module subroutine finish(self)\n"
+        "            type(t), intent(inout) :: self\n"
+        "        end subroutine\n"
+        "        module integer function plus(a, b)\n"
+        "            type(t), intent(in) :: a, b\n"
+        "        end function\n"
+        "        module subroutine assign(a, b)\n"
+        "            type(t), intent(inout) :: a\n"
+        "            integer, intent(in) :: b\n"
+        "        end subroutine\n"
+        "    end interface\n"
+        "end module\n"
+    )
+    bodies = dict(procedures)
+    bodies["called"] += "\n        call from_submodule(x)"
+    # The operands of these constant expressions are compiled
+    bodies["sized"] = "r = 1"
+    bodies["text"] = "r = 'abc'"
+    bodies["bound"] = "bound = 1000 + self%n"
+    bodies["finish"] = "finished = finished + 1"
+    bodies["plus"] = "plus = a%n + b%n"
+    bodies["assign"] = "a%n = b"
+    main = (
+        "program main\n"
+        "    use k\n"
+        "    implicit none\n"
+        "    type(holder) :: table(1) = [holder(in_constant)]\n"
+        "    procedure(s), pointer :: p\n"
+        "    integer :: x\n"
+        "    x = 0\n"
+        "    call called(x)\n"
+        "    call gen(x)\n"
+        "    p => pointed\n"
+        "    call p(x)\n"
+        "    call apply(actual, x)\n"
+        "    call from_member(x)\n"
+        "    call use_type()\n"
+        "    if (finished /= 2) error stop\n"
+        "    if (size(sized()) /= 3 .or. len(text()) /= 5) error stop\n"
+        "    p => table(1)%p\n"
+        "    call p(x)\n"
+        "    print *, x\n"
+        "contains\n"
+        "    subroutine apply(f, x)\n"
+        "        procedure(s) :: f\n"
+        "        integer, intent(inout) :: x\n"
+        "        call f(x)\n"
+        "    end subroutine\n"
+        "    subroutine use_type()\n"
+        "        type(t) :: a, b\n"
+        "        a = 3\n"
+        "        b = 4\n"
+        "        if ((a .plus. b) /= 7) error stop\n"
+        "        if (a%bound() /= 1003) error stop\n"
+        "    end subroutine\n"
+        "end program\n"
+    )
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        sources = {"k.f90": module, "main.f90": main}
+        for name, body in bodies.items():
+            sources[f"k_{name}.f90"] = (
+                f"submodule (k) k_{name}\n"
+                "contains\n"
+                f"    module procedure {name}\n"
+                f"        {body}\n"
+                "    end procedure\n"
+                "end submodule\n"
+            )
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+            failures += expect_ok(
+                [lfortran, "--no-color", "-c", name], cwd, f"compile {name}"
+            )
+        failures += expect_ok(
+            [lfortran, "--no-color", "--separate-compilation", "-c", "k.f90",
+                "-o", "k_native.o"], cwd, "compile the module natively",
+        )
+        members = [f"k_{name}.o" for name in bodies]
+        for lib, order, objects in [
+            ("libk.a", members + ["k.o"], []),
+            ("libkr.a", ["k.o"] + members[::-1], []),
+            ("libkb.a", members, ["k_native.o"]),
+        ]:
+            failures += expect_ok([ar, "rcs", lib] + order, cwd, f"archive {lib}")
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color", "main.o"] + objects + [lib, "-o", exe],
+                cwd, f"link {lib}",
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe], cwd)
+                if p.returncode != 0 or p.stdout.strip() != "255":
+                    failures.append(f"{lib}: got rc={p.returncode} out={p.stdout!r}")
+    return failures
+
+
 def test_monolithic_native_c_archive_calls_fortran(lfortran, workdir):
     if os.name == "nt":
         return []
@@ -2355,6 +2721,12 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_distinct_bindc_both_link_orders(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_archive_module_already_defined(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_archive_module_procedure_uses(
         args.lfortran, args.workdir
     )
     failures += test_monolithic_native_c_archive_calls_fortran(

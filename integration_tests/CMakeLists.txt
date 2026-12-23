@@ -9785,6 +9785,13 @@ RUN(NAME monolithic_multi_file_02 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES monolithic_multi_file_02_params.f90 monolithic_multi_file_02_util.f90 monolithic_multi_file_02_sub.f90)
 RUN(NAME monolithic_multi_file_03 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES monolithic_multi_file_03_sub.f90 monolithic_multi_file_03_main.f90 monolithic_multi_file_03_sm_unused.f90 monolithic_multi_file_03_sm1.f90 monolithic_multi_file_03_mod.f90)
+RUN(NAME monolithic_repeated_lib_01 LABELS gfortran llvm
+    STATIC_LIBRARY_FILES monolithic_repeated_lib_01_mod.f90 monolithic_repeated_lib_01_sub.f90 monolithic_repeated_lib_01_user.f90)
+# Give the static library to the linker twice; CMake alone does not repeat it.
+# RUN is a macro, so RUN_NAME is the target name with the suffix of the mode.
+if (TARGET ${RUN_NAME}_staticlib)
+    target_link_options(${RUN_NAME} PRIVATE $<TARGET_FILE:${RUN_NAME}_staticlib>)
+endif()
 RUN(NAME monolithic_multi_file_04 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES monolithic_multi_file_04_mod.f90 monolithic_multi_file_04_sub.f90)
 RUN(NAME monolithic_multi_file_05 LABELS gfortran llvm llvm_single_invocation

@@ -12,6 +12,7 @@
 #include <random>
 #include <type_traits>
 #include <unordered_map>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 #ifndef CLI11_HAS_FILESYSTEM
@@ -3160,6 +3161,7 @@ struct MonolithicASRUnit {
     std::string origin;
     std::string payload;
     LCompilers::ASRObjectManifest manifest;
+    bool is_archive_member = false;
 };
 
 struct MonolithicNativeArchiveMember {
@@ -3220,7 +3222,8 @@ int inspect_archive_for_asr(
                     llvm::consumeError(cname.takeError());
                 }
                 scan.archive_units.push_back(MonolithicASRUnit{
-                    std::move(member_name), std::move(payload), std::move(manifest_res.result)});
+                    std::move(member_name), std::move(payload), std::move(manifest_res.result),
+                    true});
                 has_asr_members = true;
             } else if (!sec_err.empty()) {
                 std::cerr << "error: failed to inspect archive '" << archive_path
@@ -3804,6 +3807,48 @@ void absorb_loaded_module(
     }
 }
 
+// Removes the archive members with the same content as an earlier unit, which
+// are selected if a library is given more than once. Returns whether there were
+// any.
+bool remove_repeated_archive_members(std::vector<const MonolithicASRUnit *> &units) {
+    std::unordered_set<std::string_view> payloads;
+    size_t n = units.size();
+    units.erase(std::remove_if(units.begin(), units.end(),
+        [&](const MonolithicASRUnit *u) {
+            bool is_new = payloads.insert(u->payload).second;
+            return !is_new && u->is_archive_member;
+        }), units.end());
+    return units.size() != n;
+}
+
+// Reports the first separate module procedure with more than one body.
+bool has_duplicate_module_procedure(LCompilers::SymbolTable &symtab) {
+    std::set<const LCompilers::ASR::Function_t *> implemented;
+    for (const auto &unit_item : symtab.get_scope()) {
+        if (!LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*unit_item.second)) continue;
+        auto *m = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(unit_item.second);
+        if (m->m_parent_module == nullptr) continue;
+        for (const auto &item : m->m_symtab->get_scope()) {
+            if (!LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*item.second)) continue;
+            auto *f = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(item.second);
+            auto *ft = LCompilers::ASRUtils::get_FunctionType(f);
+            if (!ft->m_module
+                    || ft->m_deftype != LCompilers::ASR::deftypeType::Implementation) {
+                continue;
+            }
+            const LCompilers::ASR::Function_t *declared = LCompilers::declared_module_interface(
+                &symtab, m->m_parent_module, item.first);
+            if (declared != nullptr && !implemented.insert(declared).second) {
+                std::cerr << "error: duplicate module procedure '"
+                    << LCompilers::ASRUtils::get_sym_module(&declared->base)->m_name
+                    << "::" << item.first << "' in linked object files" << std::endl;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 int merge_monolithic_asr_units(
         std::vector<const MonolithicASRUnit *> selected_units,
         const std::unordered_set<std::string> &foreign_defined_symbols,
@@ -3814,6 +3859,7 @@ int merge_monolithic_asr_units(
         LCompilers::ASR::TranslationUnit_t *&merged_tu_out,
         int64_t *time_merge_out = nullptr) {
     auto t_merge1 = std::chrono::high_resolution_clock::now();
+    const bool has_repeated_members = remove_repeated_archive_members(selected_units);
 
     // Order units defining modules and submodules before consumers for clean
     // deterministic merging.
@@ -4457,6 +4503,11 @@ int merge_monolithic_asr_units(
         }
         std::cerr << "error: failed to resolve external symbols while linking monolithic objects: "
             << reason << std::endl;
+        return 1;
+    }
+    // With a repeated library, a linker can use another one of two bodies than
+    // the first one here.
+    if (has_repeated_members && has_duplicate_module_procedure(*merged_symtab)) {
         return 1;
     }
     {
