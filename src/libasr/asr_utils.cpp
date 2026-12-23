@@ -1999,24 +1999,30 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
     // previous one, so a module declared in an earlier cell lives in a parent
     // scope. Resolve through the chain: without this the module is not found
     // here and a modfile is looked for on disk, which there is none of.
+    std::string alias_prefix(runtime_module_alias_prefix);
+    bool is_aliased_runtime = startswith(module_name, alias_prefix);
+    std::string unaliased_runtime_name = is_aliased_runtime
+        ? module_name.substr(alias_prefix.size()) : module_name;
+    bool is_unprefixed_runtime = is_aliased_runtime
+        || ((intrinsic || prefer_runtime_dir) && module_name == "omp_lib");
     std::string target_name = module_name;
     if (ASR::symbol_t *m = symtab->resolve_symbol(module_name)) {
         bool is_matching_module = ASR::is_a<ASR::Module_t>(*m)
-            && (!(intrinsic || prefer_runtime_dir)
+            && (!(intrinsic || prefer_runtime_dir || is_aliased_runtime)
                 || ASR::down_cast<ASR::Module_t>(m)->m_intrinsic);
         if (is_matching_module) {
             return ASR::down_cast<ASR::Module_t>(m);
         }
-        if (intrinsic || prefer_runtime_dir) {
+        if (intrinsic || prefer_runtime_dir || is_aliased_runtime) {
             // A non-intrinsic user symbol already occupies `module_name`, but
             // the caller requested the compiler-provided runtime/intrinsic
             // module. Reuse or store the runtime module under a non-colliding
             // internal key so both can coexist in the same TU.
-            target_name = intrinsic
+            target_name = (intrinsic && !is_unprefixed_runtime)
                 ? (startswith(module_name, "lfortran_intrinsic_")
                     ? module_name
                     : "lfortran_intrinsic_" + module_name)
-                : std::string(runtime_module_alias_prefix) + module_name;
+                : (alias_prefix + unaliased_runtime_name);
             if (ASR::symbol_t *rm = symtab->resolve_symbol(target_name)) {
                 if (ASR::is_a<ASR::Module_t>(*rm)
                         && ASR::down_cast<ASR::Module_t>(rm)->m_intrinsic) {
@@ -2032,7 +2038,16 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         ASRUtils::is_tu_scope(symtab->parent));
     ASR::TranslationUnit_t* mod1 = nullptr;
     std::string error_message = "Module '" + module_name + "' not declared in the current source and the modfile was not found";
-    if (intrinsic) {
+    if (is_unprefixed_runtime) {
+        Result<ASR::TranslationUnit_t*, ErrorMessage> res
+            = find_and_load_module(al, unaliased_runtime_name, *symtab, false,
+                pass_options, lm, true, intrinsic || is_aliased_runtime);
+        if (res.ok) {
+            mod1 = res.result;
+        } else {
+            error_message = res.error.message;
+        }
+    } else if (intrinsic) {
         std::string runtime_name = startswith(module_name, "lfortran_intrinsic_")
             ? module_name
             : "lfortran_intrinsic_" + module_name;
@@ -2066,7 +2081,8 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
         && !pass_options.gpu_offload_cuda
         && !pass_options.gpu_offload_hip;
     ASR::Module_t *mod2 = extract_module(*mod1);
-    if (target_name != module_name) {
+    if (target_name != module_name
+            || (is_unprefixed_runtime && target_name != std::string(mod2->m_name))) {
         std::string orig_mod_name = mod2->m_name;
         char *new_mod_name = s2c(al, target_name);
         mod2->m_name = new_mod_name;
@@ -2116,16 +2132,20 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                 // This is not very robust, we should store that information
                 // in the ASR itself, or encode in the name in a robust way,
                 // such as using `module_name@intrinsic`:
-                bool is_intrinsic = startswith(item, "lfortran_intrinsic");
+                bool is_aliased_dep = startswith(item, alias_prefix);
+                std::string dep_load_name = is_aliased_dep
+                    ? item.substr(alias_prefix.size()) : item;
+                bool is_intrinsic = !is_aliased_dep && startswith(item, "lfortran_intrinsic");
                 ASR::TranslationUnit_t *dep_mod1 = nullptr;
                 Result<ASR::TranslationUnit_t*, ErrorMessage> res
-                    = find_and_load_module(al, item, *symtab, is_intrinsic, pass_options, lm);
+                    = find_and_load_module(al, dep_load_name, *symtab, is_intrinsic,
+                        pass_options, lm, is_aliased_dep, is_aliased_dep);
                 std::string error_message = "Module '" + item + "' modfile was not found";
                 if (res.ok) {
                     dep_mod1 = res.result;
                 } else {
                     error_message =  res.error.message;
-                    if (!is_intrinsic) {
+                    if (!is_intrinsic && !is_aliased_dep) {
                         // Module not found as a regular module. Try intrinsic module
                         if (item == "iso_c_binding"
                             ||item == "iso_fortran_env") {
@@ -2146,6 +2166,16 @@ ASR::Module_t* load_module(Allocator &al, SymbolTable *symtab,
                     continue;
                 }
                 ASR::Module_t *dep_mod2 = extract_module(*dep_mod1);
+                if (is_aliased_dep && item != std::string(dep_mod2->m_name)) {
+                    std::string orig_mod_name = dep_mod2->m_name;
+                    char *new_mod_name = s2c(al, item);
+                    dep_mod2->m_name = new_mod_name;
+                    for (size_t j = 0; j < dep_mod2->n_dependencies; j++) {
+                        if (std::string(dep_mod2->m_dependencies[j]) == orig_mod_name) {
+                            dep_mod2->m_dependencies[j] = new_mod_name;
+                        }
+                    }
+                }
                 symtab->add_symbol(item, (ASR::symbol_t*)dep_mod2);
                 dep_mod2->m_symtab->parent = symtab;
                 dep_mod2->m_loaded_from_mod = true;
@@ -2271,16 +2301,21 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
             // of which a notebook has none.
             if (symtab->resolve_symbol(item)
                     == nullptr) {
-                bool is_intrinsic = startswith(item, "lfortran_intrinsic");
+                std::string alias_prefix(runtime_module_alias_prefix);
+                bool is_aliased_dep = startswith(item, alias_prefix);
+                std::string dep_load_name = is_aliased_dep
+                    ? item.substr(alias_prefix.size()) : item;
+                bool is_intrinsic = !is_aliased_dep && startswith(item, "lfortran_intrinsic");
                 ASR::TranslationUnit_t *mod1 = nullptr;
                 Result<ASR::TranslationUnit_t*, ErrorMessage> res
-                    = find_and_load_module(al, item, *symtab, is_intrinsic, pass_options, lm);
+                    = find_and_load_module(al, dep_load_name, *symtab, is_intrinsic,
+                        pass_options, lm, is_aliased_dep, is_aliased_dep);
                 std::string error_message = "Module '" + item + "' modfile was not found";
                 if (res.ok) {
                     mod1 = res.result;
                 } else {
                     error_message =  res.error.message;
-                    if (!is_intrinsic) {
+                    if (!is_intrinsic && !is_aliased_dep) {
                         // Module not found as a regular module. Try intrinsic module
                         if (item == "iso_c_binding"
                             ||item == "iso_fortran_env") {
@@ -2300,6 +2335,16 @@ void load_dependent_submodules(Allocator &al, SymbolTable *symtab,
                     err(error_message, loc);
                 }
                 ASR::Module_t *mod2 = extract_module(*mod1);
+                if (is_aliased_dep && item != std::string(mod2->m_name)) {
+                    std::string orig_mod_name = mod2->m_name;
+                    char *new_mod_name = s2c(al, item);
+                    mod2->m_name = new_mod_name;
+                    for (size_t j = 0; j < mod2->n_dependencies; j++) {
+                        if (std::string(mod2->m_dependencies[j]) == orig_mod_name) {
+                            mod2->m_dependencies[j] = new_mod_name;
+                        }
+                    }
+                }
                 symtab->add_symbol(item, (ASR::symbol_t*)mod2);
                 mod2->m_symtab->parent = symtab;
                 mod2->m_loaded_from_mod = true;
@@ -2704,10 +2749,15 @@ std::vector<std::filesystem::path> get_mod_files_dirs(
     return dirs;
 }
 
-bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options) {
+static bool modfile_exists_in_dirs(const std::string &msym,
+        const std::vector<std::pair<std::filesystem::path, bool>> &dirs,
+        bool include_non_runtime, bool include_runtime) {
     bool is_submodule = msym.find('@') != std::string::npos;
     std::filesystem::path filename {msym + (is_submodule ? ".smod" : ".mod")};
-    for (const auto &path : get_mod_files_dirs(pass_options)) {
+    for (const auto &[path, from_runtime_dir] : dirs) {
+        if (from_runtime_dir ? !include_runtime : !include_non_runtime) {
+            continue;
+        }
         std::filesystem::path full_path = path / filename;
         std::error_code ec;
         if (std::filesystem::is_regular_file(full_path, ec) && !ec) {
@@ -2720,17 +2770,34 @@ bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass
     return false;
 }
 
+bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options,
+                    bool include_runtime_dir) {
+    return modfile_exists_in_dirs(msym,
+        get_mod_files_dirs_with_provenance(pass_options, true),
+        true, include_runtime_dir);
+}
+
+bool runtime_modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options) {
+    return modfile_exists_in_dirs(msym,
+        get_mod_files_dirs_with_provenance(pass_options, true),
+        false, true);
+}
+
 Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al, const std::string &msym,
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
                                                 LCompilers::LocationManager &lm,
-                                                bool prefer_runtime_dir) {
+                                                bool prefer_runtime_dir,
+                                                bool runtime_dir_only) {
     bool is_submodule = msym.find('@') != std::string::npos;
     std::filesystem::path filename {msym + (is_submodule ? ".smod" : ".mod")};
     auto mod_files_dirs = get_mod_files_dirs_with_provenance(
-        pass_options, intrinsic || prefer_runtime_dir);
+        pass_options, intrinsic || prefer_runtime_dir || runtime_dir_only);
 
     for (const auto &[path, from_runtime_dir] : mod_files_dirs) {
+        if (runtime_dir_only && !from_runtime_dir) {
+            continue;
+        }
         std::string modfile;
         std::filesystem::path full_path = path / filename;
         if (read_file(full_path.string(), modfile)) {

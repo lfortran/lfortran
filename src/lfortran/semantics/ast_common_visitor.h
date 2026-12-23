@@ -38187,11 +38187,15 @@ public:
         }
     }
 
-    static bool is_standard_intrinsic_module(const std::string &name) {
+    static bool is_prefixed_intrinsic_module(const std::string &name) {
         return name == "iso_c_binding"
             || name == "iso_fortran_env"
             || name == "ieee_arithmetic"
             || name == "ieee_exceptions";
+    }
+
+    static bool is_intrinsic_module(const std::string &name) {
+        return is_prefixed_intrinsic_module(name) || name == "omp_lib";
     }
 
     // F2018 14.2.2: a nonintrinsic module is accessible to a USE statement at
@@ -38208,7 +38212,7 @@ public:
                 return true;
             }
         }
-        return ASRUtils::modfile_exists(name, compiler_options.po);
+        return ASRUtils::modfile_exists(name, compiler_options.po, /*include_runtime_dir=*/false);
     }
 
     // The module that the USE statement `x` accesses, by its name in the
@@ -38224,20 +38228,22 @@ public:
     };
 
     std::string intrinsic_module_tu_name(const std::string &name) {
-        std::string runtime = "lfortran_intrinsic_" + name;
+        std::string runtime = is_prefixed_intrinsic_module(name)
+            ? ("lfortran_intrinsic_" + name)
+            : (std::string(ASRUtils::runtime_module_alias_prefix) + name);
         if (name == "ieee_arithmetic" || name == "ieee_exceptions") {
             return runtime;
         }
-        // Keep iso_c_binding and iso_fortran_env under their short names in
-        // the TU scope when there is no conflicting nonintrinsic module or
-        // symbol of that name.
+        // Keep iso_c_binding, iso_fortran_env, and omp_lib under their short
+        // names in the TU scope when there is no conflicting nonintrinsic
+        // module or symbol of that name.
         SymbolTable *tu_scope = current_scope->get_tu_scope();
         ASR::symbol_t *sym = tu_scope->resolve_symbol(name);
         if (sym && !(ASR::is_a<ASR::Module_t>(*sym) &&
                 ASR::down_cast<ASR::Module_t>(sym)->m_intrinsic)) {
             return runtime;
         }
-        if (ASRUtils::modfile_exists(name, compiler_options.po)) {
+        if (ASRUtils::modfile_exists(name, compiler_options.po, /*include_runtime_dir=*/false)) {
             return runtime;
         }
         return name;
@@ -38249,7 +38255,7 @@ public:
             if (!AST::is_a<AST::SimpleAttribute_t>(*x.m_nature[i])) continue;
             switch (AST::down_cast<AST::SimpleAttribute_t>(x.m_nature[i])->m_attr) {
                 case AST::simple_attributeType::AttrIntrinsic:
-                    if (is_standard_intrinsic_module(name)) {
+                    if (is_intrinsic_module(name)) {
                         return {intrinsic_module_tu_name(name), true};
                     }
                     return {name, true};
@@ -38258,7 +38264,7 @@ public:
                 default: break;
             }
         }
-        if (is_standard_intrinsic_module(name) &&
+        if (is_intrinsic_module(name) &&
                 !nonintrinsic_module_accessible(name, x.base.base.loc)) {
             return {intrinsic_module_tu_name(name), true};
         }
@@ -38269,8 +38275,8 @@ public:
     // is imported from it. `t` is the symbol of `used.name` in scope, or
     // nullptr if the module is still to be loaded. A scoping unit cannot
     // access both the intrinsic and a nonintrinsic module of one name (F2018
-    // 14.2.2). An intrinsic module must be a standard intrinsic module provided
-    // by the runtime. Diagnostics name the module as the USE statement does.
+    // 14.2.2). An intrinsic module must be a compiler-provided intrinsic module
+    // from the runtime. Diagnostics name the module as the USE statement does.
     void check_used_module(const AST::Use_t &x, const UsedModule &used, ASR::symbol_t *t) {
         std::string written = to_lower(x.m_module);
         auto access = used_module_natures.insert({{current_scope, written}, used.intrinsic});
@@ -38279,24 +38285,28 @@ public:
             error = "a scoping unit cannot access both the intrinsic and a "
                 "nonintrinsic module '" + written + "'";
         } else if (used.intrinsic) {
-            if (!is_standard_intrinsic_module(written)) {
+            if (!is_intrinsic_module(written)) {
                 error = "intrinsic module '" + written + "' was not found";
             } else if (t && !(ASR::is_a<ASR::Module_t>(*t) &&
                     ASR::down_cast<ASR::Module_t>(t)->m_intrinsic)) {
                 error = "intrinsic module '" + written + "' conflicts with '" + used.name +
                     "' of the program: LFortran provides the intrinsic module under that name";
-            } else if (!t && !ASRUtils::modfile_exists(
-                    "lfortran_intrinsic_" + written, compiler_options.po)) {
+            } else if (!t && !(is_prefixed_intrinsic_module(written)
+                    ? ASRUtils::modfile_exists("lfortran_intrinsic_" + written, compiler_options.po)
+                    : ASRUtils::runtime_modfile_exists(written, compiler_options.po))) {
                 error = "intrinsic module '" + written + "' was not found";
             } else {
                 return;
             }
         } else {
             // A nonintrinsic USE must not resolve to an already-loaded
-            // standard intrinsic module stored under its short name.
-            if (is_standard_intrinsic_module(written) && t &&
-                    ASR::is_a<ASR::Module_t>(*t) &&
-                    ASR::down_cast<ASR::Module_t>(t)->m_intrinsic) {
+            // intrinsic module stored under its short name, or to a
+            // compiler-provided runtime module (such as omp_lib).
+            if (is_intrinsic_module(written) &&
+                    ((t && ASR::is_a<ASR::Module_t>(*t) &&
+                      ASR::down_cast<ASR::Module_t>(t)->m_intrinsic) ||
+                     (!t && !ASRUtils::modfile_exists(
+                         written, compiler_options.po, /*include_runtime_dir=*/false)))) {
                 error = "Module '" + written + "' modfile was not found";
             } else {
                 return;

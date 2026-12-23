@@ -2563,10 +2563,15 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> find_and_load_module(Allocator &al
                                                 SymbolTable &symtab, bool intrinsic,
                                                 LCompilers::PassOptions& pass_options,
                                                 LCompilers::LocationManager &lm,
-                                                bool prefer_runtime_dir = false);
+                                                bool prefer_runtime_dir = false,
+                                                bool runtime_dir_only = false);
 
 // Whether find_and_load_module finds a modfile of the module `msym`.
-bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options);
+bool modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options,
+                    bool include_runtime_dir = true);
+
+// Whether a modfile of the module `msym` exists in `runtime_library_dir`.
+bool runtime_modfile_exists(const std::string &msym, const LCompilers::PassOptions &pass_options);
 
 // Convert an ASR module or submodule name (e.g. "m1@sub") into a linker-safe
 // identifier fragment using only [A-Za-z0-9_]. Regular module names stay

@@ -4298,7 +4298,11 @@ int merge_monolithic_asr_units(
         if (!LCompilers::startswith(mod_name, "lfortran_intrinsic_")) {
             if (auto *m = get_matching("lfortran_intrinsic_" + mod_name, true)) return m;
         }
-        if (!LCompilers::startswith(mod_name, LCompilers::ASRUtils::runtime_module_alias_prefix)) {
+        if (LCompilers::startswith(mod_name, LCompilers::ASRUtils::runtime_module_alias_prefix)) {
+            std::string short_name = mod_name.substr(
+                std::strlen(LCompilers::ASRUtils::runtime_module_alias_prefix));
+            if (auto *m = get_matching(short_name, true)) return m;
+        } else {
             if (auto *m = get_matching(
                     std::string(LCompilers::ASRUtils::runtime_module_alias_prefix) + mod_name,
                     true)) {

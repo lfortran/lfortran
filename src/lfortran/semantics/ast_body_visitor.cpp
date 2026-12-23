@@ -933,11 +933,18 @@ public:
             }
             auto used = visitor->used_module(x);
             std::string msym = used.name;
+            std::string written = to_lower(x.m_module);
             SymbolTable *tu = scope->get_tu_scope();
             ASR::symbol_t *sym = tu->get_symbol(msym);
             if (!sym) {
                 if (used.intrinsic &&
-                        !visitor->is_standard_intrinsic_module(to_lower(x.m_module))) {
+                        !visitor->is_intrinsic_module(written)) {
+                    return;
+                }
+                if (!used.intrinsic && visitor->is_intrinsic_module(written) &&
+                        !ASRUtils::modfile_exists(
+                            msym, visitor->compiler_options.po,
+                            /*include_runtime_dir=*/false)) {
                     return;
                 }
                 // A use inside BLOCK is not loaded by the symbol-table pass.
@@ -958,6 +965,11 @@ public:
                 return;
             }
             ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(sym);
+            if ((used.intrinsic && !mod->m_intrinsic) ||
+                    (!used.intrinsic && visitor->is_intrinsic_module(written) &&
+                     mod->m_intrinsic)) {
+                return;
+            }
             for (auto &item : mod->m_symtab->get_scope()) {
                 if (blanket_use_imports(item.second)) {
                     locals.insert(to_lower(item.first));
