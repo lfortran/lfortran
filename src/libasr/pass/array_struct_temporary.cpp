@@ -339,6 +339,27 @@ ASR::ttype_t* with_string_length_of(Allocator& al, ASR::ttype_t* type,
     });
 }
 
+// The array type `type` with all extents of `array`, which has the same rank
+ASR::ttype_t* with_extents_of(Allocator& al, ASR::ttype_t* type, ASR::expr_t* array) {
+    ASR::dimension_t *dims, *array_dims;
+    size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, dims);
+    ASRUtils::extract_dimensions_from_ttype(ASRUtils::expr_type(array), array_dims);
+    Vec<ASR::dimension_t> new_dims;
+    new_dims.reserve(al, n_dims);
+    for (size_t i = 0; i < n_dims; i++) {
+        ASR::dimension_t dim = dims[i];
+        if (dim.m_length) {
+            dim.m_length = CastingUtil::perform_casting(
+                array_dims[i].m_length ? array_dims[i].m_length :
+                    ASRUtils::get_size(array, i + 1, al),
+                ASRUtils::expr_type(dims[i].m_length), al, dim.loc);
+        }
+        new_dims.push_back(al, dim);
+    }
+    return ASRUtils::duplicate_type(al, type, &new_dims,
+        ASRUtils::extract_physical_type(type), true);
+}
+
 ASR::expr_t* rebuild_array_physical_cast(Allocator& al,
         ASR::ArrayPhysicalCast_t* cast, ASR::expr_t* prepared_arg=nullptr) {
     ASR::expr_t* arg = prepared_arg ? prepared_arg : cast->m_arg;
@@ -348,11 +369,14 @@ ASR::expr_t* rebuild_array_physical_cast(Allocator& al,
             ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(arg))) {
         ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
         type = rebind_prepared_array_shape(al, type, arg);
-        if (type != cast->m_type && ASRUtils::is_character(*type) &&
-                ASRUtils::is_character(*arg_type)) {
-            // The extents count elements of the operand now, not those of a
-            // dummy argument, which can have another length.
-            type = with_string_length_of(al, type, arg_type);
+        if (type != cast->m_type) {
+            // The shape is the one of the operand now. Its constant extents
+            // and its character length must not be left as those of a dummy
+            // argument, which can have another shape and another length.
+            type = with_extents_of(al, type, arg);
+            if (ASRUtils::is_character(*type) && ASRUtils::is_character(*arg_type)) {
+                type = with_string_length_of(al, type, arg_type);
+            }
         }
     }
     return ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(al,
