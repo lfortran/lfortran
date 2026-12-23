@@ -11082,6 +11082,27 @@ public:
         return false;
     }
 
+    // Whether `sym` is an external procedure declared in the current scope
+    // itself. An external procedure of the host does not count: a declaration
+    // of `sym` in an inner scope, such as an internal procedure, a BLOCK or a
+    // derived type definition, declares another entity.
+    bool is_external_in_current_scope(const std::string &sym) {
+        if (!check_is_external(sym)) {
+            return false;
+        }
+        ASR::symbol_t *local = current_scope->get_symbol(sym);
+        if (local == nullptr) {
+            return cell_procedure_for_declaration(sym) != nullptr;
+        }
+        if (ASR::is_a<ASR::Variable_t>(*local)) {
+            // An attribute statement declares a variable without a type.
+            ASR::ttype_t *type = ASR::down_cast<ASR::Variable_t>(local)->m_type;
+            return type != nullptr && ASR::is_a<ASR::FunctionType_t>(
+                *ASRUtils::type_get_past_pointer(type));
+        }
+        return ASR::is_a<ASR::Function_t>(*local);
+    }
+
     bool check_is_explicit_intrinsic(std::string sym, SymbolTable* scope=nullptr) {
         if (scope == nullptr &&
             std::find(explicit_intrinsic_procedures.begin(),
@@ -14107,7 +14128,7 @@ public:
                 bool is_implicitly_declared = false;
                 bool is_dimension_star = false;
                 bool is_assumed_rank = false;
-                bool is_external = check_is_external(sym);
+                bool is_external = is_external_in_current_scope(sym);
                 bool is_attr_external = false;
                 ASR::accessType s_access = dflt_access;
                 ASR::presenceType s_presence = dflt_presence;
