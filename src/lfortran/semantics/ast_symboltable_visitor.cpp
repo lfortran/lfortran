@@ -1782,14 +1782,14 @@ public:
             const std::string &module_name,
             const std::map<std::string, ASR::ttype_t*> &module_implicit_dictionary) {
         // Procedures with the INTRINSIC attribute have no symbol of their own
-        // in the module. An intrinsic procedure that a used module makes
-        // public has no symbol here either, so an intrinsic procedure name
-        // that a plain USE statement can bring in is accepted as well.
+        // in the module. An intrinsic procedure is also accessible without
+        // that attribute, so the name of one is accepted as well. A procedure
+        // of an intrinsic module such as ieee_arithmetic has no symbol here
+        // either, but only a USE statement makes it accessible.
         auto is_fortran_intrinsic = [&](const std::string &name) {
             return !is_non_fortran_registry_intrinsic(name) &&
                 (is_intrinsic_registry_function(name) ||
                  is_intrinsic_registry_subroutine(name) ||
-                 intrinsic_procedures.is_intrinsic(name) ||
                  name == "dble" || name == "float" || name == "dfloat" ||
                  name == "loc");
         };
@@ -1843,7 +1843,9 @@ public:
                 std::string name = to_lower(d->m_syms[j].m_name);
                 if (current_scope->get_symbol(name) != nullptr ||
                         intrinsic_names.count(name) > 0 ||
-                        (use_without_only && is_fortran_intrinsic(name))) {
+                        is_fortran_intrinsic(name) ||
+                        (use_without_only &&
+                            intrinsic_procedures.is_intrinsic(name))) {
                     continue;
                 }
                 auto implicit_type = module_implicit_dictionary.find(

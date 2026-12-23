@@ -7069,3 +7069,13 @@ subroutine cc1_reshape_shape_size(cc1_rs_v, cc1_rs_s, cc1_rs_n)
     cc1_rs_k = 1
     print *, reshape(cc1_rs_v, [integer(8) :: (cc1_rs_s(cc1_rs_i), cc1_rs_i=1,cc1_rs_n), cc1_rs_k(1:1)])  ! {Error} `shape` array in reshape intrinsic should be of constant size
 end subroutine cc1_reshape_shape_size
+
+! Without a USE statement, only the names of intrinsic procedures are accepted
+! in addition to the entities of the module.
+module cc1_access_stmt_no_use_m
+    implicit none
+    private :: aint, sqrt
+    private :: cc1_asn_missing  ! {Error} 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    public :: ieee_value  ! {Error} 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+    private :: newunit  ! {Error} 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+end module
