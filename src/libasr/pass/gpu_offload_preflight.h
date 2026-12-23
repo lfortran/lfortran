@@ -749,8 +749,8 @@ inline ASR::expr_t* gpu_reduction_identity(Allocator &al,
             ASR::integerbozType::Decimal));
     };
     auto fraction = [&](double v) {
-        return ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, v,
-            ASRUtils::duplicate_type(al, t)));
+        return ASRUtils::make_RealConstant_util(al, loc, v,
+            ASRUtils::duplicate_type(al, t));
     };
     auto truth = [&](bool v) {
         return ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, v,

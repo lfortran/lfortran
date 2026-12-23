@@ -25,6 +25,7 @@ ArraySection
 ArraySize
 ArrayTranspose
 BitCast
+BufferCast
 Cast
 CLoc
 CoarrayRef

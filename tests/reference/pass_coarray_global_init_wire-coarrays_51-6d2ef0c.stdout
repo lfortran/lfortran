@@ -28,10 +28,10 @@
                     []
                     ()
                 ),
-            __module_coarrays_51_a_ca__coarray_data:
+            __module_13_coarrays_51_a_ca__coarray_data:
                 (Variable
                     1
-                    __module_coarrays_51_a_ca__coarray_data
+                    __module_13_coarrays_51_a_ca__coarray_data
                     []
                     Local
                     ()
@@ -56,10 +56,10 @@
                     []
                     ()
                 ),
-            __module_coarrays_51_a_ca__coarray_handle:
+            __module_13_coarrays_51_a_ca__coarray_handle:
                 (Variable
                     1
-                    __module_coarrays_51_a_ca__coarray_handle
+                    __module_13_coarrays_51_a_ca__coarray_handle
                     []
                     Local
                     ()
@@ -89,10 +89,10 @@
                     []
                     ()
                 ),
-            __module_coarrays_51_b_cb__coarray_data:
+            __module_13_coarrays_51_b_cb__coarray_data:
                 (Variable
                     1
-                    __module_coarrays_51_b_cb__coarray_data
+                    __module_13_coarrays_51_b_cb__coarray_data
                     []
                     Local
                     ()
@@ -117,10 +117,10 @@
                     []
                     ()
                 ),
-            __module_coarrays_51_b_cb__coarray_handle:
+            __module_13_coarrays_51_b_cb__coarray_handle:
                 (Variable
                     1
-                    __module_coarrays_51_b_cb__coarray_handle
+                    __module_13_coarrays_51_b_cb__coarray_handle
                     []
                     Local
                     ()
@@ -150,14 +150,14 @@
                     []
                     ()
                 ),
-            __module_prif_prif_dummy_team_descriptor:
+            __module_4_prif_prif_dummy_team_descriptor:
                 (Struct
                     (SymbolTable
                         12
                         {
                             
                         })
-                    __module_prif_prif_dummy_team_descriptor
+                    __module_4_prif_prif_dummy_team_descriptor
                     (StructType
                         []
                         []
@@ -178,7 +178,7 @@
                     []
                     ()
                 ),
-            __module_prif_prif_error_stop:
+            __module_4_prif_prif_error_stop:
                 (Function
                     (SymbolTable
                         18
@@ -262,7 +262,7 @@
                                     ()
                                 )
                         })
-                    __module_prif_prif_error_stop
+                    __module_4_prif_prif_error_stop
                     (FunctionType
                         [(Logical 1)
                         (Integer 4)
@@ -270,7 +270,7 @@
                         ()
                         Source
                         Interface
-                        "__module_prif_prif_error_stop"
+                        "__module_4_prif_prif_error_stop"
                         .false.
                         .false.
                         .false.
@@ -291,7 +291,7 @@
                     .false.
                     ()
                 ),
-            __module_prif_prif_get:
+            __module_4_prif_prif_get:
                 (Function
                     (SymbolTable
                         20
@@ -516,7 +516,7 @@
                                     ()
                                 )
                         })
-                    __module_prif_prif_get
+                    __module_4_prif_prif_get
                     (FunctionType
                         [(Integer 4)
                         (StructType
@@ -540,7 +540,7 @@
                         ()
                         Source
                         Interface
-                        "__module_prif_prif_get"
+                        "__module_4_prif_prif_get"
                         .false.
                         .false.
                         .false.
@@ -566,7 +566,7 @@
                     .false.
                     ()
                 ),
-            __module_prif_prif_init:
+            __module_4_prif_prif_init:
                 (Function
                     (SymbolTable
                         9
@@ -584,7 +584,7 @@
                                     ()
                                     Source
                                     Public
-                                    Required
+                                    Optional
                                     .false.
                                     .false.
                                     .false.
@@ -598,13 +598,13 @@
                                     ()
                                 )
                         })
-                    __module_prif_prif_init
+                    __module_4_prif_prif_init
                     (FunctionType
                         [(Integer 4)]
                         ()
                         Source
                         Interface
-                        "__module_prif_prif_init"
+                        "__module_4_prif_prif_init"
                         .false.
                         .false.
                         .false.
@@ -623,7 +623,7 @@
                     .false.
                     ()
                 ),
-            __module_prif_prif_initial_team_index:
+            __module_4_prif_prif_initial_team_index:
                 (Function
                     (SymbolTable
                         19
@@ -746,7 +746,7 @@
                                     ()
                                 )
                         })
-                    __module_prif_prif_initial_team_index
+                    __module_4_prif_prif_initial_team_index
                     (FunctionType
                         [(StructType
                             [(CPtr
@@ -768,7 +768,7 @@
                         ()
                         Source
                         Interface
-                        "__module_prif_prif_initial_team_index"
+                        "__module_4_prif_prif_initial_team_index"
                         .false.
                         .false.
                         .false.
@@ -790,7 +790,7 @@
                     .false.
                     ()
                 ),
-            __module_prif_prif_stop:
+            __module_4_prif_prif_stop:
                 (Function
                     (SymbolTable
                         14
@@ -874,7 +874,7 @@
                                     ()
                                 )
                         })
-                    __module_prif_prif_stop
+                    __module_4_prif_prif_stop
                     (FunctionType
                         [(Logical 1)
                         (Integer 4)
@@ -882,7 +882,7 @@
                         ()
                         Source
                         Interface
-                        "__module_prif_prif_stop"
+                        "__module_4_prif_prif_stop"
                         .false.
                         .false.
                         .false.
@@ -903,7 +903,7 @@
                     .false.
                     ()
                 ),
-            __module_prif_prif_sync_all:
+            __module_4_prif_prif_sync_all:
                 (Function
                     (SymbolTable
                         13
@@ -989,7 +989,7 @@
                                     ()
                                 )
                         })
-                    __module_prif_prif_sync_all
+                    __module_4_prif_prif_sync_all
                     (FunctionType
                         [(Integer 4)
                         (String 1 () AssumedLength DescriptorString)
@@ -999,7 +999,7 @@
                         ()
                         Source
                         Interface
-                        "__module_prif_prif_sync_all"
+                        "__module_4_prif_prif_sync_all"
                         .false.
                         .false.
                         .false.
@@ -1020,7 +1020,7 @@
                     .false.
                     ()
                 ),
-            __module_prif_prif_team_type:
+            __module_4_prif_prif_team_type:
                 (Struct
                     (SymbolTable
                         11
@@ -1042,7 +1042,7 @@
                                             .false.
                                         )
                                     )
-                                    1 __module_prif_prif_dummy_team_descriptor
+                                    1 __module_4_prif_prif_dummy_team_descriptor
                                     Source
                                     Private
                                     Required
@@ -1059,7 +1059,7 @@
                                     ()
                                 )
                         })
-                    __module_prif_prif_team_type
+                    __module_4_prif_prif_team_type
                     (StructType
                         [(Pointer
                             (StructType
@@ -1087,7 +1087,7 @@
                     []
                     ()
                 ),
-            __module_prif_prif_this_image_no_coarray:
+            __module_4_prif_prif_this_image_no_coarray:
                 (Function
                     (SymbolTable
                         10
@@ -1114,7 +1114,7 @@
                                         .true.
                                         .false.
                                     )
-                                    1 __module_prif_prif_team_type
+                                    1 __module_4_prif_prif_team_type
                                     Source
                                     Public
                                     Optional
@@ -1157,7 +1157,7 @@
                                     ()
                                 )
                         })
-                    __module_prif_prif_this_image_no_coarray
+                    __module_4_prif_prif_this_image_no_coarray
                     (FunctionType
                         [(StructType
                             [(Pointer
@@ -1176,7 +1176,7 @@
                         ()
                         Source
                         Interface
-                        "__module_prif_prif_this_image_no_coarray"
+                        "__module_4_prif_prif_this_image_no_coarray"
                         .false.
                         .false.
                         .true.
@@ -1507,32 +1507,6 @@
                                     []
                                     pts
                                     Public
-                                ),
-                            stat:
-                                (Variable
-                                    2
-                                    stat
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (Integer 4)
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
                                 )
                         })
                     coarrays_51
@@ -1546,14 +1520,14 @@
                         .false.
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_init
+                        1 __module_4_prif_prif_init
                         ()
-                        [((Var 2 stat))]
+                        [(())]
                         ()
                         .false.
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_this_image_no_coarray
+                        1 __module_4_prif_prif_this_image_no_coarray
                         ()
                         [(())
                         ((Var 1 __lfortran_caf_initial_image_index))]
@@ -1561,7 +1535,7 @@
                         .false.
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_sync_all
+                        1 __module_4_prif_prif_sync_all
                         ()
                         [(())
                         (())
@@ -1595,7 +1569,7 @@
                             ()
                         )
                         [(SubroutineCall
-                            1 __module_prif_prif_error_stop
+                            1 __module_4_prif_prif_error_stop
                             ()
                             [((LogicalConstant
                                 .false.
@@ -1618,7 +1592,7 @@
                             ()
                         )
                         [(SubroutineCall
-                            1 __module_prif_prif_error_stop
+                            1 __module_4_prif_prif_error_stop
                             ()
                             [((LogicalConstant
                                 .false.
@@ -1660,7 +1634,7 @@
                             ()
                         )
                         [(SubroutineCall
-                            1 __module_prif_prif_error_stop
+                            1 __module_4_prif_prif_error_stop
                             ()
                             [((LogicalConstant
                                 .false.
@@ -1702,7 +1676,7 @@
                             ()
                         )
                         [(SubroutineCall
-                            1 __module_prif_prif_error_stop
+                            1 __module_4_prif_prif_error_stop
                             ()
                             [((LogicalConstant
                                 .false.
@@ -1724,7 +1698,7 @@
                             ()
                         )
                         [(SubroutineCall
-                            1 __module_prif_prif_error_stop
+                            1 __module_4_prif_prif_error_stop
                             ()
                             [((LogicalConstant
                                 .false.
@@ -1768,7 +1742,7 @@
                         .false.
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_sync_all
+                        1 __module_4_prif_prif_sync_all
                         ()
                         [(())
                         (())
@@ -1777,9 +1751,9 @@
                         .false.
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_initial_team_index
+                        1 __module_4_prif_prif_initial_team_index
                         ()
-                        [((Var 1 __module_coarrays_51_a_ca__coarray_handle))
+                        [((Var 1 __module_13_coarrays_51_a_ca__coarray_handle))
                         ((ArrayPhysicalCast
                             (ArrayConstructor
                                 [(Cast
@@ -1828,10 +1802,10 @@
                         .false.
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_get
+                        1 __module_4_prif_prif_get
                         ()
                         [((Var 2 __caf_image))
-                        ((Var 1 __module_coarrays_51_a_ca__coarray_handle))
+                        ((Var 1 __module_13_coarrays_51_a_ca__coarray_handle))
                         ((IntegerConstant 0 (Integer 8) Decimal))
                         ((PointerToCPtr
                             (GetPointer
@@ -1863,7 +1837,7 @@
                             ()
                         )
                         [(SubroutineCall
-                            1 __module_prif_prif_error_stop
+                            1 __module_4_prif_prif_error_stop
                             ()
                             [((LogicalConstant
                                 .false.
@@ -1877,9 +1851,9 @@
                         []
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_initial_team_index
+                        1 __module_4_prif_prif_initial_team_index
                         ()
-                        [((Var 1 __module_coarrays_51_b_cb__coarray_handle))
+                        [((Var 1 __module_13_coarrays_51_b_cb__coarray_handle))
                         ((ArrayPhysicalCast
                             (ArrayConstructor
                                 [(Cast
@@ -1928,10 +1902,10 @@
                         .false.
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_get
+                        1 __module_4_prif_prif_get
                         ()
                         [((Var 2 __caf_image1))
-                        ((Var 1 __module_coarrays_51_b_cb__coarray_handle))
+                        ((Var 1 __module_13_coarrays_51_b_cb__coarray_handle))
                         ((IntegerConstant 0 (Integer 8) Decimal))
                         ((PointerToCPtr
                             (GetPointer
@@ -1963,7 +1937,7 @@
                             ()
                         )
                         [(SubroutineCall
-                            1 __module_prif_prif_error_stop
+                            1 __module_4_prif_prif_error_stop
                             ()
                             [((LogicalConstant
                                 .false.
@@ -1977,7 +1951,7 @@
                         []
                     )
                     (SubroutineCall
-                        1 __module_prif_prif_stop
+                        1 __module_4_prif_prif_stop
                         ()
                         [((LogicalConstant
                             .false.
@@ -2418,11 +2392,11 @@
                         .false.
                         Host
                     )
-                    [__module_prif_prif_this_image_no_coarray]
+                    [__module_4_prif_prif_this_image_no_coarray]
                     []
                     [(SubroutineCall
-                        1 __module_prif_prif_this_image_no_coarray
-                        1 __module_prif_prif_this_image_no_coarray
+                        1 __module_4_prif_prif_this_image_no_coarray
+                        1 __module_4_prif_prif_this_image_no_coarray
                         [(())
                         ((Var 17 lcompilers_prif_this_image))]
                         ()

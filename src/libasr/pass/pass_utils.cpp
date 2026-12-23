@@ -1145,6 +1145,26 @@ namespace LCompilers {
                 shape_differs = shape_differs == nullptr ? dim_differs
                     : b.Or(shape_differs, dim_differs);
             }
+            if (ASRUtils::is_character(*ASRUtils::expr_type(alloc_arg.m_a))) {
+                if (alloc_arg.m_len_expr != nullptr) {
+                    ASR::ttype_t* int64_type = ASRUtils::TYPE(
+                        ASR::make_Integer_t(al, loc, 8));
+                    ASR::expr_t* current_len = ASRUtils::EXPR(ASR::make_StringLen_t(
+                        al, loc, d.duplicate_expr(alloc_arg.m_a), int64_type, nullptr));
+                    ASR::expr_t* desired_len = d.duplicate_expr(alloc_arg.m_len_expr);
+                    if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(desired_len))
+                            != 8) {
+                        desired_len = b.i2i_t(desired_len, int64_type);
+                    }
+                    ASR::expr_t* len_differs = b.NotEq(current_len, desired_len);
+                    shape_differs = shape_differs == nullptr ? len_differs
+                        : b.Or(shape_differs, len_differs);
+                } else {
+                    LCOMPILERS_ASSERT_MSG(
+                        ASRUtils::get_string_type(alloc_arg.m_a)->m_len_kind != ASR::DeferredLength,
+                        "Deferred length strings must have length provided when allocating");
+                }
+            }
             if (shape_differs == nullptr) {
                 shape_differs = b.bool_t(false, ASRUtils::TYPE(
                     ASR::make_Logical_t(al, loc, 4)));

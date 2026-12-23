@@ -74,9 +74,14 @@ namespace LCompilers::CommandLineInterface {
         bool save_temps = false;
         bool print_c_include_dir = false;
         bool fixed_form_infer = false;
+        bool fixed_form_explicit = false;
         bool cpp = false;
         bool cpp_infer = false;
         bool no_cpp = false;
+        bool cpp_explicit = false;
+        bool explicit_bounds_checking = false;
+        bool explicit_realloc_lhs = false;
+        bool explicit_color = false;
 
         // LSP specific options
         bool show_errors = false;
@@ -105,6 +110,11 @@ namespace LCompilers::CommandLineInterface {
         std::vector<std::string> option_warnings;
 
         CompilerOptions compiler_options;
+
+        // Compute per-file CompilerOptions so mixed fixed/free form and
+        // preprocessed/non-preprocessed files in one invocation each get the
+        // right settings while explicit CLI flags still override inference.
+        CompilerOptions compiler_options_for_file(const std::string &source_file) const;
     }; // struct LFortranCommandLineOpts
 
     class LFortranCommandLineParser {

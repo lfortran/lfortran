@@ -1,3 +1,4 @@
+#include <functional>
 #include <libasr/asr.h>
 #include <libasr/asr_builder.h>
 #include <libasr/asr_utils.h>
@@ -865,7 +866,7 @@ class PRIFInterface {
         }
 
         std::string get_mangled_name(const std::string& module_name, const std::string& symbol_name) {
-            return "__module_" + module_name + "_" + symbol_name;
+            return ASRUtils::mangle_module_symbol(module_name, symbol_name);
         }
 
         // Create the prif_coarray_cleanup_interface Function symbol.
@@ -1155,11 +1156,11 @@ class PRIFInterface {
             SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int32_type = int32;
-            // exit_code: integer(c_int), intent(out), optional
+            // stat: integer(c_int), intent(out), optional (since PRIF 0.9)
             ASR::symbol_t *ec_sym = declare_variable(
                 fn_symtab, loc, "stat", int32_type, ASR::intentType::Out, nullptr,
                 ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
+                ASR::presenceType::Optional, false);
             ASR::expr_t *ec_expr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, ec_sym));
             Vec<ASR::expr_t*> args; args.reserve(al, 1);
             args.push_back(al, ec_expr);
@@ -3271,24 +3272,12 @@ class PRIFInterface {
             return fn_name;
         }
 
-        // Emit a prif_init(exit_code) call into body, declaring exit_code
-        // in the given scope. Reusable by both generate_tu_init_function
-        // and visit_Program.
-        void emit_prif_init_call(SymbolTable *scope, const Location &loc,
-                                 Vec<ASR::stmt_t*> &body) {
-            ASR::ttype_t *int32_type = ASRUtils::TYPE(
-                ASR::make_Integer_t(al, loc, 4));
-            ASR::symbol_t *ec_sym = declare_variable(
-                scope, loc, "stat", int32_type,
-                ASR::intentType::Local, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
-            ASR::expr_t *ec_expr = ASRUtils::EXPR(
-                ASR::make_Var_t(al, loc, ec_sym));
+        // Emit a prif_init() call into body (without optional stat).
+        // Reusable by both generate_tu_init_function and visit_Program.
+        void emit_prif_init_call(const Location &loc, Vec<ASR::stmt_t*> &body) {
             ASR::symbol_t *init_sub = get_or_create_prif_init_sub(loc);
             Vec<ASR::call_arg_t> init_args; init_args.reserve(al, 1);
-            ASR::call_arg_t ec_arg; ec_arg.loc = loc;
-            ec_arg.m_value = ec_expr;
+            ASR::call_arg_t ec_arg; ec_arg.loc = loc; ec_arg.m_value = nullptr;
             init_args.push_back(al, ec_arg);
             body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
                 al, loc, init_sub, nullptr,
@@ -3426,7 +3415,7 @@ class PRIFInterface {
                 body.reserve(al, by_owner[owner].size() * 3 + 1);
                 // prif_init is idempotent and this initializer can be the
                 // first thing in the program that needs the runtime.
-                emit_prif_init_call(fn->m_symtab, loc, body);
+                emit_prif_init_call(loc, body);
                 emit_saved_coarray_inits(by_owner[owner], fn->m_symtab, loc, body);
                 // Ahead of whatever the initializer already holds: an
                 // initialization can read a coarray, as `integer, pointer ::
@@ -3455,7 +3444,7 @@ class PRIFInterface {
 
             // prif_init() must run first since the target starts this before
             // main(), before the program body's own prif_init call.
-            emit_prif_init_call(fn_symtab, loc, body);
+            emit_prif_init_call(loc, body);
 
             emit_saved_coarray_inits(indices, fn_symtab, loc, body);
 
@@ -5934,9 +5923,8 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
         // the BLOCKs it leaves, innermost first (see BlockLeaveCollector).
         std::map<const ASR::stmt_t*, std::vector<ASR::Block_t*>> blocks_left;
 
-        void emit_packed_co_broadcast(const Location &loc,
-                ASR::expr_t* a, ASR::expr_t* source_image,
-                ASR::expr_t* stat, ASR::expr_t* errmsg,
+        void emit_packed_collective(const Location &loc, ASR::expr_t* a,
+                const std::function<ASR::stmt_t*(ASR::expr_t*)> &make_call,
                 Vec<ASR::stmt_t*> &body) {
             SymbolTable* scope = current_scope;
             if (!scope) scope = replacer.prif.get_global_scope();
@@ -5954,7 +5942,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             }
             ASRUtils::ASRBuilder b(replacer.al, loc);
             int n_dims = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(a));
-            LCOMPILERS_ASSERT_MSG(n_dims >= 1, "emit_packed_co_broadcast called for non-array")
+            LCOMPILERS_ASSERT_MSG(n_dims >= 1, "emit_packed_collective called for non-array")
             ASR::ttype_t* elem_type = ASRUtils::extract_type(ASRUtils::expr_type(a));
             Vec<ASR::dimension_t> empty_dims; empty_dims.reserve(replacer.al, n_dims);
             for (int i = 0; i < n_dims; i++) {
@@ -6002,13 +5990,11 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             Vec<ASR::expr_t*> dealloc_vars; dealloc_vars.reserve(replacer.al, 1);
             dealloc_vars.push_back(replacer.al, tmp_var);
 
-            ASR::stmt_t* call_orig = replacer.prif.make_prif_co_broadcast_call(
-                loc, a, source_image, stat, errmsg);
-            ASR::stmt_t* call_tmp = replacer.prif.make_prif_co_broadcast_call(
-                loc, tmp_var, source_image, stat, errmsg);
+            ASR::stmt_t* call_orig = make_call(a);
+            ASR::stmt_t* call_tmp = make_call(tmp_var);
 
             Vec<ASR::stmt_t*> then_body; then_body.reserve(replacer.al, 5);
-            // Localized workaround for lfortran issue #2979: pack a
+            // Localized workaround for lfortran issues #2979 and #21198: pack a
             // non-contiguous CoBroadcast array into a contiguous temp at
             // the call site. This handles the `contiguous a(..)` dummy
             // inside `contiguous_co_broadcast` when the generic
@@ -6032,6 +6018,24 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             ASR::stmt_t* if_stmt = ASRUtils::STMT(ASR::make_If_t(
                 replacer.al, loc, nullptr, not_cont, then_body.p, then_body.n, else_body.p, else_body.n));
             body.push_back(replacer.al, if_stmt);
+        }
+
+        // A CoSum, CoMax or CoMin of an array goes through a contiguous
+        // temporary when the array is not contiguous at run time.
+        void emit_co_minmaxsum(const Location &loc, const std::string &prif_name,
+                ASR::expr_t* a, ASR::expr_t* result_image, ASR::expr_t* stat,
+                ASR::expr_t* errmsg, Vec<ASR::stmt_t*> &body) {
+            ASR::ttype_t* a_type = ASRUtils::expr_type(a);
+            if (ASRUtils::is_array(a_type)
+                    && !ASRUtils::is_character(*ASRUtils::extract_type(a_type))) {
+                emit_packed_collective(loc, a, [&](ASR::expr_t *arg) {
+                    return replacer.prif.make_prif_co_minmaxsum_call(
+                        loc, prif_name, arg, result_image, stat, errmsg);
+                }, body);
+            } else {
+                body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
+                    loc, prif_name, a, result_image, stat, errmsg));
+            }
         }
 
     public:
@@ -6264,8 +6268,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (x->n_args >= 3) stat = x->m_args[2];
                         if (x->n_args >= 4) errmsg = x->m_args[3];
                         
-                        body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
-                            x->base.base.loc, "prif_co_sum", a, result_image, stat, errmsg));
+                        emit_co_minmaxsum(x->base.base.loc, "prif_co_sum", a, result_image, stat, errmsg, body);
                     } 
                     else if (intrinsic_name == "CoMax") {
                         ASR::expr_t *a = nullptr;
@@ -6277,8 +6280,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (x->n_args >= 3) stat = x->m_args[2];
                         if (x->n_args >= 4) errmsg = x->m_args[3];
                         
-                        body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
-                            x->base.base.loc, "prif_co_max", a, result_image, stat, errmsg));
+                        emit_co_minmaxsum(x->base.base.loc, "prif_co_max", a, result_image, stat, errmsg, body);
                     }
                     else if (intrinsic_name == "CoMin") {
                         ASR::expr_t *a = nullptr;
@@ -6290,8 +6292,7 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         if (x->n_args >= 3) stat = x->m_args[2];
                         if (x->n_args >= 4) errmsg = x->m_args[3];
                              
-                        body.push_back(replacer.al, replacer.prif.make_prif_co_minmaxsum_call(
-                            x->base.base.loc, "prif_co_min", a, result_image, stat, errmsg));
+                        emit_co_minmaxsum(x->base.base.loc, "prif_co_min", a, result_image, stat, errmsg, body);
                     }
                     else if (intrinsic_name == "CoBroadcast") {
                         ASR::expr_t *a = nullptr;
@@ -6316,7 +6317,10 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 body
                             );
                         } else if (is_array) {
-                            emit_packed_co_broadcast(x->base.base.loc, a, source_image, stat, errmsg, body);
+                            emit_packed_collective(x->base.base.loc, a, [&](ASR::expr_t *arg) {
+                                return replacer.prif.make_prif_co_broadcast_call(
+                                    x->base.base.loc, arg, source_image, stat, errmsg);
+                            }, body);
                         } else {
                             body.push_back(replacer.al, replacer.prif.make_prif_co_broadcast_call(
                                 x->base.base.loc, a, source_image, stat, errmsg));
@@ -6871,7 +6875,7 @@ class CoarrayInitVisitor : public ASR::BaseWalkVisitor<CoarrayInitVisitor> {
             ASRUtils::ASRBuilder b(al, loc);
 
             // Insert prif_init() call first
-            prif.emit_prif_init_call(xx.m_symtab, loc, new_body);
+            prif.emit_prif_init_call(loc, new_body);
             if (prif.needs_initial_image_index) {
                 prif.emit_initial_image_index_init(loc, new_body);
             }

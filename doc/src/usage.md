@@ -277,107 +277,24 @@ waits for the aborted cell to become idle waits with it. See
 
 ## Invoking LFortran
 
-The LFortran compiler supports numerous command-line flags to select
-compilation options, output options, link options and so on.
+LFortran is meant to be used with no options at all: the default build is a
+debug configuration with runtime checks (including array bounds checking) on.
+For a release build, pass `--fast` (add `--no-fast-math` to preserve strict
+IEEE `NaN`/`Inf` semantics, or use `--fast-safe` to keep every runtime check
+enabled).
 
-### Compiler information
+For the complete reference of all command-line options (organized by category,
+with detailed descriptions, examples, warning controls, and the deprecated
+options migration table), see the
+[Command-Line Options Reference](options.md).
 
-* `--print-targets`, Print the registered CPU targets
-* `--version`, Show the current version
+You can also inspect options directly in your terminal:
 
-### Source code format
-
-* `--fixed-form`, Parse the file assuming Fortran 66 format (6 spaces)
-* `--fixed-form-infer`, Use heuristics to infer if a file is in fixed form
-* `-ffixed-line-length-<n>`, Ignore text after column `<n>` (at least 7, default 72) of fixed-form lines; `-ffixed-line-length-none` (or `-ffixed-line-length-0`) uses the whole line
-
-### Source code processing
-
-* `--cpp`, Enable C preprocessing
-* `-E`, Preprocess only; do not compile, assemble or link
-
-With `--cpp`, `#line <number> ["filename"]` and numeric line markers
-(`# <number> ["filename"]`) set the logical location used by `__LINE__` and
-`__FILE__`. Numeric markers can also have flags after the filename. The number
-applies to the following source line; omitting the filename keeps the current
-logical name. Filename operands are C string literals: escapes such as `\056`
-and `\x2E` are decoded before updating the logical name. A decoded NUL terminates
-the logical filename. Whitespace between
-the line number and the opening filename quote is optional. C block comments
-separate directive tokens, but remain literal inside quoted filenames.
-Standard `#line` operands support macro expansion using C string-literal
-quoting, including escaped quotes; numeric-marker operands are not expanded.
-Builtins in continued directives retain their operand locations, including
-lines crossed by block comments.
-Newlines in logical filenames are re-escaped when emitting `__FILE__`.
-Generated filename strings remain single tokens during macro rescanning;
-macro-like text inside them is not expanded.
-These locations also apply inside macro expansions. An included file has its
-own logical location, and returning from it restores the including file's
-location. Logical filenames do not change include search paths. This controls
-builtin macro values, not parser diagnostic remapping.
-
-### Other inputs
-
-* `-D <macro>=<value>` Define a macro (or 1 if <value> omitted)
-* `-U <macro>` Undefine a macro, including a predefined one such as
-  `__LFORTRAN__`; `-D` and `-U` options apply in command line order, so
-  `-DX -UX` leaves `X` undefined and `-UX -DX` defines it
-* `-I <value>`, Include path for `include` statements
-* `-L <value>`, Library path for shared libraries
-* `-l <value>`, Link library naming a linkable shared library
-
-### Compiler feature selections
-
-* `--fast`, Optimize for best performance on the host CPU (disable strict standard compliance). This implies native CPU selection unless `--march`, `--mcpu`, `--mtune`, or `--target` is specified. Without `--fast`, the LLVM backend runs no optimizations, like `-O0` in Clang and Flang (WebAssembly targets keep LLVM's default code generation level, which keeps the number of locals per function within engine limits); `-O<level>` is currently accepted and ignored. Runtime checks are off, and LLVM is told that the corresponding errors cannot happen (`nsw`, `noalias`, TBAA, and fast-math `nnan`/`ninf`).
-* `--fast-safe`, The optimizations of `--fast`, with every runtime check still on. LLVM is not told that a runtime error cannot happen, so a failing check is reported instead of becoming undefined behavior. It selects the native CPU the same way `--fast` does. It cannot be combined with `--fast`. `--array-bounds-checking` and `--no-array-bounds-checking` override the check either mode would select.
-* `--implicit-argument-casting`, Allow implicit argument casting
-* `--internal-procedure-thunks <K>`, The number of instances of a procedure that can be active at the same time while holding procedure values of its internal procedures (default 8); see [Procedure values of internal procedures](#procedure-values-of-internal-procedures)
-* `--implicit-interface`, Allow implicit interface
-* `--implicit-typing`, Allow implicit typing
-* `--openmp`, Enable OpenMP
-* `--print-leading-space`, Print leading white space if format is unspecified
-* `--realloc-lhs-arrays`, Reallocate left hand side automatically for arrays
-* `--disable-realloc-lhs-arrays`, Disables reallocating left hand side automatically for arrays
-* `--target <value>`, Generate code for the given target
-* `-sSETTING[=VALUE]` or `-s SETTING[=VALUE]`, Forward a setting to the Emscripten driver when linking with an LLVM-based backend and `--target=wasm32-unknown-emscripten`. Repeat for multiple settings, for example `-sMODULARIZE -sEXPORT_ES6`. User settings follow the default stack and memory settings, so they can override them. Quote list or string values as single shell arguments, for example `"-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"`. These settings are not host linker flags; `-W` forwarding is unchanged.
-* `--march <value>`, Select the instruction-set architecture. Use `native` for the host ISA.
-* `--mcpu <value>`, Select both the CPU instruction set and scheduling model. Use `native` for the host CPU.
-* `--mtune <value>`, Select the CPU scheduling model without changing the instruction set. Use `native` for the host CPU.
-* `--mcmodel <model>`, Select the LLVM code model (`tiny`, `small`, `kernel`, `medium`, `large`; target-dependent, e.g. `--mcmodel=medium` on x86-64 for programs with more than 2 GB of static data).
-* `--backend` flag is used to specify the target backend for code generation in LFortran. The supported backends are:
-  
-  - `llvm`: The most advanced and default backend, used for generating LLVM IR or machine code through LLVM.
-  - `wasm`: For generating `Webassembly` via our custom `wasm` backend.
-  - `c`: For generating C code.
-  - `cpp`: For generating C++ code (requires the Kokkos library).
-  - `x86`: For generating x86 machine code directly (without LLVM).
-  - `fortran`: For generating Fortran code.
-  - `julia`: For generating Julia code.
-
-### Compiler text outputs
-
-* `--error-format <value>`, Control how errors are produced (human, short)
-* `--no-error-banner`, Turn off error banner
-* `--no-warnings`, Turn off all warnings
-* `-S`, Emit assembly, do not assemble or link
-* `--time-report`, Show compilation time report
-* `-v`, Be more verbose
-
-### Compiler binary outputs
-
-* `-c`, Compile and assemble, do not link
-* `--separate-compilation`, Generate object code into .o files
-* `-J <value>`, Where to save mod files
-* `-o <value>`, Specify the file to place the compiler's output into
-* `--static`, Create a static executable
-* `--save-temps`, Keep the temporary directory of the intermediate files and print its path; see [Temporary files](#temporary-files)
-* `--clean-temp`, Remove the temporary directories of compiler runs that were killed and exit; see [Temporary files](#temporary-files)
-
-### Compiler debugging
-
-A number of command-line options select various text outputs useful
-for debugging the compiler.  See `lfortran --help` for a list.
+```console
+lfortran --help               # concise single-line summary of all options
+lfortran --help=warnings      # warning selectors, groups, and precedence
+lfortran --help=fast          # full documentation for a specific option
+```
 
 ## Examples
 
@@ -486,7 +403,7 @@ For mixed-language programs that need GCC-specific helpers such as
 compiler-rt if one is installed.
 
 For default dynamic links, LLD searches user library directories, including
-those passed with `-Wl,-L`, before the system directories. If a development
+those passed with `--linker-arg=-L<dir>`, before the system directories. If a development
 file such as `librt.so` or `librt.a` is missing, the linker scripts in
 `crt/host-libs/` beside the LFortran runtime resolve `-lrt` to the installed
 `librt.so.1`. This also works for library requests in linker scripts and
@@ -496,7 +413,7 @@ files remain valid for incremental builds.
 Legacy `.init` and `.fini` code runs as with the system C startup files on
 x86_64, AArch64 and ppc64le; RISC-V glibc does not use legacy
 `DT_INIT`/`DT_FINI` by default. An executable's explicit
-`-Wl,--init=setup` selects `setup` instead of `_init`, including for PIE
+`--linker-arg=--init=setup` selects `setup` instead of `_init`, including for PIE
 links. LFortran's `crt1.o` also supplies glibc's
 `__data_start` and weak `data_start` symbols. The bundled CRT objects and
 nonshared fallback archive remain native objects even when the compiler itself
@@ -577,7 +494,7 @@ lfortran: temporary files kept in /tmp/lfortran-node1-12345-a1B2c3
 
 A compiler that is killed with `SIGKILL` (for example by a job scheduler or
 the out-of-memory killer), or a machine that loses power, cannot remove the
-directory. `lfortran --clean-temp` removes the directories in `TMPDIR` that
+directory. `lfortran --clean-temps` removes the directories in `TMPDIR` that
 belong to you, were created on the same host, and whose compiler process no
 longer exists, and prints each removed directory. Directories of compilers that are still running, of other
 users and of other hosts are left alone.
@@ -589,10 +506,10 @@ first character of each output line controls a conceptual "line printer".  A
 space " " means
 single-space, a zero "0" means double-space and one "1" means form-feed
 before printing.  This is obsolete and LFortran omits this unless
-`--print-leading-space` is selected at compile-time.
+`--leading-space` is selected at compile-time.
 
 LFortran does not currently expose arbitrary Clang options such as `-flto`.
-Use `--fast` and the target-selection options above for native optimization.
+Use `-O1`/`-O2`/`-O3`/`-Os` for portable, bounds-checked LLVM optimization, or `--fast` (`-Ofast`) and the target-selection options above for native optimization.
 
 ### Procedure values of internal procedures
 
@@ -608,7 +525,7 @@ non-executable.
 Each instance of the host that makes such a value holds one of its K thunks
 until it returns. If more than K recursive instances of one host hold a
 thunk at the same time, the program stops with an error that names the
-option. Recompile with a larger `--internal-procedure-thunks=<K>` in that
+option. Recompile with a larger `--max-proc-thunks=<K>` in that
 case; Knuth's "man or boy" test with k = 10, for example, needs 384.
 
 GNU extension declarations `real*8 xvalue` are accepted but deprecated. This

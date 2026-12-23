@@ -14,7 +14,7 @@ see the documentation in that script for details and motivation.
 %param {LCompilers::LFortran::Parser &p}
 %locations
 %glr-parser
-%expect    192 // shift/reduce conflicts
+%expect    181 // shift/reduce conflicts
 %expect-rr 215 // reduce/reduce conflicts
 
 // Uncomment this to get verbose error messages
@@ -389,6 +389,8 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> union_type_decl
 %type <n> enddo
 %type <n> end_team_stmt
+%type <n> endif
+%type <n> end_select_stmt
 
 // Nonterminal tokens
 
@@ -479,14 +481,14 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <vec_ast> enum_var_modifiers
 %type <vec_ast> var_modifier_list
 %type <ast> var_modifier
-%type <ast> statement
-%type <ast> statement1
+%type <stmt_end> statement
+%type <stmt_end> statement1
 %type <ast> interactive_statement
 %type <ast> interactive_statement1
 %type <ast> single_line_statement
 %type <ast> other_single_line_statement
-%type <ast> multi_line_statement
-%type <ast> multi_line_statement0
+%type <stmt_end> multi_line_statement
+%type <stmt_end> multi_line_statement0
 %type <ast> assign_statement
 %type <ast> assignment_statement
 %type <ast> goto_statement
@@ -509,20 +511,23 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> rewind_statement
 %type <ast> backspace_statement
 %type <ast> endfile_statement
-%type <ast> if_statement
+%type <stmt_end> if_statement
 %type <ast> if_statement_single
-%type <ast> elseif_block
+%type <stmt_end> elseif_block
 %type <ast> where_statement
 %type <ast> where_statement_single
 %type <ast> elsewhere_block
-%type <ast> select_statement
-%type <ast> select_type_statement
+%type <stmt_end> select_statement
+%type <stmt_end> select_type_statement
 %type <vec_ast> select_type_body_statements
+%type <select_body_end> select_type_body_statements_end
 %type <ast> select_type_body_statement
-%type <ast> select_rank_statement
+%type <stmt_end> select_rank_statement
 %type <vec_ast> select_rank_case_stmts
+%type <select_body_end> select_rank_case_stmts_end
 %type <ast> select_rank_case_stmt
 %type <vec_ast> case_statements
+%type <select_body_end> case_statements_end
 %type <ast> case_statement
 %type <vec_ast> case_conditions
 %type <ast> case_condition
@@ -1841,7 +1846,7 @@ coarray_comp_decl
 // Control flow
 
 statements
-    : statements statement { $$ = $1; LIST_ADD($$, $2); }
+    : statements statement { $$ = $1; LIST_ADD_STMT_END($$, $2); }
     | %empty { LIST_NEW($$); }
     ;
 
@@ -1859,6 +1864,7 @@ sep_one
 
 decl_statements
     : decl_statements decl_statement { $$ = $1; LIST_ADD($$, $2); }
+    | decl_statements statement { $$ = $1; LIST_ADD_STMT_END($$, $2); }
     | decl_statements deferred_type_decl { $$ = LIST_EXTEND(p.m_a, $1, $2); }
     | decl_statements instantiate { $$ = LIST_EXTEND(p.m_a, $1, $2); }
     | %empty { LIST_NEW($$); }
@@ -1873,7 +1879,6 @@ decl_statement
     | deferred_proc_decl
     | union_type_decl
     | enum_decl
-    | statement
     | template_decl
     | requirement_decl
     | require_decl
@@ -1883,14 +1888,14 @@ decl_statement
     ;
 
 statement
-    : statement1 sep { $$ = $1; TRIVIA_($$, TRIVIA_AFTER($2, @$)); }
+    : statement1 sep { $$ = $1; TRIVIA_(STMT_END_STMT($$), TRIVIA_AFTER($2, @$)); }
     | TK_LABEL statement1 sep { $$ = $2;
-            LABEL($$, $1); TRIVIA_($$, TRIVIA_AFTER($3, @$)); }
+            LABEL(STMT_END_STMT($$), $1); TRIVIA_(STMT_END_STMT($$), TRIVIA_AFTER($3, @$)); }
     ;
 
 statement1
-    : single_line_statement
-    | multi_line_statement
+    : single_line_statement { $$ = STMT_END($1, 0, @$); }
+    | multi_line_statement { $$ = $1; }
     ;
 
 // Top-level script units give expr a higher precedence than a statement, so
@@ -1899,13 +1904,13 @@ statement1
 // statement is unchanged: a label cannot be an expression.
 interactive_statement
     : interactive_statement1 sep { $$ = $1; TRIVIA_($$, TRIVIA_AFTER($2, @$)); }
-    | TK_LABEL statement1 sep { $$ = $2;
+    | TK_LABEL statement1 sep { $$ = STMT_END_STMT($2);
             LABEL($$, $1); TRIVIA_($$, TRIVIA_AFTER($3, @$)); }
     ;
 
 interactive_statement1
-    : other_single_line_statement
-    | multi_line_statement
+    : other_single_line_statement { $$ = $1; }
+    | multi_line_statement { $$ = STMT_END_STMT($1); }
     ;
 
 // Moved out of other_single_line_statement so that an interactive cell cannot
@@ -1964,18 +1969,18 @@ multi_line_statement
     ;
 
 multi_line_statement0
-    : associate_block
-    | block_statement
-    | change_team_statement
-    | critical_statement
-    | do_statement
-    | forall_statement
-    | if_statement
-    | select_statement
-    | select_type_statement
-    | select_rank_statement
-    | where_statement
-    | while_statement
+    : associate_block { $$ = STMT_END($1, 0, @$); }
+    | block_statement { $$ = STMT_END($1, 0, @$); }
+    | change_team_statement { $$ = STMT_END($1, 0, @$); }
+    | critical_statement { $$ = STMT_END($1, 0, @$); }
+    | do_statement { $$ = STMT_END($1, 0, @$); }
+    | forall_statement { $$ = STMT_END($1, 0, @$); }
+    | if_statement { $$ = $1; }
+    | select_statement { $$ = $1; }
+    | select_type_statement { $$ = $1; }
+    | select_rank_statement { $$ = $1; }
+    | where_statement { $$ = STMT_END($1, 0, @$); }
+    | while_statement { $$ = STMT_END($1, 0, @$); }
     ;
 
 assign_statement
@@ -2168,10 +2173,10 @@ end_file
 
 if_statement
     : KW_IF "(" expr ")" KW_THEN id_opt sep statements endif {
-            $$ = IF1($3, TRIVIA_AFTER($7, @$), $8, @$); }
+            $$ = IF1($3, TRIVIA_AFTER($7, @$), $8, $9, @9, @$); }
     | KW_IF "(" expr ")" KW_THEN id_opt sep statements
         KW_ELSE id_opt sep statements endif {
-            $$ = IF2($3, TRIVIA($7, $11, @$), $8, $12, @$); }
+            $$ = IF2($3, TRIVIA($7, $11, @$), $8, $12, $13, @13, @$); }
     | KW_IF "(" expr ")" KW_THEN id_opt sep statements KW_ELSE if_statement {
             $$ = IF3($3, TRIVIA_AFTER($7, @$), $8, $10, @$); }
     | KW_IF "(" expr ")" KW_THEN id_opt sep statements elseif_block {
@@ -2187,10 +2192,10 @@ if_statement_single
 
 elseif_block
     : KW_ELSEIF "(" expr ")" KW_THEN id_opt sep statements endif {
-            $$ = IF1($3, TRIVIA_AFTER($7, @$), $8, @$); }
+            $$ = IF1($3, TRIVIA_AFTER($7, @$), $8, $9, @9, @$); }
     | KW_ELSEIF "(" expr ")" KW_THEN id_opt sep statements
         KW_ELSE id_opt sep statements endif {
-            $$ = IF2($3, TRIVIA($7, $11, @$), $8, $12, @$); }
+            $$ = IF2($3, TRIVIA($7, $11, @$), $8, $12, $13, @13, @$); }
     | KW_ELSEIF "(" expr ")" KW_THEN id_opt sep statements KW_ELSE if_statement {
             $$ = IF3($3, TRIVIA_AFTER($7, @$), $8, $10, @$); }
     | KW_ELSEIF "(" expr ")" KW_THEN id_opt sep statements elseif_block {
@@ -2200,11 +2205,12 @@ elseif_block
 where_statement
     : KW_WHERE "(" expr ")" sep statements elsewhere_block {
             $$ = WHERE3($3, TRIVIA_AFTER($5, @$), $6, $7, @$); }
-    | KW_WHERE "(" expr ")" sep statements KW_ELSEWHERE sep statements endwhere {
-            $$ = WHERE2($3, TRIVIA($5, $8, @$), $6, $9, @$); }
-    | KW_WHERE "(" expr ")" sep statements KW_ELSE KW_WHERE sep statements
+    | KW_WHERE "(" expr ")" sep statements KW_ELSEWHERE id_opt sep statements
         endwhere {
             $$ = WHERE2($3, TRIVIA($5, $9, @$), $6, $10, @$); }
+    | KW_WHERE "(" expr ")" sep statements KW_ELSE KW_WHERE id_opt sep
+        statements endwhere {
+            $$ = WHERE2($3, TRIVIA($5, $10, @$), $6, $11, @$); }
     | KW_WHERE "(" expr ")" sep statements endwhere {
             $$ = WHERE1($3, TRIVIA_AFTER($5, @$), $6, @$); }
     ;
@@ -2214,33 +2220,48 @@ where_statement_single
     ;
 
 elsewhere_block
-    : KW_ELSEWHERE "(" expr ")" sep statements elsewhere_block {
-            $$ = WHERE3($3, TRIVIA_AFTER($5, @$), $6, $7, @$); }
-    | KW_ELSE KW_WHERE "(" expr ")" sep statements elsewhere_block {
-            $$ = WHERE3($4, TRIVIA_AFTER($6, @$), $7, $8, @$); }
-    | KW_ELSEWHERE "(" expr ")" sep statements KW_ELSEWHERE sep statements
-        endwhere {
-            $$ = WHERE2($3, TRIVIA($5, $8, @$), $6, $9, @$); }
-    | KW_ELSEWHERE "(" expr ")" sep statements KW_ELSE KW_WHERE sep statements
-        endwhere {
-            $$ = WHERE2($3, TRIVIA($5, $9, @$), $6, $10, @$); }
-    | KW_ELSE KW_WHERE "(" expr ")" sep statements KW_ELSEWHERE sep statements
-        endwhere {
-            $$ = WHERE2($4, TRIVIA($6, $9, @$), $7, $10, @$); }
-    | KW_ELSE KW_WHERE "(" expr ")" sep statements KW_ELSE KW_WHERE sep
+    : KW_ELSEWHERE "(" expr ")" id_opt sep statements elsewhere_block {
+            $$ = WHERE3($3, TRIVIA_AFTER($6, @$), $7, $8, @$); }
+    | KW_ELSE KW_WHERE "(" expr ")" id_opt sep statements elsewhere_block {
+            $$ = WHERE3($4, TRIVIA_AFTER($7, @$), $8, $9, @$); }
+    | KW_ELSEWHERE "(" expr ")" id_opt sep statements KW_ELSEWHERE id_opt sep
         statements endwhere {
-            $$ = WHERE2($4, TRIVIA($6, $10, @$), $7, $11, @$); }
-    | KW_ELSEWHERE "(" expr ")" sep statements endwhere {
-            $$ = WHERE1($3, TRIVIA_AFTER($5, @$), $6, @$); }
-    | KW_ELSE KW_WHERE "(" expr ")" sep statements endwhere {
-            $$ = WHERE1($4, TRIVIA_AFTER($6, @$), $7, @$); }
+            $$ = WHERE2($3, TRIVIA($6, $10, @$), $7, $11, @$); }
+    | KW_ELSEWHERE "(" expr ")" id_opt sep statements KW_ELSE KW_WHERE id_opt
+        sep statements endwhere {
+            $$ = WHERE2($3, TRIVIA($6, $11, @$), $7, $12, @$); }
+    | KW_ELSE KW_WHERE "(" expr ")" id_opt sep statements KW_ELSEWHERE id_opt
+        sep statements endwhere {
+            $$ = WHERE2($4, TRIVIA($7, $11, @$), $8, $12, @$); }
+    | KW_ELSE KW_WHERE "(" expr ")" id_opt sep statements KW_ELSE KW_WHERE
+        id_opt sep statements endwhere {
+            $$ = WHERE2($4, TRIVIA($7, $12, @$), $8, $13, @$); }
+    | KW_ELSEWHERE "(" expr ")" id_opt sep statements endwhere {
+            $$ = WHERE1($3, TRIVIA_AFTER($6, @$), $7, @$); }
+    | KW_ELSE KW_WHERE "(" expr ")" id_opt sep statements endwhere {
+            $$ = WHERE1($4, TRIVIA_AFTER($7, @$), $8, @$); }
     ;
 
 select_statement
-    : KW_SELECT KW_CASE "(" expr ")" sep case_statements end_select {
+    : KW_SELECT KW_CASE "(" expr ")" sep case_statements_end {
             $$ = SELECT($4, TRIVIA_AFTER($6, @$), $7, @$); }
-    | KW_SELECT_CASE "(" expr ")" sep case_statements end_select {
-                $$ = SELECT($3, TRIVIA_AFTER($5, @$), $6, @$); }
+    | KW_SELECT_CASE "(" expr ")" sep case_statements_end {
+            $$ = SELECT($3, TRIVIA_AFTER($5, @$), $6, @$); }
+    ;
+
+case_statements_end
+    : end_select_stmt {
+            $$ = SELECT_BODY_END_EMPTY($1, @1); }
+    | case_statements KW_CASE "(" case_conditions ")" id_opt sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                CASE_STMT($4, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
+    | case_statements KW_CASE KW_DEFAULT id_opt sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                CASE_STMT_DEFAULT(TRIVIA_AFTER($5, SPAN(@2, @6)), $6, SPAN(@2, @6)),
+                $7, @7); }
     ;
 
 case_statements
@@ -2267,15 +2288,35 @@ case_condition
     ;
 
 select_rank_statement
-    : select_rank "(" expr ")" sep select_rank_case_stmts
-        end_select { $$ = SELECT_RANK1($3, TRIVIA_AFTER($5, @$), $6, @$); }
-    | select_rank "(" id "=>" expr ")" sep select_rank_case_stmts
-        end_select { $$ = SELECT_RANK2($3, $5, TRIVIA_AFTER($7, @$), $8, @$); }
+    : select_rank "(" expr ")" sep select_rank_case_stmts_end {
+            $$ = SELECT_RANK1($3, TRIVIA_AFTER($5, @$), $6, @$); }
+    | select_rank "(" id "=>" expr ")" sep select_rank_case_stmts_end {
+            $$ = SELECT_RANK2($3, $5, TRIVIA_AFTER($7, @$), $8, @$); }
     ;
 
 select_rank
     : KW_SELECT KW_RANK
     | KW_SELECT_RANK
+    ;
+
+select_rank_case_stmts_end
+    : end_select_stmt {
+            $$ = SELECT_BODY_END_EMPTY($1, @1); }
+    | select_rank_case_stmts KW_RANK "(" expr ")" id_opt sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                RANK_EXPR($4, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
+    | select_rank_case_stmts KW_RANK "(" "*" ")" id_opt sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                RANK_STAR(TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
+    | select_rank_case_stmts KW_RANK KW_DEFAULT id_opt sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                RANK_DEFAULT(TRIVIA_AFTER($5, SPAN(@2, @6)), $6, SPAN(@2, @6)),
+                $7, @7); }
     ;
 
 select_rank_case_stmts
@@ -2290,17 +2331,52 @@ select_rank_case_stmt
     ;
 
 select_type_statement
-    : select_type "(" expr ")" sep select_type_body_statements
-        end_select {
-                $$ = SELECT_TYPE1($3, TRIVIA_AFTER($5, @$), $6, @$); }
-    | select_type "(" id "=>" expr ")" sep select_type_body_statements
-        end_select {
-                $$ = SELECT_TYPE2($3, $5, TRIVIA_AFTER($7, @$), $8, @$); }
+    : select_type "(" expr ")" sep select_type_body_statements_end {
+            $$ = SELECT_TYPE1($3, TRIVIA_AFTER($5, @$), $6, @$); }
+    | select_type "(" id "=>" expr ")" sep select_type_body_statements_end {
+            $$ = SELECT_TYPE2($3, $5, TRIVIA_AFTER($7, @$), $8, @$); }
     ;
 
 select_type
     : KW_SELECT KW_TYPE
     | KW_SELECT_TYPE
+    ;
+
+select_type_body_statements_end
+    : end_select_stmt {
+            $$ = SELECT_BODY_END_EMPTY($1, @1); }
+    | select_type_body_statements KW_TYPE KW_IS "(" TK_NAME ")" sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                TYPE_STMTNAME($5, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
+    | select_type_body_statements KW_TYPE KW_IS "(" TK_NAME "(" kind_arg_list ")" ")" sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Type, SYMBOL($5, @5), $7, SPAN(@2, @11)),
+                    TRIVIA_AFTER($10, SPAN(@2, @11)), $11, SPAN(@2, @11)),
+                $12, @12); }
+    | select_type_body_statements KW_TYPE KW_IS "(" var_type ")" sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                TYPE_STMTVAR($5, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
+    | select_type_body_statements KW_CLASS KW_IS "(" id ")" sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                CLASS_STMT($5, TRIVIA_AFTER($7, SPAN(@2, @8)), $8, SPAN(@2, @8)),
+                $9, @9); }
+    | select_type_body_statements KW_CLASS KW_IS "(" id "(" kind_arg_list ")" ")" sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                TYPE_STMTVAR(ATTR_TYPE_NAME_KIND(Class, $5, $7, SPAN(@5, @8)),
+                    TRIVIA_AFTER($10, SPAN(@2, @11)), $11, SPAN(@2, @11)),
+                $12, @12); }
+    | select_type_body_statements KW_CLASS KW_DEFAULT sep statements
+        end_select_stmt {
+            $$ = SELECT_BODY_END($1,
+                CLASS_DEFAULT(TRIVIA_AFTER($4, SPAN(@2, @5)), $5, SPAN(@2, @5)),
+                $6, @6); }
     ;
 
 select_type_body_statements
@@ -2454,8 +2530,15 @@ endforall
     ;
 
 endif
-    : KW_END_IF
-    | KW_ENDIF { WARN_ENDIF(@$); }
+    : KW_END_IF { $$ = 0; }
+    | TK_LABEL KW_END_IF { $$ = $1; }
+    | KW_ENDIF { $$ = 0; WARN_ENDIF(@$); }
+    | TK_LABEL KW_ENDIF { $$ = $1; WARN_ENDIF(@2); }
+    ;
+
+end_select_stmt
+    : end_select { $$ = 0; }
+    | TK_LABEL end_select { $$ = $1; }
     ;
 
 endwhere

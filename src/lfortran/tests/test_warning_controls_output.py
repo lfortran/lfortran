@@ -212,7 +212,7 @@ def check_show_asr_pass_warning(lfortran, workdir, gpu_source, options,
         with open(os.path.join(cwd, name), "w") as f:
             f.write(gpu_source)
         cmd, p = run(lfortran, cwd, options + ["--gpu=cuda",
-            "--gpu-allow-cpu-fallback"] + action + [name])
+            "--gpu-cpu-fallback"] + action + [name])
         count = p.stderr.count(GPU_FALLBACK)
         if level is None:
             if count != 0:
@@ -235,13 +235,13 @@ end program
 def check_deprecated_generate_object_code(lfortran, workdir):
     """`--generate-object-code` obeys `deprecated-option` warning controls"""
     cases = [
-        ([], 0, "warning: `--generate-object-code`",
+        ([], 0, "warning: '--generate-object-code'",
          "[--warnings=deprecated-option]", True),
         (["--no-warnings=deprecated-option"], 0, None, None, True),
-        (["--warnings-as-errors"], 1, "error: `--generate-object-code`",
+        (["--warnings-as-errors"], 1, "error: '--generate-object-code'",
          "[--warnings-as-errors=deprecated-option]", False),
         (["--warnings-as-errors=deprecated-option"], 1,
-         "error: `--generate-object-code`",
+         "error: '--generate-object-code'",
          "[--warnings-as-errors=deprecated-option]", False),
     ]
     for extra, expect_rc, expect_msg, expect_suffix, expect_output in cases:
@@ -270,7 +270,7 @@ def check_help_warnings(lfortran, workdir):
     cmd, p = run(lfortran, workdir, ["--help=warnings"])
     if p.returncode != 0:
         fail(cmd, p, "exit status %d" % p.returncode)
-    for token in ["[=SELECTOR]", "implicit-save", "deprecated-option",
+    for token in ["[=W]", "implicit-save", "deprecated-option",
                   "Groups:"]:
         if token not in p.stdout:
             fail(cmd, p, "missing %r in --help=warnings output" % token)
@@ -308,7 +308,7 @@ def main():
                            "gpu_metal_291.f90")) as f:
         gpu_source = f.read()
     check(lfortran, args.workdir, "gpu_metal_291.f90", gpu_source,
-          ["--gpu=cuda", "--show-gpu-kernel-source"])
+          ["--gpu=cuda", "--show-gpu-kernel"])
     for options, level in [
             ([], "warning"),
             (["--warnings=all"], "warning"),
@@ -319,13 +319,13 @@ def main():
                                     options, level)
         check_show_asr_pass_warning(lfortran, args.workdir, gpu_source,
                                     options, level,
-                                    ["--dump-all-passes", "--show-ast"])
+                                    ["--dump-passes", "--show-ast"])
     check(lfortran, args.workdir, "pointer.f90", POINTER, ["--show-wat"],
           stdout="(module")
     check(lfortran, args.workdir, "pointer.f90", POINTER,
           ["--backend=wasm", "-o", "out.wasm"], output="out.wasm")
 
-    for dump in ["--dump-all-passes", "--dump-all-passes-fortran"]:
+    for dump in ["--dump-passes", "--dump-passes-f90"]:
         for action in [["--cpp", "-E", "-o", "out.f90"], ["--show-ast"],
                        ["--show-prescan"], ["--show-tokens"]]:
             check_failed_pass_dump(lfortran, args.workdir, dump, action)

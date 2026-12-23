@@ -60,6 +60,7 @@ struct LLVMTargetConfig {
     bool emit_cpu_attribute = false;
     bool host_target = false;
     bool fast = false;
+    OptLevel opt_level = OptLevel::O0;
     // `--fast` without `--no-fast-math`: the backend may fuse a multiply and
     // an add into an FMA, like `-ffp-contract=fast` in clang and flang.
     bool fast_math = false;
@@ -96,6 +97,16 @@ public:
     std::string mlir_str();
     std::string llvm_str();
     void mlir_to_llvm(llvm::LLVMContext &ctx);
+};
+
+struct ASRObjectEmbedConfig {
+    std::string module_name;
+    std::string elf_section_name;
+    std::string macho_section_name;
+    std::string coff_section_name;
+    std::string payload_symbol_name;
+    std::string guard_symbol_name;
+    std::string guard_ref_name;
 };
 
 class LLVMEvaluator
@@ -143,6 +154,9 @@ public:
     void save_asm_file(llvm::Module &m, const std::string &filename);
     void save_object_file(llvm::Module &m, const std::string &filename);
     void create_empty_object_file(const std::string &filename);
+    void create_asr_object_file(const std::string &filename,
+        const std::string &payload,
+        const ASRObjectEmbedConfig &embed_config);
     void opt(llvm::Module &m);
     static std::string module_to_string(llvm::Module &m);
     static void print_version_message();

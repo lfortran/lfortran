@@ -96,7 +96,7 @@ def run_test(backend, std, test_pattern=None, smoke=False, exclude=(), select_la
         run_cmd(f"FC=lfortran cmake -DLFORTRAN_BACKEND={backend} "
             f"-DFAST={fast_tests} -DDETECT_LEAKS={detect_leaks_tests} "
             f"-DLLVM_GOC={separate_compilation} "
-            f"-DCMAKE_Fortran_FLAGS=\"-fPIC\" {std_string}" + common,
+            f"-DCMAKE_Fortran_FLAGS=\"--pic\" {std_string}" + common,
                 cwd=cwd)
     else:
         run_cmd(f"FC=lfortran cmake -DLFORTRAN_BACKEND={backend} -DFAST={fast_tests} "
@@ -184,7 +184,7 @@ def check_module_names():
     from glob import glob
     import re
     mod = re.compile(
-        r'(?im)^\s*(?:module|submodule)\b\s*(?:\([^)]+\))?\s*(?!\bprocedure\b)(\w+)'
+        r'(?im)^\s*(?:module|submodule)\b\s*(?:\(\s*(\w+)[^)]*\))?\s*(?!\bprocedure\b)(\w+)'
     )
     files = glob("*.f90")
     module_names = []
@@ -194,7 +194,11 @@ def check_module_names():
             content = f.read()
         s = mod.search(content)
         if s:
-            module_names.append(s.group(1).lower())
+            if s.group(1):
+                name = f"{s.group(1).lower()}@{s.group(2).lower()}"
+            else:
+                name = s.group(2).lower()
+            module_names.append(name)
             file_names.append(file)
     for i in range(len(module_names)):
         name = module_names[i]

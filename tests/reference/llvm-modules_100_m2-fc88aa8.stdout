@@ -6,7 +6,7 @@ declare void @copy_bits(i32*, i32*)
 
 declare i32 @modules_100_count_nonblank(i32)
 
-define i32 @__module_modules_100_m2_shifted(i32* %n) {
+define i32 @__module_14_modules_100_m2_shifted(i32* %n) {
 .entry:
   %shifted = alloca i32, align 4
   %to = alloca i32, align 4
@@ -24,7 +24,7 @@ FINALIZE_SYMTABLE_shifted:                        ; preds = %return
   ret i32 %1
 }
 
-define i32 @__module_modules_100_m2_twice(i32* %n) {
+define i32 @__module_14_modules_100_m2_twice(i32* %n) {
 .entry:
   %twice = alloca i32, align 4
   %0 = load i32, i32* %n, align 4

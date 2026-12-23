@@ -191,9 +191,15 @@ public:
         LocationManager &lm,
         LCompilers::PassManager& pass_manager,
         diag::Diagnostics &diagnostics);
+    Result<std::string> get_asm2(ASR::TranslationUnit_t &asr,
+        LCompilers::PassManager& pass_manager,
+        diag::Diagnostics &diagnostics, LocationManager &lm,
+        const std::string &infile);
     Result<Vec<uint8_t>> get_wasm(const std::string &code, LocationManager &lm,
         diag::Diagnostics &diagnostics);
     Result<std::string> get_wat(const std::string &code, LocationManager &lm,
+        diag::Diagnostics &diagnostics);
+    Result<std::string> get_wat2(ASR::TranslationUnit_t &asr,
         diag::Diagnostics &diagnostics);
     Result<std::string> get_cpp(const std::string &code, LocationManager &lm,
         diag::Diagnostics &diagnostics, int64_t default_lower_bound);
@@ -212,9 +218,13 @@ public:
         diag::Diagnostics &diagnostics, LCompilers::PassManager& pass_manager);
     Result<std::string> get_julia(const std::string &code,
         LocationManager &lm, diag::Diagnostics &diagnostics);
+    Result<std::string> get_julia2(ASR::TranslationUnit_t &asr,
+        diag::Diagnostics &diagnostics);
     Result<std::string> get_lean(const std::string &code,
         LocationManager &lm, diag::Diagnostics &diagnostics,
         const std::string &filename);
+    Result<std::string> get_lean2(ASR::TranslationUnit_t &asr,
+        diag::Diagnostics &diagnostics, const std::string &filename);
     // Executable Lean, for `lfortran --backend=lean`.
     Result<std::string> get_lean_exec(const std::string &code,
         LocationManager &lm, diag::Diagnostics &diagnostics,
@@ -223,6 +233,9 @@ public:
         ASR::asr_t &asr, diag::Diagnostics &diagnostics);
     Result<std::string> get_fortran(const std::string &code,
         LocationManager &lm, diag::Diagnostics &diagnostics,
+        LCompilers::PassManager& pass_manager);
+    Result<std::string> get_fortran2(ASR::TranslationUnit_t &asr,
+        diag::Diagnostics &diagnostics,
         LCompilers::PassManager& pass_manager);
     Result<std::string> get_fmt(const std::string &code, LocationManager &lm,
         diag::Diagnostics &diagnostics);

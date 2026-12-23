@@ -53,7 +53,7 @@ class ASRToLLVMVisitor;
         if(ASR::is_a<ASR::Struct_t>(*sym) || ASR::is_a<ASR::Union_t>(*sym)){
             ASR::Module_t* mod = ASRUtils::get_sym_module(sym);
             if(mod) {
-                name = ASRUtils::symbol_name(&mod->base) + 
+                name = ASRUtils::mangle_module_name(ASRUtils::symbol_name(&mod->base)) +
                         std::string(".") + name;
             }
             name += "." + ASRUtils::symbol_symtab(sym)->get_counter();
@@ -357,6 +357,24 @@ class ASRToLLVMVisitor;
         static inline bool is_cptr_dummy_held_by_value(const ASR::Variable_t& v) {
             return is_cptr_dummy_passed_by_value(v) &&
                 !is_cptr_dummy_in_local_storage(v);
+        }
+
+        // A procedure dummy argument (`m_type_declaration` resolving to a
+        // `Function_t` with underlying `FunctionType_t`) that is a procedure
+        // pointer or has intent(out)/intent(inout) is passed by reference
+        // (`fntype**`); any other procedure dummy is passed by value
+        // (`fntype*`). The function signature (`LLVMUtils::convert_args`) and
+        // call sites (`ASRToLLVMVisitor::convert_call_args`) must agree on this.
+        static inline bool is_procedure_dummy_passed_by_reference(
+                const ASR::Variable_t& v) {
+            return v.m_type_declaration &&
+                ASR::is_a<ASR::Function_t>(
+                    *ASRUtils::symbol_get_past_external(v.m_type_declaration)) &&
+                ASR::is_a<ASR::FunctionType_t>(
+                    *ASRUtils::type_get_past_pointer(v.m_type)) &&
+                (ASRUtils::is_pointer(v.m_type) ||
+                 v.m_intent == ASR::intentType::Out ||
+                 v.m_intent == ASR::intentType::InOut);
         }
 
         // Returns the terminator of `bb`, or nullptr when `bb` is not
@@ -2666,7 +2684,7 @@ class ASRToLLVMVisitor;
                        struct_sym->m_name + "_" + struct_sym->m_symtab->get_counter();
                 if(auto module = ASRUtils::get_sym_module(&struct_sym->base)) {
                     key += "_of_";
-                    key += module->m_name;
+                    key += ASRUtils::mangle_module_name(module->m_name);
                 }
             } else {
                 key += ASRUtils::get_type_code(t_past, false, false, false);

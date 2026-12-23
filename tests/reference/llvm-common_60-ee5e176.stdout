@@ -57,7 +57,6 @@ FINALIZE_SYMTABLE_common_60_bump:                 ; preds = %return
 define void @common_60_bump_all(%array.1* %a) {
 .entry:
   %call_arg_value = alloca i32, align 4
-  %arr_desc13 = alloca %array.1, align 8
   %allocate_failure_size = alloca i64, align 8
   %0 = call i8* @_lfortran_get_default_allocator()
   %arr_desc = alloca %array.1, align 8
@@ -358,345 +357,328 @@ do_loop.head:                                     ; preds = %ifcont10
   br i1 %200, label %do_loop.end, label %do_loop.body
 
 do_loop.end:                                      ; preds = %do_loop.head, %allocate.end
-  br label %ifcont16
+  br label %ifcont12
 
 else11:                                           ; preds = %merge_allocated
   %201 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 3
   %202 = load i8, i8* %201, align 1
   %203 = zext i8 %202 to i32
   %204 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
-  %205 = icmp eq %array.1* %204, null
-  br i1 %205, label %then12, label %else14
+  %205 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
+  %206 = getelementptr %array.1, %array.1* %204, i32 0, i32 0
+  %207 = load double*, double** %205, align 8
+  store double* %207, double** %206, align 8
+  %208 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
+  %209 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %208, i32 0, i32 0
+  %210 = getelementptr %array.1, %array.1* %204, i32 0, i32 9
+  %211 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %210, i32 0, i32 0
+  %212 = bitcast %dimension_descriptor* %211 to i8*
+  %213 = bitcast %dimension_descriptor* %209 to i8*
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 8 %212, i8* align 8 %213, i64 24, i1 false)
+  %214 = getelementptr %array.1, %array.1* %204, i32 0, i32 3
+  %215 = trunc i32 %203 to i8
+  store i8 %215, i8* %214, align 1
+  %216 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 7
+  %217 = load i64, i64* %216, align 8
+  %218 = getelementptr %array.1, %array.1* %204, i32 0, i32 7
+  store i64 %217, i64* %218, align 8
+  %219 = getelementptr %array.1, %array.1* %204, i32 0, i32 8
+  %220 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 8
+  %221 = load i64, i64* %220, align 8
+  store i64 %221, i64* %219, align 8
+  br label %ifcont12
 
-then12:                                           ; preds = %else11
-  %206 = bitcast %array.1* %arr_desc13 to i8*
-  call void @llvm.memset.p0i8.i64(i8* %206, i8 0, i64 8, i1 false)
-  %207 = getelementptr %array.1, %array.1* %arr_desc13, i32 0, i32 3
-  %208 = trunc i32 %203 to i8
-  store i8 %208, i8* %207, align 1
-  store %array.1* %arr_desc13, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
-  br label %ifcont15
+ifcont12:                                         ; preds = %else11, %do_loop.end
+  %222 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
+  %223 = ptrtoint %array.1* %222 to i64
+  %224 = icmp eq i64 %223, 0
+  br i1 %224, label %merge_allocated14, label %check_data13
 
-else14:                                           ; preds = %else11
-  br label %ifcont15
+check_data13:                                     ; preds = %ifcont12
+  %225 = getelementptr %array.1, %array.1* %222, i32 0, i32 0
+  %226 = load double*, double** %225, align 8
+  %227 = ptrtoint double* %226 to i64
+  %228 = icmp ne i64 %227, 0
+  br label %merge_allocated14
 
-ifcont15:                                         ; preds = %else14, %then12
-  %209 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
-  %210 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
-  %211 = getelementptr %array.1, %array.1* %209, i32 0, i32 0
-  %212 = load double*, double** %210, align 8
-  store double* %212, double** %211, align 8
-  %213 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
-  %214 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %213, i32 0, i32 0
-  %215 = getelementptr %array.1, %array.1* %209, i32 0, i32 9
-  %216 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %215, i32 0, i32 0
-  %217 = bitcast %dimension_descriptor* %216 to i8*
-  %218 = bitcast %dimension_descriptor* %214 to i8*
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 8 %217, i8* align 8 %218, i64 24, i1 false)
-  %219 = getelementptr %array.1, %array.1* %209, i32 0, i32 3
-  %220 = trunc i32 %203 to i8
-  store i8 %220, i8* %219, align 1
-  %221 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 7
-  %222 = load i64, i64* %221, align 8
-  %223 = getelementptr %array.1, %array.1* %209, i32 0, i32 7
-  store i64 %222, i64* %223, align 8
-  %224 = getelementptr %array.1, %array.1* %209, i32 0, i32 8
-  %225 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 8
-  %226 = load i64, i64* %225, align 8
-  store i64 %226, i64* %224, align 8
-  br label %ifcont16
+merge_allocated14:                                ; preds = %check_data13, %ifcont12
+  %is_allocated15 = phi i1 [ false, %ifcont12 ], [ %228, %check_data13 ]
+  %229 = xor i1 %is_allocated15, true
+  br i1 %229, label %then16, label %ifcont17
 
-ifcont16:                                         ; preds = %ifcont15, %do_loop.end
-  %227 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
-  %228 = ptrtoint %array.1* %227 to i64
-  %229 = icmp eq i64 %228, 0
-  br i1 %229, label %merge_allocated18, label %check_data17
-
-check_data17:                                     ; preds = %ifcont16
-  %230 = getelementptr %array.1, %array.1* %227, i32 0, i32 0
-  %231 = load double*, double** %230, align 8
-  %232 = ptrtoint double* %231 to i64
-  %233 = icmp ne i64 %232, 0
-  br label %merge_allocated18
-
-merge_allocated18:                                ; preds = %check_data17, %ifcont16
-  %is_allocated19 = phi i1 [ false, %ifcont16 ], [ %233, %check_data17 ]
-  %234 = xor i1 %is_allocated19, true
-  br i1 %234, label %then20, label %ifcont21
-
-then20:                                           ; preds = %merge_allocated18
+then16:                                           ; preds = %merge_allocated14
   call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @18 to i8*), i32 1, i8* getelementptr inbounds ([29 x i8], [29 x i8]* @13, i32 0, i32 0))
   unreachable
 
-ifcont21:                                         ; preds = %merge_allocated18
-  %235 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
-  %236 = getelementptr %array.1, %array.1* %235, i32 0, i32 0
-  %237 = load double*, double** %236, align 8
-  %238 = getelementptr %array.1, %array.1* %235, i32 0, i32 7
-  %239 = load i64, i64* %238, align 8
-  %240 = getelementptr inbounds double, double* %237, i64 %239
-  %241 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
-  %242 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %241, i32 0, i32 0
-  %243 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %242, i32 0
-  %244 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %242, i32 0
-  %245 = getelementptr %dimension_descriptor, %dimension_descriptor* %244, i32 0, i32 1
+ifcont17:                                         ; preds = %merge_allocated14
+  %230 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
+  %231 = getelementptr %array.1, %array.1* %230, i32 0, i32 0
+  %232 = load double*, double** %231, align 8
+  %233 = getelementptr %array.1, %array.1* %230, i32 0, i32 7
+  %234 = load i64, i64* %233, align 8
+  %235 = getelementptr inbounds double, double* %232, i64 %234
+  %236 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
+  %237 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %236, i32 0, i32 0
+  %238 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %237, i32 0
+  %239 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %237, i32 0
+  %240 = getelementptr %dimension_descriptor, %dimension_descriptor* %239, i32 0, i32 1
+  %241 = load i64, i64* %240, align 8
+  %242 = icmp eq i64 %241, 0
+  %243 = getelementptr %dimension_descriptor, %dimension_descriptor* %238, i32 0, i32 0
+  %244 = load i64, i64* %243, align 8
+  %245 = getelementptr %dimension_descriptor, %dimension_descriptor* %238, i32 0, i32 1
   %246 = load i64, i64* %245, align 8
-  %247 = icmp eq i64 %246, 0
-  %248 = getelementptr %dimension_descriptor, %dimension_descriptor* %243, i32 0, i32 0
-  %249 = load i64, i64* %248, align 8
-  %250 = getelementptr %dimension_descriptor, %dimension_descriptor* %243, i32 0, i32 1
-  %251 = load i64, i64* %250, align 8
-  %252 = add i64 %251, %249
-  %253 = sub i64 %252, 1
-  %254 = select i1 %247, i64 0, i64 %253
-  %255 = trunc i64 %254 to i32
-  %256 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
-  %257 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %256, i32 0, i32 0
-  %258 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %257, i32 0
-  %259 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %257, i32 0
-  %260 = getelementptr %dimension_descriptor, %dimension_descriptor* %259, i32 0, i32 1
-  %261 = load i64, i64* %260, align 8
-  %262 = icmp eq i64 %261, 0
-  %263 = getelementptr %dimension_descriptor, %dimension_descriptor* %258, i32 0, i32 0
-  %264 = load i64, i64* %263, align 8
-  %265 = select i1 %262, i64 1, i64 %264
-  %266 = trunc i64 %265 to i32
-  %267 = sub i32 %255, %266
-  %268 = add i32 %267, 1
-  store i32 %268, i32* %call_arg_value, align 4
-  call void @common_60_bump_all_real____0(double* %240, i32* %call_arg_value)
-  %269 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
-  %270 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %269, i32 0, i32 0
-  %271 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %270, i32 0
-  %272 = getelementptr %dimension_descriptor, %dimension_descriptor* %271, i32 0, i32 0
-  %273 = load i64, i64* %272, align 8
-  %274 = getelementptr %dimension_descriptor, %dimension_descriptor* %271, i32 0, i32 2
-  %275 = load i64, i64* %274, align 8
-  %276 = icmp eq i64 %275, 1
-  %277 = and i1 true, %276
-  %278 = getelementptr %dimension_descriptor, %dimension_descriptor* %271, i32 0, i32 0
-  %279 = load i64, i64* %278, align 8
-  %280 = getelementptr %dimension_descriptor, %dimension_descriptor* %271, i32 0, i32 1
-  %281 = load i64, i64* %280, align 8
-  %282 = add i64 %281, %279
-  %283 = sub i64 %282, 1
-  %284 = sub i64 %283, %273
-  %285 = add i64 %284, 1
-  %286 = mul i64 1, %285
-  %287 = ptrtoint %array.1* %array_descriptor_local to i64
-  %288 = icmp eq i64 %287, 0
-  br i1 %288, label %merge_allocated23, label %check_data22
+  %247 = add i64 %246, %244
+  %248 = sub i64 %247, 1
+  %249 = select i1 %242, i64 0, i64 %248
+  %250 = trunc i64 %249 to i32
+  %251 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
+  %252 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %251, i32 0, i32 0
+  %253 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %252, i32 0
+  %254 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %252, i32 0
+  %255 = getelementptr %dimension_descriptor, %dimension_descriptor* %254, i32 0, i32 1
+  %256 = load i64, i64* %255, align 8
+  %257 = icmp eq i64 %256, 0
+  %258 = getelementptr %dimension_descriptor, %dimension_descriptor* %253, i32 0, i32 0
+  %259 = load i64, i64* %258, align 8
+  %260 = select i1 %257, i64 1, i64 %259
+  %261 = trunc i64 %260 to i32
+  %262 = sub i32 %250, %261
+  %263 = add i32 %262, 1
+  store i32 %263, i32* %call_arg_value, align 4
+  call void @common_60_bump_all_real____0(double* %235, i32* %call_arg_value)
+  %264 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
+  %265 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %264, i32 0, i32 0
+  %266 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %265, i32 0
+  %267 = getelementptr %dimension_descriptor, %dimension_descriptor* %266, i32 0, i32 0
+  %268 = load i64, i64* %267, align 8
+  %269 = getelementptr %dimension_descriptor, %dimension_descriptor* %266, i32 0, i32 2
+  %270 = load i64, i64* %269, align 8
+  %271 = icmp eq i64 %270, 1
+  %272 = and i1 true, %271
+  %273 = getelementptr %dimension_descriptor, %dimension_descriptor* %266, i32 0, i32 0
+  %274 = load i64, i64* %273, align 8
+  %275 = getelementptr %dimension_descriptor, %dimension_descriptor* %266, i32 0, i32 1
+  %276 = load i64, i64* %275, align 8
+  %277 = add i64 %276, %274
+  %278 = sub i64 %277, 1
+  %279 = sub i64 %278, %268
+  %280 = add i64 %279, 1
+  %281 = mul i64 1, %280
+  %282 = ptrtoint %array.1* %array_descriptor_local to i64
+  %283 = icmp eq i64 %282, 0
+  br i1 %283, label %merge_allocated19, label %check_data18
 
-check_data22:                                     ; preds = %ifcont21
-  %289 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
-  %290 = load double*, double** %289, align 8
-  %291 = ptrtoint double* %290 to i64
-  %292 = icmp ne i64 %291, 0
-  br label %merge_allocated23
+check_data18:                                     ; preds = %ifcont17
+  %284 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
+  %285 = load double*, double** %284, align 8
+  %286 = ptrtoint double* %285 to i64
+  %287 = icmp ne i64 %286, 0
+  br label %merge_allocated19
 
-merge_allocated23:                                ; preds = %check_data22, %ifcont21
-  %is_allocated24 = phi i1 [ false, %ifcont21 ], [ %292, %check_data22 ]
-  %293 = xor i1 %is_allocated24, true
-  %294 = or i1 %277, %293
-  %295 = xor i1 %294, true
-  br i1 %295, label %then25, label %else33
+merge_allocated19:                                ; preds = %check_data18, %ifcont17
+  %is_allocated20 = phi i1 [ false, %ifcont17 ], [ %287, %check_data18 ]
+  %288 = xor i1 %is_allocated20, true
+  %289 = or i1 %272, %288
+  %290 = xor i1 %289, true
+  br i1 %290, label %then21, label %else29
 
-then25:                                           ; preds = %merge_allocated23
-  %296 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
-  %297 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %296, i32 0, i32 0
-  %298 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %297, i32 0
-  %299 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %297, i32 0
-  %300 = getelementptr %dimension_descriptor, %dimension_descriptor* %299, i32 0, i32 1
-  %301 = load i64, i64* %300, align 8
-  %302 = icmp eq i64 %301, 0
-  %303 = getelementptr %dimension_descriptor, %dimension_descriptor* %298, i32 0, i32 0
-  %304 = load i64, i64* %303, align 8
-  %305 = select i1 %302, i64 1, i64 %304
-  %306 = trunc i64 %305 to i32
-  %307 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
-  %308 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %307, i32 0, i32 0
-  %309 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %308, i32 0
-  %310 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %308, i32 0
-  %311 = getelementptr %dimension_descriptor, %dimension_descriptor* %310, i32 0, i32 1
+then21:                                           ; preds = %merge_allocated19
+  %291 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
+  %292 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %291, i32 0, i32 0
+  %293 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %292, i32 0
+  %294 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %292, i32 0
+  %295 = getelementptr %dimension_descriptor, %dimension_descriptor* %294, i32 0, i32 1
+  %296 = load i64, i64* %295, align 8
+  %297 = icmp eq i64 %296, 0
+  %298 = getelementptr %dimension_descriptor, %dimension_descriptor* %293, i32 0, i32 0
+  %299 = load i64, i64* %298, align 8
+  %300 = select i1 %297, i64 1, i64 %299
+  %301 = trunc i64 %300 to i32
+  %302 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
+  %303 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %302, i32 0, i32 0
+  %304 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %303, i32 0
+  %305 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %303, i32 0
+  %306 = getelementptr %dimension_descriptor, %dimension_descriptor* %305, i32 0, i32 1
+  %307 = load i64, i64* %306, align 8
+  %308 = icmp eq i64 %307, 0
+  %309 = getelementptr %dimension_descriptor, %dimension_descriptor* %304, i32 0, i32 0
+  %310 = load i64, i64* %309, align 8
+  %311 = getelementptr %dimension_descriptor, %dimension_descriptor* %304, i32 0, i32 1
   %312 = load i64, i64* %311, align 8
-  %313 = icmp eq i64 %312, 0
-  %314 = getelementptr %dimension_descriptor, %dimension_descriptor* %309, i32 0, i32 0
-  %315 = load i64, i64* %314, align 8
-  %316 = getelementptr %dimension_descriptor, %dimension_descriptor* %309, i32 0, i32 1
-  %317 = load i64, i64* %316, align 8
-  %318 = add i64 %317, %315
-  %319 = sub i64 %318, 1
-  %320 = select i1 %313, i64 0, i64 %319
-  %321 = trunc i64 %320 to i32
-  store i32 %306, i32* %__lcompilers_i_0, align 4
-  %322 = icmp sle i32 %306, %321
-  br i1 %322, label %do_loop.body26, label %do_loop.end32
+  %313 = add i64 %312, %310
+  %314 = sub i64 %313, 1
+  %315 = select i1 %308, i64 0, i64 %314
+  %316 = trunc i64 %315 to i32
+  store i32 %301, i32* %__lcompilers_i_0, align 4
+  %317 = icmp sle i32 %301, %316
+  br i1 %317, label %do_loop.body22, label %do_loop.end28
 
-do_loop.body26:                                   ; preds = %do_loop.head31, %then25
-  %323 = load i32, i32* %__lcompilers_i_0, align 4
-  %324 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
-  %325 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %324, i32 0, i32 0
-  %326 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %325, i32 0
-  %327 = getelementptr %dimension_descriptor, %dimension_descriptor* %326, i32 0, i32 0
-  %328 = load i64, i64* %327, align 8
-  %329 = getelementptr %dimension_descriptor, %dimension_descriptor* %326, i32 0, i32 1
-  %330 = load i64, i64* %329, align 8
-  %331 = sext i32 %323 to i64
-  %332 = sub i64 %331, %328
-  %333 = add i64 %328, %330
-  %334 = sub i64 %333, 1
-  %335 = icmp slt i64 %331, %328
-  %336 = icmp sgt i64 %331, %334
-  %337 = or i1 %335, %336
-  br i1 %337, label %then27, label %ifcont28
+do_loop.body22:                                   ; preds = %do_loop.head27, %then21
+  %318 = load i32, i32* %__lcompilers_i_0, align 4
+  %319 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
+  %320 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %319, i32 0, i32 0
+  %321 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %320, i32 0
+  %322 = getelementptr %dimension_descriptor, %dimension_descriptor* %321, i32 0, i32 0
+  %323 = load i64, i64* %322, align 8
+  %324 = getelementptr %dimension_descriptor, %dimension_descriptor* %321, i32 0, i32 1
+  %325 = load i64, i64* %324, align 8
+  %326 = sext i32 %318 to i64
+  %327 = sub i64 %326, %323
+  %328 = add i64 %323, %325
+  %329 = sub i64 %328, 1
+  %330 = icmp slt i64 %326, %323
+  %331 = icmp sgt i64 %326, %329
+  %332 = or i1 %330, %331
+  br i1 %332, label %then23, label %ifcont24
 
-then27:                                           ; preds = %do_loop.body26
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @11 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @12, i32 0, i32 0), i64 %331, i32 1, i64 %328, i64 %334)
+then23:                                           ; preds = %do_loop.body22
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @11 to i8*), i8* getelementptr inbounds ([2 x i8], [2 x i8]* @12, i32 0, i32 0), i64 %326, i32 1, i64 %323, i64 %329)
   unreachable
 
-ifcont28:                                         ; preds = %do_loop.body26
-  %338 = getelementptr %dimension_descriptor, %dimension_descriptor* %326, i32 0, i32 2
-  %339 = load i64, i64* %338, align 8
-  %340 = mul i64 %339, %332
-  %341 = add i64 0, %340
-  %342 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 7
-  %343 = load i64, i64* %342, align 8
-  %344 = add i64 %341, %343
-  %345 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
-  %346 = load double*, double** %345, align 8
-  %347 = getelementptr inbounds double, double* %346, i64 %344
-  %348 = load i32, i32* %__lcompilers_i_0, align 4
-  %349 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
-  %350 = getelementptr %array.1, %array.1* %349, i32 0, i32 9
-  %351 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %350, i32 0, i32 0
-  %352 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %351, i32 0
-  %353 = getelementptr %dimension_descriptor, %dimension_descriptor* %352, i32 0, i32 0
-  %354 = load i64, i64* %353, align 8
-  %355 = getelementptr %dimension_descriptor, %dimension_descriptor* %352, i32 0, i32 1
-  %356 = load i64, i64* %355, align 8
-  %357 = sext i32 %348 to i64
-  %358 = sub i64 %357, %354
-  %359 = add i64 %354, %356
-  %360 = sub i64 %359, 1
-  %361 = icmp slt i64 %357, %354
-  %362 = icmp sgt i64 %357, %360
-  %363 = or i1 %361, %362
-  br i1 %363, label %then29, label %ifcont30
+ifcont24:                                         ; preds = %do_loop.body22
+  %333 = getelementptr %dimension_descriptor, %dimension_descriptor* %321, i32 0, i32 2
+  %334 = load i64, i64* %333, align 8
+  %335 = mul i64 %334, %327
+  %336 = add i64 0, %335
+  %337 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 7
+  %338 = load i64, i64* %337, align 8
+  %339 = add i64 %336, %338
+  %340 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
+  %341 = load double*, double** %340, align 8
+  %342 = getelementptr inbounds double, double* %341, i64 %339
+  %343 = load i32, i32* %__lcompilers_i_0, align 4
+  %344 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
+  %345 = getelementptr %array.1, %array.1* %344, i32 0, i32 9
+  %346 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %345, i32 0, i32 0
+  %347 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %346, i32 0
+  %348 = getelementptr %dimension_descriptor, %dimension_descriptor* %347, i32 0, i32 0
+  %349 = load i64, i64* %348, align 8
+  %350 = getelementptr %dimension_descriptor, %dimension_descriptor* %347, i32 0, i32 1
+  %351 = load i64, i64* %350, align 8
+  %352 = sext i32 %343 to i64
+  %353 = sub i64 %352, %349
+  %354 = add i64 %349, %351
+  %355 = sub i64 %354, 1
+  %356 = icmp slt i64 %352, %349
+  %357 = icmp sgt i64 %352, %355
+  %358 = or i1 %356, %357
+  br i1 %358, label %then25, label %ifcont26
 
-then29:                                           ; preds = %ifcont28
-  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @11 to i8*), i8* getelementptr inbounds ([63 x i8], [63 x i8]* @6, i32 0, i32 0), i64 %357, i32 1, i64 %354, i64 %360)
+then25:                                           ; preds = %ifcont24
+  call void (i8*, ...) @_lcompilers_runtime_error_exit(i8* bitcast ({ i8*, { i8, i8*, { i8*, i32, i32, i32, i32, i8*, i32 }*, i32 }*, i32 }* @11 to i8*), i8* getelementptr inbounds ([63 x i8], [63 x i8]* @6, i32 0, i32 0), i64 %352, i32 1, i64 %349, i64 %355)
   unreachable
 
-ifcont30:                                         ; preds = %ifcont28
-  %364 = getelementptr %dimension_descriptor, %dimension_descriptor* %352, i32 0, i32 2
-  %365 = load i64, i64* %364, align 8
-  %366 = mul i64 %365, %358
-  %367 = add i64 0, %366
-  %368 = getelementptr %array.1, %array.1* %349, i32 0, i32 7
-  %369 = load i64, i64* %368, align 8
-  %370 = add i64 %367, %369
-  %371 = getelementptr %array.1, %array.1* %349, i32 0, i32 0
-  %372 = load double*, double** %371, align 8
-  %373 = getelementptr inbounds double, double* %372, i64 %370
-  %374 = load double, double* %373, align 8
-  store double %374, double* %347, align 8
-  br label %do_loop.head31
+ifcont26:                                         ; preds = %ifcont24
+  %359 = getelementptr %dimension_descriptor, %dimension_descriptor* %347, i32 0, i32 2
+  %360 = load i64, i64* %359, align 8
+  %361 = mul i64 %360, %353
+  %362 = add i64 0, %361
+  %363 = getelementptr %array.1, %array.1* %344, i32 0, i32 7
+  %364 = load i64, i64* %363, align 8
+  %365 = add i64 %362, %364
+  %366 = getelementptr %array.1, %array.1* %344, i32 0, i32 0
+  %367 = load double*, double** %366, align 8
+  %368 = getelementptr inbounds double, double* %367, i64 %365
+  %369 = load double, double* %368, align 8
+  store double %369, double* %342, align 8
+  br label %do_loop.head27
 
-do_loop.head31:                                   ; preds = %ifcont30
-  %375 = load i32, i32* %__lcompilers_i_0, align 4
-  %376 = add nsw i32 %375, 1
-  store i32 %376, i32* %__lcompilers_i_0, align 4
-  %377 = icmp eq i32 %375, %321
-  br i1 %377, label %do_loop.end32, label %do_loop.body26
+do_loop.head27:                                   ; preds = %ifcont26
+  %370 = load i32, i32* %__lcompilers_i_0, align 4
+  %371 = add nsw i32 %370, 1
+  store i32 %371, i32* %__lcompilers_i_0, align 4
+  %372 = icmp eq i32 %370, %316
+  br i1 %372, label %do_loop.end28, label %do_loop.body22
 
-do_loop.end32:                                    ; preds = %do_loop.head31, %then25
-  br label %ifcont34
+do_loop.end28:                                    ; preds = %do_loop.head27, %then21
+  br label %ifcont30
 
-else33:                                           ; preds = %merge_allocated23
-  br label %ifcont34
+else29:                                           ; preds = %merge_allocated19
+  br label %ifcont30
 
-ifcont34:                                         ; preds = %else33, %do_loop.end32
-  %378 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
-  %379 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %378, i32 0, i32 0
-  %380 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %379, i32 0
-  %381 = getelementptr %dimension_descriptor, %dimension_descriptor* %380, i32 0, i32 0
-  %382 = load i64, i64* %381, align 8
-  %383 = getelementptr %dimension_descriptor, %dimension_descriptor* %380, i32 0, i32 2
-  %384 = load i64, i64* %383, align 8
-  %385 = icmp eq i64 %384, 1
-  %386 = and i1 true, %385
-  %387 = getelementptr %dimension_descriptor, %dimension_descriptor* %380, i32 0, i32 0
-  %388 = load i64, i64* %387, align 8
-  %389 = getelementptr %dimension_descriptor, %dimension_descriptor* %380, i32 0, i32 1
-  %390 = load i64, i64* %389, align 8
-  %391 = add i64 %390, %388
-  %392 = sub i64 %391, 1
-  %393 = sub i64 %392, %382
-  %394 = add i64 %393, 1
-  %395 = mul i64 1, %394
-  %396 = ptrtoint %array.1* %array_descriptor_local to i64
-  %397 = icmp eq i64 %396, 0
-  br i1 %397, label %merge_allocated36, label %check_data35
+ifcont30:                                         ; preds = %else29, %do_loop.end28
+  %373 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 9
+  %374 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %373, i32 0, i32 0
+  %375 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %374, i32 0
+  %376 = getelementptr %dimension_descriptor, %dimension_descriptor* %375, i32 0, i32 0
+  %377 = load i64, i64* %376, align 8
+  %378 = getelementptr %dimension_descriptor, %dimension_descriptor* %375, i32 0, i32 2
+  %379 = load i64, i64* %378, align 8
+  %380 = icmp eq i64 %379, 1
+  %381 = and i1 true, %380
+  %382 = getelementptr %dimension_descriptor, %dimension_descriptor* %375, i32 0, i32 0
+  %383 = load i64, i64* %382, align 8
+  %384 = getelementptr %dimension_descriptor, %dimension_descriptor* %375, i32 0, i32 1
+  %385 = load i64, i64* %384, align 8
+  %386 = add i64 %385, %383
+  %387 = sub i64 %386, 1
+  %388 = sub i64 %387, %377
+  %389 = add i64 %388, 1
+  %390 = mul i64 1, %389
+  %391 = ptrtoint %array.1* %array_descriptor_local to i64
+  %392 = icmp eq i64 %391, 0
+  br i1 %392, label %merge_allocated32, label %check_data31
 
-check_data35:                                     ; preds = %ifcont34
-  %398 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
-  %399 = load double*, double** %398, align 8
-  %400 = ptrtoint double* %399 to i64
-  %401 = icmp ne i64 %400, 0
-  br label %merge_allocated36
+check_data31:                                     ; preds = %ifcont30
+  %393 = getelementptr %array.1, %array.1* %array_descriptor_local, i32 0, i32 0
+  %394 = load double*, double** %393, align 8
+  %395 = ptrtoint double* %394 to i64
+  %396 = icmp ne i64 %395, 0
+  br label %merge_allocated32
 
-merge_allocated36:                                ; preds = %check_data35, %ifcont34
-  %is_allocated37 = phi i1 [ false, %ifcont34 ], [ %401, %check_data35 ]
-  %402 = xor i1 %is_allocated37, true
-  %403 = or i1 %386, %402
-  br i1 %403, label %then38, label %else39
+merge_allocated32:                                ; preds = %check_data31, %ifcont30
+  %is_allocated33 = phi i1 [ false, %ifcont30 ], [ %396, %check_data31 ]
+  %397 = xor i1 %is_allocated33, true
+  %398 = or i1 %381, %397
+  br i1 %398, label %then34, label %else35
 
-then38:                                           ; preds = %merge_allocated36
-  %404 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
-  %405 = getelementptr %array.1, %array.1* %404, i32 0, i32 0
-  store double* null, double** %405, align 8
-  %406 = getelementptr %array.1, %array.1* %404, i32 0, i32 7
-  store i64 0, i64* %406, align 8
-  %407 = getelementptr %array.1, %array.1* %404, i32 0, i32 8
-  store i64 0, i64* %407, align 8
-  br label %ifcont46
+then34:                                           ; preds = %merge_allocated32
+  %399 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
+  %400 = getelementptr %array.1, %array.1* %399, i32 0, i32 0
+  store double* null, double** %400, align 8
+  %401 = getelementptr %array.1, %array.1* %399, i32 0, i32 7
+  store i64 0, i64* %401, align 8
+  %402 = getelementptr %array.1, %array.1* %399, i32 0, i32 8
+  store i64 0, i64* %402, align 8
+  br label %ifcont42
 
-else39:                                           ; preds = %merge_allocated36
-  %408 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
-  %409 = ptrtoint %array.1* %408 to i64
-  %410 = icmp eq i64 %409, 0
-  br i1 %410, label %merge_allocated41, label %check_data40
+else35:                                           ; preds = %merge_allocated32
+  %403 = load %array.1*, %array.1** %__libasr_created__subroutine_call_common_60_bump_all_real____0, align 8
+  %404 = ptrtoint %array.1* %403 to i64
+  %405 = icmp eq i64 %404, 0
+  br i1 %405, label %merge_allocated37, label %check_data36
 
-check_data40:                                     ; preds = %else39
-  %411 = getelementptr %array.1, %array.1* %408, i32 0, i32 0
-  %412 = load double*, double** %411, align 8
-  %413 = ptrtoint double* %412 to i64
-  %414 = icmp ne i64 %413, 0
-  br label %merge_allocated41
+check_data36:                                     ; preds = %else35
+  %406 = getelementptr %array.1, %array.1* %403, i32 0, i32 0
+  %407 = load double*, double** %406, align 8
+  %408 = ptrtoint double* %407 to i64
+  %409 = icmp ne i64 %408, 0
+  br label %merge_allocated37
 
-merge_allocated41:                                ; preds = %check_data40, %else39
-  %is_allocated42 = phi i1 [ false, %else39 ], [ %414, %check_data40 ]
-  br i1 %is_allocated42, label %then43, label %else44
+merge_allocated37:                                ; preds = %check_data36, %else35
+  %is_allocated38 = phi i1 [ false, %else35 ], [ %409, %check_data36 ]
+  br i1 %is_allocated38, label %then39, label %else40
 
-then43:                                           ; preds = %merge_allocated41
-  %415 = getelementptr %array.1, %array.1* %408, i32 0, i32 0
-  %416 = load double*, double** %415, align 8
-  %417 = bitcast double* %416 to i8*
-  call void @_lfortran_free_alloc(i8* %0, i8* %417)
-  %418 = getelementptr %array.1, %array.1* %408, i32 0, i32 0
-  store double* null, double** %418, align 8
-  br label %ifcont45
+then39:                                           ; preds = %merge_allocated37
+  %410 = getelementptr %array.1, %array.1* %403, i32 0, i32 0
+  %411 = load double*, double** %410, align 8
+  %412 = bitcast double* %411 to i8*
+  call void @_lfortran_free_alloc(i8* %0, i8* %412)
+  %413 = getelementptr %array.1, %array.1* %403, i32 0, i32 0
+  store double* null, double** %413, align 8
+  br label %ifcont41
 
-else44:                                           ; preds = %merge_allocated41
-  br label %ifcont45
+else40:                                           ; preds = %merge_allocated37
+  br label %ifcont41
 
-ifcont45:                                         ; preds = %else44, %then43
-  br label %ifcont46
+ifcont41:                                         ; preds = %else40, %then39
+  br label %ifcont42
 
-ifcont46:                                         ; preds = %ifcont45, %then38
+ifcont42:                                         ; preds = %ifcont41, %then34
   br label %return
 
-return:                                           ; preds = %ifcont46
+return:                                           ; preds = %ifcont42
   br label %FINALIZE_SYMTABLE_common_60_bump_all
 
 FINALIZE_SYMTABLE_common_60_bump_all:             ; preds = %return
@@ -778,11 +760,8 @@ declare i8* @_lfortran_malloc_alloc(i8*, i64)
 ; Function Attrs: cold noreturn nounwind
 declare void @_lcompilers_runtime_error_exit(i8*, ...) #0
 
-; Function Attrs: argmemonly nounwind willreturn writeonly
-declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #1
-
 ; Function Attrs: argmemonly nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #2
+declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #1
 
 define i32 @main(i32 %0, i8** %1) {
 .entry:
@@ -930,7 +909,6 @@ declare void @_lfortran_internal_alloc_finalize()
 declare void @exit(i32)
 
 attributes #0 = { cold noreturn nounwind }
-attributes #1 = { argmemonly nounwind willreturn writeonly }
-attributes #2 = { argmemonly nounwind willreturn }
+attributes #1 = { argmemonly nounwind willreturn }
 
 !0 = !{!"branch_weights", i32 1, i32 1048576}

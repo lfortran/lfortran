@@ -694,6 +694,7 @@ ExprEffect expr_effect(const ASR::expr_t &x) {
         case ASR::exprType::ArrayBroadcast:
         case ASR::exprType::ArrayIsContiguous:
         case ASR::exprType::ArrayPhysicalCast:
+        case ASR::exprType::BufferCast:
         case ASR::exprType::BitCast:
         case ASR::exprType::Cast:
         case ASR::exprType::StructInstanceMember:
@@ -1762,6 +1763,9 @@ bool GpuInliner::inline_body(ASR::Function_t *fn, ASR::call_arg_t *args,
         ASR::Variable_t *dv = ASR::down_cast<ASR::Variable_t>(dummy);
         ASR::expr_t *actual = args[i].m_value;
         if (actual == nullptr) return false;
+        if (ASRUtils::has_ignore_tkr(dv) || ASR::is_a<ASR::BufferCast_t>(*actual)) {
+            return false;
+        }
         if (ASRUtils::is_array(dv->m_type)) {
             // A change of the descriptor of the actual is not one of its
             // elements.

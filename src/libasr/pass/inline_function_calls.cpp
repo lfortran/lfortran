@@ -487,6 +487,16 @@ class InlineFunctionCallsVisitor: public ASR::CallReplacerOnExpressionsVisitor<I
         current_body = current_body_copy;
     }
 
+    // A loop bound or subscript in the input list of a READ may use a value
+    // that the statement reads before it, or the variable of an implied-do
+    // loop of the list, so a call in it cannot run before the statement.
+    void visit_FileRead(const ASR::FileRead_t& x) {
+        Vec<ASR::stmt_t*>* current_body_copy = current_body;
+        current_body = nullptr;
+        ASR::CallReplacerOnExpressionsVisitor<InlineFunctionCallsVisitor>::visit_FileRead(x);
+        current_body = current_body_copy;
+    }
+
     void visit_OverloadedCompare(const ASR::OverloadedCompare_t& /*x*/) {
     }
 

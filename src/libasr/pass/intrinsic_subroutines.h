@@ -44,7 +44,12 @@ enum class IntrinsicImpureSubroutines : int64_t {
     GetCwd,
     Pause,
     Chdir,
+    Rename,
     Etime,
+    GetLog,
+    Itime,
+    FDate,
+    HostNm,
     Tokenize,
     AtomicDefine,
     AtomicRef,
@@ -126,6 +131,158 @@ namespace GetCwd {
 
 } // namespace GetCwd
 
+namespace FDate {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1,
+            "fdate requires one argument", x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(GetCwd::valid_output(x.m_args[0]),
+                "fdate requires a scalar default-kind character output variable", x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_FDateSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (!GetCwd::valid_output(args[0])) {
+            append_error(diag, "fdate requires a scalar default-kind character output variable", loc);
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 1);
+        actuals.push_back(al, args[0]);
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::FDate), actuals.p, actuals.n, 0);
+    }
+
+    static inline ASR::stmt_t* instantiate_FDateSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& /*arg_types*/,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_fdate_subroutine");
+        fill_func_arg_sub("date", b.String(nullptr, ASR::AssumedLength), Out);
+        body.push_back(al, runtime_call(al, loc, fn_symtab, args[0], dep));
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace FDate
+
+namespace HostNm {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1 || x.n_args == 2,
+            "hostnm requires one or two arguments", x.base.base.loc, diagnostics);
+        if (x.n_args > 0) {
+            require_impl(GetCwd::valid_output(x.m_args[0]),
+                "hostnm requires a scalar default-kind character output variable", x.base.base.loc, diagnostics);
+        }
+        if (x.n_args == 2) {
+            ASR::ttype_t* type = expr_type(x.m_args[1]);
+            require_impl(is_integer(*type) && !is_array(type) && GetCwd::definable_output(x.m_args[1]),
+                "hostnm status must be a scalar integer output variable", x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_HostNmSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (!GetCwd::valid_output(args[0])) {
+            append_error(diag, "hostnm requires a scalar default-kind character output variable", loc);
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, args[0]);
+        if (args[1]) {
+            ASR::ttype_t* type = expr_type(args[1]);
+            if (!is_integer(*type) || is_array(type) || !GetCwd::definable_output(args[1])) {
+                append_error(diag, "hostnm status must be a scalar integer output variable", loc);
+                return nullptr;
+            }
+            actuals.push_back(al, args[1]);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::HostNm), actuals.p, actuals.n, 0);
+    }
+
+    static inline ASR::stmt_t* instantiate_HostNmSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_hostnm_subroutine");
+        fill_func_arg_sub("buffer", b.String(nullptr, ASR::AssumedLength), Out);
+        ASR::expr_t* status = runtime_call(al, loc, fn_symtab, args[0], dep);
+        if (arg_types.n == 2) {
+            fill_func_arg_sub("status", arg_types[1], Out);
+            status = CastingUtil::perform_casting(status, arg_types[1], al, loc);
+            body.push_back(al, b.Assignment(args[1], status));
+        } else {
+            ASR::expr_t* ignored = declare("status", int32, Local);
+            body.push_back(al, b.Assignment(ignored, status));
+        }
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace HostNm
+
+namespace GetLog {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1,
+            "getlog requires one argument", x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(GetCwd::valid_output(x.m_args[0]),
+                "getlog requires a scalar default-kind character output variable", x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_GetLog(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !GetCwd::valid_output(args[0])) {
+            append_error(diag, "getlog requires a scalar default-kind character output variable", loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::GetLog), args.p, args.n, 0);
+    }
+
+    static inline ASR::stmt_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* buffer, SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string name = "_lfortran_getlog";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 2);
+        types.push_back(al, b.UnboundedArray(b.String(b.i32(1), ASR::ExpressionLength, ASR::CChar), 1));
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_subroutine_interface(
+            name, scope, types, {"buffer", "length"}, {false, true});
+        ASR::Variable_t* output = EXPR2VAR(ASR::down_cast<ASR::Function_t>(interface)->m_args[0]);
+        output->m_intent = ASR::intentType::Out;
+        scope->add_symbol(name, interface);
+        dep.push_back(al, s2c(al, name));
+        Vec<ASR::call_arg_t> actuals; actuals.reserve(al, 2);
+        actuals.push_back(al, {loc, create_string_physical_cast(al, buffer, ASR::CChar)});
+        actuals.push_back(al, {loc, EXPR(ASR::make_StringLen_t(al, loc, buffer, int64, nullptr))});
+        return b.SubroutineCall(interface, actuals);
+    }
+
+    static inline ASR::stmt_t* instantiate_GetLog(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& /*arg_types*/,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_getlog_subroutine");
+        fill_func_arg_sub("buffer", b.String(nullptr, ASR::AssumedLength), Out);
+        body.push_back(al, runtime_call(al, loc, fn_symtab, args[0], dep));
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace GetLog
+
 namespace Etime {
 
     static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
@@ -178,6 +335,87 @@ namespace Etime {
     }
 
 } // namespace Etime
+
+namespace Itime {
+
+    static inline bool valid_values(ASR::expr_t* arg) {
+        if (!arg) return false;
+        ASR::ttype_t* type = expr_type(arg);
+        if (!is_integer(*type) || extract_n_dims_from_ttype(type) != 1 ||
+                !GetCwd::definable_output(arg)) {
+            return false;
+        }
+        ASR::ttype_t* bare = type_get_past_allocatable_pointer(type);
+        if (is_fixed_size_array(bare) && get_fixed_size_of_array(bare) < 3) {
+            return false;
+        }
+        return true;
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 1,
+            "itime requires one argument", x.base.base.loc, diagnostics);
+        if (x.n_args == 1) {
+            require_impl(valid_values(x.m_args[0]),
+                "itime values argument must be a rank-1 integer output array of size at least 3",
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_Itime(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.n != 1 || !valid_values(args[0])) {
+            append_error(diag,
+                "itime values argument must be a rank-1 integer output array of size at least 3",
+                loc);
+            return nullptr;
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::Itime), args.p, args.n, 0);
+    }
+
+    static inline ASR::stmt_t* instantiate_Itime(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_itime_subroutine");
+        ASR::ttype_t* values_type = elementwise_array_dummy_type(al, loc, arg_types[0]);
+        fill_func_arg_sub("values", values_type, Out);
+
+        std::string c_func_name = "_lfortran_itime";
+        Vec<ASR::ttype_t*> param_types; param_types.reserve(al, 3);
+        param_types.push_back(al, int32);
+        param_types.push_back(al, int32);
+        param_types.push_back(al, int32);
+        ASR::symbol_t* c_sym = b.create_c_subroutine_interface(
+            c_func_name, fn_symtab, param_types, {"hour", "minute", "second"});
+        fn_symtab->add_symbol(c_func_name, c_sym);
+        dep.push_back(al, s2c(al, c_func_name));
+
+        ASR::expr_t* hour = declare("hour", int32, Local);
+        ASR::expr_t* minute = declare("minute", int32, Local);
+        ASR::expr_t* second = declare("second", int32, Local);
+        Vec<ASR::call_arg_t> c_args; c_args.reserve(al, 3);
+        c_args.push_back(al, {loc, hour});
+        c_args.push_back(al, {loc, minute});
+        c_args.push_back(al, {loc, second});
+        body.push_back(al, b.SubroutineCall(c_sym, c_args));
+
+        ASR::ttype_t* element_type = ASRUtils::type_get_past_array(extract_type(arg_types[0]));
+        ASR::expr_t* hour_cast = CastingUtil::perform_casting(hour, element_type, al, loc);
+        ASR::expr_t* minute_cast = CastingUtil::perform_casting(minute, element_type, al, loc);
+        ASR::expr_t* second_cast = CastingUtil::perform_casting(second, element_type, al, loc);
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(1)}), hour_cast));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(2)}), minute_cast));
+        body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(3)}), second_cast));
+
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace Itime
 
 namespace Chdir {
 
@@ -277,6 +515,113 @@ namespace Chdir {
     }
 
 } // namespace Chdir
+
+namespace Rename {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        require_impl(x.n_args == 2 || x.n_args == 3,
+            "rename requires two or three arguments", x.base.base.loc, diagnostics);
+        if (x.n_args > 0) {
+            require_impl(Chdir::scalar_default_character(x.m_args[0]),
+                "rename path1 must be a scalar default-kind character",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args > 1) {
+            require_impl(Chdir::scalar_default_character(x.m_args[1]),
+                "rename path2 must be a scalar default-kind character",
+                x.base.base.loc, diagnostics);
+        }
+        if (x.n_args == 3) {
+            require_impl(Chdir::scalar_integer_status(x.m_args[2]),
+                "rename status must be a scalar integer variable",
+                x.base.base.loc, diagnostics);
+        }
+    }
+
+    static inline ASR::asr_t* create_Rename(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (!Chdir::scalar_default_character(args[0])) {
+            append_error(diag,
+                "rename path1 must be a scalar default-kind character", loc);
+            return nullptr;
+        }
+        if (!Chdir::scalar_default_character(args[1])) {
+            append_error(diag,
+                "rename path2 must be a scalar default-kind character", loc);
+            return nullptr;
+        }
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 3);
+        actuals.push_back(al, args[0]);
+        actuals.push_back(al, args[1]);
+        if (args[2]) {
+            if (!Chdir::scalar_integer_status(args[2])) {
+                append_error(diag,
+                    "rename status must be a scalar integer variable", loc);
+                return nullptr;
+            }
+            actuals.push_back(al, args[2]);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::Rename),
+            actuals.p, actuals.n, 0);
+    }
+
+    // The runtime trims trailing blanks, as gfortran does, then calls rename.
+    static inline ASR::expr_t* runtime_call(Allocator& al, const Location& loc,
+            SymbolTable* scope, ASR::expr_t* path1, ASR::expr_t* path2,
+            SetChar& dep) {
+        ASRBuilder b(al, loc);
+        std::string c_name = "_lfortran_rename";
+        Vec<ASR::ttype_t*> types; types.reserve(al, 4);
+        ASR::ttype_t* c_char_arr = b.UnboundedArray(b.String(b.i32(1),
+            ASR::ExpressionLength, ASR::CChar), 1);
+        types.push_back(al, c_char_arr);
+        types.push_back(al, int64);
+        types.push_back(al, c_char_arr);
+        types.push_back(al, int64);
+        ASR::symbol_t* interface = b.create_c_func(c_name, scope, int32, 4, types);
+        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(interface);
+        ASR::Variable_t* p1 = EXPR2VAR(fn->m_args[0]);
+        p1->m_intent = ASR::intentType::In;
+        p1->m_value_attr = false;
+        ASR::Variable_t* p2 = EXPR2VAR(fn->m_args[2]);
+        p2->m_intent = ASR::intentType::In;
+        p2->m_value_attr = false;
+        scope->add_symbol(c_name, interface);
+        dep.push_back(al, s2c(al, c_name));
+        Vec<ASR::expr_t*> actuals; actuals.reserve(al, 4);
+        actuals.push_back(al, create_string_physical_cast(al, path1, ASR::CChar));
+        actuals.push_back(al, EXPR(ASR::make_StringLen_t(al, loc, path1, int64,
+            nullptr)));
+        actuals.push_back(al, create_string_physical_cast(al, path2, ASR::CChar));
+        actuals.push_back(al, EXPR(ASR::make_StringLen_t(al, loc, path2, int64,
+            nullptr)));
+        return b.Call(interface, actuals, int32);
+    }
+
+    static inline ASR::stmt_t* instantiate_Rename(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        declare_basic_variables("_lcompilers_rename_subroutine");
+        fill_func_arg_sub("path1", b.String(nullptr, ASR::AssumedLength), In);
+        fill_func_arg_sub("path2", b.String(nullptr, ASR::AssumedLength), In);
+        ASR::expr_t* status = runtime_call(al, loc, fn_symtab, args[0], args[1], dep);
+        if (arg_types.n == 3) {
+            fill_func_arg_sub("status", arg_types[2], Out);
+            status = CastingUtil::perform_casting(status, arg_types[2], al, loc);
+            body.push_back(al, b.Assignment(args[2], status));
+        } else {
+            ASR::expr_t* ignored = declare("status", int32, Local);
+            body.push_back(al, b.Assignment(ignored, status));
+        }
+        ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
+            body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
+        scope->add_symbol(fn_name, subroutine);
+        return b.SubroutineCall(subroutine, new_args);
+    }
+
+} // namespace Rename
 
 namespace RandomInit {
 

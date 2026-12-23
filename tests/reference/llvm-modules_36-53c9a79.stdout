@@ -48,7 +48,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_fpm_run_settings: ; preds = %return
   ret void
 }
 
-define void @__module_modules_36_fpm_main_01_cmd_run(%modules_36_fpm_main_01.fpm_run_settings.4_class* %settings, i32* %test) {
+define void @__module_22_modules_36_fpm_main_01_cmd_run(%modules_36_fpm_main_01.fpm_run_settings.4_class* %settings, i32* %test) {
 .entry:
   %array_bound1 = alloca i32, align 4
   %array_bound = alloca i32, align 4
@@ -205,7 +205,7 @@ define i32 @main(i32 %0, i8** %1) {
   %22 = getelementptr %modules_36_fpm_main_01.fpm_run_settings.4_class, %modules_36_fpm_main_01.fpm_run_settings.4_class* %2, i32 0, i32 1
   store %modules_36_fpm_main_01.fpm_run_settings.4* %settings, %modules_36_fpm_main_01.fpm_run_settings.4** %22, align 8
   store i32 1, i32* %call_arg_value, align 4
-  call void @__module_modules_36_fpm_main_01_cmd_run(%modules_36_fpm_main_01.fpm_run_settings.4_class* %2, i32* %call_arg_value)
+  call void @__module_22_modules_36_fpm_main_01_cmd_run(%modules_36_fpm_main_01.fpm_run_settings.4_class* %2, i32* %call_arg_value)
   br label %return
 
 return:                                           ; preds = %.entry

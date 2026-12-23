@@ -1,9 +1,12 @@
 #include <tests/doctest.h>
 #include <bin/lfortran_command_line_parser.h>
+#include <bin/lfortran_option_docs.h>
 #include <bin/emscripten_link_options.h>
 #include <libasr/diagnostics.h>
 
 #include <cstdio>
+#include <set>
+#include <sstream>
 
 using LCompilers::CommandLineInterface::LFortranCommandLineParser;
 using LCompilers::CommandLineInterface::emscripten_link_options;
@@ -47,13 +50,24 @@ TEST_CASE("--fast-safe keeps optimizations and runtime checks")
     CHECK(safe_off_parser.opts.compiler_options.po.fast_safe);
     CHECK(!safe_off_parser.opts.compiler_options.po.bounds_checking);
 
-    const char *conflict[] = {"lfortran", "--array-bounds-checking",
+    // Left-to-right last-wins for opposite boolean flags
+    const char *override_off[] = {"lfortran", "--bounds-check",
+        "--no-bounds-check", "input.f90"};
+    LFortranCommandLineParser override_off_parser(4, override_off);
+    REQUIRE_NOTHROW(override_off_parser.parse());
+    CHECK(!override_off_parser.opts.compiler_options.po.bounds_checking);
+
+    const char *override_on[] = {"lfortran", "--no-bounds-check",
+        "--bounds-check", "input.f90"};
+    LFortranCommandLineParser override_on_parser(4, override_on);
+    REQUIRE_NOTHROW(override_on_parser.parse());
+    CHECK(override_on_parser.opts.compiler_options.po.bounds_checking);
+
+    const char *alias_override[] = {"lfortran", "--array-bounds-checking",
         "--no-array-bounds-checking", "input.f90"};
-    LFortranCommandLineParser conflict_parser(4, conflict);
-    CHECK_THROWS_WITH_AS(conflict_parser.parse(),
-        "error: --array-bounds-checking and --no-array-bounds-checking"
-        " cannot be used together",
-        LCompilers::LCompilersException);
+    LFortranCommandLineParser alias_override_parser(4, alias_override);
+    REQUIRE_NOTHROW(alias_override_parser.parse());
+    CHECK(!alias_override_parser.opts.compiler_options.po.bounds_checking);
 }
 
 TEST_CASE("-D and -U options are kept in command line order")
@@ -701,19 +715,119 @@ TEST_CASE("Temporary spellings warn by default or on request")
         "input.f90"}).option_warnings.empty());
 }
 
-TEST_CASE("-O takes exactly one level from 1 to 3")
+TEST_CASE("-O optimization levels and -Ofast")
 {
-    for (const char *level : {"1", "2", "3"}) {
-        std::string attached = std::string("-O") + level;
+    struct Case {
+        const char *level;
+        LCompilers::OptLevel expected_opt_level;
+        bool expected_fast;
+        bool expected_bounds;
+    };
+    const Case cases[] = {
+        {"0", LCompilers::OptLevel::O0, false, true},
+        {"1", LCompilers::OptLevel::O1, false, true},
+        {"2", LCompilers::OptLevel::O2, false, true},
+        {"3", LCompilers::OptLevel::O3, false, true},
+        {"s", LCompilers::OptLevel::Os, false, true},
+        {"fast", LCompilers::OptLevel::O3, true, false},
+    };
+    for (const auto &c : cases) {
+        std::string attached = std::string("-O") + c.level;
         auto a = parse_ok({attached.c_str(), "-c", "input.f90"});
-        auto b = parse_ok({"-O", level, "-c", "input.f90"});
-        CHECK(a.O_flags == std::vector<std::string>{level});
+        auto b = parse_ok({"-O", c.level, "-c", "input.f90"});
+        CHECK(a.O_flags == std::vector<std::string>{c.level});
         CHECK(b.O_flags == a.O_flags);
         CHECK(b.arg_files == std::vector<std::string>{"input.f90"});
+        for (const auto *opts : {&a, &b}) {
+            const auto &co = opts->compiler_options;
+            CHECK(co.po.opt_level == c.expected_opt_level);
+            CHECK(co.po.fast == c.expected_fast);
+            CHECK(co.po.bounds_checking == c.expected_bounds);
+            CHECK(co.mcpu.empty());
+        }
     }
+
+    // Default without -O
+    {
+        auto def = parse_ok({"-c", "input.f90"});
+        CHECK(def.compiler_options.po.opt_level == LCompilers::OptLevel::O0);
+        CHECK(!def.compiler_options.po.fast);
+        CHECK(def.compiler_options.po.bounds_checking);
+        CHECK(def.compiler_options.mcpu.empty());
+    }
+
+    // Repeated -O flags: last wins
+    {
+        auto o2_o0 = parse_ok({"-O2", "-O0", "-c", "input.f90"});
+        CHECK(o2_o0.compiler_options.po.opt_level == LCompilers::OptLevel::O0);
+        CHECK(!o2_o0.compiler_options.po.fast);
+        CHECK(o2_o0.compiler_options.po.bounds_checking);
+
+        auto o0_o3 = parse_ok({"-O0", "-O3", "-c", "input.f90"});
+        CHECK(o0_o3.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(!o0_o3.compiler_options.po.fast);
+        CHECK(o0_o3.compiler_options.po.bounds_checking);
+
+        auto o3_os = parse_ok({"-O3", "-Os", "-c", "input.f90"});
+        CHECK(o3_os.compiler_options.po.opt_level == LCompilers::OptLevel::Os);
+        CHECK(!o3_os.compiler_options.po.fast);
+        CHECK(o3_os.compiler_options.po.bounds_checking);
+
+        auto o2_ofast = parse_ok({"-O2", "-Ofast", "-c", "input.f90"});
+        CHECK(o2_ofast.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(o2_ofast.compiler_options.po.fast);
+        CHECK(!o2_ofast.compiler_options.po.bounds_checking);
+
+        auto ofast_o2 = parse_ok({"-Ofast", "-O2", "-c", "input.f90"});
+        CHECK(ofast_o2.compiler_options.po.opt_level == LCompilers::OptLevel::O2);
+        CHECK(!ofast_o2.compiler_options.po.fast);
+        CHECK(ofast_o2.compiler_options.po.bounds_checking);
+    }
+
+    // Interaction with --array-bounds-checking, --no-array-bounds-checking, --no-fast-math, --fast-safe
+    {
+        auto ofast_bounds = parse_ok({"-Ofast", "--array-bounds-checking", "-c", "input.f90"});
+        CHECK(ofast_bounds.compiler_options.po.fast);
+        CHECK(ofast_bounds.compiler_options.po.bounds_checking);
+
+        auto ofast_nofm = parse_ok({"-Ofast", "--no-fast-math", "-c", "input.f90"});
+        CHECK(ofast_nofm.compiler_options.po.fast);
+        CHECK(ofast_nofm.compiler_options.po.no_fast_math);
+
+        auto o2_nobounds = parse_ok({"-O2", "--no-array-bounds-checking", "-c", "input.f90"});
+        CHECK(o2_nobounds.compiler_options.po.opt_level == LCompilers::OptLevel::O2);
+        CHECK(!o2_nobounds.compiler_options.po.fast);
+        CHECK(!o2_nobounds.compiler_options.po.bounds_checking);
+
+        auto fast_o2 = parse_ok({"--fast", "-O2", "-c", "input.f90"});
+        CHECK(fast_o2.compiler_options.po.fast);
+        CHECK(fast_o2.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(!fast_o2.compiler_options.po.bounds_checking);
+
+        auto o2_fast = parse_ok({"-O2", "--fast", "-c", "input.f90"});
+        CHECK(o2_fast.compiler_options.po.fast);
+        CHECK(o2_fast.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+        CHECK(!o2_fast.compiler_options.po.bounds_checking);
+
+        auto o2_cpu = parse_ok({"-O2", "--cpu=native", "-c", "input.f90"});
+        CHECK(o2_cpu.compiler_options.po.opt_level == LCompilers::OptLevel::O2);
+        CHECK(!o2_cpu.compiler_options.po.fast);
+        CHECK(o2_cpu.compiler_options.po.bounds_checking);
+        CHECK(o2_cpu.compiler_options.mcpu == "native");
+
+        CHECK(parse_error({"--linker-arg", "", "-c", "input.f90"})
+            == "error: empty linker argument in '--linker-arg'");
+
+        CHECK(parse_error({"-Ofast", "--fast-safe", "-c", "input.f90"})
+            == "error: --fast and --fast-safe cannot be used together");
+        CHECK(parse_error({"--fast-safe", "-Ofast", "-c", "input.f90"})
+            == "error: --fast and --fast-safe cannot be used together");
+    }
+
+    // Invalid -O values are rejected
     for (auto argv : std::vector<std::vector<const char *>>{
             {"-c", "-O"}, {"-c", "-O", "input.f90"}, {"-c", "-Oinput.f90"},
-            {"-O0", "input.f90"}, {"-O4", "input.f90"},
+            {"-O4", "input.f90"}, {"-Og", "input.f90"},
             {"-Obad", "-O3", "input.f90"}}) {
         argv.insert(argv.begin(), "lfortran");
         LFortranCommandLineParser parser(argv.size(), argv.data());
@@ -945,7 +1059,7 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
     const Setting settings[] = {
         {"--fixed-form", &Options::fixed_form, false, true},
         {"--implicit-interface", &Options::implicit_interface, true, true},
-        {"--print-leading-space", &Options::print_leading_space, true, true},
+        {"--leading-space", &Options::print_leading_space, true, true},
         {"--logical-casting", &Options::logical_casting, false, false},
         {"--legacy-array-sections", &Options::legacy_array_sections,
             false, true},
@@ -982,11 +1096,329 @@ TEST_CASE("Explicit language settings override the --std preset in either order"
         "input.f90"}) == "error: invalid value 'abc' in '--fixed-line-length'; "
         "use an integer of at least 7, or 'none' (or 0) for unlimited");
 
-    // Mutual-exclusion checks for --no-* flags
-    CHECK(parse_error({"--no-implicit-typing", "--implicit-typing", "input.f90"})
-        == "Cannot use --no-implicit-typing and --implicit-typing at the same time");
-    CHECK(parse_error({"--no-implicit-argument-casting",
-        "--implicit-argument-casting", "input.f90"})
-        == "Cannot use --no-implicit-argument-casting and "
-           "--implicit-argument-casting at the same time");
+    // Left-to-right last-wins for opposite boolean --no-* flags
+    CHECK(parse_ok({"--no-implicit-typing", "--implicit-typing", "input.f90"})
+        .compiler_options.implicit_typing);
+    CHECK(!parse_ok({"--implicit-typing", "--no-implicit-typing", "input.f90"})
+        .compiler_options.implicit_typing);
+    CHECK(parse_ok({"--no-implicit-arg-casting", "--implicit-arg-casting", "input.f90"})
+        .compiler_options.implicit_argument_casting);
+    CHECK(!parse_ok({"--implicit-arg-casting", "--no-implicit-arg-casting", "input.f90"})
+        .compiler_options.implicit_argument_casting);
+}
+
+TEST_CASE("CLI options comply with naming, length, and 80-column --help policy")
+{
+    const char *argv[] = {"lfortran", "input.f90"};
+    LFortranCommandLineParser parser(2, argv);
+    REQUIRE_NOTHROW(parser.parse());
+
+    auto fmt = std::static_pointer_cast<CLI::Formatter>(parser.app.get_formatter());
+    const std::vector<std::string> banned_prefixes = {
+        "disable-", "enable-", "use-", "allow-", "apply-",
+        "with-", "print-", "list-", "generate-", "do-"
+    };
+    const std::vector<std::string> banned_words = {
+        "argument", "variable", "procedure", "library", "directory", "temporary"
+    };
+
+    for (const CLI::Option *opt : parser.app.get_options()) {
+        if (opt->get_group().empty() || opt->get_positional()) {
+            continue;
+        }
+        std::string label = fmt->make_option_name(opt, false)
+            + fmt->make_option_opts(opt);
+        std::string desc = opt->get_description();
+        std::string rendered = fmt->make_option(opt, false);
+        CAPTURE(label);
+        CAPTURE(desc);
+        CAPTURE(rendered);
+
+        // Left-column label <= 24 chars (2-space indent + 24 + 2-space gutter = 28)
+        CHECK(label.size() <= 24);
+        // Single-line description <= 52 chars (28 + 52 = 80 columns)
+        CHECK(desc.size() <= 52);
+        // Rendered row fits on a single line of <= 80 columns
+        size_t first_nl = rendered.find('\n');
+        REQUIRE(first_nl != std::string::npos);
+        CHECK(first_nl <= 80);
+        CHECK(first_nl + 1 == rendered.size());
+
+        for (const std::string &lname : opt->get_lnames()) {
+            if (opt->check_fname(lname) && opt->get_flag_value(lname, "") == "false") {
+                continue;
+            }
+            std::string full = "--" + lname;
+            CAPTURE(full);
+            CHECK(full.size() <= 24);
+            for (const std::string &prefix : banned_prefixes) {
+                CHECK(lname.rfind(prefix, 0) != 0);
+            }
+            for (const std::string &word : banned_words) {
+                CHECK(lname.find(word) == std::string::npos);
+            }
+        }
+    }
+
+    // Hidden deprecated aliases must not appear in --help
+    std::string help_text = parser.app.help();
+    CHECK(help_text.find("--array-bounds-checking") == std::string::npos);
+    CHECK(help_text.find("--implicit-argument-casting") == std::string::npos);
+    CHECK(help_text.find("--print-targets") == std::string::npos);
+    CHECK(help_text.find("--module-mangling") == std::string::npos);
+    CHECK(help_text.find("--dump-all-passes") == std::string::npos);
+    CHECK(help_text.find("--internal-procedure-thunks") == std::string::npos);
+    // Positive canonical forms must appear in --help
+    CHECK(help_text.find("--bounds-check") != std::string::npos);
+    CHECK(help_text.find("--realloc-lhs-arrays") != std::string::npos);
+    CHECK(help_text.find("--style-suggestions") != std::string::npos);
+    CHECK(help_text.find("--continue-compilation") != std::string::npos);
+    CHECK(help_text.find("--no-color") == std::string::npos);
+    CHECK(help_text.find("--implicit-arg-casting") != std::string::npos);
+    CHECK(help_text.find("--logical-casting") != std::string::npos);
+    CHECK(help_text.find("--show-targets") != std::string::npos);
+    CHECK(help_text.find("--mangle LIST") != std::string::npos);
+    CHECK(help_text.find("--max-proc-thunks INT") != std::string::npos);
+}
+
+TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation aliases")
+{
+    // Canonical renamed options
+    {
+        auto o = parse_ok({
+            "--show-targets", "--show-c-include-dir", "--show-gpu-kernel",
+            "--dump-passes", "--dump-passes-f90", "--verify-passes",
+            "--clean-temps", "--intrinsic-mods", "--leading-space",
+            "--realloc-lhs-arrays", "--implicit-arg-casting", "--logical-casting",
+            "--no-bounds-check", "--strict-bounds-check",
+            "--max-proc-thunks=16", "--gpu-compiler=clang++",
+            "--gpu-cpu-fallback", "--gpu-loop-opts=fuse,swap",
+            "--gpu-split-min=64", "--continue-compilation", "--no-style-suggestions",
+            "--no-error-banner", "--no-prescan", "--no-indent",
+            "--no-loc", "--no-member-names", "--no-fast-math",
+            "--mangle=mod,global,underscore-ext",
+            "input.f90"
+        });
+        CHECK(o.option_warnings.empty());
+        CHECK(o.print_targets);
+        CHECK(o.print_c_include_dir);
+        CHECK(o.show_gpu_kernel_source);
+        CHECK(o.compiler_options.po.dump_all_passes);
+        CHECK(o.compiler_options.po.dump_fortran);
+        CHECK(o.compiler_options.po.verify_all_passes);
+        CHECK(o.clean_temp);
+        CHECK(o.compiler_options.po.with_intrinsic_mods);
+        CHECK(o.compiler_options.print_leading_space);
+        CHECK(o.compiler_options.po.realloc_lhs_arrays);
+        CHECK(o.compiler_options.implicit_argument_casting);
+        CHECK(o.compiler_options.logical_casting);
+        CHECK(!o.compiler_options.po.bounds_checking);
+        CHECK(!o.compiler_options.po.strict_bounds_checking); // cleared by --no-bounds-check
+        CHECK(o.compiler_options.po.internal_procedure_thunks == 16);
+        CHECK(o.compiler_options.device_compiler == "clang++");
+        CHECK(o.compiler_options.po.gpu_allow_cpu_fallback);
+        CHECK(o.compiler_options.po.gpu_loop_transforms == "fuse,swap");
+        CHECK(o.compiler_options.po.gpu_split_min_iterations == 64);
+        CHECK(o.compiler_options.continue_compilation);
+        CHECK(!o.compiler_options.show_style_suggestions);
+        CHECK(!o.compiler_options.show_error_banner);
+        CHECK(!o.compiler_options.prescan);
+        CHECK(!o.compiler_options.indent);
+        CHECK(o.compiler_options.po.no_loc);
+        CHECK(o.compiler_options.po.no_member_names);
+        CHECK(o.compiler_options.po.no_fast_math);
+        CHECK(o.compiler_options.po.module_name_mangling);
+        CHECK(o.compiler_options.po.global_symbols_mangling);
+        CHECK(o.compiler_options.po.mangle_underscore_external);
+        CHECK(!o.compiler_options.po.all_symbols_mangling);
+    }
+
+    // Invalid and empty --mangle tokens, plus all 9 valid tokens and repeated --mangle
+    CHECK(parse_error({"--mangle=bogus", "input.f90"}).find("invalid --mangle value 'bogus'")
+        != std::string::npos);
+    CHECK(parse_error({"--mangle", "", "input.f90"}).find("empty value in '--mangle'")
+        != std::string::npos);
+    CHECK(parse_error({"--mangle=mod,", "input.f90"}).find("empty value in '--mangle'")
+        != std::string::npos);
+    CHECK(parse_error({"--mangle=,mod", "input.f90"}).find("empty value in '--mangle'")
+        != std::string::npos);
+    CHECK(parse_error({"--mangle=mod,,global", "input.f90"}).find("empty value in '--mangle'")
+        != std::string::npos);
+    {
+        auto all_m = parse_ok({
+            "--mangle=mod,intrinsic-mod,global,intrinsic",
+            "--mangle=bindc,fortran,underscore,underscore-ext,all",
+            "input.f90"
+        });
+        CHECK(all_m.compiler_options.po.module_name_mangling);
+        CHECK(all_m.compiler_options.po.intrinsic_module_name_mangling);
+        CHECK(all_m.compiler_options.po.global_symbols_mangling);
+        CHECK(all_m.compiler_options.po.intrinsic_symbols_mangling);
+        CHECK(all_m.compiler_options.po.bindc_mangling);
+        CHECK(all_m.compiler_options.po.fortran_mangling);
+        CHECK(all_m.compiler_options.po.mangle_underscore);
+        CHECK(all_m.compiler_options.po.mangle_underscore_external);
+        CHECK(all_m.compiler_options.po.all_symbols_mangling);
+    }
+
+    // Per-occurrence --pic/--no-pic and --pie/--no-pie ordering
+    {
+        using RM = LCompilers::RelocationModel;
+        CHECK(parse_ok({"--pic", "--pie", "--no-pie", "input.f90"}).compiler_options.relocation_model == RM::Default);
+        CHECK(parse_ok({"--pie", "--pic", "--no-pic", "input.f90"}).compiler_options.relocation_model == RM::Default);
+        CHECK(parse_ok({"-fPIE", "--pic", "--no-pic", "input.f90"}).compiler_options.relocation_model == RM::Default);
+        CHECK(parse_ok({"-fPIC", "--pie", "--no-pie", "input.f90"}).compiler_options.relocation_model == RM::Default);
+    }
+
+    // -Ofast and --no-fast ordering
+    {
+        auto cancel = parse_ok({"-Ofast", "--no-fast", "input.f90"});
+        CHECK(!cancel.compiler_options.po.fast);
+        CHECK(cancel.compiler_options.po.opt_level == LCompilers::OptLevel::O0);
+        CHECK(cancel.compiler_options.po.bounds_checking);
+
+        auto reenable = parse_ok({"--no-fast", "-Ofast", "input.f90"});
+        CHECK(reenable.compiler_options.po.fast);
+        CHECK(reenable.compiler_options.po.opt_level == LCompilers::OptLevel::O3);
+
+        auto safe_after_cancel = parse_ok({"-Ofast", "--no-fast", "--fast-safe", "input.f90"});
+        CHECK(safe_after_cancel.compiler_options.po.fast);
+        CHECK(safe_after_cancel.compiler_options.po.fast_safe);
+        CHECK(safe_after_cancel.compiler_options.po.bounds_checking);
+    }
+
+    // Left-to-right precedence between hidden aliases and --no-<canonical>
+    {
+        CHECK(!parse_ok({"--dump-all-passes", "--no-dump-passes", "input.f90"}).compiler_options.po.dump_all_passes);
+        CHECK(parse_ok({"--no-dump-passes", "--dump-all-passes", "input.f90"}).compiler_options.po.dump_all_passes);
+        CHECK(!parse_ok({"--verify-all-passes", "--no-verify-passes", "input.f90"}).compiler_options.po.verify_all_passes);
+        CHECK(!parse_ok({"--with-intrinsic-mods", "--no-intrinsic-mods", "input.f90"}).compiler_options.po.with_intrinsic_mods);
+        CHECK(!parse_ok({"--gpu-allow-cpu-fallback", "--no-gpu-cpu-fallback", "input.f90"}).compiler_options.po.gpu_allow_cpu_fallback);
+    }
+
+    // Quiet aliases emit no warnings by default, but warn with --warnings=deprecated-option
+    {
+        auto quiet = parse_ok({
+            "--array-bounds-checking", "--implicit-argument-casting",
+            "--print-targets", "--with-intrinsic-mods",
+            "--device-compiler=clang++", "--no-color", "input.f90"
+        });
+        CHECK(quiet.option_warnings.empty());
+        CHECK(quiet.compiler_options.po.bounds_checking);
+        CHECK(quiet.compiler_options.implicit_argument_casting);
+        CHECK(quiet.print_targets);
+        CHECK(quiet.compiler_options.po.with_intrinsic_mods);
+        CHECK(quiet.compiler_options.device_compiler == "clang++");
+        CHECK(quiet.arg_color == "never");
+
+        auto has_warning = [](const std::vector<std::string> &ws, const std::string &needle) {
+            for (const std::string &w : ws) {
+                if (w.find(needle) != std::string::npos) return true;
+            }
+            return false;
+        };
+
+        auto audited = parse_ok({
+            "--warnings=deprecated-option", "--array-bounds-checking",
+            "--implicit-argument-casting", "--no-color", "input.f90"
+        });
+        REQUIRE(audited.option_warnings.size() == 3);
+        CHECK(has_warning(audited.option_warnings, "--bounds-check"));
+        CHECK(has_warning(audited.option_warnings, "--implicit-arg-casting"));
+        CHECK(has_warning(audited.option_warnings, "--color=never"));
+    }
+
+    // Warn-by-default aliases warn immediately and respect --no-warnings=deprecated-option
+    {
+        auto has_warning = [](const std::vector<std::string> &ws, const std::string &needle) {
+            for (const std::string &w : ws) {
+                if (w.find(needle) != std::string::npos) return true;
+            }
+            return false;
+        };
+        auto warned = parse_ok({
+            "--dump-all-passes", "--module-mangling", "--clean-temp",
+            "input.f90"
+        });
+        REQUIRE(warned.option_warnings.size() == 3);
+        CHECK(has_warning(warned.option_warnings, "--dump-passes"));
+        CHECK(has_warning(warned.option_warnings, "--mangle=mod"));
+        CHECK(has_warning(warned.option_warnings, "--clean-temps"));
+        CHECK(warned.compiler_options.po.dump_all_passes);
+        CHECK(warned.compiler_options.po.module_name_mangling);
+        CHECK(warned.clean_temp);
+
+        auto silenced = parse_ok({
+            "--no-warnings=deprecated-option", "--dump-all-passes",
+            "--module-mangling", "input.f90"
+        });
+        CHECK(silenced.option_warnings.empty());
+    }
+}
+
+TEST_CASE("Every visible CLI option has a long description and --help=<option> formats cleanly")
+{
+    using namespace LCompilers::CommandLineInterface;
+    const char *argv[] = {"lfortran", "input.f90"};
+    LFortranCommandLineParser parser(2, argv);
+    REQUIRE_NOTHROW(parser.parse());
+
+    std::set<std::string> visible_keys;
+    for (const CLI::Option *opt : parser.app.get_options()) {
+        if (opt->get_group().empty() || opt->get_positional()) {
+            continue;
+        }
+        std::string key = canonical_option_key(opt);
+        visible_keys.insert(key);
+        const char *doc = get_option_long_doc(key);
+        CAPTURE(key);
+        REQUIRE(doc != nullptr);
+        CHECK(std::string(doc).size() >= 60);
+    }
+
+    // No orphaned long descriptions for removed/renamed options
+    for (const std::string &doc_key : get_all_documented_option_keys()) {
+        CAPTURE(doc_key);
+        CHECK(visible_keys.count(doc_key) == 1);
+    }
+
+    // Lookup by bare name, dashed name, single-letter name, or negated name
+    CHECK(find_option_for_help(parser.app, "fast") != nullptr);
+    CHECK(find_option_for_help(parser.app, "--fast") != nullptr);
+    CHECK(find_option_for_help(parser.app, "-O") != nullptr);
+    CHECK(find_option_for_help(parser.app, "O") != nullptr);
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "o")) == "-o");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "O")) == "-O");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "l")) == "-l");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "L")) == "-L");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "s")) == "-s");
+    CHECK(canonical_option_key(find_option_for_help(parser.app, "S")) == "-S");
+    CHECK(find_option_for_help(parser.app, "bounds-check") != nullptr);
+    CHECK(find_option_for_help(parser.app, "no-bounds-check") != nullptr);
+    CHECK(find_option_for_help(parser.app, "no-warnings") != nullptr);
+    CHECK(find_option_for_help(parser.app, "--pass") != nullptr);
+    CHECK(find_option_for_help(parser.app, "does-not-exist") == nullptr);
+
+    // Terminal rendering includes short + long description and wraps prose <= 80 cols
+    const CLI::Option *fast_opt = find_option_for_help(parser.app, "fast");
+    REQUIRE(fast_opt != nullptr);
+    std::string rendered = format_option_help_terminal(parser.app, fast_opt, 80);
+    CHECK(rendered.find("--fast") != std::string::npos);
+    CHECK(rendered.find("Negation: --no-fast") != std::string::npos);
+    CHECK(rendered.find("Recommended release mode") != std::string::npos);
+    std::istringstream lines(rendered);
+    std::string line;
+    while (std::getline(lines, line)) {
+        CAPTURE(line);
+        CHECK(line.size() <= 80);
+    }
+
+    // JSON dump produces structured output
+    std::ostringstream json_out;
+    dump_cli_docs_json(parser.app, json_out);
+    std::string json_str = json_out.str();
+    CHECK(json_str.find("\"groups\"") != std::string::npos);
+    CHECK(json_str.find("\"deprecated\"") != std::string::npos);
+    CHECK(json_str.find("\"warnings\"") != std::string::npos);
+    CHECK(json_str.find("\"--fast\"") != std::string::npos);
 }
