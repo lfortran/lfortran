@@ -85,6 +85,14 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
 
     }
 
+    void replace_ArrayIsContiguous(ASR::ArrayIsContiguous_t* /*x*/) {
+
+    }
+
+    void replace_TypeInquiry(ASR::TypeInquiry_t* /*x*/) {
+        // An inquiry about the type of an array, such as tiny(a), is a scalar.
+    }
+
     void replace_StringLen(ASR::StringLen_t* /*x*/) {
         // LEN of a character array is a scalar inquiry, like SIZE; its
         // array argument is not an elemental operand of the expression.
@@ -780,6 +788,9 @@ public:
         void visit_ArraySize(const ASR::ArraySize_t&) {}
         void visit_ArrayReshape(const ASR::ArrayReshape_t&) {}
         void visit_ArrayBound(const ASR::ArrayBound_t&) {}
+        void visit_ArrayRank(const ASR::ArrayRank_t&) {}
+        void visit_ArrayIsContiguous(const ASR::ArrayIsContiguous_t&) {}
+        void visit_TypeInquiry(const ASR::TypeInquiry_t&) {}
         void visit_StringLen(const ASR::StringLen_t&) {}
 
         void visit_Var(const ASR::Var_t& x) {
