@@ -7707,6 +7707,9 @@ public:
             this->visit_expr(*x.m_value);
             return;
         }
+        // The array_struct_temporary pass evaluates `reshape` of a character
+        // array element by element.
+        LCOMPILERS_ASSERT(!ASRUtils::is_character(*x.m_type));
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
         this->visit_expr(*x.m_array);
@@ -8009,15 +8012,13 @@ public:
             case ASR::PointerArray: {
                 ASR::array_physical_typeType result_ptype = ASRUtils::extract_physical_type(
                     ASRUtils::expr_type(const_cast<ASR::expr_t*>(&(x.base))));
-                // A character array is only reshaped through a descriptor for
-                // `order`, whose element by element copy is done there. A
-                // derived-type array always is: its elements are deep copied
-                // there, rather than copied as raw bytes below.
+                // A derived-type array is always reshaped through a
+                // descriptor: its elements are deep copied there, rather
+                // than copied as raw bytes below.
                 if (x.m_order != nullptr ||
                     ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(x_m_array_type)) ||
-                    ((result != nullptr ||
-                      result_ptype == ASR::array_physical_typeType::DescriptorArray) &&
-                     !ASRUtils::is_character(*x_m_array_type))) {
+                    result != nullptr ||
+                    result_ptype == ASR::array_physical_typeType::DescriptorArray) {
                     ASR::ttype_t* desc_input_type = ASRUtils::duplicate_type(al, x_m_array_type,
                         nullptr, ASR::array_physical_typeType::DescriptorArray, true);
                     tmp = array;
@@ -8085,27 +8086,16 @@ public:
                     ptr_loads = ptr_loads_copy;
                 }
 
-                if(ASRUtils::is_character(*x_m_array_type)){
-                    tmp = create_and_setup_string_for_array(x_m_array_type,
-                        builder->CreateSExtOrTrunc(llvm_arr_size, llvm::Type::getInt64Ty(context)),
-                        true, "StringArrayReshape");
-                    builder->CreateMemCpy(
-                        llvm_utils->get_stringArray_data(x_m_array_type, tmp), llvm::MaybeAlign(),
-                        llvm_utils->get_stringArray_data(ASRUtils::expr_type(x.m_array), array), llvm::MaybeAlign(),
-                        llvm_utils->get_stringArray_whole_size(ASRUtils::expr_type(x.m_array))
-                    );
-                } else {
-                    llvm::Value* type_alloca = builder->CreateAlloca(type_of_array, llvm_arr_size);
-                    llvm::DataLayout data_layout(module->getDataLayout());
-                    uint64_t data_size = data_layout.getTypeAllocSize(type_of_array);
-                    llvm::Value* total_bytes = builder->CreateMul(llvm_arr_size,
-                        llvm::ConstantInt::get(context, llvm::APInt(32, data_size)));
-                    builder->CreateMemCpy(
-                        type_alloca, llvm::MaybeAlign(),
-                        array, llvm::MaybeAlign(),
-                        total_bytes);
-                    tmp = type_alloca;
-                }
+                llvm::Value* type_alloca = builder->CreateAlloca(type_of_array, llvm_arr_size);
+                llvm::DataLayout data_layout(module->getDataLayout());
+                uint64_t data_size = data_layout.getTypeAllocSize(type_of_array);
+                llvm::Value* total_bytes = builder->CreateMul(llvm_arr_size,
+                    llvm::ConstantInt::get(context, llvm::APInt(32, data_size)));
+                builder->CreateMemCpy(
+                    type_alloca, llvm::MaybeAlign(),
+                    array, llvm::MaybeAlign(),
+                    total_bytes);
+                tmp = type_alloca;
                 break;
             }
             default: {

@@ -1513,26 +1513,11 @@ namespace LCompilers {
             }
 
             bool has_order = (order != nullptr && order_expr != nullptr);
-            // A character array keeps its elements in one buffer of `len`
-            // characters each, behind a single string descriptor. With
-            // `order`, the result gets a string descriptor and a buffer of
-            // its own, which the elements are copied into one by one below.
-            ASR::String_t* ordered_string_type = nullptr;
-            if (has_order && asr_data_type != nullptr &&
-                    ASRUtils::is_character(*asr_data_type) &&
-                    ASRUtils::get_string_type(asr_data_type)->m_physical_type ==
-                        ASR::string_physical_typeType::DescriptorString) {
-                LCOMPILERS_ASSERT(result == nullptr);
-                ordered_string_type = ASRUtils::get_string_type(asr_data_type);
-            }
 
             llvm::Value* first_ptr = this->get_pointer_to_data(result_type, reshaped);
             llvm::Value* arr_first;
             if (result) {
                 arr_first = llvm_utils->CreateLoad2(llvm_data_type->getPointerTo(), first_ptr);
-            } else if (ordered_string_type != nullptr) {
-                arr_first = llvm_utils->create_string_descriptor("reshaped_string");
-                builder->CreateStore(arr_first, first_ptr);
             } else {
                 arr_first = llvm_utils->CreateAlloca(*builder, llvm_data_type, num_elements);
                 builder->CreateStore(arr_first, first_ptr);
@@ -1654,8 +1639,7 @@ namespace LCompilers {
                 int src_rank = array_expr != nullptr
                     ? ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array_expr))
                     : 0;
-                if (array_expr != nullptr && src_rank > 0 &&
-                        (asr_data_type == nullptr || !ASRUtils::is_character(*asr_data_type))) {
+                if (array_expr != nullptr && src_rank > 0) {
                     llvm::Value* dest_data = llvm_utils->CreateLoad2(
                         llvm_data_type->getPointerTo(), first_ptr);
                     llvm::Value* limit = builder->CreateSExtOrTrunc(num_elements, index_type);
@@ -1805,65 +1789,6 @@ namespace LCompilers {
                     num_copied = builder->CreateSelect(
                         builder->CreateICmpSLT(result_size, num_copied), result_size, num_copied);
 
-                    llvm::Value* string_elem_size = nullptr;
-                    if (ordered_string_type != nullptr) {
-                        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
-                        llvm::Value* string_len = llvm_utils->get_string_length(
-                            ordered_string_type, src_data);
-                        string_elem_size = builder->CreateMul(string_len,
-                            llvm::ConstantInt::get(i64, ordered_string_type->m_kind));
-                        // A small buffer whose size is known at compile time
-                        // is taken once in an invocation of the procedure,
-                        // the first time the reshape is executed there: a
-                        // reshape inside a loop does not take more stack
-                        // every time, and one that is not executed takes
-                        // none. A BLOCK or ASSOCIATE construct moves an
-                        // alloca of a constant size to the entry block,
-                        // hence the limit. A larger buffer is taken every
-                        // time, like one of a run-time size.
-                        int64_t fixed_size = asr_result_type == nullptr ? -1 :
-                            ASRUtils::get_fixed_size_of_array(asr_result_type);
-                        int64_t fixed_len = -1;
-                        const int64_t max_reused_size = MAX_STACK_ARRAY_SIZE;
-                        llvm::Type* i8 = llvm::Type::getInt8Ty(context);
-                        llvm::Value* dest_chars = nullptr;
-                        if (fixed_size >= 0 && fixed_size <= max_reused_size &&
-                                ordered_string_type->m_len != nullptr &&
-                                ASRUtils::extract_value(ASRUtils::expr_value(
-                                    ordered_string_type->m_len), fixed_len) &&
-                                fixed_len >= 0 && fixed_len <= max_reused_size &&
-                                fixed_size * fixed_len * ordered_string_type->m_kind
-                                    <= max_reused_size) {
-                            llvm::PointerType* i8_ptr = i8->getPointerTo();
-                            llvm::AllocaInst* reused = llvm_utils->CreateAlloca(
-                                i8_ptr, nullptr, "reshaped_chars");
-                            llvm::IRBuilder<> entry_builder(context);
-                            entry_builder.SetInsertPoint(reused->getParent(),
-                                std::next(reused->getIterator()));
-                            entry_builder.CreateStore(
-                                llvm::ConstantPointerNull::get(i8_ptr), reused);
-                            llvm_utils->create_if_else(
-                                builder->CreateIsNull(
-                                    llvm_utils->CreateLoad2(i8_ptr, reused)),
-                                [&]() {
-                                    builder->CreateStore(llvm_utils->CreateAlloca(
-                                        *builder, i8, llvm::ConstantInt::get(i64,
-                                            fixed_size * fixed_len *
-                                            ordered_string_type->m_kind)), reused);
-                                }, []() {});
-                            dest_chars = llvm_utils->CreateLoad2(i8_ptr, reused);
-                        } else {
-                            dest_chars = llvm_utils->CreateAlloca(*builder,
-                                llvm::Type::getInt8Ty(context),
-                                builder->CreateMul(builder->CreateSExtOrTrunc(result_size, i64),
-                                    string_elem_size));
-                        }
-                        builder->CreateStore(dest_chars,
-                            llvm_utils->get_string_data(ordered_string_type, dest_data, true));
-                        builder->CreateStore(string_len,
-                            llvm_utils->get_string_length(ordered_string_type, dest_data, true));
-                    }
-
                     llvm::Value* I_arr = llvm_utils->CreateAlloca(
                         llvm::Type::getInt64Ty(context),
                         llvm::ConstantInt::get(context, llvm::APInt(32, rank)), "reshape_I");
@@ -1922,20 +1847,10 @@ namespace LCompilers {
                         stride = builder->CreateMul(stride, shape_dim);
                     }
 
-                    if (ordered_string_type != nullptr) {
-                        builder->CreateMemCpy(
-                            llvm_utils->get_string_element_in_array_(
-                                ordered_string_type, dest_data, idx_val),
-                            llvm::MaybeAlign(),
-                            llvm_utils->get_string_element_in_array_(
-                                ordered_string_type, src_data, source_index),
-                            llvm::MaybeAlign(), string_elem_size);
-                    } else {
-                        llvm::Value* src_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, src_data, source_index);
-                        llvm::Value* val = llvm_utils->CreateLoad2(llvm_data_type, src_ptr);
-                        llvm::Value* dst_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, dest_data, idx_val);
-                        builder->CreateStore(val, dst_ptr);
-                    }
+                    llvm::Value* src_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, src_data, source_index);
+                    llvm::Value* val = llvm_utils->CreateLoad2(llvm_data_type, src_ptr);
+                    llvm::Value* dst_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, dest_data, idx_val);
+                    builder->CreateStore(val, dst_ptr);
 
                     llvm::Value* idx_next = builder->CreateAdd(idx_val,
                         llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 1)));
