@@ -781,7 +781,6 @@ if (WITH_RUNTIME_LIBRARY)
     "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
     "-DCMAKE_PREFIX_PATH=\"${CMAKE_PREFIX_PATH}\""
     "-DCMAKE_INSTALL_LIBDIR=${CMAKE_INSTALL_LIBDIR}"
-    "-DCMAKE_VERBOSE_MAKEFILE:BOOL=${CMAKE_VERBOSE_MAKEFILE}"
     "-DCMAKE_Fortran_COMPILER=${LFORTRAN_PATH}"
     "-DLFORTRAN_NESTED_BUILD=yes"
     # Do not reuse a runtime cache from an existing in-source build.
@@ -794,6 +793,7 @@ if (WITH_RUNTIME_LIBRARY)
   add_custom_target(build_runtime
     ALL
     COMMAND "${CMAKE_COMMAND}" --build  "${CMAKE_BINARY_DIR}/src/runtime" -j1
+    $<$<OR:$<BOOL:${CMAKE_VERBOSE_MAKEFILE}>,$<BOOL:$ENV{VERBOSE}>>:--verbose>
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/runtime")
 
   add_dependencies(build_runtime configure_runtime)
