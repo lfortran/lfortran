@@ -20165,6 +20165,15 @@ static void common_formatted_read(InputSource *inputSource,
     if (iostat) *iostat = 0;
     const bool advance_no = _lfortran_is_streql_NCS((char*)advance, advance_length, "no", 2);
 
+    // Blanks are not significant in a format, so `F  18.0` is `F18.0`.
+    char *cleaned_fmt = NULL;
+    if (fmt_len > 0 && memchr(fmt, ' ', (size_t)fmt_len)) {
+        int cleaned_len = 0;
+        cleaned_fmt = remove_spaces_except_quotes(fmt, fmt_len, &cleaned_len);
+        fmt = (fchar*)cleaned_fmt;
+        fmt_len = cleaned_len;
+    }
+
     int64_t start_pos = 0;
     if (fmt_len > 0 && fmt[0] == '(') start_pos = 1;
 
@@ -20294,6 +20303,7 @@ static void common_formatted_read(InputSource *inputSource,
         }
     }
     if (inputSource->keep_record_text) release_record_text(inputSource);
+    internal_free(cleaned_fmt);
 }
 
 LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_t no_values) {
