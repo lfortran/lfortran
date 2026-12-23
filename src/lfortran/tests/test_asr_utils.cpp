@@ -265,7 +265,7 @@ TEST_CASE("modfile_exists distinguishes runtime_library_dir from user dirs") {
     }
 
     LCompilers::PassOptions pass_options;
-    pass_options.runtime_library_dir = rt_dir;
+    pass_options.runtime_library_dir = rt_dir.string();
     pass_options.include_dirs.push_back(user_dir);
 
     CHECK(ASRUtils::modfile_exists("omp_lib", pass_options, true));
