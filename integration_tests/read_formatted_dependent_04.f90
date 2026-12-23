@@ -26,6 +26,8 @@ program read_formatted_dependent_04
     character(3) :: w(3)
     character(40) :: s
     logical :: g(3)
+    integer, save :: big(20000,2)
+    character(20002), save :: text
 
     open(newunit=u, status='scratch')
     write(u, '(a)') ' 2 3 7 9'
@@ -137,5 +139,23 @@ program read_formatted_dependent_04
     n = 2
     read(s, '(6i2)') k, a(1:n), a(n+1:2*n)
     if (any(a /= [3, 1, 7, 8, 0, 0])) error stop 21
+
+    ! A bound that is the variable of an earlier loop
+    a = 0
+    n = 2
+    k = 1
+    s = ' 1 2 3 4 5 6'
+    read(s, '(6i2)') (l(k), k=1,n), a(1:k)
+    if (any(l /= [1, 2]) .or. any(a /= [3, 4, 5, 0, 0, 0])) error stop 22
+
+    ! A large section with constant bounds, which stays one loop
+    big = 0
+    write(text, '(i2,20000i1)') 2, (mod(k, 10), k=1,20000)
+    read(text, '(i2,20000i1)') n, big(:,n)
+    if (n /= 2 .or. any(big(:,1) /= 0)) error stop 23
+    do k = 1, 20000
+        if (big(k,2) /= mod(k, 10)) error stop 24
+    end do
+
     print *, "ok"
 end program
