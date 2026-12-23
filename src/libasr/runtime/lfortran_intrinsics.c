@@ -11089,6 +11089,9 @@ struct UNIT_FILE {
     int64_t pos_nl_offset;
     int64_t pos_nl_count;
     bool may_have_trailing_data;
+    // Set by an unformatted READ, cleared by the next WRITE: C needs a file
+    // positioning call between the two.
+    bool read_since_write;
 };
 
 static int32_t last_index_used = -1;
@@ -11121,14 +11124,19 @@ static inline bool unit_swaps_bytes(int32_t unit_num) {
 }
 
 // fread() for unformatted data: n elements of elem_size bytes, converted from
-// the byte order the unit was opened with. Character data must not use it.
+// the byte order the unit was opened with. Character data uses an element size
+// of 1, which is not converted.
 static size_t unf_fread(void *p, size_t elem_size, size_t n, FILE *filep,
         int32_t unit_num) {
     size_t got = input_read(p, elem_size, n, filep);
     // Never true; it lets GCC see that p holds at most n elements.
     if (got > n) got = n;
-    if (elem_size > 1 && unit_swaps_bytes(unit_num)) {
-        swap_element_bytes(p, elem_size, got);
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf) {
+        uf->read_since_write = true;
+        if (uf->swap_bytes && elem_size > 1) {
+            swap_element_bytes(p, elem_size, got);
+        }
     }
     return got;
 }
@@ -11159,19 +11167,29 @@ static void terminate_pending_record(struct UNIT_FILE *uf, FILE *filep) {
     pos_nl_reset(uf);
 }
 
+// Prepare the file of a unit for a WRITE. Call this before the first byte is
+// written.
+//
 // A WRITE to a sequential file makes its record the last one of the file
-// (F2018 12.3.4.3). Call this before the first byte of a record is written: if
-// the unit was positioned since the last WRITE, records can follow, and they
-// are removed. A READ can have left the stream in read mode with these records
-// in its buffer, so position the stream first (see terminate_pending_record).
-static void begin_record_write(int32_t unit_num, FILE *filep) {
+// (F2018 12.3.4.3), and an advancing WRITE to a formatted stream file does the
+// same: `ends_file` is true for them. If the unit was positioned since the last
+// WRITE, records can follow, and they are removed. An unformatted stream file
+// keeps what follows.
+//
+// A READ can have left the stream in read mode with the following data in its
+// buffer, so position the stream first (see terminate_pending_record).
+static void begin_file_write(int32_t unit_num, FILE *filep, bool ends_file) {
     struct UNIT_FILE *uf = find_unit(unit_num);
-    if (!uf || uf->filep != filep || uf->access_id != 0
-            || !uf->may_have_trailing_data) {
+    if (!uf || uf->filep != filep || uf->access_id == 2) return;
+    if (filep == stdout || filep == stderr) return;
+    bool unformatted_stream = uf->access_id == 1 && uf->unit_file_bin;
+    if (unformatted_stream ? !uf->read_since_write
+            : !uf->may_have_trailing_data) {
         return;
     }
-    if (filep == stdout || filep == stderr) return;
     fseek(filep, 0, SEEK_CUR);
+    uf->read_since_write = false;
+    if (unformatted_stream || !ends_file) return;
     long pos = ftell(filep);
     if (pos >= 0) {
         (void)!ftruncate(lfortran_fileno(filep), pos);
@@ -11416,7 +11434,7 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
             if (swap) {
                 swap_element_bytes(&record_marker, sizeof(record_marker), 1);
             }
-            begin_record_write(unit_num, filep);
+            begin_file_write(unit_num, filep, true);
             fwrite(&record_marker, sizeof(record_marker), 1, filep);
             if (pending_len > 0) {
                 fwrite(uf->unf_write_pending, 1, pending_len, filep);
@@ -11435,7 +11453,7 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
         uf->pending_record = false;
         uf->pending_spaces = 0;
     }
-    begin_record_write(unit_num, filep);
+    begin_file_write(unit_num, filep, true);
     fprintf(filep, "\n");
 }
 
@@ -14597,14 +14615,14 @@ LFORTRAN_API void _lfortran_read_int8(int8_t *p, int32_t unit_num, int32_t *iost
                 fprintf(stderr, "Error: Record too short for int8_t.\n");
                 error_exit();
             }
-            if (input_read(p, sizeof(int8_t), 1, filep) != 1) {
+            if (unf_fread(p, sizeof(int8_t), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 fprintf(stderr, "Error: Failed to read int8_t from sequential binary file.\n");
                 error_exit();
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(int8_t);
         } else {
-            if (input_read(p, sizeof(*p), 1, filep) != 1) {
+            if (unf_fread(p, sizeof(*p), 1, filep, unit_num) != 1) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 fprintf(stderr, "Error: Failed to read int8_t from binary file.\n");
                 error_exit();
@@ -15314,7 +15332,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
                 error_exit();
             }
             if (stride == 1) {
-                if (input_read(p, sizeof(int8_t), array_size, filep) != (size_t)array_size) {
+                if (unf_fread(p, sizeof(int8_t), array_size, filep, unit_num) != (size_t)array_size) {
                     if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                     fprintf(stderr, "Error: Failed to read int8_t array from binary file.\n");
                     error_exit();
@@ -15322,7 +15340,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
             } else {
                 for (int i = 0; i < array_size; i++) {
                     int8_t val;
-                    if (input_read(&val, sizeof(int8_t), 1, filep) != 1) {
+                    if (unf_fread(&val, sizeof(int8_t), 1, filep, unit_num) != 1) {
                         if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                         fprintf(stderr, "Error: Failed to read int8_t from binary file.\n");
                         error_exit();
@@ -15333,7 +15351,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
             find_unit(unit_num)->seq_unf_pending -= bytes_needed;
         } else {
             if (stride == 1) {
-                if (input_read(p, sizeof(int8_t), array_size, filep) != (size_t)array_size) {
+                if (unf_fread(p, sizeof(int8_t), array_size, filep, unit_num) != (size_t)array_size) {
                     if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                     fprintf(stderr, "Error: Failed to read int8_t array from binary file.\n");
                     error_exit();
@@ -15341,7 +15359,7 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
             } else {
                 for (int i = 0; i < array_size; i++) {
                     int8_t val;
-                    if (input_read(&val, sizeof(int8_t), 1, filep) != 1) {
+                    if (unf_fread(&val, sizeof(int8_t), 1, filep, unit_num) != 1) {
                         if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                         fprintf(stderr, "Error: Failed to read int8_t from binary file.\n");
                         error_exit();
@@ -16043,7 +16061,7 @@ LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num,
     if (unit_file_bin) {
         if (access_id == 2 || access_id == 1) {
             int32_t data_length = (int32_t)p_len;
-            if (input_read(*p, sizeof(char), data_length, filep) != (size_t)data_length) {
+            if (unf_fread(*p, sizeof(char), data_length, filep, unit_num) != (size_t)data_length) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 printf("Error reading data from file.\n");
                 error_exit();
@@ -16062,7 +16080,7 @@ LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num,
                 fprintf(stderr, "Error: Record too short for character.\n");
                 error_exit();
             }
-            if (input_read(*p, sizeof(char), (size_t)p_len, filep) != (size_t)p_len) {
+            if (unf_fread(*p, sizeof(char), (size_t)p_len, filep, unit_num) != (size_t)p_len) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
                 printf("Error reading data from file.\n");
                 error_exit();
@@ -17835,7 +17853,7 @@ LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_s
                 fprintf(stderr, "Error: Record too short for char array.\n");
                 error_exit();
             }
-            size_t got = input_read(p, sizeof(char), want, filep);
+            size_t got = unf_fread(p, sizeof(char), want, filep, unit_num);
             if (got != want) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; }
             }
@@ -17844,7 +17862,7 @@ LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_s
             }
             find_unit(unit_num)->seq_unf_pending -= (int32_t)want;
         } else {
-            size_t got = input_read(p, sizeof(char), want, filep);
+            size_t got = unf_fread(p, sizeof(char), want, filep, unit_num);
             if (got != want) {
                 if (iostat) { *iostat = input_eof(filep) ? -1 : 1; }
             }
@@ -20586,7 +20604,9 @@ LFORTRAN_API void _lfortran_file_seek(int32_t unit_num, int64_t pos, int32_t* io
         fprintf(stderr, "Error seeking to position %" PRId64 " in file.\n", pos);
         error_exit();
     }
-    pos_nl_reset(find_unit(unit_num));
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf) uf->may_have_trailing_data = true;
+    pos_nl_reset(uf);
 }
 
 LFORTRAN_API void _lfortran_connect_unit_for_read(int32_t unit_num, int32_t unformatted, int32_t* iostat)
@@ -20824,7 +20844,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         if (swap) {
             swap_element_bytes(&record_marker, sizeof(record_marker), 1);
         }
-        begin_record_write(unit_num, filep);
+        begin_file_write(unit_num, filep, true);
         if (access_id == 0) {
             fwrite(&record_marker, sizeof(record_marker), 1, filep);
         }        
@@ -20969,7 +20989,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
             }
             bool has_data = (open_delim != '\0' || str_len > 0);
             bool starts_with_nl = (open_delim == '\0' && str_len > 0 && str[0] == '\n');
-            begin_record_write(unit_num, filep);
+            begin_file_write(unit_num, filep, access_id == 0 || record_terminated);
             flush_pending_spaces_before_write(unit_num, filep, has_data, starts_with_nl);
             if (end != NULL && !is_child) {
                 if(open_delim != '\0') {
@@ -24506,7 +24526,7 @@ LFORTRAN_API void _lfortran_namelist_write(
     w.is_file = true;
     w.delim = delim_mode;
 
-    begin_record_write(unit_num, filep);
+    begin_file_write(unit_num, filep, true);
     namelist_write_impl(&w, group);
 
     if (iostat) *iostat = 0;
