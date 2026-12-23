@@ -3907,6 +3907,17 @@ int merge_monolithic_asr_units(
         return LCompilers::to_lower(v->m_name);
     };
 
+    // An interface that the compiler declared for one unit, such as
+    // `~proc_f_2` for an optional dummy procedure `f`, is not an external
+    // procedure: an equal name in another unit is a different interface.
+    // A `f~genericprocedure` does stand for the external procedure `f`.
+    auto is_generated_interface = [](const std::string &name,
+            const LCompilers::ASR::FunctionType_t *ft) {
+        return ft->m_deftype == LCompilers::ASR::deftypeType::Interface
+            && LCompilers::LFortran::is_generated_symbol_name(name)
+            && !endswith(name, LCompilers::ASRUtils::genericprocedure_suffix);
+    };
+
     std::unordered_map<std::string, LCompilers::ASR::Function_t *> global_proc_by_link_name;
     std::unordered_map<std::string, std::string> global_proc_symtab_key;
     std::unordered_set<std::string> bindc_defined_labels;
@@ -4028,7 +4039,8 @@ int merge_monolithic_asr_units(
             if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
                 auto *nf = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(sym);
                 auto *nft = LCompilers::ASRUtils::get_FunctionType(nf);
-                if (LCompilers::startswith(name, "__lcompilers_")) {
+                if (LCompilers::startswith(name, "__lcompilers_")
+                        || is_generated_interface(name, nft)) {
                     if (merged_symtab->get_symbol(name) == nullptr) {
                         merged_symtab->add_symbol(name, sym);
                     } else {
