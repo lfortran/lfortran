@@ -18095,6 +18095,7 @@ typedef struct {
     bool rereadable;        // see file_is_rereadable
     bool single_record;     // a scalar internal file
     bool comma_ends_field;  // for the current data edit descriptor
+    bool record_has_comma;  // true if the record cannot be scanned
     // The text of the current record that the statement has read, with the
     // newline that ends it. T and TL tab within it when the file cannot seek
     // back. record_text_pos is the next character to read again.
@@ -18786,7 +18787,8 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     const bool past_record = read_width > left;
     const int line_width = past_record ? (int)left : read_width;
     bool record_ended = *consumed_newline || (past_record && left <= 0);
-    if (!record_ended && (inputSource->comma_ends_field && read_width > 0
+    if (!record_ended && (inputSource->comma_ends_field
+            && inputSource->record_has_comma && read_width > 0
             ? read_field_to_comma(*buffer, read_width, inputSource)
             : read_line(*buffer, line_width + 1, inputSource)) == NULL) {
         int32_t status = input_end_status(inputSource->inputMethod == INPUT_FILE
@@ -19748,14 +19750,17 @@ static void init_record_state(InputSource *inputSource)
             // leave record_length as a large sentinel value instead.
             if (inputSource->record_start_pos < 0) {
                 inputSource->record_length = LONG_MAX;
+                inputSource->record_has_comma = true;
             } else {
                 long saved_pos = ftell(inputSource->file);
                 fseek(inputSource->file, inputSource->record_start_pos, SEEK_SET);
                 
                 inputSource->record_length = 0;
+                inputSource->record_has_comma = false;
                 int c, previous = EOF;
                 while ((c = input_getc(inputSource->file)) != EOF && c != '\n') {
                     inputSource->record_length++;
+                    if (c == ',') inputSource->record_has_comma = true;
                     previous = c;
                 }
                 if (c == '\n' && previous == '\r') {
