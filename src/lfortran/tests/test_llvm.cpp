@@ -641,6 +641,85 @@ TEST_CASE("LLVM code model selection") {
 #endif
 }
 
+TEST_CASE("LLVM relocation model selection") {
+    CompilerOptions default_options;
+    LCompilers::LLVMTargetConfig default_config
+        = LCompilers::resolve_llvm_target_config(default_options);
+    CHECK(default_config.relocation == LCompilers::RelocationModel::Default);
+
+    // Leaving `--pic`/`--pie` unset must leave generated LLVM IR unchanged.
+    {
+        llvm::LLVMContext context;
+        llvm::Module module("default_relocation_model", context);
+        default_config.apply_target_attributes(module);
+        CHECK(!module.getModuleFlag("PIC Level"));
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // `--pic` sets `PIC Level` = BigPIC without `PIE Level` and is idempotent.
+    {
+        CompilerOptions pic_options;
+        pic_options.relocation_model = LCompilers::RelocationModel::PIC;
+        LCompilers::LLVMTargetConfig pic_config
+            = LCompilers::resolve_llvm_target_config(pic_options);
+        CHECK(pic_config.relocation == LCompilers::RelocationModel::PIC);
+        llvm::LLVMContext context;
+        llvm::Module module("pic_relocation_model", context);
+        auto *gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
+            "pic_counter");
+        pic_config.apply_target_attributes(module);
+        pic_config.apply_target_attributes(module);
+        CHECK(module.getPICLevel() == llvm::PICLevel::BigPIC);
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!gv->isDSOLocal());
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // `--pie` sets `PIC Level` = BigPIC, `PIE Level` = Large, and marks
+    // defined non-interposable globals `dso_local`.
+    {
+        CompilerOptions pie_options;
+        pie_options.relocation_model = LCompilers::RelocationModel::PIE;
+        LCompilers::LLVMTargetConfig pie_config
+            = LCompilers::resolve_llvm_target_config(pie_options);
+        CHECK(pie_config.relocation == LCompilers::RelocationModel::PIE);
+        llvm::LLVMContext context;
+        llvm::Module module("pie_relocation_model", context);
+        auto *defined_gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0),
+            "pie_counter");
+        auto *decl_gv = new llvm::GlobalVariable(
+            module, llvm::Type::getInt32Ty(context), false,
+            llvm::GlobalValue::ExternalLinkage, nullptr, "ext_counter");
+        pie_config.apply_target_attributes(module);
+        pie_config.apply_target_attributes(module);
+        CHECK(module.getPICLevel() == llvm::PICLevel::BigPIC);
+        CHECK(module.getPIELevel() == llvm::PIELevel::Large);
+        CHECK(defined_gv->isDSOLocal());
+        CHECK(!decl_gv->isDSOLocal());
+        CHECK(!llvm::verifyModule(module));
+    }
+
+    // WebAssembly stays static regardless of `--pic`/`--pie`.
+    {
+        LCompilers::LLVMTargetConfig wasm_config;
+        wasm_config.triple = "wasm32-unknown-emscripten";
+        wasm_config.relocation = LCompilers::RelocationModel::PIE;
+        llvm::LLVMContext context;
+        llvm::Module module("wasm_relocation_model", context);
+        wasm_config.apply_target_attributes(module);
+        CHECK(!module.getModuleFlag("PIC Level"));
+        CHECK(!module.getModuleFlag("PIE Level"));
+        CHECK(!llvm::verifyModule(module));
+    }
+}
+
 TEST_CASE("LLVM large COMMON block lowering for x86-64 ELF medium/large code models") {
     const std::string src = R"(
 module bind_c_chars
@@ -805,6 +884,75 @@ TEST_CASE("LLVM code generation optimization level") {
     LCompilers::LLVMEvaluator fast_evaluator(fast_options);
     CHECK(fast_evaluator.get_target_machine().getOptLevel()
         == CodeGenOptLevel::Aggressive);
+
+    // -O0/-O1/-O2/-O3/-Os wire directly to CodeGenOptLevel without enabling
+    // fast-math or native CPU selection.
+    struct OptCase {
+        LCompilers::OptLevel level;
+        CodeGenOptLevel expected_codegen;
+    };
+    const OptCase opt_cases[] = {
+        {LCompilers::OptLevel::O0, CodeGenOptLevel::None},
+        {LCompilers::OptLevel::O1, CodeGenOptLevel::Less},
+        {LCompilers::OptLevel::O2, CodeGenOptLevel::Default},
+        {LCompilers::OptLevel::O3, CodeGenOptLevel::Aggressive},
+        {LCompilers::OptLevel::Os, CodeGenOptLevel::Default},
+    };
+    for (const auto &c : opt_cases) {
+        CompilerOptions co;
+        co.po.opt_level = c.level;
+        LCompilers::LLVMEvaluator eval(co);
+        CHECK(eval.get_target_machine().getOptLevel() == c.expected_codegen);
+        CHECK(!eval.get_target_config().fast);
+        CHECK(!eval.get_target_config().fast_math);
+        CHECK(!eval.get_target_config().emit_cpu_attribute);
+        CHECK(eval.get_target_machine().Options.AllowFPOpFusion
+            == llvm::FPOpFusion::Standard);
+    }
+
+    // Verify that -O2 actually runs LLVM IR optimization passes (e.g.,
+    // constant folding / dead code elimination) while -O0 does not, and
+    // preserves IEEE NaN semantics and array bounds checking.
+    {
+        const std::string src = R"""(
+module m_opt_test
+contains
+    integer function compute() result(r)
+        integer :: a, b
+        a = 10
+        b = 32
+        if (.false.) then
+            r = -1
+        else
+            r = a + b
+        end if
+    end function
+end module
+)""";
+        auto compile_ir = [&](LCompilers::OptLevel level) {
+            CompilerOptions co;
+            co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+            co.po.opt_level = level;
+            LCompilers::FortranEvaluator fe(co);
+            LCompilers::LocationManager lm;
+            LCompilers::LocationManager::FileLocations file;
+            file.in_filename = "opt_level_test.f90";
+            lm.files.push_back(file);
+            lm.file_ends.push_back(LCompilers::LFortran::source_offset(src.size()));
+            LCompilers::PassManager lpm;
+            lpm.use_default_passes();
+            LCompilers::diag::Diagnostics diagnostics;
+            LCompilers::Result<std::string> res = fe.get_llvm(src, lm, lpm, diagnostics);
+            REQUIRE(res.ok);
+            return res.result;
+        };
+        std::string ir_o0 = compile_ir(LCompilers::OptLevel::O0);
+        std::string ir_o2 = compile_ir(LCompilers::OptLevel::O2);
+        // At -O0, compute() still allocates local variables and adds them.
+        CHECK(ir_o0.find("alloca i32") != std::string::npos);
+        // At -O2, LLVM folds compute() directly to `ret i32 42`.
+        CHECK(ir_o2.find("ret i32 42") != std::string::npos);
+    }
 
 #ifdef HAVE_TARGET_WASM
     // WebAssembly needs register coloring to keep functions within the
@@ -1887,14 +2035,9 @@ end subroutine
                     for (auto &inst : block) {
                         if (auto *rmw = llvm::dyn_cast<llvm::AtomicRMWInst>(&inst)) {
                             int_adds += rmw->getOperation() == llvm::AtomicRMWInst::Add;
-#if LLVM_VERSION_MAJOR >= 9
-                            real_adds += rmw->getOperation() == llvm::AtomicRMWInst::FAdd;
-#endif
                         }
-#if LLVM_VERSION_MAJOR < 9
-                        // Before LLVM 9, real atomic adds are compare-exchange loops.
+                        // Real atomic adds are compare-exchange loops.
                         real_adds += llvm::isa<llvm::AtomicCmpXchgInst>(&inst);
-#endif
                         auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
                         if (call && call->getCalledFunction() &&
                                 call->getCalledFunction()->getName() == "GOMP_atomic_start") ++locks;
@@ -1923,6 +2066,92 @@ subroutine extrema(n, count, largest)
 end subroutine
 )", true, false);
 }
+
+#ifdef HAVE_TARGET_AARCH64
+TEST_CASE("OpenMP atomics on AArch64 without LSE retry a failed store") {
+    // A store-exclusive instruction writes whether it failed to its first
+    // operand. If that is `wzr`, the status is discarded and a failed store is
+    // not retried, so the update of the thread is lost.
+    const std::string source = R"(
+subroutine totals(n, a4, a8, i4, i8, r4, r8, p4, p8, m4, m8)
+    implicit none
+    integer, intent(in) :: n
+    real(4), intent(in) :: a4(n)
+    real(8), intent(in) :: a8(n)
+    integer(4), intent(inout) :: i4, m4
+    integer(8), intent(inout) :: i8, m8
+    real(4), intent(inout) :: r4, p4
+    real(8), intent(inout) :: r8, p8
+    integer :: i
+    !$omp parallel do reduction(+:i4,i8,r4,r8)
+    do i = 1, n
+        i4 = i4 + 1
+        i8 = i8 + 1_8
+        r4 = r4 + a4(i)
+        r8 = r8 + a8(i)
+    end do
+    !$omp end parallel do
+    !$omp parallel do shared(p4, p8, m4, m8)
+    do i = 1, n
+        !$omp atomic
+        p4 = p4 + a4(i)
+        !$omp atomic
+        p8 = p8 * a8(i)
+        !$omp atomic
+        m4 = m4 - i
+        !$omp atomic
+        m8 = m8 * 3_8
+    end do
+    !$omp end parallel do
+end subroutine
+)";
+    for (const std::string triple: {"aarch64-unknown-linux-gnu",
+            "arm64-apple-macosx11.0.0"}) {
+        for (bool fast: {false, true}) {
+            for (LCompilers::OptLevel level: {LCompilers::OptLevel::O0,
+                    LCompilers::OptLevel::O1, LCompilers::OptLevel::O2,
+                    LCompilers::OptLevel::O3, LCompilers::OptLevel::Os}) {
+                if (fast && level != LCompilers::OptLevel::O0) continue;
+                CAPTURE(triple);
+                CAPTURE(fast);
+                CAPTURE(static_cast<int>(level));
+                CompilerOptions co;
+                co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+                co.target = triple;
+                co.openmp = co.po.openmp = true;
+                co.po.fast = fast;
+                co.po.opt_level = level;
+                LCompilers::FortranEvaluator evaluator(co);
+                LCompilers::LocationManager lm;
+                LCompilers::LocationManager::FileLocations file;
+                file.in_filename = "atomics.f90";
+                lm.files.push_back(file);
+                lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+                LCompilers::PassManager lpm;
+                lpm.use_default_passes();
+                LCompilers::diag::Diagnostics diagnostics;
+                LCompilers::Result<std::string> assembly
+                    = evaluator.get_asm(source, lm, lpm, diagnostics);
+                INFO(diagnostics.render2());
+                REQUIRE(assembly.ok);
+                int stores = 0, discarded = 0;
+                std::istringstream lines(assembly.result);
+                for (std::string line; std::getline(lines, line);) {
+                    std::istringstream words(line);
+                    std::string instruction, status;
+                    words >> instruction >> status;
+                    if (instruction == "stxr" || instruction == "stlxr") {
+                        stores++;
+                        discarded += status == "wzr,";
+                    }
+                }
+                CHECK(stores >= (fast ? 8 : 4));
+                CHECK(discarded == 0);
+            }
+        }
+    }
+}
+#endif
 
 TEST_CASE("LLVM internal procedures have internal linkage") {
     // With --fast, `integrate` is copied into `host` as the internal procedure
@@ -14065,7 +14294,7 @@ end module sepcomp_reset_b
         REQUIRE(res.ok);
 
         llvm::Function *reset_fn = find_defined_fn_substr(
-            *res.result->m_m, "__module_sepcomp_reset_a___libasr_intent_out_reset_t_a");
+            *res.result->m_m, "__module_15_sepcomp_reset_a___libasr_intent_out_reset_t_a");
         REQUIRE(reset_fn != nullptr);
         CHECK(reset_fn->hasExternalLinkage());
     }
@@ -14104,6 +14333,76 @@ end module sepcomp_reset_b
     }
 
     std::remove("sepcomp_reset_a.mod");
+}
+
+TEST_CASE("intent(out) reset of a scalar array default is a loop") {
+    // Each array component defaults to one value for its 1001 elements;
+    // storing them one by one would take over 1000 instructions for each.
+    const char *src = R"(module reset_loop_mod
+    implicit none
+    integer, parameter :: n = 1001
+    type :: table_t
+        real(8) :: t(n) = 0d0
+        integer :: k(n) = 7
+    end type table_t
+    type :: tables_t
+        type(table_t) :: tbl(20)
+    end type tables_t
+contains
+    subroutine fill(x)
+        type(tables_t), intent(out) :: x
+        x%tbl(1)%t(1) = 1d0
+    end subroutine fill
+end module reset_loop_mod
+)";
+
+    auto n_instructions = [](llvm::Function &f) {
+        size_t n = 0;
+        for (llvm::BasicBlock &bb : f) n += bb.size();
+        return n;
+    };
+
+    for (bool separate : {false, true}) {
+        CAPTURE(separate);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = separate;
+        co.po.separate_compilation = separate;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "reset_loop_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(src)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        size_t n_checked = 0;
+        for (llvm::Function &f : *res.result->m_m) {
+            std::string name = f.getName().str();
+            if (f.isDeclaration() ||
+                    (name.find("intent_out_reset_table") == std::string::npos &&
+                     name.find("reset_loop_mod_fill") == std::string::npos)) {
+                continue;
+            }
+            CAPTURE(name);
+            CHECK(n_instructions(f) < 300);
+            n_checked++;
+        }
+        CHECK(n_checked == 3);
+    }
 }
 
 TEST_CASE("--fast optimizes out dead assertions and no-op calls") {
@@ -14381,10 +14680,10 @@ end module
     REQUIRE(llvm_res.ok);
     const std::string &ir = llvm_res.result;
     // The contiguous pointer call dispatches to the raw-pointer clone.
-    CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a_integer____0(")
+    CHECK(ir.find("call i32 @__module_20_m_contig_ptr_by_data_sum_a_integer____0(")
         != std::string::npos);
     // The non-contiguous pointer call keeps the descriptor entry point.
-    CHECK(ir.find("call i32 @__module_m_contig_ptr_by_data_sum_a(")
+    CHECK(ir.find("call i32 @__module_20_m_contig_ptr_by_data_sum_a(")
         != std::string::npos);
 }
 
@@ -14570,7 +14869,7 @@ end module m_stack_fixed_temp
     auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
     REQUIRE(llvm_res.ok);
     const std::string &ir = llvm_res.result;
-    size_t fn_pos = ir.find("@__module_m_stack_fixed_temp_quad_point(");
+    size_t fn_pos = ir.find("@__module_18_m_stack_fixed_temp_quad_point(");
     REQUIRE(fn_pos != std::string::npos);
     size_t fn_end = ir.find("\n}\n", fn_pos);
     REQUIRE(fn_end != std::string::npos);
@@ -14579,4 +14878,79 @@ end module m_stack_fixed_temp
     CHECK(fn_ir.find("_lfortran_free_alloc") == std::string::npos);
     CHECK(fn_ir.find("_lfortran_get_default_allocator") == std::string::npos);
     CHECK(fn_ir.find("_lfortran_arena_alloc") == std::string::npos);
+}
+
+TEST_CASE("injective module and submodule symbol mangling") {
+    const std::string source = R"(
+module a
+    implicit none
+    integer :: b_c_var = 1
+contains
+    integer function b_c()
+        b_c = b_c_var
+    end function
+end module
+
+module a_b
+    implicit none
+    integer :: c_var = 2
+contains
+    integer function c()
+        c = c_var
+    end function
+end module
+
+module ma
+    implicit none
+    interface
+        module integer function get_sub()
+        end function
+    end interface
+end module
+
+submodule (ma) impl
+    implicit none
+    integer :: k = 7
+    type :: t
+        integer :: v = 3
+    end type
+contains
+    module integer function get_sub()
+        class(t), allocatable :: obj
+        allocate(t :: obj)
+        get_sub = k + obj%v
+    end function
+end submodule
+
+program main
+    use a
+    use a_b
+    use ma
+    implicit none
+    print *, b_c(), c(), get_sub()
+end program
+)";
+    CompilerOptions co;
+    co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    co.platform = LCompilers::get_platform();
+    LCompilers::FortranEvaluator e(co);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "injective_mangling.f90";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(source.size());
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+    REQUIRE(llvm_res.ok);
+    const std::string &ir = llvm_res.result;
+    CHECK(ir.find("@__module_1_a_b_c_var =") != std::string::npos);
+    CHECK(ir.find("@__module_3_a_b_c_var =") != std::string::npos);
+    CHECK(ir.find("define i32 @__module_1_a_b_c()") != std::string::npos);
+    CHECK(ir.find("define i32 @__module_3_a_b_c()") != std::string::npos);
+    CHECK(ir.find("@__submodule_2_ma_4_impl_k =") != std::string::npos);
+    CHECK(ir.find("@_Type_Info___submodule_2_ma_4_impl.t =") != std::string::npos);
+    CHECK(ir.find("@_VTable___submodule_2_ma_4_impl.t =") != std::string::npos);
+    CHECK(ir.find("ma@impl") == std::string::npos);
 }

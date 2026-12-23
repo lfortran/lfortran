@@ -116,15 +116,16 @@ public:
                     result_type, result_var->m_type_declaration)) {
                 // intent_out_deallocate has already run, so the new
                 // intent(out) dummy gets what it does on entry here.
-                if (ASRUtils::get_FunctionType(x)->m_deftype ==
-                        ASR::deftypeType::Implementation) {
+                // Skip procedures defined elsewhere (interfaces and
+                // separately-compiled module procedures whose defining unit
+                // initializes their body), so stripped bodies stay empty.
+                if (!ASRUtils::is_defined_elsewhere(x)) {
                     apply_intent_out_on_entry(al, x, x.n_args - 1);
                 }
                 return;
             }
             result_var->m_intent = ASR::intentType::InOut;
-            if (ASRUtils::get_FunctionType(x)->m_deftype ==
-                    ASR::deftypeType::Implementation) {
+            if (!ASRUtils::is_defined_elsewhere(x)) {
                 initialize_function_result_on_entry(al, x, result);
             }
         }
@@ -453,13 +454,53 @@ public :
     // from that.
     void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x){
         ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_ArrayPhysicalCast(x);
-        x->m_old = ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+        if (current_expr && ASRUtils::is_array(ASRUtils::expr_type(x->m_arg))) {
+            ASR::array_physical_typeType actual_old =
+                ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+            if (actual_old != x->m_old ||
+                    ASR::is_a<ASR::ArrayPhysicalCast_t>(*x->m_arg)) {
+                *current_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                    al_, x->base.base.loc, x->m_arg, actual_old, x->m_new,
+                    x->m_type, x->m_value));
+            }
+        }
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t *x){
         x->m_name = get_resolved_symbol(x->m_name);
         if(x->m_original_name) x->m_original_name = get_resolved_symbol(x->m_original_name);
         ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_FunctionCall(x);
+        ASR::Function_t* callee = ASRUtils::get_function(x->m_name);
+        if (callee != nullptr) {
+            ASR::FunctionType_t* ftype = ASRUtils::get_FunctionType(callee);
+            for (size_t i = 0; i < x->n_args && i < ftype->n_arg_types; i++) {
+                ASR::expr_t* arg = x->m_args[i].m_value;
+                if (!arg) continue;
+                ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
+                ASR::ttype_t* param_type = ftype->m_arg_types[i];
+                if (ASRUtils::is_array(arg_type) && ASRUtils::is_array(param_type)) {
+                    ASR::array_physical_typeType arg_ptype =
+                        ASRUtils::extract_physical_type(arg_type);
+                    ASR::array_physical_typeType param_ptype =
+                        ASRUtils::extract_physical_type(param_type);
+                    if (arg_ptype != param_ptype) {
+                        ASR::ttype_t* target_type = nullptr;
+                        if (param_ptype == ASR::array_physical_typeType::DescriptorArray) {
+                            target_type = ASRUtils::duplicate_type(
+                                al_, arg_type, nullptr, param_ptype, true);
+                        } else {
+                            ASRUtils::ReplaceFunctionParamWithArg r(
+                                al_, x->m_args, x->n_args);
+                            target_type = r.replace_type(param_type);
+                        }
+                        x->m_args[i].m_value = ASRUtils::EXPR(
+                            ASRUtils::make_ArrayPhysicalCast_t_util(
+                                al_, arg->base.loc, arg, arg_ptype, param_ptype,
+                                target_type, nullptr));
+                    }
+                }
+            }
+        }
     }
     void replace_Var(ASR::Var_t *x){
         if (ASR::is_a<ASR::Variable_t>(*x->m_v)) {
@@ -777,6 +818,21 @@ public :
             pass_result.push_back(al, assign);
             return;
         }
+        if (func && ASRUtils::is_bindc_struct_return_function(func)) {
+            // Hoist expression-position bind(c) struct calls into a local
+            // temporary assignment so downstream passes (e.g. print_struct_type)
+            // evaluate the call once and operate on a variable.
+            ASR::expr_t* result_var = PassUtils::create_var(
+                result_counter++, "return_slot", x->base.base.loc,
+                create_type_for_return_slot_var(x->m_type), al,
+                current_scope, func->m_return_var);
+            ASR::stmt_t* assign = ASRUtils::STMT(ASR::make_Assignment_t(
+                al, x->base.base.loc, result_var,
+                ASRUtils::EXPR((ASR::asr_t*)x), nullptr, false, false, false, false));
+            *current_expr = result_var;
+            pass_result.push_back(al, assign);
+            return;
+        }
         if (PassUtils::is_result_returned_through_argument(x->m_type)) {
 
             // Create variable in current_scope to be holding the return.
@@ -1051,6 +1107,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
+                        break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
                         if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
@@ -1117,6 +1176,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
+                        break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
                         if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
@@ -1147,6 +1209,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                         break;
                     case ASR::exprType::StructInstanceMember:
                         e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+                        break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
                         break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
@@ -1575,15 +1640,25 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 current_expr = current_expr_copy;
             }
 
-            ASR::symbol_t* func_sym = ASRUtils::symbol_get_past_external(fc->m_name);
-            if(ASR::is_a<ASR::Function_t>(*func_sym)) {
-                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(func_sym);
-                ASR::ttype_t* func_type = func->m_function_signature;
-                if(ASR::is_a<ASR::FunctionType_t>(*func_type)){
-                    ASR::FunctionType_t* func_type_type = ASR::down_cast<ASR::FunctionType_t>(func_type);
-                    if (func_type_type->m_abi == ASR::abiType::BindC) {
-                        return false; // Skip transformation for bind(C) functions
+            ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
+            if (func != nullptr) {
+                if (ASRUtils::is_bindc_struct_return_function(func)) {
+                    // Keep direct Assignment/Associate statements intact without
+                    // converting the call to a subroutine or adding a redundant
+                    // temporary, while still replacing nested calls in target.
+                    ASR::expr_t** current_expr_copy = current_expr;
+                    if (ASR::is_a<ASR::Assignment_t>(xx)) {
+                        current_expr = &ASR::down_cast<ASR::Assignment_t>(&xx)->m_target;
+                    } else {
+                        current_expr = &ASR::down_cast<ASR::Associate_t>(&xx)->m_target;
                     }
+                    call_replacer();
+                    current_expr = current_expr_copy;
+                    return true;
+                }
+                ASR::FunctionType_t* func_type_type = ASRUtils::get_FunctionType(func);
+                if (func_type_type->m_abi == ASR::abiType::BindC) {
+                    return false; // Skip transformation for bind(C) functions
                 }
             }
 

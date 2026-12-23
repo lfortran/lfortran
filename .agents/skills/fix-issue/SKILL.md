@@ -82,6 +82,9 @@ last hours:
   (`gh` or MCP tools, see **GitHub access**), and report format.
   Explicitly pass the no-co-author commit policy below to every committer.
   Tell it to load skills by name or read `.agents/skills/<name>/SKILL.md`.
+- For a job that adds or changes a compiler option or warning name,
+  tell the fixer and reviewer to apply the
+  [compiler option naming guide](../fix-mre/references/compiler-options.md).
 - Ask every subagent to end with a **report of at most ~20 lines** and to put
   anything longer (logs, review text, PR body) in a file under the state
   directory, returning only the path.

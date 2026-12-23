@@ -1,9 +1,10 @@
 module omp_lib
     implicit none
     integer, parameter :: my_omp_const = 7
+    integer :: my_omp_var = 42
 contains
     integer function my_extra()
-        my_extra = 42
+        my_extra = my_omp_var
     end function
 end module omp_lib
 

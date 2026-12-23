@@ -696,6 +696,16 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
         }
     }
 
+    void replace_ComplexRe(ASR::ComplexRe_t* x) {
+        ASR::BaseExprReplacer<EditProcedureReplacer>::replace_ComplexRe(x);
+        PassUtils::restore_complex_part_array_descriptor(v.al, x);
+    }
+
+    void replace_ComplexIm(ASR::ComplexIm_t* x) {
+        ASR::BaseExprReplacer<EditProcedureReplacer>::replace_ComplexIm(x);
+        PassUtils::restore_complex_part_array_descriptor(v.al, x);
+    }
+
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
         edit_symbol_pointer(name)
         edit_original_name(x->m_original_name);
@@ -761,7 +771,17 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
     }
 
     void replace_StructInstanceMember(ASR::StructInstanceMember_t* x) {
-        x->m_m = symbol_in_copy(x->m_m);
+        ASR::symbol_t* copied = symbol_in_copy(x->m_m);
+        if (copied != x->m_m) {
+            x->m_m = copied;
+        } else if (ASR::is_a<ASR::ExternalSymbol_t>(*x->m_m)) {
+            ASR::symbol_t* target = ASRUtils::symbol_get_past_external(x->m_m);
+            ASR::symbol_t* copy_target = symbol_in_copy(target);
+            if (copy_target != target) {
+                x->m_m = ASRUtils::import_struct_instance_member(
+                    v.al, copy_target, current_scope);
+            }
+        }
         ASR::BaseExprReplacer<EditProcedureReplacer>::replace_StructInstanceMember(x);
     }
 
@@ -1154,7 +1174,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             Vec<ASR::call_arg_t> new_args;
             new_args.reserve(al, n_args);
             for( size_t i = 0; i < n_args; i++ ) {
-                if (orig_args[i].m_value == nullptr) {
+                if (orig_args[i].m_value == nullptr ||
+                        ASR::is_a<ASR::BufferCast_t>(*orig_args[i].m_value)) {
                     new_args.push_back(al, orig_args[i]);
                     continue;
                 } else if (std::find(indices.begin(), indices.end(), i) == indices.end()) {
@@ -1311,7 +1332,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     if (arg->m_presence != ASR::presenceType::Required ||
                             ASRUtils::is_allocatable(arg->m_type) ||
                             ASRUtils::is_pointer(arg->m_type) || arg->m_target_attr ||
-                            arg->m_is_volatile || arg->m_is_asynchronous || arg->n_codims) {
+                            arg->m_is_volatile || arg->m_is_asynchronous || arg->n_codims ||
+                            ASRUtils::has_ignore_tkr(arg)) {
                         eligible = false;
                         break;
                     }
@@ -1472,7 +1494,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 }
                 for (size_t i = 0; i < original->n_args && ok; i++) {
                     ASR::Variable_t* arg = ASRUtils::expr_to_variable_or_null(original->m_args[i]);
-                    if (!arg || arg->m_storage == ASR::storage_typeType::ResultArgument) {
+                    if (!arg || arg->m_storage == ASR::storage_typeType::ResultArgument ||
+                            ASRUtils::has_ignore_tkr(arg)) {
                         ok = false;
                         break;
                     }
@@ -1801,7 +1824,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             }
             ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(x.m_name);
             for( size_t i = 0; i < x.n_args && i < ft->n_arg_types; i++ ) {
-                if( x.m_args[i].m_value == nullptr ) {
+                if( x.m_args[i].m_value == nullptr ||
+                        ASR::is_a<ASR::BufferCast_t>(*x.m_args[i].m_value) ) {
                     continue;
                 }
                 ASR::ttype_t* formal = ft->m_arg_types[i];
@@ -2201,69 +2225,6 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
                 || !ASRUtils::is_compiler_generated_name(fn->m_name);
         }
 
-        // `sym` as reached by walking from a component up to `old_proc`,
-        // looked up along the same names in `new_proc`.
-        static ASR::symbol_t* corresponding_symbol(ASR::symbol_t* sym,
-                ASR::symbol_t* old_proc, ASR::symbol_t* new_proc) {
-            std::vector<std::string> path;
-            ASR::symbol_t* s = sym;
-            while (s != nullptr && s != old_proc) {
-                path.push_back(ASRUtils::symbol_name(s));
-                s = ASRUtils::get_asr_owner(s);
-            }
-            if (s != old_proc) {
-                return nullptr;
-            }
-            SymbolTable* scope = ASRUtils::symbol_symtab(new_proc);
-            for (size_t i = path.size(); i > 0; i--) {
-                if (scope == nullptr) {
-                    return nullptr;
-                }
-                ASR::symbol_t* resolved = scope->get_symbol(path[i - 1]);
-                if (resolved == nullptr) {
-                    return nullptr;
-                }
-                if (i == 1) {
-                    return resolved;
-                }
-                scope = ASRUtils::symbol_symtab(resolved);
-            }
-            return nullptr;
-        }
-
-        // A component of a procedure-local derived type is named from the
-        // enclosing module, with a scope path through the procedure. The
-        // specialised procedure has its own copy of the type. Once the
-        // original procedure is removed, that module symbol has to name
-        // the copy.
-        void retarget_local_type_members(SymbolTable* scope,
-                ASR::symbol_t* old_proc, ASR::symbol_t* new_proc) {
-            for (SymbolTable* s = scope; s != nullptr; s = s->parent) {
-                for (auto& item : s->get_scope()) {
-                    if (!ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
-                        continue;
-                    }
-                    ASR::ExternalSymbol_t* e = ASR::down_cast<ASR::ExternalSymbol_t>(
-                        item.second);
-                    if (e->m_external == nullptr) {
-                        continue;
-                    }
-                    ASR::symbol_t* target = ASRUtils::symbol_get_past_external(
-                        e->m_external);
-                    ASR::symbol_t* owner = ASRUtils::get_asr_owner(target);
-                    if (owner == nullptr || !ASR::is_a<ASR::Struct_t>(*owner)) {
-                        continue;
-                    }
-                    ASR::symbol_t* repl = corresponding_symbol(target, old_proc, new_proc);
-                    if (repl == nullptr) {
-                        continue;
-                    }
-                    e->m_external = repl;
-                    ASRUtils::set_struct_member_owner_path(al, e);
-                }
-            }
-        }
-
     public:
 
         RemoveArrayByDescriptorProceduresVisitor(Allocator& al_, PassArrayByDataProcedureVisitor& v_,
@@ -2335,11 +2296,6 @@ class RemoveArrayByDescriptorProceduresVisitor : public PassUtils::PassVisitor<R
                         }
                     }
                     if (!protect) {
-                        auto it = v.proc2newproc.find(item.second);
-                        if (it != v.proc2newproc.end()) {
-                            retarget_local_type_members(current_scope,
-                                item.second, it->second.first);
-                        }
                         // `item.second` is the procedure. A scope that only
                         // has an ExternalSymbol of that name still drops
                         // that symbol, as before. The procedure itself stays,

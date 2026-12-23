@@ -260,13 +260,14 @@ class ASTNodeVisitor(ASDLVisitor):
         self.emit(    "%s_t base;" % base, 2);
         args = ["Allocator &al", "const Location &a_loc"]
         lines = []
-        # An optional symbol reference that only defaulted fields follow
-        # defaults to absent, so that appending one to a constructor does not
-        # change its existing callers.
+        # An optional symbol reference or product that only defaulted fields
+        # follow defaults to absent, so that appending one to a constructor
+        # does not change its existing callers.
         defaulted = set()
         for f in reversed(cons.fields):
-            if f.type == "location" or (f.type == "symbol" and f.opt
-                    and not f.seq):
+            if f.type == "location" or (
+                    (f.type == "symbol" or f.type in products)
+                    and f.opt and not f.seq):
                 defaulted.add(f.name)
             else:
                 break
@@ -2980,6 +2981,7 @@ class ASRSymbolHelperVisitor(ASDLVisitor):
     def visitModule(self, mod):
         self.symbol_constructors = []
         self.ownership_constructors = {}
+        self.parent_symtab_constructors = set()
         super(ASRSymbolHelperVisitor, self).visitModule(mod)
         self.emit("/" + "*"*78 + "/")
         self.emit("// Exhaustive symbol allocation and fill helpers")
@@ -3059,6 +3061,27 @@ class ASRSymbolHelperVisitor(ASDLVisitor):
         self.emit("SymbolTableParentFixer fixer;", 1)
         self.emit("fixer.visit_TranslationUnit(unit);", 1)
         self.emit("}")
+        self.emit("")
+        self.emit("static inline void set_symbol_parent_symtab(symbol_t *sym,")
+        self.emit("        SymbolTable *parent) {")
+        self.emit("if (!sym) return;", 1)
+        self.emit("switch (sym->type) {", 1)
+        for name in self.symbol_constructors:
+            self.emit("case symbolType::%s:" % name, 2)
+            if name in self.parent_symtab_constructors:
+                self.emit("down_cast<%s_t>(sym)->m_parent_symtab = parent;" % name, 3)
+            elif name in self.ownership_constructors:
+                field = self.ownership_constructors[name]
+                self.emit("down_cast<%s_t>(sym)->m_%s->parent = parent;" % (name, field), 3)
+            else:
+                raise AssertionError(
+                    "Symbol constructor '%s' has neither parent_symtab nor an owned symbol_table"
+                    % name)
+            self.emit("return;", 3)
+        self.emit("}", 1)
+        self.emit('throw LCompilersException("Unknown ASR symbol type");', 1)
+        self.emit("}")
+        SymbolRefWalkVisitorVisitor(self.stream, self.data).visit(mod)
 
     def visitType(self, tp):
         if tp.name in ["unit", "symbol"]:
@@ -3074,9 +3097,93 @@ class ASRSymbolHelperVisitor(ASDLVisitor):
                 if field.type == "symbol_table"
                 and field.name != "parent_symtab"
             ]
+            has_parent = any(
+                field.type == "symbol_table" and field.name == "parent_symtab"
+                for field in constructor.fields
+            )
             if owning:
                 assert len(owning) == 1
                 self.ownership_constructors[constructor.name] = owning[0]
+            if has_parent and base == "symbol":
+                assert constructor.name not in self.ownership_constructors
+                self.parent_symtab_constructors.add(constructor.name)
+
+
+class SymbolRefWalkVisitorVisitor(ASDLVisitor):
+
+    def visitModule(self, mod):
+        self.emit("")
+        self.emit("/" + "*"*78 + "/")
+        self.emit("// Exhaustive Symbol Reference Walk Visitor base class")
+        self.emit("")
+        self.emit("template <class StructType>")
+        self.emit("class BaseSymbolRefWalkVisitor : public BaseVisitor<StructType>")
+        self.emit("{")
+        self.emit("private:")
+        self.emit("    StructType& self() { return static_cast<StructType&>(*this); }")
+        self.emit("public:")
+        self.emit("    void visit_symbol_ref(symbol_t *&s) { (void)s; }")
+        super(SymbolRefWalkVisitorVisitor, self).visitModule(mod)
+        self.emit("};")
+
+    def visitType(self, tp):
+        if not (isinstance(tp.value, asdl.Sum) and is_simple_sum(tp.value)):
+            super(SymbolRefWalkVisitorVisitor, self).visitType(tp, tp.name)
+
+    def visitProduct(self, prod, name):
+        self.make_visitor(name, prod.fields)
+
+    def visitConstructor(self, cons, _):
+        self.make_visitor(cons.name, cons.fields)
+
+    def make_visitor(self, name, fields):
+        self.emit("void visit_%s(const %s_t &x) {" % (name, name), 1)
+        self.used = False
+        for field in fields:
+            self.visitField(field)
+        if not self.used:
+            self.emit("(void)x; // Suppress unused warning", 2)
+        self.emit("}", 1)
+
+    def visitField(self, field):
+        if (field.type not in asdl.builtin_types and
+                field.type not in self.data.simple_types):
+            self.used = True
+            if field.seq:
+                self.emit("for (size_t i=0; i<x.n_%s; i++) {" % field.name, 2)
+                if field.type in products:
+                    self.emit("self().visit_%s(x.m_%s[i]);" % (field.type, field.name), 3)
+                elif field.type == "symbol":
+                    self.emit("if (x.m_%s[i]) self().visit_symbol_ref(x.m_%s[i]);" % (field.name, field.name), 3)
+                else:
+                    self.emit("if (x.m_%s[i]) self().visit_%s(*x.m_%s[i]);" % (field.name, field.type, field.name), 3)
+                self.emit("}", 2)
+            else:
+                if field.type in products:
+                    if field.opt:
+                        self.emit("if (x.m_%s) {" % field.name, 2)
+                        self.emit("self().visit_%s(*x.m_%s);" % (field.type, field.name), 3)
+                        self.emit("}", 2)
+                    else:
+                        self.emit("self().visit_%s(x.m_%s);" % (field.type, field.name), 2)
+                elif field.type == "symbol":
+                    self.emit("if (x.m_%s) {" % field.name, 2)
+                    self.emit("self().visit_symbol_ref(const_cast<symbol_t *&>(x.m_%s));" % field.name, 3)
+                    self.emit("}", 2)
+                else:
+                    self.emit("if (x.m_%s) {" % field.name, 2)
+                    self.emit("self().visit_%s(*x.m_%s);" % (field.type, field.name), 3)
+                    self.emit("}", 2)
+        elif field.type == "node" and field.seq:
+            self.used = True
+            self.emit("for (size_t i=0; i<x.n_%s; i++) {" % field.name, 2)
+            self.emit("if (x.m_%s[i]) self().visit_asr(*x.m_%s[i]);" % (field.name, field.name), 3)
+            self.emit("}", 2)
+        elif field.type == "symbol_table" and field.name != "parent_symtab":
+            self.used = True
+            self.emit("for (auto &a : x.m_%s->get_scope()) {" % field.name, 2)
+            self.emit("self().visit_symbol(*a.second);", 3)
+            self.emit("}", 2)
 
 
 # Constructors whose serialized (wire) format cannot be derived from their ASDL
@@ -3196,6 +3303,24 @@ class SerializationVisitorVisitor(ASDLVisitor):
         self.emit(    "self().write_int64(zigzag_encode((int64_t)loc.last - (int64_t)loc.first));", 2)
         self.emit(    "previous_loc_first = loc.first;", 2)
         self.emit(  "}", 1)
+        if mod.name.upper() == "ASR":
+            self.emit(  "void write_scope(const SymbolTable &symtab, bool is_tu) {", 1)
+            self.emit(    "(void)is_tu;", 2)
+            self.emit(    "self().write_int64(symtab.get_scope().size());", 2)
+            self.emit(    "for (auto &a : symtab.get_scope()) {", 2)
+            self.emit(      "if (ASR::is_a<ASR::Function_t>(*a.second)) {", 3)
+            self.emit(        "continue;", 4)
+            self.emit(      "}", 3)
+            self.emit(      "self().write_string(a.first);", 3)
+            self.emit(      "this->visit_symbol(*a.second);", 3)
+            self.emit(    "}", 2)
+            self.emit(    "for (auto &a : symtab.get_scope()) {", 2)
+            self.emit(      "if (ASR::is_a<ASR::Function_t>(*a.second)) {", 3)
+            self.emit(        "self().write_string(a.first);", 3)
+            self.emit(        "this->visit_symbol(*a.second);", 3)
+            self.emit(      "}", 3)
+            self.emit(    "}", 2)
+            self.emit(  "}", 1)
         self.mod = mod
         super(SerializationVisitorVisitor, self).visitModule(mod)
         self.emit("};")
@@ -3323,21 +3448,9 @@ class SerializationVisitorVisitor(ASDLVisitor):
                     self.emit('self().write_int64(x.m_%s->counter);' % field.name, level)
                 else:
                     level = 2
+                    is_tu = "true" if cons_name == "TranslationUnit" else "false"
                     self.emit('self().write_int64(x.m_%s->counter);' % field.name, level)
-                    self.emit('self().write_int64(x.m_%s->get_scope().size());' % field.name, level)
-                    self.emit('for (auto &a : x.m_%s->get_scope()) {' % field.name, level)
-                    self.emit('    if (ASR::is_a<ASR::Function_t>(*a.second)) {', level)
-                    self.emit('        continue;', level)
-                    self.emit('    }', level)
-                    self.emit('    self().write_string(a.first);', level)
-                    self.emit('    this->visit_symbol(*a.second);', level)
-                    self.emit('}', level)
-                    self.emit('for (auto &a : x.m_%s->get_scope()) {' % field.name, level)
-                    self.emit('    if (ASR::is_a<ASR::Function_t>(*a.second)) {', level)
-                    self.emit('        self().write_string(a.first);', level)
-                    self.emit('        this->visit_symbol(*a.second);', level)
-                    self.emit('    }', level)
-                    self.emit('}', level)
+                    self.emit('self().write_scope(*x.m_%s, %s);' % (field.name, is_tu), level)
             elif field.type == "string" and not field.seq:
                 if field.opt:
                     self.emit("if (x.m_%s) {" % field.name, 2)

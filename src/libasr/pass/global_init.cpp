@@ -296,8 +296,11 @@ class GlobalInitVisitor {
                     *ASRUtils::type_get_past_array(type))) {
                 // BIND(C) globals must be laid out statically so C callers
                 // observe their initial values without a Fortran main running
-                // global initializers.
-                if (v.m_abi == ASR::abiType::BindC) return false;
+                // global initializers. So must threadprivate variables: every
+                // thread has its own copy, and the initializer runs only in
+                // the initial thread.
+                if (v.m_abi == ASR::abiType::BindC || v.m_storage
+                        == ASR::storage_typeType::Threadprivate) return false;
                 // An intrinsic-type ArrayBroadcast without a folded constant
                 // value (a large scalar-broadcast declaration initializer) is
                 // assigned at run time instead of materialized into static

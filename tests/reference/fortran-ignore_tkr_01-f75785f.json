@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-ignore_tkr_01-f75785f",
+    "cmd": "lfortran --show-fortran --no-color {infile} -o {outfile}",
+    "infile": "tests/ignore_tkr_01.f90",
+    "infile_hash": "6a5fa7d912a6418dceab5d9af05108cd43bf5f73beb1ceca39e3247c",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-ignore_tkr_01-f75785f.f90",
+    "stdout_hash": "fe6ee8a723e3c7176c4abbcc5e7c39db7756d1b6bde0d420a555d8f1",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

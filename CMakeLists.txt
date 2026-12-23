@@ -274,9 +274,9 @@ if (WITH_LLVM)
         find_package(LFortranZSTD REQUIRED)
     endif()
 
-    set(LFORTRAN_LLVM_COMPONENTS core support mcjit orcjit native asmparser asmprinter)
+    set(LFORTRAN_LLVM_COMPONENTS core support mcjit orcjit native asmparser asmprinter object)
     if (WITH_LLVM_STACKTRACE)
-        list(APPEND LFORTRAN_LLVM_COMPONENTS symbolize object)
+        list(APPEND LFORTRAN_LLVM_COMPONENTS symbolize)
     endif()
     find_package(LLVM REQUIRED)
     message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
@@ -781,7 +781,7 @@ if (WITH_RUNTIME_LIBRARY)
     "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
     "-DCMAKE_PREFIX_PATH=\"${CMAKE_PREFIX_PATH}\""
     "-DCMAKE_INSTALL_LIBDIR=${CMAKE_INSTALL_LIBDIR}"
-#    "-DCMAKE_VERBOSE_MAKEFILE:BOOL=${CMAKE_VERBOSE_MAKEFILE}"
+    "-DCMAKE_VERBOSE_MAKEFILE:BOOL=${CMAKE_VERBOSE_MAKEFILE}"
     "-DCMAKE_Fortran_COMPILER=${LFORTRAN_PATH}"
     "-DLFORTRAN_NESTED_BUILD=yes"
     # Do not reuse a runtime cache from an existing in-source build.
@@ -803,7 +803,6 @@ if (WITH_RUNTIME_LIBRARY)
   add_subdirectory(cmake/postinstall)
 
   install(CODE "set(CMAKE_COMMAND \"${CMAKE_COMMAND}\")")
-#  install(CODE "set(CMAKE_VERBOSE_MAKEFILE \"${CMAKE_VERBOSE_MAKEFILE}\")")
   install(CODE "set(CMAKE_SOURCE_DIR \"${CMAKE_SOURCE_DIR}\")")
   install(CODE "set(CMAKE_BINARY_DIR \"${CMAKE_BINARY_DIR}\")")
 endif()

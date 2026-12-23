@@ -615,7 +615,7 @@ CPreprocessor::CPreprocessor(CompilerOptions &compiler_options)
     macro_definitions["__LFORTRAN_MINOR__"] = md;
     md.expansion = std::to_string(LFORTRAN_PATCHLEVEL);
     macro_definitions["__LFORTRAN_PATCHLEVEL__"] = md;
-    md.expansion = "8";  // PRIF revision 0.8: https://doi.org/10.25344/S4Z88F
+    md.expansion = "9";  // PRIF revision 0.9: https://doi.org/10.25344/S4PS37
     macro_definitions["__LFORTRAN_PRIF_REV__"] = md;
     if (compiler_options.platform == Platform::Windows) {
         md.expansion = "1";
@@ -802,11 +802,16 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
     };
 
     // Fortran comment line check (free form `!`, fixed form `c`/`C`/`*` in col 1
-    // or `!` not in column 6). When `--openmp` is active in free form, `!$`
-    // conditional compilation lines are code rather than comments.
+    // or `!` not in column 6). When `--openmp` is active, conditional
+    // compilation lines (`!$` in free form; `!$`, `c$`, `*$` in fixed form)
+    // are code rather than comments.
     bool fixed_form = compiler_options.fixed_form;
     bool openmp_free_form = compiler_options.openmp && !fixed_form;
+    bool openmp_fixed_form = compiler_options.openmp && fixed_form;
     auto comment_line_at = [&](const unsigned char *p) {
+        if (openmp_fixed_form && fixed_form_omp_sentinel_len(p) == 2) {
+            return false;
+        }
         if (fixed_form && (*p == 'c' || *p == 'C' || *p == '*')) return true;
         const unsigned char *q = p;
         while (*q == ' ' || *q == '\t') q++;
@@ -1430,10 +1435,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
                 continue;
             }
 
-            // Fixed-form comment line (`c`, `C`, `*` in column 1)
+            // Fixed-form comment line (`c`, `C`, `*` in column 1), except
+            // OpenMP sentinels (`c$`, `c$omp`, `*$`, `*$omp`) with `--openmp`,
+            // where the rest of the line is scanned for macro expansion.
             if (fixed_form && (cur == first_line_start
                         || (cur > string_start && cur[-1] == '\n'))
                     && (*cur == 'c' || *cur == 'C' || *cur == '*')) {
+                if (openmp_fixed_form && conditionals.is_enabled()) {
+                    if (size_t slen = fixed_form_omp_sentinel_len(cur)) {
+                        const unsigned char *tok = cur;
+                        cur += slen;
+                        writer.append_verbatim(tok, cur);
+                        continue;
+                    }
+                }
                 const unsigned char *tok = cur;
                 while (*cur != '\n' && *cur != '\0') cur++;
                 if (*cur == '\n') cur++;
@@ -1472,11 +1487,20 @@ Result<std::string> CPreprocessor::run_spliced(const std::string &input,
             }
 
             // Fortran `!` comment to end of line (except OpenMP `!$` / `!$omp`
-            // sentinels at line start in free form with `--openmp`, where the
-            // rest of the line is scanned for macro expansion)
+            // sentinels with `--openmp`, where the rest of the line is scanned
+            // for macro expansion)
             if (*cur == '!') {
                 if (openmp_free_form && conditionals.is_enabled() && at_line_start(cur)) {
                     if (size_t slen = omp_sentinel_len(cur)) {
+                        const unsigned char *tok = cur;
+                        cur += slen;
+                        writer.append_verbatim(tok, cur);
+                        continue;
+                    }
+                } else if (openmp_fixed_form && conditionals.is_enabled()
+                        && (cur == first_line_start
+                            || (cur > string_start && cur[-1] == '\n'))) {
+                    if (size_t slen = fixed_form_omp_sentinel_len(cur)) {
                         const unsigned char *tok = cur;
                         cur += slen;
                         writer.append_verbatim(tok, cur);
