@@ -1253,15 +1253,19 @@ public:
                         arg_expr_past_cast, ASR::array_physical_typeType::AssumedRankArray,
                         ASR::array_physical_typeType::DescriptorArray, view_type, nullptr));
                 }
+                const bool unhandled_case = ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(arg_expr)) ||
+                        (ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg_expr)
+                        && ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(
+                            ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg_expr)->m_arg))); // TODO : remove -- Look `class_95.f90`
+                if ( unhandled_case ) {
+                    x_m_args_vec.push_back(al, x_m_args[i]);
+                    continue;
+                }
                 ASR::expr_t* array_var_temporary = create_temporary_variable_for_array(
                     al, array_view, current_scope, name_hint, true);
                 ASR::call_arg_t array_var_temporary_arg;
                 array_var_temporary_arg.loc = loc;
-                const bool unhandled_case = ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(arg_expr)) || 
-                        (ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg_expr) 
-                        && ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(
-                            ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg_expr)->m_arg))); // TODO : remove -- Look `class_95.f90`  
-                if( ASRUtils::is_pointer(ASRUtils::expr_type(array_var_temporary)) && !unhandled_case ) {
+                if( ASRUtils::is_pointer(ASRUtils::expr_type(array_var_temporary)) ) {
                     ASR::expr_t* passed_temp = array_physical_cast ?
                         ASRUtils::EXPR(ASR::make_ArrayPhysicalCast_t(al, loc,
                             array_var_temporary, ASR::array_physical_typeType::DescriptorArray, array_physical_cast->m_new,

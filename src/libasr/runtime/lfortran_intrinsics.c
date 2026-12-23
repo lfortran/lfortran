@@ -26054,3 +26054,105 @@ LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
     memcpy(r, &lr, sizeof(lr));
 #endif
 }
+
+LFORTRAN_API void* _lfortran_assumed_type_pack(
+    void* raw_data, int64_t elem_len, int32_t rank,
+    const int64_t* dims, int32_t* is_packed_out)
+{
+    if (is_packed_out != NULL) *is_packed_out = 0;
+    if (raw_data == NULL || elem_len <= 0 || rank <= 0 || rank > 15 || dims == NULL) {
+        return raw_data;
+    }
+    for (int32_t d = 0; d < rank; d++) {
+        if (dims[3 * d + 1] <= 0) {
+            return raw_data;
+        }
+    }
+    int64_t expected_stride = 1;
+    int contiguous = 1;
+    for (int32_t d = 0; d < rank; d++) {
+        int64_t ext = dims[3 * d + 1];
+        int64_t stride = dims[3 * d + 2];
+        if (ext > 1 && stride != expected_stride) {
+            contiguous = 0;
+        }
+        if (expected_stride > INT64_MAX / ext) {
+            lfortran_error("Out of memory in _lfortran_assumed_type_pack");
+            return NULL;
+        }
+        expected_stride *= ext;
+    }
+    if (contiguous) {
+        return raw_data;
+    }
+    int64_t total_elems = expected_stride;
+    if (total_elems > INT64_MAX / elem_len) {
+        lfortran_error("Out of memory in _lfortran_assumed_type_pack");
+        return NULL;
+    }
+    char* packed = (char*)_lfortran_malloc_alloc(
+        _lfortran_get_default_allocator(), total_elems * elem_len);
+    if (packed == NULL) {
+        lfortran_error("Out of memory in _lfortran_assumed_type_pack");
+        return NULL;
+    }
+    int64_t idx[15];
+    for (int32_t d = 0; d < rank; d++) idx[d] = 0;
+    const char* src = (const char*)raw_data;
+    char* dst = packed;
+    for (int64_t n = 0; n < total_elems; n++) {
+        int64_t elem_off = 0;
+        for (int32_t d = 0; d < rank; d++) {
+            elem_off += idx[d] * dims[3 * d + 2];
+        }
+        memcpy(dst, src + elem_off * elem_len, (size_t)elem_len);
+        dst += elem_len;
+        for (int32_t d = 0; d < rank; d++) {
+            idx[d]++;
+            if (idx[d] < dims[3 * d + 1]) break;
+            idx[d] = 0;
+        }
+    }
+    if (is_packed_out != NULL) *is_packed_out = 1;
+    return packed;
+}
+
+LFORTRAN_API void _lfortran_assumed_type_unpack_and_free(
+    void* packed, void* raw_data, int64_t elem_len, int32_t rank,
+    const int64_t* dims, int32_t is_packed, int32_t copy_out)
+{
+    if (!is_packed || packed == NULL) return;
+    if (copy_out && raw_data != NULL && elem_len > 0 &&
+            rank > 0 && rank <= 15 && dims != NULL) {
+        int64_t total_elems = 1;
+        for (int32_t d = 0; d < rank; d++) {
+            if (dims[3 * d + 1] <= 0) {
+                total_elems = 0;
+                break;
+            }
+        }
+        if (total_elems > 0) {
+            for (int32_t d = 0; d < rank; d++) {
+                total_elems *= dims[3 * d + 1];
+            }
+        }
+        int64_t idx[15];
+        for (int32_t d = 0; d < rank; d++) idx[d] = 0;
+        const char* src = (const char*)packed;
+        char* dst = (char*)raw_data;
+        for (int64_t n = 0; n < total_elems; n++) {
+            int64_t elem_off = 0;
+            for (int32_t d = 0; d < rank; d++) {
+                elem_off += idx[d] * dims[3 * d + 2];
+            }
+            memcpy(dst + elem_off * elem_len, src, (size_t)elem_len);
+            src += elem_len;
+            for (int32_t d = 0; d < rank; d++) {
+                idx[d]++;
+                if (idx[d] < dims[3 * d + 1]) break;
+                idx[d] = 0;
+            }
+        }
+    }
+    _lfortran_free_alloc(_lfortran_get_default_allocator(), (char*)packed);
+}

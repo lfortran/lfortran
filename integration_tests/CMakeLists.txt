@@ -2979,6 +2979,9 @@ RUN(NAME bindc_char_optional_matrix_01 LABELS gfortran llvm EXTRA_ARGS --cpp GFO
 RUN(NAME assumed_type_09 LABELS gfortran llvm EXTRAFILES assumed_type_09c.c) # non-bind(c) type(*) buf(*) dummy forwarded to a bind(c) type(*) buf(*) dummy
 RUN(NAME assumed_type_10 LABELS gfortran llvm EXTRAFILES assumed_type_10c.c) # a scalar type(*) dummy of a bind(c) procedure is the address of its actual
 RUN(NAME assumed_type_11 LABELS gfortran llvm EXTRAFILES assumed_type_11c.c EXTRA_ARGS --mangle-underscore-external) # a scalar type(*) dummy of a non-bind(c) procedure is the address of its actual
+RUN(NAME assumed_type_12 LABELS gfortran llvm) # assumed-type x(:) and scalar x forwarded to type(*) buf(*) (#21233)
+RUN(NAME assumed_type_13 LABELS gfortran llvm) # non-contiguous assumed-type x(:) / x(:, :) copy-in/copy-out to type(*) buf(*) (#21233)
+RUN(NAME assumed_type_14 LABELS llvm) # not gfortran: GFortran 15.3 segfaults forwarding an absent optional type(*) x(:) to optional type(*) buf(*); passes on GFortran 16.2 (#21233)
 RUN(NAME assumed_type_20 LABELS gfortran llvm EXTRAFILES assumed_type_20c.c) # an allocatable or pointer scalar passed to a type(*) assumed-rank dummy (#21042)
 RUN(NAME assumed_type_bindc_desc_01 LABELS gfortran llvm EXTRAFILES assumed_type_bindc_desc_01c.c) # bind(c) type(*) assumed-shape dummy gets the data address in base_addr (#17315)
 RUN(NAME assumed_type_bindc_desc_02 LABELS gfortran llvm EXTRAFILES assumed_type_bindc_desc_02c.c) # bind(c) type(*) assumed-rank dummy gets raw data address and runtime elem_len strides (#17175)

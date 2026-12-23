@@ -693,6 +693,17 @@ LFORTRAN_API void _lfortran_ieee_fmaq(const void *a, const void *b,
 LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
                                        const void *c, void *r);
 
+// Copy-in/copy-out helpers for passing a non-contiguous assumed-type
+// (type(*)) array descriptor to an assumed-size type(*) buf(*) dummy.
+// `dims` points to `rank` triples of {lower_bound, extent, stride} (CFI_dim_t
+// layout with strides counted in elements of `elem_len` bytes).
+LFORTRAN_API void* _lfortran_assumed_type_pack(
+    void* raw_data, int64_t elem_len, int32_t rank,
+    const int64_t* dims, int32_t* is_packed_out);
+LFORTRAN_API void _lfortran_assumed_type_unpack_and_free(
+    void* packed, void* raw_data, int64_t elem_len, int32_t rank,
+    const int64_t* dims, int32_t is_packed, int32_t copy_out);
+
 
 #ifdef __cplusplus
 }
