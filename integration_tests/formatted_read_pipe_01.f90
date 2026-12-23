@@ -32,6 +32,7 @@ program formatted_read_pipe_01
         "second" // nl // &
         "PQRSTUV" // nl // &
         "xy" // nl // &
+        "tabbed" // nl // &
         "last" // nl
     integer(c_int) :: fds(2)
     integer :: i(4), j, ios
@@ -71,6 +72,10 @@ program formatted_read_pipe_01
 
     read(5, "(a2,t1,a2)") a, b
     if (a /= "xy" .or. b /= "xy") error stop 7
+    ! TL after the last item
+    read(5, "(a3,tl2)", advance="no") a
+    read(5, "(a3)") b
+    if (a /= "tab" .or. b /= "abb") error stop 11
     read(5, "(a6,t4,a3)") s, a
     if (s /= "last" .or. a /= "t") error stop 8
     read(5, "(a3,t1,a3)", iostat=ios) a, b
