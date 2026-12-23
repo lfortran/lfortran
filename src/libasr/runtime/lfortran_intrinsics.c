@@ -20041,6 +20041,48 @@ LFORTRAN_API void _lfortran_formatted_read(
     va_end(args);
 }
 
+// Whether the input list has items left. Empty targets (a zero-size array or
+// an empty implied-do list) are no items: the ones that come next are skipped.
+static bool read_items_left(va_list *args, int32_t no_of_args, int *arg_idx,
+    const ArrayReadCont *arr_cont)
+{
+    while (!arr_cont->active && arr_cont->list == NULL && *arg_idx < no_of_args &&
+            skip_empty_descriptor_read_target(args, no_of_args, arg_idx)) {
+    }
+    return *arg_idx < no_of_args || arr_cont->active;
+}
+
+// Format control continues after the last item (F2018 13.4), so that the
+// control edit descriptors that follow it are processed.
+typedef struct {
+    bool finished;          // no items left at a data edit descriptor or colon
+    bool slash_after_items; // a slash edit after the last item began a record
+} FormatControl;
+
+// Process a slash edit after the last item. Returns false at end of file.
+static bool handle_read_slash_after_items(InputSource *inputSource,
+    int32_t *iostat, bool *consumed_newline, FormatControl *control)
+{
+    if (inputSource->inputMethod == INPUT_STRING &&
+            memchr(inputSource->str.buf, '\n', (size_t)inputSource->str.len) == NULL) {
+        // The only record of the internal file ends the READ
+        control->finished = true;
+        return true;
+    }
+    int32_t status = 0;
+    handle_read_slash(inputSource, &status, consumed_newline);
+    if (status != 0) {
+        if (!iostat) {
+            fprintf(stderr, "Runtime Error: End of file\n");
+            error_exit();
+        }
+        *iostat = status;
+        return false;
+    }
+    control->slash_after_items = true;
+    return true;
+}
+
 static void process_fmt_items_read(InputSource *inputSource,
     int32_t* iostat, int32_t* chunk,
     bool advance_no,
@@ -20048,11 +20090,11 @@ static void process_fmt_items_read(InputSource *inputSource,
     int32_t no_of_args, va_list *args,
     int *arg_idx, int *blank_mode, int *scale_factor,
     bool *consumed_newline, bool pad_no, int *decimal_mode,
-    ArrayReadCont *arr_cont)
+    ArrayReadCont *arr_cont, FormatControl *control)
 {
     int64_t fmt_pos = 0;
 
-    while (fmt_pos < fmt_len && (*arg_idx < no_of_args || arr_cont->active)) {
+    while (fmt_pos < fmt_len) {
         while (fmt_pos < fmt_len && (fmt[fmt_pos] == ' ' || fmt[fmt_pos] == ',')) {
             fmt_pos++;
         }
@@ -20087,23 +20129,26 @@ static void process_fmt_items_read(InputSource *inputSource,
             fmt_pos = pos; // advance past ')'
             if (is_unlimited) {
                 // Repeat group for all remaining args in one record — no newline advance
-                while (*arg_idx < no_of_args || arr_cont->active) {
+                bool items_left;
+                do {
+                    items_left = read_items_left(args, no_of_args, arg_idx, arr_cont);
                     process_fmt_items_read(inputSource, iostat, chunk,
                         advance_no, fmt + group_start, group_len,
                         no_of_args, args, arg_idx, blank_mode,
                         scale_factor, consumed_newline, pad_no, decimal_mode,
-                        arr_cont);
+                        arr_cont, control);
                     if (iostat && *iostat != 0) return;
-                }
+                    if (control->finished) return;
+                } while (items_left);
             } else {
                 for (int rep = 0; rep < repeat_count; rep++) {
                     process_fmt_items_read(inputSource, iostat, chunk,
                         advance_no, fmt + group_start, group_len,
                         no_of_args, args, arg_idx, blank_mode,
                         scale_factor, consumed_newline, pad_no, decimal_mode,
-                        arr_cont);
+                        arr_cont, control);
                     if (iostat && *iostat != 0) return;
-                    if (*arg_idx >= no_of_args && !arr_cont->active) return;
+                    if (control->finished) return;
                 }
             }
             continue;
@@ -20205,14 +20250,15 @@ static void process_fmt_items_read(InputSource *inputSource,
             spec == 'D' || spec == 'G' || (spec == 'B' && width > 0));
         for (int rep = 0; rep < repeat_count; rep++)  {
             if (is_data_descriptor) {
-                while (!arr_cont->active && arr_cont->list == NULL &&
-                        *arg_idx < no_of_args &&
-                        skip_empty_descriptor_read_target(args, no_of_args, arg_idx)) {
-                }
-                start_read_target_list(args, no_of_args, arg_idx, arr_cont);
-                if (*arg_idx >= no_of_args && !arr_cont->active) {
+                if (!read_items_left(args, no_of_args, arg_idx, arr_cont)) {
+                    control->finished = true;
                     return;
                 }
+                start_read_target_list(args, no_of_args, arg_idx, arr_cont);
+            } else if ((spec == 'T' || spec == 'X') && !advance_no &&
+                    !read_items_left(args, no_of_args, arg_idx, arr_cont)) {
+                // The position in the record does not matter anymore
+                break;
             }
             switch (spec) {
             case 'B':
@@ -20297,14 +20343,27 @@ static void process_fmt_items_read(InputSource *inputSource,
                 handle_read_X(inputSource, width, advance_no, iostat, consumed_newline, pad_no);
                 break;
             case '/':
-                handle_read_slash(inputSource, iostat, consumed_newline);
+                if (read_items_left(args, no_of_args, arg_idx, arr_cont)) {
+                    handle_read_slash(inputSource, iostat, consumed_newline);
+                } else if (!handle_read_slash_after_items(inputSource, iostat,
+                        consumed_newline, control)) {
+                    return;
+                }
+                break;
+            case ':':
+                if (!read_items_left(args, no_of_args, arg_idx, arr_cont)) {
+                    control->finished = true;
+                }
                 break;
             default:
                 break;
             }
 
-            if (iostat && *iostat != 0) break;
-            if (*arg_idx >= no_of_args && !arr_cont->active) break;
+            if (control->finished) return;
+            if (iostat && *iostat != 0) {
+                if (!read_items_left(args, no_of_args, arg_idx, arr_cont)) return;
+                break;
+            }
         }
     }
 }
@@ -20380,8 +20439,9 @@ static void common_formatted_read(InputSource *inputSource,
     
     int scale_factor = 0;
     ArrayReadCont arr_cont = {0};
+    FormatControl control = {0};
 
-    while ((arg_idx < no_of_args || arr_cont.active) && (!iostat || *iostat == 0)) {
+    while (!iostat || *iostat == 0) {
         int args_before = arg_idx;
         bool cont_before = arr_cont.active;
         int32_t cont_idx_before = arr_cont.current_idx;
@@ -20400,18 +20460,15 @@ static void common_formatted_read(InputSource *inputSource,
         process_fmt_items_read(inputSource, iostat, chunk, advance_no,
             cycle_fmt, cycle_len, no_of_args, args,
             &arg_idx, &blank_mode, &scale_factor, &consumed_newline, pad_no, &decimal_mode,
-            &arr_cont);
-        // Empty targets (a zero-size array or an empty implied-do list) are
-        // no items, so if only they remain, the input list is exhausted and
-        // the format must not revert to a new record.
-        while (!arr_cont.active && arr_cont.list == NULL && arg_idx < no_of_args &&
-                skip_empty_descriptor_read_target(args, no_of_args, &arg_idx)) {
-        }
+            &arr_cont, &control);
+        // If the input list is exhausted, the format must not revert to a
+        // new record.
+        bool items_left = read_items_left(args, no_of_args, &arg_idx, &arr_cont);
         bool made_progress = (arg_idx > args_before) ||
             arr_cont.list != list_before || arr_cont.list_pos != list_pos_before ||
             (cont_before && (arr_cont.current_idx != cont_idx_before ||
                 arr_cont.reading_imag != cont_imag_before || !arr_cont.active));
-        if (made_progress && (arg_idx < no_of_args || arr_cont.active) && (!iostat || *iostat == 0)) {
+        if (made_progress && items_left && (!iostat || *iostat == 0)) {
             if (!consumed_newline) {
                 int c = 0;
                 do {
@@ -20453,7 +20510,8 @@ static void common_formatted_read(InputSource *inputSource,
             c = read_character(inputSource);
             read_any = read_any || (c != EOF);
         } while (c != '\n' && c != EOF);
-        if (c == EOF && !read_any && no_of_args == 0 && !failed) {
+        if (c == EOF && !read_any && !failed && (no_of_args == 0 ||
+                (control.slash_after_items && inputSource->access_id != 2))) {
             if (iostat) {
                 *iostat = input_end_status(inputSource->inputMethod == INPUT_FILE
                     ? inputSource->file : NULL);

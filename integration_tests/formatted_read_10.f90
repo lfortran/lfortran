@@ -1,0 +1,120 @@
+program formatted_read_10
+! The control edit descriptors after the last item of a formatted READ are
+! processed until a data edit descriptor, a colon or the end of the format.
+implicit none
+integer :: u, i, ios, none(0)
+character(3) :: a, b, c
+character(20) :: rec(3)
+
+open(newunit=u, status="scratch", form="formatted")
+do i = 1, 8
+    write(u, '(a,i2.2,a)') "r", i, "abcdefg"
+end do
+
+! No items: a READ with only a format skips records
+rewind(u)
+read(u, 10)
+10 format(//)
+call expect("r04")
+read(u, '(/)')
+call expect("r07")
+rewind(u)
+read(u, '()')
+call expect("r02")
+rewind(u)
+read(u, '(/,a3)')
+call expect("r03")
+rewind(u)
+read(u, '(/,i3)') none
+call expect("r03")
+rewind(u)
+read(u, '(3x)', advance="no")
+call expect("abc")
+
+! Slash edits after the last item
+rewind(u)
+read(u, '(a3,/)') a
+if (a /= "r01") error stop
+call expect("r03")
+rewind(u)
+read(u, '(a//)') a
+if (a /= "r01") error stop
+call expect("r04")
+rewind(u)
+read(u, '(a3,2/)') a
+call expect("r04")
+rewind(u)
+read(u, '(a3,2(/),a3)') a
+call expect("r04")
+rewind(u)
+read(u, '(a3,5x,/)') a
+call expect("r03")
+
+! The rest of a repeated group, up to the next data edit descriptor
+rewind(u)
+read(u, '(3(a3,/))') a, b
+if (a /= "r01" .or. b /= "r02") error stop
+call expect("r04")
+rewind(u)
+read(u, '(*(a3,/))') a, b
+if (a /= "r01" .or. b /= "r02") error stop
+call expect("r04")
+
+! Reversion, and then the control edits after the last item
+rewind(u)
+read(u, '(a3,/)') a, b, c
+if (a /= "r01" .or. b /= "r03" .or. c /= "r05") error stop
+call expect("r07")
+
+! A colon ends the format control
+rewind(u)
+read(u, '(a3,:,/)') a
+call expect("r02")
+
+! Positioning in the record matters for a nonadvancing READ
+rewind(u)
+read(u, '(a3,2x)', advance="no") a
+call expect("cde")
+rewind(u)
+read(u, '(a3,tl2)', advance="no") a
+call expect("01a")
+rewind(u)
+read(u, '(a3,/)', advance="no") a
+call expect("r02")
+
+! End of file
+rewind(u)
+read(u, '(6/)')
+read(u, '(a3,/)', iostat=ios) a
+if (a /= "r08") error stop
+if (.not. is_iostat_end(ios)) error stop
+rewind(u)
+read(u, '(8/)', iostat=ios)
+if (.not. is_iostat_end(ios)) error stop
+rewind(u)
+read(u, '(7/)', iostat=ios)
+if (ios /= 0) error stop
+close(u)
+
+! Internal files
+rec = "xyz"
+read(rec, '(a3,//)', iostat=ios) a
+if (ios /= 0 .or. a /= "xyz") error stop
+read(rec, '(a3,///)', iostat=ios) a
+if (.not. is_iostat_end(ios)) error stop
+read(rec(1), '(a3,30x)', iostat=ios) a
+if (ios /= 0 .or. a /= "xyz") error stop
+
+contains
+
+    subroutine expect(s)
+    character(*), intent(in) :: s
+    character(3) :: next
+    read(u, '(a3)') next
+    if (next /= s) then
+        print *, "expected ", s, ", got ", next
+        error stop
+    end if
+    end subroutine
+
+end program
