@@ -1947,8 +1947,8 @@ namespace StorageSize {
             int /*index_kind*/) {
         ASR::expr_t* arg = new_args[0].m_value;
         LCOMPILERS_ASSERT(is_character(*ASRUtils::extract_type(expr_type(arg))));
-        ASR::expr_t* len = EXPR(ASR::make_StringLen_t(al, loc, arg,
-            return_type, nullptr));
+        ASR::expr_t* len = EXPR(ASR::make_StringLen_t(al, loc,
+            get_string_length_source(arg), return_type, nullptr));
         ASR::expr_t* bits_per_char = ASRUtils::make_IntegerConstant_util(al, loc,
             8, return_type, ASR::integerbozType::Decimal);
         return EXPR(ASR::make_IntegerBinOp_t(al, loc, len, ASR::binopType::Mul,

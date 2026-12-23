@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-character_reshape_declaration-fc77ff8",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/character_reshape_declaration.f90",
+    "infile_hash": "385722825472711765752989a5c6fa92fc3d02f878e5b1152fd7387c",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-character_reshape_declaration-fc77ff8.stderr",
+    "stderr_hash": "a88b14aa9252407ca09828947b9ee0ce3ac88709165f8a853da12acb",
+    "returncode": 1
+}

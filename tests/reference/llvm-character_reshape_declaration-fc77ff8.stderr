@@ -1,0 +1,5 @@
+code generation error: `reshape` of a character array is not supported in this declaration
+ --> tests/errors/character_reshape_declaration.f90:5:32
+  |
+5 |     integer :: y(size(transfer(reshape(c, [4]), [1])))
+  |                                ^^^^^^^^^^^^^^^ 

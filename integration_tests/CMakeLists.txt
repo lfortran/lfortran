@@ -1267,6 +1267,7 @@ RUN(NAME character_reshape_01 LABELS gfortran llvm) # reshape of character array
 RUN(NAME character_reshape_02 LABELS gfortran llvm) # the same with pad=, order=, and zero sizes and lengths
 RUN(NAME character_reshape_03 LABELS gfortran llvm) # the same as an operand, argument or output item (#15264, #19539, #19540)
 RUN(NAME character_reshape_04 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # the same with allocation on assignment
+RUN(NAME character_reshape_05 LABELS gfortran llvm) # len and other enquiry functions of the same in declarations
 RUN(NAME array_reshape_pad_01 LABELS gfortran llvm)
 RUN(NAME array_reshape_pad_02 LABELS gfortran llvm) # pad= of another rank, or allocatable/pointer unlike source (#14279)
 RUN(NAME array_reshape_pad_03 LABELS gfortran llvm) # pad= of run-time size with a fixed-size source (#14279)

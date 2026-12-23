@@ -4101,6 +4101,10 @@ filename = "errors/use_associated_redeclaration_1.f90"
 asr = true
 
 [[test]]
+filename = "errors/character_reshape_declaration.f90"
+llvm = true
+
+[[test]]
 filename = "errors/char4_backend_c.f90"
 c = true
 cpp = true

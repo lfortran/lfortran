@@ -7708,8 +7708,11 @@ public:
             return;
         }
         // The array_struct_temporary pass evaluates `reshape` of a character
-        // array element by element.
-        LCOMPILERS_ASSERT(!ASRUtils::is_character(*x.m_type));
+        // array in a statement, but it does not see a declaration.
+        if (ASRUtils::is_character(*x.m_type)) {
+            throw CodeGenError("`reshape` of a character array is not "
+                "supported in this declaration", x.base.base.loc);
+        }
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
         this->visit_expr(*x.m_array);
