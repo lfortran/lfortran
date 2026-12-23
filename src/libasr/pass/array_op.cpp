@@ -3515,6 +3515,39 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         return nbytes > 0 ? nbytes : -1;
     }
 
+    // Computes into a new variable how many bytes of the array source of `bc`
+    // fill its result, whose number of elements of `elem_bytes` bytes each is
+    // not constant: the size of the result, or of the source if it is shorter.
+    // Returns the variable, or nullptr if a size is not known.
+    ASR::expr_t* store_bitcast_buffer_size(ASR::BitCast_t* bc, int64_t elem_bytes,
+            const Location& loc) {
+        ASR::dimension_t* dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(bc->m_type, dims);
+        ASR::expr_t* n_elems = bc->m_size ? bc->m_size :
+            (n_dims == 1 ? dims[0].m_length : nullptr);
+        int64_t source_elem_bytes = get_element_byte_size(bc->m_source);
+        if( n_elems == nullptr || source_elem_bytes <= 0 ||
+            !ASRUtils::is_array(ASRUtils::expr_type(bc->m_source)) ) {
+            return nullptr;
+        }
+        ASRUtils::ASRBuilder b(al, loc);
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        ASR::ttype_t* int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+        std::string name = current_scope->get_unique_name("__libasr_bitcast_nbytes_");
+        ASR::expr_t* nbytes = b.Variable(current_scope, name, int64_type,
+            ASR::intentType::Local);
+        ASR::expr_t* source_nbytes = b.Mul(ASRUtils::EXPR(
+            ASRUtils::make_ArraySize_t_util(al, loc,
+                duplicator.duplicate_expr(bc->m_source), nullptr, int64_type,
+                nullptr, false)), b.i64(source_elem_bytes));
+        pass_result.push_back(al, b.Assignment(nbytes, b.Mul(
+            b.i2i_t(duplicator.duplicate_expr(n_elems), int64_type),
+            b.i64(elem_bytes))));
+        pass_result.push_back(al, b.If(b.Gt(nbytes, source_nbytes),
+            {b.Assignment(nbytes, duplicator.duplicate_expr(source_nbytes))}, {}));
+        return nbytes;
+    }
+
     // `transfer()` with CHARACTER on the array side cannot be scalarised into
     // an element-wise loop. The bytes of result element `i` start at byte
     // `i * storage_size(mold)/8` of the source, an offset that is not
@@ -3570,6 +3603,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
         ASRUtils::ASRBuilder b(al, loc);
         ASR::expr_t* buffer = nullptr;
+        ASR::expr_t* allocated_buffer = nullptr;
         if( source_is_string ) {
             buffer = bc->m_source;
         } else {
@@ -3586,12 +3620,22 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             if( n_elems <= 0 ) {
                 n_elems = ASRUtils::get_fixed_size_of_array(target_type);
             }
-            if( n_elems <= 0 ) {
-                return false;
+            // The number of elements is only known at run time: allocate the buffer
+            bool runtime_size = n_elems <= 0;
+            ASR::expr_t* buffer_nbytes = nullptr;
+            if( runtime_size ) {
+                buffer_nbytes = store_bitcast_buffer_size(bc, elem_bytes, loc);
+                if( buffer_nbytes == nullptr ) {
+                    return false;
+                }
             }
-            ASR::ttype_t* buffer_type = b.String(b.i32(n_elems * elem_bytes),
-                ASR::string_length_kindType::ExpressionLength,
-                ASR::string_physical_typeType::DescriptorString, 1);
+            ASR::ttype_t* buffer_type = runtime_size ?
+                b.allocatable(b.String(nullptr,
+                    ASR::string_length_kindType::DeferredLength,
+                    ASR::string_physical_typeType::DescriptorString, 1)) :
+                b.String(b.i32(n_elems * elem_bytes),
+                    ASR::string_length_kindType::ExpressionLength,
+                    ASR::string_physical_typeType::DescriptorString, 1);
             std::string buffer_name = current_scope->get_unique_name(
                 "__libasr_bitcast_buf_");
             ASR::symbol_t* buffer_sym = ASR::down_cast<ASR::symbol_t>(
@@ -3603,8 +3647,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                     ASR::presenceType::Required, false));
             current_scope->add_symbol(buffer_name, buffer_sym);
             buffer = ASRUtils::EXPR(ASR::make_Var_t(al, loc, buffer_sym));
+            ASR::ttype_t* buffer_value_type = buffer_type;
+            if( runtime_size ) {
+                pass_result.push_back(al, b.Allocate(buffer, nullptr, 0, buffer_nbytes));
+                buffer_value_type = b.String(buffer_nbytes,
+                    ASR::string_length_kindType::ExpressionLength,
+                    ASR::string_physical_typeType::DescriptorString, 1);
+                allocated_buffer = buffer;
+            }
             ASR::expr_t* buffer_value = ASRUtils::EXPR(ASR::make_BitCast_t(
-                al, loc, bc->m_source, buffer, nullptr, buffer_type, nullptr));
+                al, loc, bc->m_source, buffer, nullptr, buffer_value_type, nullptr));
             pass_result.push_back(al, ASRUtils::STMT(
                 ASRUtils::make_Assignment_t_util(al, loc, buffer, buffer_value,
                     nullptr, false, false)));
@@ -3760,6 +3812,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         head.m_increment = nullptr;
         pass_result.push_back(al, ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(
             al, loc, nullptr, head, body.p, body.size(), nullptr, 0)));
+        if( allocated_buffer ) {
+            Vec<ASR::expr_t*> dealloc_vars;
+            dealloc_vars.reserve(al, 1);
+            dealloc_vars.push_back(al, allocated_buffer);
+            pass_result.push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
+                al, loc, dealloc_vars.p, dealloc_vars.size())));
+        }
         return true;
     }
 
