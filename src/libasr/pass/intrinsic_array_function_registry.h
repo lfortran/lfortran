@@ -1248,8 +1248,15 @@ static inline ASR::expr_t* scalar_or_default_if_absent(Allocator& al,
     ASR::expr_t* is_present = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
         al, loc, static_cast<int64_t>(IntrinsicElementalFunctions::Present),
         present_args.p, present_args.n, 0, log4, nullptr));
+    // Both arms have to be values of the result type. `arg` can be allocatable
+    // or a pointer, also only later, when it is shared in an OpenMP region.
+    ASR::cast_kindType to_value = ASR::is_a<ASR::Integer_t>(*arg_type)
+        ? ASR::cast_kindType::IntegerToInteger : ASR::is_a<ASR::Real_t>(*arg_type)
+        ? ASR::cast_kindType::RealToReal : ASR::cast_kindType::LogicalToLogical;
+    ASR::expr_t* arg_value = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, arg,
+        to_value, arg_type, nullptr, nullptr));
     ASRBuilder b(al, loc);
-    return ASRUtils::EXPR(ASR::make_IfExp_t(al, loc, is_present, arg,
+    return ASRUtils::EXPR(ASR::make_IfExp_t(al, loc, is_present, arg_value,
         b.constant_t(default_val, arg_type), arg_type, nullptr));
 }
 
