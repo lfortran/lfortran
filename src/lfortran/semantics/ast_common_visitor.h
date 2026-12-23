@@ -15780,10 +15780,13 @@ public:
                                 ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(element_type);
                                 ASR::StringConstant_t* str_const = ASR::down_cast<ASR::StringConstant_t>(tmp_init);
                                 int64_t target_len = ASRUtils::extract_len<SemanticAbort>(str_type->m_len, x.base.base.loc, diag);                                
-                                std::string s = str_const->m_s;
-                                while ((int64_t)s.length() < target_len) {
-                                    s += " ";
-                                }                      
+                                // The constant may include null characters.
+                                int64_t source_len = ASRUtils::get_fixed_string_len(str_const->m_type);
+                                std::string s = source_len < 0 ? std::string(str_const->m_s)
+                                    : std::string(str_const->m_s, source_len);
+                                if ((int64_t)s.length() < target_len) {
+                                    s.resize(target_len, ' ');
+                                }
                                 tmp_init = ASRUtils::EXPR(ASR::make_StringConstant_t(al, str_const->base.base.loc, s2c(al, s), element_type
                                 ));
                             }
