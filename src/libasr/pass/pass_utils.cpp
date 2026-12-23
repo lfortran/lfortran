@@ -320,15 +320,7 @@ namespace LCompilers {
             return array_ref;
         }
 
-        // `base` is the array somewhere inside the component chain `expr`, and
-        // `replacement` is the element of it that has just been indexed out.
-        // Rebuild every `%` level above `base` on top of `replacement`, so a
-        // chain of any depth survives: `v%nest%ii` with `v` an array becomes
-        // `v(i)%nest%ii`, not `v(i)%ii`. A level that inherited its shape from
-        // `base` drops it, since one element of `base` is a scalar; a level
-        // whose component is declared an array keeps its own dimensions, which
-        // one element of `base` still holds whole.
-        static ASR::expr_t* rebuild_struct_member_chain(Allocator& al,
+        ASR::expr_t* rebuild_struct_member_chain(Allocator& al,
             ASR::expr_t* expr, ASR::expr_t* base, ASR::expr_t* replacement) {
             if( expr == base ) {
                 return replacement;
