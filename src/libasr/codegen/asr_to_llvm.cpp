@@ -30127,6 +30127,11 @@ public:
                             bool is_string_array = ASRUtils::is_array_of_strings(item_arr_type);
                             bool one_by_one = is_string ? (may_have_gaps || is_string_array)
                                 : (may_have_gaps && is_string_array);
+                            // The bounds check evaluates the item again, and a
+                            // function in it may have side effects.
+                            PassUtils::FunctionCallFinder call_finder;
+                            call_finder.visit_expr(*arr_item->m_v);
+                            one_by_one = one_by_one || call_finder.found;
                             if (idx_var->m_v == loop_var->m_v && !one_by_one &&
                                     !ASRUtils::expr_references_symbol(arr_item->m_v, loop_var->m_v)) {
                                 // Get array data pointer
