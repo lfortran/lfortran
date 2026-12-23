@@ -5746,10 +5746,8 @@ public:
                                 disassociate_class_pointer(tmp_expr, tmp_, llvm_data_type);
                                 return;
                             }
-                            llvm::AllocaInst *arg_tmp = llvm_utils->CreateAlloca(*builder, character_type);
-                            builder->CreateStore(builder->CreateBitCast(tmp, character_type), arg_tmp);
-                            std::vector<llvm::Value*> args = {allocator, llvm_utils->CreateLoad2(character_type, arg_tmp)};
-                            builder->CreateCall(free_fn, args);
+                            builder->CreateCall(free_fn, {allocator,
+                                builder->CreateBitCast(tmp, character_type)});
                         }
                         builder->CreateStore(
                             llvm::ConstantPointerNull::get(llvm_data_type->getPointerTo()), tmp_); // Store NULL as identifier for deallocated variable.

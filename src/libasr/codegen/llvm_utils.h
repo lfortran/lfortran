@@ -2479,7 +2479,7 @@ class ASRToLLVMVisitor;
                     finalizer_fn_i8ptr, finalizer_fn_type->getPointerTo());
 
                 auto const iter_type = llvm::Type::getInt64Ty(builder_->getContext());
-                auto const iter = builder_->CreateAlloca(iter_type, nullptr, "upoly_arr_iter");
+                auto const iter = llvm_utils_->CreateAlloca(iter_type, nullptr, "upoly_arr_iter");
                 builder_->CreateStore(llvm::ConstantInt::get(iter_type, -1, true), iter);
 
                 auto const cond_fn = [&]() {
