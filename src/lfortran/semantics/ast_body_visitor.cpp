@@ -9761,6 +9761,27 @@ public:
         }
     }
 
+    // Whether the array bounds or the character length of a variable of
+    // `function` refer to the variable `variable`.
+    static bool is_used_in_declared_types(const ASR::Function_t &function,
+            const ASR::symbol_t *variable) {
+        struct FindVariable : public ASR::BaseWalkVisitor<FindVariable> {
+            const ASR::symbol_t *variable;
+            bool found = false;
+            FindVariable(const ASR::symbol_t *variable) : variable(variable) {}
+            void visit_Var(const ASR::Var_t &x) {
+                found = found || x.m_v == variable;
+            }
+        };
+        FindVariable finder(variable);
+        for (auto &item : function.m_symtab->get_scope()) {
+            if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                finder.visit_ttype(*ASR::down_cast<ASR::Variable_t>(item.second)->m_type);
+            }
+        }
+        return finder.found;
+    }
+
     void add_subroutine_call(const Location& loc, std::string entry_function_name, std::string parent_function_name,
                             int label) {
         ASR::symbol_t* entry_function_sym = current_scope->resolve_symbol(entry_function_name);
@@ -9794,6 +9815,18 @@ public:
         // which are present at vector<int> index, rest all are 0
         std::vector<int> indices = entry_function_arguments_mapping[entry_function_name];
         Vec<ASR::call_arg_t> args; args.reserve(al, master_function->n_args);
+
+        // The type of a character placeholder. It cannot have an assumed length or
+        // a length that refers to the symbol table of the master function.
+        auto make_local_char_elem_type = [&](ASR::ttype_t* t) -> ASR::ttype_t* {
+            ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(t);
+            ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, int_t));
+            return ASRUtils::TYPE(ASR::make_String_t(
+                al, t->base.loc, str_t->m_kind, zero,
+                ASR::string_length_kindType::ExpressionLength,
+                str_t->m_physical_type));
+        };
 
         for (size_t i = 0; i < master_function->n_args; i++) {
             ASR::expr_t* arg = nullptr;
@@ -9837,15 +9870,6 @@ public:
                     ASR::ttype_t* elem_type = master_arr->m_type;
                     bool is_alloc = ASRUtils::is_allocatable(type);
                     bool is_ptr = ASRUtils::is_pointer(type);
-                    auto make_local_char_elem_type = [&](ASR::ttype_t* t) -> ASR::ttype_t* {
-                        ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(t);
-                        ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-                        ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, int_t));
-                        return ASRUtils::TYPE(ASR::make_String_t(
-                            al, t->base.loc, str_t->m_kind, zero,
-                            ASR::string_length_kindType::ExpressionLength,
-                            str_t->m_physical_type));
-                    };
                     ASR::ttype_t* placeholder_type = nullptr;
                     if (!is_alloc && !is_ptr &&
                             master_arr->m_physical_type == ASR::array_physical_typeType::FixedSizeArray) {
@@ -9995,6 +10019,61 @@ public:
                                 ASR::presenceType::Required, false);
                             sym = ASR::down_cast<ASR::symbol_t>(var_asr);
                             entry_function->m_symtab->add_or_overwrite_symbol(sym_name, sym);
+                        }
+                        arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+                    } else if (ASR::is_a<ASR::Var_t>(*master_function_arg)
+                            && ASR::is_a<ASR::Variable_t>(
+                                *ASR::down_cast<ASR::Var_t>(master_function_arg)->m_v)
+                            && !ASRUtils::is_class_type(
+                                ASRUtils::type_get_past_allocatable_pointer(raw_type))
+                            // A local variable of such a type would be finalized.
+                            && !(ASR::is_a<ASR::StructType_t>(*raw_type)
+                                && ASRUtils::struct_needs_finalization(
+                                    ASRUtils::get_struct_sym_from_struct_expr(master_function_arg)))
+                            // The master would read the undefined placeholder.
+                            && !is_used_in_declared_types(*master_function,
+                                ASR::down_cast<ASR::Var_t>(master_function_arg)->m_v)) {
+                        // The entry point does not have this dummy argument and does not reference it:
+                        // pass a local variable of its type.
+                        ASR::Variable_t* master_var = ASR::down_cast<ASR::Variable_t>(
+                            ASR::down_cast<ASR::Var_t>(master_function_arg)->m_v);
+                        ASR::symbol_t* type_decl = master_var->m_type_declaration;
+                        if (type_decl && !ASRUtils::is_visible_from(type_decl, entry_function->m_symtab)) {
+                            if (ASR::symbol_t* local_type_decl = entry_function->m_symtab->resolve_symbol(
+                                    ASRUtils::symbol_name(type_decl))) {
+                                type_decl = local_type_decl;
+                            }
+                        }
+                        ASR::ttype_t* placeholder_type = type;
+                        ASR::ttype_t* value_type = ASRUtils::type_get_past_allocatable_pointer(type);
+                        if (ASR::is_a<ASR::String_t>(*value_type) &&
+                                ASR::down_cast<ASR::String_t>(value_type)->m_len_kind
+                                    != ASR::string_length_kindType::DeferredLength) {
+                            value_type = make_local_char_elem_type(value_type);
+                            placeholder_type = ASRUtils::is_allocatable(type)
+                                ? ASRUtils::TYPE(ASR::make_Allocatable_t(al, type->base.loc, value_type))
+                                : ASRUtils::TYPE(ASR::make_Pointer_t(al, type->base.loc, value_type));
+                        }
+                        std::string var_name = master_var->m_name;
+                        ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, loc,
+                            entry_function->m_symtab, s2c(al, var_name), nullptr, 0,
+                            ASR::intentType::Local, nullptr, nullptr,
+                            // A derived type can be too large for the stack.
+                            ASR::is_a<ASR::StructType_t>(*raw_type)
+                                ? ASR::storage_typeType::Save : ASR::storage_typeType::Default,
+                            placeholder_type, type_decl,
+                            ASR::abiType::Source, ASR::accessType::Public,
+                            ASR::presenceType::Required, false));
+                        // The entry point's scope has a declaration of the dummy
+                        // argument. Change it in place: a constant expression such as
+                        // `kind(x)` in another declaration can refer to it.
+                        ASR::symbol_t* declared = entry_function->m_symtab->get_symbol(var_name);
+                        if (declared && ASR::is_a<ASR::Variable_t>(*declared)) {
+                            *ASR::down_cast<ASR::Variable_t>(declared) =
+                                *ASR::down_cast<ASR::Variable_t>(sym);
+                            sym = declared;
+                        } else {
+                            entry_function->m_symtab->add_or_overwrite_symbol(var_name, sym);
                         }
                         arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
                     } else {
