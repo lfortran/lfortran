@@ -5667,6 +5667,34 @@ public:
         }
     }
 
+    // The procedure `name` of an operator or assignment interface of the
+    // current scope, or nullptr if `name` is not accessible. The name may also
+    // be that of a generic interface, which is not the procedure meant here.
+    ASR::symbol_t *resolve_operator_specific(const std::string &name,
+            const Location &loc) {
+        ASR::symbol_t *sym = current_scope->resolve_symbol(to_lower(name));
+        if (sym == nullptr) return nullptr;
+        return designated_procedure(loc, to_lower(name), sym, current_scope);
+    }
+
+    // Whether `specific`, named `name` in an operator or assignment interface,
+    // is not a generic interface.
+    bool check_operator_specific_not_generic(ASR::symbol_t *specific,
+            const std::string &name, const Location &loc) {
+        if (!ASR::is_a<ASR::GenericProcedure_t>(
+                *ASRUtils::symbol_get_past_external(specific))) {
+            return true;
+        }
+        diag.add(Diagnostic(
+            "'" + name + "' is a generic interface without a specific "
+            "procedure of that name",
+            Level::Error, Stage::Semantic, {
+                Label("a procedure is needed here", {loc})
+            }));
+        if (!compiler_options.continue_compilation) throw SemanticAbort();
+        return false;
+    }
+
     void add_custom_operator(
             std::pair<const std::string, std::vector<std::pair<std::string, Location>>> &proc,
             ASR::accessType access) {
@@ -5687,10 +5715,7 @@ public:
         for (auto &pname_loc : proc.second) {
             const std::string &pname = pname_loc.first;
             const Location &loc = pname_loc.second;
-            Str s;
-            s.from_str_view(pname);
-            char *name = s.c_str(al);
-            ASR::symbol_t *x = current_scope->resolve_symbol(to_lower(name));
+            ASR::symbol_t *x = resolve_operator_specific(pname, loc);
             if (!x) {
                 diag.add(Diagnostic(
                     "Symbol '" + pname + "' not declared",
@@ -5700,6 +5725,7 @@ public:
                 if (!compiler_options.continue_compilation) throw SemanticAbort();
                 continue;
             }
+            if (!check_operator_specific_not_generic(x, pname, loc)) continue;
             if (!check_specific_explicit_interface(x, pname, loc)) continue;
             symbols.push_back(al, x);
         }
@@ -5795,7 +5821,7 @@ public:
         std::vector<std::pair<std::string, Location>> assgn_proc_names;
         assgn_proc_names.reserve(assgn_proc_names_locations.size());
         for (const auto &name_loc : assgn_proc_names_locations) {
-            ASR::symbol_t *sym = current_scope->resolve_symbol(to_lower(name_loc.first));
+            ASR::symbol_t *sym = resolve_operator_specific(name_loc.first, name_loc.second);
             if (!sym) {
                 diag.add(Diagnostic(
                     "Assignment procedure `" + name_loc.first + "` not found",
@@ -5804,6 +5830,11 @@ public:
                 ));
                 any_error = true;
                 if (!compiler_options.continue_compilation) throw SemanticAbort();
+                continue;
+            }
+            if (!check_operator_specific_not_generic(sym, name_loc.first,
+                    name_loc.second)) {
+                any_error = true;
                 continue;
             }
             assgn_proc_names.push_back(name_loc);
