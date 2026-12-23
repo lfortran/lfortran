@@ -4,7 +4,9 @@ program formatted_read_10
 implicit none
 integer :: u, i, ios, none(0)
 character(3) :: a, b, c
-character(20) :: rec(3)
+character(20) :: rec(3), one(1)
+character(60) :: msg
+character(8) :: lines
 
 open(newunit=u, status="scratch", form="formatted")
 do i = 1, 8
@@ -94,7 +96,46 @@ if (.not. is_iostat_end(ios)) error stop
 rewind(u)
 read(u, '(7/)', iostat=ios)
 if (ios /= 0) error stop
+read(u, '(/,i3)', iostat=ios) none
+if (.not. is_iostat_end(ios)) error stop
+rewind(u)
+read(u, '(7/)')
+msg = "unset"
+read(u, '()', iostat=ios, iomsg=msg)
+if (.not. is_iostat_end(ios) .or. msg == "unset") error stop
+rewind(u)
+read(u, '(6/)')
+read(u, '(a3,/)', end=20) a
+error stop
+20 if (a /= "r08") error stop
+
+! End of record
+rewind(u)
+read(u, '(a3,20x)', advance="no", iostat=ios) a
+if (.not. is_iostat_eor(ios) .or. a /= "r01") error stop
+call expect("r02")
 close(u)
+
+! The last record has no newline: its end is not an end of file for X
+open(newunit=u, file="formatted_read_10.txt", status="replace", access="stream", form="unformatted")
+write(u) "aaa" // new_line("a") // "bbb"
+close(u)
+open(newunit=u, file="formatted_read_10.txt", status="old")
+read(u, '()')
+read(u, '(a3,1x)', advance="no", iostat=ios) a
+if (ios /= 0 .or. a /= "bbb") error stop
+rewind(u)
+read(u, '()')
+a = " "
+read(u, '(a3,2x)', advance="no", end=30) a
+if (a /= "bbb") error stop
+rewind(u)
+read(u, '(/,a3,/)', iostat=ios) a
+if (.not. is_iostat_end(ios) .or. a /= "bbb") error stop
+close(u, status="delete")
+goto 40
+30 error stop
+40 continue
 
 ! Internal files
 rec = "xyz"
@@ -104,6 +145,15 @@ read(rec, '(a3,///)', iostat=ios) a
 if (.not. is_iostat_end(ios)) error stop
 read(rec(1), '(a3,30x)', iostat=ios) a
 if (ios /= 0 .or. a /= "xyz") error stop
+one = "xyz"
+read(one, '(a3,/)', iostat=ios) a
+if (.not. is_iostat_end(ios) .or. a /= "xyz") error stop
+read(rec(1:1), '(/)', iostat=ios)
+if (.not. is_iostat_end(ios)) error stop
+! A scalar is one record, also with a newline in it
+lines = "abc" // new_line("a") // "de"
+read(lines, '(a3,//)', iostat=ios) a
+if (ios /= 0 .or. a /= "abc") error stop
 
 contains
 

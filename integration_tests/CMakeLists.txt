@@ -8135,6 +8135,7 @@ RUN(NAME formatted_read_08 LABELS gfortran llvm)
 RUN(NAME formatted_read_09 LABELS gfortran llvm) # B edit descriptor read into integer(int8), then transfer to real64 (#11942)
 RUN(NAME formatted_read_pipe_01 LABELS gfortran llvm) # T and TL in formatted READ from a pipe
 RUN(NAME formatted_read_10 LABELS gfortran llvm) # control edit descriptors after the last item of a formatted READ
+RUN(NAME formatted_read_11 LABELS gfortran llvm) # the same from standard input
 
 RUN(NAME format_before_read_01 LABELS gfortran llvm)
 

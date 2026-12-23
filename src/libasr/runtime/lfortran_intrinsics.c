@@ -18092,6 +18092,7 @@ typedef struct {
     int32_t record_len;     // record length for direct access
     int encoding_mode;      // 0=unknown, 1=UTF-8, 2=default
     bool rereadable;        // see file_is_rereadable
+    bool single_record;     // a scalar internal file
     // The text of the current record that the statement has read, with the
     // newline that ends it. T and TL tab within it when the file cannot seek
     // back. record_text_pos is the next character to read again.
@@ -19596,8 +19597,9 @@ static bool handle_read_real(InputSource *inputSource, va_list *args, int width,
     return true;
 }
 
+// Without items left, this only positions a nonadvancing READ in the record.
 static void handle_read_X(InputSource *inputSource, int width, bool advance_no,
-        int32_t *iostat, bool *consumed_newline, bool pad_no)
+        int32_t *iostat, bool *consumed_newline, bool pad_no, bool items_left)
 {
     if (*consumed_newline) return;
     int skip = (width > 0) ? width : 1;
@@ -19609,13 +19611,20 @@ static void handle_read_X(InputSource *inputSource, int width, bool advance_no,
             || (status == -1 && !advance_no
                 && pads_unterminated_record(inputSource, pad_no));
         if (c == EOF && !record_ended) {
+            // The end of the last record, if it has no newline
+            if (!items_left && in_unterminated_record(inputSource)) break;
             if (iostat) *iostat = status;
             break;
         }
         if (record_ended) {
             *consumed_newline = true;
             if (advance_no) {
-                if (iostat) *iostat = -2;
+                if (iostat) {
+                    *iostat = -2;
+                } else if (!items_left) {
+                    fprintf(stderr, "Runtime Error: End of record\n");
+                    error_exit();
+                }
             }
             break;
         }
@@ -19864,7 +19873,7 @@ LFORTRAN_API void _lfortran_string_formatted_read(
     char* pad, int64_t pad_len,
     ...) {
     
-    InputSource inputSource = {INPUT_STRING, .str = {src_data, src_len, 0}, .record_start_pos = 0, .pos_in_record = 0, .record_length = saturate_to_long(src_len), .access_id = 0, .record_len = 0};
+    InputSource inputSource = {INPUT_STRING, .str = {src_data, src_len, 0}, .record_start_pos = 0, .pos_in_record = 0, .record_length = saturate_to_long(src_len), .access_id = 0, .record_len = 0, .single_record = true};
     
     va_list args;
     va_start(args, pad_len);
@@ -20063,8 +20072,7 @@ typedef struct {
 static bool handle_read_slash_after_items(InputSource *inputSource,
     int32_t *iostat, bool *consumed_newline, FormatControl *control)
 {
-    if (inputSource->inputMethod == INPUT_STRING &&
-            memchr(inputSource->str.buf, '\n', (size_t)inputSource->str.len) == NULL) {
+    if (inputSource->single_record) {
         // The only record of the internal file ends the READ
         control->finished = true;
         return true;
@@ -20249,14 +20257,14 @@ static void process_fmt_items_read(InputSource *inputSource,
             spec == 'O' || spec == 'Z' || spec == 'F' || spec == 'E' ||
             spec == 'D' || spec == 'G' || (spec == 'B' && width > 0));
         for (int rep = 0; rep < repeat_count; rep++)  {
+            const bool items_left = read_items_left(args, no_of_args, arg_idx, arr_cont);
             if (is_data_descriptor) {
-                if (!read_items_left(args, no_of_args, arg_idx, arr_cont)) {
+                if (!items_left) {
                     control->finished = true;
                     return;
                 }
                 start_read_target_list(args, no_of_args, arg_idx, arr_cont);
-            } else if ((spec == 'T' || spec == 'X') && !advance_no &&
-                    !read_items_left(args, no_of_args, arg_idx, arr_cont)) {
+            } else if ((spec == 'T' || spec == 'X') && !advance_no && !items_left) {
                 // The position in the record does not matter anymore
                 break;
             }
@@ -20299,7 +20307,8 @@ static void process_fmt_items_read(InputSource *inputSource,
             case 'T':
                 if (is_tab_descriptor) {
                     if (tab_type == 'R') {
-                        handle_read_X(inputSource, width, advance_no, iostat, consumed_newline, pad_no);
+                        handle_read_X(inputSource, width, advance_no, iostat,
+                            consumed_newline, pad_no, items_left);
                     } else if (tab_type == 'L') {
                         handle_read_TL(inputSource, width, consumed_newline);
                     }
@@ -20340,10 +20349,11 @@ static void process_fmt_items_read(InputSource *inputSource,
                 }
                 break;
             case 'X':
-                handle_read_X(inputSource, width, advance_no, iostat, consumed_newline, pad_no);
+                handle_read_X(inputSource, width, advance_no, iostat,
+                    consumed_newline, pad_no, items_left);
                 break;
             case '/':
-                if (read_items_left(args, no_of_args, arg_idx, arr_cont)) {
+                if (items_left) {
                     handle_read_slash(inputSource, iostat, consumed_newline);
                 } else if (!handle_read_slash_after_items(inputSource, iostat,
                         consumed_newline, control)) {
@@ -20351,9 +20361,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                 }
                 break;
             case ':':
-                if (!read_items_left(args, no_of_args, arg_idx, arr_cont)) {
-                    control->finished = true;
-                }
+                control->finished = !items_left;
                 break;
             default:
                 break;
@@ -20440,6 +20448,7 @@ static void common_formatted_read(InputSource *inputSource,
     int scale_factor = 0;
     ArrayReadCont arr_cont = {0};
     FormatControl control = {0};
+    const bool has_items = read_items_left(args, no_of_args, &arg_idx, &arr_cont);
 
     while (!iostat || *iostat == 0) {
         int args_before = arg_idx;
@@ -20510,7 +20519,7 @@ static void common_formatted_read(InputSource *inputSource,
             c = read_character(inputSource);
             read_any = read_any || (c != EOF);
         } while (c != '\n' && c != EOF);
-        if (c == EOF && !read_any && !failed && (no_of_args == 0 ||
+        if (c == EOF && !read_any && !failed && (!has_items ||
                 (control.slash_after_items && inputSource->access_id != 2))) {
             if (iostat) {
                 *iostat = input_end_status(inputSource->inputMethod == INPUT_FILE
