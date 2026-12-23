@@ -275,7 +275,8 @@ typedef std::map<ASR::expr_t*, std::pair<ASR::expr_t*, targetType>> ExprsWithTar
 
 // The dummy arguments of procedures that a call associates with the same
 // variable as another dummy argument of the same call (see
-// DummiesSharingActualCollector)
+// DummiesSharingActualCollector), and the EQUIVALENCE objects, which share
+// storage with each other (see EquivalenceCollector)
 typedef std::set<ASR::symbol_t*> DummiesSharingActualType;
 
 struct FunctionCallPreparation {
@@ -3277,38 +3278,184 @@ bool is_associate_name(const ASR::Variable_t* var) {
         ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner));
 }
 
+// The selector of the associate name `sym` of an ASSOCIATE construct, e.g.
+// `a(2:6)` for `b` in `associate (b => a(2:6))`, otherwise nullptr
+ASR::expr_t* get_selector(ASR::symbol_t* sym) {
+    sym = ASRUtils::symbol_get_past_external(sym);
+    if (!ASR::is_a<ASR::Variable_t>(*sym) ||
+            !is_associate_name(ASR::down_cast<ASR::Variable_t>(sym))) {
+        return nullptr;
+    }
+    ASR::AssociateBlock_t* block = ASR::down_cast<ASR::AssociateBlock_t>(
+        ASR::down_cast<ASR::symbol_t>(ASR::down_cast<ASR::Variable_t>(
+            sym)->m_parent_symtab->asr_owner));
+    for (size_t i = 0; i < block->n_body; i++) {
+        if (!ASR::is_a<ASR::Associate_t>(*block->m_body[i])) {
+            continue;
+        }
+        ASR::Associate_t* assoc = ASR::down_cast<ASR::Associate_t>(block->m_body[i]);
+        if (ASR::is_a<ASR::Var_t>(*assoc->m_target) &&
+                ASR::down_cast<ASR::Var_t>(assoc->m_target)->m_v == sym) {
+            // A whole-array selector that is not a descriptor array is
+            // bound through an ArrayPhysicalCast.
+            return ASRUtils::get_past_array_physical_cast(assoc->m_value);
+        }
+    }
+    return nullptr;
+}
+
 // The symbol whose storage `sym` names: for an associate name of an
 // ASSOCIATE construct, that of its selector, e.g. `a` for `b` in
 // `associate (b => a(2:6))`, otherwise `sym` itself.
 ASR::symbol_t* get_associated_symbol(ASR::symbol_t* sym) {
     while (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
-        ASR::Variable_t* variable = ASR::down_cast<ASR::Variable_t>(sym);
-        if (!is_associate_name(variable)) {
-            break;
-        }
-        ASR::AssociateBlock_t* block = ASR::down_cast<ASR::AssociateBlock_t>(
-            ASR::down_cast<ASR::symbol_t>(variable->m_parent_symtab->asr_owner));
-        ASR::symbol_t* selector_sym = nullptr;
-        for (size_t i = 0; i < block->n_body; i++) {
-            if (!ASR::is_a<ASR::Associate_t>(*block->m_body[i])) {
-                continue;
-            }
-            ASR::Associate_t* assoc = ASR::down_cast<ASR::Associate_t>(block->m_body[i]);
-            if (ASR::is_a<ASR::Var_t>(*assoc->m_target) &&
-                    ASR::down_cast<ASR::Var_t>(assoc->m_target)->m_v == sym) {
-                // A whole-array selector that is not a descriptor array is
-                // bound through an ArrayPhysicalCast.
-                selector_sym = extract_symbol(
-                    ASRUtils::get_past_array_physical_cast(assoc->m_value));
-                break;
-            }
-        }
+        ASR::expr_t* selector = get_selector(sym);
+        ASR::symbol_t* selector_sym = selector ? extract_symbol(selector) : nullptr;
         if (selector_sym == nullptr || selector_sym == sym) {
             break;
         }
         sym = selector_sym;
     }
     return sym;
+}
+
+// The variable that the storage named by `sym` is a part of: for an associate
+// name, that of its selector, e.g. `o` for `b` in `associate (b => o%c(2:6))`,
+// otherwise `sym` itself
+ASR::symbol_t* get_storage_root(ASR::symbol_t* sym) {
+    ASR::expr_t* selector = get_selector(sym);
+    while( selector != nullptr ) {
+        ASR::symbol_t* root = get_root_var(selector);
+        if( root == nullptr ) {
+            break;
+        }
+        sym = ASRUtils::symbol_get_past_external(root);
+        selector = get_selector(sym);
+    }
+    return sym;
+}
+
+// The components on the way from the root variable of the designator `x` to
+// `x`, e.g. `in` and `c` for `o%in(2)%c(1:3)`. The components of an associate
+// name start with those of its selector.
+std::vector<ASR::symbol_t*> get_component_path(ASR::expr_t* x) {
+    std::vector<ASR::symbol_t*> path;
+    while( x ) {
+        x = ASRUtils::get_past_array_physical_cast(x);
+        if( ASR::is_a<ASR::StructInstanceMember_t>(*x) ) {
+            ASR::StructInstanceMember_t* member =
+                ASR::down_cast<ASR::StructInstanceMember_t>(x);
+            path.push_back(ASRUtils::symbol_get_past_external(member->m_m));
+            x = member->m_v;
+        } else if( ASR::is_a<ASR::ArrayItem_t>(*x) ) {
+            x = ASR::down_cast<ASR::ArrayItem_t>(x)->m_v;
+        } else if( ASR::is_a<ASR::ArraySection_t>(*x) ) {
+            x = ASR::down_cast<ASR::ArraySection_t>(x)->m_v;
+        } else if( ASR::is_a<ASR::Var_t>(*x) ) {
+            x = get_selector(ASR::down_cast<ASR::Var_t>(x)->m_v);
+        } else {
+            break;
+        }
+    }
+    std::reverse(path.begin(), path.end());
+    return path;
+}
+
+// Whether two designators of parts of one variable, with the component paths
+// `a` and `b`, are parts of two different components of the same structure
+bool are_distinct_components(const std::vector<ASR::symbol_t*>& a,
+        const std::vector<ASR::symbol_t*>& b) {
+    for( size_t i = 0; i < std::min(a.size(), b.size()); i++ ) {
+        if( a[i] == b[i] ) {
+            continue;
+        }
+        // Components of different types are those of a type and of a type
+        // it extends, whose parent component contains the inherited ones
+        SymbolTable* scope = ASRUtils::symbol_parent_symtab(a[i]);
+        return scope == ASRUtils::symbol_parent_symtab(b[i]) &&
+            ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+            ASR::is_a<ASR::Struct_t>(
+                *ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+    }
+    return false;
+}
+
+// Whether `x` may read the storage of the assignment target `target`, a part
+// of the variable or associate name `name`, through another name that an
+// ASSOCIATE construct gives it: the selector of `name`, or another associate
+// name of the same variable. The selector needs neither the POINTER nor the
+// TARGET attribute (Fortran 2018 11.1.3.3), so it can be an unaliased
+// designator. References to `name` itself are not considered.
+bool may_read_target_through_other_name(ASR::Variable_t* name,
+        ASR::expr_t* target, ASR::expr_t* x) {
+    class SelectorReadFinder: public ASR::BaseWalkVisitor<SelectorReadFinder> {
+        ASR::symbol_t* name;
+        ASR::symbol_t* selector_root;
+        std::vector<ASR::symbol_t*> target_path;
+
+        void check(ASR::expr_t* x) {
+            ASR::symbol_t* root = get_root_var(x);
+            if( root == nullptr ) {
+                return;
+            }
+            root = ASRUtils::symbol_get_past_external(root);
+            found = found || (root != name &&
+                get_storage_root(root) == selector_root &&
+                !are_distinct_components(get_component_path(x), target_path));
+        }
+
+        public:
+
+        bool found = false;
+
+        SelectorReadFinder(ASR::symbol_t* name_, ASR::expr_t* target):
+            name(name_), selector_root(get_storage_root(name_)),
+            target_path(get_component_path(target)) {
+            visit_compile_time_value = false;
+        }
+
+        void visit_Var(const ASR::Var_t& x) {
+            check(const_cast<ASR::expr_t*>(&x.base));
+        }
+
+        void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+            check(const_cast<ASR::expr_t*>(&x.base));
+            // Only the subscripts on the way to the root are left to visit
+            ASR::expr_t* base = x.m_v;
+            while( !ASR::is_a<ASR::Var_t>(*base) ) {
+                if( ASR::is_a<ASR::StructInstanceMember_t>(*base) ) {
+                    base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+                } else if( ASR::is_a<ASR::ArrayItem_t>(*base) ) {
+                    ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(base);
+                    for( size_t i = 0; i < item->n_args; i++ ) {
+                        visit_array_index(item->m_args[i]);
+                    }
+                    base = item->m_v;
+                } else {
+                    visit_expr(*base);
+                    return;
+                }
+            }
+        }
+
+        // Not skipped with compile-time values, which share its field name
+        void visit_call_arg(const ASR::call_arg_t& x) {
+            if( x.m_value ) {
+                visit_expr(*x.m_value);
+            }
+        }
+
+        void visit_ttype(const ASR::ttype_t& /*x*/) {}
+    };
+    ASR::symbol_t* selector_root = get_storage_root(&name->base);
+    if( ASR::is_a<ASR::Variable_t>(*selector_root) &&
+        is_associate_name(ASR::down_cast<ASR::Variable_t>(selector_root)) ) {
+        // The selector is not a designator of a variable
+        return true;
+    }
+    SelectorReadFinder finder(&name->base, target);
+    finder.visit_expr(*x);
+    return finder.found;
 }
 
 // The component that `x` (a component, or an element or a section of one)
@@ -3456,6 +3603,21 @@ bool are_pointer_element_types_disjoint(ASR::ttype_t* a, ASR::ttype_t* b) {
     return true;
 }
 
+// Whether the types of the designators `a` and `b` imply that they are not
+// associated with the same storage through a pointer. The views of an
+// EQUIVALENCE set are pointers here too, but can have different types.
+bool are_pointer_targets_disjoint_by_type(ASR::expr_t* a, ASR::expr_t* b,
+        const DummiesSharingActualType& dummies_sharing_actual) {
+    auto is_equivalence_object = [&](ASR::expr_t* x) {
+        ASR::symbol_t* root = get_root_var(ASRUtils::get_past_array_physical_cast(x));
+        return root != nullptr && dummies_sharing_actual.count(
+            ASRUtils::symbol_get_past_external(root)) > 0;
+    };
+    return are_pointer_element_types_disjoint(ASRUtils::expr_type(a),
+            ASRUtils::expr_type(b)) &&
+        !(is_equivalence_object(a) && is_equivalence_object(b));
+}
+
 // Walk a designator `e` to determine whether it is a pointer (or accessed
 // through a pointer component/base) and whether it has the TARGET attribute
 // (directly or as a subobject of a TARGET object, F2018 8.5.14). ASSOCIATE
@@ -3579,11 +3741,52 @@ bool struct_may_alias_element_type(ASR::Struct_t* struct_type,
     return false;
 }
 
+// The storage that the EQUIVALENCE view `var` is initialized to the
+// address of, if it is one: a pointer, or, in a module, a scalar of
+// non-pointer type
+ASR::expr_t* get_equivalenced_storage(const ASR::Variable_t* var) {
+    ASR::expr_t* init = var->m_symbolic_value;
+    if( init && ASR::is_a<ASR::BitCast_t>(*init) ) {
+        init = ASR::down_cast<ASR::BitCast_t>(init)->m_source;
+    }
+    return init && ASR::is_a<ASR::GetPointer_t>(*init) ?
+        ASR::down_cast<ASR::GetPointer_t>(init)->m_arg : nullptr;
+}
+
+// Whether `a` and `b` are parts of different objects of one EQUIVALENCE set of
+// a module. The views of such a set are not pointers: each is a variable whose
+// initial value is the address of the storage (see get_equivalenced_storage).
+bool are_views_of_same_module_storage(ASR::expr_t* a, ASR::expr_t* b) {
+    auto get_storage = [](ASR::expr_t* x) -> ASR::symbol_t* {
+        ASR::symbol_t* root = get_root_var(ASRUtils::get_past_array_physical_cast(x));
+        while (root != nullptr) {
+            root = ASRUtils::symbol_get_past_external(root);
+            ASR::expr_t* storage = ASR::is_a<ASR::Variable_t>(*root) ?
+                get_equivalenced_storage(ASR::down_cast<ASR::Variable_t>(root)) : nullptr;
+            if (storage == nullptr) {
+                break;
+            }
+            root = get_root_var(storage);
+        }
+        return root;
+    };
+    ASR::symbol_t* a_root = get_root_var(ASRUtils::get_past_array_physical_cast(a));
+    ASR::symbol_t* b_root = get_root_var(ASRUtils::get_past_array_physical_cast(b));
+    return a_root != nullptr && b_root != nullptr &&
+        ASRUtils::symbol_get_past_external(a_root) !=
+            ASRUtils::symbol_get_past_external(b_root) &&
+        get_storage(a) == get_storage(b);
+}
+
 // Whether two designators `a` and `b` may designate overlapping storage via a
 // Fortran pointer: at least one is a pointer (or accessed through one) and the
 // other is a pointer or has the TARGET attribute, and their element types are
 // not statically disjoint (Fortran 2018 10.2.2.3).
-bool may_alias_via_pointer(ASR::expr_t* a, ASR::expr_t* b) {
+bool may_alias_via_pointer(ASR::expr_t* a, ASR::expr_t* b,
+        const DummiesSharingActualType& dummies_sharing_actual) {
+    if (are_views_of_same_module_storage(a, b)) {
+        return true;
+    }
     bool a_ptr = false, a_target = false;
     bool b_ptr = false, b_target = false;
     get_pointer_target_flags(a, a_ptr, a_target);
@@ -3593,7 +3796,7 @@ bool may_alias_via_pointer(ASR::expr_t* a, ASR::expr_t* b) {
     }
     ASR::ttype_t* ta = ASRUtils::expr_type(a);
     ASR::ttype_t* tb = ASRUtils::expr_type(b);
-    if (are_pointer_element_types_disjoint(ta, tb)) {
+    if (are_pointer_targets_disjoint_by_type(a, b, dummies_sharing_actual)) {
         return false;
     }
     ASR::ttype_t* ea = ASRUtils::extract_type(ta);
@@ -3622,7 +3825,8 @@ bool may_alias_via_pointer(ASR::expr_t* a, ASR::expr_t* b) {
     return true;
 }
 
-bool has_pointer_target_alias(Allocator &al, ASR::expr_t* lhs, ASR::expr_t* rhs) {
+bool has_pointer_target_alias(Allocator &al, ASR::expr_t* lhs, ASR::expr_t* rhs,
+        const DummiesSharingActualType& dummies_sharing_actual) {
     if (lhs == nullptr || rhs == nullptr) {
         return false;
     }
@@ -3634,7 +3838,7 @@ bool has_pointer_target_alias(Allocator &al, ASR::expr_t* lhs, ASR::expr_t* rhs)
     rhs_collector.visit_expr(*rhs);
     for (size_t i = 0; i < lhs_vars.size(); i++) {
         for (size_t j = 0; j < rhs_vars.size(); j++) {
-            if (may_alias_via_pointer(lhs_vars[i], rhs_vars[j])) {
+            if (may_alias_via_pointer(lhs_vars[i], rhs_vars[j], dummies_sharing_actual)) {
                 return true;
             }
         }
@@ -3665,7 +3869,7 @@ bool is_common_symbol_present_in_lhs_and_rhs(Allocator &al, ASR::expr_t* lhs, AS
                     !(distinguish_variables &&
                       are_components_of_distinct_variables(lhs_vars[i], rhs_vars[j],
                           dummies_sharing_actual))) ||
-                may_alias_via_pointer(lhs_vars[i], rhs_vars[j]) ) {
+                may_alias_via_pointer(lhs_vars[i], rhs_vars[j], dummies_sharing_actual) ) {
                 return true;
             }
         }
@@ -3874,17 +4078,58 @@ class MayReadAssignmentTarget:
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 };
 
-// The storage that the EQUIVALENCE view `var` is initialized to the
-// address of, if it is one: a pointer, or, in a module, a scalar of
-// non-pointer type
-ASR::expr_t* get_equivalenced_storage(const ASR::Variable_t* var) {
-    ASR::expr_t* init = var->m_symbolic_value;
-    if( init && ASR::is_a<ASR::BitCast_t>(*init) ) {
-        init = ASR::down_cast<ASR::BitCast_t>(init)->m_source;
+// Collects the EQUIVALENCE objects that are not in a common block: the views,
+// which are pointers that a CPtrToPointer statement or their initial value
+// associates with the storage of another object, and these other objects.
+// EQUIVALENCE objects have neither the POINTER nor the TARGET attribute, so
+// the storage is given the TARGET attribute here: like the target of any
+// other pointer, it can then be accessed through the views.
+class EquivalenceCollector: public ASR::BaseWalkVisitor<EquivalenceCollector> {
+    DummiesSharingActualType& objects;
+
+    void add(ASR::symbol_t* view, ASR::expr_t* storage) {
+        ASR::symbol_t* storage_root = get_root_var(storage);
+        if( view == nullptr || storage_root == nullptr ) {
+            return;
+        }
+        storage_root = ASRUtils::symbol_get_past_external(storage_root);
+        if( !ASR::is_a<ASR::Variable_t>(*storage_root) ) {
+            return;
+        }
+        ASR::Variable_t* variable = ASR::down_cast<ASR::Variable_t>(storage_root);
+        if( objects.count(storage_root) == 0 && (variable->m_target_attr ||
+                ASRUtils::is_pointer(variable->m_type)) ) {
+            // `call c_f_pointer(c_loc(x), p)` in the source
+            return;
+        }
+        variable->m_target_attr = true;
+        objects.insert(storage_root);
+        objects.insert(ASRUtils::symbol_get_past_external(view));
     }
-    return init && ASR::is_a<ASR::GetPointer_t>(*init) ?
-        ASR::down_cast<ASR::GetPointer_t>(init)->m_arg : nullptr;
-}
+
+    public:
+
+    EquivalenceCollector(DummiesSharingActualType& objects_): objects(objects_) {}
+
+    void visit_CPtrToPointer(const ASR::CPtrToPointer_t& x) {
+        if( !ASR::is_a<ASR::PointerToCPtr_t>(*x.m_cptr) ) {
+            return;
+        }
+        ASR::expr_t* pointer = ASR::down_cast<ASR::PointerToCPtr_t>(x.m_cptr)->m_arg;
+        if( ASR::is_a<ASR::GetPointer_t>(*pointer) ) {
+            add(get_root_var(x.m_ptr), ASR::down_cast<ASR::GetPointer_t>(pointer)->m_arg);
+        }
+    }
+
+    void visit_Variable(const ASR::Variable_t& x) {
+        ASR::expr_t* storage = get_equivalenced_storage(&x);
+        if( storage != nullptr ) {
+            add(const_cast<ASR::symbol_t*>(&x.base), storage);
+        }
+    }
+
+    void visit_ttype(const ASR::ttype_t& /*x*/) {}
+};
 
 // Whether another variable may share the storage of `var` by storage
 // association: `var` is in a common block, as a member or placed there by
@@ -4741,7 +4986,7 @@ bool contains_associate_variable(ASR::expr_t* x) {
 }
 
 // Whether the value of an array assignment whose target is reached only
-// through a non-TARGET, non-allocatable variable (see
+// through a non-TARGET variable (see
 // get_unaliased_assignment_root) may read the target's storage through an
 // ASSOCIATE name, which can alias non-TARGET objects and subobjects
 // (Fortran 2018 11.1.3.3). Fortran 2018 10.2.1.3 then requires the value
@@ -4765,8 +5010,12 @@ bool value_may_read_target_through_associate_name(ASR::expr_t* target,
         return false;
     }
     ASR::Variable_t* root_var = ASR::down_cast<ASR::Variable_t>(root);
-    if( root_var->m_target_attr || ASRUtils::is_allocatable(root_var->m_type) ) {
+    if( root_var->m_target_attr ) {
         return false;
+    }
+    if( ASRUtils::is_allocatable(root_var->m_type) ||
+        ASRUtils::is_allocatable(target) ) {
+        return may_read_target_through_other_name(root_var, target, value);
     }
     return contains_associate_variable(value);
 }
@@ -4821,8 +5070,7 @@ bool reads_pointer_target_in_place_operands_only(ASR::expr_t* e,
     // Fortran 2018 10.2.2.3: non-polymorphic pointers of disjoint intrinsic
     // numeric/logical element type or kind cannot alias the same storage.
     if( d_root != nullptr &&
-        are_pointer_element_types_disjoint(
-            ASRUtils::expr_type(target), ASRUtils::expr_type(d)) ) {
+        are_pointer_targets_disjoint_by_type(target, d, dummies_sharing_actual) ) {
         operands.insert(e);
         operands.insert(d);
         return true;
@@ -4889,7 +5137,8 @@ bool reads_target_only_in_place(Allocator& al, ASR::expr_t* target,
         return true;
     }
     ASR::Variable_t* pointer_root = get_reevaluable_pointer_root(target);
-    if( pointer_root == nullptr ) {
+    if( pointer_root == nullptr ||
+        may_read_target_through_other_name(pointer_root, target, value) ) {
         return false;
     }
     std::set<ASR::expr_t*> found_operands;
@@ -9595,7 +9844,9 @@ class ReplaceExprWithTemporaryVisitor:
             !ASRUtils::is_simd_array(x.m_value) &&
             (ASRUtils::is_allocatable(x.m_target)
                 ? (!ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(x.m_value)) &&
-                   has_pointer_target_alias(al, lhs_array_var, x.m_value))
+                   (has_pointer_target_alias(al, lhs_array_var, x.m_value,
+                        dummies_sharing_actual) ||
+                    value_may_read_target_through_associate))
                 : (is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, x.m_value, dummies_sharing_actual) ||
                    value_may_read_target_through_associate))) ||
             is_self_ref_allocatable_array ||
@@ -10320,7 +10571,8 @@ private:
                 return true;
             }
             if( ASRUtils::is_allocatable(target_type) &&
-                    has_pointer_target_alias(al, lhs_var, assignment->m_value) ) {
+                    has_pointer_target_alias(al, lhs_var, assignment->m_value,
+                        dummies_sharing_actual) ) {
                 return true;
             }
         }
@@ -11480,8 +11732,8 @@ public:
         if (ASR::is_a<ASR::Var_t>(*d) || ASR::is_a<ASR::StructInstanceMember_t>(*d)) {
             ASR::Variable_t* d_root = get_reevaluable_pointer_root(d);
             if (d_root == nullptr) return false;
-            if (are_pointer_element_types_disjoint(
-                    ASRUtils::expr_type(target), ASRUtils::expr_type(d))) {
+            if (are_pointer_targets_disjoint_by_type(target, d,
+                    dummies_sharing_actual)) {
                 return true;
             }
             ASR::ttype_t* d_elem = ASRUtils::type_get_past_array(
@@ -11625,7 +11877,11 @@ public:
                     !ASRUtils::ElementwiseReduction::has_elementwise_element_type(target_d)) {
                 return;
             }
-            if (get_reevaluable_pointer_root(target_d) == nullptr) return;
+            ASR::Variable_t* pointer_root = get_reevaluable_pointer_root(target_d);
+            if (pointer_root == nullptr ||
+                    may_read_target_through_other_name(pointer_root, target_d, x.m_value)) {
+                return;
+            }
             int n_dims = ASRUtils::extract_n_dims_from_ttype(target_t);
             if (n_dims < 1 || n_dims > 4) return;
             ASR::expr_t* lhs_array_var = ASRUtils::extract_array_variable(x.m_target);
@@ -12144,6 +12400,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
     DummiesSharingActualType dummies_sharing_actual;
     DummiesSharingActualCollector dummies_collector(dummies_sharing_actual);
     dummies_collector.visit_TranslationUnit(unit);
+    EquivalenceCollector equivalence_collector(dummies_sharing_actual);
+    equivalence_collector.visit_TranslationUnit(unit);
     WhereArrayCallOrderer where_array_call_orderer(al, exprs_with_target,
         dummies_sharing_actual);
     where_array_call_orderer.visit_TranslationUnit(unit);
