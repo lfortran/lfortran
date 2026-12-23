@@ -298,6 +298,42 @@ def test_monolithic_c_preserves_compile_options(lfortran, workdir):
     return failures
 
 
+def test_monolithic_underscore_external_duplicates(lfortran, workdir):
+    failures = []
+    sources = {
+        "main_ue.f90": "program main_ue\n    call ue_f()\nend program\n",
+        "ext1.f90": "subroutine ue_f()\nend subroutine\n",
+        "ext2.f90": "subroutine ue_f()\nend subroutine\n",
+        "label_f.f90": "subroutine ue_c() bind(c, name='ue_f')\nend subroutine\n",
+        "label_f_.f90": "subroutine ue_d() bind(c, name='ue_f_')\nend subroutine\n",
+    }
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+        base = [lfortran, "--no-color", "--implicit-interface", "--mangle=underscore-ext"]
+        failures += expect_ok(base + ["-c"] + list(sources), cwd, "compile objects")
+        if failures:
+            return failures
+        suffix = ".exe" if os.name == "nt" else ""
+        # The external procedure `ue_f` is named `ue_f_`: only the label
+        # "ue_f" differs from it.
+        for other, is_duplicate in [
+            ("ext2.o", True), ("label_f_.o", True), ("label_f.o", False),
+        ]:
+            exe = os.path.join(cwd, "app_" + other[:-2] + suffix)
+            p = run_cmd(base + ["main_ue.o", "ext1.o", other, "-o", exe], cwd)
+            if not is_duplicate and p.returncode != 0:
+                failures.append(f"linking ue_f with {other} failed:\n{p.stdout}")
+            elif is_duplicate and (p.returncode == 0
+                    or "duplicate global procedure 'ue_f_'" not in p.stdout):
+                failures.append(
+                    f"expected a duplicate procedure error for {other}, "
+                    f"got rc={p.returncode}:\n{p.stdout}"
+                )
+    return failures
+
+
 def test_monolithic_c_gpu_offload_diagnostics(lfortran, workdir):
     failures = []
     with tempfile.TemporaryDirectory(dir=workdir) as cwd:
@@ -2310,6 +2346,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_c_preserves_compile_options(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_underscore_external_duplicates(
         args.lfortran, args.workdir
     )
     failures += test_monolithic_c_gpu_offload_diagnostics(
