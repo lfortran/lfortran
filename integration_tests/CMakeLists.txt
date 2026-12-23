@@ -6142,6 +6142,7 @@ RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into au
 RUN(NAME read_formatted_dependent_01 LABELS gfortran llvm) # formatted READ with loop bounds read by the same statement
 RUN(NAME read_formatted_dependent_02 LABELS gfortran llvm) # ... with subscripts, substring bounds and nested loops
 RUN(NAME read_formatted_dependent_03 LABELS gfortran llvm) # ... with IOSTAT=, END=, ERR=, SIZE= and ADVANCE='NO'
+RUN(NAME read_formatted_type_mismatch_01 LABELS gfortran llvm) # an edit descriptor that cannot read the type of the item
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME read_complex_part_01 LABELS gfortran llvm) # READ into a complex part designator (#19484)
 RUN(NAME read_seq_char_component_01 LABELS gfortran llvm)
