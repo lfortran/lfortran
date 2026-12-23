@@ -2886,7 +2886,7 @@ RUN(NAME modules_67 LABELS gfortran llvm
 RUN(NAME modules_68 LABELS gfortran llvm)
 RUN(NAME modules_69 LABELS gfortran llvm)
 RUN(NAME modules_use_nature_01 LABELS gfortran llvm ISOLATE_MODULES)
-RUN(NAME modules_use_nature_02 LABELS gfortran llvm ISOLATE_MODULES)
+RUN(NAME modules_use_nature_02 LABELS gfortran llvm EXTRAFILES modules_102_mod.f90 ISOLATE_MODULES)
 RUN(NAME modules_70 LABELS gfortran llvm)
 RUN(NAME modules_71 LABELS gfortran llvm)
 RUN(NAME modules_72 LABELS gfortran llvm
