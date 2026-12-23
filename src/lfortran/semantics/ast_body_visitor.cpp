@@ -15470,6 +15470,7 @@ public:
         SymbolTable *region_scope;
         const ASR::OMPRegion_t *root_region = nullptr;
         bool in_nested_data_env = false;
+        bool visit_spec_types = false;
         std::set<ASR::symbol_t*> excluded_targets;
         std::set<ASR::symbol_t*> predetermined_private_targets;
         std::set<ASR::symbol_t*> seen_targets;
@@ -15482,8 +15483,21 @@ public:
 
         // Do not traverse types attached to expressions (e.g. Array dimensions
         // or String lengths), which may reference specification variables that
-        // are not themselves referenced in the OpenMP region body.
-        void visit_ttype(const ASR::ttype_t &/*x*/) {}
+        // are not themselves referenced in the OpenMP region body. Only
+        // traverse declaration types explicitly requested for local BLOCK
+        // variables.
+        void visit_ttype(const ASR::ttype_t &x) {
+            if (visit_spec_types) {
+                ASRUtils::BlockBodyWalkVisitor<OMPDefaultVarCollector>::visit_ttype(x);
+            }
+        }
+
+        void visit_expr(const ASR::expr_t &x) {
+            bool saved = visit_spec_types;
+            visit_spec_types = false;
+            ASRUtils::BlockBodyWalkVisitor<OMPDefaultVarCollector>::visit_expr(x);
+            visit_spec_types = saved;
+        }
 
         void record_predetermined_private(const ASR::expr_t *expr) {
             if (in_nested_data_env || expr == nullptr
@@ -15529,6 +15543,33 @@ public:
         void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
             record_predetermined_private(x.m_var);
             ASRUtils::BlockBodyWalkVisitor<OMPDefaultVarCollector>::visit_ImpliedDoLoop(x);
+        }
+
+        void visit_BlockCall(const ASR::BlockCall_t &x) {
+            ASR::symbol_t *s = ASRUtils::symbol_get_past_external(x.m_m);
+            if (s == nullptr || !ASR::is_a<ASR::Block_t>(*s)) return;
+            ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(s);
+            for (auto &kv : block->m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Variable_t>(*kv.second)) {
+                    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(kv.second);
+                    if (v->m_storage == ASR::storage_typeType::Parameter) {
+                        continue;
+                    }
+                    if (v->m_symbolic_value) {
+                        visit_expr(*v->m_symbolic_value);
+                    }
+                    if (v->m_type) {
+                        bool saved = visit_spec_types;
+                        visit_spec_types = true;
+                        visit_ttype(*v->m_type);
+                        visit_spec_types = saved;
+                    }
+                    for (size_t i = 0; i < v->n_codims; i++) {
+                        visit_codimension(v->m_codims[i]);
+                    }
+                }
+            }
+            ASRUtils::BlockBodyWalkVisitor<OMPDefaultVarCollector>::visit_BlockCall(x);
         }
 
         void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {

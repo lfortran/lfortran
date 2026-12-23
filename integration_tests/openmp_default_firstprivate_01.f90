@@ -22,7 +22,7 @@ program openmp_default_firstprivate_01
     use openmp_default_firstprivate_01_mod, only: mod_s, mod_offset, fill_assumed_size
     implicit none
     integer, parameter :: n = 100
-    integer :: i, j, s, t, acc, last_val, s1, s2, nt, task_res
+    integer :: i, j, s, t, acc, last_val, s1, s2, nt, task_res, m, k, clen
     integer :: x(n), buf(4), a(10), mat(4, 5)
     integer, allocatable :: alloc_arr(:)
     real(8) :: rscale, rt, rx(n)
@@ -170,6 +170,33 @@ program openmp_default_firstprivate_01
     !$omp end parallel
     !$ if (s /= 7) error stop 21
     if (task_res /= 21) error stop 22
+
+    ! 10. BLOCK local specification expressions (array bounds & char length, nested)
+    m = 5
+    k = 3
+    task_res = 0
+    clen = 0
+    !$omp parallel shared(task_res, clen, m, k)
+    !$omp single
+    !$omp task default(firstprivate) shared(task_res, clen)
+    block
+        integer :: tmp(m)
+        block
+            character(len=k) :: str
+            str = "abc"
+            clen = len(str)
+        end block
+        tmp = 1
+        task_res = sum(tmp)
+    end block
+    !$omp end task
+    m = 0
+    k = 0
+    !$omp taskwait
+    !$omp end single
+    !$omp end parallel
+    if (task_res /= 5) error stop 23
+    if (clen /= 3) error stop 24
 
     print *, "PASSED"
 end program
