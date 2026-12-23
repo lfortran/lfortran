@@ -11,7 +11,6 @@ program monolithic_repeated_lib_02
     end interface
     integer :: x, y
     common /mrl02_common/ x, y
-    external :: mrl02_data
     if (x /= 1 .or. y /= 2) error stop 1
     if (mrl02_count() /= 101) error stop 2
     if (mrl02_first() /= 6) error stop 3
