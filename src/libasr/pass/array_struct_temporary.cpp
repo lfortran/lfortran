@@ -1046,6 +1046,11 @@ void set_allocation_dims_elemental_function(
 // intrinsic itself, which is later implemented by a subroutine.
 static ASR::expr_t* intrinsic_array_result_len(Allocator& al,
         const Location& loc, ASR::expr_t* value) {
+    if( ASR::is_a<ASR::ArrayReshape_t>(*value) &&
+            ASRUtils::is_character(*ASRUtils::expr_type(value)) ) {
+        ASRUtils::ASRBuilder b(al, loc);
+        return b.StringLen(ASR::down_cast<ASR::ArrayReshape_t>(value)->m_array);
+    }
     if( !ASR::is_a<ASR::IntrinsicArrayFunction_t>(*value) ||
             !ASRUtils::is_character(*ASRUtils::expr_type(value)) ) {
         return nullptr;
@@ -1990,6 +1995,10 @@ bool set_allocation_size(
                         al, loc, i + 1, ASRUtils::expr_type(int32_one))),
                     ASRUtils::expr_type(int32_one), nullptr));
                 allocate_dims.push_back(al, allocate_dim);
+            }
+            if( ASRUtils::is_character(*array_physical_cast->m_type) ) {
+                len_allocte_expr = ASRUtils::ASRBuilder(al, loc).StringLen(
+                    array_physical_cast->m_arg);
             }
             break;
         }
@@ -8645,11 +8654,11 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
     }
 
     /*
-        The code generators apply `pad` only to a `source` of intrinsic type
-        stored inline. Otherwise `pad` is applied here: `reshape` is given a
-        new `source` of `product(shape)` elements, the elements of `source`
-        followed by those of `pad`, repeated as often as needed, each
-        assigned (deep copied) from its original:
+        The code generators apply `pad` only to a `source` of numeric or
+        logical type stored inline. Otherwise `pad` is applied here:
+        `reshape` is given a new `source` of `product(shape)` elements, the
+        elements of `source` followed by those of `pad`, repeated as often
+        as needed, each assigned (deep copied) from its original:
 
             allocate(padded(product(shape)))
             k = 0
@@ -8674,11 +8683,17 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         if ((!is_struct && ASRUtils::extract_physical_type(source_type) ==
                 ASR::array_physical_typeType::FixedSizeArray &&
                 x->m_order == nullptr) ||
-                ASRUtils::is_class_type(element_type) ||
-                (ASRUtils::is_character(*element_type) &&
-                 ASRUtils::get_fixed_string_len(element_type) < 0)) {
+                ASRUtils::is_class_type(element_type)) {
             return;
         }
+        copy_reshape_source_and_pad(x);
+    }
+
+    // Gives `x` a contiguous rank 1 `source` that holds the elements of
+    // `source` and `pad` (see append_reshape_pad_to_source).
+    void copy_reshape_source_and_pad(ASR::ArrayReshape_t* x) {
+        ASR::ttype_t* source_type = ASRUtils::expr_type(x->m_array);
+        bool is_character = ASRUtils::is_character(*source_type);
         const Location& loc = x->base.base.loc;
         ASRUtils::ASRBuilder b(al, loc);
         ASR::ttype_t* index_type = b.int_type(4);
@@ -8700,9 +8715,12 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             current_body->push_back(al, b.Assignment(result_size, product));
         }
         ASR::expr_t* source = get_subscriptable_array(x->m_array, "_reshape_source_");
-        ASR::expr_t* pad = get_subscriptable_array(x->m_pad, "_reshape_pad_");
-        ASR::ttype_t* padded_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(
-            al, loc, ASRUtils::create_array_type_with_empty_dims(al, 1, source_type)));
+        ASR::expr_t* pad = x->m_pad ?
+            get_subscriptable_array(x->m_pad, "_reshape_pad_") : nullptr;
+        ASR::ttype_t* padded_type = normalize_string_temporary_type(al, loc,
+            ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(
+                al, loc, ASRUtils::create_array_type_with_empty_dims(al, 1, source_type))),
+            true);
         ASR::expr_t* padded = create_temporary_variable_for_array(al, loc,
             current_scope, "_reshape_padded_source_", padded_type, source);
         ASR::expr_t* k = create_temporary_variable_for_array(al, loc,
@@ -8715,7 +8733,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         dim.m_length = result_size;
         dims.push_back(al, dim);
         current_body->push_back(al, b.Deallocate(padded));
-        current_body->push_back(al, b.Allocate(padded, dims));
+        current_body->push_back(al, b.Allocate(padded, dims.p, dims.n,
+            is_character ? b.StringLen(source) : nullptr));
         current_body->push_back(al, b.Assignment(k, b.i32(0)));
         auto append_element = [&](ASR::expr_t* element) -> std::vector<ASR::stmt_t*> {
             return {
@@ -8726,11 +8745,100 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             };
         };
         current_body->push_back(al, loop_over_array_elements(source, append_element));
-        current_body->push_back(al, b.While(
-            b.And(b.Lt(k, result_size), b.Gt(b.ArraySize(pad, nullptr, index_type), b.i32(0))),
-            {loop_over_array_elements(pad, append_element)}));
+        if (pad) {
+            current_body->push_back(al, b.While(
+                b.And(b.Lt(k, result_size), b.Gt(b.ArraySize(pad, nullptr, index_type), b.i32(0))),
+                {loop_over_array_elements(pad, append_element)}));
+        }
         x->m_array = padded;
         x->m_pad = nullptr;
+    }
+
+    /*
+        Evaluates `reshape` of a character array into a new variable, which
+        is returned. The elements of a character array share one length,
+        which may only be known at run time, and their characters are stored
+        apart from the array descriptor, so the elements are assigned one by
+        one instead of being copied as raw bytes by the code generators:
+
+            allocate(character(len(source)) :: result(shape(1), shape(2), ...))
+            do i2 = 1, shape(2)
+                do i1 = 1, shape(1)
+                    result(i1, i2) = source(1 + (i1 - 1)*stride1 + (i2 - 1)*stride2)
+                end do
+            end do
+
+        where `source` is of rank 1 with `pad` appended, and the strides
+        follow from `shape` and `order`: subscript order(1) varies fastest.
+        The result does not share storage with `source`, so it can be
+        assigned to `source` itself, and that assignment converts the length
+        of the elements to the length of its variable.
+    */
+    ASR::expr_t* evaluate_character_reshape(ASR::ArrayReshape_t* x) {
+        const Location& loc = x->base.base.loc;
+        ASRUtils::ASRBuilder b(al, loc);
+        ASR::ttype_t* index_type = b.int_type(4);
+        int rank = ASRUtils::extract_n_dims_from_ttype(x->m_type);
+        if (x->m_pad || ASRUtils::extract_n_dims_from_ttype(
+                ASRUtils::expr_type(x->m_array)) != 1) {
+            copy_reshape_source_and_pad(x);
+        } else {
+            x->m_array = get_subscriptable_array(x->m_array, "_reshape_source_");
+        }
+        ASR::expr_t* source = x->m_array;
+        ASR::expr_t* result = create_temporary_variable_for_array(
+            al, &x->base, current_scope, "_array_reshape_", false, false);
+        insert_allocate_stmt_for_array(al, result, &x->base, current_body);
+
+        auto save = [&](const std::string& name_hint, ASR::expr_t* value) {
+            ASR::expr_t* variable = create_temporary_variable_for_array(al, loc,
+                current_scope, name_hint, index_type);
+            current_body->push_back(al, b.Assignment(variable, value));
+            return variable;
+        };
+        std::vector<ASR::expr_t*> strides;
+        ASR::expr_t* next_stride = save("_reshape_next_stride_", b.i32(1));
+        if (x->m_order == nullptr) {
+            for (int i = 0; i < rank; i++) {
+                strides.push_back(save("_reshape_stride_", next_stride));
+                current_body->push_back(al, b.Assignment(next_stride,
+                    b.Mul(next_stride, b.ArraySize(result, b.i32(i + 1), index_type))));
+            }
+        } else {
+            ASR::expr_t* order = get_subscriptable_array(x->m_order, "_reshape_order_");
+            for (int i = 0; i < rank; i++) {
+                strides.push_back(save("_reshape_stride_", b.i32(0)));
+            }
+            for (int i = 0; i < rank; i++) {
+                ASR::expr_t* dim = save("_reshape_order_dim_", b.i2i_t(b.ArrayItem_01(
+                    order, {b.Add(b.GetLBound(order, 1), b.i32(i))}), index_type));
+                for (int j = 0; j < rank; j++) {
+                    current_body->push_back(al, b.If(b.Eq(dim, b.i32(j + 1)), {
+                        b.Assignment(strides[j], next_stride)
+                    }, {}));
+                }
+                current_body->push_back(al, b.Assignment(next_stride,
+                    b.Mul(next_stride, b.ArraySize(result, dim, index_type))));
+            }
+        }
+
+        std::vector<ASR::expr_t*> indices;
+        ASR::expr_t* position = b.GetLBound(source, 1);
+        for (int i = 0; i < rank; i++) {
+            indices.push_back(create_temporary_variable_for_array(al, loc,
+                current_scope, "_reshape_index_", index_type));
+            position = b.Add(position,
+                b.Mul(b.Sub(indices[i], b.i32(1)), strides[i]));
+        }
+        std::vector<ASR::stmt_t*> loop_body = {b.Assignment(
+            b.ArrayItem_01(result, indices), b.ArrayItem_01(source, {position}))};
+        // The first subscript varies fastest
+        for (int i = 0; i < rank; i++) {
+            loop_body = {b.DoLoop(indices[i], b.i32(1),
+                b.ArraySize(result, b.i32(i + 1), index_type), loop_body)};
+        }
+        current_body->push_back(al, loop_body[0]);
+        return result;
     }
 
     void replace_ArrayReshape(ASR::ArrayReshape_t* x) {
@@ -8738,6 +8846,11 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         in_non_elemental_call = true;
         ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArrayReshape(x);
         in_non_elemental_call = prev_non_elemental;
+        if (x->m_value == nullptr && current_body != nullptr &&
+                ASRUtils::is_character(*x->m_type)) {
+            *current_expr = evaluate_character_reshape(x);
+            return;
+        }
         append_reshape_pad_to_source(x);
         ASR::ttype_t* element_type = ASRUtils::extract_type(x->m_type);
         ASR::ttype_t* source_type = ASRUtils::expr_type(x->m_array);
@@ -9647,7 +9760,8 @@ class ReplaceExprWithTemporaryVisitor:
         // A vector subscript is not a view of the array. Copy its elements
         // into a temporary before associating a name with them. An ordinary
         // section stays a view, so assigning through the name updates the
-        // original array.
+        // original array. `reshape` of a character array is evaluated into
+        // a variable (see evaluate_character_reshape).
         ASR::expr_t* value = ASRUtils::get_past_array_physical_cast(x.m_value);
         bool vector_subscript = false;
         if (ASR::is_a<ASR::ArrayItem_t>(*value)) {
@@ -9657,7 +9771,9 @@ class ReplaceExprWithTemporaryVisitor:
             vector_subscript = ASRUtils::is_array_indexed_with_array_indices(
                 ASR::down_cast<ASR::ArraySection_t>(value));
         }
-        if (!vector_subscript) {
+        bool character_reshape = ASR::is_a<ASR::ArrayReshape_t>(*value) &&
+            ASRUtils::is_character(*ASRUtils::expr_type(value));
+        if (!vector_subscript && !character_reshape) {
             return;
         }
         ASR::expr_t** current_expr_copy = current_expr;
