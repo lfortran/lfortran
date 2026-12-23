@@ -3892,7 +3892,14 @@ int merge_monolithic_asr_units(
         if (has_custom_bindc_name(ft)) {
             return std::string(ft->m_bindc_name);
         }
-        return LCompilers::to_lower(f->m_name);
+        std::string link_name = LCompilers::to_lower(f->m_name);
+        if (compiler_options.po.mangle_underscore_external
+                && !has_bindc_binding_label(ft)) {
+            // The `unique_symbols` pass appends an underscore to the name of
+            // an external procedure, so it differs from an equal BIND(C) label.
+            link_name += "_";
+        }
+        return link_name;
     };
     auto has_bindc_var_definition = [](const LCompilers::ASR::Variable_t *v) {
         return v->m_abi == LCompilers::ASR::abiType::BindC
