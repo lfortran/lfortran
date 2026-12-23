@@ -3841,7 +3841,7 @@ public:
         // A program has set the derived type globals up already; without one
         // the target's startup does (see emit_global_struct_members_setup).
         if (!compiler_options.interactive) {
-            emit_global_struct_members_ctor();
+            emit_global_struct_members_ctor(x);
         }
 
         // An initializer this translation unit owns belongs to no program
@@ -3903,7 +3903,7 @@ public:
     // derived type globals it defines up in a static constructor, as there is
     // no program to do it. It runs before the translation unit's own
     // initializer, which may assign to those members.
-    void emit_global_struct_members_ctor() {
+    void emit_global_struct_members_ctor(const ASR::TranslationUnit_t &x) {
         // Only a global whose members executable code has to set up needs
         // it; the static initializer already describes the others.
         bool any = false;
@@ -3922,17 +3922,62 @@ public:
             struct_array_global_members_details.clear();
             return;
         }
+        llvm::Type *i1_ty = llvm::Type::getInt1Ty(context);
+        llvm::GlobalVariable *done_flag = new llvm::GlobalVariable(
+            *module, i1_ty, false, llvm::GlobalValue::InternalLinkage,
+            llvm::ConstantInt::getFalse(context),
+            "_lfortran_global_struct_members_setup_done");
         llvm::FunctionType *function_type = llvm::FunctionType::get(
             llvm::Type::getVoidTy(context), {}, false);
         llvm::Function *F = llvm::Function::Create(function_type,
             llvm::Function::InternalLinkage, "_lfortran_global_struct_members_setup",
             module.get());
-        builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", F));
+        llvm::BasicBlock *entry_bb = llvm::BasicBlock::Create(context, ".entry", F);
+        llvm::BasicBlock *init_bb = llvm::BasicBlock::Create(context, ".init", F);
+        llvm::BasicBlock *done_bb = llvm::BasicBlock::Create(context, ".done", F);
+        builder->SetInsertPoint(entry_bb);
         builder->SetCurrentDebugLocation(nullptr);
+        llvm::Value *already_done = llvm_utils->CreateLoad2(i1_ty, done_flag);
+        builder->CreateCondBr(already_done, done_bb, init_bb);
+        builder->SetInsertPoint(init_bb);
+        builder->CreateStore(llvm::ConstantInt::getTrue(context), done_flag);
         emit_global_struct_members_setup();
+        builder->CreateBr(done_bb);
+        builder->SetInsertPoint(done_bb);
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
         llvm::appendToGlobalCtors(*module, F, 65534);
+
+        // Make every locally defined initializer in this translation unit
+        // self-contained: another object file's startup constructor may call a
+        // module's initializer before this object file's `@llvm.global_ctors`
+        // entry runs (for example under reverse link order or on targets that
+        // ignore cross-TU constructor priorities). Calling the guarded setup
+        // at entry ensures struct member setup always precedes initialization
+        // and never runs again to overwrite initialized values.
+        auto prepend_setup_call = [&](llvm::Function *init_fn) {
+            if (init_fn == nullptr || init_fn->isDeclaration()) return;
+            llvm::BasicBlock &entry = init_fn->getEntryBlock();
+            auto ip = entry.begin();
+            while (ip != entry.end() && llvm::isa<llvm::AllocaInst>(*ip)) {
+                ++ip;
+            }
+            llvm::IRBuilder<> call_builder(&entry, ip);
+            call_builder.CreateCall(F);
+        };
+        for (auto &item : x.m_symtab->get_scope()) {
+            if (!ASR::is_a<ASR::Module_t>(*item.second)) continue;
+            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
+            if (m->m_global_init == nullptr) continue;
+            ASR::symbol_t *init_sym = m->m_symtab->get_symbol(m->m_global_init);
+            if (init_sym == nullptr) continue;
+            auto it = llvm_symtab_fn.find(get_hash((ASR::asr_t*)init_sym));
+            if (it == llvm_symtab_fn.end()) continue;
+            prepend_setup_call(it->second);
+        }
+        if (x.m_global_init != nullptr) {
+            prepend_setup_call(module->getFunction(x.m_global_init));
+        }
     }
 
     // Whether each thread has to set up its copy of the threadprivate variable
