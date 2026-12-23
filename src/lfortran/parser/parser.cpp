@@ -823,9 +823,10 @@ void skip_rest_of_line(const std::string &s, size_t &pos)
 // Prescans a fixed-form compiler directive (`[cC*!]gcc$`/`dir$`/`dec$` in
 // cols 1-5 with col 6 blank/'0' and optional col-6 continuations, or indented
 // `!gcc$`/`!dir$`/`!dec$` with optional `&` continuations). Emits canonical
-// `"!gcc$ " + body + "\n"` (or `!dir$`/`!dec$`) when supported; otherwise
-// skips only the initial line like a comment.
-static void prescan_fixed_form_compiler_directive(
+// `"!gcc$ " + body + "\n"` (or `!dir$`/`!dec$`) and returns true when
+// supported; otherwise skips only the initial line like a comment and returns
+// false.
+static bool prescan_fixed_form_compiler_directive(
         std::string &out, const std::string &s, size_t &pos,
         int line_length, bool openmp, LocationManager &lm)
 {
@@ -1019,7 +1020,7 @@ static void prescan_fixed_form_compiler_directive(
         skip_rest_of_line(s, pos);
         lm.files.back().out_start.push_back(source_offset(out.size()));
         lm.files.back().in_start.push_back(source_offset(pos));
-        return;
+        return false;
     }
 
     lm.files.back().out_start.push_back(source_offset(out.size()));
@@ -1036,6 +1037,7 @@ static void prescan_fixed_form_compiler_directive(
     pos = scan_pos;
     lm.files.back().out_start.push_back(source_offset(out.size()));
     lm.files.back().in_start.push_back(source_offset(pos));
+    return true;
 }
 
 // Only used in fixed-form, at the end of a line (or past the line length
@@ -1660,9 +1662,10 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                     break;
                 }
                 case LineType::CompilerDirective : {
-                    in_omp_directive = false;
-                    prescan_fixed_form_compiler_directive(out, s, pos,
-                        fixed_form_line_length, openmp, lm);
+                    if (prescan_fixed_form_compiler_directive(out, s, pos,
+                            fixed_form_line_length, openmp, lm)) {
+                        in_omp_directive = false;
+                    }
                     break;
                 }
                 case LineType::OmpDirective : {

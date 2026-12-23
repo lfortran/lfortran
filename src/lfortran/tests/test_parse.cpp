@@ -2103,4 +2103,102 @@ TEST_CASE("Fixed-form OpenMP directives and conditional compilation") {
             CHECK(res.result.find("99") == std::string::npos);
         }
     }
+
+    // Unsupported compiler directive hints (!dir$/!dec$/!gcc$) between OpenMP
+    // directive lines act like comments and preserve the continuation, while a
+    // supported compiler directive (!dir$ ignore_tkr) is emitted separately.
+    {
+        std::string dir_src =
+            "      subroutine s(a, n)\n"
+            "      integer a, n\n"
+            "!dir$ ignore_tkr a\n"
+            "c$omp parallel num_threads(2)\n"
+            "!dir$ unroll\n"
+            "!dec$ ivdep\n"
+            "  !gcc$ ivdep\n"
+            "c$omp& reduction(+:n)\n"
+            "      n = n + a\n"
+            "c$omp end parallel\n"
+            "      end\n";
+        Allocator al(64 * 1024);
+        LCompilers::CompilerOptions co;
+        co.fixed_form = true;
+        co.openmp = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.f";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(dir_src.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        std::vector<std::filesystem::path> include_dirs;
+        Result<std::string> prescanned = LCompilers::LFortran::prescan(
+            dir_src, lm, co.fixed_form, co.fixed_form_line_length,
+            co.openmp, co.c_preprocessor, include_dirs, diagnostics);
+        REQUIRE(prescanned.ok);
+        const auto &out_starts = lm.files.back().out_start;
+        for (size_t i = 1; i < out_starts.size(); i++) {
+            CHECK(out_starts[i] >= out_starts[i - 1]);
+        }
+        Result<LCompilers::LFortran::AST::TranslationUnit_t*> res =
+            parse(al, prescanned.result, diagnostics, co);
+        REQUIRE(res.ok);
+        REQUIRE(res.result->n_items == 1);
+        auto *sub = LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Subroutine_t>(
+            LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::program_unit_t>(
+                res.result->m_items[0]));
+
+        std::vector<LCompilers::LFortran::AST::DeclarationPragma_t*> decl_pragmas;
+        std::vector<LCompilers::LFortran::AST::Pragma_t*> pragmas;
+        for (size_t i = 0; i < sub->n_items; i++) {
+            auto *stmt = sub->m_items[i];
+            if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::DeclarationPragma_t>(*stmt)) {
+                decl_pragmas.push_back(
+                    LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::DeclarationPragma_t>(stmt));
+            } else if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Pragma_t>(*stmt)) {
+                pragmas.push_back(
+                    LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Pragma_t>(stmt));
+            }
+        }
+        REQUIRE(decl_pragmas.size() == 1);
+        CHECK(decl_pragmas[0]->m_type == LCompilers::LFortran::AST::pragma_typeType::DirPragma);
+        CHECK(std::string(decl_pragmas[0]->m_text) == "ignore_tkr a");
+        REQUIRE(pragmas.size() == 2);
+        CHECK(!pragmas[0]->m_end);
+        CHECK(std::string(pragmas[0]->m_construct_name) == "parallel");
+        REQUIRE(pragmas[0]->n_clauses == 2);
+        CHECK(std::string(LCompilers::LFortran::AST::down_cast<
+            LCompilers::LFortran::AST::String_t>(pragmas[0]->m_clauses[0])->m_s) == "num_threads(2)");
+        CHECK(std::string(LCompilers::LFortran::AST::down_cast<
+            LCompilers::LFortran::AST::String_t>(pragmas[0]->m_clauses[1])->m_s) == "reduction(+:n)");
+        CHECK(pragmas[1]->m_end);
+        CHECK(std::string(pragmas[1]->m_construct_name) == "parallel");
+    }
+
+    // Emitting a supported compiler directive clears in_omp_directive so a
+    // subsequent OpenMP continuation line is not appended onto it.
+    {
+        std::string sep_src =
+            "      subroutine s(a)\n"
+            "      integer a\n"
+            "!$omp threadprivate(a)\n"
+            "!dir$ ignore_tkr a\n"
+            "c$omp& extra\n"
+            "      end\n";
+        LCompilers::CompilerOptions co;
+        co.fixed_form = true;
+        co.openmp = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input.f";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(sep_src.size());
+        LCompilers::diag::Diagnostics diagnostics;
+        std::vector<std::filesystem::path> include_dirs;
+        Result<std::string> prescanned = LCompilers::LFortran::prescan(
+            sep_src, lm, co.fixed_form, co.fixed_form_line_length,
+            co.openmp, co.c_preprocessor, include_dirs, diagnostics);
+        REQUIRE(prescanned.ok);
+        CHECK(prescanned.result.find("!dir$ ignore_tkr a\n") != std::string::npos);
+        CHECK(prescanned.result.find("extra") == std::string::npos);
+    }
 }
