@@ -1410,14 +1410,16 @@ RUN(NAME arrays_144 LABELS gfortran llvm EXTRAFILES arrays_144_mod.f90) # explic
 # A module compiled against one version of the module arrays_145_spec and linked
 # with another one, which has everything that the module uses, but not
 # everything that a USE of the first version makes accessible.
+# Both versions have the same module name, so they are in a subdirectory, which
+# the check for unique module names (run_tests.py -m) does not search.
 list(APPEND LFORTRAN_REGISTERED_TESTS arrays_145)
 if (LFORTRAN_BACKEND MATCHES "^(llvm|gfortran)$" AND NOT LFORTRAN_SMOKE
         AND NOT "arrays_145" IN_LIST LFORTRAN_EXCLUDE_TESTS)
     set(modules_dir ${CMAKE_CURRENT_BINARY_DIR}/modules/arrays_145)
-    add_library(arrays_145_defs OBJECT arrays_145_defs.f90)
-    add_library(arrays_145_spec_a OBJECT arrays_145_spec_a.f90)
-    add_library(arrays_145_spec_b OBJECT arrays_145_spec_b.f90)
-    add_library(arrays_145_user OBJECT arrays_145_user.f90)
+    add_library(arrays_145_defs OBJECT arrays_145/defs.f90)
+    add_library(arrays_145_spec_a OBJECT arrays_145/spec_a.f90)
+    add_library(arrays_145_spec_b OBJECT arrays_145/spec_b.f90)
+    add_library(arrays_145_user OBJECT arrays_145/user.f90)
     set_target_properties(arrays_145_defs arrays_145_user PROPERTIES
         Fortran_MODULE_DIRECTORY ${modules_dir})
     set_target_properties(arrays_145_spec_a PROPERTIES

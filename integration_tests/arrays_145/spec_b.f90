@@ -1,4 +1,4 @@
-! The entities of arrays_145_spec_a.f90 with the same interface but other
+! The entities of spec_a.f90 with the same interface but other
 ! bodies, in another order, and more entities and more arrays with bounds from
 ! a module
 module arrays_145_spec
