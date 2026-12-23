@@ -21061,6 +21061,19 @@ public:
         }
     }
 
+    // The omitted last position of a substring of `v`, of the character type
+    // `type`: the length of `v`. A length that is not constant is not the value
+    // of the node: a variable in it can have changed since `v` was created.
+    ASR::expr_t* whole_string_end(ASR::expr_t* v, ASR::ttype_t* type, const Location& loc) {
+        ASR::expr_t* len = ASRUtils::get_string_type(type)->m_len;
+        int64_t len_value = 0;
+        bool is_constant = ASRUtils::extract_value(len, len_value);
+        return ASRUtils::EXPR(ASR::make_StringLen_t(al, loc, v,
+            ASRUtils::TYPE(ASR::make_Integer_t(al, loc,
+                compiler_options.po.default_integer_kind)),
+            is_constant ? ASRUtils::expr_value(len) : nullptr));
+    }
+
     ASR::asr_t* create_ArrayRef(const Location &loc, AST::fnarg_t* m_args,
         size_t n_args, AST::fnarg_t* m_subargs, size_t n_subargs,
         ASR::expr_t* v_expr, ASR::symbol_t *v, ASR::symbol_t *f2) {
@@ -21406,10 +21419,7 @@ public:
                     r = ASRUtils::EXPR(tmp);
                     r = CastingUtil::perform_casting(r, int_type, al, loc);
                 } else {
-                    r = ASRUtils::EXPR(ASR::make_StringLen_t(
-                                al, loc, v_Var, 
-                                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind)),
-                                ASRUtils::get_string_type(root_v_type)->m_len));
+                    r = whole_string_end(v_Var, root_v_type, loc);
                 }
                 this->visit_expr(*(m_subargs[0].m_step));
                 step = ASRUtils::EXPR(tmp);
@@ -21492,10 +21502,7 @@ public:
                         r = args[0].m_right;
                         r = CastingUtil::perform_casting(r, int_type, al, loc);
                     } else {
-                        r = ASRUtils::EXPR(ASR::make_StringLen_t(
-                            al, loc, v_Var, 
-                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind)),
-                            ASRUtils::get_string_type(v_type)->m_len));
+                        r = whole_string_end(v_Var, v_type, loc);
                     }
                     ASR::expr_t* casted_step = CastingUtil::perform_casting(args[0].m_step, int_type, al, loc);
                     ASR::ttype_t *char_type = nullptr;
@@ -21619,11 +21626,7 @@ public:
                     r = ASRUtils::EXPR(tmp);
                     r = CastingUtil::perform_casting(r, sub_int_type, al, loc);
                 } else {
-                    r = ASRUtils::EXPR(ASR::make_StringLen_t(
-                        al, loc, v_Var,
-                        ASRUtils::TYPE(ASR::make_Integer_t(al, loc,
-                            compiler_options.po.default_integer_kind)),
-                        ASRUtils::get_string_type(root_v_type)->m_len));
+                    r = whole_string_end(v_Var, root_v_type, loc);
                 }
                 this->visit_expr(*(m_subargs[0].m_step));
                 step = ASRUtils::EXPR(tmp);
