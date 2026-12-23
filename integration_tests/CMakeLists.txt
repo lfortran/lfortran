@@ -4079,6 +4079,7 @@ RUN(NAME defined_assignment_10 LABELS gfortran llvm)
 RUN(NAME defined_assignment_11 LABELS llvm) # GFortran 16.2 has an internal compiler error
 RUN(NAME defined_assignment_12 LABELS gfortran llvm)
 RUN(NAME defined_assignment_13 LABELS gfortran llvm)
+RUN(NAME defined_assignment_14 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_02 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_03 LABELS gfortran llvm)

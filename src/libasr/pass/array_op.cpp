@@ -3979,10 +3979,14 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         // overloaded subroutine call, which takes both sides as actual
         // arguments. There is no element-wise assignment to expand and no
         // shape conformance to check. (An elemental one is expanded below.)
+        // The call takes the place of the assignment, so that the passes
+        // below do not lower the value as if it were stored in the target,
+        // e.g. the array MINLOC(x) in the scalar `i` of `i = minloc(x)`.
         if (x.m_overloaded != nullptr &&
                 ASR::is_a<ASR::SubroutineCall_t>(*x.m_overloaded) &&
                 !ASRUtils::is_elemental(ASR::down_cast<ASR::SubroutineCall_t>(
                     x.m_overloaded)->m_name)) {
+            pass_result.push_back(al, x.m_overloaded);
             return ;
         }
         if (ASRUtils::is_simd_array(x.m_target)) {
