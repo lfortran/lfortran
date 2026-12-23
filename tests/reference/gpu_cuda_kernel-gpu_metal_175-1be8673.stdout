@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct t {
-    long v;
+    long v[8];
 };
 
 // The lanes of an iteration are consecutive threads of a warp, or,
