@@ -974,6 +974,12 @@ class HoistScalarBroadcastReplacer: public ASR::BaseExprReplacer<HoistScalarBroa
         return scalar_var;
     }
 
+    void replace_ttype(ASR::ttype_t* /*x*/) {
+        // The expression does not evaluate the bounds in its type, and the
+        // type can be shared with the declaration of an array, where a
+        // hoisted scalar would be read before it is assigned.
+    }
+
     void replace_ArraySection(ASR::ArraySection_t* /*x*/) {
         // Do not hoist calls inside array subscripts.
     }
