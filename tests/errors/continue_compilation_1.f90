@@ -7452,3 +7452,46 @@ contains
         n = l .bound. r  ! {Error} no matching procedure: rank 1 operand, scalar dummy
     end subroutine
 end module
+
+subroutine assign_real_variable_in_continue_compilation_1()
+    implicit none
+    real :: x
+    go to 10
+5   go to x, (20)  ! {Error} the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+10  assign 20 to x  ! {Error} the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+    go to 5
+20  continue
+end subroutine
+
+subroutine assign_kind_and_rank_in_continue_compilation_1(y)
+    implicit none
+    class(*) :: y
+    integer :: n(3)
+    integer(8) :: n8
+    integer(2) :: n2
+    assign 10 to n8  ! {Error} the variable `n8` of an assign or assigned go to statement must be a scalar integer(4)
+    assign 10 to n2  ! {Error} the variable `n2` of an assign or assigned go to statement must be a scalar integer(4)
+    assign 10 to n  ! {Error} the variable `n` of an assign or assigned go to statement must be a scalar integer(4)
+    assign 10 to y  ! {Error} the variable `y` of an assign or assigned go to statement must be a scalar integer(4)
+10  continue
+end subroutine
+
+subroutine goto_into_rank_default_in_continue_compilation_1(a)
+    integer, intent(in) :: a(..)
+    go to 10  ! {Error} branch to label 10 enters a BLOCK construct from outside it
+    select rank (a)
+    rank (1)
+        print *, "one"
+    rank default
+10      print *, "default"
+    end select
+end subroutine
+
+subroutine goto_into_type_is_in_continue_compilation_1(x)
+    class(*), intent(in) :: x
+    go to 10  ! {Error} branch to label 10 enters a BLOCK construct from outside it
+    select type (x)
+    type is (integer)
+10      print *, "integer"
+    end select
+end subroutine

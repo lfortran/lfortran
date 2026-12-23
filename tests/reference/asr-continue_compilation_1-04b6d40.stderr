@@ -8945,6 +8945,42 @@ semantic error: No matching procedure found for defined operator `.bound.` with 
 7452 |         n = l .bound. r  ! {Error} no matching procedure: rank 1 operand, scalar dummy
      |             ^^^^^^^^^^^ 
 
+semantic error: the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7460:5
+     |
+7460 | 5   go to x, (20)  ! {Error} the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^ 
+
+semantic error: the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7461:5
+     |
+7461 | 10  assign 20 to x  ! {Error} the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^ 
+
+semantic error: the variable `n8` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7472:5
+     |
+7472 |     assign 10 to n8  ! {Error} the variable `n8` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^^ 
+
+semantic error: the variable `n2` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7473:5
+     |
+7473 |     assign 10 to n2  ! {Error} the variable `n2` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^^ 
+
+semantic error: the variable `n` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7474:5
+     |
+7474 |     assign 10 to n  ! {Error} the variable `n` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^ 
+
+semantic error: the variable `y` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7475:5
+     |
+7475 |     assign 10 to y  ! {Error} the variable `y` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
@@ -8983,3 +9019,29 @@ semantic error: branch to label 30 enters a CHANGE TEAM construct from outside i
      |
 6315 |        end team
      | ...~~~~~~~~~~~~ label 30 is inside this CHANGE TEAM construct
+
+semantic error: branch to label 10 enters a BLOCK construct from outside it
+    --> tests/errors/continue_compilation_1.f90:7481:5
+     |
+7481 |     go to 10  ! {Error} branch to label 10 enters a BLOCK construct from outside it
+     |     ^^^^^^^^ 
+     |
+7485 |        rank default
+     |        ~~~~~~~~~~~~...
+...
+     |
+7486 |    10      print *, "default"
+     | ...~~~~~~~~~~~~~~~~~~~~~~~~~~~ label 10 is inside this BLOCK construct
+
+semantic error: branch to label 10 enters a BLOCK construct from outside it
+    --> tests/errors/continue_compilation_1.f90:7492:5
+     |
+7492 |     go to 10  ! {Error} branch to label 10 enters a BLOCK construct from outside it
+     |     ^^^^^^^^ 
+     |
+7494 |        type is (integer)
+     |        ~~~~~~~~~~~~~~~~~...
+...
+     |
+7495 |    10      print *, "integer"
+     | ...~~~~~~~~~~~~~~~~~~~~~~~~~~~ label 10 is inside this BLOCK construct
