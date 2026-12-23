@@ -26229,9 +26229,9 @@ public:
             des_complex_arr = llvm_utils->CreateLoad2(
                 des_complex_type_->getPointerTo(), des_complex_arr);
         }
-        ASR::ttype_t* arg_ttype = ASRUtils::type_get_past_allocatable_pointer(
-            ASRUtils::expr_type(t.m_arg));
-        LCOMPILERS_ASSERT(ASRUtils::extract_physical_type(arg_ttype) ==
+        LCOMPILERS_ASSERT(ASRUtils::extract_physical_type(
+            ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(t.m_arg))) ==
             ASR::array_physical_typeType::DescriptorArray);
         llvm::Value* complex_data = llvm_utils->CreateLoad2(
             des_complex_type->getPointerTo(),
