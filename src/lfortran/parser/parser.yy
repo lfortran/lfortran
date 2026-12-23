@@ -212,6 +212,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <string> KW_END_BLOCK
 %token <string> KW_ENDBLOCK
 
+%token <string> KW_BLOCKDATA
 %token <string> KW_END_BLOCK_DATA
 %token <string> KW_ENDBLOCKDATA
 
@@ -728,6 +729,10 @@ block_data
             $$ = BLOCKDATA(TRIVIA($3, $6, @$), $4, @$); }
     | KW_BLOCK KW_DATA id sep decl_statements end_blockdata sep {
             $$ = BLOCKDATA1($3, TRIVIA($4, $7, @$), $5, @$); }
+    | KW_BLOCKDATA sep decl_statements end_blockdata sep {
+            $$ = BLOCKDATA(TRIVIA($2, $5, @$), $3, @$); }
+    | KW_BLOCKDATA id sep decl_statements end_blockdata sep {
+            $$ = BLOCKDATA1($2, TRIVIA($3, $6, @$), $4, @$); }
     ;
 
 interface_decl
