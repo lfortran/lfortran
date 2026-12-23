@@ -2390,10 +2390,8 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
         // Whether the backend can read the input items `values` in a READ with
         // nested implied DO loops. It cannot read, in a loop, anything but a
-        // scalar of intrinsic type; anywhere, a real or complex item of a
-        // kind other than 4 and 8, which the runtime stores as one of those,
-        // or a vector-subscripted item, whose copy would be read instead
-        // (#15410).
+        // scalar of intrinsic type; anywhere, a vector-subscripted item,
+        // whose copy would be read instead (#15410).
         static bool can_read_items(ASR::expr_t **values, size_t n_values, bool in_loop) {
             for (size_t i = 0; i < n_values; i++) {
                 if (is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
@@ -2405,19 +2403,23 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 }
                 ASR::ttype_t *type = ASRUtils::expr_type(values[i]);
                 ASR::ttype_t *t = ASRUtils::extract_type(type);
-                bool is_real = is_a<ASR::Real_t>(*t) || is_a<ASR::Complex_t>(*t);
-                int kind = is_real ? ASRUtils::extract_kind_from_ttype_t(t) : 4;
                 bool is_scalar = !ASRUtils::is_array(type) &&
                     !is_a<ASR::Allocatable_t>(*type) && !is_a<ASR::Pointer_t>(*type);
-                bool is_intrinsic = is_real || is_a<ASR::Integer_t>(*t) ||
-                    is_a<ASR::Logical_t>(*t) || is_a<ASR::String_t>(*t);
-                if ((kind != 4 && kind != 8) ||
-                        (in_loop && !(is_scalar && is_intrinsic))) {
+                bool is_intrinsic = is_a<ASR::Real_t>(*t) || is_a<ASR::Complex_t>(*t) ||
+                    is_a<ASR::Integer_t>(*t) || is_a<ASR::Logical_t>(*t) ||
+                    is_a<ASR::String_t>(*t);
+                if (in_loop && !(is_scalar && is_intrinsic)) {
                     return false;
+                }
+                ASR::expr_t *designator = values[i];
+                if (is_a<ASR::ComplexRe_t>(*designator)) {
+                    designator = down_cast<ASR::ComplexRe_t>(designator)->m_arg;
+                } else if (is_a<ASR::ComplexIm_t>(*designator)) {
+                    designator = down_cast<ASR::ComplexIm_t>(designator)->m_arg;
                 }
                 std::vector<ASR::symbol_t*> parts;
                 std::vector<ASR::expr_t*> indices;
-                if (!ASRUtils::decode_data_designator(values[i], parts, indices) ||
+                if (!ASRUtils::decode_data_designator(designator, parts, indices) ||
                         std::any_of(indices.begin(), indices.end(), [](ASR::expr_t *e) {
                             return ASRUtils::is_array(ASRUtils::expr_type(e)); })) {
                     return false;

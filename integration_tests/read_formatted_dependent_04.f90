@@ -2,8 +2,14 @@
 ! earlier in the same statement.
 module read_formatted_dependent_04_m
     implicit none
-    integer :: nm
+    integer :: nm, calls
 contains
+    integer function counted(k)
+        integer, intent(in) :: k
+        calls = calls + 1
+        counted = k
+    end function
+
     pure integer function twice_nm()
         twice_nm = 2*nm
     end function
@@ -26,6 +32,7 @@ program read_formatted_dependent_04
     character(3) :: w(3)
     character(40) :: s
     logical :: g(3)
+    complex :: z(3)
     integer, save :: big(20000,2)
     character(20002), save :: text
 
@@ -156,6 +163,62 @@ program read_formatted_dependent_04
     do k = 1, 20000
         if (big(k,2) /= mod(k, 10)) error stop 24
     end do
+
+    ! The variable of a loop with constant bounds
+    a = 0
+    k = 1
+    s = ' 1 2 3 4 5 6'
+    read(s, '(6i2)') (l(k), k=1,2), a(1:k)
+    if (any(a /= [3, 4, 5, 0, 0, 0]) .or. k /= 3) error stop 25
+    a = 0
+    k = 1
+    read(s, '(6i2)') (l(k), k=1,2), a(k)
+    if (any(a /= [0, 0, 3, 0, 0, 0])) error stop 26
+
+    ! Strides that are not positive constants
+    a = 0
+    n = 1
+    m = 1
+    s = ' 5 2 7 8 9'
+    read(s, '(6i2)') n, m, a(1:n:m)
+    if (any(a /= [7, 0, 8, 0, 9, 0])) error stop 27
+    a = 0
+    n = 1
+    s = ' 3 7 8 9'
+    read(s, '(6i2)') n, a(n:1:-1)
+    if (any(a /= [9, 8, 7, 0, 0, 0])) error stop 28
+
+    ! Subscripts that use the elements that are read are evaluated once
+    b = 0
+    b(1,1) = 2
+    read(s, '(6i2)') n, b(b(1,1),1:n)
+    if (any(b(2,:) /= [7, 8, 9]) .or. b(1,1) /= 2) error stop 29
+    b = 0
+    b(1,1) = 1
+    read(s, '(6i2)') n, b(b(1,1),1:n)
+    if (any(b(1,:) /= [7, 8, 9])) error stop 30
+
+    ! A function that is not pure is called once
+    b = 0
+    calls = 0
+    s = ' 2 6 7 8 9'
+    read(s, '(6i2)') n, b(counted(1):n,counted(2):3)
+    if (any(b /= reshape([0, 0, 0, 6, 7, 0, 8, 9, 0], [3, 3]))) error stop 31
+    if (calls /= 2) error stop 32
+
+    ! The imaginary parts of a section
+    z = (0, 0)
+    s = ' 2 7 8'
+    read(s, '(i2,2f2.0)') n, z(1:n)%im
+    if (any(z /= [(0, 7), (0, 8), (0, 0)])) error stop 33
+
+    ! A loop whose bounds use the variable of an earlier loop, also in an array
+    a = 0
+    n = 2
+    k = 1
+    s = ' 1 2 3 4 5 6'
+    read(s, '(6i2)') (l(k), k=1,n), (a(m), m=k,sum(l(1:k-1))+1)
+    if (any(a /= [0, 0, 3, 4, 0, 0])) error stop 34
 
     print *, "ok"
 end program
