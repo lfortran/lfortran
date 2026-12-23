@@ -359,6 +359,24 @@ class ASRToLLVMVisitor;
                 !is_cptr_dummy_in_local_storage(v);
         }
 
+        // A procedure dummy argument (`m_type_declaration` resolving to a
+        // `Function_t` with underlying `FunctionType_t`) that is a procedure
+        // pointer or has intent(out)/intent(inout) is passed by reference
+        // (`fntype**`); any other procedure dummy is passed by value
+        // (`fntype*`). The function signature (`LLVMUtils::convert_args`) and
+        // call sites (`ASRToLLVMVisitor::convert_call_args`) must agree on this.
+        static inline bool is_procedure_dummy_passed_by_reference(
+                const ASR::Variable_t& v) {
+            return v.m_type_declaration &&
+                ASR::is_a<ASR::Function_t>(
+                    *ASRUtils::symbol_get_past_external(v.m_type_declaration)) &&
+                ASR::is_a<ASR::FunctionType_t>(
+                    *ASRUtils::type_get_past_pointer(v.m_type)) &&
+                (ASRUtils::is_pointer(v.m_type) ||
+                 v.m_intent == ASR::intentType::Out ||
+                 v.m_intent == ASR::intentType::InOut);
+        }
+
         // Returns the terminator of `bb`, or nullptr when `bb` is not
         // terminated yet. `llvm::BasicBlock::getTerminator()` asserts on a
         // block without a terminator from LLVM 23 on, so inspect the last
