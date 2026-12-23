@@ -32090,6 +32090,9 @@ public:
             // procedures don't resolve to it (they then get their own
             // implicit declaration locally).
             if (inferred_sym != nullptr || !compiler_options.implicit_typing || idl_var_pre_existing) return;
+            // The variable of an input/output implied do loop is a variable
+            // of the enclosing scope and has a value after the loop.
+            if (is_body_visitor && !in_array_constructor) return;
             ASR::symbol_t* implicit_sym = current_scope->get_symbol(idl_var_name_lower);
             if (implicit_sym == nullptr) return;
             if (!ASR::is_a<ASR::Variable_t>(*implicit_sym)) return;
