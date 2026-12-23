@@ -6879,6 +6879,19 @@ public:
                     ASR::make_IntegerConstant_t(al, expr->base.loc, -av, umin->m_type));
             }
             return expr;
+        } else if (ASR::is_a<ASR::Cast_t>(*expr)
+                && ASR::down_cast<ASR::Cast_t>(expr)->m_kind
+                    == ASR::cast_kindType::IntegerToInteger) {
+            ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(expr);
+            cast->m_arg = replace_loop_var_in_expr(cast->m_arg, var_sym, value, int_type);
+            ASR::expr_t* arg_val = ASRUtils::expr_value(cast->m_arg);
+            if (!arg_val) arg_val = cast->m_arg;
+            int64_t arg_value = 0;
+            if (ASRUtils::extract_int64_from_constant(arg_val, arg_value)) {
+                return ASRUtils::make_IntegerConstant_util(al, expr->base.loc,
+                    arg_value, cast->m_type);
+            }
+            return expr;
         } else if (ASR::is_a<ASR::IntegerConstant_t>(*expr)) {
             return expr;
         }
