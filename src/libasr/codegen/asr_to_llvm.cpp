@@ -29529,17 +29529,38 @@ public:
             ASRUtils::type_get_past_allocatable_pointer(type), module.get())};
     }
 
-    // For an implied DO loop with a unit increment that is lowered without a
-    // loop: defines its variable as the loop would, and returns the number of
-    // iterations.
+    // For the implied DO loop `(a(i), i = start, end)` of a READ that is
+    // lowered without a loop: checks the subscripts of the first and the last
+    // element, unless an earlier item failed, defines the loop variable as the
+    // loop would, and returns the number of iterations.
     llvm::Value* finish_unit_implied_do(ASR::ImpliedDoLoop_t* idl,
-            llvm::Value* start, llvm::Value* end) {
+            llvm::Value* start, llvm::Value* end, llvm::Value* iostat) {
         end = llvm_utils->convert_kind(end, start->getType());
         // The first value for which the loop does not run
-        llvm::Value* last = builder->CreateSelect(
-            builder->CreateICmpSGE(end, start),
+        llvm::Value* runs = builder->CreateICmpSGE(end, start);
+        llvm::Value* last = builder->CreateSelect(runs,
             builder->CreateAdd(end, llvm::ConstantInt::get(end->getType(), 1)), start);
         auto [var_ptr, var_type] = implied_do_variable(idl);
+        if (compiler_options.po.bounds_checking) {
+            llvm::Value* check = runs;
+            if (!llvm::isa<llvm::ConstantPointerNull>(iostat)) {
+                check = builder->CreateAnd(check, builder->CreateICmpEQ(
+                    llvm_utils->CreateLoad2(llvm_utils->i32, iostat),
+                    llvm::ConstantInt::get(llvm_utils->i32, 0)));
+            }
+            llvm::Value* loop_var = var_ptr;
+            llvm::Type* loop_var_type = var_type;
+            llvm_utils->create_if_else(check, [&]() {
+                int64_t ptr_loads_copy = ptr_loads;
+                ptr_loads = 0;
+                for (llvm::Value* index : {start, end}) {
+                    builder->CreateStore(llvm_utils->convert_kind(index,
+                        loop_var_type), loop_var);
+                    this->visit_expr(*idl->m_values[0]);
+                }
+                ptr_loads = ptr_loads_copy;
+            }, []() {});
+        }
         builder->CreateStore(llvm_utils->convert_kind(last, var_type), var_ptr);
         return builder->CreateSub(last, start);
     }
@@ -30161,7 +30182,7 @@ public:
                                     // Compute size: max(end - start + 1, 0)
                                     this->visit_expr_wrapper(idl->m_end, true);
                                     llvm::Value* end_idx = tmp;
-                                    llvm::Value* size = finish_unit_implied_do(idl, start_idx, end_idx);
+                                    llvm::Value* size = finish_unit_implied_do(idl, start_idx, end_idx, iostat);
                                     size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 
                                     if (is_string) {
@@ -30265,7 +30286,7 @@ public:
                                 // Compute size: max(end - start + 1, 0)
                                 this->visit_expr_wrapper(idl->m_end, true);
                                 llvm::Value* end_idx = tmp;
-                                llvm::Value* size = finish_unit_implied_do(idl, start_idx, end_idx);
+                                llvm::Value* size = finish_unit_implied_do(idl, start_idx, end_idx, iostat);
                                 // Convert size to i32
                                 size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 
