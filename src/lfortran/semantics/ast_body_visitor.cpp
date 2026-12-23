@@ -11159,6 +11159,7 @@ public:
         current_function_dependencies.clear(al);
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
+        statement_function_scope = current_scope;
 
         if (compiler_options.implicit_typing && implicit_mapping.size() != 0) {
             implicit_dictionary = implicit_mapping[get_hash(parent_scope->asr_owner)];

@@ -2784,6 +2784,9 @@ public:
     CompilerOptions &compiler_options;
     SymbolTable *current_scope;
     SymbolTable *statement_function_parent_scope = nullptr;
+    // The scope of the last statement function, which has no owner while its
+    // dummy arguments are declared.
+    SymbolTable *statement_function_scope = nullptr;
     // While a statement function is built: the statements of its host at the
     // statement function, and the scope that owns them.
     Vec<ASR::stmt_t*> *statement_function_host_body = nullptr;
@@ -4351,6 +4354,22 @@ public:
         return true;
     }
 
+    // The scope of the program unit or subprogram that contains the statement
+    // being visited in the body visitor. The scopes of BLOCK, ASSOCIATE,
+    // SELECT TYPE and SELECT RANK are nested in it; one has no owner until
+    // its construct has been visited.
+    SymbolTable* get_program_unit_scope() {
+        SymbolTable *scope = current_scope;
+        while (scope->parent != nullptr && scope != statement_function_scope
+                && (scope->asr_owner == nullptr
+                || (ASR::is_a<ASR::symbol_t>(*scope->asr_owner)
+                    && (ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner))
+                    || ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(scope->asr_owner)))))) {
+            scope = scope->parent;
+        }
+        return scope;
+    }
+
     // Declare `var_name` using the active implicit typing rules for the
     // current scope when `--implicit-typing` is enabled and `implicit none`
     // does not disable implicit typing for its leading letter. Returns
@@ -4371,10 +4390,13 @@ public:
         // If inside a statement function body, declare implicit
         // variables in the parent (enclosing) scope so they are
         // shared with the host scope, matching Fortran semantics.
-        SymbolTable* saved_scope = nullptr;
+        // Inside a construct, declare them in the program unit: they are
+        // not construct entities (F2023 19.4) and keep their value after it.
+        SymbolTable* saved_scope = current_scope;
         if (statement_function_parent_scope) {
-            saved_scope = current_scope;
             current_scope = statement_function_parent_scope;
+        } else if (is_body_visitor) {
+            current_scope = get_program_unit_scope();
         }
         ASR::intentType intent;
         if (std::find(current_procedure_args.begin(),
@@ -4392,9 +4414,7 @@ public:
             v = declare_implicit_variable(loc, var_name, intent, nullptr,
                 implicit_variable_storage(intent));
         }
-        if (saved_scope) {
-            current_scope = saved_scope;
-        }
+        current_scope = saved_scope;
         return v;
     }
 
