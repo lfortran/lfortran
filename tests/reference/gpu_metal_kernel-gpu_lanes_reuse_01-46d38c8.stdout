@@ -82,7 +82,7 @@ kernel void __lfortran_gpu_kernel_0_20gpu_lanes_reuse_01_m6scores(
         float acc_gpu;
         int d_gpu;
         int n_gpu;
-        device float* s_gpu = ((__workspace_extent_gpu) > 0) ? (__workspace_4 + ((long)__thread_id) * __workspace_extent_gpu) : nullptr;
+        device float* s_gpu = ((__workspace_extent_gpu) > 0) ? (__workspace_4 + ((int64_t)__thread_id) * __workspace_extent_gpu) : nullptr;
         int t_gpu;
         __gpu_loop_start_gpu = (1 + (((int)__gpu_lane) * 1));
         __gpu_loop_end_gpu = __dim_q_0_gpu;

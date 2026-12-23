@@ -46,6 +46,10 @@ src/bin/lfortran integration_tests/intrinsics_04.f90 -o intrinsics_04
 src/bin/lfortran integration_tests/system_clock_02.f90 -o system_clock_02
 ./system_clock_02
 
+# Unformatted files are binary; the Windows C runtime's text mode corrupts them.
+src/bin/lfortran integration_tests/file_unformatted_binary_01.f90 -o file_unformatted_binary_01
+./file_unformatted_binary_01
+
 
 # Run all tests (does not work on Windows yet):
 cmake --version

@@ -29,15 +29,15 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_14gpu_
     m = __gpu_buf_m[((int)(1) - (1))];
     s = __gpu_buf_s[((int)(1) - (1))];
     {
-        long __gpu_frame;
+        int64_t __gpu_frame;
         int __gpu_frame_i__dc;
-        if ((((long)i__dc) < (((long)1) + ((long)9)))) {
-            __gpu_frame = ((((long)i__dc) - ((((long)1) + ((long)9)) - ((((long)9) + (((long)1) - ((long)1))) / ((long)1)))) * ((long)1));
-            if ((__gpu_frame < ((long)9))) {
-                if ((__gpu_frame < ((long)9))) {
-                    __gpu_frame_i__dc = ((int)(((long)1) + __gpu_frame));
+        if ((((int64_t)i__dc) < (((int64_t)1) + ((int64_t)9)))) {
+            __gpu_frame = ((((int64_t)i__dc) - ((((int64_t)1) + ((int64_t)9)) - ((((int64_t)9) + (((int64_t)1) - ((int64_t)1))) / ((int64_t)1)))) * ((int64_t)1));
+            if ((__gpu_frame < ((int64_t)9))) {
+                if ((__gpu_frame < ((int64_t)9))) {
+                    __gpu_frame_i__dc = ((int)(((int64_t)1) + __gpu_frame));
                 } else {
-                    __gpu_frame_i__dc = ((int)(((((long)100) + ((long)1)) - ((long)0)) + (__gpu_frame - ((long)9))));
+                    __gpu_frame_i__dc = ((int)(((((int64_t)100) + ((int64_t)1)) - ((int64_t)0)) + (__gpu_frame - ((int64_t)9))));
                 }
                 a[((int)(__gpu_frame_i__dc) - (1))] = __gpu_frame_i__dc;
                 {

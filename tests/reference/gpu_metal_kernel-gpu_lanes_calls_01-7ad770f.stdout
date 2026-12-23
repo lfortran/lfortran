@@ -236,7 +236,7 @@ kernel void __lfortran_gpu_kernel_1_18gpu_lanes_calls_01(
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_2_18gpu_lanes_calls_01 {
-    long offset_gpu;
+    int64_t offset_gpu;
     int __gpu_lanes_gpu;
 };
 
@@ -247,7 +247,7 @@ kernel void __lfortran_gpu_kernel_2_18gpu_lanes_calls_01(
     uint __gpu_grid_thread [[thread_position_in_grid]],
     uint __gpu_simd_lane [[thread_index_in_simdgroup]])
 {
-    long offset_gpu = __scalar_args.offset_gpu;
+    int64_t offset_gpu = __scalar_args.offset_gpu;
     int __gpu_lanes_gpu = __scalar_args.__gpu_lanes_gpu;
     uint __thread_id = __gpu_grid_thread / (uint)__gpu_lanes_gpu;
     int __gpu_lane = (int)(__gpu_grid_thread % (uint)__gpu_lanes_gpu);
@@ -264,8 +264,8 @@ kernel void __lfortran_gpu_kernel_2_18gpu_lanes_calls_01(
         int __gpu_loop_end_gpu;
         int __gpu_loop_group_gpu;
         int __gpu_loop_start_gpu;
-        long position_gpu;
-        position_gpu = (offset_gpu + ((long)(r__dc2_gpu - 1)));
+        int64_t position_gpu;
+        position_gpu = (offset_gpu + ((int64_t)(r__dc2_gpu - 1)));
         __gpu_loop_start_gpu = (1 + (((int)__gpu_lane) * 1));
         __gpu_loop_end_gpu = k_gpu;
         d_gpu = __gpu_loop_start_gpu;

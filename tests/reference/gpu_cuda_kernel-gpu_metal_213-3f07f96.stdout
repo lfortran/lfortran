@@ -248,7 +248,7 @@ struct __ScalarArgs___lfortran_gpu_kernel_4_13gpu_metal_213 {
 
 extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_13gpu_metal_213(
     double* __restrict__ d,
-    long* __restrict__ k,
+    int64_t* __restrict__ k,
     __ScalarArgs___lfortran_gpu_kernel_4_13gpu_metal_213 __scalar_args)
 {
     int __lb_d_0 = __scalar_args.__lb_d_0;
@@ -261,6 +261,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_13gpu_
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc4 = (__flat_idx + 1);
     d[((int)(i__dc4) - (__lb_d_0))] =   1.00000000000000000e+00;
-    k[((int)(i__dc4) - (__lb_k_0))] = ((long)3);
+    k[((int)(i__dc4) - (__lb_k_0))] = ((int64_t)3);
 }
 
