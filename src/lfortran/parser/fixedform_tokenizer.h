@@ -29,6 +29,7 @@ public:
     std::vector<Location> locations;
 
     bool tokenized = false;
+    bool openmp_enabled = false;
     unsigned int token_pos = 0;
 
 public:

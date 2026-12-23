@@ -1019,13 +1019,14 @@ R"(
         std::vector<std::string> build_order =
             ASRUtils::determine_module_dependencies(x);
         for (auto &name : build_order) {
-            if (startswith(name, "lfortran_intrinsic") ||
-                    to_lower(name) == "iso_c_binding") {
-                continue;
-            }
             ASR::symbol_t* sym = x.m_symtab->get_symbol(name);
             LCOMPILERS_ASSERT(sym && ASR::is_a<ASR::Module_t>(*sym));
             ASR::Module_t* module = ASR::down_cast<ASR::Module_t>(sym);
+            if (startswith(name, "lfortran_intrinsic")
+                    || (module->m_intrinsic && to_lower(name) == "iso_c_binding")
+                    || ASRUtils::is_runtime_omp_lib_module(*module)) {
+                continue;
+            }
             if (modules_with_variables.insert(module).second) {
                 unit_src += declare_module_variables(*module);
             }
@@ -1093,11 +1094,11 @@ R"(
             intrinsic_module = false;
         }
 
-        if(to_lower(x.m_name) == "omp_lib" ||
-                (x.m_intrinsic && startswith(to_lower(x.m_name), "__lcompilers_runtime_omp_lib"))) {
+        if (ASRUtils::is_runtime_omp_lib_module(x)) {
             headers.insert("omp.h");
             return;
-        } else if (to_lower(x.m_name) == "iso_c_binding" || to_lower(x.m_name) == "lfortran_intrinsic_iso_c_binding") {
+        } else if (x.m_intrinsic && (to_lower(x.m_name) == "iso_c_binding"
+                || to_lower(x.m_name) == "lfortran_intrinsic_iso_c_binding")) {
             return;
         }
 

@@ -1563,7 +1563,8 @@ class CaffeineTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
                         HOME=str(self.directory), CONDA_PREFIX=str(self.directory),
                         CI_CALLS=str(self.calls), CI_REAL_GIT=self.git, CI_OS="Linux",
-                        CI_FPM_PRESENT="true", CI_MPI_PRESENT="false", CAF_IMAGES="2")
+                        CI_FPM_PRESENT="true", CI_MPI_PRESENT="false", CAF_IMAGES="2",
+                        CXX="clang++")
         for key in ("LFORTRAN_CI_SCOPE", "LFORTRAN_COARRAY_BASE", "LFORTRAN_COARRAY_HEAD"):
             self.env.pop(key, None)
         (self.directory / "integration_tests").mkdir()
@@ -1598,6 +1599,7 @@ class CaffeineTests(unittest.TestCase):
             "key = name\n"
             "if name == 'run-fpm.sh': key = 'unit' if args[0] == 'test' else 'info'\n"
             "if name == 'lfortran' and args == ['--version']: key = 'version'\n"
+            "if name == 'caf' and not os.environ.get('CI_REFERENCE_ENV'): key = 'lfortran'\n"
             "if name == 'pixi': key = args[3]\n"
             "with open(os.environ['CI_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': name, 'args': args, 'key': key,\n"
@@ -1625,6 +1627,11 @@ class CaffeineTests(unittest.TestCase):
             "        if dest.name == 'caffeine':\n"
             "            for tool in ('install.sh', 'run-fpm.sh'):\n"
             "                target = dest / tool\n"
+            "                target.write_text(Path(__file__).read_text())\n"
+            "                target.chmod(0o755)\n"
+            "            (dest / 'inst/bin').mkdir(parents=True)\n"
+            "            for tool in ('caf', 'cafrun'):\n"
+            "                target = dest / 'inst/bin' / tool\n"
             "                target.write_text(Path(__file__).read_text())\n"
             "                target.chmod(0o755)\n"
             "        else:\n"
@@ -1719,8 +1726,11 @@ class CaffeineTests(unittest.TestCase):
         result, calls = self.run_caffeine(CAF_IMAGES="3", LFORTRAN_TEST_SUITE="smoke")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_capability_coverage(calls, default_images="3")
-        self.assertFalse({call["command"] for call in calls} &
-                         {"micromamba", "mpifort", "cmake", "caf", "cafrun", "pixi"})
+        self.assertFalse(any(call["command"] in {"micromamba", "mpifort", "cmake", "cafrun", "pixi"}
+                             for call in calls))
+        self.assertFalse(any(call["command"] == "caf" and
+                             call["reference"] == "coarray-reference"
+                             for call in calls))
         self.assertTrue((sentinel / "unowned").exists())
         self.assertIn("unchanged", result.stdout + result.stderr)
 
@@ -1734,7 +1744,8 @@ class CaffeineTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assert_capability_coverage(calls)
                 references = [call for call in calls if call["command"] == "caf" and
-                              call["args"] != ["--version"]]
+                              call["args"] != ["--version"] and
+                              call["reference"] == "coarray-reference"]
                 self.assertEqual(len(references), 2)
                 self.assertIn("integration_tests/coarrays_51_m.f90", references[1]["args"])
                 self.assertEqual([call["args"] for call in calls if call["command"] == "cafrun" and
@@ -1750,8 +1761,11 @@ class CaffeineTests(unittest.TestCase):
         result, calls = self.run_caffeine("exhaustive", CI_OS="Darwin", CC=cc, CXX=cxx)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_capability_coverage(calls, cc=cc, cxx=cxx)
-        self.assertFalse({call["command"] for call in calls} &
-                         {"mpifort", "cmake", "caf", "cafrun", "pixi"})
+        self.assertFalse(any(call["command"] in {"mpifort", "cmake", "cafrun", "pixi"}
+                             for call in calls))
+        self.assertFalse(any(call["command"] == "caf" and
+                             call["reference"] == "coarray-reference"
+                             for call in calls))
 
     def test_missing_fpm_fails_before_unit_tests(self):
         result, calls = self.run_caffeine(CI_FPM_PRESENT="false")
@@ -1768,7 +1782,8 @@ class CaffeineTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assert_capability_coverage(calls)
                 reference = [call for call in calls if call["command"] in
-                             ("mpifort", "cmake", "caf", "cafrun")]
+                             ("mpifort", "cmake", "caf", "cafrun") and
+                             call["reference"] == "coarray-reference"]
                 self.assertTrue(reference)
                 for call in reference:
                     self.assertEqual(call["reference"], "coarray-reference", call)

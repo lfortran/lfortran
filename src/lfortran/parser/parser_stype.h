@@ -56,9 +56,21 @@ struct EndStmt {
     Location loc;
 };
 
+struct StmtEnd {
+    AST::ast_t *stmt;
+    int64_t end_label;
+    Location end_loc;
+};
+
 struct ContainsEnd {
     Vec<AST::ast_t*> contains;
     EndStmt end;
+};
+
+struct SelectBodyEnd {
+    Vec<AST::ast_t*> stmts;
+    int64_t end_label;
+    Location end_loc;
 };
 
 union YYSTYPE {
@@ -68,7 +80,9 @@ union YYSTYPE {
     IntSuffix int_suffix;
     StrPrefix str_prefix;
     EndStmt end_stmt;
+    StmtEnd stmt_end;
     ContainsEnd *contains_end;
+    SelectBodyEnd *select_body_end;
 
     AST::ast_t* ast;
     Vec<AST::ast_t*> vec_ast;

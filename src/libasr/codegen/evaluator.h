@@ -99,6 +99,16 @@ public:
     void mlir_to_llvm(llvm::LLVMContext &ctx);
 };
 
+struct ASRObjectEmbedConfig {
+    std::string module_name;
+    std::string elf_section_name;
+    std::string macho_section_name;
+    std::string coff_section_name;
+    std::string payload_symbol_name;
+    std::string guard_symbol_name;
+    std::string guard_ref_name;
+};
+
 class LLVMEvaluator
 {
 private:
@@ -145,7 +155,8 @@ public:
     void save_object_file(llvm::Module &m, const std::string &filename);
     void create_empty_object_file(const std::string &filename);
     void create_asr_object_file(const std::string &filename,
-        const std::string &payload);
+        const std::string &payload,
+        const ASRObjectEmbedConfig &embed_config);
     void opt(llvm::Module &m);
     static std::string module_to_string(llvm::Module &m);
     static void print_version_message();

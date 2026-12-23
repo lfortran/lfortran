@@ -7228,10 +7228,6 @@ filename = "openmp_threadprivate_program_01.f90"
 asr_openmp = true
 
 [[test]]
-filename = "errors/openmp_default_01.f90"
-asr_openmp = true
-
-[[test]]
 filename = "errors/openmp_missing_end_01.f90"
 asr_openmp = true
 
@@ -7266,10 +7262,6 @@ pass = "openmp"
 options = "--openmp"
 
 [[test]]
-filename = "errors/openmp_default_02.f90"
-asr_openmp = true
-
-[[test]]
 filename = "errors/openmp_default_03.f90"
 asr_openmp = true
 
@@ -7279,6 +7271,14 @@ asr_openmp = true
 
 [[test]]
 filename = "errors/openmp_default_05.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_default_06.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_default_07.f90"
 asr_openmp = true
 
 [[test]]
@@ -7370,6 +7370,11 @@ asr_openmp = true
 filename = "errors/openmp_host_proc_value_01.f90"
 pass = "openmp"
 options = "--openmp"
+
+[[test]]
+filename = "errors/openmp_implicit_none_01.f90"
+semantics_only_cc = true
+options = "--openmp --implicit-typing"
 
 [[test]]
 filename = "errors/intrinsics3.f90"
@@ -9212,6 +9217,15 @@ semantics_only_cc = true
 filename = "errors/use_intrinsic_nonintrinsic_01.f90"
 semantics_only_cc = true
 
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_02.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_03.f90"
+options = "--implicit-interface"
+show_asr_with_cc = true
+
 # PASS and NOPASS are allowed only on derived-type procedure pointer components.
 [[test]]
 filename = "errors/misplaced_pass_nopass_01.f90"
@@ -9307,3 +9321,13 @@ options = "-fdefault-real-8 --disable-realloc-lhs-arrays"
 [[test]]
 filename = "errors/submodule_shadow_conflicts.f90"
 semantics_only_cc = true
+
+[[test]]
+filename = "errors/ignore_tkr_err_01.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "ignore_tkr_01.f90"
+asr = true
+fortran = true
+options = "--openmp"

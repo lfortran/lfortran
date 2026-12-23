@@ -590,7 +590,7 @@ int emit_tokens(const std::string &infile, bool line_numbers, CompilerOptions &c
     }
     auto res = LCompilers::LFortran::tokens(al, input, diagnostics, &stypes, &locations,
         compiler_options.fixed_form, compiler_options.continue_compilation,
-        compiler_options.c_preprocessor);
+        compiler_options.c_preprocessor, compiler_options.openmp);
     // A warning of the tokenizer that the warning controls promote fails it
     bool promoted = diagnostics.apply_warning_controls(
         compiler_options.warning_controls) > 0;
@@ -805,6 +805,47 @@ int verify_asr_input(const std::string &infile,
     return verified ? 0 : 1;
 }
 
+int emit_asr_from_tu(LCompilers::ASR::TranslationUnit_t *asr,
+    LCompilers::LocationManager &lm,
+    LCompilers::PassManager &pass_manager,
+    CompilerOptions &compiler_options,
+    bool has_error_w_cc)
+{
+    Allocator al(64*1024*1024);
+    compiler_options.po.always_run = true;
+    compiler_options.po.run_fun = "f";
+
+    LCompilers::diag::Diagnostics diagnostics;
+    pass_manager.apply_passes(al, asr, compiler_options.po, diagnostics);
+    std::cerr << diagnostics.render(lm, compiler_options);
+    if (diagnostics.has_error()) {
+        return 1;
+    }
+    if (compiler_options.po.tree) {
+        std::cout << LCompilers::pickle_tree(*asr,
+            compiler_options.use_colors, compiler_options.po.with_intrinsic_mods) << std::endl;
+    } else if (compiler_options.po.json) {
+        std::cout << LCompilers::pickle_json(*asr, lm, compiler_options.po.no_loc, compiler_options.po.with_intrinsic_mods) << std::endl;
+    } else if (compiler_options.po.visualize) {
+        std::string astr_data_json = LCompilers::pickle_json(*asr, lm, compiler_options.po.no_loc, compiler_options.po.with_intrinsic_mods);
+        return visualize_json(astr_data_json, compiler_options.platform);
+    } else {
+        if (compiler_options.po.clojure) {
+            LCompilers::ASRTextOptions text_options;
+            text_options.form = compiler_options.po.no_member_names
+                ? LCompilers::ASRTextForm::Positional
+                : LCompilers::ASRTextForm::Named;
+            text_options.indent = compiler_options.indent;
+            std::cout << LCompilers::asr_to_text(*asr, text_options) << std::endl;
+        } else {
+            std::cout << LCompilers::pickle(*asr,
+                compiler_options.use_colors, compiler_options.indent,
+                compiler_options.po.with_intrinsic_mods, false) << std::endl;
+        }
+    }
+    return has_error_w_cc;
+}
+
 [[maybe_unused]] int emit_asr(const std::string &infile,
     LCompilers::PassManager& pass_manager,
     CompilerOptions &compiler_options, bool from_asr=false)
@@ -853,44 +894,8 @@ int verify_asr_input(const std::string &infile,
         }
         return 0;
     }
-    LCompilers::ASR::TranslationUnit_t* asr = r.result;
-
-    Allocator al(64*1024*1024);
-    compiler_options.po.always_run = true;
-    compiler_options.po.run_fun = "f";
-
-    // What was reported so far is printed already; a pass reports warnings
-    // and hard errors by adding them, and after an error there is no ASR to
-    // print.
-    diagnostics.diagnostics.clear();
-    pass_manager.apply_passes(al, asr, compiler_options.po, diagnostics);
-    std::cerr << diagnostics.render(lm, compiler_options);
-    if (diagnostics.has_error()) {
-        return 1;
-    }
-    if (compiler_options.po.tree) {
-        std::cout << LCompilers::pickle_tree(*asr,
-            compiler_options.use_colors, compiler_options.po.with_intrinsic_mods) << std::endl;
-    } else if (compiler_options.po.json) {
-        std::cout << LCompilers::pickle_json(*asr, lm, compiler_options.po.no_loc, compiler_options.po.with_intrinsic_mods) << std::endl;
-    } else if (compiler_options.po.visualize) {
-        std::string astr_data_json = LCompilers::pickle_json(*asr, lm, compiler_options.po.no_loc, compiler_options.po.with_intrinsic_mods);
-        return visualize_json(astr_data_json, compiler_options.platform);
-    } else {
-        if (compiler_options.po.clojure) {
-            LCompilers::ASRTextOptions text_options;
-            text_options.form = compiler_options.po.no_member_names
-                ? LCompilers::ASRTextForm::Positional
-                : LCompilers::ASRTextForm::Named;
-            text_options.indent = compiler_options.indent;
-            std::cout << LCompilers::asr_to_text(*asr, text_options) << std::endl;
-        } else {
-            std::cout << LCompilers::pickle(*asr,
-                compiler_options.use_colors, compiler_options.indent,
-                compiler_options.po.with_intrinsic_mods, false) << std::endl;
-        }
-    }
-    return has_error_w_cc;
+    return emit_asr_from_tu(r.result, lm, pass_manager, compiler_options,
+        has_error_w_cc);
 }
 
 int emit_cpp(const std::string &infile, CompilerOptions &compiler_options)
@@ -1095,6 +1100,47 @@ int emit_fortran(const std::string &infile, LCompilers::PassManager& pass_manage
     }
 }
 
+int dump_all_passes_from_tu(LCompilers::ASR::TranslationUnit_t *asr,
+        LCompilers::LocationManager &lm,
+        CompilerOptions &compiler_options,
+        LCompilers::PassManager &pass_manager) {
+    Allocator al(64*1024*1024);
+    compiler_options.po.always_run = true;
+    compiler_options.po.run_fun = "f";
+    LCompilers::diag::Diagnostics pass_diag;
+    pass_manager.dump_all_passes(al, asr, compiler_options.po, pass_diag, lm);
+    std::cerr << pass_diag.render(lm, compiler_options);
+    if (pass_diag.has_error()) return 1;
+
+    if (compiler_options.gpu_backend == "metal") {
+        LCompilers::diag::Diagnostics metal_diag;
+        LCompilers::Result<std::string> metal_res =
+            LCompilers::asr_to_metal(al, *asr, metal_diag, compiler_options);
+        if (metal_res.ok) {
+            std::ofstream outfile("pass_metal_codegen.metal");
+            outfile << metal_res.result << "\n";
+            outfile.close();
+        } else {
+            std::cerr << metal_diag.render(lm, compiler_options);
+            std::cerr << "Metal code generation failed.\n";
+        }
+    }
+    if (compiler_options.gpu_backend == "cuda") {
+        LCompilers::diag::Diagnostics cuda_diag;
+        LCompilers::Result<std::string> cuda_res =
+            LCompilers::asr_to_cuda(al, *asr, cuda_diag, compiler_options);
+        if (cuda_res.ok) {
+            std::ofstream outfile("pass_cuda_codegen.cu");
+            outfile << cuda_res.result << "\n";
+            outfile.close();
+        } else {
+            std::cerr << cuda_diag.render(lm, compiler_options);
+            std::cerr << "CUDA code generation failed.\n";
+        }
+    }
+    return 0;
+}
+
 int dump_all_passes(const std::string &infile, CompilerOptions &compiler_options,
                         LCompilers::PassManager &pass_manager) {
     std::string input = read_file_ok(infile);
@@ -1112,45 +1158,11 @@ int dump_all_passes(const std::string &infile, CompilerOptions &compiler_options
     LCompilers::Result<LCompilers::ASR::TranslationUnit_t*> asr = fe.get_asr2(input, lm, diagnostics);
     std::cerr << diagnostics.render(lm, compiler_options);
     if (asr.ok) {
-        Allocator al(64*1024*1024);
-        compiler_options.po.always_run = true;
-        compiler_options.po.run_fun = "f";
-        LCompilers::diag::Diagnostics pass_diag;
-        pass_manager.dump_all_passes(al, asr.result, compiler_options.po, pass_diag, lm);
-        std::cerr << pass_diag.render(lm, compiler_options);
-        if (pass_diag.has_error()) return 1;
-
-        if (compiler_options.gpu_backend == "metal") {
-            LCompilers::diag::Diagnostics metal_diag;
-            LCompilers::Result<std::string> metal_res =
-                LCompilers::asr_to_metal(al, *asr.result, metal_diag, compiler_options);
-            if (metal_res.ok) {
-                std::ofstream outfile("pass_metal_codegen.metal");
-                outfile << metal_res.result << "\n";
-                outfile.close();
-            } else {
-                std::cerr << metal_diag.render(lm, compiler_options);
-                std::cerr << "Metal code generation failed.\n";
-            }
-        }
-        if (compiler_options.gpu_backend == "cuda") {
-            LCompilers::diag::Diagnostics cuda_diag;
-            LCompilers::Result<std::string> cuda_res =
-                LCompilers::asr_to_cuda(al, *asr.result, cuda_diag, compiler_options);
-            if (cuda_res.ok) {
-                std::ofstream outfile("pass_cuda_codegen.cu");
-                outfile << cuda_res.result << "\n";
-                outfile.close();
-            } else {
-                std::cerr << cuda_diag.render(lm, compiler_options);
-                std::cerr << "CUDA code generation failed.\n";
-            }
-        }
+        return dump_all_passes_from_tu(asr.result, lm, compiler_options, pass_manager);
     } else {
         LCOMPILERS_ASSERT(diagnostics.has_error())
         return 1;
     }
-    return 0;
 }
 
 int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
@@ -1222,7 +1234,7 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
             if (!m->m_parent_module) {
                 modfile_name = std::string(m->m_name) + ".mod";
             } else {
-                modfile_name = std::string(m->m_parent_module) + "@" + std::string(m->m_name) + ".smod";
+                modfile_name = std::string(m->m_name) + ".smod";
             }
 
             std::filesystem::path filename { modfile_name };
@@ -1243,11 +1255,16 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
                 }
             }
 
-            // Create an empty modfile for submodules using submodule name to satify CMAKE condition.
+            // Create an empty modfile for submodules using submodule name to satisfy CMAKE condition.
             if (m->m_parent_module) {
-                std::filesystem::path emptyfile_filename { std::string(m->m_name) + ".mod" };
+                std::string submod_name = m->m_name;
+                auto at_pos = submod_name.rfind('@');
+                if (at_pos != std::string::npos) {
+                    submod_name = submod_name.substr(at_pos + 1);
+                }
+                std::filesystem::path emptyfile_filename { submod_name + ".mod" };
                 std::filesystem::path emptyfile_fullpath = compiler_options.po.mod_files_dir / emptyfile_filename;
-                {
+                if (!std::filesystem::exists(emptyfile_fullpath)) {
                     std::ofstream emptyfile_out(emptyfile_fullpath);
                 }
             }
@@ -1375,6 +1392,19 @@ int emit_asm(const std::string &infile, LCompilers::PassManager& pass_manager,
     }
 }
 
+LCompilers::ASRObjectEmbedConfig lfortran_asr_embed_config() {
+    return LCompilers::ASRObjectEmbedConfig{
+        /*module_name=*/"lfortran_asr",
+        /*elf_section_name=*/".lfortran_asr",
+        /*macho_section_name=*/"__DATA,__lfortran_asr",
+        /*coff_section_name=*/".lfrtasr",
+        /*payload_symbol_name=*/"__lfortran_asr_payload",
+        /*guard_symbol_name=*/
+            "__lfortran_monolithic_object_must_be_linked_with_lfortran_or_compiled_with_separate_compilation",
+        /*guard_ref_name=*/"__lfortran_asr_guard_ref",
+    };
+}
+
 int compile_src_to_object_file(const std::string &infile,
         const std::string &outfile,
         bool time_report,
@@ -1483,7 +1513,7 @@ int compile_src_to_object_file(const std::string &infile,
             }
         }
         LCompilers::LLVMEvaluator e(compiler_options);
-        e.create_asr_object_file(outfile, payload);
+        e.create_asr_object_file(outfile, payload, lfortran_asr_embed_config());
         t2 = std::chrono::high_resolution_clock::now();
         time_llvm_to_bin = std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
         if (time_report) {
@@ -2003,6 +2033,61 @@ std::string resolve_coarray_lib_dir(const std::string &explicit_dir,
     return "";
 }
 
+int compile_generated_source_to_object_file(const std::string &src,
+        const std::string &extension, const std::string &compiler,
+        const std::string &options, const std::string &outfile,
+        bool verbose) {
+    std::string srcfile = temp_dir.file(
+        std::filesystem::path(outfile).filename().string() + extension);
+    {
+        std::ofstream out;
+        out.open(srcfile);
+        out << src;
+    }
+
+    std::string cmd = compiler + " " + options + " -o " + quote_path(outfile)
+        + " -c " + quote_path(srcfile);
+    if (verbose) {
+        std::cout << cmd << std::endl;
+    }
+    int err = system(cmd.c_str());
+    if (err) {
+        std::cout << "The command '" + cmd + "' failed." << std::endl;
+        return 11;
+    }
+    return 0;
+}
+
+int compile_c_source_to_object_file(const std::string &src,
+        const std::string &outfile, bool verbose,
+        const std::string &rtlib_header_dir,
+        const CompilerOptions &compiler_options) {
+    std::string CC = get_c_compiler("gcc");
+    std::string options = " -I" + rtlib_header_dir
+        + relocation_model_flag(compiler_options.relocation_model);
+    return compile_generated_source_to_object_file(
+        src, ".c", CC, options, outfile, verbose);
+}
+
+int compile_cpp_source_to_object_file(const std::string &src,
+        const std::string &outfile, bool verbose, bool kokkos,
+        const std::string &rtlib_header_dir,
+        const CompilerOptions &compiler_options) {
+    std::string CXX = "g++";
+    std::string options;
+    if (compiler_options.openmp) {
+        options += "-fopenmp ";
+    }
+    if (kokkos) {
+        std::string kokkos_includedir = LCompilers::LFortran::get_kokkos_includedir();
+        options += "-std=c++17 -I" + kokkos_includedir;
+    }
+    options += " -I" + rtlib_header_dir;
+    options += relocation_model_flag(compiler_options.relocation_model);
+    return compile_generated_source_to_object_file(
+        src, ".cpp", CXX, options, outfile, verbose);
+}
+
 int compile_to_object_file_cpp(const std::string &infile,
         const std::string &outfile, bool verbose,
         bool assembly, bool kokkos, const std::string &rtlib_header_dir,
@@ -2100,35 +2185,9 @@ int compile_to_object_file_cpp(const std::string &infile,
     if (assembly) {
         throw LCompilers::LCompilersException("Not implemented");
     } else {
-        std::string cppfile = temp_dir.file(
-            std::filesystem::path(outfile).filename().string() + ".cpp");
-        {
-            std::ofstream out;
-            out.open(cppfile);
-            out << src;
-        }
-
-        std::string CXX = "g++";
-        std::string options;
-        if (compiler_options.openmp) {
-            options += "-fopenmp ";
-        }
-        if (kokkos) {
-            std::string kokkos_includedir = LCompilers::LFortran::get_kokkos_includedir();
-            options += "-std=c++17 -I" + kokkos_includedir;
-        }
-        options += " -I" + rtlib_header_dir;
-        options += relocation_model_flag(compiler_options.relocation_model);
-        std::string cmd = CXX + " " + options + " -o " + quote_path(outfile)
-            + " -c " + quote_path(cppfile);
-        if (verbose) {
-            std::cout << cmd << std::endl;
-        }
-        int err = system(cmd.c_str());
-        if (err) {
-            std::cout << "The command '" + cmd + "' failed." << std::endl;
-            return 11;
-        }
+        int err = compile_cpp_source_to_object_file(
+            src, outfile, verbose, kokkos, rtlib_header_dir, compiler_options);
+        if (err) return err;
     }
 
     return 0;
@@ -2230,27 +2289,9 @@ int compile_to_object_file_c(const std::string &infile,
     if (assembly) {
         throw LCompilers::LCompilersException("Not implemented");
     } else {
-        std::string cfile = temp_dir.file(
-            std::filesystem::path(outfile).filename().string() + ".c");
-        {
-            std::ofstream out;
-            out.open(cfile);
-            out << src;
-        }
-
-        std::string CC = get_c_compiler("gcc");
-        std::string options = " -I" + rtlib_header_dir
-            + relocation_model_flag(compiler_options.relocation_model);
-        std::string cmd = CC + " " + options + " -o " + quote_path(outfile)
-            + " -c " + quote_path(cfile);
-        if (verbose) {
-            std::cout << cmd << std::endl;
-        }
-        int err = system(cmd.c_str());
-        if (err) {
-            std::cout << "The command '" + cmd + "' failed." << std::endl;
-            return 11;
-        }
+        int err = compile_c_source_to_object_file(
+            src, outfile, verbose, rtlib_header_dir, compiler_options);
+        if (err) return err;
     }
 
     return 0;
@@ -2263,6 +2304,43 @@ bool is_fortran_source_file(const std::string &path) {
         || LCompilers::endswith(path, ".f")
         || LCompilers::endswith(path, ".F90")
         || LCompilers::endswith(path, ".F");
+}
+
+bool is_known_non_fortran_source_or_ir(const std::string &path) {
+    return LCompilers::endswith(path, ".c")
+        || LCompilers::endswith(path, ".C")
+        || LCompilers::endswith(path, ".cc")
+        || LCompilers::endswith(path, ".cpp")
+        || LCompilers::endswith(path, ".cxx")
+        || LCompilers::endswith(path, ".m")
+        || LCompilers::endswith(path, ".mm")
+        || LCompilers::endswith(path, ".s")
+        || LCompilers::endswith(path, ".S")
+        || LCompilers::endswith(path, ".ll")
+        || LCompilers::endswith(path, ".bc");
+}
+
+bool is_object_or_archive_file(const std::string &path) {
+    return LCompilers::endswith(path, ".o")
+        || LCompilers::endswith(path, ".obj")
+        || LCompilers::endswith(path, ".a")
+        || LCompilers::endswith(path, ".lib")
+        || LCompilers::endswith(path, ".so")
+        || LCompilers::endswith(path, ".dylib");
+}
+
+bool check_fortran_source_inputs_only(
+        const std::vector<std::string> &files,
+        const char *option_name) {
+    for (const std::string &f : files) {
+        if (is_known_non_fortran_source_or_ir(f) || is_object_or_archive_file(f)) {
+            std::cerr << "error: '" << option_name
+                << "' does not support non-Fortran input file '" << f << "'"
+                << std::endl;
+            return false;
+        }
+    }
+    return true;
 }
 
 void shift_diagnostics_locations(LCompilers::diag::Diagnostics &diags,
@@ -2680,81 +2758,18 @@ LCompilers::Result<LCompilers::ASR::TranslationUnit_t *> assemble_monolithic_asr
     if (time_file_read_us) *time_file_read_us = total_read_us;
     if (time_src_to_asr_us) *time_src_to_asr_us = total_src_to_asr_us;
 
-    if (!asr_res.ok || diagnostics.has_error()) {
+    if (!asr_res.ok || (!compiler_options.continue_compilation && diagnostics.has_error())) {
         return LCompilers::Error();
     }
     return asr_res.result;
-}
-
-int compile_c_source_to_object_file(const std::string &src,
-        const std::string &outfile, bool verbose,
-        const std::string &rtlib_header_dir,
-        const CompilerOptions &compiler_options) {
-    std::string cfile = temp_dir.file(
-        std::filesystem::path(outfile).filename().string() + ".c");
-    {
-        std::ofstream out;
-        out.open(cfile);
-        out << src;
-    }
-
-    std::string CC = get_c_compiler("gcc");
-    std::string options = " -I" + rtlib_header_dir
-        + relocation_model_flag(compiler_options.relocation_model);
-    std::string cmd = CC + " " + options + " -o " + quote_path(outfile)
-        + " -c " + quote_path(cfile);
-    if (verbose) {
-        std::cout << cmd << std::endl;
-    }
-    int err = system(cmd.c_str());
-    if (err) {
-        std::cout << "The command '" + cmd + "' failed." << std::endl;
-        return 11;
-    }
-    return 0;
-}
-
-int compile_cpp_source_to_object_file(const std::string &src,
-        const std::string &outfile, bool verbose, bool kokkos,
-        const std::string &rtlib_header_dir,
-        const CompilerOptions &compiler_options) {
-    std::string cppfile = temp_dir.file(
-        std::filesystem::path(outfile).filename().string() + ".cpp");
-    {
-        std::ofstream out;
-        out.open(cppfile);
-        out << src;
-    }
-
-    std::string CXX = "g++";
-    std::string options;
-    if (compiler_options.openmp) {
-        options += "-fopenmp ";
-    }
-    if (kokkos) {
-        std::string kokkos_includedir = LCompilers::LFortran::get_kokkos_includedir();
-        options += "-std=c++17 -I" + kokkos_includedir;
-    }
-    options += " -I" + rtlib_header_dir;
-    options += relocation_model_flag(compiler_options.relocation_model);
-    std::string cmd = CXX + " " + options + " -o " + quote_path(outfile)
-        + " -c " + quote_path(cppfile);
-    if (verbose) {
-        std::cout << cmd << std::endl;
-    }
-    int err = system(cmd.c_str());
-    if (err) {
-        std::cout << "The command '" + cmd + "' failed." << std::endl;
-        return 11;
-    }
-    return 0;
 }
 
 bool module_defined_in_foreign_symbols(
         const LCompilers::ASR::Module_t &m,
         const std::unordered_set<std::string> &foreign_defined_symbols) {
     if (foreign_defined_symbols.empty()) return false;
-    std::string prefix = "__module_" + LCompilers::to_lower(m.m_name) + "_";
+    std::string prefix = LCompilers::ASRUtils::mangle_module_prefix(
+        LCompilers::to_lower(m.m_name));
     for (const std::string &sym : foreign_defined_symbols) {
         if (LCompilers::startswith(sym, prefix)) {
             return true;
@@ -2929,9 +2944,15 @@ int compile_monolithic_fortran_to_object_file(
 #ifdef HAVE_LFORTRAN_LLVM
 
 bool is_lfortran_asr_section_name(llvm::StringRef name) {
-    return name == ".lfortran_asr"
-        || name == "__lfortran_asr"
-        || name == ".lfrtasr";
+    static const LCompilers::ASRObjectEmbedConfig cfg = lfortran_asr_embed_config();
+    llvm::StringRef macho_section(cfg.macho_section_name);
+    auto comma = macho_section.find(',');
+    if (comma != llvm::StringRef::npos) {
+        macho_section = macho_section.substr(comma + 1);
+    }
+    return name == cfg.elf_section_name
+        || name == macho_section
+        || name == cfg.coff_section_name;
 }
 
 llvm::Expected<llvm::StringRef> object_section_name(
@@ -2962,15 +2983,7 @@ llvm::Expected<llvm::StringRef> object_section_contents(
 
 llvm::Expected<llvm::StringRef> object_symbol_name(
         const llvm::object::SymbolRef &sym) {
-#if LLVM_VERSION_MAJOR >= 10
     return sym.getName();
-#else
-    llvm::StringRef name;
-    if (auto error = sym.getName(name)) {
-        return llvm::errorCodeToError(error);
-    }
-    return name;
-#endif
 }
 
 template <typename SymRef>
@@ -3105,8 +3118,8 @@ void collect_symbols_from_object(
         std::unordered_set<std::string> &defined_symbols,
         std::unordered_set<std::string> &undefined_symbols) {
     bool strip_leading_underscore = llvm::isa<llvm::object::MachOObjectFile>(&object);
-    if (auto *coff = llvm::dyn_cast<llvm::object::COFFObjectFile>(&object)) {
-        if (coff->getMachine() == llvm::COFF::IMAGE_FILE_MACHINE_I386) {
+    if (llvm::isa<llvm::object::COFFObjectFile>(&object)) {
+        if (object.getArch() == llvm::Triple::x86) {
             strip_leading_underscore = true;
         }
     }
@@ -3399,9 +3412,10 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
                     && needed_globals.count(lower.substr(0, lower.size() - 1))) {
                 return true;
             }
-            if (!needed_modules.empty() && LCompilers::startswith(lower, "__module_")) {
+            if (!needed_modules.empty() && LCompilers::ASRUtils::is_mangled_module_symbol(lower)) {
                 for (const std::string &m : needed_modules) {
-                    if (LCompilers::startswith(lower, "__module_" + LCompilers::to_lower(m) + "_")) {
+                    if (LCompilers::startswith(lower,
+                            LCompilers::ASRUtils::mangle_module_prefix(LCompilers::to_lower(m)))) {
                         return true;
                     }
                 }
@@ -3726,6 +3740,47 @@ void record_nested_symtab_remap(
     }
 }
 
+class RuntimeModuleRefRemapper
+        : public LCompilers::ASR::BaseWalkVisitor<RuntimeModuleRefRemapper> {
+public:
+    Allocator &al;
+    const std::unordered_map<std::string, std::string> &remap;
+
+    RuntimeModuleRefRemapper(Allocator &al,
+            const std::unordered_map<std::string, std::string> &remap)
+        : al(al), remap(remap) {}
+
+    void rewrite_deps(char **deps, size_t n_deps) {
+        for (size_t i = 0; i < n_deps; i++) {
+            if (!deps[i]) continue;
+            auto it = remap.find(LCompilers::to_lower(deps[i]));
+            if (it != remap.end()) {
+                deps[i] = LCompilers::s2c(al, it->second);
+            }
+        }
+    }
+
+    void visit_ExternalSymbol(const LCompilers::ASR::ExternalSymbol_t &x) {
+        if (x.m_module_name != nullptr) {
+            auto it = remap.find(LCompilers::to_lower(x.m_module_name));
+            if (it != remap.end()) {
+                const_cast<LCompilers::ASR::ExternalSymbol_t &>(x).m_module_name =
+                    LCompilers::s2c(al, it->second);
+            }
+        }
+    }
+
+    void visit_Program(const LCompilers::ASR::Program_t &x) {
+        rewrite_deps(x.m_dependencies, x.n_dependencies);
+        LCompilers::ASR::BaseWalkVisitor<RuntimeModuleRefRemapper>::visit_Program(x);
+    }
+
+    void visit_Module(const LCompilers::ASR::Module_t &x) {
+        rewrite_deps(x.m_dependencies, x.n_dependencies);
+        LCompilers::ASR::BaseWalkVisitor<RuntimeModuleRefRemapper>::visit_Module(x);
+    }
+};
+
 void absorb_loaded_module(
         LCompilers::ASR::Module_t *src_mod,
         LCompilers::ASR::Module_t *dst_mod,
@@ -3749,17 +3804,15 @@ void absorb_loaded_module(
     }
 }
 
-int compile_merged_asr_units_to_object_file(
+int merge_monolithic_asr_units(
         std::vector<const MonolithicASRUnit *> selected_units,
         const std::unordered_set<std::string> &foreign_defined_symbols,
-        const std::string &outfile,
         CompilerOptions &compiler_options,
-        LCompilers::PassManager &lpm,
-        bool require_main_program) {
-    int64_t time_merge = 0;
-    int64_t time_opt = 0;
-    int64_t time_llvm_to_bin = 0;
-
+        LCompilers::FortranEvaluator &fe,
+        LCompilers::LocationManager &lm,
+        [[maybe_unused]] LCompilers::diag::Diagnostics &diagnostics,
+        LCompilers::ASR::TranslationUnit_t *&merged_tu_out,
+        int64_t *time_merge_out = nullptr) {
     auto t_merge1 = std::chrono::high_resolution_clock::now();
 
     // Order units defining modules and submodules before consumers for clean
@@ -3770,10 +3823,7 @@ int compile_merged_asr_units_to_object_file(
                 || !u->manifest.defined_submodules.empty();
         });
 
-    LCompilers::FortranEvaluator fe(compiler_options);
     Allocator &al = fe.get_al();
-    LCompilers::LocationManager lm;
-    LCompilers::diag::Diagnostics diagnostics;
     lcompilers_unique_ID_separate_compilation = "";
 
     LCompilers::SymbolTable *merged_symtab = al.make_new<LCompilers::SymbolTable>(nullptr);
@@ -3792,6 +3842,183 @@ int compile_merged_asr_units_to_object_file(
             u->manifest.needed_modules.end());
     }
 
+    // Modules like `omp_lib` and `lfortran_display` live in runtime_library_dir
+    // without the `lfortran_intrinsic_` prefix; distinguish prefixed intrinsics
+    // from unprefixed runtime modules.
+    auto is_prefixed_intrinsic_name = [](const std::string &mod_name) {
+        return LCompilers::startswith(mod_name, "lfortran_intrinsic")
+            || mod_name == "iso_c_binding"
+            || mod_name == "iso_fortran_env"
+            || mod_name == "ieee_arithmetic"
+            || mod_name == "ieee_exceptions";
+    };
+    auto compute_runtime_alias = [&](const std::string &mod_name) {
+        if (is_prefixed_intrinsic_name(mod_name)) {
+            return LCompilers::startswith(mod_name, "lfortran_intrinsic_")
+                ? mod_name
+                : "lfortran_intrinsic_" + mod_name;
+        }
+        return std::string(LCompilers::ASRUtils::runtime_module_alias_prefix) + mod_name;
+    };
+    auto rename_module_symbol = [&](LCompilers::ASR::Module_t *m, const std::string &new_name) {
+        std::string orig_name = m->m_name ? std::string(m->m_name) : "";
+        char *new_cstr = LCompilers::s2c(al, new_name);
+        m->m_name = new_cstr;
+        for (size_t i = 0; i < m->n_dependencies; i++) {
+            if (m->m_dependencies[i] && std::string(m->m_dependencies[i]) == orig_name) {
+                m->m_dependencies[i] = new_cstr;
+            }
+        }
+    };
+
+    struct MergedUnitRecord {
+        const MonolithicASRUnit *unit;
+        std::vector<LCompilers::ASR::symbol_t *> syms;
+    };
+    std::vector<MergedUnitRecord> merged_unit_records;
+    merged_unit_records.reserve(selected_units.size());
+    std::unordered_map<std::string, std::string> aliased_runtime_modules;
+
+    auto has_custom_bindc_name = [](const LCompilers::ASR::FunctionType_t *ft) {
+        return ft->m_abi == LCompilers::ASR::abiType::BindC
+            && ft->m_bindc_name && ft->m_bindc_name[0] != '\0';
+    };
+    auto has_bindc_binding_label = [](const LCompilers::ASR::FunctionType_t *ft) {
+        return ft->m_abi == LCompilers::ASR::abiType::BindC
+            && (ft->m_bindc_name == nullptr || ft->m_bindc_name[0] != '\0');
+    };
+    auto effective_func_link_name = [&](const LCompilers::ASR::Function_t *f,
+            const LCompilers::ASR::FunctionType_t *ft) {
+        if (has_custom_bindc_name(ft)) {
+            return std::string(ft->m_bindc_name);
+        }
+        std::string link_name = LCompilers::to_lower(f->m_name);
+        if (compiler_options.po.mangle_underscore_external
+                && !has_bindc_binding_label(ft)) {
+            // The `unique_symbols` pass appends an underscore to the name of
+            // an external procedure, so it differs from an equal BIND(C) label.
+            link_name += "_";
+        }
+        return link_name;
+    };
+    auto has_bindc_var_definition = [](const LCompilers::ASR::Variable_t *v) {
+        return v->m_abi == LCompilers::ASR::abiType::BindC
+            && v->m_storage != LCompilers::ASR::storage_typeType::Parameter
+            && v->m_symbolic_value != nullptr
+            && (v->m_bindc_name == nullptr || v->m_bindc_name[0] != '\0');
+    };
+    auto effective_var_bindc_name = [](const LCompilers::ASR::Variable_t *v) {
+        if (v->m_bindc_name && v->m_bindc_name[0] != '\0') {
+            return std::string(v->m_bindc_name);
+        }
+        return LCompilers::to_lower(v->m_name);
+    };
+
+    // An interface that the compiler declared for one unit, such as
+    // `~proc_f_2` for an optional dummy procedure `f`, is not an external
+    // procedure: an equal name in another unit is a different interface.
+    // A `f~genericprocedure` does stand for the external procedure `f`.
+    auto is_generated_interface = [](const std::string &name,
+            const LCompilers::ASR::FunctionType_t *ft) {
+        return ft->m_deftype == LCompilers::ASR::deftypeType::Interface
+            && LCompilers::LFortran::is_generated_symbol_name(name)
+            && !endswith(name, LCompilers::ASRUtils::genericprocedure_suffix);
+    };
+
+    std::unordered_map<std::string, LCompilers::ASR::Function_t *> global_proc_by_link_name;
+    std::unordered_map<std::string, std::string> global_proc_symtab_key;
+    std::unordered_set<std::string> bindc_defined_labels;
+
+    auto register_module_bindc_definitions = [&](LCompilers::ASR::Module_t *mod) -> bool {
+        if (!mod || mod->m_loaded_from_mod || mod->m_intrinsic) {
+            return true;
+        }
+        for (const auto &mkv : mod->m_symtab->get_scope()) {
+            LCompilers::ASR::symbol_t *msym = mkv.second;
+            if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*msym)) {
+                auto *mf = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(msym);
+                auto *mft = LCompilers::ASRUtils::get_FunctionType(mf);
+                if (mft->m_deftype == LCompilers::ASR::deftypeType::Implementation
+                        && has_bindc_binding_label(mft)) {
+                    std::string label = effective_func_link_name(mf, mft);
+                    if (!bindc_defined_labels.insert(label).second) {
+                        std::cerr << "error: duplicate bind(c) symbol '" << label
+                            << "' in linked object files" << std::endl;
+                        return false;
+                    }
+                }
+            } else if (LCompilers::ASR::is_a<LCompilers::ASR::Variable_t>(*msym)) {
+                auto *mv = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(msym);
+                if (has_bindc_var_definition(mv)) {
+                    std::string label = effective_var_bindc_name(mv);
+                    if (!bindc_defined_labels.insert(label).second) {
+                        std::cerr << "error: duplicate bind(c) symbol '" << label
+                            << "' in linked object files" << std::endl;
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    };
+
+    auto place_global_function = [&](const std::string &name,
+            LCompilers::ASR::Function_t *nf,
+            const LCompilers::ASR::FunctionType_t *nft,
+            std::string &placed_key) -> bool {
+        LCompilers::ASR::symbol_t *occ = merged_symtab->get_symbol(name);
+        if (occ == nullptr) {
+            merged_symtab->add_symbol(name, &nf->base);
+            LCompilers::ASR::set_symbol_parent_symtab(&nf->base, merged_symtab);
+            placed_key = name;
+            return true;
+        }
+        if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*occ)) {
+            auto *occ_f = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(occ);
+            auto *occ_ft = LCompilers::ASRUtils::get_FunctionType(occ_f);
+            std::string unique_name = merged_symtab->get_unique_name(name);
+            if (has_custom_bindc_name(nft)) {
+                nf->m_name = LCompilers::s2c(al, unique_name);
+                merged_symtab->add_symbol(unique_name, &nf->base);
+                LCompilers::ASR::set_symbol_parent_symtab(&nf->base, merged_symtab);
+                placed_key = unique_name;
+                return true;
+            }
+            if (has_custom_bindc_name(occ_ft)) {
+                // `occ_f` has the custom BIND(C, NAME=...) label; relocate `occ_f`
+                // under `unique_name` so `nf` (Source ABI or unnamed BIND(C))
+                // keeps its Fortran link symbol name unchanged.
+                std::string occ_link = effective_func_link_name(occ_f, occ_ft);
+                occ_f->m_name = LCompilers::s2c(al, unique_name);
+                merged_symtab->add_symbol(unique_name, occ);
+                LCompilers::ASR::set_symbol_parent_symtab(occ, merged_symtab);
+                if (!LCompilers::startswith(name, "__lcompilers_")) {
+                    global_proc_symtab_key[occ_link] = unique_name;
+                }
+                merged_symtab->overwrite_symbol(name, &nf->base);
+                LCompilers::ASR::set_symbol_parent_symtab(&nf->base, merged_symtab);
+                placed_key = name;
+                return true;
+            }
+            std::cerr << "error: duplicate global symbol '" << name
+                << "' in linked object files" << std::endl;
+            return false;
+        }
+        if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*occ)) {
+            std::string unique_key = merged_symtab->get_unique_name(name);
+            if (has_custom_bindc_name(nft)) {
+                nf->m_name = LCompilers::s2c(al, unique_key);
+            }
+            merged_symtab->add_symbol(unique_key, &nf->base);
+            LCompilers::ASR::set_symbol_parent_symtab(&nf->base, merged_symtab);
+            placed_key = unique_key;
+            return true;
+        }
+        std::cerr << "error: duplicate global symbol '" << name
+            << "' in linked object files" << std::endl;
+        return false;
+    };
+
     std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> global_remap;
     for (const MonolithicASRUnit *u : selected_units) {
         LCompilers::Result<LCompilers::ASR::TranslationUnit_t *, LCompilers::ErrorMessage>
@@ -3804,6 +4031,7 @@ int compile_merged_asr_units_to_object_file(
         LCompilers::ASR::TranslationUnit_t *unit_tu = res.result;
         std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> unit_remap;
         std::vector<LCompilers::ASR::symbol_t *> moved_syms;
+        MergedUnitRecord unit_record{u, {}};
         for (const auto &kv : unit_tu->m_symtab->get_scope()) {
             const std::string &name = kv.first;
             LCompilers::ASR::symbol_t *sym = kv.second;
@@ -3815,19 +4043,157 @@ int compile_merged_asr_units_to_object_file(
                 }
                 has_program = true;
             }
+            if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
+                auto *nf = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(sym);
+                auto *nft = LCompilers::ASRUtils::get_FunctionType(nf);
+                if (LCompilers::startswith(name, "__lcompilers_")
+                        || is_generated_interface(name, nft)) {
+                    if (merged_symtab->get_symbol(name) == nullptr) {
+                        merged_symtab->add_symbol(name, sym);
+                    } else {
+                        std::string unique_name = merged_symtab->get_unique_name(name);
+                        nf->m_name = LCompilers::s2c(al, unique_name);
+                        merged_symtab->add_symbol(unique_name, sym);
+                    }
+                    LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                    unit_record.syms.push_back(sym);
+                    continue;
+                }
+                bool n_impl = nft->m_deftype
+                    == LCompilers::ASR::deftypeType::Implementation;
+                std::string link_name = effective_func_link_name(nf, nft);
+                auto proc_it = global_proc_by_link_name.find(link_name);
+                if (proc_it != global_proc_by_link_name.end()) {
+                    LCompilers::ASR::Function_t *ef = proc_it->second;
+                    auto *eft = LCompilers::ASRUtils::get_FunctionType(ef);
+                    bool e_impl = eft->m_deftype
+                        == LCompilers::ASR::deftypeType::Implementation;
+                    if (e_impl && n_impl) {
+                        std::cerr << "error: duplicate global procedure '" << link_name
+                            << "' in linked object files" << std::endl;
+                        return 1;
+                    }
+                    if (n_impl && !e_impl) {
+                        if (has_bindc_binding_label(nft)
+                                && bindc_defined_labels.count(link_name)) {
+                            std::cerr << "error: duplicate bind(c) symbol '" << link_name
+                                << "' in linked object files" << std::endl;
+                            return 1;
+                        }
+                        auto key_it = global_proc_symtab_key.find(link_name);
+                        if (key_it != global_proc_symtab_key.end()
+                                && merged_symtab->get_symbol(key_it->second) == &ef->base) {
+                            merged_symtab->erase_symbol(key_it->second);
+                        }
+                        std::string placed_key;
+                        if (!place_global_function(name, nf, nft, placed_key)) {
+                            return 1;
+                        }
+                        global_proc_by_link_name[link_name] = nf;
+                        global_proc_symtab_key[link_name] = placed_key;
+                        global_remap[&ef->base] = sym;
+                        unit_record.syms.push_back(sym);
+                        if (has_bindc_binding_label(nft)) {
+                            bindc_defined_labels.insert(link_name);
+                        }
+                    } else {
+                        unit_remap[sym] = &ef->base;
+                    }
+                    continue;
+                }
+                if (n_impl && has_bindc_binding_label(nft)
+                        && bindc_defined_labels.count(link_name)) {
+                    std::cerr << "error: duplicate bind(c) symbol '" << link_name
+                        << "' in linked object files" << std::endl;
+                    return 1;
+                }
+                std::string placed_key;
+                if (!place_global_function(name, nf, nft, placed_key)) {
+                    return 1;
+                }
+                global_proc_by_link_name[link_name] = nf;
+                global_proc_symtab_key[link_name] = placed_key;
+                unit_record.syms.push_back(sym);
+                if (n_impl && has_bindc_binding_label(nft)) {
+                    bindc_defined_labels.insert(link_name);
+                }
+                continue;
+            }
             LCompilers::ASR::symbol_t *existing = merged_symtab->get_symbol(name);
             if (existing != nullptr) {
                 if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*existing)
                         && LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)) {
                     auto *em = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(existing);
                     auto *nm = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym);
+                    if (nm->m_intrinsic != em->m_intrinsic) {
+                        // Never absorb an intrinsic/runtime module into a
+                        // non-intrinsic user module (or vice versa). Store the
+                        // intrinsic module under a non-colliding runtime alias
+                        // so both coexist cleanly in `merged_symtab`.
+                        std::string alias = compute_runtime_alias(name);
+                        auto place_intrinsic_at_alias = [&](LCompilers::ASR::Module_t *im,
+                                std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> &remap_out) -> bool {
+                            LCompilers::ASR::symbol_t *at_alias = merged_symtab->get_symbol(alias);
+                            if (at_alias && LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*at_alias)
+                                    && LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(at_alias)->m_intrinsic) {
+                                auto *am = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(at_alias);
+                                if (im->m_loaded_from_mod) {
+                                    absorb_loaded_module(im, am, remap_out, moved_syms);
+                                } else if (am->m_loaded_from_mod) {
+                                    rename_module_symbol(im, alias);
+                                    absorb_loaded_module(am, im, global_remap, moved_syms);
+                                    merged_symtab->overwrite_symbol(alias, &im->base);
+                                    LCompilers::ASR::set_symbol_parent_symtab(&im->base, merged_symtab);
+                                } else {
+                                    return false;
+                                }
+                                return true;
+                            }
+                            if (at_alias != nullptr) {
+                                alias = merged_symtab->get_unique_name(alias, false);
+                            }
+                            rename_module_symbol(im, alias);
+                            merged_symtab->add_symbol(alias, &im->base);
+                            LCompilers::ASR::set_symbol_parent_symtab(&im->base, merged_symtab);
+                            return true;
+                        };
+                        if (nm->m_intrinsic) {
+                            if (!place_intrinsic_at_alias(nm, unit_remap)) {
+                                std::cerr << "error: duplicate module '" << name
+                                    << "' in linked object files" << std::endl;
+                                return 1;
+                            }
+                            aliased_runtime_modules[LCompilers::to_lower(name)] = alias;
+                            continue;
+                        } else {
+                            if (!place_intrinsic_at_alias(em, global_remap)) {
+                                std::cerr << "error: duplicate module '" << name
+                                    << "' in linked object files" << std::endl;
+                                return 1;
+                            }
+                            if (!register_module_bindc_definitions(nm)) {
+                                return 1;
+                            }
+                            merged_symtab->overwrite_symbol(name, sym);
+                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                            unit_record.syms.push_back(sym);
+                            aliased_runtime_modules[LCompilers::to_lower(name)] = alias;
+                            continue;
+                        }
+                    }
                     if (nm->m_loaded_from_mod) {
                         absorb_loaded_module(nm, em, unit_remap, moved_syms);
                         continue;
                     }
                     if (em->m_loaded_from_mod) {
+                        if (!register_module_bindc_definitions(nm)) {
+                            return 1;
+                        }
                         absorb_loaded_module(em, nm, global_remap, moved_syms);
                         merged_symtab->overwrite_symbol(name, sym);
+                        if (!nm->m_intrinsic) {
+                            unit_record.syms.push_back(sym);
+                        }
                         continue;
                     }
                     std::cerr << "error: duplicate module '" << name
@@ -3835,76 +4201,28 @@ int compile_merged_asr_units_to_object_file(
                     return 1;
                 }
                 if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*existing)
-                        && LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
-                    auto *ef = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(existing);
-                    auto *nf = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(sym);
-                    auto *eft = LCompilers::ASRUtils::get_FunctionType(ef);
-                    auto *nft = LCompilers::ASRUtils::get_FunctionType(nf);
-                    bool e_impl = eft->m_deftype
-                        == LCompilers::ASR::deftypeType::Implementation;
-                    bool n_impl = nft->m_deftype
-                        == LCompilers::ASR::deftypeType::Implementation;
-                    auto has_custom_bindc_name = [](const LCompilers::ASR::FunctionType_t *ft) {
-                        return ft->m_abi == LCompilers::ASR::abiType::BindC
-                            && ft->m_bindc_name && ft->m_bindc_name[0] != '\0';
-                    };
-                    auto effective_link_name = [&](const LCompilers::ASR::Function_t *f,
-                            const LCompilers::ASR::FunctionType_t *ft) {
-                        if (has_custom_bindc_name(ft)) {
-                            return std::string(ft->m_bindc_name);
-                        }
-                        return LCompilers::to_lower(f->m_name);
-                    };
-                    bool distinct_bindc = (eft->m_abi == LCompilers::ASR::abiType::BindC
-                            || nft->m_abi == LCompilers::ASR::abiType::BindC)
-                        && effective_link_name(ef, eft) != effective_link_name(nf, nft);
-                    if (distinct_bindc) {
-                        std::string unique_name = merged_symtab->get_unique_name(name);
-                        if (has_custom_bindc_name(nft)) {
-                            nf->m_name = LCompilers::s2c(al, unique_name);
-                            merged_symtab->add_symbol(unique_name, sym);
-                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
-                        } else {
-                            // `ef` has the custom BIND(C, NAME=...) label; relocate `ef`
-                            // under `unique_name` so `nf` (Source ABI or unnamed BIND(C))
-                            // keeps its Fortran link symbol name unchanged.
-                            ef->m_name = LCompilers::s2c(al, unique_name);
-                            merged_symtab->add_symbol(unique_name, existing);
-                            merged_symtab->overwrite_symbol(name, sym);
-                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
-                        }
-                        continue;
-                    }
-                    if (e_impl && n_impl) {
-                        bool is_compiler_helper = LCompilers::startswith(name, "__lcompilers_");
-                        if (is_compiler_helper) {
-                            std::string unique_name = merged_symtab->get_unique_name(name);
-                            nf->m_name = LCompilers::s2c(al, unique_name);
-                            merged_symtab->add_symbol(unique_name, sym);
-                            LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
-                            continue;
-                        }
-                        std::cerr << "error: duplicate global procedure '" << name
-                            << "' in linked object files" << std::endl;
+                        && LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)) {
+                    auto *nm = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym);
+                    if (!register_module_bindc_definitions(nm)) {
                         return 1;
                     }
-                    if (n_impl && !e_impl) {
-                        merged_symtab->overwrite_symbol(name, sym);
-                        LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                    auto *ef = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(existing);
+                    auto *eft = LCompilers::ASRUtils::get_FunctionType(ef);
+                    std::string unique_key = merged_symtab->get_unique_name(name);
+                    if (!LCompilers::startswith(name, "__lcompilers_")) {
+                        std::string ef_link = effective_func_link_name(ef, eft);
+                        if (has_custom_bindc_name(eft)) {
+                            ef->m_name = LCompilers::s2c(al, unique_key);
+                        }
+                        global_proc_symtab_key[ef_link] = unique_key;
                     }
-                    continue;
-                }
-                if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*existing)
-                        && LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
-                    std::string unique_key = merged_symtab->get_unique_name(name);
-                    merged_symtab->add_symbol(unique_key, sym);
-                    continue;
-                }
-                if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*existing)
-                        && LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)) {
-                    std::string unique_key = merged_symtab->get_unique_name(name);
                     merged_symtab->add_symbol(unique_key, existing);
+                    LCompilers::ASR::set_symbol_parent_symtab(existing, merged_symtab);
                     merged_symtab->overwrite_symbol(name, sym);
+                    LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                    if (!nm->m_intrinsic) {
+                        unit_record.syms.push_back(sym);
+                    }
                     continue;
                 }
                 if (LCompilers::ASR::is_a<LCompilers::ASR::BlockData_t>(*existing)
@@ -3920,14 +4238,35 @@ int compile_merged_asr_units_to_object_file(
                         LCompilers::s2c(al, unique_key);
                     merged_symtab->add_symbol(unique_key, sym);
                     LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                    unit_record.syms.push_back(sym);
                     continue;
                 }
                 std::cerr << "error: duplicate global symbol '" << name
                     << "' in linked object files" << std::endl;
                 return 1;
             }
+            if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)) {
+                auto *nm = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym);
+                if (!register_module_bindc_definitions(nm)) {
+                    return 1;
+                }
+            } else if (LCompilers::ASR::is_a<LCompilers::ASR::Variable_t>(*sym)) {
+                auto *nv = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(sym);
+                if (has_bindc_var_definition(nv)) {
+                    std::string label = effective_var_bindc_name(nv);
+                    if (!bindc_defined_labels.insert(label).second) {
+                        std::cerr << "error: duplicate bind(c) symbol '" << label
+                            << "' in linked object files" << std::endl;
+                        return 1;
+                    }
+                }
+            }
             merged_symtab->add_symbol(name, sym);
             LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+            if (!LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*sym)
+                    || !LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(sym)->m_intrinsic) {
+                unit_record.syms.push_back(sym);
+            }
         }
         if (!unit_remap.empty()) {
             LCompilers::remap_symbol_pointers(*unit_tu, unit_remap);
@@ -3935,6 +4274,10 @@ int compile_merged_asr_units_to_object_file(
                 LCompilers::remap_symbol_pointers(*ms, unit_remap);
             }
         }
+        for (LCompilers::ASR::symbol_t *ms : moved_syms) {
+            unit_record.syms.push_back(ms);
+        }
+        merged_unit_records.push_back(std::move(unit_record));
         for (size_t i = 0; i < unit_tu->n_items; i++) {
             merged_items.push_back(al, unit_tu->m_items[i]);
         }
@@ -3950,26 +4293,45 @@ int compile_merged_asr_units_to_object_file(
     }
     LCompilers::ASR::fix_symbol_table_parents(*merged_tu);
 
-    auto has_module_in_symtab = [&](const std::string &mod_name, bool require_intrinsic) -> bool {
-        auto matches = [&](const std::string &key, bool alias) {
+    auto find_module_in_symtab = [&](const std::string &mod_name,
+            bool require_intrinsic) -> LCompilers::ASR::Module_t * {
+        auto get_matching = [&](const std::string &key, bool alias) -> LCompilers::ASR::Module_t * {
             LCompilers::ASR::symbol_t *s = merged_symtab->get_symbol(key);
-            if (!s || !LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*s)) return false;
+            if (!s || !LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*s)) return nullptr;
             auto *m = LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(s);
             if (require_intrinsic || alias) {
-                return m->m_intrinsic;
+                return m->m_intrinsic ? m : nullptr;
             }
-            return true;
+            return m;
         };
-        if (matches(mod_name, false)) return true;
-        if (LCompilers::startswith(mod_name, "lfortran_intrinsic_iso")
-                && matches(mod_name.substr(19), true)) {
-            return true;
+        if (auto *m = get_matching(mod_name, false)) return m;
+        if (require_intrinsic) {
+            auto ait = aliased_runtime_modules.find(LCompilers::to_lower(mod_name));
+            if (ait != aliased_runtime_modules.end()) {
+                if (auto *m = get_matching(ait->second, true)) return m;
+            }
         }
-        if (!LCompilers::startswith(mod_name, "lfortran_intrinsic_")
-                && matches("lfortran_intrinsic_" + mod_name, true)) {
-            return true;
+        if (LCompilers::startswith(mod_name, "lfortran_intrinsic_iso")) {
+            if (auto *m = get_matching(mod_name.substr(19), true)) return m;
         }
-        return false;
+        if (!LCompilers::startswith(mod_name, "lfortran_intrinsic_")) {
+            if (auto *m = get_matching("lfortran_intrinsic_" + mod_name, true)) return m;
+        }
+        if (LCompilers::startswith(mod_name, LCompilers::ASRUtils::runtime_module_alias_prefix)) {
+            std::string short_name = mod_name.substr(
+                std::strlen(LCompilers::ASRUtils::runtime_module_alias_prefix));
+            if (auto *m = get_matching(short_name, true)) return m;
+        } else {
+            if (auto *m = get_matching(
+                    std::string(LCompilers::ASRUtils::runtime_module_alias_prefix) + mod_name,
+                    true)) {
+                return m;
+            }
+        }
+        return nullptr;
+    };
+    auto has_module_in_symtab = [&](const std::string &mod_name, bool require_intrinsic) -> bool {
+        return find_module_in_symtab(mod_name, require_intrinsic) != nullptr;
     };
 
     std::set<std::string> loaded_submodules;
@@ -3980,17 +4342,6 @@ int compile_merged_asr_units_to_object_file(
         load_error_msg = msg;
     };
 
-    // Load any required intrinsic/runtime modules first. Modules like
-    // `omp_lib` and `lfortran_display` live in runtime_library_dir without
-    // the `lfortran_intrinsic_` prefix, so distinguish prefixed intrinsics
-    // from unprefixed runtime modules.
-    auto is_prefixed_intrinsic_name = [](const std::string &mod_name) {
-        return LCompilers::startswith(mod_name, "lfortran_intrinsic")
-            || mod_name == "iso_c_binding"
-            || mod_name == "iso_fortran_env"
-            || mod_name == "ieee_arithmetic"
-            || mod_name == "ieee_exceptions";
-    };
     // Load `iso_*` intrinsic modules before `ieee_*` so that when a program
     // also defines a non-intrinsic user module named `iso_fortran_env`, the
     // intrinsic `lfortran_intrinsic_iso_fortran_env` is already present when
@@ -4002,14 +4353,22 @@ int compile_merged_asr_units_to_object_file(
             return m.find("iso_") != std::string::npos;
         });
     for (const std::string &mod_name : ordered_intrinsics) {
-        if (has_module_in_symtab(mod_name, true)) continue;
-        bool use_intrinsic_prefix = is_prefixed_intrinsic_name(mod_name);
-        LCompilers::ASRUtils::load_module(al, merged_symtab, mod_name, loc,
-            use_intrinsic_prefix, loaded_submodules, compiler_options.po,
-            false, err_fn, lm, false, false, true);
-        if (load_failed) {
-            std::cerr << "error: " << load_error_msg << std::endl;
-            return 1;
+        LCompilers::ASR::Module_t *loaded_mod = find_module_in_symtab(mod_name, true);
+        if (!loaded_mod) {
+            bool use_intrinsic_prefix = is_prefixed_intrinsic_name(mod_name);
+            loaded_mod = LCompilers::ASRUtils::load_module(al, merged_symtab, mod_name, loc,
+                use_intrinsic_prefix, loaded_submodules, compiler_options.po,
+                false, err_fn, lm, false, false, true);
+            if (load_failed) {
+                std::cerr << "error: " << load_error_msg << std::endl;
+                return 1;
+            }
+        }
+        if (loaded_mod && loaded_mod->m_name != nullptr) {
+            std::string actual_name(loaded_mod->m_name);
+            if (LCompilers::to_lower(actual_name) != LCompilers::to_lower(mod_name)) {
+                aliased_runtime_modules[LCompilers::to_lower(mod_name)] = actual_name;
+            }
         }
     }
 
@@ -4045,7 +4404,8 @@ int compile_merged_asr_units_to_object_file(
             if (!attempted_module_loads.insert(mod_name).second) continue;
             bool foreign_by_prefix = false;
             if (!is_intrinsic && !foreign_defined_symbols.empty()) {
-                std::string prefix = "__module_" + LCompilers::to_lower(mod_name) + "_";
+                std::string prefix = LCompilers::ASRUtils::mangle_module_prefix(
+                    LCompilers::to_lower(mod_name));
                 for (const std::string &sym : foreign_defined_symbols) {
                     if (LCompilers::startswith(sym, prefix)) {
                         foreign_by_prefix = true;
@@ -4069,8 +4429,36 @@ int compile_merged_asr_units_to_object_file(
 
     mark_foreign_defined_modules_external(
         al, *merged_tu, foreign_defined_symbols, compiler_options);
+    if (!aliased_runtime_modules.empty()) {
+        for (const MergedUnitRecord &rec : merged_unit_records) {
+            std::unordered_map<std::string, std::string> unit_alias_map;
+            for (const std::string &needed : rec.unit->manifest.needed_intrinsic_modules) {
+                std::string key = LCompilers::to_lower(needed);
+                auto it = aliased_runtime_modules.find(key);
+                if (it != aliased_runtime_modules.end()) {
+                    unit_alias_map.emplace(key, it->second);
+                }
+            }
+            if (unit_alias_map.empty()) continue;
+            RuntimeModuleRefRemapper remapper(al, unit_alias_map);
+            for (LCompilers::ASR::symbol_t *s : rec.syms) {
+                remapper.visit_symbol(*s);
+            }
+        }
+    }
     LCompilers::ASR::fix_symbol_table_parents(*merged_tu);
-    LCompilers::fix_external_symbols(*merged_tu, *merged_symtab);
+    try {
+        LCompilers::fix_external_symbols(*merged_tu, *merged_symtab);
+    } catch (const LCompilers::LCompilersException &e) {
+        std::string reason = e.msg();
+        const std::string ext_prefix = "ExternalSymbol cannot be resolved, ";
+        if (LCompilers::startswith(reason, ext_prefix)) {
+            reason = reason.substr(ext_prefix.size());
+        }
+        std::cerr << "error: failed to resolve external symbols while linking monolithic objects: "
+            << reason << std::endl;
+        return 1;
+    }
     {
         LCompilers::PassUtils::UpdateDependenciesVisitor dep_visitor(al);
         dep_visitor.visit_TranslationUnit(*merged_tu);
@@ -4084,8 +4472,33 @@ int compile_merged_asr_units_to_object_file(
 #endif
 
     auto t_merge2 = std::chrono::high_resolution_clock::now();
-    time_merge = std::chrono::duration_cast<std::chrono::microseconds>(
-        t_merge2 - t_merge1).count();
+    if (time_merge_out) {
+        *time_merge_out = std::chrono::duration_cast<std::chrono::microseconds>(
+            t_merge2 - t_merge1).count();
+    }
+    merged_tu_out = merged_tu;
+    return 0;
+}
+
+int compile_merged_asr_units_to_object_file(
+        std::vector<const MonolithicASRUnit *> selected_units,
+        const std::unordered_set<std::string> &foreign_defined_symbols,
+        const std::string &outfile,
+        CompilerOptions &compiler_options,
+        LCompilers::PassManager &lpm,
+        bool require_main_program) {
+    int64_t time_merge = 0;
+    int64_t time_opt = 0;
+    int64_t time_llvm_to_bin = 0;
+
+    LCompilers::FortranEvaluator fe(compiler_options);
+    LCompilers::LocationManager lm;
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::ASR::TranslationUnit_t *merged_tu = nullptr;
+    int merge_err = merge_monolithic_asr_units(selected_units,
+        foreign_defined_symbols, compiler_options, fe, lm, diagnostics,
+        merged_tu, &time_merge);
+    if (merge_err) return merge_err;
 
     if (require_main_program && !LCompilers::ASRUtils::main_program_present(*merged_tu)) {
         std::cerr << "semantic error: no main program found; "
@@ -4124,6 +4537,343 @@ int compile_merged_asr_units_to_object_file(
     return 0;
 }
 #endif // HAVE_LFORTRAN_LLVM
+
+bool should_use_monolithic_show(
+        const LCompilers::CommandLineInterface::LFortranCommandLineOpts &opts,
+        const CompilerOptions &compiler_options) {
+    if (compiler_options.separate_compilation || opts.from_asr) {
+        return false;
+    }
+    return opts.arg_files.size() > 1
+        || is_object_or_archive_file(opts.arg_file)
+        || is_known_non_fortran_source_or_ir(opts.arg_file);
+}
+
+struct MonolithicShowASR {
+    LCompilers::ASR::TranslationUnit_t *asr = nullptr;
+    std::string primary_file;
+    bool has_error_w_cc = false;
+    int exit_code = 0;
+};
+
+MonolithicShowASR load_monolithic_asr_for_show(
+        const LCompilers::CommandLineInterface::LFortranCommandLineOpts &opts,
+        CompilerOptions &compiler_options,
+        [[maybe_unused]] LCompilers::PassManager &lpm,
+        LCompilers::FortranEvaluator &fe,
+        LCompilers::LocationManager &lm,
+        LCompilers::diag::Diagnostics &diagnostics,
+        const char *option_name,
+        int parse_err_code = 1,
+        bool allow_foreign_inputs = false) {
+    MonolithicShowASR out;
+    std::vector<std::string> fortran_files;
+    std::string first_foreign_err;
+    bool has_foreign_inputs = false;
+#ifdef HAVE_LFORTRAN_LLVM
+    MonolithicLinkScanResult scan;
+    bool has_asr_objects = false;
+#endif
+
+    auto reject_or_skip = [&](const std::string &msg) -> bool {
+        if (!allow_foreign_inputs) {
+            std::cerr << msg << std::endl;
+            out.exit_code = 1;
+            return false;
+        }
+        has_foreign_inputs = true;
+        if (first_foreign_err.empty()) {
+            first_foreign_err = msg;
+        }
+        return true;
+    };
+
+    for (const std::string &f : opts.arg_files) {
+        if (is_known_non_fortran_source_or_ir(f)) {
+            if (!reject_or_skip(std::string("error: '") + option_name
+                    + "' does not support non-Fortran input file '" + f + "'")) {
+                return out;
+            }
+#ifdef HAVE_LFORTRAN_LLVM
+            scan.has_foreign_native_file = true;
+#endif
+            continue;
+        }
+        if (is_object_or_archive_file(f)) {
+#ifdef HAVE_LFORTRAN_LLVM
+            auto binary_or_err = llvm::object::createBinary(f);
+            if (!binary_or_err) {
+                llvm::consumeError(binary_or_err.takeError());
+                if (!reject_or_skip(std::string("error: '") + option_name
+                        + "' does not support non-Fortran input file '" + f + "'")) {
+                    return out;
+                }
+                scan.has_foreign_native_file = true;
+                continue;
+            }
+            llvm::object::Binary *bin = binary_or_err->getBinary();
+            if (auto *obj = llvm::dyn_cast<llvm::object::ObjectFile>(bin)) {
+                std::string payload;
+                std::string sec_err;
+                if (extract_asr_payload_from_object(*obj, payload, sec_err)) {
+                    auto manifest_res = LCompilers::read_asr_object_manifest(payload);
+                    if (!manifest_res.ok) {
+                        std::cerr << "error: failed to read monolithic ASR metadata from '"
+                            << f << "': " << manifest_res.error.message << std::endl;
+                        out.exit_code = 1;
+                        return out;
+                    }
+                    scan.direct_units.push_back(MonolithicASRUnit{
+                        f, std::move(payload), std::move(manifest_res.result)});
+                    has_asr_objects = true;
+                } else if (!sec_err.empty()) {
+                    std::cerr << "error: failed to inspect object file '" << f
+                        << "': " << sec_err << std::endl;
+                    out.exit_code = 1;
+                    return out;
+                } else {
+                    if (!reject_or_skip(std::string("error: '") + option_name
+                            + "' does not support native object file '" + f
+                            + "' without monolithic ASR")) {
+                        return out;
+                    }
+                    scan.has_foreign_native_file = true;
+                    collect_symbols_from_object(*obj,
+                        scan.foreign_defined_symbols, scan.foreign_undefined_symbols);
+                }
+            } else if (auto *archive = llvm::dyn_cast<llvm::object::Archive>(bin)) {
+                bool has_asr_members = false;
+                bool has_native_members = false;
+                int err = inspect_archive_for_asr(*archive, f, compiler_options,
+                    scan, has_asr_members, has_native_members);
+                if (err) {
+                    out.exit_code = err;
+                    return out;
+                }
+                if (!has_asr_members) {
+                    if (!reject_or_skip(std::string("error: '") + option_name
+                            + "' does not support native archive '" + f
+                            + "' without monolithic ASR")) {
+                        return out;
+                    }
+                    scan.has_foreign_native_file = true;
+                } else if (has_native_members && !allow_foreign_inputs) {
+                    std::cerr << "error: '" << option_name
+                        << "' does not support archive '" << f
+                        << "' containing native objects without monolithic ASR"
+                        << std::endl;
+                    out.exit_code = 1;
+                    return out;
+                } else {
+                    if (has_native_members) {
+                        has_foreign_inputs = true;
+                        scan.has_foreign_native_file = true;
+                    }
+                    has_asr_objects = true;
+                }
+            } else {
+                if (!reject_or_skip(std::string("error: '") + option_name
+                        + "' does not support non-Fortran input file '" + f + "'")) {
+                    return out;
+                }
+                scan.has_foreign_native_file = true;
+            }
+#else
+            if (!reject_or_skip(std::string("error: '") + option_name
+                    + "' does not support non-Fortran input file '" + f + "'")) {
+                return out;
+            }
+#endif
+        } else {
+            fortran_files.push_back(f);
+        }
+    }
+
+    if (fortran_files.empty()
+#ifdef HAVE_LFORTRAN_LLVM
+            && !has_asr_objects
+#endif
+    ) {
+        std::cerr << (first_foreign_err.empty()
+            ? std::string("error: '") + option_name
+                + "' requires at least one Fortran input file"
+            : first_foreign_err) << std::endl;
+        out.exit_code = 1;
+        return out;
+    }
+
+    if (allow_foreign_inputs && has_foreign_inputs) {
+        compiler_options.po.export_public_symbols = true;
+        compiler_options.po.skip_removal_of_unused_procedures_in_pass_array_by_data = true;
+    }
+
+#ifdef HAVE_LFORTRAN_LLVM
+    if (has_asr_objects) {
+        if (!fortran_files.empty()) {
+            LCompilers::FortranEvaluator src_fe(compiler_options);
+            LCompilers::LocationManager src_lm;
+            LCompilers::diag::Diagnostics src_diag;
+            auto src_res = assemble_monolithic_asr(
+                fortran_files, opts, compiler_options, src_fe, src_lm, src_diag);
+            std::cerr << src_diag.render(src_lm, compiler_options);
+            if (!src_res.ok || src_diag.has_error()) {
+                LCOMPILERS_ASSERT(src_diag.has_error())
+                out.exit_code = parse_err_code;
+                return out;
+            }
+            LCompilers::ASRObjectCompileOptions src_compile_opts =
+                build_asr_object_compile_options(compiler_options, opts);
+            std::string src_payload = LCompilers::save_asr_object_payload(
+                *src_res.result, src_lm, fortran_files.size(), src_compile_opts);
+            auto manifest_res = LCompilers::read_asr_object_manifest(src_payload);
+            if (!manifest_res.ok) {
+                std::cerr << "error: failed to build monolithic ASR metadata: "
+                    << manifest_res.error.message << std::endl;
+                out.exit_code = 1;
+                return out;
+            }
+            scan.direct_units.push_back(MonolithicASRUnit{
+                fortran_files[0], std::move(src_payload), std::move(manifest_res.result)});
+        }
+
+        std::unordered_set<std::string> selected_foreign_defined_symbols;
+        std::vector<const MonolithicASRUnit *> selected_units;
+        if (scan.direct_units.empty() && !scan.archive_units.empty()) {
+            for (const MonolithicASRUnit &u : scan.archive_units) {
+                selected_units.push_back(&u);
+            }
+        } else {
+            selected_units = select_monolithic_units(scan, true,
+                selected_foreign_defined_symbols);
+        }
+
+        merge_monolithic_compile_options(selected_units, opts, compiler_options, lpm);
+        std::string primary_origin = !selected_units.empty()
+            ? selected_units[0]->origin
+            : (!fortran_files.empty() ? fortran_files[0] : opts.arg_files[0]);
+        LCompilers::ASR::TranslationUnit_t *merged_tu = nullptr;
+        int merge_err = merge_monolithic_asr_units(std::move(selected_units),
+            selected_foreign_defined_symbols, compiler_options, fe, lm,
+            diagnostics, merged_tu);
+        if (merge_err) {
+            out.exit_code = merge_err;
+            return out;
+        }
+        out.asr = merged_tu;
+        out.primary_file = std::move(primary_origin);
+        return out;
+    }
+#endif
+
+    LCompilers::Result<LCompilers::ASR::TranslationUnit_t *> res =
+        assemble_monolithic_asr(fortran_files, opts, compiler_options, fe, lm,
+            diagnostics);
+    std::cerr << diagnostics.render(lm, compiler_options);
+    out.has_error_w_cc = compiler_options.continue_compilation && diagnostics.has_error();
+    if (!res.ok || (!compiler_options.continue_compilation && diagnostics.has_error())) {
+        LCOMPILERS_ASSERT(diagnostics.has_error())
+        out.exit_code = parse_err_code;
+        return out;
+    }
+    out.asr = res.result;
+    out.primary_file = fortran_files[0];
+    return out;
+}
+
+template <typename Fn>
+int run_for_each_file(
+        const LCompilers::CommandLineInterface::LFortranCommandLineOpts &opts,
+        const CompilerOptions &base_co,
+        const char *option_name,
+        Fn &&fn) {
+    if (!check_fortran_source_inputs_only(opts.arg_files, option_name)) {
+        return 1;
+    }
+    int result = 0;
+    for (const std::string &arg_file : opts.arg_files) {
+        CompilerOptions file_co = base_co;
+        CompilerOptions inferred = opts.compiler_options_for_file(arg_file);
+        file_co.fixed_form = inferred.fixed_form;
+        file_co.c_preprocessor = inferred.c_preprocessor;
+        int file_result = fn(arg_file, file_co);
+        if (file_result != 0) {
+            if (result == 0) result = file_result;
+            if (!base_co.continue_compilation) {
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+template <typename SingleFn>
+int run_pre_asr_show(
+        const LCompilers::CommandLineInterface::LFortranCommandLineOpts &opts,
+        CompilerOptions &compiler_options,
+        const char *option_name,
+        SingleFn &&single_fn) {
+    if (opts.arg_files.size() == 1
+            && !is_known_non_fortran_source_or_ir(opts.arg_file)
+            && !is_object_or_archive_file(opts.arg_file)) {
+        return single_fn(opts.arg_file, compiler_options);
+    }
+    return run_for_each_file(opts, compiler_options, option_name,
+        std::forward<SingleFn>(single_fn));
+}
+
+template <typename EmitFromTuFn, typename SingleFn>
+int run_monolithic_or_separate_show(
+        const LCompilers::CommandLineInterface::LFortranCommandLineOpts &opts,
+        CompilerOptions &compiler_options,
+        LCompilers::PassManager &lpm,
+        const char *option_name,
+        int parse_err_code,
+        EmitFromTuFn &&emit_from_tu,
+        SingleFn &&single_fn) {
+    if (should_use_monolithic_show(opts, compiler_options)) {
+        LCompilers::FortranEvaluator fe(compiler_options);
+        LCompilers::LocationManager lm;
+        LCompilers::diag::Diagnostics diagnostics;
+        MonolithicShowASR loaded = load_monolithic_asr_for_show(
+            opts, compiler_options, lpm, fe, lm, diagnostics,
+            option_name, parse_err_code);
+        if (loaded.exit_code != 0) return loaded.exit_code;
+        diagnostics.diagnostics.clear();
+        return emit_from_tu(fe, lm, diagnostics, loaded);
+    }
+    if (opts.arg_files.size() > 1) {
+        return run_for_each_file(opts, compiler_options, option_name,
+            [&](const std::string &f, CompilerOptions &file_co) {
+                LCompilers::PassManager file_pm = lpm;
+                return single_fn(f, file_pm, file_co);
+            });
+    }
+    if (!opts.from_asr
+            && !check_fortran_source_inputs_only(opts.arg_files, option_name)) {
+        return 1;
+    }
+    return single_fn(opts.arg_file, lpm, compiler_options);
+}
+
+int emit_rendered_string_result(
+        const LCompilers::Result<std::string> &res,
+        LCompilers::LocationManager &lm,
+        LCompilers::diag::Diagnostics &diagnostics,
+        const CompilerOptions &compiler_options,
+        bool propagate_cc_error = false,
+        bool prior_error_w_cc = false) {
+    std::cerr << diagnostics.render(lm, compiler_options);
+    if (res.ok) {
+        std::cout << res.result;
+        if (propagate_cc_error) {
+            return prior_error_w_cc
+                || (compiler_options.continue_compilation && diagnostics.has_error());
+        }
+        return 0;
+    }
+    LCOMPILERS_ASSERT(diagnostics.has_error())
+    return 1;
+}
 
 } // namespace
 
@@ -5455,56 +6205,208 @@ int main_app(int argc, char *argv[]) {
 
     lfortran_pass_manager.parse_pass_arg(opts.arg_pass, opts.skip_pass);
     if (compiler_options.po.dump_fortran || compiler_options.po.dump_all_passes) {
-        int err = dump_all_passes(opts.arg_file, compiler_options,
-            lfortran_pass_manager);
-        if (err) return err;
+        const char *dump_opt_name = compiler_options.po.dump_all_passes
+            ? "--dump-passes" : "--dump-passes-f90";
+        const bool is_terminating_show_or_compile_only =
+            opts.arg_E || opts.show_prescan || opts.show_tokens
+            || opts.show_ast || opts.show_ast_f90
+            || compiler_options.rename_symbol || compiler_options.lookup_name
+            || compiler_options.semantics_only || opts.verify_asr
+            || opts.show_asr || opts.show_document_symbols || opts.show_errors
+            || opts.show_llvm || opts.show_mlir || opts.show_llvm_from_mlir
+            || opts.show_asm || opts.show_wat || opts.show_cpp || opts.show_c
+            || opts.show_julia || opts.show_lean
+            || opts.show_gpu_kernel_source || opts.show_fortran
+            || opts.arg_S || opts.arg_c;
+        if (should_use_monolithic_show(opts, compiler_options)) {
+            CompilerOptions dump_co = compiler_options;
+            LCompilers::PassManager dump_pm = lfortran_pass_manager;
+            LCompilers::FortranEvaluator fe(dump_co);
+            LCompilers::LocationManager lm;
+            LCompilers::diag::Diagnostics diagnostics;
+            MonolithicShowASR loaded = load_monolithic_asr_for_show(
+                opts, dump_co, dump_pm, fe, lm, diagnostics,
+                dump_opt_name, 1,
+                /*allow_foreign_inputs=*/!is_terminating_show_or_compile_only);
+            if (loaded.exit_code != 0) return loaded.exit_code;
+            int err = dump_all_passes_from_tu(loaded.asr, lm, dump_co, dump_pm);
+            if (err) return err;
+        } else if (compiler_options.separate_compilation) {
+            if (is_terminating_show_or_compile_only) {
+                if (!check_fortran_source_inputs_only(opts.arg_files, dump_opt_name)) {
+                    return 1;
+                }
+                if (opts.arg_files.size() > 1) {
+                    std::cerr << "error: " << dump_opt_name
+                        << " with --separate-compilation accepts a single input file"
+                        << std::endl;
+                    return 1;
+                }
+                CompilerOptions dump_co = compiler_options;
+                LCompilers::PassManager dump_pm = lfortran_pass_manager;
+                int err = dump_all_passes(opts.arg_file, dump_co, dump_pm);
+                if (err) return err;
+            } else {
+                std::vector<std::string> dump_fortran_files;
+                for (const std::string &f : opts.arg_files) {
+                    if (!is_known_non_fortran_source_or_ir(f)
+                            && !is_object_or_archive_file(f)) {
+                        dump_fortran_files.push_back(f);
+                    }
+                }
+                if (dump_fortran_files.empty()) {
+                    check_fortran_source_inputs_only(opts.arg_files, dump_opt_name);
+                    return 1;
+                }
+                if (dump_fortran_files.size() > 1) {
+                    std::cerr << "error: " << dump_opt_name
+                        << " with --separate-compilation accepts a single Fortran input file"
+                        << std::endl;
+                    return 1;
+                }
+                CompilerOptions dump_co = compiler_options;
+                LCompilers::PassManager dump_pm = lfortran_pass_manager;
+                int err = dump_all_passes(dump_fortran_files[0], dump_co, dump_pm);
+                if (err) return err;
+            }
+        } else {
+            if (!check_fortran_source_inputs_only(opts.arg_files, dump_opt_name)) {
+                return 1;
+            }
+            CompilerOptions dump_co = compiler_options;
+            LCompilers::PassManager dump_pm = lfortran_pass_manager;
+            int err = dump_all_passes(opts.arg_file, dump_co, dump_pm);
+            if (err) return err;
+        }
+        compiler_options.po.dump_all_passes = false;
+        compiler_options.po.dump_fortran = false;
     }
 
     if (opts.arg_E) {
-        return emit_c_preprocessor(opts.arg_file, compiler_options);
+        return run_pre_asr_show(opts, compiler_options, "-E",
+            emit_c_preprocessor);
     }
 
     if (opts.show_prescan) {
-        return emit_prescan(opts.arg_file, compiler_options);
+        return run_pre_asr_show(opts, compiler_options, "--show-prescan",
+            emit_prescan);
     }
     if (opts.show_tokens) {
-        return emit_tokens(opts.arg_file, false, compiler_options);
+        return run_pre_asr_show(opts, compiler_options, "--show-tokens",
+            [](const std::string &f, CompilerOptions &file_co) {
+                return emit_tokens(f, false, file_co);
+            });
     }
     if (opts.show_ast) {
-        return emit_ast(opts.arg_file, compiler_options);
+        if (compiler_options.po.visualize && opts.arg_files.size() > 1) {
+            std::cerr << "error: --visualize accepts a single input file" << std::endl;
+            return 1;
+        }
+        return run_pre_asr_show(opts, compiler_options, "--show-ast",
+            emit_ast);
     }
     if (opts.show_ast_f90) {
-        return emit_ast_f90(opts.arg_file, compiler_options);
+        return run_pre_asr_show(opts, compiler_options, "--show-ast-f90",
+            emit_ast_f90);
     }
     lfortran_pass_manager.parse_pass_arg(opts.arg_pass, opts.skip_pass);
     if (compiler_options.rename_symbol) {
+        if (opts.arg_files.size() > 1) {
+            std::cerr << "error: --rename-symbol accepts a single input file" << std::endl;
+            return 1;
+        }
         return LCompilers::get_all_occurences(opts.arg_file, compiler_options);
     }
     if (compiler_options.lookup_name) {
+        if (opts.arg_files.size() > 1) {
+            std::cerr << "error: --lookup-name accepts a single input file" << std::endl;
+            return 1;
+        }
         return get_definitions(opts.arg_file, compiler_options);
     }
     if ( compiler_options.semantics_only ) {
-        return run_parser_and_semantics(opts.arg_file, compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--semantics-only", 2,
+            [](LCompilers::FortranEvaluator &, LCompilers::LocationManager &,
+               LCompilers::diag::Diagnostics &, const MonolithicShowASR &loaded) {
+                return static_cast<int>(loaded.has_error_w_cc);
+            },
+            [](const std::string &f, LCompilers::PassManager &, CompilerOptions &file_co) {
+                return run_parser_and_semantics(f, file_co);
+            });
     }
     if (opts.verify_asr) {
+        if (opts.arg_files.size() > 1) {
+            std::cerr << "error: --verify-asr accepts a single input file" << std::endl;
+            return 1;
+        }
         return verify_asr_input(opts.arg_file, compiler_options);
     }
     if (opts.show_asr) {
-        return emit_asr(opts.arg_file, lfortran_pass_manager,
-                compiler_options, opts.from_asr);
+        if (opts.from_asr && opts.arg_files.size() > 1) {
+            std::cerr << "error: '--show-asr' with direct ASR input accepts a "
+                "single input file" << std::endl;
+            return 1;
+        }
+        if (compiler_options.separate_compilation && compiler_options.po.visualize
+                && opts.arg_files.size() > 1) {
+            std::cerr << "error: --visualize accepts a single input file" << std::endl;
+            return 1;
+        }
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-asr", 2,
+            [&](LCompilers::FortranEvaluator &, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &, const MonolithicShowASR &loaded) {
+                return emit_asr_from_tu(loaded.asr, lm, lfortran_pass_manager,
+                    compiler_options, loaded.has_error_w_cc);
+            },
+            [&](const std::string &f, LCompilers::PassManager &pm, CompilerOptions &file_co) {
+                return emit_asr(f, pm, file_co, opts.from_asr);
+            });
     }
     if (opts.show_document_symbols) {
+        if (opts.arg_files.size() > 1) {
+            std::cerr << "error: --show-document-symbols accepts a single input file" << std::endl;
+            return 1;
+        }
         return get_symbols(opts.arg_file, compiler_options);
     }
 
     if (opts.show_errors) {
+        if (opts.arg_files.size() > 1) {
+            std::cerr << "error: --show-errors accepts a single input file" << std::endl;
+            return 1;
+        }
         return get_errors(opts.arg_file, compiler_options);
     }
     lfortran_pass_manager.use_default_passes();
     if (opts.show_llvm) {
 #ifdef HAVE_LFORTRAN_LLVM
-        return emit_llvm(opts.arg_file, lfortran_pass_manager,
-                            compiler_options, opts.from_asr);
+        if (opts.from_asr && opts.arg_files.size() > 1) {
+            std::cerr << "error: '--show-llvm' with direct ASR input accepts a "
+                "single input file" << std::endl;
+            return 1;
+        }
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-llvm", 1,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> llvm =
+                    fe.get_llvm3(*loaded.asr, lfortran_pass_manager, diagnostics,
+                        lm, loaded.primary_file, nullptr);
+                std::cerr << diagnostics.render(lm, compiler_options);
+                if (llvm.ok) {
+                    std::cout << llvm.result->str();
+                    return static_cast<int>(loaded.has_error_w_cc
+                        || (compiler_options.continue_compilation && diagnostics.has_error()));
+                }
+                LCOMPILERS_ASSERT(diagnostics.has_error())
+                return 1;
+            },
+            [&](const std::string &f, LCompilers::PassManager &pm, CompilerOptions &file_co) {
+                return emit_llvm(f, pm, file_co, opts.from_asr);
+            });
 #else
         std::cerr << "The --show-llvm option requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
         return 1;
@@ -5512,8 +6414,26 @@ int main_app(int argc, char *argv[]) {
     }
     if (opts.show_mlir || opts.show_llvm_from_mlir) {
 #ifdef HAVE_LFORTRAN_MLIR
-        return handle_mlir(opts.arg_file, outfile, compiler_options,
-            opts.show_mlir, opts.show_llvm_from_mlir);
+        const char *opt_name = opts.show_mlir ? "--show-mlir" : "--show-llvm-from-mlir";
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, opt_name, 1,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                LCompilers::Result<std::unique_ptr<LCompilers::MLIRModule>> res =
+                    fe.get_mlir(*(LCompilers::ASR::asr_t *)loaded.asr, diagnostics);
+                std::cerr << diagnostics.render(lm, compiler_options);
+                if (!res.ok) {
+                    LCOMPILERS_ASSERT(diagnostics.has_error())
+                    return 2;
+                }
+                std::cout << (opts.show_mlir ? res.result->mlir_str() : res.result->llvm_str());
+                return 0;
+            },
+            [&](const std::string &f, LCompilers::PassManager &, CompilerOptions &file_co) {
+                return handle_mlir(f, outfile, file_co,
+                    opts.show_mlir, opts.show_llvm_from_mlir);
+            });
 #else
         std::cerr << "The `--show-mlir` option requires the MLIR backend to be "
             "enabled. Recompile with `WITH_MLIR=yes`." << std::endl;
@@ -5522,27 +6442,90 @@ int main_app(int argc, char *argv[]) {
     }
     if (opts.show_asm) {
 #ifdef HAVE_LFORTRAN_LLVM
-        return emit_asm(opts.arg_file, lfortran_pass_manager,
-                        compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-asm", 1,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                return emit_rendered_string_result(
+                    fe.get_asm2(*loaded.asr, lfortran_pass_manager, diagnostics,
+                        lm, loaded.primary_file),
+                    lm, diagnostics, compiler_options);
+            },
+            emit_asm);
 #else
         std::cerr << "The --show-asm option requires the LLVM backend to be enabled. Recompile with `WITH_LLVM=yes`." << std::endl;
         return 1;
 #endif
     }
     if (opts.show_wat) {
-        return emit_wat(opts.arg_file, compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-wat", 1,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                return emit_rendered_string_result(
+                    fe.get_wat2(*loaded.asr, diagnostics),
+                    lm, diagnostics, compiler_options);
+            },
+            [](const std::string &f, LCompilers::PassManager &, CompilerOptions &file_co) {
+                return emit_wat(f, file_co);
+            });
     }
     if (opts.show_cpp) {
-        return emit_cpp(opts.arg_file, compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-cpp", 1,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                return emit_rendered_string_result(
+                    fe.get_cpp2(*loaded.asr, diagnostics, 1),
+                    lm, diagnostics, compiler_options);
+            },
+            [](const std::string &f, LCompilers::PassManager &, CompilerOptions &file_co) {
+                return emit_cpp(f, file_co);
+            });
     }
     if (opts.show_c) {
-        return emit_c(opts.arg_file, lfortran_pass_manager, compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-c", 2,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                return emit_rendered_string_result(
+                    fe.get_c3(*loaded.asr, diagnostics, lfortran_pass_manager, 1),
+                    lm, diagnostics, compiler_options);
+            },
+            emit_c);
     }
     if (opts.show_julia) {
-        return emit_julia(opts.arg_file, compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-julia", 1,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                return emit_rendered_string_result(
+                    fe.get_julia2(*loaded.asr, diagnostics),
+                    lm, diagnostics, compiler_options);
+            },
+            [](const std::string &f, LCompilers::PassManager &, CompilerOptions &file_co) {
+                return emit_julia(f, file_co);
+            });
     }
     if (opts.show_lean) {
-        return emit_lean(opts.arg_file, compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-lean", 1,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                return emit_rendered_string_result(
+                    fe.get_lean2(*loaded.asr, diagnostics,
+                        std::filesystem::path(loaded.primary_file).filename().string()),
+                    lm, diagnostics, compiler_options);
+            },
+            [](const std::string &f, LCompilers::PassManager &, CompilerOptions &file_co) {
+                return emit_lean(f, file_co);
+            });
     }
     // Some backends finish the executable without entering link_executable.
     if (backend != Backend::llvm && backend != Backend::mlir && !opts.arg_c && !opts.arg_S
@@ -5562,18 +6545,62 @@ int main_app(int argc, char *argv[]) {
         return emit_lean_exec(opts.arg_file, outfile, to_file, compiler_options);
     }
     if (opts.show_gpu_kernel_source) {
-        return emit_gpu_kernel_source(opts.arg_file, lfortran_pass_manager,
-            compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-gpu-kernel", 2,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                return emit_rendered_string_result(
+                    fe.get_gpu_kernel_source(*loaded.asr, diagnostics,
+                        lfortran_pass_manager),
+                    lm, diagnostics, compiler_options);
+            },
+            emit_gpu_kernel_source);
     }
     if (opts.show_fortran) {
-        return emit_fortran(opts.arg_file, lfortran_pass_manager, compiler_options);
+        return run_monolithic_or_separate_show(opts, compiler_options,
+            lfortran_pass_manager, "--show-fortran", 1,
+            [&](LCompilers::FortranEvaluator &fe, LCompilers::LocationManager &lm,
+                LCompilers::diag::Diagnostics &diagnostics,
+                const MonolithicShowASR &loaded) {
+                return emit_rendered_string_result(
+                    fe.get_fortran2(*loaded.asr, diagnostics, lfortran_pass_manager),
+                    lm, diagnostics, compiler_options,
+                    /*propagate_cc_error=*/true, loaded.has_error_w_cc);
+            },
+            emit_fortran);
     }
     if (opts.arg_S) {
         if (backend == Backend::llvm) {
 #ifdef HAVE_LFORTRAN_LLVM
-            int result = compile_to_assembly_file(opts.arg_file, outfile,
-                compiler_options.time_report, compiler_options,
-                lfortran_pass_manager, opts.from_asr);
+            int result = 0;
+            const bool single_file = opts.arg_files.size() == 1;
+            for (const std::string &arg_file : opts.arg_files) {
+                std::string file_outfile = single_file
+                    ? outfile
+                    : std::filesystem::path(arg_file).filename()
+                          .replace_extension(".s").string();
+                CompilerOptions file_co = compiler_options;
+                file_co.po.vector_of_time_report.clear();
+                CompilerOptions inferred = opts.compiler_options_for_file(arg_file);
+                file_co.fixed_form = inferred.fixed_form;
+                file_co.c_preprocessor = inferred.c_preprocessor;
+                LCompilers::PassManager file_pm = lfortran_pass_manager;
+                int file_result = compile_to_assembly_file(arg_file, file_outfile,
+                    file_co.time_report, file_co, file_pm, opts.from_asr);
+                if (file_co.time_report) {
+                    compiler_options.po.vector_of_time_report.insert(
+                        compiler_options.po.vector_of_time_report.end(),
+                        file_co.po.vector_of_time_report.begin(),
+                        file_co.po.vector_of_time_report.end());
+                }
+                if (file_result != 0) {
+                    if (result == 0) result = file_result;
+                    if (!compiler_options.continue_compilation) {
+                        break;
+                    }
+                }
+            }
             if (compiler_options.time_report) {
                 auto end_time = std::chrono::high_resolution_clock::now();
                 int64_t total_time = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time).count();
@@ -5691,13 +6718,15 @@ int main_app(int argc, char *argv[]) {
             stem = "object";
         }
         std::string candidate = stem + ".o";
-        if (used_temp_object_names.count(candidate)) {
+        std::string key = LCompilers::to_lower(candidate);
+        if (used_temp_object_names.count(key)) {
             size_t suffix = 1;
             do {
                 candidate = stem + "_" + std::to_string(suffix++) + ".o";
-            } while (used_temp_object_names.count(candidate));
+                key = LCompilers::to_lower(candidate);
+            } while (used_temp_object_names.count(key));
         }
-        used_temp_object_names.insert(candidate);
+        used_temp_object_names.insert(key);
         return temp_dir.file(candidate);
     };
 

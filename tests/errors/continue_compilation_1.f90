@@ -1749,10 +1749,10 @@ end subroutine
 
 ! `w%u(2)` with `w` an array takes one element of the component out of every
 ! element of the base, so what it denotes is strided by the size of an element
-! of `w`. Passing it would hand the callee the elements that follow the first
-! one in memory instead, and an `intent(inout)` or `intent(out)` dummy would
-! write them back. It is rejected until the argument is built by gathering the
-! elements it names.
+! of `w`. Passing it to a procedure is now supported via copy-in/copy-out in
+! `array_struct_temporary`, so these calls must not produce semantic errors.
+! Keep this fixture intact so line numbers below do not shift.
+!
 subroutine element_of_array_component_as_argument_in_continue_compilation_1()
     implicit none
     type :: eac_t
@@ -1763,8 +1763,8 @@ subroutine element_of_array_component_as_argument_in_continue_compilation_1()
     w(2)%u = [4, 5, 6]
     print *, w%u(2)
     print *, size(w%u(2))
-    call eac_inout(w%u(2))  ! {Error} Passing an element of an array component of an array as an argument is not supported yet
-    call eac_in(w%u(2))  ! {Error} Passing an element of an array component of an array as an argument is not supported yet
+    call eac_inout(w%u(2))
+    call eac_in(w%u(2))
 contains
     subroutine eac_inout(a)
         integer, intent(inout) :: a(:)
@@ -4638,19 +4638,6 @@ contains
     end subroutine
 end module
 
-! In a module, a DATA implied do loop cannot yet initialize a plain array after
-! a structure component of an array element.
-module cc1_data_implied_do_component_mixed
-    implicit none
-    type :: cc1_data_mixed_t
-        integer :: x(2)
-    end type
-    integer, private :: i
-    type(cc1_data_mixed_t) :: cc1_data_mixed_a(2)
-    integer :: cc1_data_mixed_y(2)
-    data (cc1_data_mixed_a(i)%x(1), cc1_data_mixed_y(i), i=1,2) / 1, 10, 2, 20 /  ! {Error} a DATA implied do loop that initializes both a structure component of an array element and another array, with the structure component first, is not supported in a module yet
-end module
-
 ! A host's access statement on a use-associated name changes only the host's
 ! re-export, so importing that name from the host by `use host, only:` fails.
 module cc1_priv_reexport_m0
@@ -6870,3 +6857,205 @@ contains
         deallocate(a_in)  ! {Error} cannot deallocate intent(in) variable `a_in`
     end subroutine
 end module
+
+! F2018 16.9.16, 11.1.3.3, 11.1.11.2: the TARGET= argument of `associated`
+! must have the POINTER or TARGET attribute. An associate name in ASSOCIATE
+! or SELECT TYPE has TARGET only when its selector is a variable (or data
+! pointer function reference) with TARGET or POINTER; parenthesized selectors,
+! non-target variables, and non-pointer function results do not confer TARGET.
+module cc1_associated_target_attr
+    implicit none
+    type :: cc1_ata_box
+        integer :: x = 1
+    end type
+contains
+    function cc1_ata_make_box() result(res)
+        class(*), allocatable :: res
+        allocate(res, source=cc1_ata_box(2))
+    end function
+
+    subroutine cc1_ata_check()
+        integer, target :: t
+        integer :: nt
+        integer, pointer :: ip
+        type(cc1_ata_box), target :: b
+        type(cc1_ata_box), pointer :: bp
+        class(*), allocatable :: ua
+        class(*), pointer :: up
+        logical :: ok
+
+        t = 1
+        nt = 2
+        ip => t
+        bp => b
+        up => b
+        allocate(ua, source=b)
+
+        ok = associated(ip, nt)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        ok = associated(ip, (t))  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+
+        associate (a => nt)
+            ok = associated(ip, a)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+            associate (a2 => a)
+                ok = associated(ip, a2)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+            end associate
+        end associate
+
+        associate (a => (t))
+            ok = associated(ip, a)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end associate
+
+        select type (pval => ua)
+        type is (cc1_ata_box)
+            ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        type is (integer)
+            ok = associated(ip, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end select
+
+        select type (pval => cc1_ata_make_box())
+        type is (cc1_ata_box)
+            ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end select
+
+        select type (pval => (up))
+        type is (cc1_ata_box)
+            ok = associated(bp, pval)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end select
+
+        select type (ua)
+        type is (cc1_ata_box)
+            ok = associated(bp, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        type is (integer)
+            ok = associated(ip, ua)  ! {Error} 'target' argument of 'associated' intrinsic must be a pointer or target variable or function
+        end select
+    end subroutine
+end module
+
+! Private module-level `assignment(=)` cannot be imported by USE ONLY.
+module cc1_priv_assign_default_m
+    implicit none
+    private
+    public :: t
+    type :: t
+        integer :: n
+    end type
+    interface assignment(=)
+        module procedure copy
+    end interface
+contains
+    subroutine copy(left, right)
+        type(t), intent(out) :: left
+        type(t), intent(in) :: right
+        left%n = -right%n
+    end subroutine
+end module
+
+module cc1_priv_assign_explicit_m
+    implicit none
+    private :: assignment(=)
+    type :: t
+        integer :: n
+    end type
+    interface assignment(=)
+        module procedure copy
+    end interface
+contains
+    subroutine copy(left, right)
+        type(t), intent(out) :: left
+        type(t), intent(in) :: right
+        left%n = -right%n
+    end subroutine
+end module
+
+subroutine cc1_priv_assign_use_default()
+    use cc1_priv_assign_default_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_default_m`
+end subroutine
+
+subroutine cc1_priv_assign_use_explicit()
+    use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
+end subroutine
+
+! Pointer components in structure constructors follow F2018 7.5.10 / 10.2.2.3
+! type compatibility rules for derived and polymorphic types.
+subroutine cc1_struct_ctor_poly_ptr_mismatch(cb, cc, tb, tc, to, up)
+    implicit none
+    type :: base_t
+        integer :: id = 10
+    end type
+    type, extends(base_t) :: child_t
+        integer :: extra = 20
+    end type
+    type :: other_t
+        integer :: id = 30
+    end type
+    type :: box_type_base
+        type(base_t), pointer :: p => null()
+    end type
+    type :: box_class_base
+        class(base_t), pointer :: p => null()
+    end type
+    type :: box_class_child
+        class(child_t), pointer :: p => null()
+    end type
+    type :: box_int
+        integer, pointer :: p => null()
+    end type
+    class(base_t), intent(in), target :: cb
+    class(child_t), intent(in), target :: cc
+    type(base_t), intent(in), target :: tb
+    type(child_t), intent(in), target :: tc
+    type(other_t), intent(in), target :: to
+    class(*), intent(in), target :: up
+    type(box_type_base) :: b
+    type(box_class_base) :: c
+    type(box_class_child) :: cch
+    type(box_int) :: bi
+
+    ! Valid: same declared type or extension for polymorphic pointer.
+    b = box_type_base(p=cb)
+    b = box_type_base(p=tb)
+    c = box_class_base(p=cb)
+    c = box_class_base(p=cc)
+    c = box_class_base(p=tb)
+    c = box_class_base(p=tc)
+
+    ! Invalid: mismatched derived or polymorphic types.
+    b = box_type_base(p=tc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=cc)  ! {Error} type mismatch in structure constructor: value of type child_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type type(base_t)
+    b = box_type_base(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type type(base_t)
+    c = box_class_base(p=to)  ! {Error} type mismatch in structure constructor: value of type other_t cannot be the value of pointer component 'p' of type class(base_t)
+    cch = box_class_child(p=cb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    cch = box_class_child(p=tb)  ! {Error} type mismatch in structure constructor: value of type base_t cannot be the value of pointer component 'p' of type class(child_t)
+    bi = box_int(p=up)  ! {Error} type mismatch in structure constructor: value of type class(*) cannot be the value of pointer component 'p' of type integer(4)
+end subroutine
+
+! GNU GETLOG needs a definable scalar default character output, warns as a GNU
+! extension, and is impure. A user procedure named getlog shadows it.
+subroutine cc1_getlog_errors(cc1_gl_in)
+    character(*), intent(in) :: cc1_gl_in
+    character(100) :: cc1_gl_c, cc1_gl_arr(2)
+    integer :: cc1_gl_i
+    call getlog(cc1_gl_i)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog(cc1_gl_arr)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog('xxx')  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog(cc1_gl_in)  ! {Error} getlog requires a scalar default-kind character output variable
+    call getlog()  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+    call getlog(cc1_gl_c, cc1_gl_i)  ! {Error} Incorrect number of arguments passed to the 'getlog' intrinsic.
+    call getlog(cc1_gl_c)
+end subroutine cc1_getlog_errors
+
+pure subroutine cc1_getlog_pure(cc1_gl_c)
+    character(*), intent(out) :: cc1_gl_c
+    call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
+end subroutine cc1_getlog_pure
+
+subroutine cc1_getlog_shadow()
+    integer :: cc1_gl_n
+    call getlog(cc1_gl_n)
+contains
+    subroutine getlog(cc1_gl_n)
+        integer, intent(out) :: cc1_gl_n
+        cc1_gl_n = 1
+    end subroutine getlog
+end subroutine cc1_getlog_shadow

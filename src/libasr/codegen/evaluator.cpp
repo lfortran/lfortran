@@ -1512,14 +1512,15 @@ void LLVMEvaluator::create_empty_object_file(const std::string &filename) {
 }
 
 void LLVMEvaluator::create_asr_object_file(const std::string &filename,
-        const std::string &payload) {
-    auto module = std::make_unique<llvm::Module>("lfortran_asr", *context);
+        const std::string &payload,
+        const ASRObjectEmbedConfig &embed_config) {
+    auto module = std::make_unique<llvm::Module>(embed_config.module_name, *context);
     const llvm::Triple triple(TM->getTargetTriple());
-    const char *section_name = ".lfortran_asr";
+    const std::string *section_name = &embed_config.elf_section_name;
     if (triple.isOSBinFormatMachO()) {
-        section_name = "__DATA,__lfortran_asr";
+        section_name = &embed_config.macho_section_name;
     } else if (triple.isOSBinFormatCOFF()) {
-        section_name = ".lfrtasr";
+        section_name = &embed_config.coff_section_name;
     }
 
     llvm::Type *i8_ty = llvm::Type::getInt8Ty(*context);
@@ -1528,8 +1529,8 @@ void LLVMEvaluator::create_asr_object_file(const std::string &filename,
         *context, llvm::StringRef(payload.data(), payload.size()), false);
     auto *payload_gv = new llvm::GlobalVariable(
         *module, payload_ty, true, llvm::GlobalValue::InternalLinkage,
-        payload_init, "__lfortran_asr_payload");
-    payload_gv->setSection(section_name);
+        payload_init, embed_config.payload_symbol_name);
+    payload_gv->setSection(*section_name);
 #if LLVM_VERSION_MAJOR >= 10
     payload_gv->setAlignment(llvm::Align(1));
 #else
@@ -1540,15 +1541,15 @@ void LLVMEvaluator::create_asr_object_file(const std::string &filename,
     // Emit an undefined reference to a descriptive guard symbol while defining
     // zero global symbols. Passing this stub object directly to an external
     // linker (gcc/clang/ld) fails with the guard name explaining how to link,
-    // while mixed C+Fortran static archives never extract stub members into
-    // C-only links.
+    // while mixed native+ASR static archives never extract stub members into
+    // native-only links.
     auto *guard_decl = new llvm::GlobalVariable(
         *module, i8_ty, true, llvm::GlobalValue::ExternalLinkage, nullptr,
-        "__lfortran_monolithic_object_must_be_linked_with_lfortran_or_compiled_with_separate_compilation");
+        embed_config.guard_symbol_name);
     llvm::Type *i8_ptr_ty = llvm::PointerType::getUnqual(i8_ty);
     auto *guard_ref = new llvm::GlobalVariable(
         *module, i8_ptr_ty, true, llvm::GlobalValue::InternalLinkage,
-        guard_decl, "__lfortran_asr_guard_ref");
+        guard_decl, embed_config.guard_ref_name);
     llvm::appendToUsed(*module, {payload_gv, guard_ref});
 
     save_object_file(*module, filename);

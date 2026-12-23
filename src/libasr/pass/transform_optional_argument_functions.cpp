@@ -401,17 +401,44 @@ ASR::symbol_t *optional_call_original_symbol(const ASR::GpuKernelLaunch_t &) {
 
 ASR::expr_t* forwarded_optional_base(ASR::expr_t* expr) {
     while (expr) {
-        expr = ASRUtils::get_past_array_physical_cast(expr);
-        if (!ASRUtils::is_stringToArray_cast(expr)) {
-            break;
+        if (ASR::is_a<ASR::BufferCast_t>(*expr)) {
+            expr = ASR::down_cast<ASR::BufferCast_t>(expr)->m_arg;
+            continue;
         }
-        expr = ASR::down_cast<ASR::Cast_t>(expr)->m_arg;
+        if (ASR::is_a<ASR::StringPhysicalCast_t>(*expr)) {
+            expr = ASR::down_cast<ASR::StringPhysicalCast_t>(expr)->m_arg;
+            continue;
+        }
+        ASR::expr_t* past = ASRUtils::get_past_array_physical_cast(expr);
+        if (past != expr) {
+            expr = past;
+            continue;
+        }
+        if (ASRUtils::is_stringToArray_cast(expr)) {
+            expr = ASR::down_cast<ASR::Cast_t>(expr)->m_arg;
+            continue;
+        }
+        break;
     }
     return expr;
 }
 
 ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
         ASR::expr_t* replacement) {
+    if (ASR::is_a<ASR::BufferCast_t>(*original)) {
+        ASR::BufferCast_t* bc = ASR::down_cast<ASR::BufferCast_t>(original);
+        return ASRUtils::EXPR(ASR::make_BufferCast_t(
+            al, original->base.loc,
+            rewrap_forwarded_optional(al, bc->m_arg, replacement),
+            bc->m_type, nullptr));
+    }
+    if (ASR::is_a<ASR::StringPhysicalCast_t>(*original)) {
+        ASR::StringPhysicalCast_t* sc = ASR::down_cast<ASR::StringPhysicalCast_t>(original);
+        return ASRUtils::EXPR(ASR::make_StringPhysicalCast_t(
+            al, original->base.loc,
+            rewrap_forwarded_optional(al, sc->m_arg, replacement),
+            sc->m_old, sc->m_new, sc->m_type, nullptr));
+    }
     if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*original)) {
         ASR::ArrayPhysicalCast_t* cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(original);
         return ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
@@ -752,6 +779,12 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     const Location& loc = arg_i->base.loc;
                     LCOMPILERS_ASSERT(arg_i != nullptr);
                     ASR::expr_t* unwrapped_arg_i = arg_i;
+                    if (ASR::is_a<ASR::BufferCast_t>(*unwrapped_arg_i)) {
+                        unwrapped_arg_i = ASR::down_cast<ASR::BufferCast_t>(unwrapped_arg_i)->m_arg;
+                    }
+                    if (ASR::is_a<ASR::StringPhysicalCast_t>(*unwrapped_arg_i)) {
+                        unwrapped_arg_i = ASR::down_cast<ASR::StringPhysicalCast_t>(unwrapped_arg_i)->m_arg;
+                    }
                     if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*unwrapped_arg_i)) {
                         unwrapped_arg_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(unwrapped_arg_i)->m_arg;
                     }
@@ -785,10 +818,20 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
             ASR::call_arg_t present_arg;
             present_arg.loc = x.m_args[i].loc;
             ASR::expr_t* raw_arg_val = (i < (int)x.n_args) ? x.m_args[i].m_value : nullptr;
+            ASR::BufferCast_t* unwrapped_buf_cast = nullptr;
             ASR::ArrayPhysicalCast_t* unwrapped_arr_cast = nullptr;
+            ASR::StringPhysicalCast_t* unwrapped_str_cast = nullptr;
+            if (raw_arg_val && ASR::is_a<ASR::BufferCast_t>(*raw_arg_val)) {
+                unwrapped_buf_cast = ASR::down_cast<ASR::BufferCast_t>(raw_arg_val);
+                raw_arg_val = unwrapped_buf_cast->m_arg;
+            }
             if (raw_arg_val && ASR::is_a<ASR::ArrayPhysicalCast_t>(*raw_arg_val)) {
                 unwrapped_arr_cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(raw_arg_val);
                 raw_arg_val = unwrapped_arr_cast->m_arg;
+            }
+            if (raw_arg_val && ASR::is_a<ASR::StringPhysicalCast_t>(*raw_arg_val)) {
+                unwrapped_str_cast = ASR::down_cast<ASR::StringPhysicalCast_t>(raw_arg_val);
+                raw_arg_val = unwrapped_str_cast->m_arg;
             }
             if( raw_arg_val &&
                 ASRUtils::is_allocatable(raw_arg_val) &&
@@ -842,6 +885,16 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     pointer_decl_var = arg_expr;
                 }
 
+                if (unwrapped_buf_cast != nullptr) {
+                    // Under BufferCast, the actual's element type/rank may differ
+                    // from the formal's. Build dummy_variable_type from the actual's
+                    // type so Associate(pointer_variable, dummy_variable) stays
+                    // strictly well-typed in ASR.
+                    dummy_variable_type = ASRUtils::duplicate_type(
+                        al, ASRUtils::type_get_past_allocatable_pointer(arg_expr_type));
+                    arg_decl = pointer_decl;
+                    dummy_decl_var = pointer_decl_var;
+                }
                 // We make dummy variable allocatable if class type because 
                 // local class variable should be llvm pointer
                 if (ASRUtils::is_class_type(dummy_variable_type)) {
@@ -988,13 +1041,26 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                 ASR::call_arg_t replaced_arg;
                 replaced_arg.loc = x.m_args[i].loc;
                 ASR::expr_t* replaced_val = pointer_variable;
+                if (unwrapped_str_cast) {
+                    replaced_val = ASRUtils::EXPR(ASR::make_StringPhysicalCast_t(
+                        al, x.m_args[i].loc, replaced_val,
+                        unwrapped_str_cast->m_old,
+                        unwrapped_str_cast->m_new,
+                        unwrapped_str_cast->m_type,
+                        nullptr));
+                }
                 if (unwrapped_arr_cast) {
                     replaced_val = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
-                        al, x.m_args[i].loc, pointer_variable,
-                        ASRUtils::extract_physical_type(ASRUtils::expr_type(pointer_variable)),
+                        al, x.m_args[i].loc, replaced_val,
+                        ASRUtils::extract_physical_type(ASRUtils::expr_type(replaced_val)),
                         unwrapped_arr_cast->m_new,
                         unwrapped_arr_cast->m_type,
                         nullptr));
+                }
+                if (unwrapped_buf_cast) {
+                    replaced_val = ASRUtils::EXPR(ASR::make_BufferCast_t(
+                        al, unwrapped_buf_cast->base.base.loc, replaced_val,
+                        unwrapped_buf_cast->m_type, nullptr));
                 }
                 replaced_arg.m_value = replaced_val;
                 new_args.p[new_args.n - 1] = replaced_arg;

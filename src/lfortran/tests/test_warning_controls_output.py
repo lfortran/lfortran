@@ -212,7 +212,7 @@ def check_show_asr_pass_warning(lfortran, workdir, gpu_source, options,
         with open(os.path.join(cwd, name), "w") as f:
             f.write(gpu_source)
         cmd, p = run(lfortran, cwd, options + ["--gpu=cuda",
-            "--gpu-allow-cpu-fallback"] + action + [name])
+            "--gpu-cpu-fallback"] + action + [name])
         count = p.stderr.count(GPU_FALLBACK)
         if level is None:
             if count != 0:
@@ -270,7 +270,7 @@ def check_help_warnings(lfortran, workdir):
     cmd, p = run(lfortran, workdir, ["--help=warnings"])
     if p.returncode != 0:
         fail(cmd, p, "exit status %d" % p.returncode)
-    for token in ["[=SELECTOR]", "implicit-save", "deprecated-option",
+    for token in ["[=W]", "implicit-save", "deprecated-option",
                   "Groups:"]:
         if token not in p.stdout:
             fail(cmd, p, "missing %r in --help=warnings output" % token)
@@ -308,7 +308,7 @@ def main():
                            "gpu_metal_291.f90")) as f:
         gpu_source = f.read()
     check(lfortran, args.workdir, "gpu_metal_291.f90", gpu_source,
-          ["--gpu=cuda", "--show-gpu-kernel-source"])
+          ["--gpu=cuda", "--show-gpu-kernel"])
     for options, level in [
             ([], "warning"),
             (["--warnings=all"], "warning"),
@@ -319,13 +319,13 @@ def main():
                                     options, level)
         check_show_asr_pass_warning(lfortran, args.workdir, gpu_source,
                                     options, level,
-                                    ["--dump-all-passes", "--show-ast"])
+                                    ["--dump-passes", "--show-ast"])
     check(lfortran, args.workdir, "pointer.f90", POINTER, ["--show-wat"],
           stdout="(module")
     check(lfortran, args.workdir, "pointer.f90", POINTER,
           ["--backend=wasm", "-o", "out.wasm"], output="out.wasm")
 
-    for dump in ["--dump-all-passes", "--dump-all-passes-fortran"]:
+    for dump in ["--dump-passes", "--dump-passes-f90"]:
         for action in [["--cpp", "-E", "-o", "out.f90"], ["--show-ast"],
                        ["--show-prescan"], ["--show-tokens"]]:
             check_failed_pass_dump(lfortran, args.workdir, dump, action)

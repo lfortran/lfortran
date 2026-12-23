@@ -696,6 +696,16 @@ class EditProcedureReplacer: public ASR::BaseExprReplacer<EditProcedureReplacer>
         }
     }
 
+    void replace_ComplexRe(ASR::ComplexRe_t* x) {
+        ASR::BaseExprReplacer<EditProcedureReplacer>::replace_ComplexRe(x);
+        PassUtils::restore_complex_part_array_descriptor(v.al, x);
+    }
+
+    void replace_ComplexIm(ASR::ComplexIm_t* x) {
+        ASR::BaseExprReplacer<EditProcedureReplacer>::replace_ComplexIm(x);
+        PassUtils::restore_complex_part_array_descriptor(v.al, x);
+    }
+
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
         edit_symbol_pointer(name)
         edit_original_name(x->m_original_name);
@@ -1164,7 +1174,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             Vec<ASR::call_arg_t> new_args;
             new_args.reserve(al, n_args);
             for( size_t i = 0; i < n_args; i++ ) {
-                if (orig_args[i].m_value == nullptr) {
+                if (orig_args[i].m_value == nullptr ||
+                        ASR::is_a<ASR::BufferCast_t>(*orig_args[i].m_value)) {
                     new_args.push_back(al, orig_args[i]);
                     continue;
                 } else if (std::find(indices.begin(), indices.end(), i) == indices.end()) {
@@ -1321,7 +1332,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     if (arg->m_presence != ASR::presenceType::Required ||
                             ASRUtils::is_allocatable(arg->m_type) ||
                             ASRUtils::is_pointer(arg->m_type) || arg->m_target_attr ||
-                            arg->m_is_volatile || arg->m_is_asynchronous || arg->n_codims) {
+                            arg->m_is_volatile || arg->m_is_asynchronous || arg->n_codims ||
+                            ASRUtils::has_ignore_tkr(arg)) {
                         eligible = false;
                         break;
                     }
@@ -1482,7 +1494,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 }
                 for (size_t i = 0; i < original->n_args && ok; i++) {
                     ASR::Variable_t* arg = ASRUtils::expr_to_variable_or_null(original->m_args[i]);
-                    if (!arg || arg->m_storage == ASR::storage_typeType::ResultArgument) {
+                    if (!arg || arg->m_storage == ASR::storage_typeType::ResultArgument ||
+                            ASRUtils::has_ignore_tkr(arg)) {
                         ok = false;
                         break;
                     }
@@ -1811,7 +1824,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             }
             ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(x.m_name);
             for( size_t i = 0; i < x.n_args && i < ft->n_arg_types; i++ ) {
-                if( x.m_args[i].m_value == nullptr ) {
+                if( x.m_args[i].m_value == nullptr ||
+                        ASR::is_a<ASR::BufferCast_t>(*x.m_args[i].m_value) ) {
                     continue;
                 }
                 ASR::ttype_t* formal = ft->m_arg_types[i];

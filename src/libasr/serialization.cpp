@@ -38,7 +38,9 @@ public:
     SymbolTable *fn_parent_symtab = nullptr;
     bool collecting_module = false;
     std::unordered_set<const ASR::symbol_t*> kept;
+    std::unordered_set<const ASR::ExternalSymbol_t*> visited_externals;
     std::unordered_set<const ASR::ttype_t*> visited_ttypes;
+    std::unordered_set<const ASR::expr_t*> visited_exprs;
     std::unordered_set<std::string> mod_deps;
     std::unordered_set<std::string> fn_deps;
 
@@ -54,11 +56,27 @@ public:
     void write_real(double, ASR::ttype_t *) {}
     void write_complex_part(double, ASR::ttype_t *) {}
     void write_integer_constant(int64_t, ASR::ttype_t *) {}
-    void write_array_constant_data(void *, int64_t, ASR::ttype_t *) {}
+    void write_array_constant_data(void *data, int64_t n_data, ASR::ttype_t *type) {
+        if (!data || !ASRUtils::array_constant_stores_expr_ptrs(type)) return;
+        LCOMPILERS_ASSERT(n_data >= 0 &&
+            n_data % static_cast<int64_t>(sizeof(ASR::expr_t*)) == 0);
+        int64_t n_exprs = n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
+        ASR::expr_t **exprs = static_cast<ASR::expr_t**>(data);
+        for (int64_t i = 0; i < n_exprs; i++) {
+            if (exprs[i] != nullptr) {
+                visit_expr(*exprs[i]);
+            }
+        }
+    }
 
     void visit_ttype(const ASR::ttype_t &x) {
         if (!visited_ttypes.insert(&x).second) return;
         ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_ttype(x);
+    }
+
+    void visit_expr(const ASR::expr_t &x) {
+        if (!visited_exprs.insert(&x).second) return;
+        ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_expr(x);
     }
 
     void write_symbol(const ASR::symbol_t &x) {
@@ -91,9 +109,62 @@ public:
         }
     }
 
+    void record_external_target(const ASR::ExternalSymbol_t &ext) {
+        if (!visited_externals.insert(&ext).second) return;
+        if (collecting_module && target_symtab
+                && ext.m_module_name && ext.m_module_name[0] != '\0') {
+            ASR::symbol_t *local = target_symtab->get_symbol(ext.m_module_name);
+            if (local) mark_symbol(local);
+        }
+        // An ExternalSymbol in this module or a nested scope (for example, a
+        // derived-type component shadowing a private abstract interface or
+        // type declared in the same module) serializes module/symbol names
+        // rather than a direct write_symbol() reference. Walk its resolved
+        // target so interface pruning retains the owning symbol in
+        // target_symtab and records any sibling procedure dependency.
+        if (ext.m_external) {
+            const ASR::symbol_t *cur = ext.m_external;
+            SymbolTable *st = symbol_parent_symtab(const_cast<ASR::symbol_t*>(cur));
+            while (st) {
+                if (fn_parent_symtab && st == fn_parent_symtab
+                        && ASR::is_a<ASR::Function_t>(*cur)) {
+                    fn_deps.insert(ASR::down_cast<ASR::Function_t>(cur)->m_name);
+                }
+                if (st == target_symtab) {
+                    mark_symbol(cur);
+                    break;
+                }
+                if (st->asr_owner && ASR::is_a<ASR::symbol_t>(*st->asr_owner)) {
+                    cur = ASR::down_cast<ASR::symbol_t>(st->asr_owner);
+                    st = st->parent;
+                } else {
+                    break;
+                }
+            }
+        } else if (collecting_module && target_symtab
+                && ext.m_module_name && ext.m_module_name[0] != '\0'
+                && target_symtab->asr_owner
+                && ASR::is_a<ASR::symbol_t>(*target_symtab->asr_owner)
+                && ASR::is_a<ASR::Module_t>(
+                    *ASR::down_cast<ASR::symbol_t>(target_symtab->asr_owner))) {
+            const char *mod_name = ASR::down_cast<ASR::Module_t>(
+                ASR::down_cast<ASR::symbol_t>(target_symtab->asr_owner))->m_name;
+            if (mod_name && std::strcmp(ext.m_module_name, mod_name) == 0) {
+                const char *top_name = (ext.n_scope_names > 0 && ext.m_scope_names[0])
+                    ? ext.m_scope_names[0] : ext.m_original_name;
+                if (top_name && top_name[0] != '\0') {
+                    if (ASR::symbol_t *local = target_symtab->get_symbol(top_name)) {
+                        mark_symbol(local);
+                    }
+                }
+            }
+        }
+        record_external_module(ext);
+    }
+
     void record_external(const ASR::symbol_t *s) {
         if (ASR::is_a<ASR::ExternalSymbol_t>(*s)) {
-            record_external_module(*ASR::down_cast<ASR::ExternalSymbol_t>(s));
+            record_external_target(*ASR::down_cast<ASR::ExternalSymbol_t>(s));
         }
     }
 
@@ -160,11 +231,7 @@ public:
     }
 
     void visit_ExternalSymbol(const ASR::ExternalSymbol_t &x) {
-        if (x.m_module_name && x.m_module_name[0] != '\0' && collecting_module && target_symtab) {
-            ASR::symbol_t *local = target_symtab->get_symbol(x.m_module_name);
-            if (local) mark_symbol(local);
-        }
-        record_external_module(x);
+        record_external_target(x);
     }
 
     void collect_function_interface(const ASR::Function_t &x) {
@@ -435,8 +502,7 @@ public:
     // into serialized module files.
     void write_array_constant_data(void *data, int64_t n_data, ASR::ttype_t *type) {
         ASR::ttype_t *element_type = ASRUtils::extract_type(type);
-        if (ASR::is_a<ASR::StructType_t>(*element_type) ||
-                ASR::is_a<ASR::CPtr_t>(*element_type)) {
+        if (ASRUtils::array_constant_stores_expr_ptrs(type)) {
             LCOMPILERS_ASSERT(n_data >= 0 &&
                 n_data % static_cast<int64_t>(sizeof(ASR::expr_t*)) == 0);
             int64_t n_exprs = n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
@@ -896,8 +962,7 @@ public:
             static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
             static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
         ASR::ttype_t *element_type = ASRUtils::extract_type(type);
-        if (ASR::is_a<ASR::StructType_t>(*element_type) ||
-                ASR::is_a<ASR::CPtr_t>(*element_type)) {
+        if (ASRUtils::array_constant_stores_expr_ptrs(type)) {
             uint64_t n_exprs = read_int64();
             if (n_exprs > max_bytes / sizeof(ASR::expr_t*)) {
                 throw LCompilersException(
@@ -1240,10 +1305,19 @@ public:
             return s != nullptr && ASR::is_a<Module_t>(*s)
                 && down_cast<Module_t>(s)->m_intrinsic;
         };
+        std::string runtime_alias_prefix(ASRUtils::runtime_module_alias_prefix);
         if (startswith(module_name, "lfortran_intrinsic_iso") &&
                 global_symtab->get_symbol(module_name) == nullptr &&
                 external_symtab->get_symbol(module_name) == nullptr) {
             std::string short_name = module_name.substr(19);
+            if (is_intrinsic_mod_sym(global_symtab->get_symbol(short_name)) ||
+                    is_intrinsic_mod_sym(external_symtab->get_symbol(short_name))) {
+                module_name = short_name;
+            }
+        } else if (startswith(module_name, runtime_alias_prefix) &&
+                global_symtab->get_symbol(module_name) == nullptr &&
+                external_symtab->get_symbol(module_name) == nullptr) {
+            std::string short_name = module_name.substr(runtime_alias_prefix.size());
             if (is_intrinsic_mod_sym(global_symtab->get_symbol(short_name)) ||
                     is_intrinsic_mod_sym(external_symtab->get_symbol(short_name))) {
                 module_name = short_name;
@@ -1254,6 +1328,12 @@ public:
                 (global_symtab->get_symbol("lfortran_intrinsic_" + module_name) != nullptr ||
                  external_symtab->get_symbol("lfortran_intrinsic_" + module_name) != nullptr)) {
             module_name = "lfortran_intrinsic_" + module_name;
+        } else if (!startswith(module_name, runtime_alias_prefix) &&
+                global_symtab->get_symbol(module_name) == nullptr &&
+                external_symtab->get_symbol(module_name) == nullptr &&
+                (is_intrinsic_mod_sym(global_symtab->get_symbol(runtime_alias_prefix + module_name)) ||
+                 is_intrinsic_mod_sym(external_symtab->get_symbol(runtime_alias_prefix + module_name)))) {
+            module_name = runtime_alias_prefix + module_name;
         }
 
         if (global_symtab->get_symbol(module_name) != nullptr
@@ -1452,16 +1532,12 @@ public:
 
     void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
         ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper>::visit_ArrayConstant(x);
-        if (x.m_data && x.m_type) {
-            ASR::ttype_t *element_type = ASRUtils::extract_type(x.m_type);
-            if (ASR::is_a<ASR::StructType_t>(*element_type) ||
-                    ASR::is_a<ASR::CPtr_t>(*element_type)) {
-                int64_t n_exprs = x.m_n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
-                ASR::expr_t **exprs = static_cast<ASR::expr_t**>(x.m_data);
-                for (int64_t i = 0; i < n_exprs; i++) {
-                    if (exprs[i] != nullptr) {
-                        this->visit_expr(*exprs[i]);
-                    }
+        if (x.m_data && ASRUtils::array_constant_stores_expr_ptrs(x.m_type)) {
+            int64_t n_exprs = x.m_n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
+            ASR::expr_t **exprs = static_cast<ASR::expr_t**>(x.m_data);
+            for (int64_t i = 0; i < n_exprs; i++) {
+                if (exprs[i] != nullptr) {
+                    this->visit_expr(*exprs[i]);
                 }
             }
         }

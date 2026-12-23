@@ -106,25 +106,44 @@ We support two compilation modes:
 
 1. Monolithic Compilation Mode: The default compilation mode.
 All Fortran program units of a link target are assembled into a single pre-pass
-ASR `TranslationUnit` before ASR passes and backend code generation run once on
+`ASR::TranslationUnit` before ASR passes and backend code generation run once on
 the whole program:
-   - For single-invocation builds (`lfortran f1.f90 f2.f90 ... -o app`), each
-     source file is parsed independently, modules and submodules are ordered
-     topologically, and all program units are lowered directly in memory into
-     one whole-program ASR.
-   - For multi-step `-c` + link builds (`lfortran -c ...` followed by
+   - For single-invocation builds (`lfortran a.f90 b.f90 ... -o app`), each
+     source file is parsed into an AST, program units (modules, submodules,
+     external procedures, and the main program) are ordered topologically across
+     files, all units are lowered directly in memory into one pre-pass
+     `ASR::TranslationUnit`, and ASR passes and codegen run once.
+   - For separate `-c` + link builds (`lfortran -c ...` followed by
      `lfortran *.o *.a -o app`), `-c` runs the frontend only (parse and
-     `ast_to_asr`), writes `.mod`/`.smod` headers for downstream `-c`
-     invocations, and embeds a lightweight manifest plus the serialized
-     pre-pass ASR of that file's declared program units into a `.lfortran_asr`
-     section of the `.o` file (along with an undefined guard symbol so passing
-     the stub `.o` directly to an external linker reports how to fix the
-     build). At link time, `lfortran` extracts `.lfortran_asr` units (selecting
-     `.a` archive members on demand), merges them into one pre-pass ASR, runs
-     passes and backend code generation once, and links the resulting native
-     object with any foreign native `.o`/`.a`/`.so` inputs.
+     `ast_to_asr`), writes `.mod`/`.smod` files for compile-time `USE` checking
+     in downstream `-c` invocations, and emits a valid target object file
+     embedding a lightweight manifest, the serialized pre-pass ASR of that
+     file's declared program units, and the relevant compile options in a
+     dedicated section (`.lfortran_asr` on ELF, `__DATA,__lfortran_asr` on
+     Mach-O, `.lfrtasr` on COFF). The object file also references an undefined
+     sentinel symbol so accidentally linking it directly with an external C/C++
+     linker fails with an actionable symbol name rather than silent missing
+     code. At link time, `lfortran` extracts embedded ASR from `.o` inputs and
+     on-demand `.a` static archive members, merges them into one pre-pass
+     `ASR::TranslationUnit`, runs ASR passes and backend codegen once across the
+     whole program, and links the resulting native object with any native
+     C/C++ or separately compiled `.o`/`.a`/`.so` inputs.
+   - Because passes and codegen happen once over the merged whole-program ASR at
+     link time, programs can be compiled with `-c` before their submodules are
+     compiled (or submodules recompiled incrementally without recompiling the
+     program), and modules used only by external procedures are linked even when
+     the main program does not `USE` them.
 
-2. Separate Compilation Mode: This mode is enabled with `--separate-compilation` flag. In this mode, LFortran generates final native object code for each file's declared program units into `.o` files with full symbol information. This is required when an external linker (such as `gcc`, `clang++`, or `ld`) links Fortran objects without `lfortran` driving the link step. We still create `.mod` files for modules, and when a `.mod` file is loaded its symbols are marked `ExternalUndefined` (except `bind(c)` declarations, which are already external).
+2. Separate Compilation Mode: This mode is enabled with the
+`--separate-compilation` flag. In this mode, LFortran runs ASR passes and
+generates final native object code for each file's declared program units into
+`.o` files with full symbol information. This is required when an external
+linker (such as `gcc`, `clang++`, or `ld`) links Fortran objects without
+`lfortran` driving the link step. LFortran still creates `.mod`/`.smod` files,
+and when a `.mod` file is loaded its symbols are marked `ExternalUndefined`
+(except `bind(c)` declarations, which are already external). Passing a
+monolithic ASR-embedded `.o` file to a `--separate-compilation` link is
+rejected with an explicit diagnostic.
 
 Note: **_If you enable separate compilation mode, you have to enable it for all the files._**
 

@@ -485,6 +485,8 @@ data_stmt_set
 pragma_type
     = LFortranPragma
     | OMPPragma
+    | GCCPragma
+    | DirPragma
 
 unit_require
     = UnitRequire(identifier name, decl_attribute* namelist)

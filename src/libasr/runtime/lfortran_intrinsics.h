@@ -98,6 +98,7 @@ LFORTRAN_API void _lfortran_dbg_report(void);
 
 LFORTRAN_API void _lfortran_enable_fpe_traps(int32_t trap_mask);
 LFORTRAN_API void _lfortran_internal_alloc_finalize(void);
+LFORTRAN_API void* _lfortran_transfer_clone_descriptor(const void *src, int64_t size);
 
 /*
  * Per-thread chunked bump-pointer arena for automatic and large local arrays.
@@ -264,8 +265,12 @@ LFORTRAN_API void _lfortran_strcpy_c_alloc(lfortran_allocator_t* al, char** lhs,
 LFORTRAN_API void _lfortran_str_slice_assign_c_alloc(lfortran_allocator_t* al, char** lhs, int64_t lhs_len, int64_t left, int64_t right, const char* rhs);
 LFORTRAN_API char* _lfortran_str_convert_kind(lfortran_allocator_t* al, const char* src, int64_t src_len, int32_t src_kind, int32_t dest_kind);
 LFORTRAN_API int32_t _lfortran_getcwd(char* buffer, int64_t length);
+LFORTRAN_API void _lfortran_getlog(char* buffer, int64_t length);
 LFORTRAN_API int32_t _lfortran_chdir(char* name, int64_t length);
+LFORTRAN_API int32_t _lfortran_rename(char* path1, int64_t length1, char* path2, int64_t length2);
 LFORTRAN_API int32_t _lfortran_getpid(void);
+LFORTRAN_API void _lfortran_fdate(char* buffer, int64_t length);
+LFORTRAN_API int32_t _lfortran_hostnm(char* buffer, int64_t length);
 LFORTRAN_API void _lfortran_copy_str_and_pad(char* lhs, int64_t lhs_len, char* rhs, int64_t rhs_len, int32_t char_kind);
 LFORTRAN_API int64_t _lfortran_str_len(char* s);
 static inline int64_t _lfortran_str_len_clamp(int64_t len) {
@@ -312,6 +317,7 @@ LFORTRAN_API void _lfortran_date(char* result);
 LFORTRAN_API void _lfortran_time(char* result);
 LFORTRAN_API void _lfortran_zone(char* result);
 LFORTRAN_API int32_t _lfortran_values(int32_t n);
+LFORTRAN_API void _lfortran_itime(int32_t *hour, int32_t *minute, int32_t *second);
 LFORTRAN_API float _lfortran_sp_rand_num();
 LFORTRAN_API double _lfortran_dp_rand_num();
 LFORTRAN_API void _lfortran_random_seed_put_i32(int32_t value, int32_t index);
@@ -448,6 +454,7 @@ LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *
 LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format, struct _lfortran_complex_64 *c, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_c64_array(char *str, int64_t len, char *format, struct _lfortran_complex_64 *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_t no_values);
+LFORTRAN_API void _lfortran_finish_failed_read(int32_t unit_num);
 LFORTRAN_API void _lfortran_formatted_finish_record(int32_t unit_num, int32_t* iostat, fchar* advance, int64_t advance_length, int32_t no_values);
 LFORTRAN_API bool _lfortran_is_streql_NCS(char* s1, int64_t s1_len, char* s2, int64_t s2_len);
 LFORTRAN_API void _lfortran_set_read_iomsg(int32_t iostat, char* iomsg, int64_t iomsg_len);
@@ -524,6 +531,7 @@ typedef struct {
     int64_t stride;            // byte stride between array elements
     void *data;                // scalar ptr or base address of array
     const int64_t *shape;      // rank-sized array of extents (Fortran order)
+    const int64_t *lbound;     // rank-sized array of lower bounds (NULL means all 1)
     // If n_levels > 0, the item is a component of the elements of the
     // enclosing derived-type arrays `levels` (outermost first): `name` is
     // the last name segment (e.g. "%a"), `data` addresses it in their first
@@ -685,6 +693,17 @@ LFORTRAN_API void _lfortran_ieee_fmaq(const void *a, const void *b,
                                       const void *c, void *r);
 LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
                                        const void *c, void *r);
+
+// Copy-in/copy-out helpers for passing a non-contiguous assumed-type
+// (type(*)) array descriptor to an assumed-size type(*) buf(*) dummy.
+// `dims` points to `rank` triples of {lower_bound, extent, stride} (CFI_dim_t
+// layout with strides counted in elements of `elem_len` bytes).
+LFORTRAN_API void* _lfortran_assumed_type_pack(
+    void* raw_data, int64_t elem_len, int32_t rank,
+    const int64_t* dims, int32_t* is_packed_out);
+LFORTRAN_API void _lfortran_assumed_type_unpack_and_free(
+    void* packed, void* raw_data, int64_t elem_len, int32_t rank,
+    const int64_t* dims, int32_t is_packed, int32_t copy_out);
 
 
 #ifdef __cplusplus
