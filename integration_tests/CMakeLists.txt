@@ -1947,6 +1947,7 @@ RUN(NAME format_130 LABELS gfortran llvm) # F0.d omits leading zero for zero whe
 RUN(NAME format_131 LABELS gfortran llvm) # trailing positioning edit descriptors (nX, TR, T) with advance='no'
 RUN(NAME format_132 LABELS gfortran llvm GFORTRAN_ARGS -std=legacy) # omitted comma adjacent to quoted string edit descriptors
 RUN(NAME format_g_width_01 LABELS gfortran llvm) # Gw.d with F editing: optional leading zero and asterisks in w-4 columns
+RUN(NAME format_g_width_02 LABELS gfortran llvm) # the same for Gw.dE0
 RUN(NAME format_dollar_01 LABELS gfortran llvm) # `$` edit descriptor in a run-time format
 RUN(NAME format_dollar_02 LABELS gfortran llvm EXTRAFILES format_dollar_02c.c) # `$` on standard output, also in defined output
 RUN(NAME format_z_real16_leak_01 LABELS gfortran llvm) # Z editing of real(16) must not leak (#17861)
