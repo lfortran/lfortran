@@ -6930,3 +6930,47 @@ contains
         end select
     end subroutine
 end module
+
+! Private module-level `assignment(=)` cannot be imported by USE ONLY.
+module cc1_priv_assign_default_m
+    implicit none
+    private
+    public :: t
+    type :: t
+        integer :: n
+    end type
+    interface assignment(=)
+        module procedure copy
+    end interface
+contains
+    subroutine copy(left, right)
+        type(t), intent(out) :: left
+        type(t), intent(in) :: right
+        left%n = -right%n
+    end subroutine
+end module
+
+module cc1_priv_assign_explicit_m
+    implicit none
+    private :: assignment(=)
+    type :: t
+        integer :: n
+    end type
+    interface assignment(=)
+        module procedure copy
+    end interface
+contains
+    subroutine copy(left, right)
+        type(t), intent(out) :: left
+        type(t), intent(in) :: right
+        left%n = -right%n
+    end subroutine
+end module
+
+subroutine cc1_priv_assign_use_default()
+    use cc1_priv_assign_default_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_default_m`
+end subroutine
+
+subroutine cc1_priv_assign_use_explicit()
+    use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
+end subroutine

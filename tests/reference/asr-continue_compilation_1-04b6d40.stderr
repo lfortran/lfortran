@@ -2670,6 +2670,18 @@ semantic error: Dummy argument 'x' not defined
 6766 |        end subroutine
      | ...^^^^^^^^^^^^^^^^^^ 
 
+semantic error: private `assignment(=)` cannot be imported from module `cc1_priv_assign_default_m`
+    --> tests/errors/continue_compilation_1.f90:6971:45
+     |
+6971 |     use cc1_priv_assign_default_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_default_m`
+     |                                             ^^^^^^^^^^^^^ 
+
+semantic error: private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
+    --> tests/errors/continue_compilation_1.f90:6975:46
+     |
+6975 |     use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
+     |                                              ^^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

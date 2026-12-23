@@ -5751,7 +5751,9 @@ public:
             std::pair<const std::string, std::vector<std::pair<std::string, Location>>>
                 proc = {"~assign", assgn_proc_names};
 
-            add_custom_operator(proc, assgn[current_scope]);
+            ASR::accessType access = assgn.count(current_scope)
+                ? assgn[current_scope] : dflt_access;
+            add_custom_operator(proc, access);
         }
         assgn_proc_names_locations.clear();
     }

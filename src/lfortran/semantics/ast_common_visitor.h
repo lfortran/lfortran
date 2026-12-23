@@ -37832,6 +37832,15 @@ public:
             current_scope->add_symbol(local_sym, ASR::down_cast<ASR::symbol_t>(sub));
         } else if (ASR::is_a<ASR::GenericProcedure_t>(*t) ||
                 ASR::is_a<ASR::CustomOperator_t>(*t)) {
+            if (ASR::is_a<ASR::CustomOperator_t>(*t) &&
+                    remote_sym == "~assign" &&
+                    ASR::down_cast<ASR::CustomOperator_t>(t)->m_access == ASR::accessType::Private) {
+                diag.add(diag::Diagnostic(
+                    "private `assignment(=)` cannot be imported from module `" + msym + "`",
+                    diag::Level::Error, diag::Stage::Semantic, {
+                        diag::Label("", {loc})}));
+                throw SemanticAbort();
+            }
             import_generic(t, local_sym);
         } else if (ASR::is_a<ASR::Function_t>(*t)) {
             bool is_already_defined = false;
