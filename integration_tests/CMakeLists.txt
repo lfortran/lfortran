@@ -6153,7 +6153,7 @@ RUN(NAME read_106 LABELS gfortran llvm)
 RUN(NAME read_107 LABELS gfortran llvm)
 RUN(NAME read_108 LABELS gfortran llvm)
 RUN(NAME read_109 LABELS gfortran llvm)
-RUN(NAME read_110 LABELS llvm)
+RUN(NAME read_formatted_array_item_01 LABELS gfortran llvm)
 RUN(NAME read_111 LABELS gfortran llvm)
 RUN(NAME read_112 LABELS gfortran llvm)
 RUN(NAME read_113 LABELS gfortran llvm)
@@ -8131,6 +8131,7 @@ RUN(NAME formatted_read_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME read_real_field_01 LABELS gfortran llvm) # characters that do not form a real number in F, E, D and G fields
 RUN(NAME read_real_field_02 FAIL LABELS gfortran llvm) # a bad real field without IOSTAT= stops the program
 RUN(NAME read_integer_field_01 FAIL LABELS gfortran llvm) # a bad integer field without IOSTAT= stops the program
+RUN(NAME read_integer_field_02 FAIL LABELS gfortran llvm) # a bad hexadecimal field without IOSTAT= stops the program
 RUN(NAME formatted_read_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME formatted_read_05 LABELS gfortran llvm)
 RUN(NAME formatted_read_06 LABELS gfortran llvm)
