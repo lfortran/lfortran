@@ -26,6 +26,7 @@
 #include <queue>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <utility>
 #include <cstring>
 
@@ -2231,6 +2232,14 @@ public:
 
 class SymbolTableVisitor;
 
+// A variable of an EQUIVALENCE group that shares the storage of another
+// variable: its position there in bytes, and its type as declared.
+struct EquivalenceAlias {
+    ASR::Variable_t *storage;
+    int64_t offset;
+    ASR::ttype_t *type;
+};
+
 // The scope of a BLOCK construct is created by the body visitor, which visits
 // the specification part of the BLOCK. Its interface blocks are declared in
 // that scope by one symbol table visitor, in order, the same way as in the
@@ -2252,6 +2261,7 @@ public:
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
         std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
         LCompilers::LocationManager &lm);
     ~BlockInterfaceVisitor();
     BlockInterfaceVisitor(const BlockInterfaceVisitor &) = delete;
@@ -3599,6 +3609,8 @@ public:
     // The getters that create_getter_function made, which read a variable
     // in a specification expression for the procedures of their scope.
     std::set<ASR::symbol_t*> &getter_functions;
+    // The variables that EQUIVALENCE associates with a part of another one
+    std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases;
     LCompilers::LocationManager &lm;
 
     // A specific procedure named in a generic interface block, with the scope
@@ -3925,6 +3937,7 @@ public:
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
         std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
             LCompilers::LocationManager &lm
     ): diag{diagnostics}, al{al}, compiler_options{compiler_options},
           current_scope{symbol_table}, implicit_mapping{implicit_mapping},
@@ -3934,7 +3947,8 @@ public:
           entry_functions{entry_functions},entry_function_arguments_mapping{entry_function_arguments_mapping},
           current_variable_type_{nullptr}, instantiate_types{instantiate_types},
           instantiate_symbols{instantiate_symbols}, data_structure{data_structure},
-          getter_functions{getter_functions}, lm{lm}
+          getter_functions{getter_functions},
+          equivalence_aliases{equivalence_aliases}, lm{lm}
     {
         current_module_dependencies.reserve(al, 4);
         enum_init_val = 0;
@@ -8944,7 +8958,97 @@ public:
         slash_init_unexpanded[s.m_initializer] = original;
     }
 
+    // Appends the variables that the DATA statement object `object` names.
+    void collect_data_object_variables(const AST::expr_t &object,
+            std::vector<ASR::Variable_t*> &variables) {
+        if (AST::is_a<AST::DataImpliedDo_t>(object)) {
+            const AST::DataImpliedDo_t *loop = AST::down_cast<AST::DataImpliedDo_t>(&object);
+            for (size_t i = 0; i < loop->n_object_list; i++) {
+                collect_data_object_variables(*loop->m_object_list[i], variables);
+            }
+            return;
+        }
+        ASR::symbol_t *sym = current_scope->resolve_symbol(
+            equivalence_object_name(object));
+        if (sym != nullptr && ASR::is_a<ASR::Variable_t>(*sym)) {
+            variables.push_back(ASR::down_cast<ASR::Variable_t>(sym));
+        }
+    }
+
+    void collect_data_statement_variables(const AST::DataStmt_t &x,
+            std::vector<ASR::Variable_t*> &variables) {
+        for (size_t i = 0; i < x.n_items; i++) {
+            const AST::DataStmtSet_t *a = AST::down_cast<AST::DataStmtSet_t>(x.m_items[i]);
+            for (size_t j = 0; j < a->n_object; j++) {
+                collect_data_object_variables(*a->m_object[j], variables);
+            }
+        }
+    }
+
+    // A DATA statement gives an equivalence alias its values as if it were
+    // not associated, starting from the initial value of its part of the
+    // storage. What the statement changes is then set in the initial value of
+    // the storage.
     void visit_DataStmt(const AST::DataStmt_t &x) {
+        struct DataAlias {
+            ASR::Variable_t *variable;
+            ASR::Variable_t associated;
+            std::vector<uint8_t> previous;
+        };
+        std::vector<DataAlias> aliases;
+        std::vector<ASR::Variable_t*> variables;
+        collect_data_statement_variables(x, variables);
+        auto restore = [&]() {
+            for (DataAlias &a : aliases) {
+                data_owned_array_constants.erase(a.variable);
+                *a.variable = a.associated;
+            }
+        };
+        try {
+            for (ASR::Variable_t *v : variables) {
+                auto it = equivalence_aliases.find(v);
+                // In a main program, which is executed once, DATA assigns to
+                // the alias.
+                if (it == equivalence_aliases.end()
+                        || ASR::is_a<ASR::Program_t>(*ASRUtils::get_asr_owner(&v->base))
+                        || std::any_of(aliases.begin(), aliases.end(),
+                            [&](const DataAlias &a) { return a.variable == v; })) {
+                    continue;
+                }
+                const EquivalenceAlias &alias = it->second;
+                ensure_initial_storage_value(*alias.storage, x.base.base.loc);
+                std::vector<uint8_t> storage = initial_storage_bytes(*alias.storage);
+                size_t size = ASRUtils::get_type_byte_size(alias.type);
+                std::vector<uint8_t> previous(storage.begin() + alias.offset,
+                    storage.begin() + alias.offset + size);
+                aliases.push_back({v, *v, previous});
+                v->m_type = alias.type;
+                v->m_symbolic_value = nullptr;
+                v->m_value = nullptr;
+                // Values of other types in the storage may not be values
+                // of this type. Only what DATA changes is stored back.
+                set_initial_storage_bytes(*v, previous, 0, size,
+                    x.base.base.loc, false);
+                aliases.back().previous = initial_storage_bytes(*v);
+            }
+            initialize_data_objects(x);
+            std::vector<std::vector<uint8_t>> bytes;
+            for (DataAlias &a : aliases) {
+                bytes.push_back(initial_storage_bytes(*a.variable));
+            }
+            restore();
+            for (size_t i = 0; i < aliases.size(); i++) {
+                set_equivalence_storage_bytes(
+                    equivalence_aliases.at(aliases[i].variable),
+                    aliases[i].previous, bytes[i], x.base.base.loc);
+            }
+        } catch (SemanticAbort &) {
+            restore();
+            throw;
+        }
+    }
+
+    void initialize_data_objects(const AST::DataStmt_t &x) {
         // The DataStmt is a statement, so it occurs in the BodyVisitor.
         // We add its contents into the symbol table here. This visitor
         // could probably be in either the CommonVisitor or the BodyVisitor.
@@ -9371,7 +9475,34 @@ public:
         if (undeclared && !compiler_options.continue_compilation) {
             throw SemanticAbort();
         }
-        place_common_equivalences(items, n_items);
+        std::vector<const AST::equi_t*> sets = equivalence_sets(items, n_items);
+        place_common_equivalences(sets);
+        // The local variables of a procedure with ENTRY statements are copied
+        // to another procedure, which does not know the groups.
+        if (std::none_of(items, items + n_items, [](AST::decl_stmt_t *item) {
+                    return AST::is_a<AST::Entry_t>(*item);
+                })) {
+            plan_equivalence_groups(sets, data_statement_variables(items, n_items));
+        }
+    }
+
+    // The variables that the DATA statements among `items` initialize. In a
+    // main program, which is executed once, DATA assigns values instead.
+    std::set<ASR::Variable_t*> data_statement_variables(
+            AST::decl_stmt_t **items, size_t n_items) {
+        std::vector<ASR::Variable_t*> variables;
+        ASR::asr_t *owner = current_scope->asr_owner;
+        if (owner != nullptr && ASR::is_a<ASR::symbol_t>(*owner)
+                && ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            return {};
+        }
+        for (size_t i = 0; i < n_items; i++) {
+            if (AST::is_a<AST::DataStmt_t>(*items[i])) {
+                collect_data_statement_variables(
+                    *AST::down_cast<AST::DataStmt_t>(items[i]), variables);
+            }
+        }
+        return std::set<ASR::Variable_t*>(variables.begin(), variables.end());
     }
 
     // Whether place_common_equivalences put the EQUIVALENCE set `set` in a
@@ -9915,12 +10046,10 @@ public:
         }
     }
 
-    // Fortran 2023 8.10.3: the objects of an EQUIVALENCE set that is
-    // connected, directly or through other sets, to an object of a common
-    // block share the storage of that block. Each such set is placed in the
-    // view of the block of the current scoping unit, anchored at an object
-    // placed before it, and the general lowering of EQUIVALENCE skips it.
-    void place_common_equivalences(AST::decl_stmt_t **items, size_t n_items) {
+    // The EQUIVALENCE sets of the specification part `items` that associate
+    // objects. Those that check_equivalence_objects rejects are left out.
+    std::vector<const AST::equi_t*> equivalence_sets(AST::decl_stmt_t **items,
+            size_t n_items) {
         std::vector<const AST::equi_t*> sets;
         for (size_t i = 0; i < n_items; i++) {
             if (!AST::is_a<AST::Declaration_t>(*items[i])) continue;
@@ -9942,6 +10071,15 @@ public:
                 }
             }
         }
+        return sets;
+    }
+
+    // Fortran 2023 8.10.3: the objects of an EQUIVALENCE set that is
+    // connected, directly or through other sets, to an object of a common
+    // block share the storage of that block. Each such set is placed in the
+    // view of the block of the current scoping unit, anchored at an object
+    // placed before it, and the general lowering of EQUIVALENCE skips it.
+    void place_common_equivalences(const std::vector<const AST::equi_t*> &sets) {
         // The sets connected to a common block, by the names they mention.
         std::set<std::string> placed;
         for (auto &item : current_scope->get_scope()) {
@@ -10145,6 +10283,360 @@ public:
             "equivalence array bounds and subscripts must be constant",
             {loc}, "unsupported equivalence");
         throw SemanticAbort();
+    }
+
+    // The variables that EQUIVALENCE sets connect, directly or through other
+    // sets: `storage` contains the storage of the `aliases`, which start at
+    // the given byte positions of it. It is one of the variables, or an
+    // integer array made for the group.
+    struct EquivalenceGroup {
+        ASR::Variable_t *storage = nullptr;
+        std::vector<std::pair<ASR::Variable_t*, int64_t>> aliases;
+    };
+
+    // The group of each EQUIVALENCE set that plan_equivalence_groups planned
+    std::map<const AST::equi_t*, std::shared_ptr<EquivalenceGroup>> equivalence_groups;
+
+    // Whether `v` can be in an EquivalenceGroup: a local variable of
+    // intrinsic type with a size known at compile time.
+    static bool is_equivalence_group_variable(const ASR::Variable_t &v) {
+        if (v.m_intent != ASR::intentType::Local || v.n_codims > 0
+                || v.m_storage == ASR::storage_typeType::Parameter
+                || v.m_storage == ASR::storage_typeType::Threadprivate
+                || v.m_bindc_name != nullptr
+                || ASRUtils::is_pointer(v.m_type) || ASRUtils::is_allocatable(v.m_type)
+                || ASRUtils::get_type_byte_size(v.m_type) <= 0) {
+            return false;
+        }
+        if (ASRUtils::is_array(v.m_type)) {
+            ASR::dimension_t *dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(v.m_type, dims);
+            for (size_t i = 0; i < n_dims; i++) {
+                int64_t bound = 0;
+                if (!ASRUtils::extract_value(dims[i].m_start, bound)) return false;
+            }
+        }
+        ASR::ttype_t *type = ASRUtils::type_get_past_array(v.m_type);
+        return ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Logical_t>(*type)
+            || ASR::is_a<ASR::String_t>(*type)
+            || ((ASR::is_a<ASR::Real_t>(*type) || ASR::is_a<ASR::Complex_t>(*type))
+                // The size of kind 10 depends on the target.
+                && ASRUtils::extract_kind_from_ttype_t(type) != 10);
+    }
+
+    // Plans the storage of the EQUIVALENCE sets that are not connected to a
+    // common block. Sets that share a variable, in one or in several
+    // EQUIVALENCE statements, are one group. A group is not planned, and its
+    // sets are lowered one by one, when it has an object that is not a whole
+    // variable or an array element of a variable that
+    // is_equivalence_group_variable accepts, or when it mixes characters with
+    // other types or has module variables of type character.
+    // `initialized` are the variables that DATA statements initialize.
+    void plan_equivalence_groups(const std::vector<const AST::equi_t*> &sets,
+            const std::set<ASR::Variable_t*> &initialized) {
+        std::set<const AST::equi_t*> seen;
+        for (const AST::equi_t *first : sets) {
+            if (seen.count(first) || is_common_equivalence_set(*first)) continue;
+            std::vector<const AST::equi_t*> connected = {first};
+            seen.insert(first);
+            std::set<std::string> names;
+            for (size_t i = 0; i < connected.size(); i++) {
+                for (size_t m = 0; m < connected[i]->n_set_list; m++) {
+                    names.insert(equivalence_object_name(*connected[i]->m_set_list[m]));
+                }
+                for (const AST::equi_t *set : sets) {
+                    if (seen.count(set)) continue;
+                    for (size_t m = 0; m < set->n_set_list; m++) {
+                        if (names.count(equivalence_object_name(*set->m_set_list[m]))) {
+                            seen.insert(set);
+                            connected.push_back(set);
+                            break;
+                        }
+                    }
+                }
+            }
+            auto group = std::make_shared<EquivalenceGroup>();
+            try {
+                if (!plan_equivalence_group(connected, initialized, *group)) continue;
+            } catch (SemanticAbort &e) {
+                if (!compiler_options.continue_compilation) throw e;
+                // The error is reported: do not lower the sets.
+                *group = EquivalenceGroup();
+            }
+            for (const AST::equi_t *set : connected) {
+                equivalence_groups[set] = group;
+            }
+        }
+    }
+
+    // Plans the storage of the variables of the EQUIVALENCE sets `sets`,
+    // each of which shares a variable with an earlier one. Returns false when
+    // the group is not planned (see plan_equivalence_groups).
+    bool plan_equivalence_group(const std::vector<const AST::equi_t*> &sets,
+            const std::set<ASR::Variable_t*> &initialized,
+            EquivalenceGroup &group) {
+        // The variables in order of appearance, and the byte position of
+        // each relative to the first one
+        std::vector<ASR::Variable_t*> variables;
+        std::map<ASR::Variable_t*, int64_t> positions;
+        size_t n_characters = 0;
+        for (const AST::equi_t *set : sets) {
+            std::vector<std::pair<ASR::Variable_t*, int64_t>> objects;
+            for (size_t m = 0; m < set->n_set_list; m++) {
+                ensure_local_equivalence_variable(*set->m_set_list[m]);
+                this->visit_expr(*set->m_set_list[m]);
+                int64_t element = 0, character = 0;
+                ASR::expr_t *object = ASRUtils::EXPR(tmp);
+                ASR::Variable_t *v = ASRUtils::get_storage_designator_offset(
+                    object, element, character);
+                if (v == nullptr || v->m_parent_symtab != current_scope
+                        || !(ASR::is_a<ASR::Var_t>(*object)
+                            || ASR::is_a<ASR::ArrayItem_t>(*object))
+                        || !is_equivalence_group_variable(*v)) {
+                    return false;
+                }
+                objects.push_back({v, element * ASRUtils::get_type_byte_size(
+                    ASRUtils::type_get_past_array(v->m_type))});
+            }
+            int64_t origin = 0;
+            for (const auto &object : objects) {
+                auto placed = positions.find(object.first);
+                if (placed != positions.end()) {
+                    origin = placed->second + object.second;
+                    break;
+                }
+            }
+            for (size_t m = 0; m < objects.size(); m++) {
+                ASR::Variable_t *v = objects[m].first;
+                int64_t position = origin - objects[m].second;
+                auto placed = positions.insert({v, position});
+                if (placed.second) {
+                    variables.push_back(v);
+                    n_characters += ASRUtils::is_character(*v->m_type);
+                } else if (placed.first->second != position) {
+                    diag.semantic_error_label("inconsistent EQUIVALENCE: '"
+                        + std::string(v->m_name) + "' is already associated "
+                        "at another position",
+                        {set->m_set_list[m]->base.loc},
+                        "conflicts with an earlier association");
+                    throw SemanticAbort();
+                }
+            }
+        }
+        if (n_characters != 0 && (n_characters != variables.size()
+                || (in_module && !in_Subroutine))) {
+            return false;
+        }
+        // The initial values of all variables are kept in the initial value
+        // of the storage. An integer or a character can have any bytes; a
+        // variable of another type can only hold values of its own type.
+        auto can_hold_initial_values = [&](ASR::Variable_t *s) {
+            ASR::ttype_t *type = ASRUtils::type_get_past_array(s->m_type);
+            return ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::String_t>(*type)
+                || std::all_of(variables.begin(), variables.end(),
+                    [&](ASR::Variable_t *v) {
+                        return (v->m_symbolic_value == nullptr && !initialized.count(v))
+                            || ASRUtils::check_equal_type(type,
+                                ASRUtils::type_get_past_array(v->m_type),
+                                nullptr, nullptr);
+                    });
+        };
+        // The last variable that contains all the others, at element
+        // boundaries; one with an initial value if there is one.
+        for (ASR::Variable_t *s : variables) {
+            if (group.storage != nullptr && group.storage->m_symbolic_value != nullptr
+                    && s->m_symbolic_value == nullptr) {
+                continue;
+            }
+            int64_t size = ASRUtils::get_type_byte_size(s->m_type);
+            int64_t element_size = ASRUtils::get_type_byte_size(
+                ASRUtils::type_get_past_array(s->m_type));
+            if (can_hold_initial_values(s)
+                    && std::all_of(variables.begin(), variables.end(),
+                    [&](ASR::Variable_t *v) {
+                        int64_t offset = positions[v] - positions[s];
+                        return offset >= 0 && offset % element_size == 0
+                            && offset + ASRUtils::get_type_byte_size(v->m_type) <= size;
+                    })) {
+                group.storage = s;
+            }
+        }
+        int64_t first = 0;
+        if (group.storage != nullptr) {
+            first = positions[group.storage];
+        } else if (n_characters != 0) {
+            return false;
+        } else {
+            first = positions[variables[0]];
+            int64_t last = first;
+            for (ASR::Variable_t *v : variables) {
+                first = std::min(first, positions[v]);
+                last = std::max(last, positions[v]
+                    + ASRUtils::get_type_byte_size(v->m_type));
+            }
+            // The largest integers that every variable starts at
+            int64_t kind = std::gcd(last - first, (int64_t) 8);
+            for (ASR::Variable_t *v : variables) {
+                kind = std::gcd(kind, positions[v] - first);
+            }
+            group.storage = make_equivalence_storage(kind, (last - first) / kind,
+                sets[0]->m_set_list[0]->base.loc);
+        }
+        for (ASR::Variable_t *v : variables) {
+            if (v != group.storage) {
+                group.aliases.push_back({v, positions[v] - first});
+            }
+        }
+        return true;
+    }
+
+    // Declares an array of `n` integers of kind `kind` in the current scope,
+    // the storage of an EquivalenceGroup.
+    ASR::Variable_t* make_equivalence_storage(int64_t kind, int64_t n,
+            const Location &loc) {
+        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc,
+            compiler_options.po.default_integer_kind));
+        Vec<ASR::dimension_t> dims;
+        dims.reserve(al, 1);
+        ASR::dimension_t dim;
+        dim.loc = loc;
+        dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+        dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, n, int_type));
+        dims.push_back(al, dim);
+        ASR::ttype_t *type = ASRUtils::make_Array_t_util(al, loc,
+            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind)), dims.p, dims.size());
+        std::string name = current_scope->get_unique_name(
+            "__lcompilers_equivalence_storage");
+        ASR::symbol_t *storage = ASR::down_cast<ASR::symbol_t>(
+            ASRUtils::make_Variable_t_util(al, loc, current_scope,
+                s2c(al, name), nullptr, 0, ASR::intentType::Local, nullptr,
+                nullptr, ASR::storage_typeType::Default, type, nullptr,
+                ASR::abiType::Source, ASR::accessType::Private,
+                ASR::presenceType::Required, false));
+        current_scope->add_symbol(name, storage);
+        return ASR::down_cast<ASR::Variable_t>(storage);
+    }
+
+    // The bytes of `n` constants of the intrinsic type `type` in storage
+    static std::vector<uint8_t> constant_storage_bytes(const void *data,
+            size_t n, ASR::ttype_t *type) {
+        size_t size = ASRUtils::get_type_byte_size(type);
+        std::vector<uint8_t> bytes(n * size, 0);
+        if (ASR::is_a<ASR::Logical_t>(*type)) {
+            // The data of an ArrayConstant has one `bool` per element.
+            for (size_t i = 0; i < n; i++) {
+                bytes[i * size] = static_cast<const bool*>(data)[i];
+            }
+        } else if (n > 0) {
+            std::memcpy(bytes.data(), data, bytes.size());
+        }
+        return bytes;
+    }
+
+    // The bytes of the storage of `v`, a variable of an EquivalenceGroup,
+    // that its initial value gives.
+    std::vector<uint8_t> initial_storage_bytes(const ASR::Variable_t &v) {
+        LCOMPILERS_ASSERT(v.m_symbolic_value != nullptr);
+        size_t size = ASRUtils::get_type_byte_size(v.m_type);
+        ASR::ttype_t *type = ASRUtils::type_get_past_array(v.m_type);
+        size_t n = size / ASRUtils::get_type_byte_size(type);
+        ASR::expr_t *value = v.m_value ? v.m_value
+            : ASRUtils::expr_value(v.m_symbolic_value);
+        std::vector<uint8_t> bytes;
+        if (value != nullptr && ASR::is_a<ASR::ArrayConstant_t>(*value)) {
+            bytes = constant_storage_bytes(
+                ASR::down_cast<ASR::ArrayConstant_t>(value)->m_data, n, type);
+        } else if (value != nullptr) {
+            // A list of constants, or one for every element
+            ASR::expr_t **values = &value;
+            size_t n_values = 1;
+            if (ASR::is_a<ASR::ArrayConstructor_t>(*value)) {
+                values = ASR::down_cast<ASR::ArrayConstructor_t>(value)->m_args;
+                n_values = ASR::down_cast<ASR::ArrayConstructor_t>(value)->n_args;
+            }
+            if (std::all_of(values, values + n_values, [](ASR::expr_t *e) {
+                        return ASRUtils::expr_value(e) != nullptr
+                            && ASRUtils::is_value_constant(ASRUtils::expr_value(e));
+                    }) && (n_values == n || n_values == 1)) {
+                bytes = constant_storage_bytes(ASRUtils::set_ArrayConstant_data(
+                    values, n_values, type), n_values, type);
+                while (bytes.size() < size) {
+                    bytes.insert(bytes.end(), bytes.begin(),
+                        bytes.begin() + size / n);
+                }
+            }
+        }
+        if (bytes.size() != size) equivalence_initial_value_error(v);
+        return bytes;
+    }
+
+    [[noreturn]] void equivalence_initial_value_error(const ASR::Variable_t &v) {
+        diag.semantic_error_label("the initial value of '" + std::string(v.m_name)
+            + "' cannot be combined with its EQUIVALENCE association yet",
+            {v.base.base.loc}, "unsupported initial value");
+        throw SemanticAbort();
+    }
+
+    // Gives the elements of `v` that have a byte in [first, last) an initial
+    // value from the bytes `bytes` of the storage of `v`. When `exact` is
+    // false, bytes that are not a constant of its type give a similar one.
+    void set_initial_storage_bytes(ASR::Variable_t &v,
+            const std::vector<uint8_t> &bytes, size_t first, size_t last,
+            const Location &loc, bool exact=true) {
+        ASR::ttype_t *type = ASRUtils::type_get_past_array(v.m_type);
+        size_t size = ASRUtils::get_type_byte_size(type);
+        std::vector<std::pair<int64_t, ASR::expr_t*>> elements;
+        for (size_t k = first / size; k * size < last; k++) {
+            std::vector<uint8_t> element(bytes.begin() + k * size,
+                bytes.begin() + (k + 1) * size);
+            bool is_true = element[0] != 0;
+            ASR::expr_t *value = ASRUtils::fetch_ArrayConstant_value_helper(al,
+                loc, ASR::is_a<ASR::Logical_t>(*type)
+                    ? static_cast<void*>(&is_true) : element.data(), type, 0);
+            // Not every bit pattern is a constant of every type.
+            if (exact && constant_storage_bytes(ASRUtils::set_ArrayConstant_data(
+                    &value, 1, type), 1, type) != element) {
+                equivalence_initial_value_error(v);
+            }
+            elements.push_back({(int64_t) k, value});
+        }
+        if (!ASRUtils::is_array(v.m_type)) {
+            set_data_initial_value(&v, elements[0].second);
+        } else if (!set_data_array_elements_value(&v, elements, loc)) {
+            equivalence_initial_value_error(v);
+        }
+    }
+
+    // Gives `storage`, the storage of an EquivalenceGroup, an initial value if
+    // it has none: blanks or zeros, which are also the values of the elements
+    // that a DATA statement for another element leaves without a value. So a
+    // byte of an alias that differs from the storage was given by DATA.
+    void ensure_initial_storage_value(ASR::Variable_t &storage, const Location &loc) {
+        if (storage.m_symbolic_value != nullptr) return;
+        size_t size = ASRUtils::get_type_byte_size(storage.m_type);
+        uint8_t fill = ASRUtils::is_character(*storage.m_type) ? ' ' : 0;
+        // The other elements get their default value.
+        set_initial_storage_bytes(storage, std::vector<uint8_t>(size, fill), 0, 1, loc);
+    }
+
+    // Changes the initial value of the storage of the equivalence alias
+    // `alias`, which has one, where the bytes `bytes` of the alias differ from
+    // `previous`.
+    void set_equivalence_storage_bytes(const EquivalenceAlias &alias,
+            const std::vector<uint8_t> &previous,
+            const std::vector<uint8_t> &bytes, const Location &loc) {
+        std::vector<uint8_t> storage = initial_storage_bytes(*alias.storage);
+        size_t first = bytes.size(), last = 0;
+        for (size_t i = 0; i < bytes.size(); i++) {
+            if (bytes[i] != previous[i]) {
+                storage[alias.offset + i] = bytes[i];
+                first = std::min(first, i);
+                last = i + 1;
+            }
+        }
+        if (last == 0) return;
+        set_initial_storage_bytes(*alias.storage, storage, alias.offset + first,
+            alias.offset + last, loc);
     }
 
     template <typename T>
@@ -13549,7 +14041,8 @@ public:
 
                     auto emit_cptr_to_pointer = [&](const Location& loc,
                             ASR::asr_t* cptr_expr, ASR::expr_t* target_ref,
-                            ASR::asr_t* shape_const) {
+                            ASR::asr_t* shape_const,
+                            ASR::expr_t* lower_bounds=nullptr) {
                         bool is_module = in_module && !in_Subroutine;
                         if (is_module) {
                             ASR::expr_t* get_ptr_expr = nullptr;
@@ -13571,9 +14064,97 @@ public:
                         }
                         ASR::asr_t* cfp = ASR::make_CPtrToPointer_t(
                             al, loc, ASRUtils::EXPR(cptr_expr), target_ref,
-                            shape_const ? ASRUtils::EXPR(shape_const) : nullptr, nullptr);
+                            shape_const ? ASRUtils::EXPR(shape_const) : nullptr,
+                            lower_bounds);
                         data_structure[current_scope->counter].push_back(
                             ASRUtils::STMT(cfp));
+                    };
+
+                    // Associates the aliases of `group` with its storage, at
+                    // the first of its sets, and gives the storage their
+                    // initial values.
+                    auto associate_equivalence_group = [&](EquivalenceGroup &group,
+                            const Location &loc) {
+                        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(
+                            al, loc, compiler_options.po.default_integer_kind));
+                        ASR::expr_t* one = ASRUtils::EXPR(
+                            ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+                        bool is_module = in_module && !in_Subroutine;
+                        for (const auto &item : group.aliases) {
+                            ASR::Variable_t *v = item.first;
+                            EquivalenceAlias alias{group.storage, item.second, v->m_type};
+                            equivalence_aliases[v] = alias;
+                            if (v->m_symbolic_value != nullptr) {
+                                std::vector<uint8_t> bytes = initial_storage_bytes(*v);
+                                v->m_symbolic_value = nullptr;
+                                v->m_value = nullptr;
+                                ensure_initial_storage_value(*group.storage, loc);
+                                std::vector<uint8_t> storage = initial_storage_bytes(*group.storage);
+                                set_equivalence_storage_bytes(alias,
+                                    std::vector<uint8_t>(storage.begin() + alias.offset,
+                                        storage.begin() + alias.offset + bytes.size()),
+                                    bytes, loc);
+                            }
+                            if (v->m_storage == ASR::storage_typeType::Save) {
+                                group.storage->m_storage = ASR::storage_typeType::Save;
+                                if (!is_module) {
+                                    // The association is made in each instance.
+                                    v->m_storage = ASR::storage_typeType::Default;
+                                }
+                            }
+                            ASR::ttype_t* storage_type = ASRUtils::type_get_past_array(
+                                group.storage->m_type);
+                            ASR::expr_t* source = ASRUtils::EXPR(
+                                ASR::make_Var_t(al, loc, &group.storage->base));
+                            if (ASRUtils::is_array(group.storage->m_type)) {
+                                Vec<ASR::array_index_t> indices = make_array_indices(loc,
+                                    ASR::down_cast<ASR::Array_t>(group.storage->m_type),
+                                    alias.offset / ASRUtils::get_type_byte_size(storage_type),
+                                    int_type);
+                                source = ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+                                    source, indices.p, indices.size(), storage_type,
+                                    ASR::arraystorageType::ColMajor, nullptr, false));
+                            }
+                            ASR::expr_t* target = ASRUtils::EXPR(
+                                ASR::make_Var_t(al, loc, &v->base));
+                            ASR::asr_t *shape = nullptr;
+                            ASR::expr_t *lower_bounds = nullptr;
+                            if (ASRUtils::is_array(alias.type)) {
+                                ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(alias.type);
+                                shape = make_shape_from_arr(loc, array, int_type, one);
+                                auto constant = [&](int64_t n) {
+                                    return ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                        al, loc, n, int_type));
+                                };
+                                Vec<ASR::expr_t*> bounds;
+                                bounds.reserve(al, array->n_dims);
+                                bool all_one = true;
+                                for (size_t j = 0; j < array->n_dims; j++) {
+                                    int64_t bound = extract_constant(
+                                        array->m_dims[j].m_start, loc);
+                                    all_one = all_one && bound == 1;
+                                    bounds.push_back(al, constant(bound));
+                                }
+                                Vec<ASR::dimension_t> dims = make_dim_one(loc, one);
+                                dims.p[0].m_length = constant(bounds.size());
+                                // They are 1 by default.
+                                if (!all_one) lower_bounds = ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(
+                                    al, loc, bounds.p, bounds.size(), ASRUtils::TYPE(
+                                        ASR::make_Array_t(al, loc, int_type, dims.p, dims.size(),
+                                            ASR::array_physical_typeType::FixedSizeArray,
+                                            ASR::memory_spaceType::Global)),
+                                    ASR::arraystorageType::ColMajor));
+                                if (!is_module) {
+                                    make_var_ptr_array(loc, v, array->m_type, array->n_dims);
+                                }
+                            } else if (!is_module) {
+                                v->m_type = ASRUtils::TYPE(
+                                    ASR::make_Pointer_t(al, loc, alias.type));
+                            }
+                            emit_cptr_to_pointer(loc, make_cptr_from_expr(loc, source,
+                                storage_type), target, shape, lower_bounds);
+                        }
+                        group.aliases.clear();
                     };
 
                     // --- End helpers ---
@@ -13583,6 +14164,12 @@ public:
                     size_t eq_n_args = eq->n_args;
                     for (size_t i = 0; i < eq_n_args; i++) {
                         if (is_common_equivalence_set(eq->m_args[i])) {
+                            continue;
+                        }
+                        auto group = equivalence_groups.find(&eq->m_args[i]);
+                        if (group != equivalence_groups.end()) {
+                            associate_equivalence_group(*group->second,
+                                eq->m_args[i].m_set_list[0]->base.loc);
                             continue;
                         }
                         if (eq->m_args[i].n_set_list >= 2) {
@@ -23926,7 +24513,7 @@ public:
     // such an element. A character element is exempt: character sequence
     // association applies to it, and every character kind is the C
     // character kind.
-    static const char* element_of_nonsequence_array(ASR::expr_t *actual) {
+    const char* element_of_nonsequence_array(ASR::expr_t *actual) const {
         if (!ASR::is_a<ASR::ArrayItem_t>(*actual)) {
             return nullptr;
         }
@@ -23941,6 +24528,9 @@ public:
                 ASR::down_cast<ASR::Var_t>(array)->m_v);
             if (ASR::is_a<ASR::Variable_t>(*sym)) {
                 ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
+                // It is lowered to a pointer, but declared as an
+                // explicit-shape array.
+                if (equivalence_aliases.count(v)) return nullptr;
                 associate_name = is_variable_associate_name(v);
                 // Contiguous only if its selector is. An element of a
                 // non-contiguous one is rejected: its address is not
@@ -24004,7 +24594,7 @@ public:
 
     // Whether the array element `actual` is sequence associated with the
     // array dummy argument `dummy`.
-    static bool is_sequence_associable_element(ASR::expr_t *actual, ASR::expr_t *dummy) {
+    bool is_sequence_associable_element(ASR::expr_t *actual, ASR::expr_t *dummy) const {
         ASR::ttype_t *dummy_type = ASRUtils::expr_type(dummy);
         if (!is_sequence_associable_dummy(dummy_type)) {
             return false;
@@ -24023,8 +24613,8 @@ public:
     // to an explicit-shape or assumed-size dummy, an element of a non-polymorphic
     // pointer, assumed-shape, or non-contiguous array is accepted with a warning
     // as a legacy extension; all other cases are rejected as semantic errors.
-    static void check_sequence_associable_element(diag::Diagnostics &diag,
-            ASR::expr_t *actual, ASR::expr_t *dummy, bool has_implicit_interface) {
+    void check_sequence_associable_element(diag::Diagnostics &diag,
+            ASR::expr_t *actual, ASR::expr_t *dummy, bool has_implicit_interface) const {
         if (is_sequence_associable_element(actual, dummy)) {
             return;
         }
@@ -24052,8 +24642,8 @@ public:
     // A scalar actual argument requires a scalar dummy argument. The only
     // exception, an element sequence, needs --legacy-array-sections, so
     // suggest it only where sequence association applies.
-    static void report_array_element_for_array_dummy(diag::Diagnostics &diag,
-            ASR::expr_t *actual, ASR::expr_t *dummy) {
+    void report_array_element_for_array_dummy(diag::Diagnostics &diag,
+            ASR::expr_t *actual, ASR::expr_t *dummy) const {
         ASR::ttype_t *dummy_type = ASRUtils::expr_type(dummy);
         std::string message = "Passing a scalar argument to an array dummy argument is not allowed";
         std::string actual_label = "scalar argument";
@@ -24131,13 +24721,15 @@ public:
             diag::Diagnostics& diag;
             int default_integer_kind;
             const std::map<ASR::symbol_t*, ASR::symbol_t*>& external_proc_defs;
+            const CommonVisitor &common;
             ReplaceArrayItemWithArraySection replacer;
         public:
             ASR::expr_t** current_expr;
             LegacyArraySectionsVisitor(Allocator& al_, diag::Diagnostics& diag_, int default_integer_kind_,
-                    const std::map<ASR::symbol_t*, ASR::symbol_t*>& external_proc_defs_) :
+                    const std::map<ASR::symbol_t*, ASR::symbol_t*>& external_proc_defs_,
+                    const CommonVisitor &common_) :
                 al(al_), diag(diag_), default_integer_kind(default_integer_kind_),
-                external_proc_defs(external_proc_defs_), replacer(al_, default_integer_kind_), current_expr(nullptr) {}
+                external_proc_defs(external_proc_defs_), common(common_), replacer(al_, default_integer_kind_), current_expr(nullptr) {}
 
             void call_replacer_() {
                 replacer.current_expr = current_expr;
@@ -24202,7 +24794,7 @@ public:
                         // array element designator, so it is left unchanged.
                         if ( arg_expr != nullptr && ASR::is_a<ASR::ArrayItem_t>(*arg_expr) &&
                                 !ASRUtils::is_array(ASRUtils::expr_type(arg_expr)) ) {
-                            check_sequence_associable_element(diag, arg_expr, f->m_args[arg_i],
+                            common.check_sequence_associable_element(diag, arg_expr, f->m_args[arg_i],
                                 has_implicit_interface_for_call(f, external_proc_defs));
                             ASR::ArrayItem_t* array_item = ASR::down_cast<ASR::ArrayItem_t>(arg_expr);
                             ASR::ttype_t* array_type = ASRUtils::expr_type(array_item->m_v);
@@ -24290,7 +24882,7 @@ public:
     };
 
         if ( legacy_array_sections ) {
-            LegacyArraySectionsVisitor v(al, diag, default_integer_kind, external_procedure_definitions);
+            LegacyArraySectionsVisitor v(al, diag, default_integer_kind, external_procedure_definitions, *this);
             ASR::asr_t* asr_owner = current_scope->asr_owner;
             if ( ASR::is_a<ASR::symbol_t>(*asr_owner) ) {
                 ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(asr_owner);

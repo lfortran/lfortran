@@ -2730,6 +2730,36 @@ semantic error: Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
 7188 |     target :: cc1_ats_l(..)  ! {Error} Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
      |               ^^^^^^^^^^^^^ 
 
+semantic error: inconsistent EQUIVALENCE: 'b' is already associated at another position
+    --> tests/errors/continue_compilation_1.f90:7253:32
+     |
+7253 |     equivalence (a, b), (a(4), b)  ! {Error} inconsistent EQUIVALENCE: 'b' is already associated at another position
+     |                                ^ conflicts with an earlier association
+
+semantic error: inconsistent EQUIVALENCE: 'a' is already associated at another position
+    --> tests/errors/continue_compilation_1.f90:7259:21
+     |
+7259 |     equivalence (c, a(3))  ! {Error} inconsistent EQUIVALENCE: 'a' is already associated at another position
+     |                     ^^^^ conflicts with an earlier association
+
+semantic error: inconsistent EQUIVALENCE: 'a' is already associated at another position
+    --> tests/errors/continue_compilation_1.f90:7264:24
+     |
+7264 |     equivalence (a(1), a(2))  ! {Error} inconsistent EQUIVALENCE: 'a' is already associated at another position
+     |                        ^^^^ conflicts with an earlier association
+
+semantic error: Array index 5 is out of bounds (1 to 4) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:7269:18
+     |
+7269 |     equivalence (a(5), b)  ! {Error} Array index 5 is out of bounds (1 to 4) in dimension 1
+     |                  ^^^^ 
+
+semantic error: named constant 'a' cannot be an equivalence object
+    --> tests/errors/continue_compilation_1.f90:7275:18
+     |
+7275 |     equivalence (a, b)  ! {Error} named constant 'a' cannot be an equivalence object
+     |                  ^ not allowed in EQUIVALENCE
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
