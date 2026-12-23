@@ -1413,7 +1413,7 @@ RUN(NAME arrays_144 LABELS gfortran llvm EXTRAFILES arrays_144_mod.f90) # explic
 # Both versions have the same module name, so they are in a subdirectory, which
 # the check for unique module names (run_tests.py -m) does not search.
 list(APPEND LFORTRAN_REGISTERED_TESTS arrays_145)
-if (LFORTRAN_BACKEND MATCHES "^(llvm|gfortran)$" AND NOT LFORTRAN_SMOKE
+if ((LFORTRAN_BACKEND STREQUAL "llvm" OR NOT LFORTRAN_BACKEND) AND NOT LFORTRAN_SMOKE
         AND NOT "arrays_145" IN_LIST LFORTRAN_EXCLUDE_TESTS)
     set(modules_dir ${CMAKE_CURRENT_BINARY_DIR}/modules/arrays_145)
     add_library(arrays_145_defs OBJECT arrays_145/defs.f90)
