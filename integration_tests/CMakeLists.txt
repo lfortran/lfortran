@@ -6122,6 +6122,7 @@ RUN(NAME read_140 LABELS gfortran llvm) # list-directed READ with vector-subscri
 RUN(NAME read_error_01 LABELS gfortran llvm) # an error in an item ends the READ, and the next READ starts at the next record
 RUN(NAME read_error_02 FAIL LABELS gfortran llvm) # an error in an unformatted READ with only END= ends the program
 RUN(NAME read_error_record_01 LABELS gfortran llvm) # a failed READ leaves the file after the record of the error
+RUN(NAME read_error_record_02 LABELS gfortran llvm) # ... and a failed formatted READ
 RUN(NAME read_error_items_01 LABELS gfortran llvm) # the items after the one that fails keep their values
 RUN(NAME read_error_end_label_01 FAIL LABELS gfortran llvm)
 RUN(NAME read_nonadvance_eor_01 LABELS gfortran llvm) # non-advancing READ branches to EOR= (#17302)

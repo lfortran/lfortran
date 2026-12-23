@@ -31054,6 +31054,18 @@ public:
             builder->CreateStore(llvm::ConstantInt::get(
                 llvm::Type::getInt32Ty(context), 1), read_any_item);
         };
+        // An error in an item of an external file ends the READ. The runtime
+        // has finished the record then, so no other item may be read.
+        llvm::BasicBlock* items_end_bb = llvm::BasicBlock::Create(context, "read_items_end");
+        auto stop_after_error = [&]() {
+            if (is_string) return;
+            llvm::Value* failed = builder->CreateICmpSGT(
+                llvm_utils->CreateLoad2(llvm_utils->i32, loop_iostat),
+                llvm::ConstantInt::get(llvm_utils->i32, 0));
+            llvm::BasicBlock* next_bb = llvm::BasicBlock::Create(context, "read_items_next");
+            builder->CreateCondBr(failed, items_end_bb, next_bb);
+            llvm_utils->start_new_block(next_bb);
+        };
 
         for (size_t i = 0; i < n_values; i++) {
             ASR::expr_t* val_expr = values[i];
@@ -31165,6 +31177,7 @@ public:
                                                no_advance_str, no_advance_len,
                                                fmt_data, fmt_len, pad_data, pad_len,
                                                is_string, x);
+                    stop_after_error();
 
                     if (prev_symtab_val) {
                         llvm_symtab[var_hash] = prev_symtab_val;
@@ -31203,8 +31216,10 @@ public:
                                            no_advance_str, no_advance_len,
                                            fmt_data, fmt_len, pad_data, pad_len,
                                            is_string, x);
+                stop_after_error();
             }
         }
+        llvm_utils->start_new_block(items_end_bb);
         // The items above were read with ADVANCE='NO'. An advancing READ
         // still has to end after this record (F2023 12.3.4.2), including
         // when every implied DO had a trip count of zero.
@@ -31223,7 +31238,14 @@ public:
             llvm_utils->create_if_else(ok, [&]() {
                 emit_external_formatted_read_advance(unit_val, iostat,
                     advance, advance_length, no_values);
-            }, []() {});
+            }, [&]() {
+                if (llvm::isa<llvm::ConstantPointerNull>(iostat)) return;
+                llvm::Value* failed = builder->CreateICmpSGT(status,
+                    llvm::ConstantInt::get(llvm_utils->i32, 0));
+                llvm_utils->create_if_else(failed, [&]() {
+                    builder->CreateStore(status, iostat);
+                }, []() {});
+            });
         }
     }
 
