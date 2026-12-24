@@ -1236,8 +1236,9 @@ public:
     };
     std::vector<BindCStringWriteback> pending_bindc_string_writebacks;
 
-    // A non-contiguous assumed-type array descriptor packed into a contiguous
-    // byte buffer for an assumed-size `type(*) :: buf(*)` dummy.
+    // A non-contiguous assumed-type or polymorphic array descriptor packed
+    // into a contiguous byte buffer for a dummy that takes the data address
+    // (`type(*) :: buf(*)`, `class(*) :: x(n)`).
     struct AssumedTypePackWriteback {
         int depth;
         llvm::Value* packed;
@@ -15589,8 +15590,124 @@ public:
         ptr_loads = 2 - LLVM::is_llvm_pointer(*inner_type);
         this->visit_expr_wrapper(inner, false);
         ptr_loads = ptr_loads_copy;
+        llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(
+            inner, ASRUtils::type_get_past_allocatable_pointer(inner_type),
+            module.get());
         llvm::Value* desc_ptr = tmp;
+        return pack_boxed_descriptor_data(orig_arg, inner, desc_ptr,
+            [&](llvm::Value* /*box_ptr*/) {
+                return llvm_utils->CreateLoad2(
+                    llvm::Type::getInt64Ty(context),
+                    llvm_utils->create_gep2(desc_type, desc_ptr,
+                        LLVMArrUtils::SimpleCMODescriptor::FIELD_ELEM_LEN));
+            });
+    }
 
+    // Whether `actual_expr` passes a descriptor of a polymorphic array to a
+    // polymorphic explicit-shape or assumed-size dummy (`class(*) :: x(n)`),
+    // which takes the address of one class wrapper of contiguous elements.
+    static bool is_class_descriptor_to_contiguous_data_arg(
+            const ASR::Variable_t* orig_arg, ASR::expr_t* actual_expr) {
+        if (orig_arg == nullptr || actual_expr == nullptr ||
+                !ASR::is_a<ASR::ArrayPhysicalCast_t>(*actual_expr) ||
+                !ASRUtils::is_class_type(ASRUtils::extract_type(orig_arg->m_type)) ||
+                ASRUtils::is_assumed_type_dummy(orig_arg)) {
+            return false;
+        }
+        ASR::ArrayPhysicalCast_t* cast =
+            ASR::down_cast<ASR::ArrayPhysicalCast_t>(actual_expr);
+        return (cast->m_old == ASR::array_physical_typeType::DescriptorArray ||
+                cast->m_old == ASR::array_physical_typeType::AssumedRankArray) &&
+            (cast->m_new == ASR::array_physical_typeType::PointerArray ||
+             cast->m_new == ASR::array_physical_typeType::UnboundedPointerArray) &&
+            ASRUtils::is_class_type(ASRUtils::extract_type(
+                ASRUtils::expr_type(cast->m_arg))) &&
+            ASRUtils::is_class_type(ASRUtils::extract_type(cast->m_type)) &&
+            !ASRUtils::is_assumed_type_dummy(
+                ASRUtils::get_past_array_physical_cast(cast->m_arg));
+    }
+
+    // Lower a polymorphic array descriptor passed to a polymorphic
+    // explicit-shape or assumed-size dummy. If the elements are not
+    // contiguous, their bytes are packed into a buffer, and the dummy
+    // receives a wrapper of that buffer with the vptr of the actual. Argument
+    // association is not assignment: no component is copied or finalized.
+    // An actual without data (absent, unallocated, disassociated) is passed
+    // as the cast gives it. All class wrappers have the layout {vptr, data},
+    // so the result has the type of the dummy's wrapper.
+    llvm::Value* pack_class_descriptor_arg(const ASR::Variable_t* orig_arg,
+            ASR::ArrayPhysicalCast_t* cast) {
+        ASR::expr_t* inner = cast->m_arg;
+        ASR::ttype_t* inner_type = ASRUtils::expr_type(inner);
+        this->visit_expr_wrapper(&cast->base, false);
+        llvm::Value* wrapper = tmp;
+
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 2 - LLVM::is_llvm_pointer(*inner_type);
+        this->visit_expr_wrapper(inner, false);
+        ptr_loads = ptr_loads_copy;
+        llvm::Value* desc_ptr = tmp;
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*inner) &&
+                LLVM::is_llvm_pointer(*inner_type)) {
+            desc_ptr = llvm_utils->CreateLoad2(
+                llvm_utils->get_type_from_ttype_t_util(
+                    inner, inner_type, module.get()), desc_ptr);
+        }
+        llvm::StructType* wrapper_type = llvm::cast<llvm::StructType>(
+            llvm_utils->get_el_type(inner, ASRUtils::extract_type(inner_type),
+                module.get()));
+        llvm::Type* vptr_type = wrapper_type->getElementType(0);
+        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+        llvm::Value* packed_wrapper = llvm_utils->CreateAlloca(
+            wrapper_type, nullptr, "class_packed_wrapper");
+        llvm::Value* packed = pack_boxed_descriptor_data(orig_arg, inner,
+            desc_ptr, [&](llvm::Value* box_ptr) {
+                llvm::Value* vptr = llvm_utils->CreateLoad2(vptr_type,
+                    llvm_utils->create_gep2(wrapper_type, box_ptr, 0));
+                builder->CreateStore(vptr,
+                    llvm_utils->create_gep2(wrapper_type, packed_wrapper, 0));
+                // Nothing is packed (size 0) without a dynamic type, or if it
+                // is character: the string descriptors of the elements of a
+                // discontiguous character array seen as CLASS(*) are not
+                // where its strides say.
+                llvm::Value* size = llvm_utils->CreateAlloca(
+                    i64, nullptr, "class_elem_size");
+                builder->CreateStore(llvm::ConstantInt::get(i64, 0), size);
+                llvm_utils->create_if_else(builder->CreateIsNotNull(vptr), [&]() {
+                    llvm::Value* tag = llvm_utils->get_class_type_tag_from_vptr(vptr);
+                    // The tag of an intrinsic type is its number plus its kind.
+                    llvm::Value* is_string = builder->CreateICmpEQ(tag,
+                        llvm::ConstantInt::get(tag->getType(),
+                            static_cast<int>(ASR::ttypeType::String) + 1));
+                    builder->CreateStore(builder->CreateSelect(is_string,
+                        llvm::ConstantInt::get(i64, 0),
+                        llvm_utils->get_class_type_size_from_vptr(vptr)), size);
+                }, []() {});
+                return static_cast<llvm::Value*>(
+                    llvm_utils->CreateLoad2(i64, size));
+            });
+        builder->CreateStore(builder->CreateBitCast(packed,
+                wrapper_type->getElementType(POLYMORPHIC_BOX_DATA_FIELD)),
+            llvm_utils->create_gep2(wrapper_type, packed_wrapper,
+                POLYMORPHIC_BOX_DATA_FIELD));
+        llvm::Type* dummy_type = llvm_utils->get_el_type(nullptr,
+            ASRUtils::extract_type(orig_arg->m_type), module.get(),
+            orig_arg->m_type_declaration)->getPointerTo();
+        return builder->CreateSelect(builder->CreateIsNotNull(packed),
+            builder->CreateBitCast(packed_wrapper, dummy_type),
+            builder->CreateBitCast(wrapper, dummy_type));
+    }
+
+    // The address of the elements of the array `inner`, whose descriptor
+    // `desc_ptr` holds a polymorphic box `{vptr, data}`, or null if it has no
+    // data. Elements that are not contiguous are packed bytewise into a
+    // buffer by the runtime helper, and the unpack (unless the dummy
+    // `orig_arg` is INTENT(IN)) and free are queued for after the call.
+    // `get_elem_len(box_ptr)` gives the size of an element in bytes.
+    template <typename F>
+    llvm::Value* pack_boxed_descriptor_data(const ASR::Variable_t* orig_arg,
+            ASR::expr_t* inner, llvm::Value* desc_ptr, F get_elem_len) {
+        ASR::ttype_t* inner_type = ASRUtils::expr_type(inner);
         llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(
             inner, ASRUtils::type_get_past_allocatable_pointer(inner_type),
             module.get());
@@ -15641,10 +15758,7 @@ public:
                 llvm::Value* raw_data = unwrap_polymorphic_box_data(
                     box_type, box_ptr);
                 llvm_utils->create_if_else(builder->CreateIsNotNull(raw_data), [&]() {
-                    llvm::Value* elem_len = llvm_utils->CreateLoad2(
-                        i64,
-                        llvm_utils->create_gep2(desc_type, desc_ptr,
-                            LLVMArrUtils::SimpleCMODescriptor::FIELD_ELEM_LEN));
+                    llvm::Value* elem_len = get_elem_len(box_ptr);
                     llvm::Value* elem_offset = builder->CreateSExtOrTrunc(
                         arr_descr->get_offset(desc_type, desc_ptr), i64);
                     llvm::Value* offset_bytes = builder->CreateMul(
@@ -15696,7 +15810,8 @@ public:
             ASR::symbol_t* asym = ASRUtils::symbol_get_past_external(
                 ASR::down_cast<ASR::Var_t>(inner)->m_v);
             if (ASR::is_a<ASR::Variable_t>(*asym)) {
-                actual_is_intent_in =
+                // The target of an INTENT(IN) pointer can be defined.
+                actual_is_intent_in = !ASRUtils::is_pointer(inner_type) &&
                     ASR::down_cast<ASR::Variable_t>(asym)->m_intent ==
                         ASR::intentType::In;
             }
@@ -34766,6 +34881,9 @@ public:
             // Set when an assumed-type array descriptor has already been
             // unwrapped (and packed if non-contiguous) to a plain data address.
             bool assumed_type_already_unwrapped = false;
+            // Set when a polymorphic array descriptor has already been
+            // lowered to the class wrapper of a polymorphic dummy.
+            bool class_array_already_wrapped = false;
             if( func_subrout->type == ASR::symbolType::Function ) {
                 ASR::Function_t* func = down_cast<ASR::Function_t>(func_subrout);
                 set_func_subrout_params(func, x_abi, m_h, orig_arg, orig_arg_name, orig_arg_intent, i);
@@ -35472,6 +35590,9 @@ public:
                 if (is_assumed_type_descriptor_to_assumed_size_arg(orig_arg, x.m_args[i].m_value)) {
                     tmp = pack_assumed_type_descriptor_arg(orig_arg, apc);
                     assumed_type_already_unwrapped = true;
+                } else if (is_class_descriptor_to_contiguous_data_arg(orig_arg, x.m_args[i].m_value)) {
+                    tmp = pack_class_descriptor_arg(orig_arg, apc);
+                    class_array_already_wrapped = true;
                 } else {
                     int64_t ptr_loads_copy = ptr_loads;
                     if (apc->m_old == ASR::array_physical_typeType::AssumedRankArray &&
@@ -36225,7 +36346,8 @@ public:
                     tmp = builder->CreateBitCast(tmp, expected_type->getPointerTo());
                 }
             }
-            if( orig_arg && !skip_polymorphic_conversion ) {
+            if( orig_arg && !skip_polymorphic_conversion &&
+                    !class_array_already_wrapped ) {
                 tmp = convert_to_polymorphic_arg(x.m_args[i].m_value, tmp, orig_arg,
                     ASRUtils::type_get_past_allocatable(
                         ASRUtils::type_get_past_pointer(orig_arg->m_type)),

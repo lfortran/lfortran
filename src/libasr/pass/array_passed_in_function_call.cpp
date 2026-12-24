@@ -1216,7 +1216,8 @@ public:
 
     void traverse_call_args(Vec<ASR::call_arg_t>& x_m_args_vec, ASR::call_arg_t* x_m_args,
         size_t x_n_args, const std::string& name_hint, std::vector<bool> is_arg_intent_out = {},
-        std::vector<bool> is_arg_contiguous_dummy = {}) {
+        std::vector<bool> is_arg_contiguous_dummy = {},
+        std::vector<bool> is_arg_class_dummy = {}) {
         /* For other frontends, we might need to traverse the arguments
            in reverse order. */
         for( size_t i = 0; i < x_n_args; i++ ) {
@@ -1253,7 +1254,16 @@ public:
                         arg_expr_past_cast, ASR::array_physical_typeType::AssumedRankArray,
                         ASR::array_physical_typeType::DescriptorArray, view_type, nullptr));
                 }
-                const bool unhandled_case = ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(arg_expr)) ||
+                // The elements of a polymorphic array passed to a polymorphic
+                // dummy that takes the data address have a size known only at
+                // run time; the backend packs their bytes around the call.
+                const bool is_packed_by_backend = buf_cast == nullptr &&
+                    i < is_arg_class_dummy.size() && is_arg_class_dummy[i] &&
+                    is_descriptor_array_casted_to_pointer_to_data(arg_expr) &&
+                    ASRUtils::is_class_type(ASRUtils::extract_type(
+                        ASRUtils::expr_type(arg_expr_past_cast)));
+                const bool unhandled_case = is_packed_by_backend ||
+                        ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(arg_expr)) ||
                         (ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg_expr)
                         && ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(
                             ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg_expr)->m_arg))); // TODO : remove -- Look `class_95.f90`
@@ -1458,12 +1468,16 @@ public:
             // CONTIGUOUS assumed-shape and assumed-rank dummies, which take
             // an array descriptor of contiguous data.
             std::vector<bool> is_arg_contiguous_dummy(x.n_args, false);
+            std::vector<bool> is_arg_class_dummy(x.n_args, false);
             for (size_t i = 0; func && i < func->n_args && i < x.n_args; i++ ) {
                 ASR::Variable_t* var = ASRUtils::expr_to_variable_or_null(func->m_args[i]);
                 is_arg_intent_out[i] = var && (
                     var->m_intent == ASR::intentType::Out ||
                     var->m_intent == ASR::intentType::InOut ||
                     var->m_intent == ASR::intentType::Unspecified);
+                is_arg_class_dummy[i] = var &&
+                    !ASRUtils::is_assumed_type_dummy(var) &&
+                    ASRUtils::is_class_type(ASRUtils::extract_type(var->m_type));
                 is_arg_contiguous_dummy[i] = var && var->m_contiguous_attr &&
                     !ASRUtils::ignore_tkr_contiguous(var) &&
                     ASRUtils::is_array(var->m_type) &&
@@ -1476,7 +1490,7 @@ public:
             }
             traverse_call_args(x_m_args, x.m_args, x.n_args,
                 name_hint + ASRUtils::symbol_name(x.m_name), is_arg_intent_out,
-                is_arg_contiguous_dummy);
+                is_arg_contiguous_dummy, is_arg_class_dummy);
         } else {
             traverse_call_args(x_m_args, x.m_args, x.n_args,
                 name_hint + ASRUtils::symbol_name(x.m_name));

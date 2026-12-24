@@ -7953,6 +7953,7 @@ RUN(NAME class_star_array_result_01 LABELS gfortran llvm)
 RUN(NAME class_star_pointer_01 LABELS gfortran llvm)
 RUN(NAME class_star_pointer_02 LABELS gfortran llvm)
 RUN(NAME class_star_assumed_size_01 LABELS gfortran llvm)
+RUN(NAME class_star_section_pack_01 LABELS llvm) # discontiguous polymorphic arrays to explicit-shape dummies; not gfortran: GFortran 16.2 passes consecutive elements
 RUN(NAME class_star_complex_const_01 LABELS gfortran llvm)
 # GFortran 15 has a runtime bug passing a rank-2 actual to a polymorphic assumed-size dummy
 RUN(NAME class_assumed_size_01 LABELS llvm)
