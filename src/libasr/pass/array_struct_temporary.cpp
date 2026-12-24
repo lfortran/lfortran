@@ -5777,7 +5777,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     // With `copy_out` the temporary is copied back into `arg` after the
     // statement.
     ASR::expr_t* copy_in_copy_out_expr(ASR::expr_t* arg, bool copy_out,
-        const std::string& name_hint) {
+        const std::string& name_hint, bool is_elemental_call=false) {
         ASR::expr_t* designator = bind_designator_base_to_pointer(
             ASRUtils::get_past_array_physical_cast(arg), name_hint);
         ASR::expr_t* array_var_temporary = create_and_allocate_temporary_variable_for_array(
@@ -5786,8 +5786,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg) ) {
             ASR::ArrayPhysicalCast_t* cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg);
             passed = rebuild_array_physical_cast(al, cast, array_var_temporary);
-        } else if( ASRUtils::is_array(ASRUtils::expr_type(arg)) &&
+        } else if( !is_elemental_call &&
+                   ASRUtils::is_array(ASRUtils::expr_type(arg)) &&
                    ASRUtils::is_array(ASRUtils::expr_type(array_var_temporary)) ) {
+            // The dummy is an array with the physical type of `arg`. The scalar
+            // dummy of an elemental procedure gets the elements of the
+            // temporary, which has to keep its shape for the loop over them.
             ASR::array_physical_typeType orig_ptype = ASRUtils::extract_physical_type(
                 ASRUtils::expr_type(arg));
             ASR::array_physical_typeType temp_ptype = ASRUtils::extract_physical_type(
@@ -5810,7 +5814,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     void copy_in_copy_out_argument(Vec<ASR::call_arg_t>& x_m_args_vec,
-        ASR::call_arg_t& arg, ASR::Variable_t* dummy, const std::string& name_hint) {
+        ASR::call_arg_t& arg, ASR::Variable_t* dummy, const std::string& name_hint,
+        bool is_elemental_call) {
         // A `value` dummy is the callee's own copy, so nothing it does to the
         // dummy reaches the actual argument. A vector-subscripted actual is
         // not definable (F2018 15.5.2.4), so it is never copied back out.
@@ -5819,7 +5824,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         bool copy_out = is_definable && (dummy == nullptr ||
             (dummy->m_intent != ASRUtils::intent_in && !dummy->m_value_attr));
         ASR::call_arg_t call_arg;
-        call_arg.m_value = copy_in_copy_out_expr(arg.m_value, copy_out, name_hint);
+        call_arg.m_value = copy_in_copy_out_expr(arg.m_value, copy_out, name_hint,
+            is_elemental_call);
         call_arg.loc = call_arg.m_value->base.loc;
         x_m_args_vec.push_back(al, call_arg);
     }
@@ -5861,7 +5867,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 is_strided_struct_designator(arg_item.m_value) &&
                 !(dummy && ASRUtils::is_pointer(dummy->m_type));
             if( copy_in_copy_out ) {
-                copy_in_copy_out_argument(x_m_args_vec, arg_item, dummy, name_hint);
+                copy_in_copy_out_argument(x_m_args_vec, arg_item, dummy, name_hint,
+                    is_elemental_array_call);
                 if (buf_cast != nullptr && x_m_args_vec.size() > 0 &&
                         x_m_args_vec.p[x_m_args_vec.size() - 1].m_value != nullptr) {
                     x_m_args_vec.p[x_m_args_vec.size() - 1].m_value =
