@@ -22498,6 +22498,50 @@ public:
         }
     }
 
+    // Converts `item`, a value of an implied do loop in an array constructor
+    // with the type-spec `type`, to that type. A nested loop or constructor
+    // stays one, with converted values: its size can differ from one iteration
+    // to the next, which a Cast of the whole would hide.
+    void convert_implied_do_item(ASR::expr_t*& item, ASR::ttype_t* type) {
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            convert_implied_do_values(
+                ASR::down_cast<ASR::ImpliedDoLoop_t>(item), type);
+            return;
+        }
+        if (ASR::is_a<ASR::ArrayConstructor_t>(*item)
+                && ASRUtils::expr_value(item) == nullptr) {
+            ASR::ArrayConstructor_t* ac = ASR::down_cast<ASR::ArrayConstructor_t>(item);
+            for (size_t i = 0; i < ac->n_args; i++) {
+                convert_implied_do_item(ac->m_args[i], type);
+            }
+            ASR::dimension_t* dims = nullptr;
+            int n_dims = ASRUtils::extract_dimensions_from_ttype(ac->m_type, dims);
+            ac->m_type = ASRUtils::make_Array_t_util(al, ac->base.base.loc,
+                ASRUtils::extract_type(type), dims, n_dims, ASR::abiType::Source,
+                false, ASRUtils::extract_physical_type(ac->m_type), true);
+            return;
+        }
+        ImplicitCastRules::set_converted_value(al, item->base.loc, &item,
+            ASRUtils::expr_type(item), type, diag);
+    }
+
+    // Converts the values of the implied do loop `idl` of an array constructor
+    // to the type `type` of its type-spec, e.g. `[real :: (i, i=1,3)]`. The
+    // loop itself stays an item of the constructor, which it is expanded into.
+    void convert_implied_do_values(ASR::ImpliedDoLoop_t* idl, ASR::ttype_t* type) {
+        for (size_t i = 0; i < idl->n_values; i++) {
+            convert_implied_do_item(idl->m_values[i], type);
+        }
+        if (idl->m_value != nullptr) {
+            ASR::expr_t* value = idl->m_value;
+            ImplicitCastRules::set_converted_value(al, value->base.loc,
+                &value, ASRUtils::expr_type(value), type, diag);
+            idl->m_value = ASRUtils::expr_value(value);
+        }
+        idl->m_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(
+            idl->m_value != nullptr ? idl->m_value : idl->m_values[0]));
+    }
+
     void visit_ArrayInitializer(const AST::ArrayInitializer_t &x) {
         Vec<ASR::expr_t*> body;
         body.reserve(al, x.n_args);
@@ -22704,13 +22748,26 @@ public:
                     throw SemanticAbort();
                 }
             } else if (!ASRUtils::check_equal_type(expr_type, type, expr, expr)) {
-                ImplicitCastRules::set_converted_value(al, expr->base.loc,
-                    &expr, expr_type, type, diag);
+                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)
+                        && !ASRUtils::is_character(*type)) {
+                    convert_implied_do_values(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(expr), type);
+                } else {
+                    ImplicitCastRules::set_converted_value(al, expr->base.loc,
+                        &expr, expr_type, type, diag);
+                }
             }
 
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)) {
-                int64_t idl_count = compute_implied_do_element_count(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(expr));
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(expr);
+                int64_t idl_count = compute_implied_do_element_count(idl);
+                if (idl_count < 0 && idl->m_value != nullptr
+                        && ASRUtils::is_fixed_size_array(ASRUtils::expr_type(idl->m_value))) {
+                    // The bounds of a nested loop may depend on this one, but
+                    // the loop has been evaluated
+                    idl_count = ASRUtils::get_fixed_size_of_array(
+                        ASRUtils::expr_type(idl->m_value));
+                }
                 if (idl_count >= 0) {
                     n_elements += idl_count;
                 } else {
