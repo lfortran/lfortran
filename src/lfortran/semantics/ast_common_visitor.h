@@ -33540,8 +33540,9 @@ public:
         } else {
             // Simple coarray access like x[i] or x(i,j)[k]
             ASR::symbol_t *v = current_scope->resolve_symbol(var_name);
-            // An associate name of a coarray is a coarray: y[k] refers to the
-            // coarray that y is associated with.
+            // The name is a coarray, or the associate name of one. A reference
+            // to the associate name of a coarray (F2023 11.1.3.3) is a
+            // reference to that coarray.
             ASR::symbol_t *associate_name = nullptr;
             const AssociateCoarray *associate = nullptr;
             if (v) {
@@ -33599,13 +33600,15 @@ public:
                 // x(i,j)[k]
                 ASR::expr_t *base;
                 if (associate && associate->section) {
-                    // y is a section of the coarray, so y(i,j) is an element of that section.
+                    // The associate name stands for a section of the coarray, so
+                    // its element (i,j) is an element of that section.
                     base = ASRUtils::EXPR(create_ArrayRef(loc, x.m_args, x.n_args,
                         nullptr, 0, nullptr, associate_name,
                         ASRUtils::symbol_get_past_external(associate_name)));
                     rebase_associate_section_element(base, *associate);
                 } else {
-                    // y is the whole coarray, with the same lower bounds, so y(i,j) is x(i,j).
+                    // The associate name stands for the whole coarray, with the same
+                    // lower bounds, so its element (i,j) is the element (i,j) of the coarray.
                     base = ASRUtils::EXPR(create_ArrayRef(loc, x.m_args, x.n_args,
                                            nullptr, 0, nullptr, v, f2));
                 }
