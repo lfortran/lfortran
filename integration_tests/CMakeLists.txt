@@ -3248,6 +3248,7 @@ RUN(NAME forall_04 LABELS gfortran llvm)
 RUN(NAME forall_05 LABELS gfortran llvm)
 RUN(NAME forall_06 LABELS gfortran llvm)
 RUN(NAME forall_07 LABELS gfortran llvm)
+RUN(NAME forall_array_constructor_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME forall_08 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME forall_09 LABELS llvm EXTRA_ARGS --realloc-lhs-arrays) # GFortran assigns these FORALLs one index at a time
 RUN(NAME forall_10 LABELS llvm) # GFortran evaluates these vector subscripts one index at a time

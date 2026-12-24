@@ -34,6 +34,9 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
     SymbolTable* current_scope;
     ASR::expr_t* result_var;
     int result_counter;
+    // The start of the names of temporaries. `create_var` reuses a variable
+    // of the same name and type.
+    std::string name_prefix;
     std::map<ASR::expr_t*, ASR::expr_t*>& resultvar2value;
     bool realloc_lhs, allocate_target;
     const LCompilers::PassOptions& pass_options;
@@ -900,8 +903,8 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
     void replace_ArrayConstructor(ASR::ArrayConstructor_t* x) {
         // The statements that evaluate a constructor are put in front of
         // the FORALL, where its indices are not defined. A constructor that
-        // depends on them is left to array_struct_temporary, which runs
-        // after the FORALL is lowered to loops.
+        // depends on them is lowered by the forall pass, when the FORALL is
+        // a loop.
         if (depends_on_forall_index(&x->base)) {
             return;
         }
@@ -1002,7 +1005,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         } else if (x->n_args > 0 && x->m_args[0]) {
             struct_var = x->m_args[0];
         }
-        result_var = PassUtils::create_var(result_counter, "_array_constructor_",
+        result_var = PassUtils::create_var(result_counter, name_prefix + "_array_constructor_",
                         loc, result_type_, al, current_scope, struct_var);
         result_counter += 1;
         *current_expr = result_var;
@@ -1176,7 +1179,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         if (is_named_constant) {
             result_var = PassUtils::create_named_array_constant(al, x, current_scope);
         } else {
-            result_var = PassUtils::create_var(result_counter, "_array_constant_",
+            result_var = PassUtils::create_var(result_counter, name_prefix + "_array_constant_",
                             loc, result_type_, al, current_scope, struct_expr);
         }
         result_counter += 1;
@@ -1297,7 +1300,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         ASR::expr_t* m_iostat = nullptr;
         ASR::expr_t* m_decimal = nullptr;
         ASR::expr_t* m_delim = nullptr;
-        ReplaceArrayConstant replacer;
         Vec<ASR::stmt_t*> pass_result;
         // Statements to put after the statement being visited
         Vec<ASR::stmt_t*> pass_result_after;
@@ -1307,15 +1309,17 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
     public:
 
+        ReplaceArrayConstant replacer;
+
         int get_index_kind() const {
             return pass_options.descriptor_index_64 ? 8 : 4;
         }
 
         ArrayConstantVisitor(Allocator& al_, const LCompilers::PassOptions& pass_options_) :
         al(al_), remove_original_statement(false),
+        parent_body(nullptr), pass_options(pass_options_),
         replacer(al_, pass_result, remove_original_statement,
-            resultvar2value, pass_options_.realloc_lhs_arrays, allocate_target, pass_options_),
-        parent_body(nullptr), pass_options(pass_options_) {
+            resultvar2value, pass_options_.realloc_lhs_arrays, allocate_target, pass_options_) {
             call_replacer_on_value = false;
             replacer.call_replacer_on_value = false;
             pass_result.n = 0;
@@ -3310,5 +3314,18 @@ void pass_replace_implied_do_loops(Allocator &al,
     u.visit_TranslationUnit(unit);
 }
 
+void replace_implied_do_loops(Allocator &al, SymbolTable *scope,
+    Vec<ASR::stmt_t*> &stmts, const std::string &name_prefix, int &counter,
+    const PassOptions &pass_options) {
+    ArrayConstantVisitor v(al, pass_options);
+    v.replacer.name_prefix = name_prefix;
+    v.replacer.result_counter = counter;
+    v.current_scope = scope;
+    ASR::stmt_t **body = stmts.p;
+    size_t n_body = stmts.size();
+    v.transform_stmts(body, n_body);
+    stmts.from_pointer_n(body, n_body);
+    counter = v.replacer.result_counter;
+}
 
 } // namespace LCompilers

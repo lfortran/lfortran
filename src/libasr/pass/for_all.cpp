@@ -5,6 +5,7 @@
 #include <libasr/asr_builder.h>
 #include <libasr/asr_verify.h>
 #include <libasr/pass/replace_for_all.h>
+#include <libasr/pass/replace_implied_do_loops.h>
 #include <libasr/pass/stmt_walk_visitor.h>
 
 #include <algorithm>
@@ -323,7 +324,11 @@ public:
 class ForAllVisitor : public ASR::StatementWalkVisitor<ForAllVisitor>
 {
 public:
-    ForAllVisitor(Allocator &al) : StatementWalkVisitor(al) {
+    const PassOptions &pass_options;
+    int constructor_counter = 0;
+
+    ForAllVisitor(Allocator &al, const PassOptions &pass_options) :
+        StatementWalkVisitor(al), pass_options(pass_options) {
     }
 
     // The variable whose elements an assignment target designates, and
@@ -881,7 +886,16 @@ public:
     }
 
     void visit_ForAllSingle(const ASR::ForAllSingle_t &x) {
-        if (lower_with_temporary(x)) return;
+        if (!lower_with_temporary(x)) {
+            lower_to_do_concurrent(x);
+        }
+        // The implied_do_loops pass skips an array constructor that depends
+        // on a FORALL index. Now it is in a loop, where the index is defined.
+        replace_implied_do_loops(al, current_scope, pass_result, "_forall",
+            constructor_counter, pass_options);
+    }
+
+    void lower_to_do_concurrent(const ASR::ForAllSingle_t &x) {
         Location loc = x.base.base.loc;
         Vec<ASR::do_loop_head_t> heads;
         heads.reserve(al, 4);
@@ -908,8 +922,8 @@ public:
 };
 
 void pass_replace_for_all(Allocator &al, ASR::TranslationUnit_t &unit,
-                         const LCompilers::PassOptions& /*pass_options*/) {
-    ForAllVisitor v(al);
+                         const LCompilers::PassOptions& pass_options) {
+    ForAllVisitor v(al, pass_options);
     v.visit_TranslationUnit(unit);
 }
 
