@@ -15065,7 +15065,7 @@ public:
                         }
                         llvm_sym = local_copy;
                     }
-                    if (LLVM::is_cptr_dummy_in_local_storage(*arg)) {
+                    if (LLVM::is_cptr_dummy_passed_by_value(*arg)) {
                         llvm::Value* local_copy = builder->CreateAlloca(
                             llvm_arg.getType(), nullptr, std::string(arg->m_name) + "_value");
                         builder->CreateStore(llvm_sym, local_copy);
@@ -17549,12 +17549,6 @@ public:
         int64_t ptr_loads_copy = ptr_loads;
         ASR::ttype_t* cptr_asr_type = ASRUtils::expr_type(cptr);
         ptr_loads = 2 - !LLVM::is_llvm_pointer(*cptr_asr_type);
-        if( ASR::is_a<ASR::Var_t>(*cptr) ) {
-            ASR::Variable_t* cptr_var = ASRUtils::EXPR2VAR(cptr);
-            if( LLVM::is_cptr_dummy_held_by_value(*cptr_var) ) {
-                ptr_loads = 0;
-            }
-        }
         this->visit_expr_wrapper(cptr, true);
         llvm::Value* llvm_cptr = tmp;
         if( LLVM::is_llvm_pointer(*cptr_asr_type) &&
@@ -17743,9 +17737,8 @@ public:
         visit_expr_wrapper(x.m_ptr, false);
         ptr = tmp;
         auto cptr_var_needs_load = [](const ASR::Variable_t& v) {
-            return !LLVM::is_cptr_dummy_held_by_value(v)
-                && !(v.m_storage == ASR::storage_typeType::Parameter
-                    && v.m_value != nullptr);
+            return !(v.m_storage == ASR::storage_typeType::Parameter
+                && v.m_value != nullptr);
         };
         // A character-array pointer is associated when the string descriptor it owns has data.
         bool ptr_is_char_desc_array = ASRUtils::is_array_of_strings(p_type)
@@ -26818,14 +26811,8 @@ public:
         x_v = llvm_symtab[x_h];
         if (x->m_abi == ASR::abiType::BindC && x->m_value_attr &&
                 !LLVM::is_scalar_value_dummy_held_in_local(*x) &&
-                !LLVM::is_cptr_dummy_in_local_storage(*x)) {
+                !LLVM::is_cptr_dummy_passed_by_value(*x)) {
             // Already a value, such as value argument to bind(c)
-            tmp = x_v;
-            return;
-        }
-        if (LLVM::is_cptr_dummy_held_by_value(*x)) {
-            // type(c_ptr) dummy arguments that are passed by value
-            // are already the pointer value and must not be loaded.
             tmp = x_v;
             return;
         }
@@ -35625,18 +35612,16 @@ public:
                         }
                         if( !ASRUtils::is_array(arg->m_type) ) {
 
-                            if ((x_abi == ASR::abiType::Source || x_abi == ASR::abiType::ExternalUndefined)
+                            if ((x_abi == ASR::abiType::Source || x_abi == ASR::abiType::ExternalUndefined ||
+                                     (x_abi == ASR::abiType::BindC && orig_arg &&
+                                      ASR::is_a<ASR::CPtr_t>(*orig_arg->m_type)))
                                      && ASR::is_a<ASR::CPtr_t>(*arg->m_type)) {
                                 if (ASR::is_a<ASR::CPtr_t>(*orig_arg->m_type)) {
-                                    // Every CPtr variable is held as a
-                                    // void** except a dummy that is held
-                                    // as the void* itself.
-                                    tmp = convert_cptr_call_arg(tmp,
-                                        !LLVM::is_cptr_dummy_held_by_value(*arg),
-                                        *orig_arg);
+                                    // Every CPtr variable is held as a void**
+                                    tmp = convert_cptr_call_arg(tmp, true, *orig_arg);
                                 } else if ( orig_arg_intent != ASRUtils::intent_out &&
                                         (arg->m_intent == intent_local ||
-                                         LLVM::is_cptr_dummy_in_local_storage(*arg)) ) {
+                                         LLVM::is_cptr_dummy_passed_by_value(*arg)) ) {
                                     // Local variable of type
                                     // CPtr is a void**, so we
                                     // have to load it
@@ -35644,23 +35629,6 @@ public:
                                     tmp = llvm_utils->CreateLoad2(cptr_type, tmp);
                                 }
                             } else if ( x_abi == ASR::abiType::BindC && orig_arg != nullptr ) {
-                                if (ASR::is_a<ASR::CPtr_t>(*arg->m_type) &&
-                                        (LLVM::is_cptr_dummy_in_local_storage(*arg) ||
-                                         (arg->m_intent == ASR::intentType::In &&
-                                          LLVM::is_cptr_dummy_passed_by_reference(*arg))) &&
-                                        LLVM::is_cptr_dummy_passed_by_value(*orig_arg) &&
-                                        !orig_arg->m_value_attr) {
-                                    // A dummy passed by value is held in
-                                    // local storage and an intent(in)
-                                    // TARGET dummy is passed by reference
-                                    // (both a void**); pass the loaded
-                                    // pointer value, as the bind(c) callee
-                                    // receives a non-VALUE CPtr dummy as a
-                                    // void* (#14193, #14204). A VALUE CPtr
-                                    // dummy is handled below.
-                                    llvm::Type* cptr_type = llvm::Type::getVoidTy(context)->getPointerTo();
-                                    tmp = llvm_utils->CreateLoad2(cptr_type, tmp);
-                                }
                                 // A procedure variable stored in memory (a
                                 // local or a pointer) passes the procedure it
                                 // holds to a dummy that is not a pointer.
@@ -35698,14 +35666,10 @@ public:
                                     if (ASR::is_a<ASR::Complex_t>(*arg_type)) {
                                         tmp = load_bindc_complex_value_arg(tmp, arg_type, arg_llvm_type);
                                     } else if (is_a<ASR::CPtr_t>(*arg_type)) {
-                                        if (!LLVM::is_cptr_dummy_held_by_value(*arg)) {
-                                            // A CPtr variable other than a
-                                            // dummy held as the void* itself
-                                            // is a void**, so we have to
-                                            // load it
-                                            llvm::Type* cptr_type = llvm::Type::getVoidTy(context)->getPointerTo();
-                                            tmp = llvm_utils->CreateLoad2(cptr_type, tmp);
-                                        }
+                                        // A CPtr variable is a void**, so we
+                                        // have to load it
+                                        llvm::Type* cptr_type = llvm::Type::getVoidTy(context)->getPointerTo();
+                                        tmp = llvm_utils->CreateLoad2(cptr_type, tmp);
                                     } else {
                                         if ((!arg->m_value_attr ||
                                                 LLVM::is_scalar_value_dummy_held_in_local(*arg))
@@ -35726,7 +35690,7 @@ public:
                                 if (!orig_arg->m_value_attr && arg->m_value_attr
                                         && arg->m_abi == ASR::abiType::BindC
                                         && !LLVM::is_scalar_value_dummy_held_in_local(*arg)
-                                        && !LLVM::is_cptr_dummy_in_local_storage(*arg)) {
+                                        && !LLVM::is_cptr_dummy_passed_by_value(*arg)) {
                                     pass_bindc_value_arg(orig_arg, arg->m_type);
                                 }
                             } else {
@@ -35780,7 +35744,7 @@ public:
                                 if (orig_arg && !orig_arg->m_value_attr && arg->m_value_attr
                                         && arg->m_abi == ASR::abiType::BindC
                                         && !LLVM::is_scalar_value_dummy_held_in_local(*arg)
-                                        && !LLVM::is_cptr_dummy_in_local_storage(*arg)) {
+                                        && !LLVM::is_cptr_dummy_passed_by_value(*arg)) {
                                     pass_bindc_value_arg(orig_arg, arg->m_type);
                                 }
                             }
@@ -36023,7 +35987,8 @@ public:
                         }
                     }
                 }
-            } else if ((x_abi == ASR::abiType::Source || x_abi == ASR::abiType::ExternalUndefined)
+            } else if ((x_abi == ASR::abiType::Source || x_abi == ASR::abiType::ExternalUndefined
+                        || x_abi == ASR::abiType::BindC)
                     && orig_arg && ASR::is_a<ASR::CPtr_t>(*orig_arg->m_type)
                     && ASR::is_a<ASR::CPtr_t>(*ASRUtils::expr_type(x.m_args[i].m_value))) {
                 // An array element or a component is held as a void**; any
