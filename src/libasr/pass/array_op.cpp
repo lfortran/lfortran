@@ -2584,6 +2584,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         return true;
     }
 
+    // Whether the target is a temporary of intrinsic type that
+    // array_struct_temporary allocated with the shape of the value
+    static bool is_allocated_with_shape_of_value(const ASR::Assignment_t& x) {
+        return x.m_new_target &&
+            ASRUtils::ElementwiseReduction::has_elementwise_element_type(x.m_target);
+    }
+
     void insert_realloc_for_target(ASR::expr_t* target, ASR::expr_t* value, Vec<ASR::expr_t**>& vars, bool per_assign_realloc = false) {
         ASR::ttype_t* target_type = ASRUtils::expr_type(target);
         ASR::expr_t* underlying_target = ASRUtils::get_past_array_physical_cast(target);
@@ -4658,7 +4665,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             ASR::expr_t* underlying_target =
                 ASRUtils::get_past_array_physical_cast(xx.m_target);
             bool did_realloc = false;
-            if ((realloc_lhs ||
+            if (!is_allocated_with_shape_of_value(xx) && (realloc_lhs ||
                  xx.m_realloc_lhs ||
                  should_auto_realloc_component_assignment(underlying_target)) &&
                 (ASR::is_a<ASR::Var_t>(*underlying_target) ||
@@ -4800,7 +4807,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
         }
 
-        if (ASRUtils::is_array(ASRUtils::expr_type(xx.m_value))) {
+        if (ASRUtils::is_array(ASRUtils::expr_type(xx.m_value)) &&
+                !is_allocated_with_shape_of_value(xx)) {
             bool per_assign_realloc = xx.m_realloc_lhs ||
                 should_auto_realloc_component_assignment(xx.m_target);
             insert_realloc_for_target(xx.m_target, xx.m_value, vars, per_assign_realloc);
