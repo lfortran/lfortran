@@ -4511,7 +4511,7 @@ public:
         SymbolTable *scope = current_scope;
         ASR::symbol_t *v = scope->resolve_symbol(var_name);
         if (v && (is_inaccessible_external_procedure(v, var_name)
-                || is_non_enclosing_module(v)
+                || is_non_enclosing_module_or_program(v)
                 || (is_undeclared_same_file_external(v, var_name)
                     && check_is_explicit_intrinsic(var_name)))) {
             v = nullptr;
@@ -9978,6 +9978,9 @@ public:
                 && (sym_is_block_data || tu_block_data_names.count(sym) > 0)) {
             return;
         }
+        if (!is_dummy_arg && assgnd_pointer.count(sym) == 0) {
+            check_not_main_program(sym_, sym, loc);
+        }
         if (compiler_options.implicit_interface) {
             bool is_subroutine = false;
             external_procedures.push_back(sym);
@@ -9989,7 +9992,7 @@ public:
             if (sym_ && !local_sym && (is_dummy_arg
                     || ASR::is_a<ASR::GenericProcedure_t>(
                         *ASRUtils::symbol_get_past_external(sym_))
-                    || sym_is_block_data || is_non_enclosing_module(sym_))) {
+                    || sym_is_block_data || is_non_enclosing_module_or_program(sym_))) {
                 sym_ = nullptr;
             }
             bool is_optional_dummy = (local_sym &&
@@ -10355,14 +10358,15 @@ public:
         return true;
     }
 
-    // Modules live in the translation unit's symbol table (including modules
-    // loaded transitively from `.mod` files of USEd modules), so walking up
-    // parent scopes with `resolve_symbol()` can find a `Module_t` that is not
-    // an enclosing module of the current scope. A module is never a variable
-    // or procedure, and must not block resolution of a local variable or
-    // external procedure of the same name.
-    bool is_non_enclosing_module(ASR::symbol_t* sym) {
-        if (!sym || !ASR::is_a<ASR::Module_t>(*sym)) {
+    // Modules and the main program live in the translation unit's symbol table
+    // (including modules loaded transitively from `.mod` files of USEd
+    // modules), so walking up parent scopes with `resolve_symbol()` can find a
+    // `Module_t` or `Program_t` that does not enclose the current scope. It is
+    // never a variable or procedure, and must not block resolution of a local
+    // variable or external procedure of the same name.
+    bool is_non_enclosing_module_or_program(ASR::symbol_t* sym) {
+        if (!sym || !(ASR::is_a<ASR::Module_t>(*sym)
+                || ASR::is_a<ASR::Program_t>(*sym))) {
             return false;
         }
         SymbolTable* sym_scope = ASRUtils::symbol_parent_symtab(sym);
@@ -10375,6 +10379,26 @@ public:
             }
         }
         return true;
+    }
+
+    // Report an error if `sym`, found for the external procedure `name`, is the
+    // main program: both are global identifiers, so there can be no external
+    // procedure with the name of the main program.
+    void check_not_main_program(ASR::symbol_t* sym, const std::string &name,
+            const Location &loc) {
+        if (sym && ASR::is_a<ASR::Program_t>(*sym)) {
+            diag.semantic_error_label("'" + name + "' is the main program and "
+                "cannot be referenced as a procedure", {loc}, "");
+            throw SemanticAbort();
+        }
+    }
+
+    // The symbol `name` as seen from the current scope, or nullptr if the name
+    // only belongs to a module or main program that does not enclose it, so
+    // that it is free to be used for a local entity.
+    ASR::symbol_t* resolve_symbol_in_enclosing_scopes(const std::string &name) {
+        ASR::symbol_t* sym = current_scope->resolve_symbol(name);
+        return is_non_enclosing_module_or_program(sym) ? nullptr : sym;
     }
 
     // Whether `sym` is a top-level external procedure defined in the same
@@ -13973,8 +13997,8 @@ public:
                         for (size_t i = 0; i < group.n_objects; i++) {
                             AST::var_sym_t &object = group.m_objects[i];
                             std::string object_name = to_lower(object.m_name);
-                            ASR::symbol_t *member = current_scope->resolve_symbol(
-                                object_name);
+                            ASR::symbol_t *member =
+                                resolve_symbol_in_enclosing_scopes(object_name);
                             if (member == nullptr) {
                                 // A namelist group object not declared yet is
                                 // typed by the implicit typing rules in effect;
@@ -29728,6 +29752,7 @@ public:
     // of the reference, once, and never changed by later references.
     ASR::symbol_t* get_or_create_opaque_procedure(const std::string &name,
             const Location &loc) {
+        check_not_main_program(current_scope->resolve_symbol(name), name, loc);
         SymbolTable* sym_scope = implicit_interface_scope();
         ASR::symbol_t* existing = sym_scope->get_symbol(name);
         if (existing && ASRUtils::is_bare_implicit_interface(existing)) {
@@ -32708,7 +32733,7 @@ public:
                 }
             } else {
                 v = plain_v;
-                if (is_non_enclosing_module(v)) {
+                if (is_non_enclosing_module_or_program(v)) {
                     v = nullptr;
                 }
             }

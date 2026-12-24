@@ -10522,7 +10522,7 @@ public:
 
     void visit_Assign(const AST::Assign_t &x) {
         std::string var_name = to_lower(std::string{x.m_variable});
-        ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
+        ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
         if (!sym) {
             labels.insert(var_name);
@@ -10591,7 +10591,7 @@ public:
             }
             std::string var_name = func_call_or_array->m_func;
             var_name = to_lower(var_name);
-            ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
+            ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
             if (sym==nullptr) {
                 if (compiler_options.implicit_typing) {
                     return true;
@@ -10708,7 +10708,7 @@ public:
         }
 
         // extract the type of var_name from symbol table
-        ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
+        ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
         ASR::ttype_t *type = nullptr;
 
         if (sym==nullptr) {
@@ -12580,7 +12580,7 @@ public:
                 original_sym, current_scope);
         } else {
             original_sym = current_scope->resolve_symbol(sub_name);
-            if (is_non_enclosing_module(original_sym)
+            if (is_non_enclosing_module_or_program(original_sym)
                     || (original_sym && sub_name == "flush"
                         && (is_undeclared_same_file_external(original_sym, sub_name)
                             || has_explicit_intrinsic_before(sub_name,
@@ -15946,7 +15946,7 @@ public:
             const std::string &var_name, bool allow_implicit) {
         ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
         if (sym && (is_inaccessible_external_procedure(sym, var_name)
-                || is_non_enclosing_module(sym))) {
+                || is_non_enclosing_module_or_program(sym))) {
             sym = nullptr;
         }
         if (!sym && allow_implicit && is_valid_fortran_identifier(var_name)
