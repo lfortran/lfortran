@@ -784,14 +784,12 @@ struct FixedFormRecursiveDescent {
                 y2.int_suffix.int_n,
                 y2.int_suffix.int_kind);
         } else if (token == yytokentype::TK_STRING) {
-            std::string tk{tostr(t.tok+1, t.tok + len-1)};
+            // lex_string() already stored the kind prefix and the value
+            // without the delimiters
+            Str &value = y2.str_prefix.str_s;
+            std::string tk{value.str()};
             tk.erase(std::remove(tk.begin(), tk.end(), '\r'), tk.end());
-            Str s;
-            s.from_str(m_a, tk);
-            char quote_char = t.tok[0];
-            char* unescaped = str_unescape_fortran(m_a, s, quote_char);
-            y2.string.p = unescaped;
-            y2.string.n = strlen(unescaped);
+            value.from_str(m_a, tk);
         } else if (token == yytokentype::TK_TRUE
                 || token == yytokentype::TK_FALSE) {
             // token_logical_kind() already extracted the kind suffix
