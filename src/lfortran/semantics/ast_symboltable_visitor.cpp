@@ -6221,6 +6221,18 @@ public:
         current_scope->add_symbol(new_name, sym);
     }
 
+    // The access of the generic interface `name` declared in this scope. Only
+    // a module has PUBLIC and PRIVATE statements.
+    ASR::accessType generic_interface_access(const std::string &name) const {
+        ASR::asr_t *owner = current_scope->asr_owner;
+        if (owner == nullptr || !ASR::is_a<ASR::symbol_t>(*owner)
+                || !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            return ASR::accessType::Public;
+        }
+        auto access = assgnd_access.find(name);
+        return access != assgnd_access.end() ? access->second : dflt_access;
+    }
+
     void add_generic_procedures() {
         // Interface blocks of the same name in different scopes declare
         // different generic interfaces: build one in each of those scopes.
@@ -6331,7 +6343,7 @@ public:
             }
             ASR::asr_t *v = ASR::make_GenericProcedure_t(al, loc,
                 current_scope, generic_name,
-                symbols.p, symbols.size(), ASR::Public);
+                symbols.p, symbols.size(), generic_interface_access(proc.first));
             keep_replaced_specific(sym_name_str, symbols);
             current_scope->add_or_overwrite_symbol(sym_name_str, ASR::down_cast<ASR::symbol_t>(v));
         }
