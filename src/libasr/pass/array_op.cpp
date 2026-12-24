@@ -758,22 +758,36 @@ struct MaybeAbsentComponent {
     ASR::expr_t* is_present;
 };
 
-// Whether `expr` is the presence flag that
-// transform_optional_argument_functions adds after an optional dummy
-static bool is_presence_flag_argument(ASR::expr_t* expr) {
-    if (expr == nullptr || !ASR::is_a<ASR::Var_t>(*expr)) {
-        return false;
+// The presence flag of argument `i` of the elemental call `x`, which
+// transform_optional_argument_functions adds after the argument of an
+// optional dummy, or nullptr if the argument is always present
+template <typename T>
+static ASR::expr_t* get_presence_flag(const T& x, size_t i) {
+    ASR::symbol_t* callee = ASRUtils::symbol_get_past_external(x.m_name);
+    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*callee)) {
+        callee = ASRUtils::symbol_get_past_external(
+            ASR::down_cast<ASR::StructMethodDeclaration_t>(callee)->m_proc);
     }
-    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-        ASR::down_cast<ASR::Var_t>(expr)->m_v);
-    if (!ASR::is_a<ASR::Variable_t>(*sym) ||
-            !ASR::is_a<ASR::Logical_t>(*ASRUtils::type_get_past_pointer(
-                ASR::down_cast<ASR::Variable_t>(sym)->m_type))) {
-        return false;
+    if (i + 1 >= x.n_args || x.m_args[i + 1].m_value == nullptr ||
+            !ASR::is_a<ASR::Function_t>(*callee)) {
+        return nullptr;
+    }
+    ASR::Function_t* function = ASR::down_cast<ASR::Function_t>(callee);
+    // The passed object may not be among the actual arguments
+    size_t dummy = i + 1 + (function->n_args > x.n_args ? 1 : 0);
+    if (dummy >= function->n_args || !ASR::is_a<ASR::Var_t>(*function->m_args[dummy])) {
+        return nullptr;
     }
     const std::string prefix = "__libasr_is_present_";
-    std::string name = ASR::down_cast<ASR::Variable_t>(sym)->m_name;
-    return name.compare(0, prefix.size(), prefix) == 0;
+    std::string name = ASRUtils::symbol_name(
+        ASR::down_cast<ASR::Var_t>(function->m_args[dummy])->m_v);
+    ASR::expr_t* flag = x.m_args[i + 1].m_value;
+    bool is_present = false;
+    if (name.compare(0, prefix.size(), prefix) != 0 ||
+            (ASRUtils::is_value_constant(flag, is_present) && is_present)) {
+        return nullptr;
+    }
+    return flag;
 }
 
 class CollectComponentsFromElementalExpr: public ASR::BaseWalkVisitor<CollectComponentsFromElementalExpr> {
@@ -871,14 +885,13 @@ public:
                 if (arg == nullptr) {
                     continue;
                 }
-                if (i + 1 < x.n_args && is_presence_flag_argument(x.m_args[i + 1].m_value)) {
+                if (ASR::expr_t* is_present = get_presence_flag(x, i)) {
                     Vec<ASR::expr_t*> optional_arrays;
                     optional_arrays.reserve(al, 1);
                     CollectComponentsFromElementalExpr collector(al, optional_arrays);
                     collector.visit_expr(*arg);
                     for (size_t j = 0; j < optional_arrays.size() && maybe_absent; j++) {
-                        maybe_absent->push_back({optional_arrays[j],
-                            x.m_args[i + 1].m_value});
+                        maybe_absent->push_back({optional_arrays[j], is_present});
                     }
                 } else {
                     visit_expr(*arg);
@@ -5470,8 +5483,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         for( size_t i = 0; i < x.n_args; i++ ) {
             if( x.m_args[i].m_value != nullptr &&
                 ASRUtils::is_array(ASRUtils::expr_type(x.m_args[i].m_value)) ) {
-                if( i + 1 < x.n_args && is_presence_flag_argument(x.m_args[i + 1].m_value) ) {
-                    maybe_absent.push_back({&(x.m_args[i].m_value), x.m_args[i + 1].m_value});
+                if( ASR::expr_t* is_present = get_presence_flag(x, i) ) {
+                    maybe_absent.push_back({&(x.m_args[i].m_value), is_present});
                 } else {
                     vars.push_back(al, &(x.m_args[i].m_value));
                 }
