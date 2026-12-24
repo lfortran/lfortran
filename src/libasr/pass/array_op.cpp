@@ -67,6 +67,9 @@ static bool is_scalar_inquiry(const ASR::IntrinsicImpureFunction_t& x) {
         static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated);
 }
 
+template <typename T>
+static ASR::expr_t* get_presence_flag(const T& x, size_t i);
+
 class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressReplacer> {
 
     public:
@@ -204,7 +207,23 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
             return ;
         }
 
-        ASR::BaseExprReplacer<ArrayVarAddressReplacer>::replace_FunctionCall(x);
+        // The first array gives the loop its extents, so the arrays of
+        // optional dummies, which can be absent, come last.
+        ASR::expr_t** current_expr_copy = current_expr;
+        for( bool maybe_absent: {false, true} ) {
+            for( size_t i = 0; i < x->n_args; i++ ) {
+                if( x->m_args[i].m_value != nullptr &&
+                        (get_presence_flag(*x, i) != nullptr) == maybe_absent ) {
+                    current_expr = &(x->m_args[i].m_value);
+                    replace_expr(x->m_args[i].m_value);
+                }
+            }
+            if( !maybe_absent && x->m_dt != nullptr ) {
+                current_expr = &(x->m_dt);
+                replace_expr(x->m_dt);
+            }
+        }
+        current_expr = current_expr_copy;
     }
 
     void replace_IntrinsicArrayFunction(ASR::IntrinsicArrayFunction_t* /*x*/) {
@@ -5434,11 +5453,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         generate_loop(x, vars, fix_type_args, x.base.base.loc);
     }
 
-    // Checks before the loop of an elemental subroutine call that every
+    // Checks before the loop of an array operation that every
     // present array of `maybe_absent` has the shape of `array`. Its elements
     // are then in bounds, and those of an absent one are not read.
     void add_optional_argument_checks(ASR::expr_t* array,
-            const std::vector<std::pair<ASR::expr_t**, ASR::expr_t*>>& maybe_absent,
+            const std::vector<MaybeAbsentComponent>& maybe_absent,
             std::set<ASR::expr_t*>& conforming_operands, const Location& loc) {
         auto is_designator = [](ASR::expr_t* expr) {
             expr = ASRUtils::get_past_array_physical_cast(expr);
@@ -5446,20 +5465,22 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 ASR::is_a<ASR::StructInstanceMember_t>(*expr);
         };
         for( auto &[optional, is_present]: maybe_absent ) {
-            if( ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(*optional)) !=
+            if( ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(optional)) !=
                     ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array)) ) {
                 continue;
             }
-            conforming_operands.insert(array);
-            conforming_operands.insert(*optional);
-            if( !is_designator(array) || !is_designator(*optional) ) {
+            for( ASR::expr_t* operand: {array, optional} ) {
+                conforming_operands.insert(operand);
+                conforming_operands.insert(ASRUtils::get_past_array_physical_cast(operand));
+            }
+            if( !is_designator(array) || !is_designator(optional) ) {
                 continue;
             }
             ASRUtils::ExprStmtDuplicator duplicator(al);
             Vec<ASR::expr_t*> operands;
             operands.reserve(al, 2);
             operands.push_back(al, duplicator.duplicate_expr(array));
-            operands.push_back(al, duplicator.duplicate_expr(*optional));
+            operands.push_back(al, duplicator.duplicate_expr(optional));
             Vec<ASR::stmt_t*> check;
             check.reserve(al, 1);
             check.push_back(al, PassUtils::make_DebugCheckArrayBounds(al, loc,
@@ -5478,13 +5499,15 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);
-        // The arguments of optional dummies, each with its presence flag
-        std::vector<std::pair<ASR::expr_t**, ASR::expr_t*>> maybe_absent;
+        // The arguments of optional dummies
+        std::vector<ASR::expr_t**> optional_vars;
+        std::vector<MaybeAbsentComponent> maybe_absent;
         for( size_t i = 0; i < x.n_args; i++ ) {
             if( x.m_args[i].m_value != nullptr &&
                 ASRUtils::is_array(ASRUtils::expr_type(x.m_args[i].m_value)) ) {
                 if( ASR::expr_t* is_present = get_presence_flag(x, i) ) {
-                    maybe_absent.push_back({&(x.m_args[i].m_value), is_present});
+                    optional_vars.push_back(&(x.m_args[i].m_value));
+                    maybe_absent.push_back({x.m_args[i].m_value, is_present});
                 } else {
                     vars.push_back(al, &(x.m_args[i].m_value));
                 }
@@ -5505,8 +5528,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         if( vars.size() > 0 && bounds_checking ) {
             add_optional_argument_checks(*vars[0], maybe_absent, conforming_operands, loc);
         }
-        for( auto &optional: maybe_absent ) {
-            vars.push_back(al, optional.first);
+        for( ASR::expr_t** optional: optional_vars ) {
+            vars.push_back(al, optional);
         }
 
         if( vars.size() == 0 ) {
@@ -5569,7 +5592,18 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         Vec<ASR::expr_t**> fix_type_args;
         fix_type_args.reserve(al, 1);
 
-        generate_loop(x, vars, fix_type_args, loc, &scalar_targets);
+        std::set<ASR::expr_t*> conforming_operands;
+        if (bounds_checking) {
+            Vec<ASR::expr_t*> components;
+            components.reserve(al, 1);
+            std::vector<MaybeAbsentComponent> maybe_absent;
+            CollectComponentsFromElementalExpr collect_components(al, components,
+                &maybe_absent);
+            collect_components.visit_If(x);
+            add_optional_argument_checks(*vars[0], maybe_absent, conforming_operands, loc);
+        }
+
+        generate_loop(x, vars, fix_type_args, loc, &scalar_targets, &conforming_operands);
 
         ASRUtils::RemoveArrayProcessingNodeVisitor remove_array_processing_node_visitor(al);
         remove_array_processing_node_visitor.visit_If(x);
