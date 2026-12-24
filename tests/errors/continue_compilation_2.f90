@@ -667,3 +667,21 @@ contains
         real, pointer :: b(:)  ! {Error} allocatable conflicts with pointer
     end subroutine
 end module cc2_allocatable_stmt_mod
+
+! An optional dummy of a wrong type as an optional argument of an intrinsic
+subroutine cc2_optional_intrinsic_arg(i, x, c, b, u)
+    implicit none
+    integer, intent(in) :: i
+    real, intent(in), optional :: x
+    character(*), intent(in), optional :: c
+    logical, intent(in), optional :: b
+    class(*), intent(in), optional :: u
+    integer :: k
+    complex :: z
+    k = index("abc", "b", x)  ! {Error}
+    k = scan("abc", "b", c)  ! {Error}
+    k = verify("abc", "b", u)  ! {Error}
+    k = ishftc(i, 2, b)  ! {Error}
+    k = selected_real_kind(x)  ! {Error}
+    z = cmplx(1.0, u)  ! {Error}
+end subroutine
