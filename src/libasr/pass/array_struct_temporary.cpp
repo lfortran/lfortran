@@ -2853,6 +2853,29 @@ bool is_strided_struct_designator(ASR::expr_t* value) {
         root->m_storage != ASR::storage_typeType::Parameter;
 }
 
+// `w%c(2:3)`: the substrings of a character component of an array of derived
+// type that is a variable, or a part of one, and has no vector subscript. Such
+// a designator may be defined by a procedure or by a READ statement.
+bool is_definable_array_substring(ASR::expr_t* value) {
+    if( value == nullptr ) {
+        return false;
+    }
+    value = ASRUtils::get_past_array_physical_cast(value);
+    if( !ASR::is_a<ASR::StringSection_t>(*value) ||
+        !ASRUtils::is_array(ASRUtils::expr_type(value)) ) {
+        return false;
+    }
+    ASR::expr_t* array = ASRUtils::get_past_array_physical_cast(
+        ASR::down_cast<ASR::StringSection_t>(value)->m_arg);
+    if( ASRUtils::is_vector_subscripted_selection(array) ||
+        ASRUtils::get_vector_subscripted_struct_base(array) != nullptr ) {
+        return false;
+    }
+    ASR::Variable_t* root = designator_root_variable(array);
+    return root != nullptr &&
+        root->m_storage != ASR::storage_typeType::Parameter;
+}
+
 bool reads_elementwise_operands_in_place(ASR::exprType op) {
     switch (op) {
         case ASR::exprType::IntegerBinOp:
@@ -6261,14 +6284,90 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             item->m_storage_format, nullptr, false));
     }
 
-    // Copies `arg`, a strided designator (see `is_strided_struct_designator`),
-    // into a contiguous temporary and returns what is passed in its place.
+    // The value of the subscript or substring bound `x` before the statement:
+    // a function in it is referenced once, and the procedure or READ
+    // statement may define its variables.
+    ASR::expr_t* evaluate_before_statement(ASR::expr_t* x, const std::string& name_hint) {
+        if( x == nullptr || ASRUtils::is_value_constant(ASRUtils::expr_value(x)) ) {
+            return x;
+        }
+        return create_and_declare_temporary_variable_for_scalar(x,
+            name_hint + "_bound_", al, current_body, current_scope, exprs_with_target);
+    }
+
+    // The same for the subscripts of all elements that `designator` goes
+    // through, as `r(n)%b(k)%c`
+    ASR::expr_t* evaluate_subscripts_before_statement(ASR::expr_t* designator,
+        const std::string& name_hint) {
+        const Location& loc = designator->base.loc;
+        if( ASR::is_a<ASR::StructInstanceMember_t>(*designator) ) {
+            ASR::StructInstanceMember_t* member =
+                ASR::down_cast<ASR::StructInstanceMember_t>(designator);
+            ASR::expr_t* base = evaluate_subscripts_before_statement(member->m_v, name_hint);
+            return base == member->m_v ? designator :
+                ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, base,
+                    member->m_m, member->m_type, nullptr));
+        }
+        if( !ASR::is_a<ASR::ArrayItem_t>(*designator) ) {
+            return designator;
+        }
+        ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(designator);
+        ASR::expr_t* base = evaluate_subscripts_before_statement(item->m_v, name_hint);
+        bool is_same = base == item->m_v;
+        Vec<ASR::array_index_t> indices; indices.reserve(al, item->n_args);
+        for( size_t i = 0; i < item->n_args; i++ ) {
+            ASR::array_index_t index = item->m_args[i];
+            index.m_right = evaluate_before_statement(index.m_right, name_hint);
+            is_same = is_same && index.m_right == item->m_args[i].m_right;
+            indices.push_back(al, index);
+        }
+        return is_same ? designator : ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+            base, indices.p, indices.size(), item->m_type,
+            item->m_storage_format, nullptr, false));
+    }
+
+    // Returns the definable substrings `designator` (see
+    // `is_definable_array_substring`) as a designator that is the same
+    // before and after the statement.
+    ASR::expr_t* prepare_array_substring_for_copy_out(ASR::expr_t* designator,
+        const std::string& name_hint) {
+        ASR::StringSection_t* section = ASR::down_cast<ASR::StringSection_t>(designator);
+        const Location& loc = designator->base.loc;
+        ASR::expr_t* array = bind_designator_base_to_pointer(
+            evaluate_subscripts_before_statement(
+                ASRUtils::get_past_array_physical_cast(section->m_arg), name_hint),
+            name_hint);
+        ASR::expr_t* start = evaluate_before_statement(section->m_start, name_hint);
+        ASR::expr_t* end = evaluate_before_statement(section->m_end, name_hint);
+        ASR::ttype_t* type = section->m_type;
+        if( start != section->m_start || end != section->m_end ) {
+            ASR::String_t* string_type = ASRUtils::get_string_type(type);
+            ASR::ttype_t* element_type = ASRUtils::TYPE(ASR::make_String_t(al, loc,
+                string_type->m_kind, ASRUtils::ASRBuilder(al, loc).SubstringLen(start, end),
+                ASR::string_length_kindType::ExpressionLength,
+                string_type->m_physical_type));
+            ASR::dimension_t* dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, dims);
+            type = ASRUtils::make_Array_t_util(al, loc, element_type, dims, n_dims,
+                ASR::abiType::Source, false, ASRUtils::extract_physical_type(type), true);
+        }
+        return ASRUtils::EXPR(ASR::make_StringSection_t(al, loc, array, start, end,
+            section->m_step, type, nullptr));
+    }
+
+    // Copies `arg`, a strided designator (see `is_strided_struct_designator`)
+    // or definable substrings (see `is_definable_array_substring`), into a
+    // contiguous temporary and returns what is passed in its place.
     // With `copy_out` the temporary is copied back into `arg` after the
     // statement.
     ASR::expr_t* copy_in_copy_out_expr(ASR::expr_t* arg, bool copy_out,
         const std::string& name_hint, bool is_elemental_call=false) {
-        ASR::expr_t* designator = bind_designator_base_to_pointer(
-            ASRUtils::get_past_array_physical_cast(arg), name_hint);
+        ASR::expr_t* designator = ASRUtils::get_past_array_physical_cast(arg);
+        if( ASR::is_a<ASR::StringSection_t>(*designator) ) {
+            designator = prepare_array_substring_for_copy_out(designator, name_hint);
+        } else {
+            designator = bind_designator_base_to_pointer(designator, name_hint);
+        }
         ASR::expr_t* array_var_temporary = create_and_allocate_temporary_variable_for_array(
             designator, name_hint, al, current_body, current_scope, exprs_with_target);
         ASR::expr_t* passed = array_var_temporary;
@@ -6285,7 +6384,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 ASRUtils::expr_type(arg));
             ASR::array_physical_typeType temp_ptype = ASRUtils::extract_physical_type(
                 ASRUtils::expr_type(array_var_temporary));
-            if( temp_ptype != orig_ptype ) {
+            // The substrings of an array of constant size have a temporary
+            // without constant extents if their length is not constant. It is
+            // passed with its descriptor.
+            bool is_allocated_substring = ASR::is_a<ASR::StringSection_t>(*designator) &&
+                temp_ptype == ASR::array_physical_typeType::DescriptorArray;
+            if( temp_ptype != orig_ptype && !is_allocated_substring ) {
                 ASR::ttype_t* cast_type = ASRUtils::duplicate_type(
                     al, ASRUtils::expr_type(array_var_temporary),
                     nullptr, orig_ptype, true);
@@ -6379,8 +6483,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         // not definable (F2018 15.5.2.4), so it is never copied back out.
         bool is_definable = ASRUtils::get_vector_subscripted_struct_base(
             ASRUtils::get_past_array_physical_cast(arg.m_value)) == nullptr;
-        bool copy_out = is_definable && (dummy == nullptr ||
-            (dummy->m_intent != ASRUtils::intent_in && !dummy->m_value_attr));
+        bool copy_out = is_definable && may_define_actual(dummy);
         ASR::call_arg_t call_arg;
         call_arg.m_value = copy_in_copy_out_expr(arg.m_value, copy_out, name_hint,
             is_elemental_call);
@@ -6388,12 +6491,19 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         x_m_args_vec.push_back(al, call_arg);
     }
 
+    // Whether the callee may define the actual argument through `dummy`,
+    // which is nullptr without an explicit interface
+    static bool may_define_actual(ASR::Variable_t* dummy) {
+        return dummy == nullptr || (dummy->m_intent != ASRUtils::intent_in &&
+            !dummy->m_value_attr);
+    }
+
     // `is_call` tells whether the arguments are those of a procedure call,
     // whose callee may define them, rather than of a constructor.
     void traverse_call_args(Vec<ASR::call_arg_t>& x_m_args_vec, ASR::call_arg_t* x_m_args,
         size_t x_n_args, ASR::expr_t **orig_args, const std::string& name_hint,
         bool is_call, bool is_elemental_array_call=false,
-        bool into_section_target=false) {
+        bool into_section_target=false, bool is_subroutine_call=false) {
         /* For other frontends, we might need to traverse the arguments
            in reverse order. */
         for( size_t i = 0; i < x_n_args; i++ ) {
@@ -6444,6 +6554,20 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                             x_m_args_vec.p[x_m_args_vec.size() - 1].m_value,
                             buf_cast->m_type, nullptr));
                 }
+                continue;
+            }
+            // Substrings that the callee may define are copied back as well.
+            // For a function reference the end of the statement is too late:
+            // the statement may define the same variable.
+            if( is_subroutine_call && body_after_curr_stmt != nullptr &&
+                !inside_where && may_define_actual(dummy) &&
+                is_definable_array_substring(arg_item.m_value) ) {
+                ASR::call_arg_t call_arg;
+                call_arg.m_value = copy_in_copy_out_expr(arg_item.m_value, true, name_hint,
+                    is_elemental_array_call);
+                call_arg.loc = call_arg.m_value->base.loc;
+                replaced_call_arg = true;
+                push_arg(call_arg);
                 continue;
             }
             if (orig_args &&
@@ -7262,6 +7386,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     ASR::is_a<ASR::ComplexIm_t>(*x.m_values[i])) &&
                     ASRUtils::is_array(ASRUtils::expr_type(x.m_values[i]))) {
                 bind_complex_part_target(x.m_values[i]);
+            } else if (body_after_curr_stmt != nullptr && !inside_where &&
+                    is_definable_array_substring(x.m_values[i])) {
+                x.m_values[i] = copy_in_copy_out_expr(x.m_values[i], true, "_file_read_");
             } else if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_values[i])) {
                 non_idl_values.push_back(al, x.m_values[i]);
             }
@@ -8140,7 +8267,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
         traverse_call_args(x_m_args, x.m_args, x.n_args, orig_args,
             name_hint + ASRUtils::symbol_name(x.m_name), true,
-            is_elemental_array_call, into_section_target);
+            is_elemental_array_call, into_section_target,
+            std::is_same_v<T, ASR::SubroutineCall_t>);
         T& xx = const_cast<T&>(x);
         for (size_t i = 0; i < x_m_args.size(); i++) {
             xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
