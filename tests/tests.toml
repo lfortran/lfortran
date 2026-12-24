@@ -7755,6 +7755,11 @@ semantics_only_cc = true
 options = "--implicit-typing --implicit-interface"
 
 [[test]]
+filename = "errors/statement_function_position_01.f90"
+semantics_only_cc = true
+options = "--implicit-typing --implicit-interface"
+
+[[test]]
 filename = "errors/data_implied_do1.f90"
 asr = true
 

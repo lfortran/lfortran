@@ -3563,6 +3563,9 @@ public:
     // The names that each scoping unit references in a CALL statement, keyed
     // by the `counter` of its symbol table, see `record_procedure_references()`.
     std::map<uint32_t, std::set<std::string>> subroutine_call_references;
+    // The assignments that have the form of a statement function definition
+    // and a position where one can be, see `record_procedure_references()`.
+    std::set<const AST::Assignment_t*> statement_function_candidates;
 
     // Attributes defined before declaration
     std::map<std::string, ASR::symbol_t*> symbols_having_only_attributes_without_type;
@@ -11146,6 +11149,7 @@ public:
             case AST::decl_stmtType::Format:
             case AST::decl_stmtType::DataStmt:
             case AST::decl_stmtType::Include:
+            case AST::decl_stmtType::Pragma:
                 return true;
             default:
                 return false;
@@ -11233,6 +11237,8 @@ public:
             std::string name = statement_function_name(*items[i]);
             if (!name.empty()) {
                 names.erase(name);
+                statement_function_candidates.insert(
+                    AST::down_cast<AST::Assignment_t>(items[i]));
             } else if (!can_precede_statement_function(*items[i])) {
                 break;
             }

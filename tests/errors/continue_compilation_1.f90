@@ -7581,3 +7581,16 @@ subroutine cc1_wait_intent_in(cc1_wti_i)
     integer, intent(in) :: cc1_wti_i
     wait(10, iostat=cc1_wti_i)  ! {Error} Cannot assign to an intent(in) variable `cc1_wti_i`
 end subroutine cc1_wait_intent_in
+
+! An assignment in the executable part is not a statement function definition
+subroutine cc1_late_statement_function(n)
+    implicit none
+    integer, intent(inout) :: n
+    integer :: k(3)
+    real :: w
+    k(n) = 2
+    w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+    if (n > 1) then
+        w(n) = 4.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+    end if
+end subroutine

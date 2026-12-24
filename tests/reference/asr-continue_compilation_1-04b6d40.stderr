@@ -9161,6 +9161,18 @@ semantic error: Cannot assign to an intent(in) variable `cc1_wti_i`
 7582 |     wait(10, iostat=cc1_wti_i)  ! {Error} Cannot assign to an intent(in) variable `cc1_wti_i`
      |                     ^^^^^^^^^ 
 
+semantic error: 'w' is not an array; a statement function definition must precede the executable statements
+    --> tests/errors/continue_compilation_1.f90:7592:5
+     |
+7592 |     w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+     |     ^^^^ 
+
+semantic error: 'w' is not an array; a statement function definition must precede the executable statements
+    --> tests/errors/continue_compilation_1.f90:7594:9
+     |
+7594 |         w(n) = 4.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+     |         ^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

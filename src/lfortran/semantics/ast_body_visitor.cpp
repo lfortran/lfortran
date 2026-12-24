@@ -11281,8 +11281,33 @@ public:
     Examples of non statement functions:
     integer :: A(3, 5)
     A(i,j) = i*j
+    // after an executable statement, such as an assignment to an array
+    A(i,j) = i*j
     */
-    bool is_statement_function( const AST::Assignment_t &x ) {
+    bool is_statement_function(const AST::Assignment_t &x) {
+        if (ASRUtils::is_tu_scope(current_scope)) {
+            // Interactive statements have no specification part.
+            return defines_statement_function(x);
+        }
+        if (statement_function_candidates.count(&x) == 0
+                || executable_part_scopes.count(current_scope->counter) > 0) {
+            return false;
+        }
+        if (defines_statement_function(x)) {
+            return true;
+        }
+        executable_part_scopes.insert(current_scope->counter);
+        return false;
+    }
+
+    // The scoping units, by the `counter` of the symbol table, that have an
+    // assignment of the form of a statement function definition before the
+    // current statement. Their specification part has ended there.
+    std::set<uint32_t> executable_part_scopes;
+
+    // Whether the target of `x` is a name that `x` can define as a statement
+    // function, regardless of the position of `x`.
+    bool defines_statement_function(const AST::Assignment_t &x) {
         if (AST::is_a<AST::FuncCallOrArray_t>(*x.m_target)) {
             // Look for the type of *x.m_target in symbol table, if it is an
             // intrinsic scalar type or nullptr then it is a statement function
@@ -11686,6 +11711,20 @@ public:
             create_statement_function(x);
             tmp = nullptr;
             return;
+        }
+        if (defines_statement_function(x)) {
+            // The name could only be a statement function, but the definition
+            // of one cannot be here.
+            std::string name = to_lower(AST::down_cast<AST::FuncCallOrArray_t>(
+                x.m_target)->m_func);
+            std::string message = "'" + name + "' is not an array";
+            if (!statement_function_name(x.base).empty()) {
+                message += "; a statement function definition must precede "
+                    "the executable statements";
+            }
+            diag.add(Diagnostic(message, Level::Error, Stage::Semantic, {
+                Label("", {x.m_target->base.loc})}));
+            throw SemanticAbort();
         }
         if (AST::is_a<AST::ImpliedDoLoop_t>(*x.m_value) ||
                 AST::is_a<AST::InferImpliedDoLoop_t>(*x.m_value)) {
