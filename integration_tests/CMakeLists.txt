@@ -8403,6 +8403,7 @@ RUN(NAME allocatable_component_reshape_unallocated_01 LABELS gfortran llvm EXTRA
 RUN(NAME allocatable_component_unnamed_unallocated_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME allocatable_component_vector_subscript_unallocated_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME allocatable_component_vector_subscript_shape_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME component_vector_subscript_section_01 LABELS gfortran llvm) # component of a section with a triplet and a vector subscript
 RUN(NAME arrays_vector_subscript_shape_01 LABELS gfortran llvm)
 RUN(NAME arrays_vector_subscript_shape_02 LABELS gfortran llvm)
 RUN(NAME allocatable_component_scalar_assign_01 LABELS gfortran llvm)
