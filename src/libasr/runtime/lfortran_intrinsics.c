@@ -18558,6 +18558,14 @@ static inline char* read_line(char *buf, int size, InputSource *inputSource)
     return NULL;
 }
 
+// Whether a part of the current record of a sequential or stream file was read.
+// At the end of the file, this is the last record, and it ends without a newline.
+static bool in_unterminated_record(const InputSource *inputSource)
+{
+    return inputSource->inputMethod == INPUT_FILE && inputSource->access_id != 2
+        && inputSource->pos_in_record > 0;
+}
+
 static bool read_field(InputSource *inputSource, int read_width, bool advance_no,
         int32_t *iostat, int32_t *chunk, bool *consumed_newline,
         char **buffer, int *field_len, bool pad_no)
@@ -18569,23 +18577,29 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     }
 
     bool record_ended = *consumed_newline;
-    if (record_ended) {
-        // The record has ended, so the field is empty and gets blank padding.
-        (*buffer)[0] = '\0';
-    } else if (read_line(*buffer, read_width + 1, inputSource) == NULL) {
-        if (iostat) {
-            *iostat = input_end_status(inputSource->inputMethod == INPUT_FILE
-                ? inputSource->file : NULL);
-        } else {
-            fprintf(stderr, "Runtime Error: End of file\n");
-            error_exit();
+    if (!record_ended && read_line(*buffer, read_width + 1, inputSource) == NULL) {
+        int32_t status = input_end_status(inputSource->inputMethod == INPUT_FILE
+            ? inputSource->file : NULL);
+        // An earlier field may have taken the rest of a last record without a
+        // newline. A non-advancing READ gets there after its end of record.
+        record_ended = status == -1 && in_unterminated_record(inputSource)
+            && (!advance_no || (iostat && *iostat == -2));
+        if (!record_ended) {
+            if (iostat) {
+                *iostat = status;
+            } else {
+                fprintf(stderr, "Runtime Error: End of file\n");
+                error_exit();
+            }
+            if (chunk) *chunk = 0;
+            internal_free(*buffer);
+            *buffer = NULL;
+            *field_len = 0;
+            return false;
         }
-        if (chunk) *chunk = 0;
-        internal_free(*buffer);
-        *buffer = NULL;
-        *field_len = 0;
-        return false;
     }
+    // The record has ended, so the field is empty and gets blank padding.
+    if (record_ended) (*buffer)[0] = '\0';
 
     char* nl = strchr(*buffer, '\n');
     *field_len = (nl != NULL) ? (int)(nl - *buffer) : (int)strlen(*buffer);
@@ -18595,12 +18609,15 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     }
 
     if (chunk && !record_ended) *chunk = (int32_t)(*field_len);
-    if (advance_no && *consumed_newline && *field_len != read_width) {
+    record_ended = *consumed_newline || (*field_len < read_width
+        && in_unterminated_record(inputSource)
+        && input_eof(inputSource->file));
+    if (advance_no && record_ended && *field_len != read_width) {
         if (iostat) *iostat = -2;
     }
 
     // PAD='NO': short record is an end-of-record condition (no implicit blank padding).
-    if (pad_no && *consumed_newline && read_width > 0 && *field_len < read_width) {
+    if (pad_no && record_ended && read_width > 0 && *field_len < read_width) {
         if (iostat) *iostat = -2;  // End-of-record for PAD=NO
         if (chunk) *chunk = 0;
         internal_free(*buffer);
