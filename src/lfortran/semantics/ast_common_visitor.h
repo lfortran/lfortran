@@ -12335,6 +12335,17 @@ public:
                                                         }
                                                     }
                                                 } else {
+                                                    ASR::expr_t* char_val = ASRUtils::expr_value(init_val);
+                                                    if (ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_array(v->m_type)) &&
+                                                        ASR::is_a<ASR::String_t>(*ASRUtils::type_get_past_array(
+                                                            ASRUtils::expr_type(char_val ? char_val : init_val)))) {
+                                                        validate_and_adjust_character_parameter_length(
+                                                            init_val, char_val, v->m_type,
+                                                            s.m_initializer->base.loc, al, diag);
+                                                        if (char_val) {
+                                                            init_val = char_val;
+                                                        }
+                                                    }
                                                     // Fold constant REAL/INTEGER -> COMPLEX for PARAMETER initializers.
                                                     if (ASRUtils::is_complex(*v->m_type) &&
                                                         !ASRUtils::is_complex(*ASRUtils::expr_type(init_val)) &&
