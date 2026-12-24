@@ -27470,6 +27470,34 @@ public:
         return fn ? fn->getFunctionType() : nullptr;
     }
 
+    // Casts the address of a procedure, or of a procedure pointer, to `type`.
+    // Typed pointers (LLVM < 15) can differ if two descriptions of the same
+    // procedure do.
+    llvm::Value* cast_procedure_address(llvm::Value* address, llvm::Type* type) {
+#if LLVM_VERSION_MAJOR < 15
+        if (address->getType() != type) {
+            address = builder->CreateBitCast(address, type);
+        }
+#else
+        (void)type;
+#endif
+        return address;
+    }
+
+    // The callee of a call through the dummy procedure `dummy`, typed by the
+    // interface that this procedure sees. The LLVM function that holds the
+    // dummy may have been declared from an interface body in another
+    // procedure, which describes the dummy only by EXTERNAL.
+    llvm::Value* get_dummy_procedure_callee(llvm::Value* dummy,
+            llvm::FunctionType* fntype, bool is_procedure_pointer) {
+        llvm::Type* callee_type = fntype->getPointerTo();
+        if (is_procedure_pointer) {
+            dummy = cast_procedure_address(dummy, callee_type->getPointerTo());
+            return llvm_utils->CreateLoad2(callee_type, dummy);
+        }
+        return cast_procedure_address(dummy, callee_type);
+    }
+
 #if LLVM_VERSION_MAJOR < 15
     static bool is_function_pointer_type(llvm::Type* type) {
         return type->isPointerTy() &&
@@ -38392,17 +38420,17 @@ public:
             // Check if this is a callback function
             llvm::Value* fn = llvm_symtab_fn_arg[h];
             llvm::FunctionType* fntype = llvm_utils->get_function_type(*s, module.get());
-            std::string m_name = ASRUtils::symbol_name(x.m_name);
+            bool is_procedure_pointer = false;
             if ( x.m_original_name && ASR::is_a<ASR::Variable_t>(*x.m_original_name) ) {
                 ASR::Variable_t* x_m_original_name = ASR::down_cast<ASR::Variable_t>(x.m_original_name);
-                if ( x_m_original_name->m_intent == ASRUtils::intent_out || x_m_original_name->m_intent == ASRUtils::intent_inout
-                        || ASRUtils::is_pointer(x_m_original_name->m_type) ) {
-                    fn = llvm_utils->CreateLoad2(fntype->getPointerTo(), fn);
-                }
-            } else if (ASR::is_a<ASR::Variable_t>(*proc_sym) &&
-                    ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(proc_sym)->m_type)) {
-                fn = llvm_utils->CreateLoad2(fntype->getPointerTo(), fn);
+                is_procedure_pointer = x_m_original_name->m_intent == ASRUtils::intent_out
+                    || x_m_original_name->m_intent == ASRUtils::intent_inout
+                    || ASRUtils::is_pointer(x_m_original_name->m_type);
+            } else if (ASR::is_a<ASR::Variable_t>(*proc_sym)) {
+                is_procedure_pointer = ASRUtils::is_pointer(
+                    ASR::down_cast<ASR::Variable_t>(proc_sym)->m_type);
             }
+            fn = get_dummy_procedure_callee(fn, fntype, is_procedure_pointer);
             args = convert_call_args(x, is_method /* skip_self */);
 
             tmp = builder->CreateCall(fntype, fn, args);
@@ -39120,10 +39148,9 @@ public:
             std::string m_name = std::string(((ASR::Function_t*)(&(x.m_name->base)))->m_name);
             // For procedure pointer variables (Pointer_t(FunctionType_t)), the argument
             // is passed by reference (fntype**), so we need to load to get fntype*.
-            if (ASR::is_a<ASR::Variable_t>(*proc_sym) &&
-                    ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(proc_sym)->m_type)) {
-                fn = llvm_utils->CreateLoad2(fntype->getPointerTo(), fn);
-            }
+            fn = get_dummy_procedure_callee(fn, fntype,
+                ASR::is_a<ASR::Variable_t>(*proc_sym) &&
+                ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(proc_sym)->m_type));
             args = convert_call_args(x, is_method /* skip_self */);
 
             if (ASRUtils::is_bindc_struct_return_function(s)) {
