@@ -6267,6 +6267,7 @@ RUN(NAME read_formatted_type_mismatch_01 LABELS gfortran llvm) # an edit descrip
 RUN(NAME read_formatted_dependent_04 LABELS gfortran llvm) # ... with array sections located by earlier items
 RUN(NAME read_formatted_dependent_05 LABELS gfortran llvm) # a section after the implied-do loop whose variable it uses
 RUN(NAME read_formatted_dependent_06 LABELS gfortran llvm) # ... with operands that are evaluated before the statement
+RUN(NAME read_formatted_dependent_07 LABELS gfortran llvm) # ... with control edits after the last item, commas, bad fields, PAD= and SIZE=
 RUN(NAME read_legacy_array_section_01 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections) # sections of dummy arrays with the last dimension 1
 RUN(NAME read_section_bounds_01 LABELS gfortran llvm) # unformatted and list-directed READ of a section whose bounds use an earlier item
 RUN(NAME read_section_bounds_02 LABELS gfortran llvm) # ... of a type with a defined input procedure that is not accessible
