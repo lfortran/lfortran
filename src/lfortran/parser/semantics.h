@@ -2593,6 +2593,27 @@ static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
         STMTS(body), body.size(), trivia_cast(trivia), nullptr, &var->loc);
 }
 
+static inline void check_do_label(LCompilers::diag::Diagnostics &diagnostics, int64_t label,
+        const Location &loc) {
+    if (label != 0) return;
+    diagnostics.add(LCompilers::diag::Diagnostic("Zero is not a valid statement label",
+        LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
+    throw LCompilers::LFortran::parser_local::ParserAbort();
+}
+
+// `DO <label> WHILE (test)`. A WhileLoop has no `do_label`. If the label is on
+// the END DO (also the fixed-form tokenizer puts that of a terminal CONTINUE
+// there), the body gets a labeled CONTINUE as its last statement, so that a
+// branch to it goes on with the next iteration.
+static inline ast_t* labeled_while_loop(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
+        Location &loc, int64_t label, ast_t* test, ast_t* trivia, Vec<ast_t*> body,
+        int64_t end_label, const Location &end_loc) {
+    check_do_label(diagnostics, label, loc);
+    append_labeled_end(al, body, end_label, end_loc);
+    return make_WhileLoop_t(al, loc, 0, nullptr, EXPR(test),
+        STMTS(body), body.size(), trivia_cast(trivia), nullptr);
+}
+
 #define DO1(trivia, body, end_label, l) ( \
         drop_trailing_matching_continue(body, end_label), \
         make_DoLoop_t(p.m_a, l, 0, nullptr, end_label, \
@@ -2612,12 +2633,7 @@ static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
         label, name2char(i), EXPR(a), EXPR(b), nullptr, \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), trivia_cast(trivia), nullptr, &((i)->loc))); \
-        if (label == 0) { \
-            p.diag.add(LCompilers::diag::Diagnostic(  \
-                "Zero is not a valid statement label",   \
-                LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {l})}));  \
-            throw LCompilers::LFortran::parser_local::ParserAbort();  \
-        }
+        check_do_label(p.diag, label, l)
 
 #define DO3_LABEL(label, i, a, b, c, trivia, body, end_label, l) ( \
         drop_trailing_matching_continue(body, label), \
@@ -2625,12 +2641,7 @@ static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
         label, name2char(i), EXPR(a), EXPR(b), EXPR(c), \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), trivia_cast(trivia), nullptr, &((i)->loc))); \
-        if (label == 0) { \
-            p.diag.add(LCompilers::diag::Diagnostic(  \
-                "Zero is not a valid statement label",   \
-                LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {l})}));  \
-            throw LCompilers::LFortran::parser_local::ParserAbort();  \
-        }
+        check_do_label(p.diag, label, l)
 #define DO3(i, a, b, c, trivia, body, end_label, l) ( \
         drop_trailing_matching_continue(body, end_label), \
         make_DoLoop_t(p.m_a, l, 0, nullptr, end_label, \
