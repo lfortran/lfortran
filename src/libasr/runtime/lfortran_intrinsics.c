@@ -19627,13 +19627,11 @@ static void handle_read_X(InputSource *inputSource, int width,
         if (c == EOF) {
             int32_t status = input_end_status(
                 inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL);
-            // The last record of a file may end without a newline, and a scalar
-            // internal file has none. If a part of it was read, the end of the
-            // record was reached and not the end of the file. This also holds for
-            // the last record of a direct access file.
+            // X transmits no characters, so it does not reach the end of the
+            // file (F2018 12.11.1). A field that follows does. In an internal
+            // file, this is known only for a scalar.
             bool in_record = inputSource->inputMethod == INPUT_FILE
-                ? inputSource->pos_in_record > 0
-                : inputSource->single_record && inputSource->str.pos > 0;
+                || (inputSource->single_record && inputSource->str.pos > 0);
             if (status == -1 && in_record) {
                 inputSource->columns_past_end += skip - i;
             } else if (iostat) {
@@ -20139,6 +20137,13 @@ static void process_fmt_items_read(InputSource *inputSource,
             fmt_pos++;
         }
         if (fmt_pos >= fmt_len || fmt[fmt_pos] == ')') break;
+        if (fmt[fmt_pos] == '"' || fmt[fmt_pos] == '\'') {
+            // The characters of a string are no edit descriptors
+            const char quote = fmt[fmt_pos++];
+            while (fmt_pos < fmt_len && fmt[fmt_pos] != quote) fmt_pos++;
+            fmt_pos++;
+            continue;
+        }
         bool is_unlimited = false;
         if (fmt_pos < fmt_len && fmt[fmt_pos] == '*'){
             is_unlimited = true;

@@ -56,8 +56,30 @@ if (c_write(fds(2), text, len(text, kind=c_size_t)) /= len(text)) error stop 3
 if (c_dup2(fds(1), 0_c_int) /= 0) error stop 4
 if (c_close(fds(2)) /= 0) error stop 5
 call check(5)
+call check_string()
 
 contains
+
+    ! A slash in a character string of the format does not end the record.
+    ! Such a string is not standard in input; GFortran signals an error.
+    subroutine check_string()
+    character(20) :: fmt(3)
+    character(2) :: a
+    integer :: i, v
+    fmt(1) = '(a2," a/b")'
+    fmt(2) = "(a2,1x,'//')"
+    fmt(3) = '(2(a2,"/"))'
+    open(newunit=v, status="scratch", form="formatted")
+    write(v, '(a)') "r1", "r2", "r3", "r4"
+    do i = 1, size(fmt)
+        rewind(v)
+        read(v, fmt(i)) a
+        if (a /= "r1") error stop 21
+        read(v, '(a2)') a
+        if (a /= "r2") error stop 22
+    end do
+    close(v)
+    end subroutine
 
     subroutine check(unit)
     integer, intent(in) :: unit

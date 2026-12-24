@@ -160,6 +160,12 @@ goto 40
 30 error stop
 40 continue
 
+! X transmits no characters, so it is no end of file if no record is left
+call no_record("sequential", "")
+call no_record("stream", "")
+call no_record("sequential", "aaa" // new_line("a"))
+call no_record("stream", "aaa" // new_line("a"))
+
 ! Direct access: after the last record, a slash selects a record that is not read
 open(newunit=u, status="scratch", access="direct", form="formatted", recl=3)
 write(u, '(a3)', rec=1) "aaa"
@@ -197,6 +203,27 @@ read(lines, '(a3,//)', iostat=ios) a
 if (ios /= 0 .or. a /= "abc") error stop
 
 contains
+
+    subroutine no_record(access, text)
+    character(*), intent(in) :: access, text
+    character(3) :: next
+    integer :: v
+    open(newunit=v, file="formatted_read_10.txt", status="replace", access="stream", form="unformatted")
+    write(v) text
+    close(v)
+    open(newunit=v, file="formatted_read_10.txt", status="old", access=access, form="formatted")
+    if (len(text) > 0) read(v, '(a3)') next
+    read(v, '(x)', advance="no")
+    read(v, '(9x)', advance="no", iostat=ios)
+    if (ios /= 0) error stop
+    read(v, '(2x,a3)', advance="no", iostat=ios) next
+    if (.not. is_iostat_end(ios)) error stop
+    rewind(v)
+    if (len(text) > 0) read(v, '(a3)') next
+    read(v, '(x)', iostat=ios)
+    if (.not. is_iostat_end(ios)) error stop
+    close(v, status="delete")
+    end subroutine
 
     subroutine expect(s)
     character(*), intent(in) :: s
