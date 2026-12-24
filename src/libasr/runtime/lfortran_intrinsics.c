@@ -24703,7 +24703,14 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
             return 2;  // Signal that terminator was found (or end of data)
         }
         if (!is_quoted && strcmp(token, ",") == 0) {
+            // A separator without a value before it: a null value, which
+            // leaves the element unchanged
             internal_free(token);
+            bool more = nml_value_iter_advance(it);
+            skip_whitespace_nml(reader, line_buf, line_ptr, line_len, read_len);
+            if (!more || peek_next_is_assignment(reader, line_buf, line_ptr, line_len, read_len)) {
+                break;
+            }
             continue;
         }
 
@@ -24740,10 +24747,14 @@ static int nml_read_values(nml_reader_t *reader, char **line_buf, char **line_pt
                     "Repeat count %d would exceed array bounds in namelist", repeat_count);
                 return 1;
             }
-            // Repeat count found - assign same value multiple times
+            // Repeat count found - assign same value multiple times. The form
+            // `r*` is r null values, which leave the elements unchanged.
+            bool is_null = value_str[0] == '\0' && !owned_constant;
             for (int r = 0; r < repeat_count && it->depth > 0; r++) {
                 nml_iter_frame_t *leaf = &it->frames[it->depth - 1];
-                parse_nml_value(value_str, it->matched[leaf->cur_item].item, leaf->cur_offset);
+                if (!is_null) {
+                    parse_nml_value(value_str, it->matched[leaf->cur_item].item, leaf->cur_offset);
+                }
                 if (!nml_value_iter_advance(it)) {
                     done = true;
                     break;
@@ -25049,11 +25060,12 @@ static void namelist_read_impl(nml_reader_t *reader, int32_t *iostat, char *ioms
         internal_free(token);
 
         // The end of a record acts as a blank, so the values may start on
-        // a later record. The value is null if '=' is followed by a value
-        // separator, the end of the group or the next name-value subsequence.
+        // a later record. There is no value if '=' is followed by the end of
+        // the group or the next name-value subsequence. A value separator
+        // here ends a null value, like any other one without a value.
         skip_whitespace_nml(reader, &line_buf, &line_ptr, &line_len, &read_len);
         bool is_null_value = (!line_ptr || *line_ptr == '/' || *line_ptr == '&' ||
-                              *line_ptr == '$' || *line_ptr == ',' ||
+                              *line_ptr == '$' ||
                               peek_next_is_assignment(reader, &line_buf, &line_ptr, &line_len, &read_len));
 
         if (is_null_value) {
