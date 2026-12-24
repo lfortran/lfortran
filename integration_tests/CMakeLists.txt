@@ -6529,6 +6529,8 @@ RUN(NAME procedure_65 LABELS gfortran llvm)
 RUN(NAME procedure_bounds_01 FAIL NO_FAST LABELS llvm) # run-time "Array shape mismatch" through a procedure pointer
 RUN(NAME procedure_bounds_02 FAIL NO_FAST LABELS llvm) # run-time "Array shape mismatch" through a dummy procedure
 RUN(NAME procedure_pointer_abstract_02 LABELS gfortran llvm)
+RUN(NAME procedure_pointer_implicit_arg_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # explicit interface pointers for procedure() pointer dummies
+RUN(NAME procedure_pointer_implicit_arg_02 LABELS llvm EXTRA_ARGS --implicit-interface) # the same for dummies with a declared type, which gfortran rejects
 RUN(NAME procedure_pointer_keyword_01 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_keyword_02 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_intrinsic_01 LABELS gfortran llvm) # specific intrinsic functions as procedure pointer targets
