@@ -39114,18 +39114,7 @@ public:
                     }
                 }
             }
-#if LLVM_VERSION_MAJOR < 15
-            llvm::FunctionType *fn_type = fn->getFunctionType();
-            for (size_t i = 0; i < args.size() && i < fn_type->getNumParams(); i++) {
-                llvm::Type *param_ty = fn_type->getParamType(i);
-                if (args[i]->getType() != param_ty &&
-                        args[i]->getType()->isPointerTy() && param_ty->isPointerTy() &&
-                        args[i]->getType()->getPointerElementType()->isStructTy() &&
-                        param_ty->getPointerElementType()->isStructTy()) {
-                    args[i] = builder->CreateBitCast(args[i], param_ty);
-                }
-            }
-#endif
+            bitcast_args_to_definition(*s, fn, args);
             builder->CreateCall(fn, args);
             fixup_scalar_alloc_after_bind_c_call(x, s, args);
             apply_call_writebacks(s);
@@ -39418,6 +39407,48 @@ public:
         llvm::Value* pointer_to_struct = llvm_utils->CreateAlloca(*builder, fnty->getReturnType());
         LLVM::CreateStore(*builder, return_value, pointer_to_struct);
         return pointer_to_struct;
+    }
+
+    // Casts the arguments `args` of a call of `callee` to the parameter types
+    // of `fn`. They can differ when `callee` is an interface of an external
+    // procedure whose definition, `fn`, declares a dummy argument of another
+    // derived type, or not as `class` although the interface does, or when
+    // the two know different things about an EXTERNAL dummy procedure. All
+    // of them are passed as one address. On opaque-pointer LLVM (>= 15),
+    // this is a no-op.
+    void bitcast_args_to_definition(const ASR::Function_t &callee,
+            llvm::Function* fn, std::vector<llvm::Value*> &args) {
+#if LLVM_VERSION_MAJOR < 15
+        llvm::FunctionType *fn_type = fn->getFunctionType();
+        for (size_t i = 0; i < args.size() && i < fn_type->getNumParams(); i++) {
+            llvm::Type *arg_type = args[i]->getType();
+            llvm::Type *param_type = fn_type->getParamType(i);
+            if (arg_type == param_type || !arg_type->isPointerTy()
+                    || !param_type->isPointerTy()) {
+                continue;
+            }
+            llvm::Type *arg_target = arg_type->getPointerElementType();
+            llvm::Type *param_target = param_type->getPointerElementType();
+            ASR::ttype_t *dummy_type = i < callee.n_args
+                ? ASRUtils::expr_type(callee.m_args[i]) : nullptr;
+            bool are_structs = arg_target->isStructTy() && param_target->isStructTy();
+            // A pointer to a pointer is an allocatable or pointer dummy: it
+            // expects the address of the descriptor, not of the object.
+            bool is_class_dummy = dummy_type != nullptr && arg_target->isStructTy()
+                && !param_target->isPointerTy()
+                && ASRUtils::is_class_type(dummy_type);
+            bool is_external_dummy = dummy_type != nullptr
+                && arg_target->isFunctionTy() && param_target->isFunctionTy()
+                && ASRUtils::is_opaque_procedure_type(dummy_type);
+            if (are_structs || is_class_dummy || is_external_dummy) {
+                args[i] = builder->CreateBitCast(args[i], param_type);
+            }
+        }
+#else
+        (void)callee;
+        (void)fn;
+        (void)args;
+#endif
     }
 
     llvm::Value* CreateCallUtil(llvm::FunctionType* fnty, llvm::Function* fn,
@@ -39828,6 +39859,7 @@ public:
                     tmp = builder->CreateCall(fn, args);
                 }
             } else {
+                bitcast_args_to_definition(*s, fn, args);
                 tmp = CreateCallUtil(fn, args, return_var_type0);
             }
             apply_call_writebacks(s);

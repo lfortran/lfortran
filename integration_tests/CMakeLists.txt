@@ -5798,6 +5798,7 @@ RUN(NAME external_17 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_18 LABELS gfortran llvm EXTRAFILES external_18_module.f90 EXTRA_ARGS --implicit-interface)
 RUN(NAME external_19 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_20 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
+RUN(NAME external_class_mismatch_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # interface and definition differ in the class of a dummy (#21761)
 RUN(NAME external_21 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_22 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_local_name_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # a local declaration hides an external procedure of the host
