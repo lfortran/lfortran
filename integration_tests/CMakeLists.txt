@@ -2822,6 +2822,7 @@ RUN(NAME parameter_38 LABELS gfortran llvm) # separate PARAMETER statement broad
 RUN(NAME parameter_39 LABELS gfortran llvm) # array bounds and string length indexing module parameter array at runtime
 RUN(NAME parameter_40 LABELS gfortran llvm) # scalar-array arithmetic in large (>256 elements) parameter arrays
 RUN(NAME parameter_41 LABELS gfortran llvm EXTRAFILES parameter_41_mod.f90) # parameter array non-1 lower bounds in procedure signatures and sections
+RUN(NAME parameter_42 LABELS gfortran llvm) # unary minus and .not. of named constant arrays of every type and kind
 RUN(NAME character_parameter_stmt_01 LABELS gfortran llvm) # PARAMETER statement pads and truncates character values
 
 RUN(NAME fortuno_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
