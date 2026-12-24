@@ -4518,6 +4518,10 @@ RUN(NAME attr_dim_07 LABELS gfortran llvm)
 RUN(NAME attr_dim_08 LABELS gfortran llvm)
 RUN(NAME attr_dim_09 LABELS gfortran llvm)
 RUN(NAME attr_dim_10 LABELS gfortran llvm)
+RUN(NAME attribute_stmt_01 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # attribute statements before the type declaration
+RUN(NAME attribute_stmt_02 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # attribute statements for dummy arguments without a type declaration
+RUN(NAME attribute_stmt_03 LABELS gfortran llvm) # VALUE statement
+RUN(NAME attribute_stmt_04 LABELS gfortran llvm NO_STD_F23) # VALUE of a declaration after a use in an array bound; --std=f23 rejects the forward reference
 
 RUN(NAME real_dp_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME real_dp_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)

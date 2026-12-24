@@ -1,0 +1,45 @@
+semantic error: `value` attribute conflicts with `intent(out)` attribute
+  --> tests/errors/continue_compilation_attribute_stmt.f90:13:5
+   |
+13 |     integer :: x  ! {Error} value conflicts with intent(out)
+   |     ^^^^^^^^^^^^ 
+
+semantic error: Dummy argument 'x' not defined
+  --> tests/errors/continue_compilation_attribute_stmt.f90:9:1 - 14:14
+   |
+ 9 |    subroutine value_intent_out(x)
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+14 |    end subroutine
+   | ...^^^^^^^^^^^^^^ 
+
+semantic error: `value` attribute conflicts with `intent(out)` attribute
+  --> tests/errors/continue_compilation_attribute_stmt.f90:20:20
+   |
+20 |     intent(out) :: x  ! {Error} value conflicts with intent(out)
+   |                    ^ 
+
+semantic error: `value` attribute can only be applied to dummy variables
+  --> tests/errors/continue_compilation_attribute_stmt.f90:26:14
+   |
+26 |     value :: y  ! {Error} not a dummy variable
+   |              ^ 
+
+semantic error: `value` attribute can only be applied to dummy variables
+  --> tests/errors/continue_compilation_attribute_stmt.f90:36:14
+   |
+36 |     value :: f  ! {Error} not a dummy variable
+   |              ^ 
+
+semantic error: Cannot assign to an intent(in) variable `x`
+ --> tests/errors/continue_compilation_attribute_stmt.f90:6:5
+  |
+6 |     x = 10  ! {Error} intent(in)
+  |     ^ 
+
+semantic error: Argument to 'present' must be an optional dummy argument
+  --> tests/errors/continue_compilation_attribute_stmt.f90:45:17
+   |
+45 |     if (present(y)) print *, y  ! {Error} not optional
+   |                 ^ This variable is not 'optional'

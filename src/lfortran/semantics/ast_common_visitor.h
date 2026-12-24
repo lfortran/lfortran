@@ -2878,6 +2878,8 @@ public:
     std::set<std::string> assgnd_target;
     std::set<std::string> assgnd_volatile;
     std::set<std::string> assgnd_asynchronous;
+    std::set<std::string> assgnd_value;
+    std::map<std::string, ASR::intentType> assgnd_intent;
     std::vector<std::pair<std::string, Location>> assgnd_contiguous;
     std::vector<std::pair<std::string, Location>> assgnd_protected;
 
@@ -3060,10 +3062,11 @@ public:
             }
         }
     }
-    // A PARAMETER, POINTER, ALLOCATABLE, TARGET, VOLATILE, ASYNCHRONOUS or
-    // CONTIGUOUS statement that names an entity not declared yet is recorded
-    // above and applied to the entity when it is declared. A DIMENSION or COMMON
-    // statement that gives such an entity its bounds records it in
+    // A PARAMETER, POINTER, ALLOCATABLE, TARGET, VOLATILE, ASYNCHRONOUS,
+    // OPTIONAL, VALUE, INTENT or CONTIGUOUS statement that names an entity not
+    // declared yet is recorded above and applied to the entity when it is
+    // declared. A DIMENSION or COMMON statement that gives such an entity its
+    // bounds records it in
     // `symbols_having_only_attributes_without_type`. Such a statement applies
     // only to the scoping unit or BLOCK construct in which it appears (8.6)
     // and never to components of a derived-type or union definition, so this
@@ -3085,6 +3088,9 @@ public:
         std::map<std::string, ASR::symbol_t*> only_attributes_without_type;
         std::set<std::string> allocatable_stmt;
         std::set<std::string> pointer_stmt;
+        std::map<std::string, ASR::presenceType> presence;
+        std::set<std::string> value;
+        std::map<std::string, ASR::intentType> intent;
 
         PendingAttributeScope(CommonVisitor &v_,
                 AST::decl_stmt_t **items=nullptr, size_t n_items=0) : v{v_} {
@@ -3100,6 +3106,9 @@ public:
                 v.symbols_having_only_attributes_without_type);
             allocatable_stmt.swap(v.allocatable_stmt_names);
             pointer_stmt.swap(v.pointer_stmt_names);
+            presence.swap(v.assgnd_presence);
+            value.swap(v.assgnd_value);
+            intent.swap(v.assgnd_intent);
             collect_attribute_statement_names(items, n_items,
                 AST::simple_attributeType::AttrAllocatable,
                 v.allocatable_stmt_names);
@@ -3120,6 +3129,9 @@ public:
                 only_attributes_without_type);
             v.allocatable_stmt_names.swap(allocatable_stmt);
             v.pointer_stmt_names.swap(pointer_stmt);
+            v.assgnd_presence.swap(presence);
+            v.assgnd_value.swap(value);
+            v.assgnd_intent.swap(intent);
         }
         PendingAttributeScope(const PendingAttributeScope &) = delete;
         PendingAttributeScope &operator=(const PendingAttributeScope &) = delete;
@@ -4150,6 +4162,40 @@ public:
         }
     }
 
+    void check_value_intent_conflict(bool value_attr, ASR::intentType intent,
+            const Location &loc) {
+        if (value_attr && intent == ASRUtils::intent_out) {
+            diag.add(Diagnostic(
+                "`value` attribute conflicts with `intent(out)` attribute",
+                Level::Error, Stage::Semantic, {
+                    Label("",{loc})
+                }));
+            throw SemanticAbort();
+        }
+    }
+
+    // Give the variable `v`, which the implicit typing rules declare, the
+    // attributes of the attribute statements that named it before.
+    void apply_pending_attributes(ASR::Variable_t *v) {
+        std::string name = v->m_name;
+        const Location &loc = v->base.base.loc;
+        if (assgnd_pointer.count(name) && !ASRUtils::is_pointer(v->m_type)) {
+            v->m_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, v->m_type));
+        }
+        if (assgnd_allocatable.count(name) && !ASRUtils::is_allocatable(v->m_type)) {
+            v->m_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc, v->m_type));
+        }
+        if (assgnd_target.count(name)) v->m_target_attr = true;
+        if (assgnd_volatile.count(name)) v->m_is_volatile = true;
+        if (assgnd_asynchronous.count(name)) v->m_is_asynchronous = true;
+        if (assgnd_value.count(name)) v->m_value_attr = true;
+        auto presence = assgnd_presence.find(name);
+        if (presence != assgnd_presence.end()) v->m_presence = presence->second;
+        auto intent = assgnd_intent.find(name);
+        if (intent != assgnd_intent.end()) v->m_intent = intent->second;
+        check_value_intent_conflict(v->m_value_attr, v->m_intent, loc);
+    }
+
     ASR::symbol_t* declare_implicit_variable(const Location &loc,
             const std::string &var_name, ASR::intentType intent, ASR::expr_t* value = nullptr,
             ASR::storage_typeType storage = ASR::storage_typeType::Default) {
@@ -4181,6 +4227,7 @@ public:
             storage, type, type_decl,
             current_procedure_abi_type, ASR::Public,
             ASR::presenceType::Required, false));
+        apply_pending_attributes(ASR::down_cast<ASR::Variable_t>(v));
         current_scope->add_symbol(var_name, v);
         return v;
     }
@@ -4205,6 +4252,7 @@ public:
             storage, type, type_decl,
             current_procedure_abi_type, ASR::Public,
             ASR::presenceType::Required, false));
+        apply_pending_attributes(ASR::down_cast<ASR::Variable_t>(v));
         current_scope->add_symbol(var_name, v);
         return v;
     }
@@ -12551,6 +12599,26 @@ public:
                                             throw SemanticAbort();
                                         }
                                     }
+                                } else if (sa->m_attr == AST::simple_attributeType
+                                        ::AttrValue) {
+                                    ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
+                                    if (!is_current_dummy_arg(sym)
+                                            || (sym_ && !ASR::is_a<ASR::Variable_t>(*sym_))) {
+                                        diag.add(Diagnostic(
+                                            "`value` attribute can only be applied to dummy variables",
+                                            Level::Error, Stage::Semantic, {
+                                                Label("", {x.m_syms[i].loc})
+                                            }));
+                                        throw SemanticAbort();
+                                    }
+                                    if (sym_) {
+                                        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym_);
+                                        check_value_intent_conflict(true, v->m_intent,
+                                            x.m_syms[i].loc);
+                                        v->m_value_attr = true;
+                                    } else {
+                                        assgnd_value.insert(sym);
+                                    }
                                 } else if(sa->m_attr == AST::simple_attributeType
                                         ::AttrIntrinsic) {
                                     if (!reject_non_fortran_intrinsic_attribute(
@@ -12781,8 +12849,14 @@ public:
                                         }));
                                     throw SemanticAbort();
                                 }
+                                // The type declaration of a dummy argument may still follow.
+                                // One that has none is declared at the end of the
+                                // specification part.
+                                bool is_deferred_dummy = is_current_procedure_arg(sym) &&
+                                    sa->m_attr != AST::simple_attributeType::AttrParameter;
                                 ASR::symbol_t* sym_ = current_scope->resolve_symbol(sym);
                                 if (!sym_ && compiler_options.implicit_typing &&
+                                    !is_deferred_dummy &&
                                     sa->m_attr != AST::simple_attributeType::AttrExternal &&
                                     sa->m_attr != AST::simple_attributeType::AttrIntrinsic &&
                                     sa->m_attr != AST::simple_attributeType::AttrContiguous &&
@@ -12795,24 +12869,10 @@ public:
                                         value = ASRUtils::EXPR(tmp);
                                     }
                                     if ( implicit_dictionary[std::string(1, sym[0])] != nullptr ) {
-                                        sym_ = declare_implicit_variable2(x.m_syms[i].loc, sym, ASR::intentType::Local, implicit_dictionary[std::string(1, sym[0])], value);
-                                        if (sym_ && sa->m_attr == AST::simple_attributeType::AttrPointer) {
-                                            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym_);
-                                            if (!ASRUtils::is_pointer(v->m_type)) {
-                                                v->m_type = ASRUtils::TYPE(
-                                                    ASR::make_Pointer_t(al, x.base.base.loc, v->m_type));
-                                            }
-                                        } else if (sym_ && sa->m_attr == AST::simple_attributeType::AttrAllocatable) {
-                                            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym_);
-                                            if (!ASRUtils::is_allocatable(v->m_type)) {
-                                                v->m_type = ASRUtils::TYPE(
-                                                    ASR::make_Allocatable_t(al, x.base.base.loc, v->m_type));
-                                            }
-                                        } else if (sym_ && sa->m_attr == AST::simple_attributeType::AttrVolatile) {
-                                            ASR::down_cast<ASR::Variable_t>(sym_)->m_is_volatile = true;
-                                        } else if (sym_ && sa->m_attr == AST::simple_attributeType::AttrAsynchronous) {
-                                            ASR::down_cast<ASR::Variable_t>(sym_)->m_is_asynchronous = true;
-                                        }
+                                        sym_ = declare_implicit_variable2(x.m_syms[i].loc, sym,
+                                            is_current_dummy_arg(sym) ? ASRUtils::intent_unspecified
+                                                : ASRUtils::intent_local,
+                                            implicit_dictionary[std::string(1, sym[0])], value);
                                     }
                                 }
                                 if (sym_ && sa->m_attr == AST::simple_attributeType::AttrParameter) {
@@ -13874,7 +13934,11 @@ public:
                         ASR::symbol_t* orig_decl = current_scope->get_symbol(sym);
                         if ( orig_decl && ASR::is_a<ASR::Variable_t>(*orig_decl) ) {
                             ASR::Variable_t* orig_decl_variable = ASR::down_cast<ASR::Variable_t>(orig_decl);
+                            check_value_intent_conflict(orig_decl_variable->m_value_attr,
+                                s_intent, s->loc);
                             orig_decl_variable->m_intent = s_intent;
+                        } else if (!orig_decl) {
+                            assgnd_intent[sym] = s_intent;
                         }
                     }
                 } else if (AST::is_a<AST::AttrNamelist_t>(*x.m_attributes[0])) {
@@ -14069,6 +14133,9 @@ public:
                 if (assgnd_presence.count(sym)) {
                     s_presence = assgnd_presence[sym];
                 }
+                if (assgnd_value.count(sym)) {
+                    value_attr = true;
+                }
                 if (assgnd_storage.count(sym)) {
                     storage_type = assgnd_storage[sym].first;
                     s.m_initializer = assgnd_storage[sym].second;
@@ -14171,6 +14238,9 @@ public:
                 bool is_argument = is_current_dummy_arg(to_lower(s.m_name));
                 ASR::intentType s_intent = is_argument
                     ? ASRUtils::intent_unspecified : ASRUtils::intent_local;
+                if (is_argument && assgnd_intent.count(sym)) {
+                    s_intent = assgnd_intent[sym];
+                }
                 ASR::abiType s_abi = (is_argument || is_procedure_result(s.m_name))
                     ? current_procedure_abi_type : ASR::abiType::Source;
                 Vec<ASR::dimension_t> dims;
@@ -14457,15 +14527,8 @@ public:
                     throw SemanticAbort();
                 }
                 check_allocatable_pointer_conflicts();
+                check_value_intent_conflict(value_attr, s_intent, x.base.base.loc);
                 if (x.n_attributes > 0) {
-                    if (s_intent == ASRUtils::intent_out && value_attr) {
-                        diag.add(Diagnostic(
-                            "`value` attribute conflicts with `intent(out)` attribute",
-                            Level::Error, Stage::Semantic, {
-                                Label("",{x.base.base.loc})
-                            }));
-                        throw SemanticAbort();
-                    }
                     if (!s.m_initializer && s_intent == ASRUtils::intent_local
                             && storage_type == ASR::storage_typeType::Parameter && !is_kind_parameter) {
                         diag.add(Diagnostic(
@@ -14900,6 +14963,32 @@ public:
                     throw SemanticAbort();
                 }
                 ASR::Variable_t* variable_added_to_symtab = nullptr;
+                // Complete a variable that an earlier statement or a reference
+                // in a specification expression created with the attributes of
+                // this declaration and of the attribute statements before it.
+                auto add_declared_attributes = [&](ASR::Variable_t *v) {
+                    if (is_argument && s_intent != ASRUtils::intent_unspecified) {
+                        v->m_intent = s_intent;
+                    }
+                    if (s_presence == ASR::presenceType::Optional) {
+                        v->m_presence = s_presence;
+                    }
+                    v->m_value_attr = v->m_value_attr || value_attr;
+                    v->m_target_attr = v->m_target_attr || target_attr;
+                    v->m_is_volatile = v->m_is_volatile || is_volatile;
+                    v->m_is_asynchronous = v->m_is_asynchronous || is_asynchronous;
+                    if (s_abi == ASR::abiType::BindC) {
+                        v->m_abi = s_abi;
+                        if (bindc_name != nullptr) v->m_bindc_name = bindc_name;
+                    }
+                    if (corank > 0) {
+                        v->m_codims = codims.p;
+                        v->n_codims = codims.n;
+                    }
+                    if (type_declaration != nullptr) {
+                        v->m_type_declaration = type_declaration;
+                    }
+                };
                 // In Fortran, PASS and NOPASS are attributes of a procedure
                 // pointer component only. Anywhere else they would mean nothing.
                 if (pass_attribute &&
@@ -14951,10 +15040,7 @@ public:
                                     take_pending_protected(sym);
                                 }
                             }
-                            if (corank > 0) {
-                                symbol_variable->m_codims = codims.p;
-                                symbol_variable->n_codims = codims.n;
-                            }
+                            add_declared_attributes(symbol_variable);
                         } else {
                             // Compute pass_attr for procedure pointer components in structs
                             ASR::pass_attrType pass_attr = ASR::pass_attrType::NotMethod;
@@ -15053,19 +15139,7 @@ public:
                         } else {
                             symbol_variable->m_type = type;
                         }
-                        if (is_argument && s_intent != ASRUtils::intent_unspecified) {
-                            // The dummy was referenced (e.g. in an array bound)
-                            // before this declaration gave it an explicit intent
-                            symbol_variable->m_intent = s_intent;
-                        }
-                        if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(symbol_variable->m_type))
-                            || ASR::is_a<ASR::UnionType_t>(*ASRUtils::extract_type(symbol_variable->m_type))) {
-                            symbol_variable->m_type_declaration = type_declaration;
-                        } else if ( type_declaration != nullptr ) {
-                            // This is the case where the variable is implicitly declared `public :: xx`
-                            // and later declared as a procedure variable ex: `procedure(yy), pointer :: xx`
-                            symbol_variable->m_type_declaration = type_declaration;
-                        }
+                        add_declared_attributes(symbol_variable);
                         variable_added_to_symtab = symbol_variable;
                     }
                 }
