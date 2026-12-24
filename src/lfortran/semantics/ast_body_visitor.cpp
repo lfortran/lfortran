@@ -1821,7 +1821,8 @@ public:
                 ASR::ttype_t* a_newunit_type = ASRUtils::expr_type(a_newunit);
                 if( ( m_arg_str == std::string("newunit") &&
                      !ASRUtils::is_variable(a_newunit) ) ||
-                    ( !ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_pointer(a_newunit_type))
+                    ( !ASR::is_a<ASR::Integer_t>(
+                        *ASRUtils::type_get_past_allocatable_pointer(a_newunit_type))
                     ) ) {
                         diag.add(Diagnostic(
                             "`newunit`/`unit` must be a mutable variable of type, Integer or IntegerPointer",
@@ -2541,7 +2542,7 @@ public:
                 this->visit_expr(*kwarg.m_value);
                 a_unit = ASRUtils::EXPR(tmp);
                 ASR::ttype_t* a_newunit_type = ASRUtils::expr_type(a_unit);
-                if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_pointer(a_newunit_type))) {
+                if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_allocatable_pointer(a_newunit_type))) {
                         diag.add(Diagnostic(
                             "`unit` must be of type, Integer or IntegerPointer",
                             Level::Error, Stage::Semantic, {
@@ -2698,7 +2699,7 @@ public:
                 this->visit_expr(*kwarg.m_value);
                 a_unit = ASRUtils::EXPR(tmp);
                 ASR::ttype_t* a_newunit_type = ASRUtils::expr_type(a_unit);
-                if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_pointer(a_newunit_type))) {
+                if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_allocatable_pointer(a_newunit_type))) {
                         diag.add(Diagnostic(
                             "`unit` must be of type, Integer or IntegerPointer",
                             Level::Error, Stage::Semantic, {
@@ -3919,7 +3920,7 @@ public:
                     this->visit_expr(*kwarg.m_value);
                     a_unit = ASRUtils::EXPR(tmp);
                     ASR::ttype_t* a_unit_type = ASRUtils::expr_type(a_unit);
-                    if  (!ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_pointer(a_unit_type))
+                    if  (!ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_allocatable_pointer(a_unit_type))
                          && !ASRUtils::is_character(*a_unit_type)) {
                             diag.add(Diagnostic(
                                 "`unit` must be of type Integer or Character",
@@ -4267,7 +4268,7 @@ public:
                 this->visit_expr(*kwarg.m_value);
                 a_pos = ASRUtils::EXPR(tmp);
                 ASR::ttype_t* a_pos_type = ASRUtils::expr_type(a_pos);
-                if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_pointer(a_pos_type))) {
+                if (!ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_allocatable_pointer(a_pos_type))) {
                     diag.add(Diagnostic(
                         "`pos` must be of type Integer",
                         Level::Error, Stage::Semantic, {
