@@ -70,6 +70,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
 #include <libasr/asr_goto_scopes.h>
+#include <libasr/codegen/llvm_execution_scopes.h>
 #include <libasr/codegen/llvm_utils.h>
 #include <libasr/codegen/llvm_array_utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
@@ -14302,6 +14303,32 @@ public:
     std::map<llvm::Function*, std::map<const ASR::Variable_t*,
         const ASR::Variable_t*>> section_pointer_bases;
 
+    // The elements of array components, such as `this%mesh%normal(1,k)`. They
+    // are not elements of a variable with an alias scope: that variable is
+    // not a component, no pointer component can be associated with it, as it
+    // has no TARGET attribute, and if it is a dummy argument that is
+    // associated with the component, neither may be modified while the other
+    // is referenced (F2018 15.5.2.13). The same holds for a pointer that a
+    // procedure associates only with components, such as the ASSOCIATE name
+    // `w` in `associate (w => this%work)`; `pointer` is nullptr otherwise.
+    std::vector<PointerElementAddress> component_element_addresses;
+    // For each procedure and pointer variable: whether every association of
+    // the pointer is to a component or to a section of one.
+    std::map<llvm::Function*, std::map<const ASR::Variable_t*, bool>>
+        component_pointers;
+
+    static bool is_array_component(ASR::expr_t *x) {
+        x = ASRUtils::get_past_array_physical_cast(x);
+        if (ASR::is_a<ASR::ArraySection_t>(*x)) {
+            x = ASRUtils::get_past_array_physical_cast(
+                ASR::down_cast<ASR::ArraySection_t>(x)->m_v);
+        }
+        return ASR::is_a<ASR::StructInstanceMember_t>(*x) &&
+            ASRUtils::is_array(ASRUtils::symbol_type(
+                ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(x)->m_m)));
+    }
+
     static bool is_procedure_pointer_array(const ASR::Variable_t *p) {
         return p != nullptr && ASRUtils::is_pointer(p->m_type) &&
             ASRUtils::is_array(p->m_type) &&
@@ -14322,6 +14349,10 @@ public:
             variable_element_addresses.push_back({llvm::WeakVH(address), F, v});
         } else if (is_procedure_pointer_array(v)) {
             pointer_element_addresses.push_back({llvm::WeakVH(address), F, v});
+            component_element_addresses.push_back({llvm::WeakVH(address), F, v});
+        } else if (is_array_component(x.m_v)) {
+            component_element_addresses.push_back(
+                {llvm::WeakVH(address), F, nullptr});
         }
     }
 
@@ -14344,8 +14375,10 @@ public:
                 base = nullptr;
             }
         }
-        auto &bases = section_pointer_bases[
-            builder->GetInsertBlock()->getParent()];
+        llvm::Function *F = builder->GetInsertBlock()->getParent();
+        bool &only_components = component_pointers[F].emplace(p, true).first->second;
+        only_components = only_components && is_array_component(x.m_value);
+        auto &bases = section_pointer_bases[F];
         auto it = bases.find(p);
         if (it == bases.end()) {
             bases[p] = base;
@@ -14396,10 +14429,70 @@ public:
         }
     }
 
+    // The alias scopes of the scoped variables of a procedure in a new domain:
+    // for each variable, the list with its own scope and the list of the scopes
+    // of the variables whose elements it does not share, and the latter list
+    // for components. The lists only make claims that involve a dummy argument
+    // if `with_dummies` is set, and only others if not. In the former case, each
+    // own list also has the guard (see llvm_execution_scopes.h). An empty list
+    // is nullptr.
+    struct VariableScopes {
+        llvm::MDNode *guard = nullptr;
+        std::map<const ASR::Variable_t*, llvm::MDNode*> own, others;
+        llvm::MDNode *of_components;
+
+        VariableScopes(llvm::MDBuilder &mdb, llvm::StringRef name,
+                const std::set<const ASR::Variable_t*> &variables,
+                bool with_dummies) {
+            llvm::MDNode *domain = mdb.createAnonymousAliasScopeDomain(name);
+            llvm::LLVMContext &context = domain->getContext();
+            if (with_dummies) {
+                guard = mdb.createAnonymousAliasScope(domain, "guard");
+            }
+            std::map<const ASR::Variable_t*, llvm::MDNode*> scope;
+            for (const ASR::Variable_t *v: variables) {
+                scope[v] = mdb.createAnonymousAliasScope(domain, v->m_name);
+                own[v] = with_dummies
+                    ? llvm::MDNode::get(context, {scope[v], guard})
+                    : llvm::MDNode::get(context, {scope[v]});
+            }
+            auto is_dummy = [](const ASR::Variable_t *v) {
+                return ASRUtils::is_arg_dummy(v->m_intent);
+            };
+            // `v` is nullptr for components
+            auto get_others = [&](const ASR::Variable_t *v) -> llvm::MDNode* {
+                std::vector<llvm::Metadata*> list;
+                for (const ASR::Variable_t *w: variables) {
+                    if (w != v && with_dummies ==
+                            (is_dummy(w) || (v != nullptr && is_dummy(v)))) {
+                        list.push_back(scope[w]);
+                    }
+                }
+                return list.empty() ? nullptr : llvm::MDNode::get(context, list);
+            };
+            for (const ASR::Variable_t *v: variables) {
+                others[v] = get_others(v);
+            }
+            of_components = get_others(nullptr);
+        }
+    };
+
+    bool is_associated_only_with_components(llvm::Function *F,
+            const ASR::Variable_t *pointer) const {
+        auto pointers = component_pointers.find(F);
+        if (pointers == component_pointers.end()) {
+            return false;
+        }
+        auto it = pointers->second.find(pointer);
+        return it != pointers->second.end() && it->second;
+    }
+
     // Gives the loads and stores of the elements of each variable recorded
     // in variable_element_addresses an alias scope of its own in a domain
     // of its procedure, and marks them as not aliasing the elements of the
-    // other variables recorded in that procedure. The scopes of a procedure
+    // other variables recorded in that procedure. The elements of components
+    // are marked as not aliasing those of any of these variables (see
+    // component_element_addresses). The scopes of a procedure
     // that LLVM inlines are cloned for each call, so they say nothing about
     // the accesses of its caller.
     void add_variable_alias_scopes() {
@@ -14432,29 +14525,33 @@ public:
             addresses[a.function][address] = a.variable;
             variables[a.function].insert(a.variable);
         }
+        std::map<llvm::Function*, std::set<llvm::Value*>> component_addresses;
+        for (const PointerElementAddress &a: component_element_addresses) {
+            llvm::Value *address = a.address;
+            if (address == nullptr || (a.pointer != nullptr &&
+                    !is_associated_only_with_components(a.function, a.pointer))) {
+                continue;
+            }
+            component_addresses[a.function].insert(address);
+        }
         llvm::MDBuilder mdb(context);
         for (auto &item: variables) {
             llvm::Function *F = item.first;
-            if (item.second.size() < 2) {
+            const std::set<llvm::Value*> &f_components = component_addresses[F];
+            if (item.second.size() < 2 && f_components.empty()) {
                 continue;
             }
-            llvm::MDNode *domain = mdb.createAnonymousAliasScopeDomain(
-                F->getName());
-            std::map<const ASR::Variable_t*, llvm::MDNode*> scope;
-            for (const ASR::Variable_t *v: item.second) {
-                scope[v] = mdb.createAnonymousAliasScope(domain, v->m_name);
-            }
-            std::map<const ASR::Variable_t*, llvm::MDNode*> scope_list, others;
-            for (const ASR::Variable_t *v: item.second) {
-                std::vector<llvm::Metadata*> other;
-                for (const ASR::Variable_t *w: item.second) {
-                    if (w != v) {
-                        other.push_back(scope[w]);
-                    }
-                }
-                scope_list[v] = llvm::MDNode::get(context, {scope[v]});
-                others[v] = llvm::MDNode::get(context, other);
-            }
+            // The scopes of accesses that claim something about a dummy
+            // argument hold only for one execution of the procedure (see
+            // llvm_execution_scopes.h), so they are in a domain of their own.
+            VariableScopes scopes(mdb, F->getName(), item.second, false);
+            VariableScopes execution_scopes(mdb, F->getName(), item.second, true);
+            set_execution_scope_guard(*F, execution_scopes.guard);
+            auto set_scopes = [](llvm::Instruction &I, unsigned kind,
+                    llvm::MDNode *list, llvm::MDNode *execution_list) {
+                I.setMetadata(kind, llvm::MDNode::concatenate(list,
+                    execution_list));
+            };
             std::map<llvm::Value*, const ASR::Variable_t*> &f_addresses =
                 addresses[F];
             std::set<const ASR::Variable_t*> tagged;
@@ -14480,25 +14577,30 @@ public:
                     }
                     auto it = f_addresses.find(ptr);
                     if (it == f_addresses.end()) {
+                        if (f_components.count(ptr) > 0) {
+                            set_scopes(I, llvm::LLVMContext::MD_noalias,
+                                scopes.of_components,
+                                execution_scopes.of_components);
+                        }
                         continue;
                     }
-                    I.setMetadata(llvm::LLVMContext::MD_alias_scope,
-                        scope_list[it->second]);
-                    I.setMetadata(llvm::LLVMContext::MD_noalias,
-                        others[it->second]);
-                    tagged.insert(it->second);
+                    const ASR::Variable_t *v = it->second;
+                    set_scopes(I, llvm::LLVMContext::MD_alias_scope,
+                        scopes.own[v], execution_scopes.own[v]);
+                    set_scopes(I, llvm::LLVMContext::MD_noalias,
+                        scopes.others[v], execution_scopes.others[v]);
+                    tagged.insert(v);
                 }
             }
 #if LLVM_VERSION_MAJOR >= 12
-            // The claims hold within one execution of the procedure. Each
-            // scope is declared at its entry, so that where the procedure
-            // is inlined into a loop, LLVM gives the copies of its body in
-            // different iterations (when it unrolls the loop) scopes of
-            // their own instead of treating them as one instance.
+            // Each scope is declared at the entry of the procedure, so that
+            // where it is inlined into a loop, LLVM gives the copies of its
+            // body in different iterations (when it unrolls the loop) scopes
+            // of their own instead of treating them as one instance.
             llvm::IRBuilder<> entry(&F->getEntryBlock(),
                 F->getEntryBlock().getFirstInsertionPt());
             for (const ASR::Variable_t *v: tagged) {
-                entry.CreateNoAliasScopeDeclaration(scope_list[v]);
+                entry.CreateNoAliasScopeDeclaration(scopes.own[v]);
             }
 #endif
         }
