@@ -112,6 +112,21 @@ namespace LCompilers {
         return scope->get_unique_name(name);
     }
 
+    // The scalar polymorphic object that `x` views with the type of a type
+    // guard, as `x` in `class is (t)` of `select type (x)`, or `x` itself.
+    static inline ASR::expr_t* get_past_type_guard(ASR::expr_t* x) {
+        while( ASR::is_a<ASR::Cast_t>(*x) ) {
+            ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(x);
+            if( (cast->m_kind != ASR::cast_kindType::ClassToClass &&
+                 cast->m_kind != ASR::cast_kindType::ClassToStruct) ||
+                ASRUtils::is_array(cast->m_type) ) {
+                break;
+            }
+            x = cast->m_arg;
+        }
+        return x;
+    }
+
     // Whether two integer expressions are the same expression, node for
     // node: the same operations on the same variables, components and
     // constants, a name reached through any external symbol standing for
