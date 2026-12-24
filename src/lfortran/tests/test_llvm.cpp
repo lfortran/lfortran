@@ -14686,6 +14686,41 @@ end module
         != std::string::npos);
 }
 
+TEST_CASE("pass_array_by_data dispatches functions with array results") {
+    const std::string source = R"(
+module contiguous_dispatch_m
+    implicit none
+contains
+    function scaled(x, s) result(r)
+        real(8), intent(in) :: x(:), s(3)
+        real(8) :: r(size(x))
+        integer :: i
+        do i = 1, size(x)
+            r(i) = x(i)*s(1) + s(3)
+        end do
+    end function
+    subroutine every_other(a, b, s)
+        real(8), intent(in) :: a(:), s(3)
+        real(8), intent(out) :: b(:)
+        b = scaled(a(::2), s)
+    end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"scaled", "_scaled"}},
+        [](const std::string &, llvm::Function &fn) {
+            size_t dispatched = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+                    dispatched += call && call->getCalledFunction() &&
+                        call->getCalledFunction()->getName().find(
+                            "contiguous_dispatch_m_scaled_") != llvm::StringRef::npos;
+                }
+            }
+            CHECK(dispatched == 1);
+        });
+}
+
 TEST_CASE("known_underalignment preserves natural alignment for pointers and arguments") {
     const std::string source = R"(
 subroutine scale_arr(n, a, x)
