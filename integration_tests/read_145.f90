@@ -5,6 +5,8 @@ program read_145
     character(len=6) :: s = 'abcdef', t(2) = ['123456', '789012']
     character(len=2) :: a, b
     character(len=6) :: c
+    character(len=3) :: r(4) = ['abc', 'def', 'ghi', 'jkl']
+    character(len=2) :: d(4)
     integer :: i, j, ios
     real :: x
 
@@ -29,6 +31,16 @@ program read_145
     i = 5
     read(t, '(/,i6,i2)', iostat=ios) j, i
     if (ios /= 0 .or. j /= 789012 .or. i /= 0) error stop 6
+
+    ! X past the end of each element
+    d = '##'
+    read(r, '(t2,4x,a)', iostat=ios) d
+    if (ios /= 0 .or. any(d /= ' ')) error stop 10
+
+    ! An array without elements has no record
+    a = '##'
+    read(t(1:0), '(a2)', iostat=ios) a
+    if (ios >= 0) error stop 11
 
     ! There is no record after the last one
     read(t, '(i6)', iostat=ios) i, j, i
