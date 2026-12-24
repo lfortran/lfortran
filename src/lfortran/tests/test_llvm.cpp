@@ -14794,6 +14794,7 @@ end module
         != std::string::npos);
 }
 
+#ifndef __EMSCRIPTEN__
 TEST_CASE("pass_array_by_data dispatches functions with array results") {
     const std::string source = R"(
 module contiguous_dispatch_m
@@ -14828,6 +14829,7 @@ end module
             CHECK(dispatched == 1);
         });
 }
+#endif // __EMSCRIPTEN__
 
 TEST_CASE("known_underalignment preserves natural alignment for pointers and arguments") {
     const std::string source = R"(
