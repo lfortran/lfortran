@@ -14199,6 +14199,72 @@ end module
         });
 }
 
+TEST_CASE("LLVM puts shared copy functions in a COMDAT only if the target has them") {
+    const std::string src = R"(
+module copy_functions_target_m
+    implicit none
+    type :: shared
+        integer :: n = 5
+    end type
+contains
+    subroutine show(x)
+        class(shared), intent(in) :: x
+        print *, x%n
+    end subroutine
+    subroutine call_show()
+        type(shared) :: s
+        call show(s)
+    end subroutine
+end module
+)";
+    struct TargetCase {
+        const char *triple;
+        const char *data_layout;
+        bool comdat;
+    };
+    const TargetCase targets[] = {
+        {"x86_64-unknown-linux-gnu",
+            "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128", true},
+        {"arm64-apple-darwin", "e-m:o-i64:64-i128:128-n32:64-S128", false},
+    };
+    for (const TargetCase &target : targets) {
+        CAPTURE(target.triple);
+        Allocator al(4 * 1024 * 1024);
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "copy_functions_target.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(src.size());
+        auto ast = LCompilers::LFortran::parse(al, src, diagnostics, co);
+        REQUIRE(ast.ok);
+        auto asr = LCompilers::LFortran::ast_to_asr(al, *ast.result,
+            diagnostics, nullptr, false, co, lm);
+        REQUIRE(asr.ok);
+        LCompilers::LLVMTargetConfig target_config;
+        target_config.triple = target.triple;
+        target_config.data_layout = target.data_layout;
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        llvm::LLVMContext context;
+        auto m = LCompilers::asr_to_llvm(*asr.result, diagnostics, context,
+            target_config, al, lpm, co, "main", "", "", lm);
+        REQUIRE(m.ok);
+        llvm::Function *copy = nullptr;
+        for (llvm::Function &f : *m.result->m_m) {
+            CAPTURE(f.getName().str());
+            if (!target.comdat) CHECK(!f.hasComdat());
+            if (f.getName() == "_copy_copy_functions_target_m.shared") copy = &f;
+        }
+        REQUIRE(copy != nullptr);
+        CHECK(copy->hasLinkOnceODRLinkage());
+        CHECK(copy->hasComdat() == target.comdat);
+    }
+}
+
 TEST_CASE("OpenMP pass skips procedures defined elsewhere in loaded modules") {
     const char *modsrc = R"(module omp_skip_loaded_mod
     implicit none
