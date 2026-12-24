@@ -2700,6 +2700,36 @@ semantic error: 'newunit' in a private statement is not declared in module 'cc1_
 7080 |     private :: newunit  ! {Error} 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
      |                ^^^^^^^ 'newunit' is undeclared
 
+semantic error: Pointer array 'cc1_ats_p' must have a deferred shape
+    --> tests/errors/continue_compilation_1.f90:7184:16
+     |
+7184 |     pointer :: cc1_ats_p(4)  ! {Error} Pointer array 'cc1_ats_p' must have a deferred shape
+     |                ^^^^^^^^^^^^ 
+
+semantic error: Duplicate DIMENSION attribute specified
+    --> tests/errors/continue_compilation_1.f90:7185:15
+     |
+7185 |     target :: cc1_ats_t(3)  ! {Error} Duplicate DIMENSION attribute specified
+     |               ^^^^^^^^^^^^ 
+
+semantic error: Pointer array 'cc1_ats_r' must have a deferred shape
+    --> tests/errors/continue_compilation_1.f90:7186:16
+     |
+7186 |     pointer :: cc1_ats_r(..)  ! {Error} Pointer array 'cc1_ats_r' must have a deferred shape
+     |                ^^^^^^^^^^^^^ 
+
+semantic error: Duplicate DIMENSION attribute specified
+    --> tests/errors/continue_compilation_1.f90:7187:15
+     |
+7187 |     target :: cc1_ats_d(..)  ! {Error} Duplicate DIMENSION attribute specified
+     |               ^^^^^^^^^^^^^ 
+
+semantic error: Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
+    --> tests/errors/continue_compilation_1.f90:7188:15
+     |
+7188 |     target :: cc1_ats_l(..)  ! {Error} Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
+     |               ^^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

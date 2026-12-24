@@ -7176,3 +7176,14 @@ contains
         sync all (new_index=1)  ! {Error} `new_index` is not a valid specifier of `sync all`
     end subroutine
 end module
+
+! The array-spec of an entity in a POINTER or TARGET statement
+subroutine cc1_attr_stmt_shape(cc1_ats_r, cc1_ats_d)
+    implicit none
+    integer :: cc1_ats_p, cc1_ats_t(3), cc1_ats_r, cc1_ats_d(2), cc1_ats_l
+    pointer :: cc1_ats_p(4)  ! {Error} Pointer array 'cc1_ats_p' must have a deferred shape
+    target :: cc1_ats_t(3)  ! {Error} Duplicate DIMENSION attribute specified
+    pointer :: cc1_ats_r(..)  ! {Error} Pointer array 'cc1_ats_r' must have a deferred shape
+    target :: cc1_ats_d(..)  ! {Error} Duplicate DIMENSION attribute specified
+    target :: cc1_ats_l(..)  ! {Error} Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
+end subroutine cc1_attr_stmt_shape
