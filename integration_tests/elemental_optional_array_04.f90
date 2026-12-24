@@ -31,6 +31,23 @@ integer function total(v)
     integer, intent(in) :: v(:)
     total = sum(v)
 end function
+! Sections and other expressions as arguments of the optional dummy
+subroutine u(x, a, m)
+    integer, intent(in) :: x(:), a(:), m(:, :)
+    integer :: z(size(x)), n
+    n = size(x)
+    z = abs(f(a(1:n), x));               call chk(101, all(z == x+1))
+    z = max(f(a(n:1:-1), x), 0);         call chk(102, all(z == x+1))
+    z = mod(f(m(1, :), x), 100);         call chk(103, all(z == x+2))
+    z = abs(f(m(:, 1), x));              call chk(104, all(z == x+2))
+    z = -f(2*a, x);                      call chk(105, all(z == -x-2))
+    call chk(106, sum(f(a(:), x)) == sum(x)+n)
+    call chk(107, maxval(f(a(1:n), x)) == maxval(x)+1)
+    call chk(108, any(f(a(1:n), x) > maxval(x)))
+    call chk(109, dot_product(f(a(1:n), x), x) == sum(x*x)+sum(x))
+    z = merge(f(a(1:n), x), 0, x > 1);   call chk(110, all(z == merge(x+1, 0, x > 1)))
+    z = abs(f(a(1:n), f(a(1:n), x)));    call chk(111, all(z == x+2))
+end subroutine
 subroutine chk(n, ok)
     integer, intent(in) :: n
     logical, intent(in) :: ok
@@ -83,8 +100,10 @@ use elemental_optional_array_04_m
 implicit none
 integer :: x(4) = [1, 2, 3, 4], o(4) = 1
 real :: ro(4) = 1
+integer :: m(4, 4) = 2
 call t(x, 0)
 call t(x, 1, o, ro)
 call t(x(4:1:-1), 0)
+call u(x, o, m)
 print *, "ok"
 end program
