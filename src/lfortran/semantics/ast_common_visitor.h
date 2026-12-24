@@ -11177,6 +11177,36 @@ public:
         return to_lower(f->m_func);
     }
 
+    // Remove the names that `x` declares with array bounds, in a DIMENSION,
+    // COMMON or type declaration statement, from `names`.
+    static void erase_declared_arrays(const AST::decl_stmt_t &x,
+            std::set<std::string> &names) {
+        if (!AST::is_a<AST::Declaration_t>(x)) return;
+        const AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(&x);
+        auto erase_arrays = [&](const AST::var_sym_t *syms, size_t n_syms,
+                bool all) {
+            for (size_t i = 0; i < n_syms; i++) {
+                if (syms[i].m_name && (all || syms[i].n_dim > 0)) {
+                    names.erase(to_lower(syms[i].m_name));
+                }
+            }
+        };
+        bool has_dimension = false;
+        for (size_t i = 0; i < d->n_attributes; i++) {
+            if (AST::is_a<AST::AttrDimension_t>(*d->m_attributes[i])) {
+                has_dimension = true;
+            } else if (AST::is_a<AST::AttrCommon_t>(*d->m_attributes[i])) {
+                const AST::AttrCommon_t *common =
+                    AST::down_cast<AST::AttrCommon_t>(d->m_attributes[i]);
+                for (size_t j = 0; j < common->n_blks; j++) {
+                    erase_arrays(common->m_blks[j].m_objects,
+                        common->m_blks[j].n_objects, false);
+                }
+            }
+        }
+        erase_arrays(d->m_syms, d->n_syms, has_dimension);
+    }
+
     // Record the names that the scoping unit with the symbol table `scope`
     // and the items `items` (its specification and executable parts)
     // references as a procedure: in a CALL statement, a function reference
@@ -11242,6 +11272,12 @@ public:
             } else if (!can_precede_statement_function(*items[i])) {
                 break;
             }
+        }
+        // A name that the unit declares with array bounds is a local array, so
+        // `name(i)` is an element of it, also if the declaration follows the
+        // first use of the name.
+        for (size_t i = 0; i < n_items; i++) {
+            erase_declared_arrays(*items[i], names);
         }
         // Keep the names that the symbol table visitor recorded as accessed
         // for a declaration it left out, see `access_cell_procedure()`.

@@ -1789,6 +1789,7 @@ RUN(NAME namelist_38 LABELS gfortran llvm)
 RUN(NAME namelist_39 LABELS llvm) # Test in not compatible with gfortran 13.0 used at CI
 RUN(NAME namelist_40 LABELS gfortran llvm EXTRA_ARGS --implicit-typing)
 RUN(NAME namelist_41 LABELS gfortran llvm)
+RUN(NAME namelist_external_name_01 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface) # object with the name of an external function, dimensioned later (#21805)
 RUN(NAME namelist_42 LABELS llvm) # GFortran 15 mishandles namelist arrays of extended types
 RUN(NAME namelist_43 LABELS gfortran llvm)
 RUN(NAME namelist_44 LABELS gfortran llvm)
