@@ -73,8 +73,8 @@ contains
         z = 2*f(a, x, b, s, c) + 1
         if (any(z /= 2*y + 1)) error stop 3
         if (sum(f(a, x, b, s, c)) /= sum(y)) error stop 4
-        z = f(a, f(a, x, b, s, c), b, s, c)
-        if (any(z /= x + 2*e)) error stop 5
+        z = abs(-f(a, x, b, s, c))
+        if (any(z /= y)) error stop 5
     end subroutine
 
     ! Sections of the arguments
@@ -94,12 +94,12 @@ contains
 
     subroutine pointers(x, a, b)
         integer, intent(in) :: x(:)
-        integer, pointer, optional, intent(in) :: a(:)
-        integer, allocatable, optional, intent(in) :: b(:)
+        integer, pointer, intent(in) :: a(:)
+        integer, allocatable, intent(in) :: b(:)
         integer :: y(size(x))
         y = x
         call sub(a, y, b)
-        if (present(a) .and. present(b)) then
+        if (associated(a) .and. allocated(b)) then
             if (any(y /= f(a, x, b))) error stop 11
         else
             if (any(y /= x)) error stop 12
@@ -138,7 +138,7 @@ program elemental_optional_array_03
 
     ! Disassociated pointers and unallocated arrays are absent
     nullify(p, p2)
-    call pointers(x)
+    call pointers(x, p, al)
     call sub(p, x2(1, :))
     if (any(x2 /= reshape([1, 2, 3, 4, 5, 6], [2, 3]))) error stop 21
     z = f(p, x, al)

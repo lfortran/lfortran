@@ -16797,9 +16797,18 @@ ASR::expr_t* find_first_array_arg_if_elemental(
     }
     for (size_t i=0; i < args.size(); i++) {
         if (args[i].m_value && is_array(ASRUtils::expr_type(args[i].m_value))) {
-            // return the very first *array* argument
-            first_array_argument = args[i].m_value;
-            break;
+            // The very first *array* argument, but an argument of an
+            // optional dummy only if there is no other one: it can be
+            // absent, and has no shape then (F2018 15.5.2.12)
+            ASR::Variable_t* dummy = i < f->n_args
+                ? ASRUtils::expr_to_variable_or_null(f->m_args[i]) : nullptr;
+            if (dummy && dummy->m_presence == ASR::presenceType::Optional) {
+                if (first_array_argument == nullptr) {
+                    first_array_argument = args[i].m_value;
+                }
+                continue;
+            }
+            return args[i].m_value;
         }
     }
     return first_array_argument;
