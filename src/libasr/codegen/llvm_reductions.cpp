@@ -9,6 +9,7 @@
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/MapVector.h>
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallSet.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Analysis/LoopInfo.h>
@@ -21,6 +22,7 @@
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/IntrinsicInst.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Target/TargetMachine.h>
@@ -1064,6 +1066,157 @@ void separate_accumulated_products(llvm::Function &f,
 #else
     (void)f;
     (void)tm;
+#endif
+}
+
+/*
+MAXVAL of a real array is a loop that updates the accumulator `r` with
+
+    %c = fcmp nsz ogt double %x, %r
+    %s = select i1 %c, double %x, double %r
+
+The vectorizer accepts this only if there are no NaNs, since it cannot know
+that `r` is never one: it starts from a number, and a NaN `x` never replaces
+it. So the elements can be compared in any order, and `nsz`, which the code
+generation sets in these loops only, tells that it does not matter which one
+of several equal elements is the result. In this case `llvm.maximumnum`, which
+ignores a NaN operand, is the same operation, and one that LLVM vectorizes.
+
+On most targets it takes more instructions than the compare and select, because
+either operand may be a NaN. So once the loops are vectorized, the intrinsic is
+replaced by a compare and select again.
+*/
+bool use_extremum_intrinsics(const llvm::LoopInfo &loops) {
+#if LLVM_VERSION_MAJOR >= 21
+    llvm::SmallVector<std::pair<llvm::SelectInst*, llvm::Intrinsic::ID>, 4> updates;
+    for (llvm::Loop *loop : loops.getLoopsInPreorder()) {
+        llvm::BasicBlock *latch = loop->getLoopLatch();
+        llvm::BasicBlock *preheader = loop->getLoopPreheader();
+        if (!latch || !preheader) {
+            continue;
+        }
+        for (llvm::PHINode &r : loop->getHeader()->phis()) {
+            auto *init = llvm::dyn_cast<llvm::ConstantFP>(
+                r.getIncomingValueForBlock(preheader));
+            auto *update = llvm::dyn_cast<llvm::SelectInst>(
+                r.getIncomingValueForBlock(latch));
+            if (!init || init->isNaN() || !update || update->getFalseValue() != &r) {
+                continue;
+            }
+            auto *compare = llvm::dyn_cast<llvm::FCmpInst>(update->getCondition());
+            if (!compare || !compare->hasNoSignedZeros() ||
+                    compare->getOperand(0) != update->getTrueValue() ||
+                    compare->getOperand(1) != &r) {
+                continue;
+            }
+            if (compare->getPredicate() == llvm::CmpInst::FCMP_OGT) {
+                updates.push_back({update, llvm::Intrinsic::maximumnum});
+            } else if (compare->getPredicate() == llvm::CmpInst::FCMP_OLT) {
+                updates.push_back({update, llvm::Intrinsic::minimumnum});
+            }
+        }
+    }
+    for (auto &[update, intrinsic] : updates) {
+        llvm::IRBuilder<> builder(update);
+        llvm::FastMathFlags no_signed_zeros;
+        no_signed_zeros.setNoSignedZeros();
+        builder.setFastMathFlags(no_signed_zeros);
+        update->replaceAllUsesWith(builder.CreateBinaryIntrinsic(intrinsic,
+            update->getTrueValue(), update->getFalseValue()));
+        auto *compare = llvm::cast<llvm::Instruction>(update->getCondition());
+        update->eraseFromParent();
+        if (compare->use_empty()) {
+            // Another use of the accumulator would prevent the vectorization
+            compare->eraseFromParent();
+        }
+    }
+    return !updates.empty();
+#else
+    (void)loops;
+    return false;
+#endif
+}
+
+#if LLVM_VERSION_MAJOR >= 21
+namespace {
+
+bool is_extremum_intrinsic(const llvm::Value *v) {
+    auto *call = llvm::dyn_cast<llvm::IntrinsicInst>(v);
+    return call && call->hasNoSignedZeros() &&
+        (call->getIntrinsicID() == llvm::Intrinsic::maximumnum ||
+            call->getIntrinsicID() == llvm::Intrinsic::minimumnum);
+}
+
+bool is_extremum_of_elements(const llvm::Value *v) {
+    auto *call = llvm::dyn_cast<llvm::IntrinsicInst>(v);
+    return call && (call->getIntrinsicID() == llvm::Intrinsic::vector_reduce_fmax ||
+        call->getIntrinsicID() == llvm::Intrinsic::vector_reduce_fmin);
+}
+
+// Whether `v` is not a NaN if none of the values in `assumed` is.
+bool is_never_nan(llvm::Value *v, llvm::SmallPtrSetImpl<llvm::Value*> &assumed) {
+    if (llvm::isa<llvm::PoisonValue>(v)) {
+        return true;
+    }
+    if (auto *constant = llvm::dyn_cast<llvm::Constant>(v)) {
+        auto *splat = llvm::dyn_cast_or_null<llvm::ConstantFP>(
+            constant->getType()->isVectorTy() ? constant->getSplatValue() : constant);
+        return splat && !splat->isNaN();
+    }
+    if (assumed.contains(v)) {
+        return true;
+    }
+    if (auto *phi = llvm::dyn_cast<llvm::PHINode>(v)) {
+        assumed.insert(phi);
+        return llvm::all_of(phi->incoming_values(), [&](llvm::Value *incoming) {
+            return is_never_nan(incoming, assumed);
+        });
+    }
+    if (is_extremum_intrinsic(v)) {
+        // A NaN operand is ignored. The accumulator is the second operand.
+        return is_never_nan(llvm::cast<llvm::User>(v)->getOperand(1), assumed);
+    }
+    if (is_extremum_of_elements(v)) {
+        return is_never_nan(llvm::cast<llvm::User>(v)->getOperand(0), assumed);
+    }
+    if (auto *extract = llvm::dyn_cast<llvm::ExtractElementInst>(v)) {
+        return is_never_nan(extract->getVectorOperand(), assumed);
+    }
+    if (auto *shuffle = llvm::dyn_cast<llvm::ShuffleVectorInst>(v)) {
+        return is_never_nan(shuffle->getOperand(0), assumed) &&
+            is_never_nan(shuffle->getOperand(1), assumed);
+    }
+    if (auto *insert = llvm::dyn_cast<llvm::InsertElementInst>(v)) {
+        return is_never_nan(insert->getOperand(0), assumed) &&
+            is_never_nan(insert->getOperand(1), assumed);
+    }
+    return false;
+}
+
+} // namespace
+#endif
+
+void expand_extremum_intrinsics(llvm::Function &f) {
+#if LLVM_VERSION_MAJOR >= 21
+    llvm::SmallVector<llvm::IntrinsicInst*, 8> extrema;
+    for (llvm::Instruction &i : llvm::instructions(f)) {
+        llvm::SmallPtrSet<llvm::Value*, 8> assumed;
+        if (is_extremum_intrinsic(&i) && is_never_nan(i.getOperand(1), assumed)) {
+            extrema.push_back(llvm::cast<llvm::IntrinsicInst>(&i));
+        } else if (is_extremum_of_elements(&i) && is_never_nan(i.getOperand(0), assumed)) {
+            i.setHasNoNaNs(true);
+        }
+    }
+    for (llvm::IntrinsicInst *extremum : extrema) {
+        llvm::IRBuilder<> builder(extremum);
+        llvm::Value *x = extremum->getOperand(0), *r = extremum->getOperand(1);
+        bool is_max = extremum->getIntrinsicID() == llvm::Intrinsic::maximumnum;
+        extremum->replaceAllUsesWith(builder.CreateSelect(builder.CreateFCmp(
+            is_max ? llvm::CmpInst::FCMP_OGT : llvm::CmpInst::FCMP_OLT, x, r), x, r));
+        extremum->eraseFromParent();
+    }
+#else
+    (void)f;
 #endif
 }
 

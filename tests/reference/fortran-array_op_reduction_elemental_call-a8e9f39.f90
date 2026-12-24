@@ -47,12 +47,15 @@ subroutine array_op_reduction_elemental_call(k, q, s, m, c, d, h)
     integer(4) :: __libasr_index_0_5
     integer(4) :: __libasr_index_0_6
     integer(4) :: __libasr_index_0_7
+    integer(4) :: __libasr_index_0_8
+    integer(4) :: __libasr_index_0_9
     real(4) :: __libasr_reduction_acc
     real(4) :: __libasr_reduction_acc1
     integer(4) :: __libasr_reduction_acc2
     real(4) :: __libasr_reduction_acc3
     real(4) :: __libasr_reduction_acc4
     real(4) :: __libasr_reduction_element
+    logical(4) :: __libasr_reduction_found
     integer(4), dimension(:), intent(out) :: c
     real(4), intent(out) :: d
     real(4), dimension(:), intent(out) :: h
@@ -91,10 +94,24 @@ subroutine array_op_reduction_elemental_call(k, q, s, m, c, d, h)
     do __libasr_index_0_2 = lbound(q, 1), ubound(q, 1)
         __libasr_reduction_element = halve(q(__libasr_index_0_2))*widen(__libasr_created__function_call_widen1(__libasr_&
         index_0_3))
-        __libasr_reduction_acc1 = (__libasr_reduction_acc1 > __libasr_reduction_element ? __libasr_reduction_acc1 : __li&
-        basr_reduction_element)
+        __libasr_reduction_acc1 = (__libasr_reduction_element > __libasr_reduction_acc1 ? __libasr_reduction_element : _&
+        _libasr_reduction_acc1)
         __libasr_index_0_3 = __libasr_index_0_3 + 1
     end do
+    if (__libasr_reduction_acc1 == -3.40282347e+38) then
+        __libasr_reduction_found = .false.
+        __libasr_index_0_5 = lbound(__libasr_created__function_call_widen1, 1)
+        do __libasr_index_0_4 = lbound(q, 1), ubound(q, 1)
+            __libasr_reduction_element = halve(q(__libasr_index_0_4))*widen(__libasr_created__function_call_widen1(__lib&
+        asr_index_0_5))
+            if (.not. __libasr_reduction_found .or. __libasr_reduction_element > __libasr_reduction_acc1 .or. __libasr_r&
+        eduction_acc1 /= __libasr_reduction_acc1) then
+                __libasr_reduction_acc1 = __libasr_reduction_element
+                __libasr_reduction_found = .true.
+            end if
+            __libasr_index_0_5 = __libasr_index_0_5 + 1
+        end do
+    end if
     m = __libasr_reduction_acc1
     do t = 1, size(k, 2)
         __libasr_created__result_metadata_3 = (0 > (ubound(k, 1) - lbound(k, 1) + 1)/1 ? 0 : (ubound(k, 1) - lbound(k,&
@@ -103,9 +120,9 @@ subroutine array_op_reduction_elemental_call(k, q, s, m, c, d, h)
         __libasr_created__result_metadata_12 = size(__libasr_created__function_call_widen2, 1)
         __libasr_created__result_metadata_13 = size(__libasr_created__function_call_widen2, 1)
         __libasr_reduction_acc2 = 0
-        do __libasr_index_0_4 = lbound(__libasr_created__function_call_widen2, 1),&
+        do __libasr_index_0_6 = lbound(__libasr_created__function_call_widen2, 1),&
          ubound(__libasr_created__function_call_widen2, 1)
-            if (widen(__libasr_created__function_call_widen2(__libasr_index_0_4)) > 4.00000000e+00) then
+            if (widen(__libasr_created__function_call_widen2(__libasr_index_0_6)) > 4.00000000e+00) then
                 __libasr_reduction_acc2 = __libasr_reduction_acc2 + 1
             end if
         end do
@@ -114,8 +131,8 @@ subroutine array_op_reduction_elemental_call(k, q, s, m, c, d, h)
     __libasr_created__result_metadata_4 = size(q, 1)
     __libasr_created__result_metadata_14 = size(q, 1)
     __libasr_reduction_acc3 = 0.00000000e+00
-    do __libasr_index_0_5 = lbound(q, 1), ubound(q, 1)
-        __libasr_reduction_acc3 = __libasr_reduction_acc3 + halve(q(__libasr_index_0_5))
+    do __libasr_index_0_7 = lbound(q, 1), ubound(q, 1)
+        __libasr_reduction_acc3 = __libasr_reduction_acc3 + halve(q(__libasr_index_0_7))
     end do
     d = __libasr_reduction_acc3
     do t = 1, size(k, 2)
@@ -125,11 +142,11 @@ subroutine array_op_reduction_elemental_call(k, q, s, m, c, d, h)
         __libasr_created__result_metadata_15 = size(__libasr_created__function_call_widen3, 1)
         __libasr_reduction_acc4 = 0.00000000e+00
         ! CheckBounds LHS = q, RHS = q, __libasr_created__function_call_widen3, 
-        __libasr_index_0_7 = lbound(__libasr_created__function_call_widen3, 1)
-        do __libasr_index_0_6 = lbound(q, 1), ubound(q, 1)
-            __libasr_reduction_acc4 = __libasr_reduction_acc4 + q(__libasr_index_0_6)*widen(__libasr_created__function_c&
-        all_widen3(__libasr_index_0_7))
-            __libasr_index_0_7 = __libasr_index_0_7 + 1
+        __libasr_index_0_9 = lbound(__libasr_created__function_call_widen3, 1)
+        do __libasr_index_0_8 = lbound(q, 1), ubound(q, 1)
+            __libasr_reduction_acc4 = __libasr_reduction_acc4 + q(__libasr_index_0_8)*widen(__libasr_created__function_c&
+        all_widen3(__libasr_index_0_9))
+            __libasr_index_0_9 = __libasr_index_0_9 + 1
         end do
         __libasr_created__intrinsic_array_function_Sum = __libasr_reduction_acc4
         h(t) = halve(__libasr_created__intrinsic_array_function_Sum)

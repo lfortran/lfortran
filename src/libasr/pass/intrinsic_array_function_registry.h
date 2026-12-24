@@ -1512,6 +1512,124 @@ static inline void seed_string_reduction(Allocator& al, const Location& loc,
     }));
 }
 
+// Whether the reduction of `array` with `elemental_operation` is MAXVAL or
+// MINVAL of a real array.
+static inline bool is_real_extremum(elemental_operation_func elemental_operation,
+        ASR::expr_t* array) {
+    return (elemental_operation == &ASRBuilder::Max ||
+            elemental_operation == &ASRBuilder::Min) &&
+        ASRUtils::is_real(*ASRUtils::expr_type(array));
+}
+
+// `result` updated with `element`. MAXVAL and MINVAL of a real array replace
+// `result` only with an element that is better, so that a NaN is skipped. This
+// is a single compare and select, which LLVM can vectorize.
+static inline ASR::expr_t* accumulate_element(ASRBuilder& b,
+        elemental_operation_func elemental_operation, ASR::expr_t* result,
+        ASR::expr_t* element) {
+    return is_real_extremum(elemental_operation, element) ?
+        (b.*elemental_operation)(element, result) :
+        (b.*elemental_operation)(result, element);
+}
+
+// The update of the second loop of MAXVAL and MINVAL of a real array (see
+// refine_real_extremum): the first element is taken as it is, whatever its
+// value, and a later one if it is better or the result is a NaN.
+static inline ASR::stmt_t* select_real_extremum(ASRBuilder& b,
+        elemental_operation_func elemental_operation, ASR::expr_t* result,
+        ASR::expr_t* element, ASR::expr_t* found) {
+    ASR::expr_t* is_better = elemental_operation == &ASRBuilder::Max ?
+        b.Gt(element, result) : b.Lt(element, result);
+    return b.If(b.Or(b.Not(found), b.Or(is_better, b.NotEq(result, result))), {
+        b.Assignment(result, element),
+        b.Assignment(found, b.logical_true())
+    }, {});
+}
+
+// MAXVAL (MINVAL) of a real array starts from -huge (huge), which is the
+// result when no element is selected, but which no -Infinity (Infinity) or
+// NaN element replaces. So if the result is still the initial value after the
+// loop over `array`, the elements are visited again to find the largest
+// (smallest) of them, or NaN if there is nothing else:
+//     if (result == initial_value) then
+//         found = .false.
+//         do ...
+//             if (mask(...)) select_real_extremum(result, array(...), found)
+//         end do
+//     end if
+// With `dim`, this is done for each element of the result. `dim` and `mask`
+// are nullptr if not present. Other reductions need no second loop.
+static inline void refine_real_extremum(Allocator& al, const Location& loc,
+    ASR::expr_t* array, ASR::expr_t* dim, ASR::expr_t* mask, ASR::expr_t* result,
+    SymbolTable* fn_scope, Vec<ASR::stmt_t*>& fn_body,
+    get_initial_value_func get_initial_value, elemental_operation_func elemental_operation,
+    int index_kind) {
+    if (!is_real_extremum(elemental_operation, array)) {
+        return;
+    }
+    ASRBuilder b(al, loc);
+    ASR::ttype_t* array_type = ASRUtils::expr_type(array);
+    int n_dims = ASRUtils::extract_n_dims_from_ttype(array_type);
+    Vec<ASR::expr_t*> idx_vars;
+    PassUtils::create_idx_vars(idx_vars, n_dims, loc, al, fn_scope, "_k", index_kind);
+    ASR::expr_t* found = b.Variable(fn_scope, fn_scope->get_unique_name("found", false),
+        logical, ASR::intentType::Local);
+
+    // A loop nest over the dimensions `dims`, the first one innermost
+    auto loop_over = [&](std::vector<int> dims, auto body) {
+        Vec<ASR::expr_t*> loop_vars;
+        loop_vars.reserve(al, dims.size());
+        for (int d: dims) {
+            loop_vars.push_back(al, idx_vars[d - 1]);
+        }
+        Vec<ASR::stmt_t*> doloop_body;
+        return b.create_do_loop(loc, array, loop_vars, dims, doloop_body,
+            [&]() { doloop_body.push_back(al, body()); }, index_kind);
+    };
+    auto refine = [&](ASR::expr_t* result_ref, std::vector<int> reduced_dims) {
+        ASR::stmt_t* loop = loop_over(reduced_dims, [&]() {
+            ASR::stmt_t* select = select_real_extremum(b, elemental_operation, result_ref,
+                PassUtils::create_array_ref(array, idx_vars, al), found);
+            if (mask == nullptr) {
+                return select;
+            }
+            return b.If(ASRUtils::is_array(ASRUtils::expr_type(mask)) ?
+                PassUtils::create_array_ref(mask, idx_vars, al) : mask, {select}, {});
+        });
+        ASR::expr_t* initial_val = get_initial_value(al,
+            ASRUtils::duplicate_type_without_dims(al, array_type, loc));
+        return b.If(b.Eq(result_ref, initial_val),
+            {b.Assignment(found, b.logical_false()), loop}, {});
+    };
+
+    if (dim == nullptr) {
+        std::vector<int> all_dims;
+        for (int i = 1; i <= n_dims; i++) {
+            all_dims.push_back(i);
+        }
+        fn_body.push_back(al, refine(result, all_dims));
+        return;
+    }
+    std::vector<ASR::stmt_t*> else_body;
+    for (int i = 1; i <= n_dims; i++) {
+        std::vector<int> result_dims;
+        Vec<ASR::expr_t*> result_idx_vars;
+        result_idx_vars.reserve(al, n_dims);
+        for (int j = 1; j <= n_dims; j++) {
+            if (j != i) {
+                result_dims.push_back(j);
+                result_idx_vars.push_back(al, idx_vars[j - 1]);
+            }
+        }
+        ASR::expr_t* result_ref = PassUtils::create_array_ref(result, result_idx_vars, al);
+        auto refine_element = [&]() { return refine(result_ref, {i}); };
+        ASR::stmt_t* stmt = result_dims.empty() ? refine_element() :
+            loop_over(result_dims, refine_element);
+        else_body = {b.If(b.Eq(dim, b.i_t(i, ASRUtils::expr_type(dim))), {stmt}, else_body)};
+    }
+    fn_body.push_back(al, else_body[0]);
+}
+
 static inline void generate_body_for_array_input(Allocator& al, const Location& loc,
     ASR::expr_t* array, ASR::expr_t* return_var, SymbolTable* fn_scope,
     Vec<ASR::stmt_t*>& fn_body, get_initial_value_func get_initial_value, elemental_operation_func elemental_operation,
@@ -1549,11 +1667,14 @@ static inline void generate_body_for_array_input(Allocator& al, const Location& 
                 if_body.push_back(builder.Assignment(return_var, array_ref));
                 doloop_body.push_back(al, builder.If(cond, if_body, {}));
             } else {
-                ASR::expr_t* elemental_operation_val = (builder.*elemental_operation)(return_var, array_ref);
+                ASR::expr_t* elemental_operation_val = accumulate_element(
+                    builder, elemental_operation, return_var, array_ref);
                 ASR::stmt_t* loop_invariant = builder.Assignment(return_var, elemental_operation_val);
                 doloop_body.push_back(al, loop_invariant);
             }
         }, index_kind);
+    refine_real_extremum(al, loc, array, nullptr, nullptr, return_var, fn_scope, fn_body,
+        get_initial_value, elemental_operation, index_kind);
 }
 
 static inline void generate_body_for_array_mask_input(Allocator& al, const Location& loc,
@@ -1576,7 +1697,8 @@ static inline void generate_body_for_array_mask_input(Allocator& al, const Locat
             ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al);
             ASR::expr_t* mask_ref = ASRUtils::is_array(ASRUtils::expr_type(mask)) ?
                 PassUtils::create_array_ref(mask, idx_vars, al) : mask;
-            ASR::expr_t* elemental_operation_val = (builder.*elemental_operation)(return_var, array_ref);
+            ASR::expr_t* elemental_operation_val = accumulate_element(
+                builder, elemental_operation, return_var, array_ref);
             ASR::stmt_t* loop_invariant = builder.Assignment(return_var, elemental_operation_val);
             Vec<ASR::stmt_t*> if_mask;
             if_mask.reserve(al, 1);
@@ -1587,6 +1709,8 @@ static inline void generate_body_for_array_mask_input(Allocator& al, const Locat
                                         nullptr, 0));
             doloop_body.push_back(al, if_mask_);
     }, index_kind);
+    refine_real_extremum(al, loc, array, nullptr, mask, return_var, fn_scope, fn_body,
+        get_initial_value, elemental_operation, index_kind);
 }
 
 static inline void generate_body_for_array_dim_input(
@@ -1609,10 +1733,13 @@ static inline void generate_body_for_array_dim_input(
         [=, &al, &idx_vars, &target_idx_vars, &doloop_body, &builder, &result] () {
             ASR::expr_t* result_ref = PassUtils::create_array_ref(result, target_idx_vars, al);
             ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al);
-            ASR::expr_t* elemental_operation_val = (builder.*elemental_operation)(result_ref, array_ref);
+            ASR::expr_t* elemental_operation_val = accumulate_element(
+                builder, elemental_operation, result_ref, array_ref);
             ASR::stmt_t* loop_invariant = builder.Assignment(result_ref, elemental_operation_val);
             doloop_body.push_back(al, loop_invariant);
         }, index_kind);
+    refine_real_extremum(al, loc, array, dim, nullptr, result, fn_scope, fn_body,
+        get_initial_value, elemental_operation, index_kind);
 }
 
 static inline void generate_body_for_array_dim_mask_input(
@@ -1639,7 +1766,8 @@ static inline void generate_body_for_array_dim_mask_input(
             ASR::expr_t* array_ref = PassUtils::create_array_ref(array, idx_vars, al);
             ASR::expr_t* mask_ref = ASRUtils::is_array(ASRUtils::expr_type(mask)) ?
                 PassUtils::create_array_ref(mask, idx_vars, al) : mask;
-            ASR::expr_t* elemental_operation_val = (builder.*elemental_operation)(result_ref, array_ref);
+            ASR::expr_t* elemental_operation_val = accumulate_element(
+                builder, elemental_operation, result_ref, array_ref);
             ASR::stmt_t* loop_invariant = builder.Assignment(result_ref, elemental_operation_val);
             Vec<ASR::stmt_t*> if_mask;
             if_mask.reserve(al, 1);
@@ -1651,6 +1779,8 @@ static inline void generate_body_for_array_dim_mask_input(
             doloop_body.push_back(al, if_mask_);
         }, index_kind
     );
+    refine_real_extremum(al, loc, array, dim, mask, result, fn_scope, fn_body,
+        get_initial_value, elemental_operation, index_kind);
 }
 
 static inline ASR::symbol_t* get_procedure_sym_from_expr(ASR::expr_t* op_expr) {
@@ -10214,6 +10344,23 @@ namespace ElementwiseReduction {
         }
     }
 
+    // The operation of the reduction `x` as needed by
+    // ArrIntrinsic::select_real_extremum, if `x` is MAXVAL or MINVAL of a real
+    // array, whose elements are visited again by a second loop when no
+    // element replaces the initial value (see
+    // ArrIntrinsic::refine_real_extremum). nullptr for other reductions.
+    static inline elemental_operation_func get_real_extremum_operation(
+            ASR::IntrinsicArrayFunction_t* x) {
+        elemental_operation_func operation = nullptr;
+        if (x->m_arr_intrinsic_id == static_cast<int64_t>(IntrinsicArrayFunctions::MaxVal)) {
+            operation = &ASRBuilder::Max;
+        } else if (x->m_arr_intrinsic_id == static_cast<int64_t>(IntrinsicArrayFunctions::MinVal)) {
+            operation = &ASRBuilder::Min;
+        }
+        return operation && ArrIntrinsic::is_real_extremum(operation, x->m_args[0]) ?
+            operation : nullptr;
+    }
+
     // The accumulator `acc` updated with the element `element`, and for
     // DOT_PRODUCT with the element `element_b` of its second vector.
     static inline ASR::expr_t* accumulate(Allocator& al, const Location& loc,
@@ -10228,10 +10375,10 @@ namespace ElementwiseReduction {
                 return b.Mul(acc, element);
             }
             case IntrinsicArrayFunctions::MaxVal: {
-                return b.Max(acc, element);
+                return ArrIntrinsic::accumulate_element(b, &ASRBuilder::Max, acc, element);
             }
             case IntrinsicArrayFunctions::MinVal: {
-                return b.Min(acc, element);
+                return ArrIntrinsic::accumulate_element(b, &ASRBuilder::Min, acc, element);
             }
             case IntrinsicArrayFunctions::Any: {
                 return b.Or(acc, element);

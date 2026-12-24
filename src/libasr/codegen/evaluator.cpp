@@ -1770,6 +1770,15 @@ struct ShortVectorLoadsPass : public llvm::PassInfoMixin<ShortVectorLoadsPass> {
 };
 #endif
 
+#if LLVM_VERSION_MAJOR >= 21
+struct ExtremumIntrinsicsPass : public llvm::PassInfoMixin<ExtremumIntrinsicsPass> {
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        return use_extremum_intrinsics(am.getResult<llvm::LoopAnalysis>(f))
+            ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+#endif
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
     // Direct callers of opt() on a default evaluator (O0) request full O3
@@ -1882,6 +1891,9 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &FPM,
             llvm::OptimizationLevel) {
         FPM.addPass(NarrowComparisonsPass());
+#if LLVM_VERSION_MAJOR >= 21
+        FPM.addPass(ExtremumIntrinsicsPass());
+#endif
     });
     if (TM->getTargetTriple().isX86()) {
         PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &FPM,
@@ -2054,6 +2066,7 @@ void LLVMEvaluator::opt(llvm::Module &m) {
         split_descriptor_loads(f);
         unprotect_short_vector_loads(f);
         separate_accumulated_products(f, *TM);
+        expand_extremum_intrinsics(f);
     }
 }
 
