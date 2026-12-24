@@ -13831,8 +13831,9 @@ public:
 
     // The storage of the explicit-shape and assumed-size dummy arguments of
     // numeric or logical type of the procedures for which
-    // dummies_may_be_noalias holds, TARGET ones included, which is the one
-    // case where the parameter is not noalias: the elements are "data" like
+    // dummies_may_be_noalias holds, TARGET ones and lowered function results
+    // included, which are the cases where the parameter is not noalias (the
+    // storage may also be accessed as an array by another name): the elements are "data" like
     // those of any other array, so a store to one cannot change an array
     // descriptor or a pointer, and LLVM can keep the descriptor of an
     // allocatable array in registers in a loop that writes the dummy argument.
@@ -14153,8 +14154,7 @@ public:
     }
 
     static bool is_dummy_array_storage(const ASR::Variable_t &arg) {
-        if (arg.m_storage == ASR::storage_typeType::ResultArgument ||
-                arg.m_value_attr ||
+        if (arg.m_value_attr ||
                 arg.m_common_block != nullptr ||
                 arg.m_is_volatile || arg.m_is_asynchronous ||
                 arg.n_codims != 0 ||

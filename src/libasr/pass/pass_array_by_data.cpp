@@ -1457,6 +1457,21 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             current_scope = nullptr;
         }
 
+        // Whether a result argument of the type `type` is passed on to the
+        // by-data clone as it is: it is a number or a logical, or an array of
+        // them that neither procedure allocates or associates.
+        static bool is_forwardable_result(ASR::ttype_t* type) {
+            if (ASRUtils::is_allocatable(type) || ASRUtils::is_pointer(type) ||
+                    ASRUtils::is_assumed_rank_array(type)) {
+                return false;
+            }
+            ASR::ttype_t* element = ASRUtils::extract_type(type);
+            return ASR::is_a<ASR::Integer_t>(*element) ||
+                ASR::is_a<ASR::Real_t>(*element) ||
+                ASR::is_a<ASR::Complex_t>(*element) ||
+                ASR::is_a<ASR::Logical_t>(*element);
+        }
+
         // For descriptor entries that were not replaced by wrap_descriptor_entries
         // (for instance because they have optional array dummies or fixed-size
         // array arguments), prepend a fast-path contiguity dispatch under --fast:
@@ -1494,8 +1509,12 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 }
                 for (size_t i = 0; i < original->n_args && ok; i++) {
                     ASR::Variable_t* arg = ASRUtils::expr_to_variable_or_null(original->m_args[i]);
-                    if (!arg || arg->m_storage == ASR::storage_typeType::ResultArgument ||
-                            ASRUtils::has_ignore_tkr(arg)) {
+                    if (!arg || ASRUtils::has_ignore_tkr(arg)) {
+                        ok = false;
+                        break;
+                    }
+                    if (arg->m_storage == ASR::storage_typeType::ResultArgument &&
+                            (idx_set.count(i) || !is_forwardable_result(arg->m_type))) {
                         ok = false;
                         break;
                     }
