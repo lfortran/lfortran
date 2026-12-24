@@ -31,6 +31,14 @@ class ArrayVarCollector: public ASR::BaseWalkVisitor<ArrayVarCollector> {
 
     ArrayVarCollector(Allocator& al_, Vec<ASR::expr_t*>& vars_): al(al_), vars(vars_) {}
 
+    // The array that gives an elemental reference its shape comes first
+    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+        if (ASR::expr_t* shape_arg = ASRUtils::elemental_call_shape_arg(x)) {
+            visit_expr(*shape_arg);
+        }
+        ASR::BaseWalkVisitor<ArrayVarCollector>::visit_FunctionCall(x);
+    }
+
     void visit_Var(const ASR::Var_t& x) {
         if( ASRUtils::is_array(ASRUtils::expr_type(&x.base)) ) {
             vars.push_back(al, const_cast<ASR::expr_t*>(&(x.base)));
