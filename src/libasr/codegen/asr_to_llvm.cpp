@@ -30689,7 +30689,9 @@ public:
         int iostat_kind = 4; // kind of iostat variable (default INT32)
         llvm::BasicBlock *pos_error_join = nullptr;
         bool is_string = false;
-        bool empty_read = (x.n_values == 0 && x.m_iostat == nullptr && x.m_iomsg == nullptr);
+        // A formatted READ processes its format also without any items
+        bool empty_read = (x.n_values == 0 && x.m_iostat == nullptr
+            && x.m_iomsg == nullptr && x.m_fmt == nullptr);
         if (empty_read && x.m_unit == nullptr) {
             unit_val = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context),
                                               llvm::APInt(32, -2, true));
@@ -30835,7 +30837,7 @@ public:
             pos_error_join = enter_pos_error_guard(iostat);
         }
 
-        if (x.m_fmt && !empty_read) {
+        if (x.m_fmt) {
             emit_formatted_read(x, unit_val, iostat, read_size, advance, advance_length, is_string);
         } else {
             llvm::Value* var_to_read_into = nullptr; // Var expression that we'll read into.
@@ -31342,39 +31344,6 @@ public:
             // marked as formatted, but has no unit.
             llvm::Value* drain_iostat = x.m_is_formatted || !x.m_unit
                 ? iostat_for_empty_read : iostat;
-            // An empty formatted READ with ADVANCE='no' must leave the
-            // record open, so it must not drain to the next record.
-            // List-directed and internal reads never carry a conforming
-            // ADVANCE=, and value-carrying formatted reads already honor
-            // it inside _lfortran_formatted_read, so only the empty
-            // external formatted drain needs the guard. The frontend
-            // wraps m_advance in StringTrim, so a blank-padded variable
-            // such as character(len=10) :: adv = 'no' arrives here as
-            // ("no", 2); anything but a case-insensitive 'no' keeps the
-            // historical drain, matching the runtime's own check in
-            // common_formatted_read.
-            bool has_advance_guard = (x.m_advance && x.m_fmt && !is_string);
-            llvm::Value* should_drain = nullptr;
-            if (has_advance_guard) {
-                // Reuse the runtime's own matcher instead of open-coding
-                // the comparison here.
-                std::string no_str("no");
-                llvm::Value* no_data = LCompilers::create_global_string_ptr(
-                    context, *module, *builder, no_str);
-                llvm::Value* no_len = llvm::ConstantInt::get(
-                    llvm::Type::getInt64Ty(context), no_str.size());
-                std::string cmp_func_name = "_lfortran_is_streql_NCS";
-                llvm::Function *cmp_fn = LLVM::get_or_declare_function(
-                    *module, cmp_func_name,
-                    llvm_utils->i1, {
-                        character_type, llvm_utils->i64,
-                        character_type, llvm_utils->i64
-                    });
-                llvm::Value* is_advance_no = builder->CreateCall(cmp_fn,
-                    {advance, advance_length, no_data, no_len});
-                should_drain = builder->CreateNot(is_advance_no);
-            }
-            auto emit_drain = [&]() {
             // When x.m_iostat is provided and values were read (n_values > 0),
             // only call empty_read if no error occurred during value reads.
             // After an error (not an end-of-file condition) only the position
@@ -31399,12 +31368,6 @@ public:
                 });
             } else {
                 builder->CreateCall(fn, {unit_val, drain_iostat, no_values_flag});
-            }
-            };
-            if (has_advance_guard) {
-                llvm_utils->create_if_else(should_drain, emit_drain, [](){});
-            } else {
-                emit_drain();
             }
             }
         }

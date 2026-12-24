@@ -5418,6 +5418,8 @@ RUN(NAME rename_02 LABELS gfortran llvm) # GNU RENAME function
 RUN(NAME system_01 LABELS gfortran llvm) # GNU SYSTEM function broadcast to an array is evaluated once
 RUN(NAME getpid_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME read_internal_end_01 LABELS gfortran llvm)
+RUN(NAME read_comma_field_01 LABELS gfortran llvm) # a comma ends a numeric field of a formatted READ (#21499)
+RUN(NAME read_comma_field_02 LABELS gfortran llvm) # the same from a pipe
 RUN(NAME array_index_struct_ptr_01 LABELS gfortran llvm)
 RUN(NAME associate_component_array_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME associate_definable_01 LABELS gfortran llvm)
@@ -6196,7 +6198,7 @@ RUN(NAME read_106 LABELS gfortran llvm)
 RUN(NAME read_107 LABELS gfortran llvm)
 RUN(NAME read_108 LABELS gfortran llvm)
 RUN(NAME read_109 LABELS gfortran llvm)
-RUN(NAME read_110 LABELS llvm)
+RUN(NAME read_formatted_array_item_01 LABELS gfortran llvm)
 RUN(NAME read_111 LABELS gfortran llvm)
 RUN(NAME read_112 LABELS gfortran llvm)
 RUN(NAME read_113 LABELS gfortran llvm)
@@ -8198,6 +8200,10 @@ RUN(NAME runtime_input_records LABELS gfortran llvm)
 RUN(NAME formatted_read_01 LABELS gfortran llvm COPY_TO_BIN formatted_read_input_01.txt)
 RUN(NAME formatted_read_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME formatted_read_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME read_real_field_01 LABELS gfortran llvm) # characters that do not form a real number in F, E, D and G fields
+RUN(NAME read_real_field_02 FAIL LABELS gfortran llvm) # a bad real field without IOSTAT= stops the program
+RUN(NAME read_integer_field_01 FAIL LABELS gfortran llvm) # a bad integer field without IOSTAT= stops the program
+RUN(NAME read_integer_field_02 FAIL LABELS gfortran llvm) # a bad hexadecimal field without IOSTAT= stops the program
 RUN(NAME formatted_read_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME formatted_read_05 LABELS gfortran llvm)
 RUN(NAME formatted_read_06 LABELS gfortran llvm)
@@ -8205,6 +8211,9 @@ RUN(NAME formatted_read_07 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME formatted_read_08 LABELS gfortran llvm)
 RUN(NAME formatted_read_09 LABELS gfortran llvm) # B edit descriptor read into integer(int8), then transfer to real64 (#11942)
 RUN(NAME formatted_read_pipe_01 LABELS gfortran llvm) # T and TL in formatted READ from a pipe
+RUN(NAME formatted_read_10 LABELS gfortran llvm) # control edit descriptors after the last item of a formatted READ
+RUN(NAME formatted_read_11 LABELS gfortran llvm) # the same from standard input
+RUN(NAME formatted_read_12 LABELS llvm) # X and TR past the end of a record; GFortran signals end of record
 
 RUN(NAME format_before_read_01 LABELS gfortran llvm)
 
@@ -8480,6 +8489,8 @@ RUN(NAME merge_str_01 LABELS gfortran llvm)
 RUN(NAME merge_derived_01 LABELS gfortran llvm)
 RUN(NAME merge_derived_02 LABELS gfortran llvm)
 RUN(NAME io_direct_slash LABELS gfortran llvm)
+RUN(NAME read_direct_record_end_01 LABELS gfortran llvm) # a field wider than the rest of a direct access record
+RUN(NAME read_direct_record_end_02 LABELS llvm) # a field after the end of a direct access record; GFortran does not pad it
 RUN(NAME achar_kind_01 LABELS gfortran llvm)
 RUN(NAME ichar_01 LABELS gfortran llvm c cpp)
 RUN(NAME ichar_02 LABELS gfortran llvm c cpp)
