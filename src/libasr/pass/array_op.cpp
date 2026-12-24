@@ -5421,6 +5421,42 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         generate_loop(x, vars, fix_type_args, x.base.base.loc);
     }
 
+    // Checks before the loop of an elemental subroutine call that every
+    // present array of `maybe_absent` has the shape of `array`. Its elements
+    // are then in bounds, and those of an absent one are not read.
+    void add_optional_argument_checks(ASR::expr_t* array,
+            const std::vector<std::pair<ASR::expr_t**, ASR::expr_t*>>& maybe_absent,
+            std::set<ASR::expr_t*>& conforming_operands, const Location& loc) {
+        auto is_designator = [](ASR::expr_t* expr) {
+            expr = ASRUtils::get_past_array_physical_cast(expr);
+            return ASR::is_a<ASR::Var_t>(*expr) ||
+                ASR::is_a<ASR::StructInstanceMember_t>(*expr);
+        };
+        for( auto &[optional, is_present]: maybe_absent ) {
+            if( ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(*optional)) !=
+                    ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array)) ) {
+                continue;
+            }
+            conforming_operands.insert(array);
+            conforming_operands.insert(*optional);
+            if( !is_designator(array) || !is_designator(*optional) ) {
+                continue;
+            }
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            Vec<ASR::expr_t*> operands;
+            operands.reserve(al, 2);
+            operands.push_back(al, duplicator.duplicate_expr(array));
+            operands.push_back(al, duplicator.duplicate_expr(*optional));
+            Vec<ASR::stmt_t*> check;
+            check.reserve(al, 1);
+            check.push_back(al, PassUtils::make_DebugCheckArrayBounds(al, loc,
+                duplicator.duplicate_expr(array), operands, false));
+            pass_result.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                duplicator.duplicate_expr(is_present), check.p, check.size(),
+                nullptr, 0)));
+        }
+    }
+
     void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
         if( !ASRUtils::is_elemental(x.m_name) ) {
             return ;
@@ -5429,10 +5465,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);
+        // The arguments of optional dummies, each with its presence flag
+        std::vector<std::pair<ASR::expr_t**, ASR::expr_t*>> maybe_absent;
         for( size_t i = 0; i < x.n_args; i++ ) {
             if( x.m_args[i].m_value != nullptr &&
                 ASRUtils::is_array(ASRUtils::expr_type(x.m_args[i].m_value)) ) {
-                vars.push_back(al, &(x.m_args[i].m_value));
+                if( i + 1 < x.n_args && is_presence_flag_argument(x.m_args[i + 1].m_value) ) {
+                    maybe_absent.push_back({&(x.m_args[i].m_value), x.m_args[i + 1].m_value});
+                } else {
+                    vars.push_back(al, &(x.m_args[i].m_value));
+                }
             }
         }
 
@@ -5443,6 +5485,17 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             vars.push_back(al, &(xx.m_dt));
         }
 
+        // An absent array has no shape, so the loop takes its extents from
+        // an argument of a nonoptional dummy, which must be there then
+        // (F2018 15.5.2.12)
+        std::set<ASR::expr_t*> conforming_operands;
+        if( vars.size() > 0 && bounds_checking ) {
+            add_optional_argument_checks(*vars[0], maybe_absent, conforming_operands, loc);
+        }
+        for( auto &optional: maybe_absent ) {
+            vars.push_back(al, optional.first);
+        }
+
         if( vars.size() == 0 ) {
             return ;
         }
@@ -5450,7 +5503,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         Vec<ASR::expr_t**> fix_type_args;
         fix_type_args.reserve(al, 1);
 
-        generate_loop(x, vars, fix_type_args, loc);
+        generate_loop(x, vars, fix_type_args, loc, nullptr, &conforming_operands);
     }
 
     void lower_bitcast_stmts(Vec<ASR::stmt_t*>& bc_stmts) {
