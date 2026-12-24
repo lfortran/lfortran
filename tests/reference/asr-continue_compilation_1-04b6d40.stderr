@@ -8683,6 +8683,36 @@ semantic error: `recl` is not permitted with access='stream'
 7151 |     open(newunit=cc1_or_u, file='cc1.dat', access='stream', recl=80)  ! {Error} `recl` is not permitted with access='stream'
      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: `stat` specifier of `sync all` must not appear more than once
+    --> tests/errors/continue_compilation_1.f90:7160:27
+     |
+7160 |         sync all (stat=s, stat=t)  ! {Error} `stat` specifier of `sync all` must not appear more than once
+     |                           ^^^^^^ 
+
+semantic error: `errmsg` specifier of `sync memory` must not appear more than once
+    --> tests/errors/continue_compilation_1.f90:7164:33
+     |
+7164 |         sync memory (errmsg=m1, errmsg=m2)  ! {Error} `errmsg` specifier of `sync memory` must not appear more than once
+     |                                 ^^^^^^^^^ 
+
+semantic error: `stat` specifier of `sync images` must not appear more than once
+    --> tests/errors/continue_compilation_1.f90:7169:44
+     |
+7169 |         sync images (*, stat=s, errmsg=m1, stat=t)  ! {Error} `stat` specifier of `sync images` must not appear more than once
+     |                                            ^^^^^^ 
+
+semantic error: `new_index` specifier of `form team` must not appear more than once
+    --> tests/errors/continue_compilation_1.f90:7173:40
+     |
+7173 |         form team (1, tm, new_index=1, new_index=2)  ! {Error} `new_index` specifier of `form team` must not appear more than once
+     |                                        ^^^^^^^^^^^ 
+
+semantic error: `new_index` is not a valid specifier of `sync all`
+    --> tests/errors/continue_compilation_1.f90:7176:19
+     |
+7176 |         sync all (new_index=1)  ! {Error} `new_index` is not a valid specifier of `sync all`
+     |                   ^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

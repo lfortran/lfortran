@@ -60,6 +60,7 @@ integer(4) :: a
 integer(4) :: b
 call __lfortran_global_init_coarrays_50()
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 if (lcompilers_prif_this_image() /= 2) then
     call mod_bump(a)

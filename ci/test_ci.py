@@ -1940,6 +1940,25 @@ class CaffeineTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "true\n", result.stderr)
                 self.assertIn("dependencies", result.stderr)
 
+    def test_event_wait_is_not_a_file_dependency(self):
+        source = self.directory / "integration_tests/coarrays_03.f90"
+        for statements, dependency in (("event wait(ev)", False),
+                                       ("event wait (ev, until_count=2)", False),
+                                       ("EVENT WAIT(ev)", False),
+                                       ("event wait(ev)\nwait(10)", True)):
+            with self.subTest(statements=statements):
+                source.write_text("program coarrays_03\n" + statements + "\nend program\n")
+                self.base = self.commit("integration_tests/coarrays_03.f90")
+                (self.directory / "input.dat").write_text("changed external input\n")
+                result = self.select_reference()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if dependency:
+                    self.assertEqual(result.stdout, "true\n", result.stderr)
+                    self.assertIn("dependencies", result.stderr)
+                else:
+                    self.assertEqual(result.stdout, "false\n", result.stderr)
+                    self.assertIn("unchanged", result.stderr)
+
     def test_changed_data_with_quoted_comments_or_continued_keywords_runs_reference(self):
         source = self.directory / "integration_tests/coarrays_03.f90"
         data = self.directory / "input.dat"
