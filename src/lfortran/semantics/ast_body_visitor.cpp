@@ -10171,6 +10171,9 @@ public:
                 {trailing_start, after_return_stmt_entry_function.size()}});
             end_copy();
         }
+        // Every copy of the body has been visited, so all FORMAT statements of
+        // the procedure are known.
+        handle_format();
         assign_and_renumber_entry_labels(master_function_body, stmt_vector,
             after_return_stmt_entry_function, dispatch_gotos, dispatch_targets,
             copies);
