@@ -7187,3 +7187,12 @@ subroutine cc1_attr_stmt_shape(cc1_ats_r, cc1_ats_d)
     target :: cc1_ats_d(..)  ! {Error} Duplicate DIMENSION attribute specified
     target :: cc1_ats_l(..)  ! {Error} Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
 end subroutine cc1_attr_stmt_shape
+
+subroutine cc1_assigned_format_not_format()
+    implicit none
+    integer :: f, g
+    assign 10 to f
+10  continue
+    print g  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `g`
+    write(*, f) 1  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `f`
+end subroutine

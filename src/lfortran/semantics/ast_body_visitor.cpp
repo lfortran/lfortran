@@ -133,6 +133,9 @@ public:
     // being visited
     std::unique_ptr<BlockInterfaceVisitor> block_interfaces;
     std::set<std::string> labels;
+    // The labels that the ASSIGN statements of the program unit assign to each
+    // variable.
+    std::map<std::string, std::set<int64_t>> assigned_labels;
     // The branches that an assigned GO TO without a label list makes to
     // every label of the procedure; the ones a branch cannot reach from the
     // GO TO are dropped once the procedure is complete.
@@ -297,6 +300,15 @@ public:
     AST::decl_stmt_t **starting_m_body = nullptr;
     std::vector<ASR::symbol_t*> do_loop_variables;
     std::map<ASR::asr_t*, std::pair<const AST::decl_stmt_t*,int64_t>> print_statements;
+    // An assigned format: the SELECT CASE construct before the I/O statement
+    // that sets `format` to the text of the FORMAT statement whose label was
+    // assigned. Its cases are added when all FORMAT statements are known.
+    struct AssignedFormat {
+        ASR::Select_t *select;
+        ASR::expr_t *format;
+        std::string variable;
+    };
+    std::vector<AssignedFormat> assigned_formats;
     // The defined output bindings and unit of a formatted WRITE whose FORMAT
     // statement is not known yet.
     std::map<ASR::asr_t*, std::pair<Vec<ASR::dtio_binding_t>, ASR::expr_t*>> format_label_dtio;
@@ -1474,7 +1486,83 @@ public:
         old_stmt->n_values = print_args.size();
     }
 
+    // Declare an allocatable character variable that holds a format computed
+    // before the I/O statement.
+    ASR::expr_t* make_format_variable(const Location &loc) {
+        ASRUtils::ASRBuilder b(al, loc);
+        ASR::ttype_t* type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
+            b.String(nullptr, ASR::string_length_kindType::DeferredLength)));
+        return b.Var(declare_implicit_variable2(loc,
+            current_scope->get_unique_name("_fmt_string"),
+            ASRUtils::intent_local, type));
+    }
+
+    ASR::expr_t* make_string_constant(const Location &loc, const std::string &text) {
+        ASRUtils::ASRBuilder b(al, loc);
+        return b.StringConstant(text, b.String(b.i32((int64_t) text.size()),
+            ASR::string_length_kindType::ExpressionLength));
+    }
+
+    static bool is_integer_variable(ASR::expr_t* expr) {
+        return ASR::is_a<ASR::Var_t>(*expr) && ASR::is_a<ASR::Integer_t>(
+            *ASRUtils::type_get_past_pointer(ASRUtils::expr_type(expr)));
+    }
+
+    // The format that the integer variable `var` stands for: the text of the
+    // FORMAT statement whose label an ASSIGN statement stored in it.
+    ASR::expr_t* assigned_format(ASR::expr_t* var, const Location &loc) {
+        std::string name = to_lower(ASRUtils::symbol_name(
+            ASR::down_cast<ASR::Var_t>(var)->m_v));
+        ASR::expr_t* format = make_format_variable(var->base.loc);
+        Vec<ASR::stmt_t*> no_format;
+        no_format.reserve(al, 1);
+        no_format.push_back(al, ASRUtils::STMT(ASR::make_ErrorStop_t(al, loc,
+            make_string_constant(loc, "the value of `" + name
+                + "` is not the label of a FORMAT statement"))));
+        ASR::stmt_t* select = ASRUtils::STMT(ASR::make_Select_t(al, loc, nullptr,
+            var, nullptr, 0, no_format.p, no_format.size(), false));
+        current_body->push_back(al, select);
+        assigned_formats.push_back({ASR::down_cast<ASR::Select_t>(select), format, name});
+        return format;
+    }
+
+    void handle_assigned_formats() {
+        for (const AssignedFormat &x : assigned_formats) {
+            const Location &loc = x.select->base.base.loc;
+            ASR::ttype_t* label_type = ASRUtils::expr_type(x.select->m_test);
+            Vec<ASR::case_stmt_t*> cases;
+            const std::set<int64_t> &labels = assigned_labels[x.variable];
+            cases.reserve(al, labels.size());
+            for (int64_t label : labels) {
+                auto format = format_statements.find(label);
+                if (format == format_statements.end()) continue;
+                Vec<ASR::expr_t*> value;
+                value.reserve(al, 1);
+                value.push_back(al, ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, loc, label, label_type)));
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 1);
+                body.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(al, loc,
+                    x.format, make_string_constant(loc, format->second),
+                    nullptr, true, false, false, false)));
+                cases.push_back(al, ASR::down_cast<ASR::case_stmt_t>(ASR::make_CaseStmt_t(
+                    al, loc, value.p, value.size(), body.p, body.size(), false)));
+            }
+            if (cases.empty()) {
+                diag.semantic_error_label("no ASSIGN statement assigns the label of a "
+                    "FORMAT statement to `" + x.variable + "`", {loc},
+                    "used as a format here");
+                continue;
+            }
+            x.select->m_body = cases.p;
+            x.select->n_body = cases.size();
+        }
+        assigned_formats.clear();
+        assigned_labels.clear();
+    }
+
     void handle_format() {
+        handle_assigned_formats();
         // The fallback READs of one statement share its entry, so the
         // statement is diagnosed once.
         std::set<const AST::decl_stmt_t*> diagnosed;
@@ -3264,6 +3352,8 @@ public:
 
     void collect_labels() {
         labels.clear();
+        assigned_labels.clear();
+        assigned_formats.clear();
         if (starting_m_body == nullptr) return;
 
         auto collect_labels_in_stmts = [&](AST::decl_stmt_t** body, size_t n_body,
@@ -3794,25 +3884,7 @@ public:
             if (is_array && ASRUtils::is_character(*fmt_type)) {
                 // Create temporary string variable to hold format string
                 // by concatenating all elements of the array
-                std::string fmt_string_name = current_scope->get_unique_name("_fmt_string");
-                ASR::ttype_t* str_type = ASRUtils::TYPE(ASR::make_Allocatable_t(
-                    al, a_fmt->base.loc,
-                    ASRUtils::TYPE(ASR::make_String_t(
-                    al, a_fmt->base.loc, 1, nullptr,
-                    ASR::string_length_kindType::DeferredLength,
-                    ASR::string_physical_typeType::DescriptorString))));
-                ASR::symbol_t* fmt_string_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Variable_t(al, a_fmt->base.loc,
-                    current_scope, s2c(al, fmt_string_name),
-                nullptr, 0, ASR::intentType::Local, nullptr,
-                nullptr, ASR::storage_typeType::Default, str_type,
-                nullptr, ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false, 
-                false, false, nullptr, false, false, false,
-                ASR::pass_attrType::NotMethod, nullptr, nullptr, 0, nullptr, nullptr));
-                current_scope->add_symbol(fmt_string_name, fmt_string_sym);
-                ASR::expr_t* fmt_string_var = ASRUtils::EXPR(ASR::make_Var_t(
-                    al, a_fmt->base.loc, fmt_string_sym));
-                
+                ASR::expr_t* fmt_string_var = make_format_variable(a_fmt->base.loc);
                 ASRUtils::ASRBuilder b(al, a_fmt->base.loc);
 
                 ASR::ttype_t* empty_str_type = ASRUtils::TYPE(ASR::make_String_t(
@@ -3855,7 +3927,8 @@ public:
                     ASRUtils::type_get_past_array(fmt_type),
                     ASR::arraystorageType::ColMajor, nullptr, false));
 
-                ASR::expr_t* concat = b.StringConcat(fmt_string_var, array_elem, ASRUtils::type_get_past_allocatable(str_type));
+                ASR::expr_t* concat = b.StringConcat(fmt_string_var, array_elem,
+                    ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(fmt_string_var)));
                 ASR::stmt_t* body_assign = ASRUtils::STMT(ASR::make_Assignment_t(
                     al, a_fmt->base.loc, fmt_string_var, concat, nullptr, true, false, false, false));
                 
@@ -3869,14 +3942,8 @@ public:
 
                 a_fmt = fmt_string_var;
             }
-            if (ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_pointer(fmt_type)) && ASR::is_a<ASR::Var_t>(*a_fmt)) {
-                diag.add(Diagnostic(
-                    "Assigned format (using integer variable as format specifier) is not supported. "
-                    "Use character variables instead.",
-                    Level::Error, Stage::Semantic, {
-                        Label("", {loc})
-                    }));
-                throw SemanticAbort();
+            if (is_integer_variable(a_fmt)) {
+                a_fmt = assigned_format(a_fmt, loc);
             }
             if (ASR::is_a<ASR::StringConstant_t>(*a_fmt)) {
                 ASR::StringConstant_t *fmt_const = ASR::down_cast<ASR::StringConstant_t>(a_fmt);
@@ -4074,16 +4141,8 @@ public:
                         throw SemanticAbort();
                     }
                     a_fmt = ASRUtils::EXPR(tmp); 
-                    // check that fmt is not integer
-                    ASR::ttype_t* fmt_type = ASRUtils::expr_type(a_fmt);
-                    if (ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_pointer(fmt_type)) && ASR::is_a<ASR::Var_t>(*a_fmt)) {
-                        diag.add(Diagnostic(
-                            "Assigned format (using integer variable as format specifier) is not supported. "
-                            "Use character variables instead.",
-                            Level::Error, Stage::Semantic, {
-                                Label("", {loc})
-                            }));
-                        throw SemanticAbort();
+                    if (is_integer_variable(a_fmt)) {
+                        a_fmt = assigned_format(a_fmt, loc);
                     }
                     if (ASR::is_a<ASR::StringConstant_t>(*a_fmt)) {
                         ASR::StringConstant_t *fmt_const = ASR::down_cast<ASR::StringConstant_t>(a_fmt);
@@ -10748,6 +10807,7 @@ public:
 
     void visit_Assign(const AST::Assign_t &x) {
         std::string var_name = to_lower(std::string{x.m_variable});
+        assigned_labels[var_name].insert(x.m_assign_label);
         ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
         if (!sym) {
@@ -13769,19 +13829,10 @@ public:
             }
             this->visit_expr(*x.m_fmt);
             fmt = ASRUtils::EXPR(tmp);
-            //check if fmt is integer variable
-            ASR::ttype_t* fmt_type = ASRUtils::expr_type(fmt);
-            if (ASR::is_a<ASR::Integer_t>(*ASRUtils::type_get_past_pointer(fmt_type)) &&
-                ASR::is_a<ASR::Var_t>(*fmt)) {
-                diag.add(Diagnostic(
-                    "Assigned format (using integer variable as format specifier) is not supported. "
-                    "Use character variables instead.",
-                    Level::Error, Stage::Semantic, {
-                        Label("", {x.base.base.loc})
-                    }));
-                throw SemanticAbort();
+            if (is_integer_variable(fmt)) {
+                fmt = assigned_format(fmt, x.base.base.loc);
             }
-            if (!ASRUtils::is_character(*fmt_type) && !(ASR::is_a<ASR::IntegerConstant_t>(*fmt)
+            if (!ASRUtils::is_character(*ASRUtils::expr_type(fmt)) && !(ASR::is_a<ASR::IntegerConstant_t>(*fmt)
                     && AST::is_a<AST::Num_t>(*x.m_fmt))) {
                 diag.add(Diagnostic(
                     "Format specifier in print statement must be of type default character",

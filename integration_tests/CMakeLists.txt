@@ -5487,6 +5487,8 @@ RUN(NAME flush_07 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME assign_to1 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME assign_to2 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME assign_to3 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
+RUN(NAME assign_format_01 LABELS gfortran llvm) # ASSIGN of a FORMAT label, used as a format
+RUN(NAME assign_format_02 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface) # assigned formats in procedures with ENTRY and in the next unit
 
 RUN(NAME conv_complex2real LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 
