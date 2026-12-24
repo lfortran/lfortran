@@ -22026,13 +22026,19 @@ public:
         }
     }
 
-    // The number of elements of an item of an array constructor that is not an
-    // implied-do loop or a constructor. Returns -1 if it cannot be statically
-    // determined.
+    // The number of elements of an item of an array constructor or an
+    // implied-do loop. Returns -1 if it cannot be statically determined.
     static int64_t compute_item_element_count(ASR::expr_t* item) {
-        // The type-spec or another item may convert the kind of a section
+        // The type-spec or another item may convert the kind
         while (ASR::is_a<ASR::Cast_t>(*item)) {
             item = ASR::down_cast<ASR::Cast_t>(item)->m_arg;
+        }
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            return compute_implied_do_element_count(
+                ASR::down_cast<ASR::ImpliedDoLoop_t>(item));
+        } else if (ASR::is_a<ASR::ArrayConstructor_t>(*item)) {
+            return compute_array_constructor_element_count(
+                ASR::down_cast<ASR::ArrayConstructor_t>(item));
         }
         ASR::ttype_t* item_type = ASRUtils::expr_type(item);
         if (ASRUtils::is_fixed_size_array(item_type)) {
@@ -22067,16 +22073,9 @@ public:
         }
         int64_t elements_per_iter = 0;
         for (size_t i = 0; i < idl->n_values; i++) {
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i])) {
-                int64_t inner = compute_implied_do_element_count(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]));
-                if (inner < 0) return -1;
-                elements_per_iter += inner;
-            } else {
-                int64_t value_count = compute_item_element_count(idl->m_values[i]);
-                if (value_count < 0) return -1;
-                elements_per_iter += value_count;
-            }
+            int64_t value_count = compute_item_element_count(idl->m_values[i]);
+            if (value_count < 0) return -1;
+            elements_per_iter += value_count;
         }
         return n_iters * elements_per_iter;
     }
@@ -22087,22 +22086,9 @@ public:
             ASR::ArrayConstructor_t* ac) {
         int64_t total = 0;
         for (size_t i = 0; i < ac->n_args; i++) {
-            ASR::expr_t* elem = ac->m_args[i];
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*elem)) {
-                int64_t idl_count = compute_implied_do_element_count(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(elem));
-                if (idl_count < 0) return -1;
-                total += idl_count;
-            } else if (ASR::is_a<ASR::ArrayConstructor_t>(*elem)) {
-                int64_t inner = compute_array_constructor_element_count(
-                    ASR::down_cast<ASR::ArrayConstructor_t>(elem));
-                if (inner < 0) return -1;
-                total += inner;
-            } else {
-                int64_t item_count = compute_item_element_count(elem);
-                if (item_count < 0) return -1;
-                total += item_count;
-            }
+            int64_t item_count = compute_item_element_count(ac->m_args[i]);
+            if (item_count < 0) return -1;
+            total += item_count;
         }
         return total;
     }

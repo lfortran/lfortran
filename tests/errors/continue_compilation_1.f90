@@ -7059,3 +7059,13 @@ contains
         cc1_gl_n = 1
     end subroutine getlog
 end subroutine cc1_getlog_shadow
+
+! The size of the shape is not constant if a loop has run-time bounds, also when
+! the type-spec converts the loop
+subroutine cc1_reshape_shape_size(cc1_rs_v, cc1_rs_s, cc1_rs_n)
+    integer, intent(in) :: cc1_rs_v(6), cc1_rs_s(3), cc1_rs_n
+    integer(8) :: cc1_rs_k(1)
+    integer :: cc1_rs_i
+    cc1_rs_k = 1
+    print *, reshape(cc1_rs_v, [integer(8) :: (cc1_rs_s(cc1_rs_i), cc1_rs_i=1,cc1_rs_n), cc1_rs_k(1:1)])  ! {Error} `shape` array in reshape intrinsic should be of constant size
+end subroutine cc1_reshape_shape_size

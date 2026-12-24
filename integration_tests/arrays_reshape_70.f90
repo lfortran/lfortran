@@ -29,5 +29,8 @@ if (any(shape(reshape(numbers, [(extents(3:3), i=1,2)])) /= [2, 2])) error stop 
 a = 0
 a = reshape(numbers, [integer(8) :: extents(1:2)])
 if (any(a(1,:) /= [10, 40, 70, 100])) error stop 8
+a = 0
+a = reshape(numbers, [integer(8) :: [extents(1:1)], extents(2)])
+if (any(a(3,:) /= [30, 60, 90, 120])) error stop 9
 print *, a(:,4)
 end program
